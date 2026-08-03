@@ -1,4 +1,5 @@
 import asyncio
+import math
 import sys
 import types
 from types import SimpleNamespace
@@ -257,3 +258,76 @@ async def test_uncertain_arm_ground_recovery_requires_fresh_armed_and_landed_sta
     monkeypatch.setattr(mission_startup, "observe_authoritative_vehicle_state", AsyncMock(return_value=snapshot))
     await mission_startup.disarm_after_unknown_arm(drone, MagicMock())
     assert drone.action.disarm.await_count == int(disarms)
+
+
+def test_positive_finite_float_helper_rejects_nonfinite():
+    assert mission_startup._positive_finite_float(float("nan"), 15.0) == 15.0
+    assert mission_startup._positive_finite_float(float("inf"), 15.0) == 15.0
+    assert mission_startup._positive_finite_float(-1.0, 15.0) == 15.0
+    assert mission_startup._positive_finite_float("nope", 15.0) == 15.0
+    assert mission_startup._positive_finite_float(3.5, 15.0) == 3.5
+
+
+def test_non_negative_finite_float_helper_allows_zero():
+    assert mission_startup._non_negative_finite_float(0.0, 2.0) == 0.0
+    assert mission_startup._non_negative_finite_float(float("nan"), 2.0) == 2.0
+    assert mission_startup._non_negative_finite_float(float("-inf"), 2.0) == 2.0
+
+
+@pytest.mark.asyncio
+async def test_probe_offboard_armability_falls_back_from_nonfinite_timeout(monkeypatch):
+    drone = _connected_drone()
+    drone.telemetry.health = _health_stream([_health()])
+    drone.telemetry.battery = _battery_stream([_battery()])
+    drone.telemetry.armed = _health_stream([])
+    drone.telemetry.landed_state = _health_stream([])
+    monkeypatch.setattr(mission_startup.Params, "LIVE_ARMABILITY_PROBE_TIMEOUT_SEC", float("inf"))
+
+    original = mission_startup._positive_finite_float
+
+    def _fast_default(value, default):
+        result = original(value, default)
+        try:
+            parsed = float(value)
+            bad = not (math.isfinite(parsed) and parsed > 0)
+        except (TypeError, ValueError):
+            bad = True
+        if bad:
+            return 0.05 if float(default) >= 1.0 else 0.01
+        return result
+
+    monkeypatch.setattr(mission_startup, "_positive_finite_float", _fast_default)
+
+    result = await mission_startup.probe_offboard_armability(
+        drone,
+        require_global_position=True,
+        mission_type=10,
+    )
+    assert result["timed_out"] is True
+    assert result["ready"] is False
+
+
+def test_arm_with_px4_uses_finite_arm_timeout_budget(monkeypatch):
+    drone = MagicMock()
+    drone.action.arm = AsyncMock(return_value=None)
+
+    async def _status_text_stream():
+        await asyncio.Event().wait()
+        yield  # pragma: no cover
+
+    drone.telemetry.status_text = _status_text_stream
+    monkeypatch.setattr(mission_startup.Params, "OFFBOARD_ARM_MAX_ATTEMPTS", 1)
+    monkeypatch.setattr(mission_startup.Params, "OFFBOARD_ARM_RETRY_DELAY_SEC", float("nan"))
+    monkeypatch.setattr(mission_startup.Params, "OFFBOARD_ARM_ACTION_TIMEOUT_SEC", float("inf"))
+    captured = {}
+    real_wait_for = asyncio.wait_for
+
+    async def _capture(awaitable, timeout):
+        captured["timeout"] = timeout
+        return await real_wait_for(awaitable, timeout)
+
+    monkeypatch.setattr(mission_startup.asyncio, "wait_for", _capture)
+    asyncio.run(mission_startup.arm_with_px4(drone))
+    assert math.isfinite(captured["timeout"])
+    assert captured["timeout"] >= 1.0
+

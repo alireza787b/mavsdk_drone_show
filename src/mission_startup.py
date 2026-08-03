@@ -24,6 +24,29 @@ from src.command_execution_contract import mission_requires_ground_start
 from src.params import Params
 
 
+
+def _positive_finite_float(value, default: float) -> float:
+    """Return value when it is a finite float > 0; otherwise return default."""
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    if math.isfinite(parsed) and parsed > 0.0:
+        return parsed
+    return float(default)
+
+
+def _non_negative_finite_float(value, default: float) -> float:
+    """Return value when it is a finite float >= 0; otherwise return default."""
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    if math.isfinite(parsed) and parsed >= 0.0:
+        return parsed
+    return float(default)
+
+
 _DEFAULT_LAUNCH_BATTERY_MIN_REMAINING_PERCENT = 30.0
 _STATUS_TEXT_MAX_ITEMS = 8
 _STATUS_TEXT_MAX_CHARS = 240
@@ -305,7 +328,10 @@ async def probe_offboard_armability(
 ):
     """Return live operation admission alongside bounded diagnostic observations."""
     logger = logger or logging.getLogger(__name__)
-    wait_timeout = float(timeout or getattr(Params, "LIVE_ARMABILITY_PROBE_TIMEOUT_SEC", 6.0))
+    wait_timeout = _positive_finite_float(
+        timeout or getattr(Params, "LIVE_ARMABILITY_PROBE_TIMEOUT_SEC", 6.0),
+        6.0,
+    )
     started = time.monotonic()
     deadline = started + wait_timeout
     requires_ground = mission_requires_ground_start(mission_type)
@@ -413,9 +439,21 @@ async def probe_offboard_armability(
 async def arm_with_px4(drone, *, logger: logging.Logger | None = None, ground_start=False, on_arm_attempt=None):
     """Ask PX4 to arm. Retry explicit denials within the existing launch budget."""
     logger = logger or logging.getLogger(__name__)
-    max_attempts = max(1, int(getattr(Params, "OFFBOARD_ARM_MAX_ATTEMPTS", 3)))
-    retry_delay = float(getattr(Params, "OFFBOARD_ARM_RETRY_DELAY_SEC", 2.0))
-    arm_action_timeout = max(1.0, float(getattr(Params, "OFFBOARD_ARM_ACTION_TIMEOUT_SEC", 15.0)))
+    try:
+        max_attempts = max(1, int(getattr(Params, "OFFBOARD_ARM_MAX_ATTEMPTS", 3)))
+    except (TypeError, ValueError, OverflowError):
+        max_attempts = 3
+    retry_delay = _non_negative_finite_float(
+        getattr(Params, "OFFBOARD_ARM_RETRY_DELAY_SEC", 2.0),
+        2.0,
+    )
+    arm_action_timeout = max(
+        1.0,
+        _positive_finite_float(
+            getattr(Params, "OFFBOARD_ARM_ACTION_TIMEOUT_SEC", 15.0),
+            15.0,
+        ),
+    )
 
     denial_diagnostic_sec = Params.OFFBOARD_ARM_DENIAL_DIAGNOSTIC_SEC
     status_text_ring = deque(maxlen=_STATUS_TEXT_MAX_ITEMS)
