@@ -1,5 +1,7 @@
 import React, { useId, useState } from 'react';
 import isEqual from 'lodash/isEqual';
+import { FaCrosshairs, FaMapMarkerAlt, FaSyncAlt } from 'react-icons/fa';
+import useProjectShowReference, { savedShowOrigin } from './useProjectShowReference';
 import { ConfirmDialog } from '../ui';
 import ProjectAdditionalFields, { InputFeedback } from './ProjectAdditionalFields';
 import { browserSafeValues, parseExtensionInput, unchangedAircraftInput } from './projectAircraftFields';
@@ -18,11 +20,11 @@ const sourceNames = {
   sitl_default: 'Simulation default',
 };
 
-function applyEdits(origin, fields) {
+function applyEdits(origin, fields, preview) {
   const errors = new Map();
-  const next = { ...origin };
+  const next = preview ? savedShowOrigin(origin, preview) : { ...origin };
   let geometryChanged = false;
-  for (const { key, range } of coordinates) {
+  for (const { key, range } of preview ? [] : coordinates) {
     const input = String(fields.get(key) ?? origin?.[key] ?? '').trim();
     const value = Number(input);
     if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(input) || !browserSafeValues(value)) {
@@ -58,10 +60,14 @@ function applyEdits(origin, fields) {
   return { value: next, errors, geometryChanged };
 }
 
-export default function ProjectOrigin({ origin, busy, message, onCancel, onSave, requiresReview, reviewed, onReview }) {
+export default function ProjectOrigin({ origin, mode, fleet = [], revision, busy, message, onCancel, onSave, requiresReview, reviewed, onReview }) {
+  const [method, setMethod] = useState('manual');
+  const [checking, setChecking] = useState(false);
+  const show = method === 'show';
+  const reference = useProjectShowReference({ active: show && !requiresReview, mode, fleet, revision });
   const [fields, setFields] = useState(() => new Map());
   const formId = useId();
-  const { value, errors, geometryChanged } = applyEdits(origin, fields);
+  const { value, errors, geometryChanged } = applyEdits(origin, fields, show && reference.preview);
   function edit(field, input) {
     setFields(previous => {
       const next = new Map(previous);
@@ -70,31 +76,70 @@ export default function ProjectOrigin({ origin, busy, message, onCancel, onSave,
       return next;
     });
   }
-  const changed = fields.size > 0 && !isEqual(value, origin);
+  const changed = !isEqual(value, origin) && (show ? Boolean(reference.preview) : fields.size > 0);
+  async function save() {
+    if (!show) return onSave(value);
+    setChecking(true);
+    try {
+      if (await reference.verify()) await onSave(value);
+    } finally {
+      setChecking(false);
+    }
+  }
   const sourceLabel = origin && (sourceNames[origin.alt_source] || origin.alt_source);
   const sourceDetails = origin && (origin.timestamp || origin.reference_hw_id || origin.reference_pos_id ||
     origin.reference_position_timestamp_ms != null);
   const replacesSource = geometryChanged && origin && (origin.alt_source !== 'manual' || origin.timestamp
     || origin.reference_hw_id || origin.reference_pos_id || origin.reference_position_timestamp_ms != null);
-  return <ConfirmDialog open appearance="console" title="Project origin" busy={busy} onCancel={onCancel}
+  return <ConfirmDialog open appearance="console" title="Project origin" busy={busy || checking} onCancel={onCancel}
     confirmLabel={requiresReview ? 'Review changes' : 'Save origin'}
     confirmDisabled={!requiresReview && (!changed || errors.size > 0)}
-    onConfirm={requiresReview ? onReview : () => onSave(value)}
+    onConfirm={requiresReview ? onReview : save}
     message={<div className="project-fleet project-origin">
-      <fieldset className="project-field-group"><legend>WGS 84 coordinates</legend>
+      <div className="project-origin__methods" role="group" aria-label="Origin method">
+        <button type="button" className="project-action" aria-pressed={!show} disabled={busy || checking}
+          onClick={() => setMethod('manual')}><FaMapMarkerAlt aria-hidden="true" /> Coordinates</button>
+        <button type="button" className="project-action" aria-pressed={show} disabled={busy || checking}
+          onClick={() => setMethod('show')}><FaCrosshairs aria-hidden="true" /> Station show</button>
+      </div>
+      {show && <>
+        <label htmlFor={formId+'-aircraft'}>Reference aircraft</label>
+        <div className="project-origin__picker">
+          <select id={formId+'-aircraft'} value={reference.hwId} disabled={!reference.rows.length || busy || checking || requiresReview}
+            onChange={event => reference.select(event.target.value)}>
+            <option value="">Select aircraft</option>
+            {reference.rows.map(row => <option value={row.hw_id} key={row.hw_id}>
+              {[`H${row.hw_id}`, row.callsign, `P${row.pos_id}`].filter(Boolean).join(' · ')}
+            </option>)}
+          </select>
+          <button type="button" className="project-action" title="Refresh reference" aria-label="Refresh reference"
+            disabled={busy || checking || requiresReview} onClick={reference.refresh}><FaSyncAlt aria-hidden="true" /></button>
+        </div>
+        {reference.status && <p role="status">{reference.status}</p>}
+      </>}
+      {(!show || reference.preview) && <fieldset className="project-field-group"><legend>WGS 84 coordinates</legend>
         <div className="project-fields-grid">{coordinates.map(({key, label}) => {
           const id = formId + key;
-          const error = fields.has(key) ? errors.get(key) : null;
+          const error = !show && fields.has(key) ? errors.get(key) : null;
           return <div className="project-field" key={key}>
             <label htmlFor={id}>{label}</label>
-            <input id={id} inputMode="decimal" value={fields.get(key) ?? origin?.[key] ?? ''} disabled={busy}
+            <input id={id} inputMode="decimal" readOnly={show}
+              value={show ? Number(reference.preview.origin[key].toFixed(key === 'alt' ? 2 : 8))
+                : fields.get(key) ?? origin?.[key] ?? ''} disabled={busy || checking}
               aria-invalid={Boolean(error)} aria-describedby={error ? id + '-error' : undefined}
               onChange={event => edit(key, event.target.value)} />
-            <InputFeedback reviewed={reviewed} changed={fields.has(key)} saved={origin?.[key]} error={error} errorId={id+'-error'} />
+            <InputFeedback reviewed={!show && reviewed} changed={fields.has(key)} saved={origin?.[key]} error={error} errorId={id+'-error'} />
           </div>;
         })}</div>
-      </fieldset>
-      {origin && (sourceDetails ? <details className="project-origin__source">
+      </fieldset>}
+      {show && reference.preview && <details className="project-origin__source">
+        <summary>Station fix · {new Date(reference.preview.reference.position_timestamp_ms).toLocaleTimeString()}</summary>
+        <dl className="project-restore-review">
+          <dt>Launch offset north</dt><dd>{reference.preview.intended_offset.north_m.toFixed(2)} m</dd>
+          <dt>Launch offset east</dt><dd>{reference.preview.intended_offset.east_m.toFixed(2)} m</dd>
+        </dl>
+      </details>}
+      {!show && origin && (sourceDetails ? <details className="project-origin__source">
         <summary>Source · {sourceLabel}</summary>
         <dl className="project-restore-review">
           {origin.reference_hw_id != null && <><dt>Aircraft</dt><dd>H{origin.reference_hw_id}</dd></>}
@@ -103,8 +148,8 @@ export default function ProjectOrigin({ origin, busy, message, onCancel, onSave,
           {origin.reference_position_timestamp_ms != null && <><dt>Position timestamp (ms)</dt><dd>{origin.reference_position_timestamp_ms}</dd></>}
         </dl>
       </details> : <small>Source · {sourceLabel}</small>)}
-      {replacesSource && <p role="status">Saving these coordinates sets a manual origin.</p>}
-      <ProjectAdditionalFields domain="origin" row={origin || {}} fields={fields} errors={errors} disabled={busy}
+      {!show && replacesSource && <p role="status">Saving these coordinates sets a manual origin.</p>}
+      <ProjectAdditionalFields domain="origin" row={origin || {}} fields={fields} errors={errors} disabled={busy || checking}
         reviewed={reviewed} labelId={formId} onEdit={edit} onReset={field => edit(field, undefined)} />
       {message && <p role="status">{message}</p>}
     </div>} />;

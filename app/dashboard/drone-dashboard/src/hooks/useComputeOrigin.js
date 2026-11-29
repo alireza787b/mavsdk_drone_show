@@ -1,6 +1,6 @@
 // src/hooks/useComputeOrigin.js
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { computeOriginResponse } from '../services/gcsApiService';
 import { extractApiErrorMessage } from '../services/apiError';
 
@@ -14,6 +14,8 @@ const useComputeOrigin = () => {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const requestSequence = useRef(0);
+
+  useEffect(() => () => { requestSequence.current += 1; }, []);
 
   const resetOrigin = useCallback(() => {
     requestSequence.current += 1;
@@ -42,7 +44,9 @@ const useComputeOrigin = () => {
     setLoading(true);
 
     try {
-      const response = await computeOriginResponse({ hw_id: hwId });
+      const payload = { hw_id: hwId };
+      if (params.station_show_mode) payload.station_show_mode = params.station_show_mode;
+      const response = await computeOriginResponse(payload);
 
       if (requestSequence.current !== requestId) return null;
 
@@ -61,9 +65,10 @@ const useComputeOrigin = () => {
         return null;
       }
     } catch (err) {
+      const message = await extractApiErrorMessage(err, 'Error computing origin.');
       if (requestSequence.current === requestId) {
         setOrigin(null);
-        setError(await extractApiErrorMessage(err, 'Error computing origin.'));
+        setError(message);
       }
       return null;
     } finally {

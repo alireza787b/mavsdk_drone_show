@@ -1,7 +1,8 @@
-import React, { useId } from 'react';
-import { FaChevronRight, FaTrashAlt, FaLink } from 'react-icons/fa';
+import React, { useId, useState } from 'react';
+import { FaChevronRight, FaTrashAlt, FaLink, FaPen } from 'react-icons/fa';
 import { Link } from 'react-router-dom';
 import { TbDrone } from 'react-icons/tb';
+import { SERIAL_PORT_OPTIONS } from '../../utilities/missionConfigFields';
 import LegacyGcsAddress from './LegacyGcsAddress';
 import ProjectAdditionalFields, { InputFeedback } from './ProjectAdditionalFields';
 
@@ -17,10 +18,51 @@ const networkFields = [
   ['ip', 'Aircraft address', 254],
   ['mavlink_port', 'MAVLink port', null, 'numeric'],
 ];
-const serialFields = [
-  ['serial_port', 'Serial port', 256],
-  ['baudrate', 'Baud rate', null, 'numeric'],
-];
+const customSerialPort = ':custom';
+
+function ProjectSerialPort({ saved, draft, disabled, error, reviewed, onChange }) {
+  const id = useId();
+  const errorId = `${id}-error`;
+  const [editingCustom, setEditingCustom] = useState(false);
+  const value = draft ?? saved ?? '';
+  const isCustom = editingCustom || !SERIAL_PORT_OPTIONS.some(option => option.value === value);
+
+  function changeOption(event) {
+    const selected = event.target.value;
+    setEditingCustom(selected === customSerialPort);
+    if (selected !== customSerialPort) onChange(selected);
+  }
+
+  function changeDevice(event) {
+    setEditingCustom(true);
+    onChange(event.target.value);
+  }
+
+  return (
+    <div className="project-field">
+      <label htmlFor={id}>Serial port</label>
+      <select id={id} disabled={disabled} value={isCustom ? customSerialPort : value} onChange={changeOption}>
+        {SERIAL_PORT_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        <option value={customSerialPort}>Custom device…</option>
+      </select>
+      {isCustom && (
+        <label className="project-serial-device">
+          Custom serial port
+          <input
+            disabled={disabled}
+            maxLength={256}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? errorId : undefined}
+            value={value}
+            onChange={changeDevice}
+          />
+        </label>
+      )}
+      <InputFeedback reviewed={reviewed} changed={draft !== undefined} saved={saved} error={error} errorId={errorId} />
+    </div>
+  );
+}
+
 export default function ProjectAircraftRow({
   row,
   fields = new Map(),
@@ -32,6 +74,8 @@ export default function ProjectAircraftRow({
   open,
   onToggle,
   onRemove,
+  onChangeIdentity,
+  summaryRef,
   disableMembership,
 }) {
   const id = useId();
@@ -68,6 +112,7 @@ export default function ProjectAircraftRow({
     <article className={'project-aircraft' + (open ? ' is-expanded' : '')}>
       <button
         type="button"
+        ref={summaryRef}
         className="project-aircraft-summary"
         aria-expanded={open}
         aria-controls={id}
@@ -91,17 +136,33 @@ export default function ProjectAircraftRow({
             <fieldset className="project-field-group">
               <legend>Identity</legend>
               <div className="project-fields-grid">
-                <label>
-                  Hardware ID
-                  <input readOnly value={row.hw_id} />
-                </label>
+                <div className="project-field">
+                  <label htmlFor={id + '-hardware'}>Hardware ID</label>
+                  <div className="project-hardware-control">
+                    <input id={id + '-hardware'} readOnly value={row.hw_id} />
+                    <button type="button" className="project-icon" title="Change hardware ID"
+                      aria-label="Change hardware ID" disabled={disabled || disableMembership} onClick={onChangeIdentity}>
+                      <FaPen aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
                 {identityFields.map(fieldInput)}
               </div>
             </fieldset>
             <fieldset className="project-field-group">
               <legend>Connection</legend>
               <div className="project-fields-grid">{networkFields.map(fieldInput)}</div>
-              <div className="project-fields-grid">{serialFields.map(fieldInput)}</div>
+              <div className="project-fields-grid">
+                <ProjectSerialPort
+                  saved={row.serial_port}
+                  draft={fields.get('serial_port')}
+                  disabled={disabled}
+                  error={errors?.get('serial_port')}
+                  reviewed={reviewed}
+                  onChange={value => onEdit('serial_port', value)}
+                />
+                {fieldInput(['baudrate', 'Baud rate', null, 'numeric'])}
+              </div>
               <LegacyGcsAddress aircraft={row} />
             </fieldset>
             <ProjectAdditionalFields

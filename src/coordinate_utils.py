@@ -10,6 +10,7 @@ that were previously scattered across multiple files.
 
 import csv
 import logging
+import math
 import os
 from pathlib import Path
 from typing import Optional, Tuple
@@ -93,6 +94,21 @@ def latlon_to_ne(
         raise ValueError(f"Coordinate transformation failed: {e}") from e
 
 
+def read_trajectory_start(path: Path) -> Tuple[Optional[float], Optional[float]]:
+    """Read the required horizontal launch offsets from one processed show CSV."""
+    try:
+        with path.open(encoding="utf-8-sig", newline="") as handle:
+            row = next(csv.DictReader(handle), None)
+        if row is None:
+            return None, None
+        north, east = float(row["px"]), float(row["py"])
+        if math.isfinite(north) and math.isfinite(east):
+            return north, east
+    except (KeyError, TypeError, ValueError, csv.Error, OSError):
+        pass
+    return None, None
+
+
 def get_expected_position_from_trajectory(
     pos_id: int,
     sim_mode: bool = False,
@@ -140,33 +156,8 @@ def get_expected_position_from_trajectory(
             )
             return None, None
 
-        # Read first waypoint from CSV
-        with trajectory_file.open('r') as f:
-            reader = csv.DictReader(f)
-            first_waypoint = next(reader, None)
+        return read_trajectory_start(trajectory_file)
 
-            if first_waypoint is None:
-                logger.error(f"Trajectory file is empty: {trajectory_file}")
-                return None, None
-
-            # Extract px (North) and py (East) from first waypoint
-            # These represent the canonical expected position for this pos_id
-            expected_north = float(first_waypoint.get('px', 0))
-            expected_east = float(first_waypoint.get('py', 0))
-
-            logger.debug(
-                f"Expected position for pos_id={pos_id}: "
-                f"North={expected_north:.2f}m, East={expected_east:.2f}m "
-                f"(from {trajectory_file})"
-            )
-
-            return expected_north, expected_east
-
-    except (ValueError, KeyError) as e:
-        logger.error(
-            f"Error parsing trajectory file for pos_id={pos_id}: {e}"
-        )
-        return None, None
     except Exception as e:
         logger.error(
             f"Unexpected error reading trajectory file for pos_id={pos_id}: {e}"

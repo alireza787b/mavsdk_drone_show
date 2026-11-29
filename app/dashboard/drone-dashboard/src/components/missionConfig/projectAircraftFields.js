@@ -27,6 +27,11 @@ function positiveIdentity(value) {
   return typeof value === 'string' ? positiveInteger.test(value) : Number.isSafeInteger(value) && value > 0;
 }
 
+// Numbers submitted by a browser must survive JSON serialization exactly.
+export function validNewAircraftId(value) {
+  return positiveInteger.test(value) && Number.isSafeInteger(Number(value));
+}
+
 export function validAircraftIdentities(fleet) {
   return fleet.every(row => row && positiveIdentity(row.hw_id) && positiveIdentity(row.pos_id))
     && new Set(fleet.map(row => String(row.hw_id))).size === fleet.length;

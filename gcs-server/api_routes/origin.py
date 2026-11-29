@@ -5,11 +5,13 @@ import io
 import math
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 
+from src.coordinate_utils import read_trajectory_start
 from origin_reference import (
     OriginReferenceError,
     coerce_valid_origin_values,
@@ -21,6 +23,7 @@ from schemas import (
     OriginComputeRequest,
     OriginComputeResponse,
     OriginRequest,
+    OriginShowSlots,
     OriginResponse,
 )
 
@@ -149,7 +152,27 @@ def create_origin_router(deps: Any) -> APIRouter:
         except (TypeError, ValueError):
             return 15_000
 
-    def _compute_drone_reference_candidate(hw_id: str) -> dict[str, Any]:
+    def station_mode() -> str:
+        return "sitl" if deps.Params.sim_mode else "real"
+
+    @router.get("/api/v1/origin/show-slots", response_model=OriginShowSlots, tags=["Origin"])
+    def get_origin_show_slots():
+        """List slots with usable launch offsets from the installed station show."""
+        positions = []
+        for path in Path(deps.processed_dir).glob("Drone *.csv"):
+            number = path.stem.removeprefix("Drone ")
+            if number.isascii() and number.isdecimal() and not number.startswith("0"):
+                if path.is_file() and read_trajectory_start(path)[0] is not None:
+                    positions.append(int(number))
+        return OriginShowSlots(mode=station_mode(), position_ids=sorted(positions))
+
+    def _compute_drone_reference_candidate(hw_id: str, station_show_mode: str | None = None) -> dict[str, Any]:
+        if station_show_mode is not None and station_show_mode != station_mode():
+            raise HTTPException(status_code=409, detail={
+                "code": "ORIGIN_REFERENCE_MODE_MISMATCH",
+                "message": "This project and the station show use different modes.",
+            })
+        max_age_ms = _reference_max_age_ms()
         drones_config = deps.load_config() or []
         with deps.telemetry_lock:
             telemetry_snapshot = {
@@ -163,7 +186,7 @@ def create_origin_router(deps: Any) -> APIRouter:
                 drones_config=drones_config,
                 telemetry_snapshot=telemetry_snapshot,
                 now_ms=int(time.time() * 1000),
-                max_age_ms=_reference_max_age_ms(),
+                max_age_ms=max_age_ms,
             )
         except OriginReferenceError as exc:
             raise HTTPException(
@@ -172,10 +195,13 @@ def create_origin_router(deps: Any) -> APIRouter:
             ) from exc
 
         sim_mode = getattr(deps.Params, "sim_mode", False)
-        intended_north, intended_east = deps.get_expected_position_from_trajectory(
-            reference["pos_id"],
-            sim_mode,
-        )
+        if station_show_mode is None:
+            intended_north, intended_east = deps.get_expected_position_from_trajectory(reference["pos_id"], sim_mode)
+        else:
+            # Project capture is explicitly from this station. Never fall back to a bundled show.
+            intended_north, intended_east = read_trajectory_start(
+                Path(deps.processed_dir) / f"Drone {reference['pos_id']}.csv"
+            )
         if intended_north is None or intended_east is None:
             raise HTTPException(
                 status_code=404,
@@ -237,6 +263,7 @@ def create_origin_router(deps: Any) -> APIRouter:
                 "source": "drone_global_position_msl",
             },
             "reference": reference,
+            "reference_max_age_ms": max_age_ms,
             "intended_offset": {
                 "north_m": intended_north,
                 "east_m": intended_east,
@@ -403,7 +430,7 @@ def create_origin_router(deps: Any) -> APIRouter:
     async def compute_origin_endpoint(payload: OriginComputeRequest):
         """Preview origin from a configured drone's fresh, valid global position."""
         try:
-            return OriginComputeResponse(**_compute_drone_reference_candidate(payload.hw_id))
+            return OriginComputeResponse(**_compute_drone_reference_candidate(payload.hw_id, payload.station_show_mode))
         except HTTPException:
             raise
         except Exception as exc:

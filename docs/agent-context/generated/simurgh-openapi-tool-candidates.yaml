@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 252
+candidate_count: 253
 candidates:
 - callable: false
   classification:
@@ -2916,6 +2916,40 @@ candidates:
     operation_id: get_desired_launch_positions_api_v1_origin_launch_positions_get
     path: /api/v1/origin/launch-positions
     summary: Get Desired Launch Positions
+    tags:
+    - Origin
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - mission_state
+    - location
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - project origin picker choices; station show and launch positions have reviewed read tools
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.origin.show.slots
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/OriginShowSlots'
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: get_origin_show_slots_api_v1_origin_show_slots_get
+    path: /api/v1/origin/show-slots
+    summary: Get Origin Show Slots
     tags:
     - Origin
 - callable: false
@@ -9939,7 +9973,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: f2a11699bf3690e533155917409e604b1961f06439a34b3bf3b2a613d40463ab
+  openapi_sha256: 07cd07532966895c2a197e10eb1b5d34fb9bee11da5972c12407120cedc1ccbe
   title: GCS Server API
   version: '5.5'
 summary:

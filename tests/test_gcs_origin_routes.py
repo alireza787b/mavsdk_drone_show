@@ -227,6 +227,7 @@ def test_origin_router_compute_origin_uses_live_dependency_after_router_creation
             "gps_fix_type": 3,
         },
         "intended_offset": {"north_m": 10.0, "east_m": 5.0},
+        "reference_max_age_ms": 15_000,
     }
     deps.save_origin.assert_not_called()
 
@@ -445,3 +446,27 @@ def test_origin_router_desired_launch_positions_supports_csv_and_kml_formats():
     assert "application/vnd.google-earth.kml+xml" in kml_response.headers["content-type"]
     assert "<Placemark>" in kml_response.text
     assert "attachment; filename=desired_launch_positions.kml" == kml_response.headers["content-disposition"]
+
+def test_project_reference_reads_only_valid_launch_rows_from_the_installed_show(tmp_path):
+    deps = _make_deps()
+    deps.processed_dir = tmp_path
+    deps.load_config.return_value = [{"hw_id": "1", "pos_id": 7}]
+    (tmp_path / "Drone 7.csv").write_text("px,py,pz\n0,-3,12\n90,91,92\n")
+    (tmp_path / "Drone 8.csv").write_text("px,pz\n20,12\n")
+    (tmp_path / "Drone 9.csv").write_text("px,py\n0,NaN\n")
+    (tmp_path / "Drone 07.csv").write_text("px,py\n1,1\n")
+    app = FastAPI()
+    app.include_router(create_origin_router(deps))
+    with TestClient(app) as client:
+        assert client.get("/api/v1/origin/show-slots").json() == {"mode": "real", "position_ids": [7]}
+        payload = {"hw_id": "1", "station_show_mode": "real"}
+        response = client.post("/api/v1/origin/compute", json=payload)
+        assert response.status_code == 200
+        assert response.json()["intended_offset"] == {"north_m": 0, "east_m": -3}
+        assert response.json()["origin"]["alt"] == deps.telemetry_data_all_drones["1"]["position_alt"]
+        assert client.post("/api/v1/origin/compute", json={**payload, "station_show_mode": "sitl"}).status_code == 409
+        assert client.put("/api/v1/origin", json={**payload, "method": "drone_reference"}).status_code == 422
+        (tmp_path / "Drone 7.csv").unlink()
+        assert client.post("/api/v1/origin/compute", json=payload).status_code == 404
+    deps.get_expected_position_from_trajectory.assert_not_called()
+    deps.save_origin.assert_not_called()

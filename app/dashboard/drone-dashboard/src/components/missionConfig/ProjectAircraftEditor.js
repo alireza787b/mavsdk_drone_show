@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { FaArchive, FaCheck, FaDownload, FaPen, FaPlus, FaSave, FaSearch } from 'react-icons/fa';
 import {
   downloadProjectBundle,
@@ -13,6 +14,7 @@ import ProjectOrigin from './ProjectOrigin';
 import ProjectBenchAssignment from './ProjectBenchAssignment';
 import StationFilesPreview from './StationFilesPreview';
 import ProjectAircraftRow from './ProjectAircraftRow';
+import ProjectHardwareIdentity from './ProjectHardwareIdentity';
 import {
   readProjectConfiguration,
   reviewAircraftEdits,
@@ -42,6 +44,8 @@ function saveZip(blob, name) {
 export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onSelected, onWorkspaceChanged }) {
   const project = workspace.project;
   const id = project.project_id;
+  const [, setSearchParams] = useSearchParams();
+  const focusAfterRename = useRef(null);
   const [snapshot, setSnapshot] = useState(null);
   const [expanded, setExpanded] = useState(aircraftId);
   const [filter, setFilter] = useState('');
@@ -134,6 +138,10 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
         if (signal.aborted) return;
         setSnapshot(next);
         if (next.editable) setEdits(current => reviewAircraftEdits(next.config.fleet, current));
+        else {
+          setMembership(null);
+          setOrigin(false);
+        }
         setNeedsReview(false);
         setReviewed(true);
       } else {
@@ -149,7 +157,16 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
         setSnapshot(next);
         setMembership(null);
         setOrigin(false);
-        if (replacement) setExpanded(select || null);
+        if (membership) setExpanded(select || null);
+        if (membership?.renaming && select) {
+          focusAfterRename.current = select;
+          setFilter('');
+          setSearchParams(previous => {
+            const params = new URLSearchParams(previous);
+            params.set('drone', select);
+            return params;
+          }, { replace: true });
+        }
         setEdits(new Map());
         setReviewed(false);
         setMessage('');
@@ -210,8 +227,9 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
     );
   });
 
-  function openMembership(removing) {
-    setMembership({ removing });
+  const MembershipDialog = membership?.renaming ? ProjectHardwareIdentity : ProjectMembership;
+  function openMembership(action) {
+    setMembership(action);
     setReviewed(false);
     setMessage('');
   }
@@ -250,7 +268,7 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
         type="button"
         className="operator-button operator-button--primary"
         disabled={!!busy || !snapshot.editable}
-        onClick={() => openMembership(null)}
+        onClick={() => openMembership({})}
       >
         <FaPlus aria-hidden="true" /> Add aircraft
       </button>
@@ -344,7 +362,14 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
               open={expanded === String(row.hw_id)}
               onToggle={() => setExpanded(expanded === String(row.hw_id) ? null : String(row.hw_id))}
               disableMembership={dirty || needsReview}
-              onRemove={() => openMembership(row)}
+              onRemove={() => openMembership({ removing: row })}
+              onChangeIdentity={() => openMembership({ renaming: row })}
+              summaryRef={focusAfterRename.current === String(row.hw_id) ? button => {
+                if (button) {
+                  button.focus();
+                  focusAfterRename.current = null;
+                }
+              } : undefined}
               onEdit={(field, value) => edit(row, field, value)}
               onReset={field => edit(row, field, undefined)}
             />
@@ -376,6 +401,9 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
       {origin && (
         <ProjectOrigin
           origin={snapshot.config.origin}
+          fleet={rows}
+          mode={mode}
+          revision={snapshot.tag}
           busy={!!busy}
           message={message}
           requiresReview={needsReview}
@@ -389,9 +417,9 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
         />
       )}
       {membership && (
-        <ProjectMembership
+        <MembershipDialog
           config={snapshot.config}
-          removing={membership.removing}
+          {...membership}
           busy={!!busy}
           message={message}
           requiresReview={needsReview}

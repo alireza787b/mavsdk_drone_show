@@ -957,11 +957,17 @@ Get elevation data for coordinates.
 }
 ```
 
+#### `GET /api/v1/origin/show-slots`
+
+Returns the station mode and the show slots with finite North/East values in the first row of
+the installed processed CSVs. For example, `{"mode":"sitl","position_ids":[2,7]}`.
+
 #### `POST /api/v1/origin/compute`
 Preview origin from a configured drone's current position.
 
-This endpoint is compute-only. The browser supplies hardware identity only; the
-GCS resolves slot ownership and authoritative telemetry. A raw 3D receiver fix
+The browser supplies the hardware ID. Portable project captures also supply
+`station_show_mode` (`sitl` or `real`) to require the matching installed station show.
+The GCS resolves slot ownership and authoritative telemetry. A raw 3D receiver fix
 without a valid PX4 global position is rejected.
 
 **Request:**
@@ -992,6 +998,7 @@ without a valid PX4 global position is rejected.
     "position_age_ms": 800,
     "gps_fix_type": 3
   },
+  "reference_max_age_ms": 15000,
   "intended_offset": {
     "north_m": -5.0,
     "east_m": -2.5

@@ -100,6 +100,7 @@ GCS_EXPECTED_HTTP = {
         "/api/v1/origin/bootstrap",
         "/api/v1/origin/deviations",
         "/api/v1/origin/launch-positions",
+        "/api/v1/origin/show-slots",
         "/api/v1/px4-params/policy",
         "/api/v1/px4-params/profiles",
         "/api/v1/px4-params/profiles/{profile_id}",

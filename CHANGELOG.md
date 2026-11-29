@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Mission Config can set a project origin from a grounded aircraft at its assigned station-show launch position. Aircraft definitions offer serial port presets and custom devices. A confirmed hardware ID correction preserves the show slot and updates the current plan’s formation links.
+
 - The optional SQLite station store now includes the mode-specific origin. Station setup, project preview and stopped rollback export use the same override. Existing SQLite installations can upgrade their store in place while the GCS is stopped.
 
 - Enrollment measures last contact with the station clock, including when a returning companion has the wrong time.

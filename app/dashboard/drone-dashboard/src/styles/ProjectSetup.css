@@ -55,12 +55,17 @@
 .project-aircraft-summary[aria-expanded="true"] .project-aircraft-end svg { transform:rotate(90deg); }
 .project-aircraft-sheet { padding:.4rem clamp(.65rem,3vw,1.8rem) .8rem; }
 .project-field-group { border:0; min-inline-size:0; margin:0 0 1rem; padding:0; }
+.project-origin__methods { display:flex; gap:.45rem; margin:0 0 .85rem; border-bottom:1px solid var(--color-border-light); }
+.project-origin__methods .project-action { border-bottom:2px solid transparent; }
+.project-origin__methods [aria-pressed="true"] { color:var(--color-primary); border-color:currentColor; }
+.project-origin__picker { display:flex; gap:.35rem; align-items:center; margin-block:.35rem .85rem; }
 .project-field-group legend { font-weight:650; font-size:.93rem; margin-bottom:.5rem; padding:0; }
 .project-field-group .project-fields-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .project-field-group .project-fields-grid + .project-fields-grid { margin-top:.6rem; }
 .project-aircraft-presentation { margin-block:.65rem; }
 .project-aircraft-presentation summary { width:fit-content; padding-block:.4rem; color:var(--color-text-secondary); cursor:pointer; }
 .project-field-group label, .project-field label { display:block; }
+.project-serial-device { margin-top:.4rem; }
 .project-aircraft-tools { justify-content:flex-end; border-top:1px solid var(--color-border-light); margin-top:.85rem; }
 .project-aircraft-tools .project-action { font-size:.83rem; text-decoration:none; }
 .project-backup-actions { display:grid; }
@@ -75,6 +80,8 @@
 .project-fleet :is(input:not([type="checkbox"]), select, textarea), .project-membership input, .project-setup-legacy select { box-sizing: border-box; max-width: 100%; width: 100%; min-width: 0;
   padding: .55rem .7rem; min-height: 42px; border: 1px solid var(--color-border-primary); border-radius: 2px;
   color: var(--color-text-primary); background: var(--operator-control-background); font: inherit; }
+.project-hardware-control { display: flex; align-items: center; gap: .25rem; }
+.project-hardware-control .project-icon { flex: 0 0 42px; }
 .project-fleet input[readonly] { background: transparent; }
 .project-fleet textarea { resize: vertical; }
 .project-fleet small { display: block; color: var(--color-text-secondary); font-size: .8rem; padding-block: .3rem; }

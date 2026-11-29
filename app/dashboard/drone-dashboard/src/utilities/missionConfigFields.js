@@ -10,6 +10,13 @@ export const CORE_MISSION_CONFIG_FIELDS = [
   ...CORE_CONNECTIVITY_FIELDS,
 ];
 
+export const SERIAL_PORT_OPTIONS = [
+  { value: '', label: 'SITL / none' },
+  { value: '/dev/ttyS0', label: '/dev/ttyS0 (Raspberry Pi 4)' },
+  { value: '/dev/ttyAMA0', label: '/dev/ttyAMA0 (Raspberry Pi 5)' },
+  { value: '/dev/ttyTHS1', label: '/dev/ttyTHS1 (Jetson)' },
+];
+
 export const TRANSIENT_MISSION_CONFIG_FIELDS = [
   'isNew',
   'x',

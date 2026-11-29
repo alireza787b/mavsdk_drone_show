@@ -1694,6 +1694,15 @@ class OriginComputeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     hw_id: str = Field(..., min_length=1, description="Configured drone hardware identity")
+    station_show_mode: Literal["sitl", "real"] | None = Field(
+        default=None, description="Capture from the installed station show in this mode"
+    )
+
+
+class OriginShowSlots(BaseModel):
+    """Usable launch rows in this station's currently installed show."""
+    mode: Literal["sitl", "real"]
+    position_ids: list[int]
 
 
 class OriginCandidate(BaseModel):
@@ -1739,6 +1748,7 @@ class OriginComputeResponse(BaseModel):
     origin: OriginCandidate
     reference: OriginReferenceEvidence
     intended_offset: OriginIntendedOffset
+    reference_max_age_ms: int = Field(..., gt=0)
 
 
 class OriginResponse(BaseModel):

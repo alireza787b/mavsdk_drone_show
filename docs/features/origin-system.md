@@ -1,5 +1,21 @@
 # Formation Origin System
 
+## Saving a portable project origin
+
+Open **Mission Config → Origin**. Use **Coordinates** for a surveyed point. To capture from the
+Skybrush show installed on this station, choose **Station show** and select the disarmed reference
+aircraft at its assigned launch mark. The picker matches project show slots to usable first rows
+in the station’s processed show. A show contained only in a backup is not installed on the station.
+
+Review latitude, longitude and altitude, then choose **Save origin**. The first processed CSV row
+provides the horizontal North/East offsets. The grounded aircraft’s global position supplies the
+launch-plane altitude in metres above mean sea level. The CSV’s vertical waypoint is not an
+absolute elevation. Saving rechecks the station mode, aircraft assignment, launch offsets and
+freshness. If the reviewed sample expired or the launch row changed, review the refreshed point.
+
+The project database stores the reviewed coordinates, altitude source, hardware ID, show slot and
+sample timestamp. The active station origin has its own save workflow.
+
 ## Purpose
 
 The formation origin is the WGS84 latitude, longitude, and absolute MSL
@@ -170,6 +186,7 @@ Example response:
     "position_age_ms": 800,
     "gps_fix_type": 3
   },
+  "reference_max_age_ms": 15000,
   "intended_offset": {
     "north_m": -5.0,
     "east_m": -2.5

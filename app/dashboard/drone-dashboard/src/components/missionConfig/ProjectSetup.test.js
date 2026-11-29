@@ -3,16 +3,16 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import ProjectSetup from './ProjectSetup';
 import {
-  fetchBlobGcsResource, fetchGcsResource, getCurrentProject, getProjectImport, getSavedConfiguration, importProjectCopy,
+  computeOriginResponse, fetchBlobGcsResource, fetchGcsResource, getCurrentProject, getProjectImport, getSavedConfiguration, importProjectCopy,
   previewProjectBackup, selectCurrentProject,
   saveProjectConfiguration,
 } from '../../services/gcsApiService';
 
 jest.mock('../../services/gcsApiService', () => ({
-  GCS_ROUTE_KEYS: { projectLibrary: 'projectLibrary' },
+  GCS_ROUTE_KEYS: { projectLibrary: 'projectLibrary', originShowSlots: 'originShowSlots' },
   buildGcsUrl: path => 'http://station.local' + path,
   fetchBlobGcsResource: jest.fn(), getCurrentProject:jest.fn(), selectCurrentProject:jest.fn(), previewProjectBackup:jest.fn(),
-  fetchGcsResource: jest.fn(), getProjectImport: jest.fn(), importProjectCopy: jest.fn(),
+  computeOriginResponse: jest.fn(), fetchGcsResource: jest.fn(), getProjectImport: jest.fn(), importProjectCopy: jest.fn(),
   getSavedConfiguration: jest.fn(), saveProjectConfiguration: jest.fn(),
 }));
 jest.mock('../../utilities/browserUuid', () => ({ browserUuid: () => '5f74e382-87b0-479e-bffe-1479aee304c5' }));
@@ -247,7 +247,10 @@ it('edits individual aircraft fields and adds typed metadata without replacing o
   expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Show slot'), { target: { value: '6' } });
   fireEvent.change(screen.getByLabelText('Aircraft address', { exact: true }), { target: { value: '192.0.2.13' } });
-  fireEvent.change(screen.getByLabelText('Serial port'), { target: { value: '/dev/ttyS0' } });
+  const serialPort = screen.getByRole('combobox', { name: 'Serial port' });
+  expect(within(serialPort).getByRole('option', { name: '/dev/ttyAMA0 (Raspberry Pi 5)' })).toBeInTheDocument();
+  expect(within(serialPort).getByRole('option', { name: '/dev/ttyTHS1 (Jetson)' })).toBeInTheDocument();
+  fireEvent.change(serialPort, { target: { value: '/dev/ttyS0' } });
   fireEvent.change(screen.getByLabelText('Baud rate'), { target: { value: '57600' } });
   fireEvent.change(screen.getByLabelText('School Team'), { target: { value: 'Green' } });
   fireEvent.click(screen.getByRole('button', { name: 'Remove Example' }));
@@ -261,6 +264,51 @@ it('edits individual aircraft fields and adds typed metadata without replacing o
     fleet: [{ ...base.fleet[0], pos_id: 6, ip: '192.0.2.13', serial_port: '/dev/ttyS0', baudrate: 57600,
       extensions: { school_team: 'Green', flight_card: { checked: true }, training_complete: true } }, base.fleet[1]],
   }, '"rev-1"'));
+});
+
+it('opens a custom serial port without editing the plan and saves a COM device', async () => {
+  saveProjectConfiguration.mockImplementation((unused, payload) => Promise.resolve(response(payload, '"rev-2"')));
+  editor();
+  const select = await screen.findByRole('combobox', { name: 'Serial port' });
+  expect(select).toHaveValue('');
+  const custom = within(select).getByRole('option', { name: 'Custom device…' });
+  fireEvent.change(select, { target: { value: custom.value } });
+  expect(screen.queryByRole('button', { name: 'Save', exact: true })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Custom serial port' }), { target: { value: 'COM9' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+  await waitFor(() => expect(saveProjectConfiguration).toHaveBeenCalledWith(id,
+    { ...base, fleet: [{ ...base.fleet[0], serial_port: 'COM9' }, base.fleet[1]] }, '"rev-1"'));
+});
+
+it('keeps a saved custom serial port visible and saves a replacement and a clear', async () => {
+  const aircraft = { ...base.fleet[0], serial_port: 'COM7', baudrate: 115200 };
+  getSavedConfiguration.mockResolvedValue(response({ ...base, fleet: [aircraft, base.fleet[1]] }));
+  saveProjectConfiguration
+    .mockImplementationOnce((unused, payload) => Promise.resolve(response(payload, '"rev-2"')))
+    .mockImplementationOnce((unused, payload) => Promise.resolve(response(payload, '"rev-3"')));
+  editor();
+  const custom = await screen.findByRole('textbox', { name: 'Custom serial port' });
+  expect(custom).toHaveValue('COM7');
+  const linuxDevice = '/dev/serial/by-id/usb-Flight_Controller';
+  fireEvent.change(custom, { target: { value: '' } });
+  expect(custom).toBeInTheDocument();
+  fireEvent.change(custom, { target: { value: linuxDevice } });
+  const save = screen.getByRole('button', { name: 'Save', exact: true });
+  fireEvent.click(save);
+  await waitFor(() => expect(saveProjectConfiguration).toHaveBeenNthCalledWith(1, id,
+    { ...base, fleet: [{ ...aircraft, serial_port: linuxDevice }, base.fleet[1]] }, '"rev-1"'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Backup' })).toBeEnabled());
+  const row = screen.getByRole('button', { name: 'Details for aircraft 1' });
+  fireEvent.click(row);
+  fireEvent.click(row);
+  expect(screen.getByRole('textbox', { name: 'Custom serial port' })).toHaveValue(linuxDevice);
+  const select = screen.getByRole('combobox', { name: 'Serial port' });
+  const none = within(select).getByRole('option', { name: 'SITL / none' });
+  fireEvent.change(select, { target: { value: none.value } });
+  expect(screen.queryByRole('textbox', { name: 'Custom serial port' })).not.toBeInTheDocument();
+  fireEvent.click(save);
+  await waitFor(() => expect(saveProjectConfiguration).toHaveBeenNthCalledWith(2, id,
+    { ...base, fleet: [{ ...aircraft, serial_port: '' }, base.fleet[1]] }, '"rev-2"'));
 });
 
 it('retains per-field drafts after review and merges them with newly saved project extensions', async () => {
@@ -429,4 +477,31 @@ it('protects a referenced aircraft and removes an independent definition without
   dialog=within(screen.getByRole('dialog',{name:'Remove H2?'}));
   fireEvent.click(dialog.getByRole('button',{name:'Remove aircraft'}));
   await waitFor(()=>expect(saveProjectConfiguration).toHaveBeenCalledWith(id,{...fleet,fleet:[base.fleet[0]],swarm:[]},'"rev-1"'));
+});
+
+it('saves a station-show capture through the reviewed project revision and reopens its provenance', async () => {
+  fetchGcsResource.mockResolvedValue({ data: { mode: 'sitl', position_ids: [3] } });
+  computeOriginResponse.mockResolvedValue({ data: {
+    status: 'success', origin: { lat: 45.1, lon: 3.2, alt: 75, source: 'drone_global_position_msl' },
+    reference: { hw_id: '1', pos_id: 3, position_timestamp_ms: 1770000000000, position_age_ms: 500 },
+    reference_max_age_ms: 15000, intended_offset: { north_m: 2, east_m: -5 },
+  } });
+  saveProjectConfiguration.mockImplementation((unused, payload) => Promise.resolve(response(payload, '"rev-2"', 2)));
+  editor();
+  fireEvent.click(await screen.findByRole('button', { name: 'Origin', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Station show' }));
+  await screen.findByRole('option', { name: 'H1 · Alpha · P3' });
+  fireEvent.change(screen.getByLabelText('Reference aircraft'), { target: { value: '1' } });
+  await screen.findByDisplayValue('45.1');
+  fireEvent.click(screen.getByRole('button', { name: 'Save origin' }));
+  await waitFor(() => expect(saveProjectConfiguration).toHaveBeenCalledWith(id, {
+    ...base, origin: { version: 2, lat: 45.1, lon: 3.2, alt: 75, alt_source: 'drone_global_position_msl',
+      reference_hw_id: 1, reference_pos_id: 3, reference_position_timestamp_ms: 1770000000000 },
+  }, '"rev-1"'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(screen.getByLabelText('Hardware ID', {exact: true})).toHaveValue('1');
+  fireEvent.click(screen.getByRole('button', { name: 'Origin', exact: true }));
+  expect(screen.getByLabelText('Altitude (m MSL)')).toHaveValue('75');
+  fireEvent.click(screen.getByText('Source · Aircraft MSL'));
+  expect(within(screen.getByRole('dialog')).getByText('1770000000000')).toBeVisible();
 });

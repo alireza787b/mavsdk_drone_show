@@ -46,19 +46,13 @@ import {
   getPromotedMissionConfigField,
   humanizeMissionConfigFieldKey,
   normalizeMissionCustomFieldKey,
+  SERIAL_PORT_OPTIONS,
   serializeMissionConfigFormState,
   validateMissionCustomFields,
 } from '../utilities/missionConfigFields';
 import { buildMissionSlotStatusPresentation, getMissionSlotEvidence } from '../utilities/missionSlotStatus';
 import { getPlotThemeColors } from '../utilities/plotThemeColors';
 import '../styles/DroneConfigCard.css';
-
-const SERIAL_PORT_OPTIONS = [
-  { value: '', label: 'SITL / none' },
-  { value: '/dev/ttyS0', label: '/dev/ttyS0 (Raspberry Pi 4)' },
-  { value: '/dev/ttyAMA0', label: '/dev/ttyAMA0 (Raspberry Pi 5)' },
-  { value: '/dev/ttyTHS1', label: '/dev/ttyTHS1 (Jetson)' },
-];
 
 const BAUDRATE_OPTIONS = [
   { value: '0', label: '0 (SITL / no serial)' },

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ConfirmDialog } from '../ui';
-import { validateAircraftEdits } from './projectAircraftFields';
+import { validNewAircraftId, validateAircraftEdits } from './projectAircraftFields';
 
 function nextId(fleet, key) {
   const used = new Set(fleet.map(row => Number(row[key])));
@@ -64,7 +64,6 @@ export default function ProjectMembership({
       />
     );
   }
-  const positive = value => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value));
   const row = { hw_id: Number(hardware), pos_id: Number(slot), ip: ip.trim(), mavlink_port: Number(port) };
   if (callsign.trim()) row.callsign = callsign.trim();
   const duplicateId = config.fleet.some(item => String(item.hw_id) === hardware);
@@ -82,7 +81,7 @@ export default function ProjectMembership({
     ])
   );
   const invalid =
-    !positive(hardware) || !positive(slot) || duplicateId || duplicateSlot || connection.errors.size > 0;
+    !validNewAircraftId(hardware) || !validNewAircraftId(slot) || duplicateId || duplicateSlot || connection.errors.size > 0;
   return (
     <ConfirmDialog
       open
