@@ -194,6 +194,7 @@ describe('FleetEnrollmentPage', () => {
     const dialog = within(screen.getByRole('dialog'));
     const submit = dialog.getByRole('button', { name: 'Enroll aircraft' });
     expect(submit).toBeDisabled();
+    expect(dialog.getByRole('radio', { name: label }).closest('label').textContent).not.toContain(interfaceName);
     expect(dialog.queryByRole('radio', { name: 'Saved aircraft address' })).not.toBeInTheDocument();
     expect(dialog.queryByRole('radio', { name: 'Reported address' })).not.toBeInTheDocument();
     fireEvent.click(dialog.getByRole('radio', { name: label }));
@@ -202,6 +203,18 @@ describe('FleetEnrollmentPage', () => {
     await waitFor(() => expect(acceptFleetCandidate).toHaveBeenCalledWith('real:node-101', expect.objectContaining({
       ip, endpoint_review: { node_uuid: 'node-101', hw_id: '101', runtime_mode: 'real', interface: interfaceName },
     }), undefined));
+  });
+
+  test('names the interfaces when two local networks need distinguishing', () => {
+    const report = interfaceCandidate.endpoint_report;
+    const addresses = [...report.addresses, { interface: 'wlan0', network: 'lan', ip: '192.0.2.30' }];
+    mockFetch({ candidates: [{ ...interfaceCandidate, endpoint_report: { ...report, addresses } }], config: [] });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Enroll aircraft' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('LAN · eth0')).toBeVisible();
+    expect(dialog.getByText('LAN · wlan0')).toBeVisible();
+    expect(dialog.getByText('VPN')).toBeVisible();
   });
 
   test.each([undefined, '192.168.1.101'])('one current address has a compact review with saved address %s', async saved => {

@@ -375,4 +375,20 @@
 .fleet-enrollment-route > summary { cursor: pointer; padding: .2rem 0; }
 .fleet-enrollment-route > summary span { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .fleet-enrollment-route > summary code { display: block; margin-top: .5rem; font: inherit; font-variant-numeric: tabular-nums; }
-.fleet-enrollment-form-grid .fleet-address-choice { grid-column: 1 / -1; margin-top: 0; }
+.fleet-enrollment-form-grid .fleet-address-choice {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 0;
+}
+.fleet-enrollment-form-grid .fleet-address-choice legend {
+  padding: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+.fleet-enrollment-form-grid .fleet-address-choice label { min-height: 44px; }
+.fleet-enrollment-form-grid .fleet-address-choice label code { font-variant-numeric: tabular-nums; }
+.fleet-enrollment-form-grid .fleet-address-choice input:focus-visible,
+.fleet-enrollment-route > summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }

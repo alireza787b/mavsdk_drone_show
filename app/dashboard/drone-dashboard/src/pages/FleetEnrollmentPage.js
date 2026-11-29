@@ -434,11 +434,13 @@ function FleetEnrollmentPage() {
   const candidateIdentity = JSON.stringify([selectedCandidate?.candidate_id, selectedCandidate?.node_uuid,
     selectedCandidate?.hw_id, selectedCandidate?.runtime_mode]);
   const endpointReport = selectedCandidate?.endpoint_report;
-  const observed = (endpointReport?.addresses || []).map(entry => ({
-    ...entry,
-    id: 'observed:' + entry.interface + ':' + entry.ip,
-    label: (entry.network === 'vpn' ? 'VPN' : 'LAN') + ' · ' + entry.interface,
-  }));
+  const interfaces = endpointReport?.addresses || [];
+  const observed = interfaces.map(entry => {
+    const network = entry.network === 'vpn' ? 'VPN' : 'LAN';
+    const label = network + ' · ' + entry.interface;
+    const needsInterface = interfaces.some(other => other.network === entry.network && other.interface !== entry.interface);
+    return { ...entry, id: 'observed:' + entry.interface + ':' + entry.ip, label, displayLabel: needsInterface ? label : network };
+  });
   const supportsEndpointObservation = selectedCandidate?.endpoint_observation_supported;
   const addressDraft = dialogState.address;
   const getAddressProps = (mode, target) => ({
