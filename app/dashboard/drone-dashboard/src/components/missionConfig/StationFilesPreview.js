@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FaMapMarkerAlt, FaNetworkWired, FaRegFileAlt } from 'react-icons/fa';
+import { FaChevronRight, FaMapMarkerAlt, FaNetworkWired, FaRegFileAlt } from 'react-icons/fa';
 import { TbDrone } from 'react-icons/tb';
 import { fetchGcsResource } from '../../services/gcsApiService';
 import { ConfirmDialog, StatusBadge } from '../ui';
@@ -31,6 +31,7 @@ const fieldLabels = { hw_id: 'Hardware ID', pos_id: 'Slot', ip: 'IP address', fo
   lat: 'Latitude', lon: 'Longitude', alt: 'Altitude' };
 
 const nonnegativeInteger = value => Number.isSafeInteger(value) && value >= 0;
+const isHardwareId = value => nonnegativeInteger(value) || (typeof value === 'string' && /^[1-9]\d*$/.test(value));
 const strings = values => Array.isArray(values) && values.every(value => typeof value === 'string');
 const fieldLabel = field => Object.hasOwn(fieldLabels, field) ? fieldLabels[field] : field.replace(/[_-]/g, ' ');
 
@@ -45,7 +46,7 @@ function isPreview(data, projectId) {
         && item.unsupported_fields.every(field => typeof field?.field === 'string' && nonnegativeInteger(field.occurrences))))
       && nonnegativeInteger(item.difference_count) && Array.isArray(item.differences)
       && item.differences.length <= item.difference_count && item.differences.every(change => change
-        && (change.hw_id === null || nonnegativeInteger(change.hw_id)) && Object.hasOwn(changeLabels, change.change)
+        && (change.hw_id === null || isHardwareId(change.hw_id)) && Object.hasOwn(changeLabels, change.change)
         && strings(change.fields)));
 }
 
@@ -66,7 +67,7 @@ function PreviewDomain({ report }) {
         {report.sources.length > 0 && <p><code>{report.sources.join(', ')}</code></p>}
         {report.detail && <p>{report.detail}</p>}
         {report.unsupported_fields?.length > 0 && <details>
-          <summary>Unsupported fields ({report.unsupported_fields.length})</summary>
+          <summary><FaChevronRight aria-hidden="true" />Unsupported fields ({report.unsupported_fields.length})</summary>
           <ul className="station-files-preview__changes">
             {report.unsupported_fields.map(({ field, occurrences }) => <li key={field}>
               {fieldLabel(field)} · {occurrences} {occurrences === 1 ? 'occurrence' : 'occurrences'}
@@ -75,7 +76,7 @@ function PreviewDomain({ report }) {
         </details>}
         {comparisonLabels[report.comparison] && <p>{comparisonLabels[report.comparison]}</p>}
         {report.difference_count > 0 && <details>
-          <summary>Review differences ({report.difference_count})</summary>
+          <summary><FaChevronRight aria-hidden="true" />Review differences ({report.difference_count})</summary>
           {report.differences.length > 0 && <ul className="station-files-preview__changes">
             {report.differences.map(change => <li key={change.hw_id ?? report.domain}>
               <strong>{change.hw_id === null ? label : 'H' + change.hw_id}</strong>

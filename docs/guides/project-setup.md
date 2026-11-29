@@ -14,6 +14,12 @@ Open **Project Setup** in the sidebar. Choose **Open sample** to try the public 
 
 If another operator edits the same project first, choose **Review changes**. Compare the stored value with your draft before saving again.
 
+### Compare station files in the local migration rehearsal
+
+From **Projects**, choose **Preview station files** to see the station’s fleet entries, swarm assignments and origin. Open a saved project and choose the same action to compare its latest saved revision. Expand **Review differences** to see which aircraft and fields differ.
+
+To try a database save, open the sample, change the callsign for H2, choose **Save**, then reload. Open the preview again. The Fleet row identifies H2’s callsign change. A missing or unsupported source has its own status. Closing the preview leaves the original files in place. **Station setup** still edits the active station through its existing file workflow.
+
 ### Try assigning a saved revision on the local bench
 
 In the catalog rehearsal, open a saved project and choose **Assign saved revision**.

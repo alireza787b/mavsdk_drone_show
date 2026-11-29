@@ -36,6 +36,9 @@ jobs:
           python3 tools/generate_simurgh_docs_index.py --check
           python3 tools/audit_mds_env_registry.py
 
+      - name: Check station migration preview
+        run: python -m pytest -q -o addopts= tools/rehearsals/migration
+
       - name: Run Simurgh and validation safety tests
         run: |
           pytest \

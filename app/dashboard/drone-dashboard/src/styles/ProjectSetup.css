@@ -84,6 +84,8 @@
 .station-files-preview__count { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .station-files-preview__details p { margin: .25rem 0 0; }
 .station-files-preview__details summary { width: fit-content; padding-block: .25rem; cursor: pointer; color: var(--color-text-primary); }
+.station-files-preview__details summary svg { color: var(--color-primary); font-size: .7rem; }
+.station-files-preview__details details[open] > summary svg { transform: rotate(90deg); }
 .station-files-preview__details summary:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 .station-files-preview__changes { padding-inline-start: 1.15rem; margin: .15rem 0 .25rem; }
 @media (max-width: 680px) {

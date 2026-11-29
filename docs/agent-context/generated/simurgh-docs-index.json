@@ -1,5 +1,5 @@
 {
-  "chunk_count": 900,
+  "chunk_count": 901,
   "chunks": [
     {
       "audience": "developer",
@@ -6663,9 +6663,28 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
+      "content_hash": "5566cf6c1495b648d659e8776d88cdc822af672c3c677d0f776c9b6516d52e37",
+      "heading": "Compare station files in the local migration rehearsal",
+      "id": "mds.project_setup:003-01-compare-station-files-in-the-local-migration-rehearsal",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/project-setup.md",
+      "resource_id": "mds.project_setup",
+      "route_hint": "/mission-config",
+      "summary": "Edit a saved project, review concurrent changes and transfer a copy between ground stations.",
+      "tags": [
+        "project",
+        "configuration"
+      ],
+      "text": "### Compare station files in the local migration rehearsal\n\nFrom **Projects**, choose **Preview station files** to see the station’s fleet entries, swarm assignments and origin. Open a saved project and choose the same action to compare its latest saved revision. Expand **Review differences** to see which aircraft and fields differ.\n\nTo try a database save, open the sample, change the callsign for H2, choose **Save**, then reload. Open the preview again. The Fleet row identifies H2’s callsign change. A missing or unsupported source has its own status. Closing the preview leaves the original files in place. **Station setup** still edits the active station through its existing file workflow.",
+      "title": "Project Setup"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "content_hash": "09649eb30ac504dde0762725ef8a4376e818d3a23abe37cb581cfbc40936debf",
       "heading": "Try assigning a saved revision on the local bench",
-      "id": "mds.project_setup:003-01-try-assigning-a-saved-revision-on-the-local-bench",
+      "id": "mds.project_setup:004-01-try-assigning-a-saved-revision-on-the-local-bench",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -6684,7 +6703,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "content_hash": "27a6b59f8b843d9cfc06962c8d94493551d7baeed3c9b92b7d7926447abd3c29",
       "heading": "Transfer to another station",
-      "id": "mds.project_setup:004-01-transfer-to-another-station",
+      "id": "mds.project_setup:005-01-transfer-to-another-station",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -17901,8 +17920,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "chunk_count": 4,
-      "content_hash": "a9823811e0041e12bf2aa928aa1fad90949980eb29ce10a6af1ff0d9e551915a",
+      "chunk_count": 5,
+      "content_hash": "498f7ce53c8ce398f46be9f47fed4bcf02217139faf676d33b1f5eb65fb93c66",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",

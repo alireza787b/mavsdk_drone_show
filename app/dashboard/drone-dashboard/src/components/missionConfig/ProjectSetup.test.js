@@ -43,8 +43,11 @@ const previewResponse = (projectId = null) => {
     domains: [
       domain('fleet', {
         sources: ['config_sitl.json'], state: 'ready', count: 3, detail: 'Read version 1 JSON.',
-        ...(projectId && { comparison: 'different', difference_count: 1,
-          differences: [{ hw_id: 2, fields: ['pos_id'], change: 'changed' }] }),
+        ...(projectId && { comparison: 'different', difference_count: 2,
+          differences: [
+            { hw_id: 2, fields: ['pos_id'], change: 'changed' },
+            { hw_id: '9007199254740993', fields: [], change: 'station_only' },
+          ] }),
       }),
       domain('swarm', {}),
       domain('origin', { sources: ['origin.json'], state: 'unsupported', detail: 'This origin format is unsupported.',
@@ -250,11 +253,12 @@ it('compares station files with the open saved project after draft edits are cle
   fireEvent.change(callsign, { target: { value: 'Alpha' } });
   fireEvent.click(preview);
   const dialog = within(screen.getByRole('dialog', { name: 'Preview station files' }));
-  const differences = await dialog.findByText('Review differences (1)');
+  const differences = await dialog.findByText('Review differences (2)');
   expect(dialog.getByText('Test project')).toBeVisible();
   expect(dialog.getByText('H2')).not.toBeVisible();
   fireEvent.click(differences);
   expect(dialog.getByText('H2')).toBeVisible();
+  expect(dialog.getByText('H9007199254740993')).toBeVisible();
   expect(dialog.getByText('· Slot')).toBeVisible();
   expect(fetchGcsResource).toHaveBeenCalledWith(migrationEndpoint, {
     params: { project_id: id }, signal: expect.any(AbortSignal), timeout: 8000,
