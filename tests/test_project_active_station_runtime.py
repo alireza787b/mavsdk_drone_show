@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import config
+from api_routes.configuration import create_configuration_router
 from api_routes.swarm import create_swarm_router
 from formation_watch import FormationWatch, snapshot
 from src.project_data.active_station import ActiveStationStore, build_staged_database
@@ -47,6 +48,37 @@ def test_sqlite_backend_requires_prepared_database(tmp_path, monkeypatch):
     monkeypatch.setenv("MDS_ACTIVE_CONFIG_BACKEND", "other")
     with pytest.raises(ValueError, match="MDS_ACTIVE_CONFIG_BACKEND"):
         config._open_active_station()
+
+
+@pytest.mark.parametrize("backend", ["files", "sqlite"])
+def test_roster_put_uses_revision_of_the_rows_reviewed_by_the_editor(store, monkeypatch, backend):
+    if backend == "files":
+        monkeypatch.setattr(config, "_ACTIVE_STATION", None)
+    original = [{"hw_id": 1, "pos_id": 1, "callsign": "North", "maintenance_tag": "N1"}]
+    config.save_config(original)
+    deps = SimpleNamespace(Params=config.Params, load_config=config.load_config, save_config=config.save_config,
+                           validate_and_process_config=lambda rows, mode: {"updated_config": rows},
+                           active_station_store=config.active_station_store, log_system_event=lambda *_: None,
+                           log_system_error=lambda *_: None)
+    app = FastAPI()
+    app.include_router(create_configuration_router(deps))
+    url = "/api/v1/config/fleet"
+    with TestClient(app) as client:
+        first = client.get(url)
+        assert first.status_code == 200
+        review = {"If-Match": first.headers["etag"]}
+        newer = [{**original[0], "maintenance_tag": "N2"}]
+        config.save_config(newer)
+        draft = [{**original[0], "callsign": "West"}]
+        assert client.put(url, json=draft, headers=review).status_code == 412
+        assert config.load_config() == newer
+        latest = client.get(url).headers["etag"]
+        assert latest != review["If-Match"]
+        assert client.put(url, json=draft, headers={"If-Match": "W/" + latest}).status_code == 412
+        merged = [{**newer[0], "callsign": "West"}]
+        assert client.put(url, json=merged, headers={"If-Match": latest}).status_code == 200
+        assert config.load_config() == merged
+        assert client.put(url, json=original).status_code == 200
 
 
 def test_competing_patch_cannot_erase_newer_metadata(store):

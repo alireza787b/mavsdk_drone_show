@@ -69,8 +69,9 @@ export default class ObservationResource {
     this.controller = controller;
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
+      const requestStartedAt = performance.now();
       const response = await this.load({ signal: controller.signal, timeout: 10000 });
-      if (this.running && this.generation === generation && !this.wsHealthy && this.wsRevision === wsRevision) this.install(response, 'http');
+      if (this.running && this.generation === generation && !this.wsHealthy && this.wsRevision === wsRevision) this.install(response, 'http', requestStartedAt);
     } catch (error) {
       if (this.running && this.generation === generation && !this.wsHealthy && this.wsRevision === wsRevision) {
         if (error?.response?.status === 401) window.dispatchEvent(new Event('mds:auth-required'));
@@ -82,7 +83,7 @@ export default class ObservationResource {
       if (this.controller === controller) { this.controller = null; this.inFlight = false; this.schedulePoll(); }
     }
   }
-  install(response, transport) {
+  install(response, transport, requestStartedAt = null) {
     const data = response?.data;
     if (!data || typeof data !== 'object') throw new Error('Observation snapshot is invalid');
     if (data.protocol_version !== undefined) {
@@ -96,7 +97,7 @@ export default class ObservationResource {
       }
       this.cursor = { id: data.stream_id, sequence: data.sequence };
     }
-    this.emit({ response, error: null, loading: false, receivedAtMs: Date.now(), receivedAtMonotonicMs: performance.now(), consecutiveFailures: 0, transport });
+    this.emit({ response, requestStartedAt, error: null, loading: false, receivedAtMs: Date.now(), receivedAtMonotonicMs: performance.now(), consecutiveFailures: 0, transport });
     return true;
   }
   closeSocket() {

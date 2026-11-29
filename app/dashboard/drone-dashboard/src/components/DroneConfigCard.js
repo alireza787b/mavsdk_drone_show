@@ -1380,10 +1380,10 @@ const DroneEditForm = memo(function DroneEditForm({
           <button
             className="action-button success"
             onClick={handleSaveRequest}
-            data-help="Save changes"
-            aria-label="Save changes"
+            data-help="Update draft"
+            aria-label="Update draft"
           >
-            <FaSave /> Save
+            <FaSave /> Update draft
           </button>
           <button
             className="action-button secondary"

@@ -18,7 +18,7 @@ export default function useFetch(endpoint, interval = null) {
   const own = usePollingResource(load, interval, endpoint, Boolean(endpoint && !name));
   const resource = name ? shared : own;
   return useMemo(() => ({ data: endpoint ? resource.response?.data ?? null : null,
-    meta: resource.response ? { receivedAtMs: resource.receivedAtMs, serverNowMs: extractServerNowMs(resource.response.headers || {}) } : null,
+    meta: resource.response ? { etag: resource.response.headers?.etag, requestStartedAt: resource.requestStartedAt, receivedAtMs: resource.receivedAtMs, serverNowMs: extractServerNowMs(resource.response.headers || {}) } : null,
     error: endpoint ? resource.error : null, loading: Boolean(endpoint && resource.loading), refresh: resource.refresh,
   }), [endpoint, resource]);
 }

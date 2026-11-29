@@ -21,7 +21,7 @@ describe('DroneConfigCard', () => {
     expect(screen.getByText(drone.gcs_ip)).toBeVisible();
     expect(screen.queryByDisplayValue(drone.gcs_ip)).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: 'IP Address' }), { target: { value: '192.0.2.12' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Update draft' }));
     expect(saveChanges).toHaveBeenCalledWith('1', { ...drone, ip: '192.0.2.12', isNew: false });
   });
 

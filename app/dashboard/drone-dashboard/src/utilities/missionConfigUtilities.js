@@ -72,7 +72,7 @@ export const validateConfigWithBackend = async (configData, setLoading) => {
  *
  * NOTE: x,y positions are NOT saved — they come from trajectory files only.
  */
-export const handleSaveChangesToServer = async(configData, setConfigData, setLoading) => {
+export const handleSaveChangesToServer = async(configData, setConfigData, setLoading, { etag, onConflict } = {}) => {
     // Clean and transform the configData (preserves all fields, ensures core fields exist)
     const cleanedConfigData = configData.map(cleanDroneForBackend);
 
@@ -96,14 +96,30 @@ export const handleSaveChangesToServer = async(configData, setConfigData, setLoa
         // Show initiating toast
         toast.info('Saving configuration...', { autoClose: 2000 });
 
-        const response = await saveFleetConfigResponse(cleanedConfigData);
+        const response = await saveFleetConfigResponse(cleanedConfigData, etag ? { headers: { 'If-Match': etag } } : {});
 
         // Reload config from server to get latest saved state
-        const refreshResponse = await getFleetConfigResponse();
-        setConfigData(refreshResponse.data);
+        let refreshResponse;
+        try {
+            refreshResponse = await getFleetConfigResponse();
+        } catch {
+            toast.warn('Station changes saved. Readback is unavailable. Your draft is still open.');
+            return;
+        }
+        setConfigData(refreshResponse.data, refreshResponse.headers?.etag);
 
         toast.success(response.data.message || 'Station configuration saved.');
     } catch (error) {
+        if (error.response?.status === 412 && onConflict) {
+            toast.warn('The station fleet changed before saving. Your draft is still open.');
+            try {
+                const latest = await getFleetConfigResponse();
+                onConflict(latest.data, latest.headers?.etag);
+            } catch {
+                toast.error('Could not reload the current fleet. Your draft is still open.');
+            }
+            return;
+        }
         console.error('Error saving updated config data:', error);
 
         // Enhanced error toast
@@ -129,7 +145,7 @@ export const handleRevertChanges = async(setConfigData) => {
     if (window.confirm("Are you sure you want to reload and lose all current settings?")) {
         try {
             const response = await getFleetConfigResponse();
-            setConfigData(response.data);
+            setConfigData(response.data, response.headers?.etag);
         } catch (error) {
             console.error("Error fetching original config data:", error);
         }

@@ -3,10 +3,11 @@
 import hashlib
 import json
 import os
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Path as PathParam
+from fastapi import APIRouter, HTTPException, Path as PathParam, Request, Response
 from fastapi.responses import JSONResponse
 
 from schemas import (
@@ -21,19 +22,20 @@ from settings.deployment_profile import load_deployment_profile
 _MAX_CONNECTIVITY_PROFILE_BYTES = 256 * 1024
 
 
-def _canonical_profile_bytes(profile: dict[str, Any]) -> bytes:
-    return json.dumps(profile, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+def _json_hash(value) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
-def _profile_hash(profile: dict[str, Any]) -> str:
-    return hashlib.sha256(_canonical_profile_bytes(profile)).hexdigest()
+def _fleet_etag(rows) -> str:
+    return f'"{_json_hash(rows)}"'
 
 
 def _summarize_connectivity_profile(profile: dict[str, Any]) -> dict[str, Any]:
     profiles = profile.get("profiles")
     network_count = len(profiles) if isinstance(profiles, list) else 0
     return {
-        "profile_hash": _profile_hash(profile),
+        "profile_hash": _json_hash(profile),
         "profile_valid": True,
         "mode": profile.get("mode") if isinstance(profile.get("mode"), str) else None,
         "network_count": network_count,
@@ -149,16 +151,20 @@ def create_configuration_router(deps: Any) -> APIRouter:
             await reconciler()
 
     @router.get("/api/v1/config/fleet", response_model=list[FleetConfigEntryPayload], tags=["Configuration"])
-    async def get_config():
+    async def get_config(response: Response):
         """Get current drone configuration."""
         try:
-            return deps.load_config()
+            rows = deps.load_config()
+            response.headers["ETag"] = _fleet_etag(rows)
+            response.headers["Cache-Control"] = "private, no-cache"
+            return rows
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Error loading configuration: {exc}") from exc
 
     @router.put("/api/v1/config/fleet", response_model=ConfigUpdateResponse, tags=["Configuration"])
     async def save_config_route(
         config_data: list[FleetConfigEntryPayload],
+        request: Request,
     ):
         """Validate and save drone configuration."""
         try:
@@ -171,7 +177,16 @@ def create_configuration_router(deps: Any) -> APIRouter:
             sim_mode = getattr(deps.Params, "sim_mode", False)
             report = deps.validate_and_process_config(normalized_config, sim_mode)
 
-            deps.save_config(report["updated_config"])
+            reviewed = request.headers.get("If-Match")
+            store = getattr(deps, "active_station_store", lambda: None)() if reviewed is not None else None
+            # No network or asynchronous work between the version check and
+            # write. SQLite also fences writers from other connections.
+            with store.transaction() if store is not None else nullcontext():
+                if reviewed is not None:
+                    current = _fleet_etag(deps.load_config())
+                    if reviewed.strip() != "*" and current not in [tag.strip() for tag in reviewed.split(",")]:
+                        raise HTTPException(412, "The station fleet changed. Review the latest settings before saving.")
+                deps.save_config(report["updated_config"])
             await _reconcile_runtime_fleet()
             deps.log_system_event("✅ Configuration saved successfully", "INFO", "config")
 

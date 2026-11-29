@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import '../styles/MissionConfigWorkspace.css';
+import isEqual from 'lodash/isEqual';
+import { mergeAircraftDraft, mergeFleetDraft } from '../utilities/stationFleetDraft';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 // Components
@@ -80,8 +82,15 @@ const StationConfig = ({ onProjects }) => {
   // -----------------------------------------------------
   // State variables
   // -----------------------------------------------------
-  const [configData, setConfigData] = useState([]);
-  const [editingDroneId, setEditingDroneId] = useState(null);
+  const [fleet, setFleet] = useState({ saved: [], draft: [], conflict: false, etag: null });
+  const configData = fleet.draft;
+  const setConfigData = change => setFleet(current => ({
+    ...current, draft: typeof change === 'function' ? change(current.draft) : change,
+  }));
+  const readbacks = useRef({ next: 0, applied: 0, receivedAt: -Infinity });
+  const [editingDrone, setEditingDrone] = useState(null);
+  const editingDroneId = editingDrone?.hw_id;
+  const [reviewedConfig, setReviewedConfig] = useState(null);
 
   // Origin
   const [origin, setOrigin] = useState({ lat: null, lon: null });
@@ -132,7 +141,9 @@ const StationConfig = ({ onProjects }) => {
   // -----------------------------------------------------
   // Data Fetching using custom hooks
   // -----------------------------------------------------
-  const { data: configDataFetched } = useFetch(GCS_ROUTE_KEYS.fleetConfig);
+  const { data: configDataFetched, meta: configMeta } = useFetch(GCS_ROUTE_KEYS.fleetConfig);
+  const configRequestStartedAt = configMeta?.requestStartedAt;
+  const configEtag = configMeta?.etag ?? null;
   const { data: originDataFetched, loading: originLoading, error: originError } = useFetch(GCS_ROUTE_KEYS.origin);
   const { data: telemetryDataFetched } = useNormalizedTelemetry(GCS_ROUTE_KEYS.fleetTelemetry, 2000);
   const { data: gitStatusDataFetched } = useNormalizedTelemetry(GCS_ROUTE_KEYS.gitStatus, 20000);
@@ -181,10 +192,13 @@ const StationConfig = ({ onProjects }) => {
   // Effects: Update local state when data is fetched
   // -----------------------------------------------------
   useEffect(() => {
-    if (configDataFetched) {
-      applyNormalizedConfigData(configDataFetched);
-    }
-  }, [configDataFetched]);
+    if (!configDataFetched || configRequestStartedAt <= readbacks.current.receivedAt) return;
+    const saved = normalizeDroneConfigData(configDataFetched);
+    setFleet(current => {
+      const merged = mergeFleetDraft(current.saved, current.draft, saved);
+      return { saved, etag: configEtag, draft: merged.draft, conflict: current.conflict || merged.conflict };
+    });
+  }, [configDataFetched, configRequestStartedAt, configEtag]);
 
   useEffect(() => {
     if (
@@ -265,15 +279,20 @@ const StationConfig = ({ onProjects }) => {
       return;
     }
 
-    setConfigData((prevConfig) =>
-      prevConfig.map((drone) =>
-        normalizeComparableId(drone.hw_id) === normalizedOriginalHwId
-          ? { ...normalizedUpdatedDrone, isNew: Boolean(drone.isNew) }
-          : drone
-      )
-    );
-    setEditingDroneId(null);
-    toast.success(`${formatDroneLabel(normalizedOriginalHwId)} updated successfully.`);
+    const current = configData.find(row => row.hw_id === normalizedOriginalHwId);
+    if (!current) {
+      toast.error('This aircraft was removed from the station. Cancel the open edit to refresh.');
+      return;
+    }
+    const original = editingDrone?.hw_id === current.hw_id ? editingDrone : current;
+    const result = mergeAircraftDraft(original, { ...normalizedUpdatedDrone, isNew: current.isNew }, current);
+    if (result.conflict) {
+      toast.error('This aircraft changed on the station. Cancel the open edit to review its current settings.');
+      return;
+    }
+    setConfigData(configData.map(row => row === current ? result.row : row));
+    setEditingDrone(null);
+    toast.success(`H${normalizedUpdatedDrone.hw_id} draft updated.`);
   };
 
   const removeDrone = (hw_id) => {
@@ -312,17 +331,44 @@ const StationConfig = ({ onProjects }) => {
     handleFileChange(e, applyNormalizedConfigData);
   };
 
+  // A direct read after Save or Revert supersedes outstanding polls.
+  const receiveReadback = (rows, etag, generation, submitted) => {
+    if (generation < readbacks.current.applied) return false;
+    readbacks.current.applied = generation;
+    readbacks.current.receivedAt = performance.now();
+    const saved = normalizeDroneConfigData(rows);
+    setFleet(current => {
+      const merged = mergeFleetDraft(submitted ?? current.saved, current.draft, saved);
+      return { saved, etag: etag ?? null, draft: merged.draft, conflict: merged.conflict || (!submitted && current.conflict) };
+    });
+    return true;
+  };
+
   const handleRevertChangesWrapper = () => {
-    handleRevertChanges(applyNormalizedConfigData);
-    toast.info('All unsaved changes have been reverted.');
+    const generation = ++readbacks.current.next;
+    handleRevertChanges((rows, etag) => {
+      if (receiveReadback(rows, etag, generation, configData)) {
+        setEditingDrone(current => current === editingDrone ? null : current);
+        toast.info('Unsaved station changes reverted.');
+      }
+    });
   };
 
   const handleSaveChangesToServerWrapper = async () => {
+    if (fleet.conflict) {
+      toast.error('Station changes conflict with this draft. Use Revert to reload the fleet before saving.');
+      return;
+    }
+    if (editingDrone) {
+      toast.info('Update the draft or cancel the open aircraft edit first.');
+      return;
+    }
     try {
       // Step 1: Validate configuration and get report
       const report = await validateConfigWithBackend(configData, setLoading);
 
       // Step 2: Show review dialog with validation report
+      setReviewedConfig({ rows: configData, etag: fleet.etag });
       setValidationReport(report);
       setShowSaveReviewDialog(true);
 
@@ -335,7 +381,17 @@ const StationConfig = ({ onProjects }) => {
   const handleConfirmSave = async () => {
     // User confirmed - proceed with actual save
     setShowSaveReviewDialog(false);
-    await handleSaveChangesToServer(configData, applyNormalizedConfigData, setLoading);
+    if (fleet.conflict || !isEqual(configData, reviewedConfig.rows) || fleet.etag !== reviewedConfig.etag) {
+      toast.info('The fleet changed during review. Review the updated configuration.');
+      await handleSaveChangesToServerWrapper();
+      return;
+    }
+    const generation = ++readbacks.current.next;
+    await handleSaveChangesToServer(reviewedConfig.rows,
+      (rows, etag) => receiveReadback(rows, etag, generation, reviewedConfig.rows), setLoading, {
+        etag: reviewedConfig.etag,
+        onConflict: (rows, etag) => receiveReadback(rows, etag, generation),
+      });
   };
 
   const handleCancelSave = () => {
@@ -382,7 +438,9 @@ const StationConfig = ({ onProjects }) => {
   };
 
   // Sort config data by pos_id (show position order)
-  const sortedConfigData = [...configData].sort(
+  const cardRows = editingDrone && !configData.some(row => row.hw_id === editingDroneId)
+    ? [...configData, editingDrone] : configData;
+  const sortedConfigData = [...cardRows].sort(
     (left, right) => compareMissionIds(left.pos_id, right.pos_id)
   );
   const visibleClusters = useMemo(
@@ -683,7 +741,7 @@ const StationConfig = ({ onProjects }) => {
 
     handledRouteDroneRef.current = requestedDroneId;
     if (requestedEditMode) {
-      setEditingDroneId(requestedDroneId);
+      setEditingDrone(matchingDrone);
     }
 
     const targetNode = cardRefs.current[requestedDroneId];
@@ -864,13 +922,13 @@ const StationConfig = ({ onProjects }) => {
                 }}
               >
                 <DroneConfigCard
-                  drone={drone}
+                  drone={drone.hw_id === editingDroneId ? editingDrone : drone}
                   gitStatus={gitStatusData[drone.hw_id] || null}
                   gcsGitStatus={gcsGitStatus}
                   configData={configData}
                   availableHwIds={availableHwIds}
                   editingDroneId={editingDroneId}
-                  setEditingDroneId={setEditingDroneId}
+                  setEditingDroneId={id => setEditingDrone(id ? drone : null)}
                   saveChanges={saveChanges}
                   removeDrone={removeDrone}
                   onReplace={(hwId) => openFleetEnrollment({ replaceTargetHwId: hwId })}
