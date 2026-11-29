@@ -1,4 +1,4 @@
-"""Read the selected station's local configuration without invoking a runtime loader."""
+"""Inspect legacy station files or an explicitly supplied active station snapshot."""
 from __future__ import annotations
 
 import csv
@@ -27,6 +27,7 @@ _MODELS = {"fleet": FleetEntry, "swarm": SwarmMember, "origin": FormationOrigin}
 _CSV_SWARM_ALIASES = {"offset_n": "offset_x", "offset_e": "offset_y",
                       "offset_alt": "offset_z", "body_coord": "frame"}
 _PUBLIC_EXTENSIONS = DOCUMENTED_FLEET_FIELDS | {"x", "y", "debug_port"}
+StationPair = tuple[list[dict], list[dict]]
 
 
 @dataclass
@@ -64,7 +65,7 @@ def _directory(path: Path, *, parent=None):
         yield parent
 
 
-def _read(root, relative):
+def _read(root, relative, *, byte_limit=MAX_PAYLOAD_BYTES):
     path = Path(relative)
     with _directory(path.parent, parent=root) as parent:
         with ExitStack() as stack:
@@ -73,10 +74,10 @@ def _read(root, relative):
             before = os.fstat(fd)
             if not stat.S_ISREG(before.st_mode):
                 raise _Issue("unsupported", "Only regular station files can be reviewed.")
-            if before.st_size > MAX_PAYLOAD_BYTES:
-                raise _Issue("unsupported", "File exceeds the 1 MiB preview limit.")
+            if before.st_size > byte_limit:
+                raise _Issue("unsupported", f"File exceeds the {byte_limit}-byte station input limit.")
             with open(fd, "rb", closefd=False) as stream:
-                raw = stream.read(MAX_PAYLOAD_BYTES + 1)
+                raw = stream.read(byte_limit + 1)
             try:
                 after = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
             except FileNotFoundError:
@@ -116,9 +117,12 @@ def _inventory(unknown):
     return labels
 
 
-def _csv_rows(text, domain):
+def _csv_rows(text, domain, *, preserve_native=False):
     reader = csv.reader(io.StringIO(text, newline=""), strict=True)
-    header = [cell.strip() for cell in next(reader, [])]
+    names = next(reader, [])
+    header = [cell.strip() for cell in names]
+    if preserve_native and names != header:
+        raise _Issue("ambiguous", "A padded CSV header needs review before exact preservation.")
     if not header or any(not key for key in header):
         raise _Issue("malformed", "The CSV requires a named header row.")
     if len(set(header)) != len(header):
@@ -127,6 +131,8 @@ def _csv_rows(text, domain):
     if not required.issubset(header):
         raise _Issue("malformed", "The CSV header is missing required columns.")
     trim_fields = (set(_MODELS[domain].model_fields) - {"notes"}) | {"marker_color"} | set(_CSV_SWARM_ALIASES)
+    if preserve_native:
+        trim_fields = set()
     rows = []
     for cells in reader:
         if not cells:
@@ -152,7 +158,15 @@ def _color(value):
     return value
 
 
-def _normalize_row(domain, row, csv_input, notes):
+def normalize_legacy_fleet_transport(row):
+    """Normalize decimal legacy transport fields in a detached fleet record."""
+    for key in ("mavlink_port", "baudrate"):
+        value = row.get(key)
+        if isinstance(value, str) and value.isascii() and value.isdecimal():
+            row[key] = int(value)
+
+
+def _normalize_row(domain, row, csv_input, notes, *, sqlite_input):
     if csv_input:
         for key in {"hw_id", "follow", "pos_id", "baudrate", "mavlink_port"} & row.keys():
             if not re.fullmatch(r"[0-9]+", row[key] or "0"):
@@ -170,6 +184,8 @@ def _normalize_row(domain, row, csv_input, notes):
                         value = "body" if value == "1" else "ned"
                     _assign_alias(row, legacy, target, value)
                     notes.add("Legacy frame and offset columns use project field names.")
+    elif sqlite_input and domain == "fleet":
+        normalize_legacy_fleet_transport(row)
     if domain == "fleet" and "marker_color" in row:
         if "color" in row:
             row["color"] = _color(row["color"])
@@ -196,7 +212,10 @@ def _inspect(text, domain, path, include_custom_fields):
                 raise _Issue("unsupported", "Unrecognized station wrapper version.")
             data = data.get(key)
             notes.add("Read the version 1 station wrapper.")
+    return _inspect_records(data, domain, include_custom_fields, csv_input=csv_input, notes=notes, header=header)
 
+
+def _inspect_records(data, domain, include_custom_fields, *, csv_input, notes, header, sqlite_input=False):
     if domain == "origin":
         if not isinstance(data, dict):
             raise _Issue("malformed", "The origin file requires a coordinate object.")
@@ -237,7 +256,7 @@ def _inspect(text, domain, path, include_custom_fields):
             notes.add("Converted the version 2 millisecond timestamp to UTC in memory.")
     else:
         for row in rows:
-            _normalize_row(domain, row, csv_input, notes)
+            _normalize_row(domain, row, csv_input, notes, sqlite_input=sqlite_input)
     version = configuration_schema_version(rows if domain == "fleet" else [], data if domain == "origin" else None)
     checked = validate_resource(domain, data, schema_version=version)
     if domain == "fleet":
@@ -269,6 +288,23 @@ def _source(root, path, domain, include_custom_fields):
     except (ValueError, TypeError, RecursionError, OverflowError, csv.Error):
         result = Inspection("malformed", "The file contains invalid data for this project domain.")
     result.sources = [path]
+    return result
+
+
+def _active_source(rows, domain, include_custom_fields):
+    label = f"Active station SQLite ({domain})"
+    try:
+        raw = canonical_bytes(rows)
+        # Review can modify the records in memory. Keep the reviewed source
+        # digest bound to the original snapshot, including fields changed by normalization.
+        result = _inspect_records(json.loads(raw), domain, include_custom_fields,
+                                  csv_input=False, notes=set(), header=(), sqlite_input=True)
+        result.source_digests[label] = hashlib.sha256(raw).hexdigest()
+    except _Issue as issue:
+        result = Inspection(issue.state, str(issue))
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        result = Inspection("malformed", "The active station records could not be represented as project data.")
+    result.sources = [label]
     return result
 
 
@@ -315,13 +351,21 @@ def _identity(root, relative):
         return exc.errno
 
 
-def inspect_station(code_root: Path, mode: str, *, include_custom_fields=False) -> dict[str, Inspection]:
+def inspect_station(code_root: Path, mode: str, *, include_custom_fields=False,
+                    active_pair: StationPair | None = None) -> dict[str, Inspection]:
     if mode not in ("sitl", "real"):
         raise ValueError("Expected an explicit sitl or real station mode.")
     suffix = "_sitl" if mode == "sitl" else ""
-    paths = {"fleet": [f"config{suffix}.json", f"config{suffix}.csv"],
-             "swarm": [f"swarm{suffix}.json", f"swarm{suffix}.csv"],
-             "origin": ["data/origin.json"]}
+    checked = {}
+    paths = {}
+    if active_pair is None:
+        paths.update(fleet=[f"config{suffix}.json", f"config{suffix}.csv"],
+                     swarm=[f"swarm{suffix}.json", f"swarm{suffix}.csv"])
+    else:
+        fleet, swarm = active_pair
+        checked.update(fleet=_active_source(fleet, "fleet", include_custom_fields),
+                       swarm=_active_source(swarm, "swarm", include_custom_fields))
+    paths["origin"] = ["data/origin.json"]
     if mode == "sitl":
         paths["origin"].append("data/origin.sitl.default.json")
     directory = Path(code_root).absolute()
@@ -330,13 +374,13 @@ def inspect_station(code_root: Path, mode: str, *, include_custom_fields=False) 
             raise ValueError("Invalid station directory.")
         with _directory(directory) as root:
             before = {path: _identity(root, path) for candidates in paths.values() for path in candidates}
-            checked = {name: _choose(root, name, candidates, include_custom_fields) for name, candidates in paths.items()}
+            checked.update({name: _choose(root, name, candidates, include_custom_fields) for name, candidates in paths.items()})
             for domain, candidates in paths.items():
                 sources = checked[domain].sources
                 # The packaged origin is irrelevant when an override is present.
                 consulted = candidates[:1] if domain == "origin" and sources == candidates[:1] else candidates
                 if any(_identity(root, path) != before[path] for path in consulted):
                     checked[domain] = Inspection("ambiguous", "Station files changed during review. Refresh the preview.")
-            return checked
     except (ValueError, OSError):
-        return {name: Inspection("unsupported", "The station directory could not be read safely.") for name in paths}
+        checked.update({name: Inspection("unsupported", "The station directory could not be read safely.") for name in paths})
+    return checked

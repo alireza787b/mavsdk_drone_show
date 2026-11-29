@@ -839,6 +839,7 @@ PY
         SESSION_NAME="MDS-GCS"
         MDS_MODE="real"
         MDS_DATA_ROOT="$tmpdir/external data"
+        MDS_ACTIVE_CONFIG_BACKEND=sqlite
         MDS_REPO_URL="git@github.com:demo/private.git"
         MDS_AUTH_ENABLED="true"
         MDS_API_AUTH_ENABLED="false"
@@ -849,6 +850,7 @@ PY
         tmux_prefix="$(build_tmux_runtime_env_prefix)"
         grep -q 'set-environment -t MDS-GCS MDS_MODE real' "$tmpdir/tmux.log"
         grep -Fxq "set-environment -t MDS-GCS MDS_DATA_ROOT $MDS_DATA_ROOT" "$tmpdir/tmux.log"
+        grep -Fxq "set-environment -t MDS-GCS MDS_ACTIVE_CONFIG_BACKEND sqlite" "$tmpdir/tmux.log"
         grep -q 'set-environment -t MDS-GCS MDS_REPO_URL git@github.com:demo/private.git' "$tmpdir/tmux.log"
         grep -q 'set-environment -t MDS-GCS MDS_AUTH_ENABLED true' "$tmpdir/tmux.log"
         grep -q 'set-environment -t MDS-GCS MDS_API_AUTH_ENABLED false' "$tmpdir/tmux.log"
@@ -856,9 +858,13 @@ PY
         grep -q 'set-environment -t MDS-GCS GCS_ENV production' "$tmpdir/tmux.log"
         grep -q 'set-environment -t MDS-GCS -u MDS_GIT_AUTH_TOKEN_FILE' "$tmpdir/tmux.log"
         grep -q 'export MDS_MODE=real;' <<<"$tmux_prefix"
-        unset MDS_DATA_ROOT
+        unset MDS_DATA_ROOT MDS_ACTIVE_CONFIG_BACKEND
         eval "$tmux_prefix"
         test "$MDS_DATA_ROOT" = "$tmpdir/external data"
+        test "$MDS_ACTIVE_CONFIG_BACKEND" = sqlite
+        unset MDS_ACTIVE_CONFIG_BACKEND
+        sync_tmux_session_environment "$SESSION_NAME"
+        grep -Fxq "set-environment -t MDS-GCS -u MDS_ACTIVE_CONFIG_BACKEND" "$tmpdir/tmux.log"
         grep -q 'export MDS_REPO_URL=git@github.com:demo/private.git;' <<<"$tmux_prefix"
         grep -q 'export MDS_AUTH_ENABLED=true;' <<<"$tmux_prefix"
         grep -q 'export MDS_API_AUTH_ENABLED=false;' <<<"$tmux_prefix"

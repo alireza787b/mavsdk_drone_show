@@ -66,7 +66,7 @@ from command_execution_policy import (
 from command_timeout_policy import estimate_command_tracking_timeout_ms
 from fleet_rpc import FleetRPCService
 from config import (
-    get_gcs_git_report, load_config, save_config,
+    active_station_source, active_station_store, get_gcs_git_report, load_config, save_config,
     load_swarm, save_swarm, validate_and_process_config, get_all_drone_positions
 )
 from utils import allowed_file, clear_show_directories, git_operations, zip_directory
@@ -444,7 +444,7 @@ class BackgroundServices:
 
 # Global background services instance
 background_services = BackgroundServices()
-fleet_candidate_registry = get_fleet_candidate_registry()
+fleet_candidate_registry = get_fleet_candidate_registry(station_store=active_station_store())
 
 
 def _normalize_heartbeat_first_seen(value: Any) -> Optional[int]:
@@ -850,7 +850,7 @@ async def lifespan(app: FastAPI):
     # Startup - only runs in worker process
     mode = "Simulation" if Params.sim_mode else "Production"
     log_system_event(f"Starting GCS FastAPI server ({mode} mode)...", "INFO", "startup")
-    log_system_event(f"Configuration: {Params.config_file_name}, Swarm: {Params.swarm_file_name}", "INFO", "startup")
+    log_system_event(f"Active fleet and formation: {active_station_source()}", "INFO", "startup")
 
     # Load drones
     drones = load_config()
@@ -1222,8 +1222,7 @@ if __name__ == "__main__":
     print(f"  Host:    0.0.0.0")
     print(f"  Port:    {port}")
     print(f"  Reload:  {'Enabled (auto-reload on file changes)' if is_dev else 'Disabled'}")
-    print(f"  Config:  {Params.config_file_name}")
-    print(f"  Swarm:   {Params.swarm_file_name}")
+    print(f"  Active fleet and formation: {active_station_source()}")
     print(f"{'='*60}\n")
 
     uvicorn.run(

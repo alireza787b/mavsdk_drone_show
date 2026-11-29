@@ -2,8 +2,30 @@
   "version": 1,
   "entries": [
     {
+      "name": "MDS_ACTIVE_CONFIG_BACKEND",
+      "title": "Active station configuration storage",
+      "scope": "deployment",
+      "domain": "system",
+      "source_of_truth": "GCS process environment or host-local /etc/mds/gcs.env",
+      "value_type": "string",
+      "default": "files",
+      "secret": false,
+      "editable": false,
+      "ui_visibility": "advanced",
+      "restart_required": "manual",
+      "apply_action": "manual",
+      "allowed_values": ["files", "sqlite"],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": ["gcs-server/config.py", "app/linux_dashboard_start.sh"],
+      "notes": "Selects the GCS active fleet and applied formation owner at startup. Prepare the mode-specific external station database before selecting sqlite.",
+      "owner": "platform"
+    },
+    {
       "name": "MDS_DATA_ROOT",
-      "title": "External project-data directory",
+      "title": "External station data directory",
       "scope": "deployment",
       "domain": "system",
       "source_of_truth": "GCS process environment or host-local /etc/mds/gcs.env",
@@ -23,7 +45,7 @@
         "src/project_data/paths.py",
         "gcs-server/project_context.py"
       ],
-      "notes": "Optional absolute directory for saved projects outside the code checkout. Real and SITL each use a separate catalog and immutable assets. Defaults to XDG_DATA_HOME/mds or ~/.local/share/mds for the service user. Fixed at process start. Back up the catalog and referenced assets together.",
+      "notes": "Optional absolute directory outside the code checkout. Each mode owns its project catalog, immutable assets and optional active station database. Defaults to XDG_DATA_HOME/mds or ~/.local/share/mds for the service user. Fixed at process start.",
       "owner": "platform"
     },
     {

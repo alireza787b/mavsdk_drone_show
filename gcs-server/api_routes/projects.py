@@ -165,7 +165,7 @@ def create_project_router(deps) -> APIRouter:
     router = APIRouter(prefix="/api/v1/system/projects", tags=["Project library"])
     router.include_router(station_snapshot_router(
         lambda: Path(deps.BASE_DIR), deps.project_mode, lambda: deps._project_service_provider.paths,
-        require_admin_request, prefix="/station",
+        require_admin_request, prefix="/station", active_store=getattr(deps, "active_station_store", None),
     ))
     add_workspace_routes(router, deps=deps, actor=_actor, service=lambda: _service(deps), read_body=_body)
     add_bundle_transfer_routes(router, actor=_actor, service=lambda **kwargs: _service(deps, **kwargs))

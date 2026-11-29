@@ -78,7 +78,10 @@ class FormationWatch:
                     logger.warning("Formation watch cannot read a valid snapshot; retaining last revision", exc_info=True)
                 failed = True
             try:
-                await asyncio.wait_for(self.changed.wait(), timeout=self.interval)
+                # Keep the wait in this task so a simultaneous wake cannot
+                # consume cancellation when the last subscriber disconnects.
+                async with asyncio.timeout(self.interval):
+                    await self.changed.wait()
             except asyncio.TimeoutError:
                 pass
 

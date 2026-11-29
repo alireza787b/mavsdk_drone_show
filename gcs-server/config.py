@@ -12,6 +12,7 @@ import os
 import json
 import stat
 import tempfile
+from pathlib import Path
 from params import Params
 from collections import defaultdict
 
@@ -31,8 +32,40 @@ CONFIG_REQUIRED_FIELDS = {'hw_id', 'pos_id', 'ip', 'mavlink_port'}
 SWARM_REQUIRED_FIELDS = {'hw_id'}
 
 
+def _open_active_station():
+    backend = os.environ.get("MDS_ACTIVE_CONFIG_BACKEND", "files")
+    if backend == "files":
+        return None
+    if backend != "sqlite":
+        raise ValueError("MDS_ACTIVE_CONFIG_BACKEND must be files or sqlite")
+    from src.project_data.active_station import ActiveStationStore
+    from src.project_data.paths import ProjectPaths
+    paths = ProjectPaths.resolve(code_root=Path(BASE_DIR), mode=Params.runtime_mode)
+    return ActiveStationStore(paths.active_station, paths.mode)
+
+
+_ACTIVE_STATION = _open_active_station()
+
+
+def active_station_store():
+    """Return the station authority selected at process start."""
+    return _ACTIVE_STATION
+
+
+def active_station_source():
+    store = active_station_store()
+    return str(store.path) if store is not None else f"{Params.config_file_name}, {Params.swarm_file_name}"
+
+
+class FormationEditConflict(Exception):
+    """The applied formation changed while an edit was under review."""
+
+
 def load_config(file_path=None):
-    """Load fleet config from JSON. Returns list of drone dicts."""
+    """Read active fleet rows, or a caller-specified legacy JSON file."""
+    store = active_station_store() if file_path is None else None
+    if store is not None:
+        return store.read("fleet")
     path = file_path or CONFIG_FILE_PATH
     data = load_json(path)
     if isinstance(data, dict) and 'drones' in data:
@@ -43,14 +76,21 @@ def load_config(file_path=None):
 
 
 def save_config(config, file_path=None):
-    """Save fleet config as JSON with version wrapper."""
+    """Save active fleet rows or write a specified legacy file."""
+    store = active_station_store() if file_path is None else None
+    if store is not None:
+        store.write("fleet", config)
+        return
     path = file_path or CONFIG_FILE_PATH
     wrapped = {"version": 1, "drones": config}
     _save_station_json(os.path.realpath(path), wrapped)
 
 
 def load_swarm(file_path=None):
-    """Load swarm config from JSON. Returns list of assignment dicts."""
+    """Read applied formation rows, or a caller-specified legacy JSON file."""
+    store = active_station_store() if file_path is None else None
+    if store is not None:
+        return store.read("swarm")
     path = file_path or SWARM_FILE_PATH
     data = load_json(path)
     if isinstance(data, dict) and 'assignments' in data:
@@ -60,14 +100,22 @@ def load_swarm(file_path=None):
     return []
 
 
-def save_swarm(swarm, file_path=None):
-    """Save swarm config as JSON with version wrapper."""
-    path = os.path.realpath(file_path or SWARM_FILE_PATH)
-    wrapped = {"version": 1, "assignments": swarm}
-    _save_station_json(path, wrapped)
-    if path == os.path.realpath(SWARM_FILE_PATH):
-        from formation_watch import notify_formation_saved
-        notify_formation_saved()
+def save_swarm(swarm, file_path=None, *, expected=None):
+    """Save assignments, then wake station readers after the active write commits."""
+    store = active_station_store()
+    if store is not None and file_path is None:
+        from src.project_data.contracts import canonical_bytes
+        with store.transaction():
+            if expected is not None and canonical_bytes(store.read("swarm")) != canonical_bytes(expected):
+                raise FormationEditConflict("Formation changed during review. Reload before applying.")
+            store.write("swarm", swarm)
+    else:
+        path = os.path.realpath(file_path or SWARM_FILE_PATH)
+        _save_station_json(path, {"version": 1, "assignments": swarm})
+        if store is not None or path != os.path.realpath(SWARM_FILE_PATH):
+            return
+    from formation_watch import notify_formation_saved
+    notify_formation_saved()
 
 
 def _save_station_json(path, wrapped):

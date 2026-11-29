@@ -6,6 +6,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from auth_runtime import authorize_websocket
+from config import FormationEditConflict
 from formation_watch import FormationWatch, matches_etag
 
 from schemas import (
@@ -123,11 +124,23 @@ def _validate_swarm_cycle_constraints(payload: Any) -> None:
             raise HTTPException(status_code=400, detail=f"Follow update would create a cycle for hw_id={hw_id}")
 
 
-def _apply_swarm_assignment_patch(deps: Any, hw_id: int, data: dict[str, Any]) -> dict[str, Any]:
+def _persist_assignments(deps, assignments, before):
+    if getattr(deps, "active_station_store", lambda: None)() is None:
+        deps.save_swarm(assignments)
+        return
+    try:
+        deps.save_swarm(assignments, expected=before)
+    except FormationEditConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+def _apply_swarm_assignment_patch(deps: Any, hw_id: int, data: dict[str, Any], revision=None) -> dict[str, Any]:
     try:
         # Offset/frame-only edits must preserve the existing relationship.
         # Defaulting an omitted follow field to 0 silently promotes a follower.
         existing_swarm = deps.load_swarm()
+        if revision and topology_revision(existing_swarm) != revision:
+            raise HTTPException(409, "Swarm layout changed during review; reload before applying")
         existing = next((entry for entry in existing_swarm if int(entry.get("hw_id", 0)) == hw_id), None)
         if existing is None:
             raise HTTPException(status_code=404, detail=f"Swarm assignment for hw_id={hw_id} not found")
@@ -142,7 +155,7 @@ def _apply_swarm_assignment_patch(deps: Any, hw_id: int, data: dict[str, Any]) -
     if follow == hw_id:
         raise HTTPException(status_code=400, detail="A drone cannot follow itself")
 
-    swarm_data = existing_swarm
+    swarm_data = list(existing_swarm)
     if not swarm_data:
         raise HTTPException(status_code=404, detail="Swarm configuration is empty")
 
@@ -183,7 +196,7 @@ def _apply_swarm_assignment_patch(deps: Any, hw_id: int, data: dict[str, Any]) -
         updated_assignment["frame"] = frame
 
     swarm_data[assignment_index] = updated_assignment
-    deps.save_swarm(swarm_data)
+    _persist_assignments(deps, swarm_data, existing_swarm)
     deps.log_system_event(
         f"Smart Swarm assignment update saved for hw_id={hw_id}: follow={follow}",
         "INFO",
@@ -275,7 +288,7 @@ def create_swarm_router(deps: Any) -> APIRouter:
                     raise HTTPException(409, "Swarm layout changed during review; reload before applying")
                 if protected:
                     await recheck_inactive_scope(deps, protected, observations)
-                deps.save_swarm(swarm_data)
+                _persist_assignments(deps, swarm_data, before)
             deps.log_system_event("✅ Swarm configuration saved successfully", "INFO", "swarm")
 
             return SwarmConfigSaveResponse(
@@ -322,7 +335,7 @@ def create_swarm_router(deps: Any) -> APIRouter:
             async with configuration_lock(deps):
                 if payload.revision and topology_revision(deps.load_swarm() or []) != payload.revision:
                     raise HTTPException(409, "Swarm layout changed during review; reload before applying")
-                updated_assignment = _apply_swarm_assignment_patch(deps, hw_id, {"hw_id": hw_id, **data})
+                updated_assignment = _apply_swarm_assignment_patch(deps, hw_id, {"hw_id": hw_id, **data}, payload.revision)
 
             return SwarmAssignmentUpdateResponse(
                 status="success",

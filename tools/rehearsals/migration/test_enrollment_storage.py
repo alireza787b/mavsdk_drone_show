@@ -164,7 +164,7 @@ def _stage_launcher(source, destination, control_ip):
     return software
 
 
-def _start_launcher(bwrap, software, backing, scratch, phase, payload=None):
+def _start_launcher(bwrap, software, backing, scratch, phase, payload=None, *, settings_override=None, station_edit=None):
     env_file = scratch / "gcs.env"
     local_env = scratch / "local.env"
     local_env.touch()
@@ -179,6 +179,7 @@ def _start_launcher(bwrap, software, backing, scratch, phase, payload=None):
         "MDS_AUTH_ENABLED": "false",
         "MDS_API_AUTH_ENABLED": "false",
     }
+    settings.update(settings_override or {})
     env_file.write_text("".join(f"{key}={shlex.quote(str(value))}\n" for key, value in settings.items()))
     child = subprocess.run(
         [
@@ -187,7 +188,7 @@ def _start_launcher(bwrap, software, backing, scratch, phase, payload=None):
             "--bind", str(backing), str(software / "runtime_data"),
             "--bind", str(scratch), str(scratch), "--chdir", str(software), "--",
             sys.executable, "-I", "-B", str(LAUNCHER_PROBE), str(software), str(backing),
-            phase, str(scratch), os.readlink("/proc/self/ns/net"), json.dumps(payload),
+            phase, str(scratch), os.readlink("/proc/self/ns/net"), json.dumps(payload), json.dumps(station_edit),
         ],
         env={
             "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
@@ -263,3 +264,52 @@ def test_native_enrollment_launcher_upgrade_and_restart(tmp_path, bwrap, previou
         "upgraded_checkout_mountpoint_empty": True,
     }
     (scratch / "storage.json").write_text(json.dumps(storage_receipt, indent=2) + "\n")
+
+
+def test_native_launcher_active_station_sqlite_cutover_and_legacy_export(tmp_path, bwrap, previous_source):
+    from dataclasses import replace
+    from src.project_data.paths import ProjectPaths
+    from src.security.auth import AuthSettings, AuthStore
+    from tools.mds_station_data import export_station, prepare_station
+
+    previous = _stage_launcher(previous_source, tmp_path / "previous", "127.0.0.18")
+    upgraded = _stage_launcher(REPO, tmp_path / "upgraded", "127.0.0.18")
+    backing = previous / "runtime_data"
+    scratch = tmp_path / "station-receipts"
+    scratch.mkdir()
+    paths = ProjectPaths(scratch / "data", "real")
+    prepare_station(previous, paths)
+    tokens = scratch / "test-tokens.json"
+    auth = AuthStore(replace(AuthSettings.from_env(), tokens_file=tokens))
+    issued = auth.create_token("loopback-rehearsal", ["admin"], ttl_seconds=600)
+    with open(scratch / "probe-token", "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
+        file.write(issued["token"])
+    credentials = {"MDS_API_AUTH_ENABLED": "true", "MDS_API_TOKENS_FILE": tokens,
+                   "MDS_AUTH_USERS_FILE": scratch / "users.json",
+                   "MDS_AUTH_CSRF_SECRET_FILE": scratch / "csrf",
+                   "MDS_AUTH_SESSION_SECRET_FILE": scratch / "session"}
+    selection = {**credentials, "MDS_DATA_ROOT": paths.root, "MDS_ACTIVE_CONFIG_BACKEND": "sqlite"}
+    names = ["config.json", "swarm.json"]
+    source_bytes = {name: (upgraded / name).read_bytes() for name in names}
+    edit = {"callsign": "Workshop 18", "assignments": [{"hw_id": 18, "follow": 0, "field_label": "west"}]}
+    initial = _start_launcher(bwrap, previous, backing, scratch, "files-before",
+                              settings_override=credentials, station_edit={})["station"]
+    assert initial["fleet"][0].get("callsign") is None and initial["formation"]["assignments"] == []
+    announce = {"runtime_mode": "real", "hw_id": 19, "node_uuid": "rehearsal-node-19",
+                "primary_control_ip": "127.0.0.19"}
+    applied = _start_launcher(bwrap, upgraded, backing, scratch, "sqlite-save", payload=announce,
+                              settings_override=selection, station_edit=edit)["station"]
+    assert int(applied["fleet"][0]["hw_id"]) == applied["formation"]["assignments"][0]["hw_id"] == 19
+    assert applied["fleet"][0]["callsign"] == edit["callsign"]
+    assert applied["formation"]["assignments"][0]["field_label"] == "west"
+    assert _start_launcher(bwrap, upgraded, backing, scratch, "sqlite-restart",
+                           settings_override=selection, station_edit={})["station"] == applied
+    assert {name: (upgraded / name).read_bytes() for name in names} == source_bytes
+    exported = export_station(paths, tmp_path / "exported")
+    for name in names:
+        shutil.copy2(exported / name, previous / name)
+    rolled_back = _start_launcher(bwrap, previous, backing, scratch, "files-rollback",
+                                  settings_override=credentials, station_edit={})
+    assert rolled_back["station"] == applied
+    assert rolled_back["candidates"][NEW_NODE]["resolution"] == "replaced_existing"
+    assert _event_keys((backing / EVENTS).read_bytes()).count(("candidate.replaced", NEW_NODE)) == 1

@@ -294,6 +294,7 @@ function snapshotResponse(includeFields = false) {
   const result = previewResponse();
   Object.assign(result.data, { can_review_custom_fields: true, include_custom_fields: includeFields,
     candidate_etag: includeFields ? backupTag : null, snapshot_digest: includeFields ? stationDigest : null });
+  result.data.domains[0].sources = ['Active station SQLite (fleet)'];
   if (includeFields) result.data.domains[0].reviewed_fields = ['school_team'];
   return result;
 }
@@ -308,7 +309,11 @@ it('uses the existing station setup once and opens its aircraft directly', async
   editor();
   fireEvent.click(await screen.findByRole('button',{name:'Use station setup'}));
   const dialog=within(screen.getByRole('dialog'));
-  fireEvent.click(await dialog.findByRole('checkbox',{name:'Include additional fields'}));
+  const includeFields = await dialog.findByRole('checkbox',{name:'Include additional fields'});
+  expect(dialog.getByText('Station setup inventory')).toBeVisible();
+  expect(dialog.getByText('Sources')).toBeVisible();
+  expect(dialog.getByText('Active station SQLite (fleet)')).toBeInTheDocument();
+  fireEvent.click(includeFields);
   fireEvent.click(await dialog.findByRole('button',{name:'Use station setup'}));
   await waitFor(()=>expect(selectCurrentProject).toHaveBeenCalledWith(importProjectCopy.mock.calls[0][0],workspace.etag,backupTag));
   expect(fetchBlobGcsResource).toHaveBeenCalledWith(bundleEndpoint,expect.objectContaining({params:{snapshot_digest:stationDigest,include_custom_fields:true}}));

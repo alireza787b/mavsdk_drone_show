@@ -38,4 +38,6 @@ The registry retains the station’s physical identity decision. If the project 
 
 ![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)
 
-This ZIP covers the saved aircraft, formation, origin, additional fleet and origin fields, and referenced attachments. The browser transfer limit is 16 MiB compressed and expanded. Standard and custom show packages, trajectories, parameter profiles, credentials and station history are separate migration work. The legacy station tools at `/mission-config?station=1` retain the station’s JSON/CSV and runtime workflows. **Save station changes** there writes the station files. [Station file format](config-json-format.md)
+This ZIP covers the saved aircraft, formation, origin, additional fleet and origin fields, and referenced attachments. The browser transfer limit is 16 MiB compressed and expanded. Standard and custom show packages, trajectories, parameter profiles, credentials and station history are separate migration work.
+
+**Save station changes** in the station tools at `/mission-config?station=1` updates the active GCS fleet. Design Swarm’s **Apply plan** updates the active formation. On a station prepared for SQLite both saves go to its external station database. Existing file-based installations use their configured station files. [Station storage and rollback](runtime-config-sources.md#active-fleet-and-formation) · [Station file format](config-json-format.md)

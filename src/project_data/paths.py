@@ -41,6 +41,10 @@ class ProjectPaths:
         return self.root / self.mode
 
     @property
+    def active_station(self) -> Path:
+        return self.mode_root / "station" / "active.sqlite3"
+
+    @property
     def catalog(self) -> Path:
         return self.mode_root / "projects" / "catalog.sqlite3"
 

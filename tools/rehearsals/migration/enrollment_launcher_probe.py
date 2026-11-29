@@ -1,6 +1,7 @@
 """Run the documented production backend launcher and inspect its loopback API."""
 
 import http.client
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -14,14 +15,17 @@ PORT = 5030
 CANDIDATES = "/api/v1/fleet/candidates"
 
 
-def _request(method, path, payload=None):
+def _request(method, path, payload=None, *, token=None, expected=200):
     connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=2)
     body = json.dumps(payload) if payload is not None else None
     try:
-        connection.request(method, path, body, headers={"Content-Type": "application/json"})
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        connection.request(method, path, body, headers=headers)
         response = connection.getresponse()
         raw = response.read()
-        assert response.status == 200, (method, path, response.status, raw)
+        assert response.status == expected, (method, path, response.status, raw)
         return json.loads(raw)
     finally:
         connection.close()
@@ -41,10 +45,12 @@ def _wait_for_health(server):
 
 
 def main():
-    software, backing, phase, scratch, host_network, raw_payload = sys.argv[1:]
+    software, backing, phase, scratch, host_network, raw_payload, raw_station_edit = sys.argv[1:]
     software = Path(software)
     scratch = Path(scratch)
     runtime = software / "runtime_data"
+    credential = scratch / "probe-token"
+    request = partial(_request, token=credential.read_text() if credential.exists() else None)
     network = os.readlink("/proc/self/ns/net")
     interfaces = [name for _, name in socket.if_nameindex()]
     assert network != host_network and interfaces == ["lo"]
@@ -61,11 +67,29 @@ def main():
         )
         try:
             health = _wait_for_health(server)
-            result = _request("GET", f"{CANDIDATES}?include_inactive=true")
+            if credential.exists():
+                _request("GET", CANDIDATES, expected=401)
+            result = request("GET", f"{CANDIDATES}?include_inactive=true")
             assert result["runtime_mode_filter"] == "real"
             candidates = {entry["candidate_id"]: entry for entry in result["candidates"]}
             payload = json.loads(raw_payload)
-            announced = _request("POST", f"{CANDIDATES}/announce", payload) if payload else None
+            announced = request("POST", f"{CANDIDATES}/announce", payload) if payload else None
+            edit = json.loads(raw_station_edit)
+            station = None
+            if edit is not None:
+                fleet_url, formation_url = "/api/v1/config/fleet", "/api/v1/config/swarm"
+                if edit:
+                    fleet = request("GET", fleet_url)
+                    fleet[0]["callsign"] = edit["callsign"]
+                    request("PUT", fleet_url, fleet)
+                    request("PUT", formation_url, {"assignments": edit["assignments"]})
+                    if announced:
+                        replace_url = f"{CANDIDATES}/{announced['candidate_id']}/replace"
+                        replacement = {"target_hw_id": int(fleet[0]["hw_id"])}
+                        for _ in range(2):
+                            saved = request("POST", replace_url, replacement)
+                            assert saved["candidate"]["resolution"] == "replaced_existing"
+                station = {"fleet": request("GET", fleet_url), "formation": request("GET", formation_url)}
         finally:
             if server.poll() is None:
                 server.terminate()
@@ -87,6 +111,8 @@ def main():
         "health": health,
         "candidates": candidates,
         "announced": announced,
+        "station": station,
+        "authenticated": credential.exists(),
     }))
 
 

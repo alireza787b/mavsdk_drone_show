@@ -117,11 +117,11 @@ function PreviewDomain({ report }) {
   );
 }
 
-function SourceFiles({ reports }) {
+function StationSources({ reports }) {
   const rows = reports.filter(report => report.sources.length > 0);
   if (!rows.length) return null;
   return <details className="station-files-preview__details station-files-preview__sources">
-    <summary><FaChevronRight aria-hidden="true" />Source files</summary>
+    <summary><FaChevronRight aria-hidden="true" />Sources</summary>
     <ul className="station-files-preview__changes">
       {rows.map(({ domain, sources, state, detail }) => <li key={domain}>
         <strong>{domains[domain].label}</strong> · <code>{sources.join(', ')}</code>
@@ -153,7 +153,7 @@ function PreviewDialog({ title, projectId, projectName, mode, onClose, onSelect,
       ...(Object.keys(params).length && { params }),
     }).then(({ data }) => {
       if (controller.signal.aborted) return;
-      if (!isPreview(data, projectId, includeFields, mode)) throw new Error('Invalid station file preview');
+      if (!isPreview(data, projectId, includeFields, mode)) throw new Error('Invalid station setup preview');
       setReport(data);
       setCanReviewFields(Boolean(data.can_review_custom_fields || includeFields));
     }).catch(failure => {
@@ -201,7 +201,7 @@ function PreviewDialog({ title, projectId, projectName, mode, onClose, onSelect,
       if (controller.signal.aborted) return;
       if (error.response?.status === 409) {
         setPhase('changed');
-        setMessage('Station files changed. Review the updated setup.');
+        setMessage('Station setup changed. Review the updated setup.');
       } else {
         setPhase('ready');
         setMessage('Could not prepare station settings. Try again.');
@@ -217,22 +217,22 @@ function PreviewDialog({ title, projectId, projectName, mode, onClose, onSelect,
     message={<div className="station-files-preview" ref={body} tabIndex={-1}>
     <p className="station-files-preview__context">
       {projectId ? <>{report ? 'Compared with' : 'Saved project'} <strong>{projectName}</strong>
-        {report?.saved_revision != null && <> · r{report.saved_revision}</>}</> : <strong>Station file inventory</strong>}
+        {report?.saved_revision != null && <> · r{report.saved_revision}</>}</> : <strong>Station setup inventory</strong>}
       {report && <> · {report.mode === 'sitl' ? 'SITL' : 'Real mode'}</>}
     </p>
     {report ? <>
       <ul className="station-files-preview__domains">
         {report.domains.map(item => <PreviewDomain key={item.domain} report={item} />)}
       </ul>
-      <SourceFiles reports={report.domains} />
+      <StationSources reports={report.domains} />
     </> : error ? <div role="status">
-      <p>Station file preview is unavailable.</p>
+      <p>Station setup preview is unavailable.</p>
       {error.retry && <button type="button" className="operator-button operator-button--ghost" onClick={() => {
         body.current?.focus({ preventScroll: true });
         setError(null);
         setAttempt(current => current + 1);
       }}>Retry</button>}
-    </div> : <p role="status">Reading station files…</p>}
+    </div> : <p role="status">Reading station setup…</p>}
     {canReviewFields && <label className="station-files-preview__include">
       <input type="checkbox" checked={includeFields} disabled={!report || phase !== 'ready'} onChange={event => {
         setReport(null);
@@ -249,7 +249,7 @@ function PreviewDialog({ title, projectId, projectName, mode, onClose, onSelect,
 
 export default function StationFilesPreview({ projectId, projectName, mode, disabled=false, onSelect, onStation, openDialog=false, onClose }) {
   const [open,setOpen]=useState(false);
-  const title=onSelect ? 'Review station setup' : 'Compare station files';
+  const title=onSelect ? 'Review station setup' : 'Compare station setup';
   function close() {setOpen(false);onClose?.();}
   return <>
     {!openDialog && <button type="button" disabled={disabled} className={'operator-button '+(onSelect?'operator-button--primary':'operator-button--ghost')}

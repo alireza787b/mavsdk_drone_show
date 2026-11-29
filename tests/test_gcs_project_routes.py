@@ -1,4 +1,5 @@
 """Project-library API contracts without application/runtime startup wiring."""
+from contextlib import closing
 from copy import deepcopy
 from io import BytesIO
 import json
@@ -14,6 +15,7 @@ import pytest
 
 from api_routes.projects import create_project_router
 from api_routes import project_bundle_transfer
+from src.project_data.active_station import ActiveStationStore, build_staged_database
 from src.project_data.assets import AssetStore
 from src.project_data.catalog import ProjectCatalog
 from src.project_data.bundles import export_project
@@ -970,6 +972,117 @@ def test_normal_station_snapshot_preview_and_zip_review_leave_storage_intact(sto
                         json={"project_id": staged.json()["project"]["project_id"], "candidate_etag": info["candidate_etag"]})
     assert active.status_code == 200
     assert active.json()["project"]["project_id"] == staged.json()["project"]["project_id"]
+
+
+def _make_active_station(source, fleet, swarm):
+    path = source / "active.sqlite3"
+    path.touch()
+    build_staged_database(path, "sitl", fleet, swarm)
+    return ActiveStationStore(path, "sitl")
+
+
+def test_active_station_preview_uses_one_pair_and_keeps_legacy_origin(storage, tmp_path):
+    configuration = _configuration()
+    fleet, swarm, origin = (configuration[domain] for domain in ("fleet", "swarm", "origin"))
+    fleet[0].update(marker_color="#abc", mavlink_port="14551", baudrate="57600",
+                    extensions={"inspection": [False, 2, None]})
+    source = tmp_path / "station"
+    (source / "data").mkdir(parents=True)
+    legacy = source / "config_sitl.json"
+    legacy.write_text("[]")
+    (source / "swarm_sitl.json").write_text("[]")
+    origin_file = source / "data" / "origin.sitl.default.json"
+    origin_file.write_text(json.dumps(origin | {"version": 2, "alt_source": "sitl_default"}))
+    store = _make_active_station(source, fleet, swarm)
+    read_pair = Mock(wraps=store.read_pair)
+    storage.deps.BASE_DIR = source
+    storage.deps.active_station_store = Mock(return_value=SimpleNamespace(read_pair=read_pair))
+    client = _client(storage.deps)
+    url = _BASE + "/station"
+    options = {"include_custom_fields": "true"}
+    before = _state(storage)
+    database_before = store.path.read_bytes()
+
+    blocked = client.get(url + "/preview").json()
+    assert blocked["snapshot_digest"] is None and blocked["can_review_custom_fields"]
+    assert "inspection" not in str(blocked)
+    preview = client.get(url + "/preview", params=options).json()
+    domains = {domain["domain"]: domain for domain in preview["domains"]}
+    assert domains["fleet"]["sources"] == ["Active station SQLite (fleet)"]
+    assert domains["fleet"]["reviewed_fields"] == ["inspection"]
+    assert domains["swarm"]["sources"] == ["Active station SQLite (swarm)"]
+    assert domains["swarm"]["count"] == 2
+    assert domains["origin"]["sources"] == ["data/origin.sitl.default.json"]
+    assert preview["snapshot_digest"]
+    reviewed = options | {"snapshot_digest": preview["snapshot_digest"]}
+    assert read_pair.call_count == 2
+
+    legacy.write_text("changed file ignored in active mode")
+    bundle = client.get(url + "/bundle", params=reviewed)
+    assert bundle.status_code == 200, bundle.text
+    assert read_pair.call_count == 3
+    with ZipFile(BytesIO(bundle.content)) as archive:
+        envelope = json.loads(archive.read("manifest.json"))["resources"][0]["payload"]
+    assert envelope["schema_version"] == 2
+    copied = envelope["data"]
+    assert copied["fleet"][0]["extensions"] == {"inspection": [False, 2, None]}
+    assert copied["fleet"][0]["color"] == "#aabbcc"
+    assert copied["fleet"][0]["mavlink_port"] == 14551
+    assert copied["fleet"][0]["baudrate"] == 57600
+    assert copied["swarm"][1]["offset_z"] == 3.0
+    assert copied["origin"]["alt_source"] == "sitl_default"
+    assert store.path.read_bytes() == database_before
+
+    fleet[0].update(mavlink_port=14551, baudrate=57600)
+    store.write("fleet", fleet)
+    assert client.get(url + "/bundle", params=reviewed).status_code == 409
+    refreshed = client.get(url + "/preview", params=options).json()
+    assert refreshed["snapshot_digest"] != preview["snapshot_digest"]
+    assert refreshed["candidate_etag"] == preview["candidate_etag"]
+    origin_file.write_text(origin_file.read_text() + " ")
+    assert client.get(url + "/bundle", params=options | {"snapshot_digest": refreshed["snapshot_digest"]}).status_code == 409
+    assert _state(storage) == before
+
+    saved = _create(storage, configuration=copied).json()["project"]["project_id"]
+    paths = SimpleNamespace(catalog=storage.catalog.path, assets=tmp_path / "assets", mode="sitl")
+    storage.deps._project_service_provider = SimpleNamespace(paths=paths)
+    read_pair.reset_mock()
+    compared = client.get(url + "/preview", params=options | {"project_id": saved})
+    assert compared.status_code == 200, compared.text
+    assert {domain["comparison"] for domain in compared.json()["domains"]} == {"same"}
+    read_pair.assert_called_once_with()
+
+
+@pytest.mark.parametrize("failure", ["missing", "missing-table"])
+def test_missing_or_unreadable_active_station_does_not_use_legacy_files(storage, tmp_path, failure):
+    source = tmp_path / "station"
+    source.mkdir()
+    (source / "config_sitl.json").write_text(json.dumps(_configuration()["fleet"]))
+    (source / "swarm_sitl.json").write_text("[]")
+    storage.deps.BASE_DIR = source
+    store = _make_active_station(source, [], [])
+    reader = Mock(wraps=store.read_pair)
+    storage.deps.active_station_store = Mock(return_value=SimpleNamespace(read_pair=reader))
+    client = _client(storage.deps)
+    url = _BASE + "/station"
+
+    viewer = _client(storage.deps, {"role": "viewer"})
+    assert viewer.get(url + "/preview").status_code == 403
+    storage.deps.active_station_store.assert_not_called()
+    if failure == "missing":
+        store.path.unlink()
+    else:
+        with closing(sqlite3.connect(store.path)) as connection, connection:
+            connection.execute("DROP TABLE configuration")
+    for endpoint, params in [("/preview", {}), ("/bundle", {"snapshot_digest": "0" * 64})]:
+        result = client.get(url + endpoint, params=params)
+        assert result.status_code == 503
+        assert result.headers["cache-control"] == "no-store"
+        assert result.json() == {"detail": "Active station setup could not be read."}
+    assert reader.call_count == 2
+    storage.deps.active_station_store.side_effect = OSError("private-db-path")
+    assert client.get(url + "/preview").status_code == 503
+    assert reader.call_count == 2
 
 
 @pytest.mark.parametrize("legacy_count", [0, 1, 2])

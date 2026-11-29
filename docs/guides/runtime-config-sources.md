@@ -46,6 +46,32 @@ Project-library edits create revisions here. Downloading an exported project and
 station creates an independent copy there. The operational station setup is separate.
 Changing the storage path requires restarting the GCS with the intended catalog and assets in place.
 
+## Active fleet and formation
+
+Existing installations use `MDS_ACTIVE_CONFIG_BACKEND=files`. A prepared station can select `sqlite` in its host-local GCS environment. The GCS then reads and writes `<MDS_DATA_ROOT>/<real|sitl>/station/active.sqlite3`. The project plan has its own revision history. The enrollment registry, event journal and active origin keep their existing installation paths.
+
+Perform a local cutover with the GCS stopped and a backup of its station files and installation state. Use the same data root and mode as the service. For example, with the installation’s Python environment active:
+
+```sh
+python tools/mds_station_data.py prepare --mode sitl --station-root /path/to/mds --data-root /path/to/station-data
+```
+
+Preparation requires both fleet and formation. It checks the source formats and verifies the new database before publishing it. An existing database or conflicting JSON and CSV requires review. Set the host’s backend to `sqlite`, restart the GCS and check the **station** fleet and applied formation. A missing or invalid selected database produces a startup error. Normal dashboard saves require no additional operator steps.
+
+Before rolling back to file-based software, stop the station and export its current active pair to a new directory:
+
+```sh
+python tools/mds_station_data.py export --mode sitl --data-root /path/to/station-data --output /path/to/new-export
+```
+
+Install **both** exported JSON files in the stopped file-based release, retain the same physical enrollment registry and journal, select `files` and verify both resources after restart. The original checkout files represent the earlier cutover point. If export reports pending replacement delivery, restart the SQLite-backed station with its enrollment registry, resolve the reported error and stop it before exporting again. Repeat preparation and export separately for REAL and SITL where used.
+
+Companion-local caches and standalone tools that directly open the native files still require their own data. Use the stopped-station export for a controlled file-based handoff. Preparing this GCS store does not deliver files to returning devices. [Mission Config](project-setup.md)
+
+Allow a pending Enrollment **Replace** to finish on the original mode and storage before exporting or switching backends. The fleet, applied formation and replacement decision commit together. After an interruption, the station completes the corresponding registry entry and event on restart.
+
+The standalone RTK Streamer GUI, native Gazebo/SITL setup scripts and companion-local tools still read their own files. Where one of these tools is required, keep its inputs synchronized through a reviewed export or stay on file storage until its integration is qualified.
+
 ## Canonical Environment Registry
 
 The machine-readable registry is now the authoritative vocabulary for active
