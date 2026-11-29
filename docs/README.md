@@ -15,6 +15,7 @@ Welcome to the MDS documentation. This index routes operators, maintainers, and 
 | get a working SITL demo fast | [SITL Comprehensive Guide](guides/sitl-comprehensive.md) |
 | run reusable end-to-end SITL regression suites | [SITL Validation Platform](guides/sitl-validation-platform.md) |
 | understand the main dashboard and dispatch scope | [Dashboard Operator Guide](guides/dashboard-operator.md) |
+| edit a saved project or move it to another ground station | [Project Setup](guides/project-setup.md) |
 | fly a Drone Show from the dashboard | [Drone Show Guide](features/drone-show.md) |
 | run Smart Swarm from the dashboard | [Smart Swarm Guide](features/smart-swarm.md) |
 | capture spacing and operate a live formation step by step | [Smart Swarm Operator Workflow](guides/smart-swarm-field-workflow.md) |
