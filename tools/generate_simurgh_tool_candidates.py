@@ -29,6 +29,7 @@ UNSAFE_PATH_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"/api/logs/drone(?:/|$)", "drone-local log route"),
     (r"/api/logs/stream(?:/|$)", "log streaming route"),
     (r"/api/v1/auth(?:/|$)", "auth/admin route"),
+    (r"/api/v1/system/projects(?:/|$)", "private project library managed from the dashboard"),
     (r"/api/v1/simurgh/action-runs(?:/|$)", "first-party operator action-run state route"),
     (r"/api/v1/system/env/.*/apply", "environment mutation route"),
     (r"/api/v1/fleet/git-sync/(?:apply|dry-run)", "deployment sync route"),

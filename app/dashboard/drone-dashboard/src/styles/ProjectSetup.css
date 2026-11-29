@@ -1,0 +1,77 @@
+.project-setup {
+  color: var(--color-text-primary);
+  max-width: 68rem;
+  min-width: 0;
+  margin-block: var(--spacing-sm) var(--spacing-lg);
+}
+.project-setup :is(button, input):focus-visible, .project-entry:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 3px;
+}
+.project-heading, .project-actions, .project-toolbar, .project-library-list li,
+.project-aircraft-id, .project-state, .project-feedback, .saved-projects__import-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+.project-heading { padding-block: var(--spacing-md); border-bottom: 2px solid var(--color-border-primary); }
+.project-heading h2 { margin: 0; font-size: clamp(1.12rem, 2.2vw, 1.55rem); overflow-wrap: anywhere; }
+.project-heading__icon { flex-shrink: 0; display: grid; place-items: center; color: var(--color-primary); font-size: 1.45rem; }
+.project-heading__end, .project-actions__end { margin-inline-start: auto; }
+.project-toolbar, .project-actions, .saved-projects__import-actions { flex-wrap: wrap; }
+.project-setup .operator-button { min-height: 42px; border-radius: 3px; white-space: nowrap; font-size: .9rem; }
+.project-setup .operator-button svg { flex-shrink: 0; }
+.project-action, .project-icon {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+  min-height: 42px; border: 0; background: transparent; font: inherit; font-size: .9rem;
+  color: var(--color-text-secondary); cursor: pointer; padding: .4rem .55rem;
+}
+.project-action:hover, .project-icon:hover { color: var(--color-primary); background: var(--color-primary-light); }
+.project-icon { width: 42px; flex-shrink: 0; }
+.project-actions { padding-block: 1rem; border-top: 1px solid var(--color-border-primary); }
+.project-empty { display: flex; align-items: center; gap: 1.25rem; padding-block: clamp(1.75rem, 5vw, 3.5rem); }
+.project-empty > svg { width: 3.75rem; height: 3.75rem; color: var(--color-primary); stroke-width: 1.35; }
+.project-empty h3 { font-size: 1.12rem; font-weight: 500; margin: 0; }
+.project-library-list { padding: 0; list-style: none; margin: 0; max-height: 48vh; overflow: auto; }
+.project-library-list li + li { border-top: 1px solid var(--color-border-light); }
+.project-open { display: flex; align-items: center; gap: .85rem; flex: 1; min-width: 0; padding: .85rem .4rem; min-height: 3.5rem;
+  color: var(--color-text-primary); border: 0; background: transparent; text-align: left; font: inherit; cursor: pointer; }
+.project-open strong { overflow-wrap: anywhere; }
+.project-open svg { color: var(--color-text-secondary); flex-shrink: 0; }
+.project-open svg:last-child { margin-inline-start: auto; color: var(--color-primary); font-size: .8rem; }
+.project-open:hover { background: var(--color-bg-secondary); }
+.project-back { padding-inline-start: 0; }
+.project-state { font-size: .82rem; color: var(--color-success-text); margin-inline-end: .4rem; }
+.project-state.is-dirty { color: var(--color-warning-text); }
+.project-state svg { font-size: .75rem; }
+.project-section-title { display: flex; align-items: baseline; gap: .55rem; margin: 1.7rem 0 .75rem; font-size: 1.13rem; }
+.project-section-title span { color: var(--color-text-secondary); font-size: .86rem; }
+.project-fleet__head, .project-fleet__row {
+  display: grid; grid-template-columns: minmax(5.5rem, 1fr) minmax(3.5rem, .5fr) minmax(8rem, 2fr);
+  align-items: center; gap: var(--spacing-sm); padding: .6rem .65rem;
+}
+.project-fleet__head { background: var(--color-bg-secondary); color: var(--color-text-secondary); font-size: .8rem; font-weight: 600; }
+.project-fleet__row { border-bottom: 1px solid var(--color-border-light); font-variant-numeric: tabular-nums; }
+.project-aircraft-id { font-weight: 650; }
+.project-aircraft-id svg { width: 1.65rem; height: 1.65rem; color: var(--color-text-secondary); }
+.project-slot { color: var(--color-text-secondary); font-size: .9rem; }
+.project-fleet input, .saved-project-review__name input { box-sizing: border-box; max-width: 100%; width: 100%; min-width: 0;
+  padding: .55rem .7rem; min-height: 42px; border: 1px solid var(--color-border-primary); border-radius: 2px;
+  color: var(--color-text-primary); background: var(--operator-control-background); font: inherit; }
+.project-fleet small, .saved-project-review__name span { display: block; color: var(--color-text-secondary); font-size: .8rem; padding-block: .3rem; }
+.project-feedback, .saved-projects__state { flex-wrap: wrap; color: var(--color-text-secondary); margin-block: .65rem; }
+.saved-projects__import { display: flex; gap: var(--spacing-sm); align-items: center; flex-wrap: wrap; }
+.saved-projects__filename { overflow-wrap: anywhere; }
+.saved-project-review { min-width: 0; }
+.saved-project-review__items { padding-inline-start: 1rem; }
+.saved-project-review__items small { display: block; }
+@media (max-width: 680px) {
+  .project-heading { flex-wrap: wrap; }
+  .project-toolbar { width: 100%; margin-inline-start: 0; }
+  .project-toolbar .project-state { margin-inline-end: auto; }
+  .project-setup .operator-button { padding-inline: .62rem; }
+}
+@media (max-width: 420px) {
+  .project-fleet__head, .project-fleet__row { grid-template-columns: 4.6rem 2.5rem minmax(0,1fr); gap: .35rem; padding-inline: .2rem; }
+  .project-aircraft-id { gap: .3rem; }
+}

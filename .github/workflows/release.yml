@@ -103,6 +103,8 @@ jobs:
             tests/test_drone_api_http.py \
             tests/test_env_registry.py \
             tests/test_gcs_core_routes.py \
+            tests/test_gcs_project_routes.py \
+            tests/test_project_*.py \
             tests/test_gcs_dashboard_service_script.py \
             tests/test_generate_release_notes.py \
             tests/test_gcs_simurgh_assistant.py \
@@ -171,6 +173,8 @@ jobs:
           npm ci
           CI=true npm test -- --runInBand --watchAll=false --runTestsByPath \
             src/pages/SimurghOperatorPage.test.js \
+            src/pages/MissionConfig.test.js \
+            src/components/missionConfig/Project*.test.js \
             src/components/logs/FlightLogsWorkspace.test.js \
             src/features/log-workspace/useUlogTransfers.test.js \
             src/services/gcsApiService.test.js \
@@ -454,6 +458,8 @@ jobs:
           npm ci
           CI=true npm test -- --runInBand --watchAll=false --runTestsByPath \
             src/pages/SimurghOperatorPage.test.js \
+            src/pages/MissionConfig.test.js \
+            src/components/missionConfig/Project*.test.js \
             src/components/logs/FlightLogsWorkspace.test.js \
             src/features/log-workspace/useUlogTransfers.test.js \
             src/services/gcsApiService.test.js \

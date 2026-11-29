@@ -191,7 +191,7 @@ const SidebarMenu = ({
       label: 'Operate',
       items: [
         { to: '/', icon: FaTachometerAlt, label: 'Overview' },
-        { to: '/mission-config', icon: FaCog, label: 'Mission Config' },
+        { to: '/mission-config', icon: FaCog, label: 'Project Setup' },
         { to: '/swarm-design', icon: FaCubes, label: 'Smart Swarm' },
         { to: '/drone-show', icon: FaMagic, label: 'Drone Show' },
       ],

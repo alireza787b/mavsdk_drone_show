@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 235
+candidate_count: 245
 candidates:
 - callable: false
   classification:
@@ -5214,6 +5214,199 @@ candidates:
 - callable: false
   classification:
     default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project library managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects
+  parameters:
+  - description: ''
+    in: query
+    name: archived
+    required: false
+    schema:
+      default: false
+      title: Archived
+      type: boolean
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: list_projects_api_v1_system_projects_get
+    path: /api/v1/system/projects
+    summary: List Projects
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - keyword:download
+    - private project library managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.by.project.id.bundle
+  parameters:
+  - description: ''
+    in: path
+    name: project_id
+    required: true
+    schema:
+      title: Project Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: download_bundle_api_v1_system_projects__project_id__bundle_get
+    path: /api/v1/system/projects/{project_id}/bundle
+    summary: Download Bundle
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - configuration
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project library managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.by.project.id.configuration
+  parameters:
+  - description: ''
+    in: path
+    name: project_id
+    required: true
+    schema:
+      title: Project Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: get_configuration_api_v1_system_projects__project_id__configuration_get
+    path: /api/v1/system/projects/{project_id}/configuration
+    summary: Get Configuration
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project library managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.by.project.id.review
+  parameters:
+  - description: ''
+    in: path
+    name: project_id
+    required: true
+    schema:
+      title: Project Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: review_api_v1_system_projects__project_id__review_get
+    path: /api/v1/system/projects/{project_id}/review
+    summary: Review
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project library managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.imports.by.import.id
+  parameters:
+  - description: ''
+    in: path
+    name: import_id
+    required: true
+    schema:
+      title: Import Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: get_import_api_v1_system_projects_imports__import_id__get
+    path: /api/v1/system/projects/imports/{import_id}
+    summary: Get Import
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
     eligible_read_only_mcp_candidate: true
     inferred_risk_class: observe
     inferred_sensitivity: []
@@ -5727,6 +5920,86 @@ candidates:
     summary: Patch Swarm Assignment
     tags:
     - Swarm
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - private project library managed from the dashboard
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.patch.api.v1.system.projects.by.project.id.archive
+  parameters:
+  - description: ''
+    in: path
+    name: project_id
+    required: true
+    schema:
+      title: Project Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: PATCH
+    operation_id: archive_api_v1_system_projects__project_id__archive_patch
+    path: /api/v1/system/projects/{project_id}/archive
+    summary: Archive
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - private project library managed from the dashboard
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.patch.api.v1.system.projects.by.project.id.name
+  parameters:
+  - description: ''
+    in: path
+    name: project_id
+    required: true
+    schema:
+      title: Project Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: PATCH
+    operation_id: rename_api_v1_system_projects__project_id__name_patch
+    path: /api/v1/system/projects/{project_id}/name
+    summary: Rename
+    tags:
+    - Project library
 - callable: false
   classification:
     default_registry_exposure: exclude
@@ -8772,6 +9045,79 @@ candidates:
     inferred_sensitivity: []
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
+    - non_get_method
+    - private project library managed from the dashboard
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.post.api.v1.system.projects
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: create_project_api_v1_system_projects_post
+    path: /api/v1/system/projects
+    summary: Create Project
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - private project library managed from the dashboard
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.post.api.v1.system.projects.imports.by.import.id
+  parameters:
+  - description: ''
+    in: path
+    name: import_id
+    required: true
+    schema:
+      title: Import Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: save_import_api_v1_system_projects_imports__import_id__post
+    path: /api/v1/system/projects/imports/{import_id}
+    summary: Save Import
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
     - keyword:apply
     - non_get_method
   has_request_body: false
@@ -9338,6 +9684,47 @@ candidates:
     summary: Save Gcs Config
     tags:
     - GCS Management
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - configuration
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - private project library managed from the dashboard
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.put.api.v1.system.projects.by.project.id.configuration
+  parameters:
+  - description: ''
+    in: path
+    name: project_id
+    required: true
+    schema:
+      title: Project Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: PUT
+    operation_id: put_configuration_api_v1_system_projects__project_id__configuration_put
+    path: /api/v1/system/projects/{project_id}/configuration
+    summary: Put Configuration
+    tags:
+    - Project library
 policy:
   adapter_note: Generated candidates are independent of FastAPI-MCP/FastMCP/MCPify so the adapter can
     be swapped without changing MDS policy semantics.
@@ -9348,7 +9735,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: c15387fffce2ce6a23fa536334470dc3cb3aa7f90f2f335e2d232891d987576d
+  openapi_sha256: cae2a7e3ddd37638bb864ecad7af926f1f77ba46ae5253c4c128c00bc0e444b8
   title: GCS Server API
   version: '5.5'
 summary:

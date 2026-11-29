@@ -12,6 +12,8 @@ import OriginModal from '../components/OriginModal';
 import SaveReviewDialog from '../components/SaveReviewDialog';
 import MissionConfigAlertStack from '../components/missionConfig/MissionConfigAlertStack';
 import PendingEnrollmentPanel from '../components/missionConfig/PendingEnrollmentPanel';
+import ProjectSetup from '../components/missionConfig/ProjectSetup';
+import { useAuth } from '../contexts/AuthContext';
 import MissionConfigToolbar from '../components/missionConfig/MissionConfigToolbar';
 
 // Hooks
@@ -66,7 +68,7 @@ import {
   StatusBadge,
 } from '../components/ui';
 
-const MissionConfig = () => {
+const StationConfig = ({ onProjects }) => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const cardRefs = useRef({});
@@ -744,6 +746,7 @@ const MissionConfig = () => {
       icon={<FaClipboardList />}
       docsRoute="/mission-config"
       docsOptions={{
+        doc: { label: 'Mission Config guide', docPath: 'docs/guides/config-json-format.md' },
         repoUrl: gcsGitStatus?.remote_url || '',
         branch: gcsGitStatus?.branch || '',
       }}
@@ -756,6 +759,7 @@ const MissionConfig = () => {
       )}
     >
 
+      {onProjects && <button type="button" className="project-setup-return" onClick={onProjects}>‹ Projects</button>}
       <MissionConfigToolbar
         headline={missionWorkspaceHeadline}
         loading={loading}
@@ -992,4 +996,29 @@ const MissionConfig = () => {
   );
 };
 
-export default MissionConfig;
+export default function MissionConfig({ runtimeStatus }) {
+  const auth = useAuth();
+  const [params, setParams] = useSearchParams();
+  const libraryAvailable = !auth.loading && !auth.error && auth.authenticated && (!auth.authRequired || auth.role === 'admin');
+  const projectId = params.get('project');
+  const station = !projectId && Array.from(params.keys()).some(key => key !== 'project');
+  if (station || !libraryAvailable) {
+    return <StationConfig onProjects={libraryAvailable ? () => setParams({}) : null} />;
+  }
+  // The shell replaces mode-scoped stores on first contact and later switches.
+  // Offer project actions only after the server identifies their backing store.
+  const storeMode = runtimeStatus?.raw?.mode?.toLowerCase();
+  const storeReady = storeMode === 'real' || storeMode === 'sitl';
+  return <PageShell title="Project Setup" icon={<FaClipboardList />} docsRoute="/mission-config"
+    className="mission-config-container operator-console">
+    {storeReady ? <ProjectSetup key={projectId || 'shelf'} projectId={projectId}
+      onProject={id => setParams(id ? { project: id } : {})}
+      onStation={() => setParams({ station: '1' })} />
+      : runtimeStatus?.error || (runtimeStatus?.raw && !storeReady)
+        ? <p className="project-feedback" role="status">Project storage unavailable.
+          <button type="button" className="project-action" onClick={() => runtimeStatus.refresh()}>Retry</button>
+          <button type="button" className="project-action" onClick={() => setParams({ station: '1' })}>Station setup</button>
+        </p>
+        : <p role="status">Opening project storage…</p>}
+  </PageShell>;
+}

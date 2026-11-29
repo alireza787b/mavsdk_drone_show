@@ -1,0 +1,834 @@
+"""Project-library API contracts without application/runtime startup wiring."""
+from copy import deepcopy
+from io import BytesIO
+import json
+import sqlite3
+import threading
+from types import SimpleNamespace
+from unittest.mock import Mock
+from uuid import uuid4
+from zipfile import ZipFile
+
+from fastapi import FastAPI
+import pytest
+
+from api_routes.projects import create_project_router
+from api_routes import project_bundle_transfer
+from src.project_data.assets import AssetStore
+from src.project_data.catalog import ProjectCatalog
+from src.project_data.bundles import export_project
+from src.project_data import library_review
+from src.project_data.contracts import RevisionConflict
+from src.project_data.contracts import MAX_PAYLOAD_BYTES
+from src.project_data.service import ProjectService
+from tests.conftest import SyncASGITestClient
+
+
+_BASE = "/api/v1/system/projects"
+_ADMIN = {"role": "admin", "username": "test-admin"}
+
+
+def _configuration():
+    return {
+        "fleet": [
+            {"hw_id": 1, "pos_id": 1, "ip": "192.0.2.1", "mavlink_port": 14551},
+            {"hw_id": 2, "pos_id": 2, "ip": "192.0.2.2", "mavlink_port": 14552},
+        ],
+        "swarm": [{"hw_id": "1", "follow": "0"}, {"hw_id": "2", "follow": "1", "offset_z": 3.0}],
+        "origin": {"lat": 0.0, "lon": 0.0, "alt": 100.0, "alt_source": "manual"},
+    }
+
+
+def _creation(**changes):
+    return {"request_id": str(uuid4()), "name": "New project", "configuration": _configuration()} | changes
+
+
+def _client(deps, context=_ADMIN):
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def fixture_auth(request, call_next):
+        if context is not None:
+            request.state.mds_auth_context = deepcopy(context)
+        return await call_next(request)
+
+    app.include_router(create_project_router(deps))
+    return SyncASGITestClient(app)
+
+
+@pytest.fixture
+def storage(tmp_path):
+    catalog = ProjectCatalog(tmp_path / "projects.sqlite3")
+    assets = AssetStore(tmp_path / "assets")
+    service = ProjectService(catalog, assets)
+    getter = Mock(return_value=service)
+    deps = SimpleNamespace(get_project_service=getter, project_mode="sitl")
+    yield SimpleNamespace(catalog=catalog, assets=assets, service=service, deps=deps, client=_client(deps))
+    catalog.close()
+
+
+def _state(storage):
+    with sqlite3.connect(storage.catalog.path) as connection:
+        return {table: connection.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
+                for table in ("projects", "revisions", "current_revisions", "revision_assets",
+                              "audit_events", "notification_outbox", "project_provenance",
+                              "configuration_assignments")}
+
+
+def _create(storage, **changes):
+    response = storage.client.post(_BASE, json=_creation(**changes))
+    assert response.status_code == 201, response.text
+    return response
+
+
+_ZIP = {"Content-Type": "application/zip"}
+
+
+def _retained_assignment(storage, project_id):
+    # Historical installation references can be present in a library catalog.
+    with sqlite3.connect(storage.catalog.path) as connection:
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("INSERT INTO deployment_context VALUES (1, 'station', 'test')")
+        connection.execute(
+            "INSERT INTO configuration_assignments VALUES "
+            "('station', 1, ?, 'fleet-plan', 'default', 1, 'test', 'test')", (project_id,),
+        )
+
+
+def test_review_saved_project_covers_retained_references_without_reading_bodies(storage):
+    created = _create(storage)
+    project = created.json()["project"]
+    project_id = project["project_id"]
+    origin = storage.catalog.save_revision(project_id, "origin", {"private": "not disclosed"},
+                                           expected_revision=None, actor="test")
+    resource = str(uuid4())
+    storage.catalog.save_revision(project_id, "notes", {"detail": "not disclosed"}, resource_id=resource,
+                                  expected_revision=None, actor="test", references=[
+                                      {"domain": "origin", "resource_id": "default", "revision": origin["revision"]},
+                                  ])
+    storage.catalog.save_revision(project_id, "notes", {"changed": True}, resource_id=resource,
+                                  expected_revision=1, actor="test")
+    _retained_assignment(storage, project_id)
+    before = _state(storage)
+    response = storage.client.get(f"{_BASE}/{project_id}/review")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["etag"].startswith('"saved-project:')
+    assert response.json() == {
+        "project": project,
+        "items": [{"domain": "fleet-plan", "resource_id": "default"},
+                  {"domain": "notes", "resource_id": resource}, {"domain": "origin", "resource_id": "default"}],
+        "references": [{"target_domain": "origin", "target_resource_id": "default", "domain": "notes",
+                        "resource_id": resource, "reference_count": 1}],
+        "has_retained_assignment": True, "archived": False, "operational_adoption": False,
+    }
+    assert "not disclosed" not in response.text and "192.0.2." not in response.text
+    assert _state(storage) == before
+
+
+def test_rename_is_transactional_and_only_changes_metadata(storage):
+    original = _create(storage)
+    project = original.json()["project"]
+    project_id = project["project_id"]
+    review_url, name_url = f"{_BASE}/{project_id}/review", f"{_BASE}/{project_id}/name"
+    before = _state(storage)
+    original_tag = storage.client.get(review_url).headers["etag"]
+    assert storage.client.patch(name_url, json={"name": "Rehearsal"}).status_code == 428
+    renamed = storage.client.patch(name_url, json={"name": " Rehearsal "}, headers={"If-Match": original_tag})
+    assert renamed.status_code == 200
+    assert renamed.json() == {"project": project | {"name": "Rehearsal"}, "operational_adoption": False}
+    after = _state(storage)
+    assert all(before[t] == after[t] for t in before if t not in {"projects", "audit_events"})
+    audit = storage.catalog.audit(project_id)[-1]
+    assert (audit["action"], audit["actor"], audit["revision"]) == ("rename_project", "test-admin", 1)
+    assert storage.client.get(f"{_BASE}/{project_id}/configuration").headers["etag"] == original.headers["etag"]
+    next_tag = storage.client.get(review_url).headers["etag"]
+    assert next_tag != original_tag
+    assert storage.client.patch(name_url, json={"name": "Rehearsal"}, headers={"If-Match": next_tag}).status_code == 200
+    assert _state(storage) == after
+    assert storage.client.patch(name_url, json={"name": project["name"]}, headers={"If-Match": next_tag}).status_code == 200
+    assert storage.client.patch(name_url, json={"name": "Stale"}, headers={"If-Match": original_tag}).status_code == 409
+
+
+def test_review_cannot_return_partial_data_or_authorize_a_different_project(storage, monkeypatch):
+    project_id = _create(storage).json()["project"]["project_id"]
+    other_id = _create(storage).json()["project"]["project_id"]
+    review_url = f"{_BASE}/{project_id}/review"
+    tag = storage.client.get(review_url).headers["etag"]
+    before = _state(storage)
+    assert storage.client.patch(f"{_BASE}/{other_id}/name", json={"name": "Stale"}, headers={"If-Match": tag}).status_code == 409
+    assert storage.client.patch(f"{_BASE}/{project_id}/name", json={"name": "Bad\u0000name"},
+                                headers={"If-Match": tag}).status_code == 422
+    monkeypatch.setattr(library_review, "MAX_REVIEW_ITEMS", 0)
+    assert storage.client.get(review_url).status_code == 413
+    assert _state(storage) == before
+
+
+def test_archive_moves_only_the_reviewed_copy_and_restore_preserves_its_bundle(storage):
+    project = _create(storage, name="Rehearsal").json()["project"]
+    other = _create(storage, name="Rehearsal").json()["project"]
+    url = f"{_BASE}/{project['project_id']}"
+    tag = storage.client.get(f"{url}/review").headers["etag"]
+    bundle = storage.client.get(f"{url}/bundle").content
+    before = _state(storage)
+    archive_url = f"{url}/archive"
+    assert storage.client.patch(archive_url, json={"archived": True}).status_code == 428
+    assert storage.client.patch(archive_url, json={"archived": "true"}, headers={"If-Match": tag}).status_code == 422
+    archived = storage.client.patch(archive_url, json={"archived": True}, headers={"If-Match": tag})
+    assert archived.status_code == 200
+    assert archived.headers["cache-control"] == "no-store"
+    assert archived.json() == {"project": project, "archived": True, "operational_adoption": False}
+    assert storage.client.get(_BASE).json()["projects"] == [other]
+    assert storage.client.get(f"{_BASE}?archived=true").json()["projects"] == [project]
+    zip_response = storage.client.get(f"{url}/bundle")
+    assert zip_response.status_code == 200
+    with ZipFile(BytesIO(bundle)) as old, ZipFile(BytesIO(zip_response.content)) as new:
+        assert old.namelist() == new.namelist()
+        assert all(old.read(entry) == new.read(entry) for entry in old.namelist())
+    assert len(storage.catalog.list_projects()) == 2
+    assert storage.client.patch(archive_url, json={"archived": False}, headers={"If-Match": tag}).status_code == 409
+    review = storage.client.get(f"{url}/review")
+    assert review.json()["archived"] is True
+    restored = storage.client.patch(archive_url, json={"archived": False}, headers={"If-Match": review.headers["etag"]})
+    assert restored.status_code == 200 and restored.json()["archived"] is False
+    assert storage.client.get(f"{_BASE}?archived=true").json()["projects"] == []
+    assert storage.client.get(f"{url}/review").headers["etag"] != tag
+    after = _state(storage)
+    assert all(before[t] == after[t] for t in before if t != "audit_events")
+    assert [(a["action"], a["actor"], a["revision"]) for a in storage.catalog.audit(project["project_id"])[-2:]] == [
+        ("archive_project", "test-admin", 1), ("restore_project", "test-admin", 2),
+    ]
+    latest = storage.client.get(f"{url}/review").headers["etag"]
+    assert storage.client.patch(archive_url, json={"archived": False}, headers={"If-Match": latest}).status_code == 200
+    assert _state(storage) == after
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_saved_project_list_has_bounded_work_with_large_audit_history(storage, archived):
+    project_ids = [f"test-copy-{index:03d}" for index in range(100)]
+    archive_ids = set(project_ids[::5])
+    ordinary_events = 500 * len(project_ids)
+    db = storage.catalog._db
+    timestamp = "2000-01-01T00:00:00+00:00"
+    with storage.catalog._transaction():
+        db.executemany("INSERT INTO projects VALUES (?, 'Same display name', ?)",
+                       ((project_id, timestamp) for project_id in reversed(project_ids)))
+        db.executemany(
+            "INSERT INTO audit_events VALUES (NULL, ?, 'notes', 'default', ?, 'save', 'fixture', ?)",
+            ((project_id, revision, timestamp) for project_id in project_ids for revision in range(1, 501)),
+        )
+        db.executemany(
+            "INSERT INTO audit_events VALUES (NULL, ?, 'project-metadata', 'default', 1, 'archive_project', 'fixture', ?)",
+            ((project_id, timestamp) for project_id in sorted(archive_ids)),
+        )
+    before = db.total_changes
+    steps = 0
+    stride = 1000
+
+    def progress():
+        nonlocal steps
+        steps += stride
+        return 0
+
+    db.set_progress_handler(progress, stride)
+    try:
+        rows = library_review.list_saved_projects(storage.catalog, archived=archived)
+    finally:
+        db.set_progress_handler(None, 0)
+    assert [row["project_id"] for row in rows] == [
+        project_id for project_id in project_ids if (project_id in archive_ids) == archived
+    ]
+    # Allow ample space for one scan plus ordinary SQLite bookkeeping, but not
+    # a full history scan for every project. Avoid a host-dependent wall clock.
+    assert steps < ordinary_events * 25
+    assert db.total_changes == before
+
+
+@pytest.mark.parametrize("archived_first", [False, True])
+def test_setup_history_keeps_copies_visible_and_blocks_archiving(storage, archived_first):
+    project = _create(storage).json()["project"]
+    project_id = project["project_id"]
+    url = f"{_BASE}/{project_id}"
+    if archived_first:
+        tag = storage.client.get(f"{url}/review").headers["etag"]
+        assert storage.client.patch(f"{url}/archive", json={"archived": True}, headers={"If-Match": tag}).status_code == 200
+    earlier = storage.client.get(f"{url}/review").headers["etag"]
+    _retained_assignment(storage, project_id)
+    before = _state(storage)
+    review = storage.client.get(f"{url}/review")
+    assert review.json()["has_retained_assignment"] and not review.json()["archived"]
+    assert review.headers["etag"] != earlier
+    for tag in (earlier, review.headers["etag"]):
+        assert storage.client.patch(
+            f"{url}/archive", json={"archived": True}, headers={"If-Match": tag},
+        ).status_code == 409
+    assert storage.client.get(_BASE).json()["projects"] == [project]
+    assert storage.client.get(f"{_BASE}?archived=true").json()["projects"] == []
+    assert _state(storage) == before
+
+
+def test_project_metadata_and_review_are_admin_only(storage):
+    client = _client(storage.deps, {"role": "operator", "username": "operator"})
+    storage.deps.get_project_service.reset_mock()
+    assert client.get(f"{_BASE}/saved/review").status_code == 403
+    assert client.patch(f"{_BASE}/saved/name", json={"name": "not allowed"}).status_code == 403
+    assert client.patch(f"{_BASE}/saved/archive", json={"archived": True}).status_code == 403
+    assert client.get(f"{_BASE}?archived=true").status_code == 403
+    storage.deps.get_project_service.assert_not_called()
+
+
+
+def _bundle(storage, tmp_path, name):
+    project_id = _create(storage, name=name).json()["project"]["project_id"]
+    path = tmp_path / f"{name}.zip"
+    export_project(storage.service, project_id, path)
+    return path.read_bytes()
+
+
+def test_project_zip_import_round_trip_and_exact_receipt_recovery(storage, tmp_path):
+    contents = _bundle(storage, tmp_path, "Demo plan")
+    url = f"{_BASE}/imports/{uuid4()}"
+    missing = storage.client.get(url)
+    assert missing.status_code == 404 and missing.headers["cache-control"] == "no-store"
+    result = storage.client.post(url, content=contents, headers=_ZIP)
+    assert result.status_code == 201, result.text
+    assert result.json() == {"project": {"project_id": url.rsplit("/", 1)[1], "name": "Demo plan"},
+                             "operational_adoption": False}
+    before = _state(storage)
+    recovered = storage.client.get(url)
+    assert recovered.json() == result.json() and recovered.headers["cache-control"] == "no-store"
+    assert storage.client.post(url, content=contents, headers=_ZIP).json() == result.json()
+    assert _state(storage) == before
+    assert len(storage.catalog.list_projects()) == 2
+
+
+def test_download_then_import_on_separate_project_store_leaves_source_unchanged(storage, tmp_path):
+    created = _create(storage, name="Public demo")
+    project_id = created.json()["project"]["project_id"]
+    before = _state(storage)
+    url = f"{_BASE}/{project_id}/bundle"
+    downloaded = storage.client.get(url)
+    assert downloaded.status_code == 200
+    assert downloaded.headers["content-type"] == "application/zip"
+    assert downloaded.headers["cache-control"] == "no-store"
+    assert downloaded.headers["content-disposition"] == 'attachment; filename="mds-project.zip"'
+    assert _state(storage) == before
+    catalog = ProjectCatalog(tmp_path / "other" / "catalog.sqlite3")
+    try:
+        service = ProjectService(catalog, AssetStore(tmp_path / "other" / "assets"))
+        receiver = _client(SimpleNamespace(get_project_service=Mock(return_value=service), project_mode="sitl"))
+        copy_id = str(uuid4())
+        result = receiver.post(f"{_BASE}/imports/{copy_id}", content=downloaded.content, headers=_ZIP)
+        assert result.status_code == 201
+        assert result.json() == {"project": {"project_id": copy_id, "name": "Public demo"},
+                                 "operational_adoption": False}
+        original = created.json()["configuration"]
+        copied = receiver.get(f"{_BASE}/{copy_id}/configuration").json()["configuration"]
+        assert copied["payload"] == original["payload"]
+        assert copied["digest"] == original["digest"]
+        assert catalog._db.execute("SELECT COUNT(*) FROM configuration_assignments").fetchone()[0] == 0
+        assert _state(storage) == before
+    finally:
+        catalog.close()
+
+
+def test_download_requires_admin_and_never_creates_missing_storage():
+    getter = Mock(return_value=None)
+    deps = SimpleNamespace(get_project_service=getter, project_mode="sitl")
+    assert _client(deps, {"role": "operator", "username": "pilot"}).get(f"{_BASE}/example/bundle").status_code == 403
+    getter.assert_not_called()
+    assert _client(deps).get(f"{_BASE}/example/bundle").status_code == 404
+    getter.assert_called_once_with(create=False)
+
+
+def test_download_reports_unsupported_or_over_limit_project_without_archive(storage, monkeypatch):
+    project_id = _create(storage).json()["project"]["project_id"]
+    before = _state(storage)
+    url = f"{_BASE}/{project_id}/bundle"
+    assert storage.client.get(f"{_BASE}/nonexistent-project/bundle").status_code == 404
+    baseline = storage.client.get(url)
+    assert baseline.status_code == 200
+    monkeypatch.setattr(project_bundle_transfer, "BROWSER_BUNDLE_BYTES", len(baseline.content) - 1)
+    rejected = storage.client.get(url)
+    assert rejected.status_code == 413
+    assert rejected.headers["content-type"] == "application/json"
+    monkeypatch.setattr(project_bundle_transfer, "BROWSER_BUNDLE_BYTES", 1)
+    assert storage.client.get(url).status_code == 413
+    assert _state(storage) == before
+
+
+def test_same_import_reference_rejects_different_zip_and_preserves_copy(storage, tmp_path):
+    first = _bundle(storage, tmp_path, "First")
+    second = _bundle(storage, tmp_path, "Second")
+    url = f"{_BASE}/imports/{uuid4()}"
+    assert storage.client.post(url, content=first, headers=_ZIP).status_code == 201
+    before = _state(storage)
+    assert storage.client.post(url, content=second, headers=_ZIP).status_code == 409
+    assert storage.client.get(url).json()["project"]["name"] == "First"
+    assert _state(storage) == before
+
+
+@pytest.mark.parametrize("suffix,content,headers,expected", [
+    ("invalid", b"invalid", _ZIP, 422),
+    ("valid", b"invalid", _ZIP, 422),
+    ("valid", b"", _ZIP, 422),
+    ("valid", b"wrong data", {"Content-Type": "text/plain"}, 415),
+    ("valid", b"big payload", _ZIP | {"Content-Length": "99999999"}, 413),
+])
+def test_project_zip_import_bad_requests_do_not_initialize_store(suffix, content, headers, expected):
+    getter = Mock(return_value=None)
+    client = _client(SimpleNamespace(get_project_service=getter, project_mode="sitl"))
+    url = f"{_BASE}/imports/{uuid4() if suffix == 'valid' else suffix}"
+    response = client.post(url, content=content, headers=headers)
+    assert response.status_code == expected, response.text
+    getter.assert_not_called()
+
+
+def test_project_zip_import_rejects_over_budget_without_trusting_content_length(monkeypatch):
+    monkeypatch.setattr(project_bundle_transfer, "BROWSER_BUNDLE_BYTES", 8)
+    getter = Mock(return_value=None)
+    client = _client(SimpleNamespace(get_project_service=getter, project_mode="sitl"))
+    response = client.post(f"{_BASE}/imports/{uuid4()}", content=b"over budget",
+                           headers=_ZIP | {"Content-Length": "5"})
+    assert response.status_code == 413, response.text
+    getter.assert_not_called()
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_project_zip_routes_reject_non_admin_before_storage(method):
+    getter = Mock(return_value=None)
+    client = _client(SimpleNamespace(get_project_service=getter, project_mode="real"),
+                     {"role": "operator", "username": "viewer"})
+    response = client.request(method, f"{_BASE}/imports/{uuid4()}", content=b"invalid", headers=_ZIP)
+    assert response.status_code == 403
+    getter.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["real", "sitl"])
+def test_listing_uninitialized_library_is_read_only_and_does_not_create_store(mode):
+    getter = Mock(return_value=None)
+    deps = SimpleNamespace(get_project_service=getter, project_mode=mode)
+    response = _client(deps).get(_BASE)
+    assert response.status_code == 200
+    assert response.json() == {"mode": mode, "initialized": False, "projects": [], "operational_adoption": False}
+    getter.assert_called_once_with(create=False)
+
+
+def test_listing_existing_library_preserves_projects_and_plan(storage):
+    created = _create(storage)
+    before = _state(storage)
+    storage.deps.get_project_service.reset_mock()
+    response = storage.client.get(_BASE)
+    assert response.status_code == 200
+    assert response.json()["projects"] == [created.json()["project"]]
+    assert response.json()["initialized"] is True
+    assert response.json()["operational_adoption"] is False
+    storage.deps.get_project_service.assert_called_once_with(create=False)
+    assert _state(storage) == before
+
+
+@pytest.mark.parametrize("context", [None, {}, {"role": "viewer", "username": "viewer"},
+                                      {"role": "agent", "token_id": "agent-token"},
+                                      {"role": "operator", "username": "operator"}, {"role": "admin"}])
+@pytest.mark.parametrize("method,suffix", [("GET", ""), ("POST", ""),
+                                           ("GET", "/missing/configuration"), ("PUT", "/missing/configuration")])
+def test_every_route_requires_admin_and_an_auditable_actor(storage, context, method, suffix):
+    client = _client(storage.deps, context)
+    before = _state(storage)
+    storage.deps.get_project_service.reset_mock()
+    response = client.request(method, _BASE + suffix, json={"bad": "credential-must-not-echo"})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Admin role required for project maintenance."
+    assert "credential-must-not-echo" not in response.text
+    storage.deps.get_project_service.assert_not_called()
+    assert _state(storage) == before
+
+
+@pytest.mark.parametrize("context,actor", [
+    ({"role": "admin", "username": "named-admin"}, "named-admin"),
+    ({"role": "admin", "token_id": "admin-token"}, "admin-token"),
+    ({"kind": "disabled", "role": "admin", "username": "auth-disabled"}, "auth-disabled"),
+])
+def test_complete_create_is_atomic_and_records_existing_auth_actor(storage, context, actor):
+    client = _client(storage.deps, context)
+    request = _creation()
+    response = client.post(_BASE, json=request)
+    assert response.status_code == 201
+    result = response.json()
+    assert result["project"]["project_id"] == request["request_id"]
+    record = result["configuration"]
+    assert record["domain"] == "fleet-plan"
+    assert record["revision"] == 1
+    assert record["actor"] == actor
+    assert len(storage.catalog.audit(request["request_id"])) == 1
+    assert len(storage.catalog.pending_events()) == 1
+    storage.deps.get_project_service.assert_called_once_with(create=True)
+    assert result["operational_adoption"] is False
+    assert result["metadata"] == {
+        "project_id": request["request_id"], "desired_revision": 1, "desired_digest": record["digest"],
+        "authority": "project_catalog", "scope": "desired_data_only",
+    }
+    assert "applied" not in result and "readiness" not in result and "active_project" not in result
+    assert response.headers["etag"] == (
+        f'"project:{request["request_id"]}:fleet-plan:1:{record["digest"]}"'
+    )
+
+
+def test_get_configuration_returns_exact_desired_revision_and_etag_without_writes(storage):
+    created = _create(storage)
+    project_id = created.json()["project"]["project_id"]
+    before = _state(storage)
+    response = storage.client.get(f"{_BASE}/{project_id}/configuration")
+    assert response.status_code == 200
+    assert response.json()["configuration"] == created.json()["configuration"]
+    assert response.json()["metadata"] == created.json()["metadata"]
+    assert response.headers["etag"] == created.headers["etag"]
+    assert response.json()["operational_adoption"] is False
+    assert _state(storage) == before
+
+
+def test_put_requires_exact_reviewed_etag_and_preserves_previous_revision(storage):
+    created = _create(storage)
+    project_id = created.json()["project"]["project_id"]
+    original = created.json()["configuration"]
+    candidate = _configuration()
+    candidate["origin"]["alt"] = 125.0
+    response = storage.client.put(
+        f"{_BASE}/{project_id}/configuration", json=candidate, headers={"If-Match": created.headers["etag"]}
+    )
+    assert response.status_code == 200
+    assert response.json()["configuration"]["revision"] == 2
+    assert response.json()["configuration"]["payload"]["data"]["origin"]["alt"] == 125.0
+    assert response.headers["etag"] != created.headers["etag"]
+    assert storage.catalog.list_revisions(project_id, "fleet-plan")[0] == original
+    assert {row["hw_id"]: row["follow"] for row in
+            response.json()["configuration"]["payload"]["data"]["swarm"]} == {"1": "0", "2": "1"}
+    assert response.json()["metadata"]["scope"] == "desired_data_only"
+
+
+def test_configuration_edit_preserves_import_attachments_and_retry_reopens_edited_copy(storage):
+    # A saved edit must not drop attachments that its form cannot display.
+    created = _create(storage)
+    original = created.json()["project"]["project_id"]
+    file_data = b"public sample provenance"
+    asset = storage.service.assets.put(BytesIO(file_data))
+    storage.service.save_resource(original, "fleet-plan", _configuration(), asset_digests=(asset.sha256,),
+                                  expected_revision=1, actor="fixture")
+    source_zip = storage.client.get(f"{_BASE}/{original}/bundle").content
+    import_url = f"{_BASE}/imports/{uuid4()}"
+    headers = {"content-type": "application/zip"}
+    imported = storage.client.post(import_url, content=source_zip, headers=headers)
+    assert imported.status_code == 201
+    copy_id = imported.json()["project"]["project_id"]
+    config_url = f"{_BASE}/{copy_id}/configuration"
+    loaded = storage.client.get(config_url)
+    edited = loaded.json()["configuration"]["payload"]["data"]
+    edited["fleet"][0]["callsign"] = "Edited callsign"
+    saved = storage.client.put(config_url, json=edited, headers={"If-Match": loaded.headers["etag"]})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["configuration"]["assets"] == [asset.sha256]
+    replay = storage.client.post(import_url, content=source_zip, headers=headers)
+    assert replay.status_code == 201 and replay.json()["project"]["project_id"] == copy_id
+    assert storage.client.get(config_url).json()["configuration"]["payload"]["data"]["fleet"][0]["callsign"] == "Edited callsign"
+    with ZipFile(BytesIO(storage.client.get(f"{_BASE}/{copy_id}/bundle").content)) as archive:
+        assert archive.read(f"objects/{asset.sha256}") == file_data
+
+
+def test_app_browser_project_session_csrf_and_revision_headers(storage, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    import app_fastapi as gcs
+    from src.security.auth import AuthService, AuthSettings
+    from tests.test_mds_auth import _set_auth_env
+
+    _set_auth_env(monkeypatch, tmp_path)
+    auth = AuthService(AuthSettings.from_env())
+    auth.store.upsert_user("pilot", password="test-password", role="admin")
+    auth.store.upsert_user("reader", password="test-password", role="viewer")
+    monkeypatch.setattr(gcs, "get_project_service", storage.deps.get_project_service)
+    browser = TestClient(gcs.app)
+    origin = {"Origin": "http://localhost:3030"}
+    assert browser.get(_BASE).status_code == 401
+    browser.post("/api/v1/auth/login", json={"username": "reader", "password": "test-password"}).raise_for_status()
+    assert browser.get(_BASE).status_code == 403
+    login = browser.post("/api/v1/auth/login", json={"username": "pilot", "password": "test-password"})
+    csrf = {"X-MDS-CSRF-Token": login.json()["csrf_token"]}
+    assert browser.post(_BASE, json=_creation()).status_code == 403
+    project = browser.post(_BASE, json=_creation(), headers=origin | csrf)
+    assert project.status_code == 201, project.text
+    route = f"{_BASE}/{project.json()['project']['project_id']}/configuration"
+    original = browser.get(route, headers=origin)
+    exposed = {key.strip().lower() for key in original.headers["access-control-expose-headers"].split(",")}
+    assert "etag" in exposed
+    preflight = browser.options(route, headers=origin | {
+        "Access-Control-Request-Method": "PUT",
+        "Access-Control-Request-Headers": "if-match,content-type,x-mds-csrf-token",
+    })
+    assert preflight.status_code == 200
+    saved = browser.put(route, json=_configuration(), headers=origin | csrf | {"If-Match": original.headers["etag"]})
+    assert saved.status_code == 200 and saved.headers["etag"] != original.headers["etag"]
+
+
+def test_missing_if_match_is_428_without_mutation(storage):
+    created = _create(storage)
+    project_id = created.json()["project"]["project_id"]
+    before = _state(storage)
+    response = storage.client.put(f"{_BASE}/{project_id}/configuration", json=_configuration())
+    assert response.status_code == 428
+    assert _state(storage) == before
+
+
+@pytest.mark.parametrize("tag", ["*", 'W/"weak"', '"unrelated"', '"one", "two"', ""])
+def test_nonexact_if_match_is_409_without_mutation(storage, tag):
+    created = _create(storage)
+    project_id = created.json()["project"]["project_id"]
+    before = _state(storage)
+    response = storage.client.put(
+        f"{_BASE}/{project_id}/configuration", json=_configuration(), headers={"If-Match": tag}
+    )
+    assert response.status_code == 409
+    assert _state(storage) == before
+
+
+def test_cross_project_etag_cannot_authorize_identical_revision_and_digest(storage):
+    first, second = _create(storage), _create(storage)
+    assert first.json()["configuration"]["digest"] == second.json()["configuration"]["digest"]
+    project_id = second.json()["project"]["project_id"]
+    before = _state(storage)
+    response = storage.client.put(
+        f"{_BASE}/{project_id}/configuration", json=_configuration(), headers={"If-Match": first.headers["etag"]}
+    )
+    assert response.status_code == 409
+    assert _state(storage) == before
+
+
+def test_stale_review_and_late_catalog_cas_conflict_both_return_409(storage, monkeypatch):
+    created = _create(storage)
+    project_id = created.json()["project"]["project_id"]
+    url = f"{_BASE}/{project_id}/configuration"
+    updated = storage.client.put(url, json=_configuration(), headers={"If-Match": created.headers["etag"]})
+    assert updated.status_code == 200
+    before = _state(storage)
+    assert storage.client.put(url, json=_configuration(), headers={"If-Match": created.headers["etag"]}).status_code == 409
+    monkeypatch.setattr(storage.service, "save_resource", Mock(side_effect=RevisionConflict("private-context")))
+    conflict = storage.client.put(url, json=_configuration(), headers={"If-Match": updated.headers["etag"]})
+    assert conflict.status_code == 409
+    assert "private-context" not in conflict.text
+    assert _state(storage) == before
+
+
+@pytest.mark.parametrize("change", [
+    {"request_id": "not-a-uuid"}, {"request_id": None}, {"active_project": "not-allowed"},
+    {"project_id": "cannot-reuse"}, {"name": ""},
+    {"configuration": {"fleet": [], "swarm": []}},
+    {"configuration": {"fleet": [], "swarm": [], "origin": None, "apply": True}},
+])
+def test_malformed_create_envelopes_reject_without_writes(storage, change):
+    before = _state(storage)
+    response = storage.client.post(_BASE, json=_creation(**change))
+    assert response.status_code == 422
+    assert _state(storage) == before
+
+
+def test_request_id_is_required_and_duplicate_create_has_lookup_only_recovery(storage):
+    missing = _creation()
+    missing.pop("request_id")
+    assert storage.client.post(_BASE, json=missing).status_code == 422
+    request = _creation()
+    created = storage.client.post(_BASE, json=request)
+    assert created.status_code == 201
+    before = _state(storage)
+    for candidate in (request, request | {"name": "Different data"}):
+        duplicate = storage.client.post(_BASE, json=candidate)
+        assert duplicate.status_code == 409
+        assert duplicate.json()["detail"]["recovery_url"] == f"{_BASE}/{request['request_id']}/configuration"
+    assert _state(storage) == before
+    recovered = storage.client.get(f"{_BASE}/{request['request_id']}/configuration")
+    assert recovered.status_code == 200
+    assert recovered.json()["configuration"] == created.json()["configuration"]
+    assert len(storage.catalog.list_projects()) == 1
+
+
+def test_invalid_complete_configuration_does_not_create_or_advance_any_head(storage):
+    before = _state(storage)
+    bad = _configuration()
+    bad["fleet"] = bad["fleet"][:1]
+    assert storage.client.post(_BASE, json=_creation(configuration=bad)).status_code == 422
+    assert _state(storage) == before
+    created = _create(storage)
+    project_id = created.json()["project"]["project_id"]
+    before = _state(storage)
+    response = storage.client.put(
+        f"{_BASE}/{project_id}/configuration", json=bad, headers={"If-Match": created.headers["etag"]}
+    )
+    assert response.status_code == 422
+    assert _state(storage) == before
+
+
+def test_validation_responses_do_not_echo_credentials_or_pydantic_input(storage):
+    secret = "private-credential-must-never-echo"
+    malformed = _creation(configuration={"fleet": secret, "swarm": [], "origin": None, secret: secret})
+    response = storage.client.post(_BASE, json=malformed)
+    assert response.status_code == 422
+    assert secret not in response.text
+    assert "input" not in response.text
+    assert all(set(error) == {"loc", "type"} for error in response.json()["detail"]["errors"])
+    nested = _configuration()
+    nested["fleet"][0]["ip"] = f"https://user:{secret}@example.invalid"
+    response = storage.client.post(_BASE, json=_creation(configuration=nested))
+    assert response.status_code == 422
+    assert secret not in response.text
+    assert "input" not in response.text
+
+
+def test_malformed_json_is_sanitized_422(storage):
+    response = storage.client.post(_BASE, content=b'{"password":"private-credential"', headers={"Content-Type": "application/json"})
+    assert response.status_code == 422
+    assert "private-credential" not in response.text
+
+
+@pytest.mark.parametrize("malformed", [
+    '{"name":"first","name":"private-duplicate-value"}',
+    '{"configuration":{"origin":{"alt":1,"alt":2}}}',
+    '{"configuration":{"origin":{"alt":NaN}}}',
+    '{"configuration":{"origin":{"alt":Infinity}}}',
+    '{"configuration":{"origin":{"alt":-Infinity}}}',
+])
+def test_nonstandard_json_is_sanitized_422_without_store_access(storage, malformed):
+    before = _state(storage)
+    response = storage.client.post(_BASE, content=malformed, headers={"Content-Type": "application/json"})
+    assert response.status_code == 422
+    assert "private-duplicate-value" not in response.text
+    assert "input" not in response.text
+    storage.deps.get_project_service.assert_not_called()
+    assert _state(storage) == before
+
+
+@pytest.mark.parametrize("content_type", ["text/plain", "application/x-www-form-urlencoded", "application/xml"])
+def test_explicit_non_json_content_type_is_415_without_store_access(storage, content_type):
+    response = storage.client.post(_BASE, content=json.dumps(_creation()), headers={"Content-Type": content_type})
+    assert response.status_code == 415
+    storage.deps.get_project_service.assert_not_called()
+
+
+def test_json_content_type_charset_is_supported_and_auth_still_runs_first(storage):
+    response = storage.client.post(
+        _BASE, content=json.dumps(_creation()), headers={"Content-Type": "application/json; charset=utf-8"}
+    )
+    assert response.status_code == 201
+    unauthorized = _client(storage.deps, {"role": "viewer", "username": "viewer"})
+    assert unauthorized.post(_BASE, content="not-json", headers={"Content-Type": "text/plain"}).status_code == 403
+
+
+def test_openapi_documents_manual_request_schemas_without_dangling_definitions(storage):
+    paths = storage.client.app.openapi()["paths"]
+    create = paths[_BASE]["post"]["requestBody"]
+    update = paths[_BASE + "/{project_id}/configuration"]["put"]["requestBody"]
+    assert create["required"] is True
+    assert update["required"] is True
+    create_schema = create["content"]["application/json"]["schema"]
+    update_schema = update["content"]["application/json"]["schema"]
+    assert set(create_schema["required"]) == {"request_id", "name", "configuration"}
+    assert create_schema["properties"]["request_id"]["format"] == "uuid"
+    assert set(create_schema["properties"]["configuration"]["properties"]) == {"fleet", "swarm", "origin"}
+    assert set(update_schema["required"]) == {"fleet", "swarm", "origin"}
+    assert update_schema["additionalProperties"] is False
+    assert "#/$defs/" not in json.dumps([create_schema, update_schema])
+
+
+def test_async_writes_offload_storage_provider_hashes_and_runtime_to_workers(storage, monkeypatch):
+    from api_routes import projects as project_routes
+
+    dispatch = project_routes.run_in_threadpool
+    operations = []
+
+    async def recording_dispatch(function, *args, **kwargs):
+        event_loop_thread = threading.get_ident()
+
+        def invoke():
+            assert threading.get_ident() != event_loop_thread
+            operations.append(function.__name__)
+            return function(*args, **kwargs)
+
+        return await dispatch(invoke)
+
+    monkeypatch.setattr(project_routes, "run_in_threadpool", recording_dispatch)
+    created = _create(storage)
+    project_id = created.json()["project"]["project_id"]
+    response = storage.client.put(
+        f"{_BASE}/{project_id}/configuration", json=_configuration(), headers={"If-Match": created.headers["etag"]}
+    )
+    assert response.status_code == 200
+    assert operations == ["_service", "import_snapshot", "_required_service", "_configuration_record", "save_resource"]
+
+
+def test_streamed_request_limit_rejects_before_store_access(storage):
+    storage.deps.get_project_service.reset_mock()
+    before = _state(storage)
+
+    async def oversized_chunks():
+        yield b" " * (MAX_PAYLOAD_BYTES // 2)
+        yield b" " * (MAX_PAYLOAD_BYTES // 2 + 1)
+
+    response = storage.client.post(_BASE, content=oversized_chunks(), headers={"Content-Type": "application/json"})
+    assert response.status_code == 413
+    storage.deps.get_project_service.assert_not_called()
+    assert _state(storage) == before
+
+
+def test_admin_check_precedes_even_oversized_body_consumption(storage):
+    client = _client(storage.deps, {"role": "viewer", "username": "viewer"})
+    response = client.post(_BASE, content=b" " * (MAX_PAYLOAD_BYTES + 1))
+    assert response.status_code == 403
+    storage.deps.get_project_service.assert_not_called()
+
+
+def test_missing_projects_and_uninitialized_library_configuration_are_404(storage):
+    assert storage.client.get(f"{_BASE}/{uuid4()}/configuration").status_code == 404
+    absent = SimpleNamespace(get_project_service=Mock(return_value=None), project_mode="real")
+    assert _client(absent).get(f"{_BASE}/{uuid4()}/configuration").status_code == 404
+    absent.get_project_service.assert_called_once_with(create=False)
+
+
+def test_storage_failures_are_sanitized_503(storage, monkeypatch):
+    storage.deps.get_project_service.side_effect = OSError("private-path/password-value")
+    response = storage.client.get(_BASE)
+    assert response.status_code == 503
+    assert "private-path" not in response.text
+    storage.deps.get_project_service.side_effect = None
+    monkeypatch.setattr(storage.service, "import_snapshot", Mock(side_effect=sqlite3.OperationalError("private-db-path")))
+    response = storage.client.post(_BASE, json=_creation())
+    assert response.status_code == 503
+    assert "private-db-path" not in response.text
+    assert storage.catalog.list_projects() == []
+
+
+def test_failed_create_transaction_leaves_no_partial_project_or_records(storage):
+    before = _state(storage)
+    with sqlite3.connect(storage.catalog.path) as connection:
+        connection.execute("CREATE TRIGGER fail_project_create BEFORE INSERT ON notification_outbox "
+                           "BEGIN SELECT RAISE(ABORT, 'private-storage-failure'); END")
+    response = storage.client.post(_BASE, json=_creation())
+    assert response.status_code == 503
+    assert "private-storage-failure" not in response.text
+    assert _state(storage) == before
+
+
+def test_project_maintenance_never_invokes_git_native_network_or_discovery(storage, monkeypatch):
+    import socket
+    import subprocess
+
+    guard = Mock(side_effect=AssertionError("No operational side effects permitted"))
+    monkeypatch.setattr(socket, "create_connection", guard)
+    monkeypatch.setattr(socket, "getaddrinfo", guard)
+    monkeypatch.setattr(subprocess, "Popen", guard)
+    storage.deps.load_config = guard
+    storage.deps.get_all_heartbeats = guard
+    storage.deps.send_commands_to_all = guard
+    created = _create(storage)
+    project_id = created.json()["project"]["project_id"]
+    storage.client.get(_BASE)
+    storage.client.get(f"{_BASE}/{project_id}/configuration")
+    assert storage.client.put(
+        f"{_BASE}/{project_id}/configuration", json=_configuration(), headers={"If-Match": created.headers["etag"]}
+    ).status_code == 200
+    guard.assert_not_called()

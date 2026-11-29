@@ -37,6 +37,15 @@ handled separately from normal desired state, see
 | Node identity metadata | `/etc/mds/node_identity.json` | Canonical structured node identity/reporting metadata |
 | Fallback runtime policy | `src/params.py` | Runtime policy and final code defaults only |
 
+## Saved projects on the GCS
+
+`MDS_DATA_ROOT` optionally selects an absolute storage directory outside the software checkout.
+By default the service uses `$XDG_DATA_HOME/mds` or `~/.local/share/mds`.
+Each mode has its own `<real|sitl>/projects/catalog.sqlite3` and `<real|sitl>/assets/`.
+Project-library edits create revisions here. Downloading an exported project and importing it on another
+station creates an independent copy there. The operational station setup is separate.
+Changing the storage path requires restarting the GCS with the intended catalog and assets in place.
+
 ## Canonical Environment Registry
 
 The machine-readable registry is now the authoritative vocabulary for active

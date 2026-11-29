@@ -4,8 +4,11 @@ import { MemoryRouter } from 'react-router-dom';
 import MissionConfig from './MissionConfig';
 import useFetch from '../hooks/useFetch';
 import { useNormalizedTelemetry } from '../hooks/useNormalizedTelemetry';
-import { setOriginResponse } from '../services/gcsApiService';
+import { fetchGcsResource, setOriginResponse } from '../services/gcsApiService';
 
+let mockAuthRole = 'operator';
+jest.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ authRequired: true, authenticated: true, role: mockAuthRole }) }));
+jest.mock('../utilities/browserUuid', () => ({ browserUuid: () => '5f74e382-87b0-479e-bffe-1479aee304c5' }));
 jest.mock('../hooks/useFetch');
 jest.mock('../hooks/useNormalizedTelemetry', () => ({
   useNormalizedTelemetry: jest.fn(),
@@ -62,6 +65,7 @@ jest.mock('../components/OriginModal', () => {
 jest.mock('../services/gcsApiService', () => ({
   GCS_ROUTE_KEYS: {
     fleetConfig: 'fleetConfig',
+    projectLibrary: 'projectLibrary',
     origin: 'origin',
     positionDeviations: 'positionDeviations',
     fleetTelemetry: 'fleetTelemetry',
@@ -72,6 +76,7 @@ jest.mock('../services/gcsApiService', () => ({
     dronePositions: 'dronePositions',
     swarmConfig: 'swarmConfig',
   },
+  fetchGcsResource: jest.fn(),
   getPositionDeviationsResponse: jest.fn(),
   getTrajectoryFirstRowResponse: jest.fn(() => Promise.resolve({ data: { x: 0, y: 0 } })),
   setOriginResponse: jest.fn(),
@@ -143,6 +148,7 @@ describe('MissionConfig origin review surface', () => {
   });
 
   beforeEach(() => {
+    mockAuthRole = 'operator';
     useNormalizedTelemetry.mockImplementation((endpoint) => (
       endpoint === 'fleetTelemetry'
         ? normalizedFleetTelemetry
@@ -157,6 +163,29 @@ describe('MissionConfig origin review surface', () => {
 
   afterAll(() => {
     Element.prototype.scrollIntoView = originalScrollIntoView;
+  });
+
+  test('enables the file chooser only once the station identifies its mode, and preserves it on refresh', async () => {
+    mockAuthRole = 'admin';
+    fetchGcsResource.mockResolvedValue({ data: { projects: [] } });
+    const view = runtimeStatus => <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MissionConfig runtimeStatus={runtimeStatus} /></MemoryRouter>;
+    const { rerender } = render(view({ mode: 'sitl', raw: null, loading: true }));
+    expect(screen.getByText('Opening project storage…')).toBeVisible();
+    expect(screen.queryByLabelText('Project ZIP')).toBeNull();
+    const retry = jest.fn();
+    rerender(view({ mode: 'sitl', raw: null, error: new Error('Unavailable'), refresh: retry }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    rerender(view({ mode: 'sitl', raw: { mode: 'sitl' } }));
+    await screen.findByText('Open your first project');
+    const picker = screen.getByLabelText('Project ZIP');
+    fireEvent.change(picker, { target: { files: [new File(['demo'], 'Sample.zip', { type: 'application/zip' })] } });
+    expect(screen.getByRole('button', { name: 'Save copy' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Open sample' })).toBeNull();
+    rerender(view({ mode: 'sitl', raw: { mode: 'sitl' }, loading: true }));
+    expect(screen.getByRole('button', { name: 'Save copy' })).toBeEnabled();
+    expect(fetchGcsResource).toHaveBeenCalledTimes(1);
   });
 
   test('does not show origin-needed warning while origin status is still loading', () => {

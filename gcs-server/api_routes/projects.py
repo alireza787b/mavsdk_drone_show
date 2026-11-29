@@ -1,0 +1,247 @@
+"""Admin-only desired-project library; never selects or activates a runtime."""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from starlette.concurrency import run_in_threadpool
+
+from auth_runtime import require_admin_request
+from api_routes.project_bundle_transfer import add_bundle_transfer_routes
+from api_routes.project_library_review import add_library_review_routes
+from src.project_data.contracts import MAX_PAYLOAD_BYTES, RevisionConflict, identifier
+from src.project_data.library_review import list_saved_projects
+
+
+_ADMIN_DETAIL = "Admin role required for project maintenance."
+_ETAG = re.compile(r'"project:([A-Za-z0-9][A-Za-z0-9_.-]{0,79}):fleet-plan:([1-9][0-9]*):([0-9a-f]{64})"\Z')
+_SAFE_LOCATIONS = {"body", "name", "request_id", "configuration", "fleet", "swarm", "origin"}
+
+
+class ProjectConfigurationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    fleet: list[dict]
+    swarm: list[dict]
+    origin: dict | None
+
+
+class ProjectCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    request_id: UUID
+    name: str = Field(min_length=1, max_length=160)
+    configuration: ProjectConfigurationRequest
+
+    @field_validator("request_id", mode="before")
+    @classmethod
+    def request_identity(cls, value):
+        if not isinstance(value, str):
+            raise ValueError("Expected a UUID request identity")
+        return UUID(value)
+
+
+_CONFIGURATION_SCHEMA = ProjectConfigurationRequest.model_json_schema()
+_CREATE_SCHEMA = ProjectCreateRequest.model_json_schema()
+# Manual bounded parsing retains schema documentation without FastAPI reading
+# the request body before authorization. This one nested model is primitive.
+_CREATE_SCHEMA["properties"]["configuration"] = _CONFIGURATION_SCHEMA
+_CREATE_SCHEMA.pop("$defs", None)
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON object keys are not permitted")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(_value):
+    raise ValueError("Non-finite JSON constants are not permitted")
+
+
+def _actor(request: Request) -> str:
+    context = require_admin_request(request, detail=_ADMIN_DETAIL)
+    for key in ("username", "token_id"):
+        value = context.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    raise HTTPException(status_code=403, detail=_ADMIN_DETAIL)
+
+
+def _invalid(exc: ValueError | None = None) -> HTTPException:
+    detail = {"message": "Invalid project configuration."}
+    if isinstance(exc, ValidationError):
+        # Neither input values, validator context/messages nor arbitrary extra
+        # field names may expose credentials from an invalid request.
+        detail["errors"] = [
+            {"loc": [part if isinstance(part, int) or part in _SAFE_LOCATIONS else "field"
+                     for part in error["loc"]], "type": error["type"]}
+            for error in exc.errors(include_input=False, include_context=False, include_url=False)[:100]
+        ]
+    return HTTPException(status_code=422, detail=detail)
+
+
+async def _body(request: Request, model):
+    content_type = request.headers.get("content-type")
+    if content_type is not None and content_type.split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=415, detail="Project requests require application/json.")
+    try:
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > MAX_PAYLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="Project request exceeds the storage payload limit.")
+            body.extend(chunk)
+        return model.model_validate(json.loads(
+            body, object_pairs_hook=_unique_json_object, parse_constant=_reject_json_constant,
+        ))
+    except (ValueError, UnicodeError, RecursionError) as exc:
+        raise _invalid(exc) from None
+
+
+def _service(deps, *, create: bool = False):
+    try:
+        return deps.get_project_service(create=create)
+    except (OSError, RuntimeError, sqlite3.Error, ValueError):
+        raise HTTPException(status_code=503, detail="Project storage unavailable.") from None
+
+
+def _required_service(deps):
+    service = _service(deps)
+    if service is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return service
+
+
+def _configuration_record(service, project_id):
+    try:
+        identifier(project_id)
+    except ValueError:
+        raise _invalid() from None
+    try:
+        record = service.get_resource(project_id, "fleet-plan")
+        if record is None:
+            raise LookupError("Project has no fleet plan")
+        return record
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Project configuration not found.") from None
+    except (ValueError, RuntimeError, OSError, sqlite3.Error):
+        raise HTTPException(status_code=503, detail="Project storage unavailable.") from None
+
+
+def _etag(record):
+    return f'"project:{record["project_id"]}:fleet-plan:{record["revision"]}:{record["digest"]}"'
+
+
+def _configuration_response(mode, record):
+    return {
+        "mode": mode,
+        "configuration": record,
+        "metadata": {
+            "project_id": record["project_id"], "desired_revision": record["revision"],
+            "desired_digest": record["digest"], "authority": "project_catalog",
+            "scope": "desired_data_only",
+        },
+        "operational_adoption": False,
+    }
+
+
+def create_project_router(deps) -> APIRouter:
+    router = APIRouter(prefix="/api/v1/system/projects", tags=["Project library"])
+    add_bundle_transfer_routes(router, actor=_actor, service=lambda **kwargs: _service(deps, **kwargs))
+    add_library_review_routes(router, actor=_actor, required_service=lambda: _required_service(deps), read_body=_body)
+
+    @router.get("")
+    def list_projects(request: Request, response: Response, archived: bool = False):
+        _actor(request)
+        service = _service(deps)
+        try:
+            projects = list_saved_projects(service.catalog, archived=archived) if service is not None else []
+        except (OSError, RuntimeError, sqlite3.Error, ValueError):
+            raise HTTPException(status_code=503, detail="Project storage unavailable.") from None
+        result = {"mode": deps.project_mode, "initialized": service is not None,
+                  "projects": projects, "operational_adoption": False}
+        response.headers["Cache-Control"] = "no-store"
+        return result
+
+    @router.post("", status_code=201, openapi_extra={
+        "requestBody": {"required": True, "content": {"application/json": {"schema": _CREATE_SCHEMA}}},
+    })
+    async def create_project(request: Request, response: Response):
+        actor = _actor(request)
+        body = await _body(request, ProjectCreateRequest)
+        service = await run_in_threadpool(_service, deps, create=True)
+        if service is None:
+            raise HTTPException(status_code=503, detail="Project storage unavailable.")
+        try:
+            imported = await run_in_threadpool(service.import_snapshot, body.name, [{
+                "domain": "fleet-plan",
+                "payload": {"schema_version": 1, "data": body.configuration.model_dump()},
+                "assets": [],
+            }], actor=actor, new_project_id=str(body.request_id))
+        except sqlite3.IntegrityError as exc:
+            if getattr(exc, "sqlite_errorcode", None) in {
+                sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_UNIQUE,
+            }:
+                raise HTTPException(status_code=409, detail={
+                    "message": "Project creation identity already exists; look up its configuration.",
+                    "recovery_url": f"/api/v1/system/projects/{body.request_id}/configuration",
+                }) from None
+            raise HTTPException(status_code=503, detail="Project storage unavailable.") from None
+        except RevisionConflict:
+            raise HTTPException(status_code=409, detail="Project configuration changed; review again.") from None
+        except ValueError as exc:
+            raise _invalid(exc) from None
+        except (OSError, RuntimeError, sqlite3.Error):
+            raise HTTPException(status_code=503, detail="Project storage unavailable.") from None
+        record = imported["resources"][0]
+        response.headers["ETag"] = _etag(record)
+        return {"project": imported["project"], **_configuration_response(deps.project_mode, record)}
+
+    @router.get("/{project_id}/configuration")
+    def get_configuration(project_id: str, request: Request, response: Response):
+        _actor(request)
+        record = _configuration_record(_required_service(deps), project_id)
+        response.headers["ETag"] = _etag(record)
+        return _configuration_response(deps.project_mode, record)
+
+    @router.put("/{project_id}/configuration", openapi_extra={
+        "requestBody": {"required": True, "content": {"application/json": {"schema": _CONFIGURATION_SCHEMA}}},
+    })
+    async def put_configuration(project_id: str, request: Request, response: Response):
+        actor = _actor(request)
+        reviewed = request.headers.get("if-match")
+        if reviewed is None:
+            raise HTTPException(status_code=428, detail="Review the configuration and provide its exact If-Match ETag.")
+        parsed = _ETAG.fullmatch(reviewed)
+        if parsed is None or parsed[1] != project_id:
+            raise HTTPException(status_code=409, detail="Project configuration changed; review again.")
+        body = await _body(request, ProjectConfigurationRequest)
+        service = await run_in_threadpool(_required_service, deps)
+        record = await run_in_threadpool(_configuration_record, service, project_id)
+        if reviewed != _etag(record):
+            raise HTTPException(status_code=409, detail="Project configuration changed; review again.")
+        try:
+            # The editor changes configuration fields. Keep the reviewed revision's
+            # attachments and references when publishing its successor.
+            updated = await run_in_threadpool(
+                service.save_resource, project_id, "fleet-plan", body.model_dump(),
+                expected_revision=record["revision"], actor=actor,
+                asset_digests=tuple(record["assets"]), references=record["references"],
+            )
+        except RevisionConflict:
+            raise HTTPException(status_code=409, detail="Project configuration changed; review again.") from None
+        except LookupError:
+            raise HTTPException(status_code=404, detail="Project configuration not found.") from None
+        except ValueError as exc:
+            raise _invalid(exc) from None
+        except (OSError, RuntimeError, sqlite3.Error):
+            raise HTTPException(status_code=503, detail="Project storage unavailable.") from None
+        response.headers["ETag"] = _etag(updated)
+        return _configuration_response(deps.project_mode, updated)
+
+    return router

@@ -114,7 +114,7 @@ describe('SidebarMenu', () => {
 
     expect(operateLabels).toEqual([
       'Overview',
-      'Mission Config',
+      'Project Setup',
       'Smart Swarm',
       'Drone Show',
     ]);

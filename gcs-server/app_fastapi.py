@@ -122,6 +122,8 @@ from sar.routes import create_sar_router
 from api_routes.auth import create_auth_router
 from api_routes.commands import create_command_router
 from api_routes.configuration import create_configuration_router
+from api_routes.projects import create_project_router
+from project_context import ProjectServiceProvider
 from api_routes.core import create_core_router
 from api_routes.git_status import create_git_router
 from api_routes.management import create_management_router
@@ -833,6 +835,11 @@ def _build_background_telemetry_record(hw_id: Any, ip: str, data: Dict[str, Any]
 # FastAPI Lifespan
 # ============================================================================
 
+project_mode = Params.runtime_mode
+_project_service_provider = ProjectServiceProvider(code_root=BASE_DIR, mode=project_mode)
+get_project_service = _project_service_provider.get
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifespan context manager for startup/shutdown"""
@@ -890,6 +897,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        _project_service_provider.close()
         copy_maintenance.cancel()
         await asyncio.gather(copy_maintenance, return_exceptions=True)
 
@@ -946,7 +954,7 @@ app.add_middleware(
     # With credentials, browsers treat '*' as a literal header name, not a
     # wildcard. Expose the metadata used by freshness and bounded exports.
     expose_headers=[
-        "X-MDS-Server-Time", "Content-Disposition", "Content-Length",
+        "ETag", "X-MDS-Server-Time", "Content-Disposition", "Content-Length",
         "X-MDS-Export-Records", "X-MDS-Export-Skipped", "X-MDS-Export-Scope",
     ],
     max_age=3600,
@@ -958,6 +966,7 @@ app.include_router(create_auth_router(sys.modules[__name__]), responses=DEFAULT_
 app.include_router(create_command_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_core_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_configuration_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
+app.include_router(create_project_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_fleet_candidates_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_fleet_sidecars_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_git_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)

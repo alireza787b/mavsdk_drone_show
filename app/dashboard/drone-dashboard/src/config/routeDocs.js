@@ -18,8 +18,8 @@ export const ROUTE_DOCS = Object.freeze([
   },
   {
     path: '/mission-config',
-    label: 'Mission config guide',
-    docPath: 'docs/guides/config-json-format.md',
+    label: 'Project Setup guide',
+    docPath: 'docs/guides/project-setup.md',
     feature: 'mission-config',
   },
   {

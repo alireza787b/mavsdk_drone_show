@@ -15,7 +15,7 @@ function normalizeModeLabel(mode) {
 }
 
 export default function useGcsRuntimeStatus() {
-  const { response, error, loading } = useObservationResource('runtime');
+  const { response, error, loading, refresh } = useObservationResource('runtime');
   const data = response?.data;
   const [cachedMode, setCachedMode] = useState(() => {
     if (typeof window === 'undefined') {
@@ -41,6 +41,7 @@ export default function useGcsRuntimeStatus() {
 
   return {
     raw: data || null,
+    refresh,
     error,
     loading,
     mode,

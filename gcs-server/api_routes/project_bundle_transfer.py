@@ -1,0 +1,178 @@
+"""Admin-only transfer of saved project copies, never live setup."""
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+from uuid import UUID
+
+from anyio import CapacityLimiter, WouldBlock, fail_after, open_file
+from fastapi import APIRouter, HTTPException, Request, Response
+from starlette.concurrency import run_in_threadpool
+
+from src.project_data.bundles import BundleSizeLimit, export_project, import_project, verify_project_bundle
+from src.project_data.contracts import identifier
+
+
+# Browser upload is deliberately smaller than the offline maintenance path.
+BROWSER_BUNDLE_BYTES = 16 * 1024 * 1024
+UPLOAD_TIMEOUT_SECONDS = 90
+_READ_FAILURES = (OSError, RuntimeError, sqlite3.Error)
+_NO_STORE = {"Cache-Control": "no-store"}
+
+
+def _request_id(value: str) -> str:
+    try:
+        if str(UUID(value)) == value:
+            return value
+    except ValueError:
+        pass
+    raise HTTPException(status_code=422, detail="Invalid import reference.")
+
+
+def _report(receipt: dict) -> dict:
+    return {
+        "project": {key: receipt[key] for key in ("project_id", "name")},
+        "operational_adoption": False,
+    }
+
+
+def _review_existing(current, project_id: str, expected: str) -> dict | None:
+    receipt = current.catalog.bundle_import_receipt(project_id)
+    if receipt is None:
+        return None
+    if receipt["source_snapshot_digest"] != expected:
+        raise HTTPException(status_code=409, detail="This import reference is already in use.")
+    return _report(receipt)
+
+
+async def _upload(request: Request, path: Path) -> None:
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"application/zip", "application/octet-stream"}:
+        raise HTTPException(status_code=415, detail="Choose an exported MDS project ZIP.")
+    length = request.headers.get("content-length")
+    if length is not None:
+        if not length.isascii() or not length.isdecimal() or len(length) > 10 or int(length) > BROWSER_BUNDLE_BYTES:
+            raise HTTPException(status_code=413, detail="Project file is too large.")
+    size = 0
+    try:
+        with fail_after(UPLOAD_TIMEOUT_SECONDS):
+            async with await open_file(path, "xb") as output:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > BROWSER_BUNDLE_BYTES:
+                        raise HTTPException(status_code=413, detail="Project file is too large.")
+                    await output.write(chunk)
+    except TimeoutError:
+        raise HTTPException(status_code=408, detail="Project upload timed out.") from None
+    if not size:
+        raise HTTPException(status_code=422, detail="Choose an exported MDS project ZIP.")
+
+
+def _export(service, project_id: str) -> Response:
+    try:
+        with TemporaryDirectory(prefix="mds-bundle-download-") as staging:
+            output = Path(staging) / "project.zip"
+            export_project(service, project_id, output, max_archive_bytes=BROWSER_BUNDLE_BYTES)
+            with output.open("rb") as stream:
+                contents = stream.read(BROWSER_BUNDLE_BYTES + 1)
+            if len(contents) > BROWSER_BUNDLE_BYTES:
+                raise BundleSizeLimit("Project exceeds the archive size limit")
+    except BundleSizeLimit:
+        raise HTTPException(status_code=413, detail="Use maintenance export for larger projects.") from None
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Saved project not found.") from None
+    except _READ_FAILURES + (ValueError,):
+        raise HTTPException(status_code=503, detail="Could not download this saved project.") from None
+    return Response(contents, media_type="application/zip",
+                    headers={**_NO_STORE, "Content-Disposition": 'attachment; filename="mds-project.zip"'})
+
+
+def add_bundle_transfer_routes(router: APIRouter, *, actor, service) -> None:
+    # Limit private staging space and verification work, rather than queuing
+    # extra requests with upload bodies in memory.
+    uploads = CapacityLimiter(2)
+    downloads = CapacityLimiter(2)
+
+    @router.get("/{project_id}/bundle", response_class=Response, responses={
+        200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}},
+    })
+    async def download_bundle(project_id: str, request: Request):
+        actor(request)
+        try:
+            identifier(project_id)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid saved project.") from None
+        try:
+            downloads.acquire_nowait()
+        except WouldBlock:
+            raise HTTPException(status_code=429, detail="Downloads are busy. Try again shortly.") from None
+        try:
+            current = await run_in_threadpool(service)
+            if current is None:
+                raise HTTPException(status_code=404, detail="Saved project not found.")
+            return await run_in_threadpool(_export, current, project_id)
+        finally:
+            downloads.release()
+
+    @router.get("/imports/{import_id}")
+    def get_import(import_id: str, request: Request, response: Response):
+        actor(request)
+        project_id = _request_id(import_id)
+        try:
+            current = service()
+            receipt = current.catalog.bundle_import_receipt(project_id) if current is not None else None
+        except _READ_FAILURES + (ValueError,):
+            raise HTTPException(status_code=503, detail="Saved projects could not be checked.",
+                                headers=_NO_STORE) from None
+        if receipt is None:
+            raise HTTPException(status_code=404, detail="No saved copy found.", headers=_NO_STORE)
+        response.headers.update(_NO_STORE)
+        return _report(receipt)
+
+    @router.post("/imports/{import_id}", status_code=201, openapi_extra={
+        "requestBody": {"required": True, "content": {"application/zip": {
+            "schema": {"type": "string", "format": "binary"},
+        }}},
+    })
+    async def save_import(import_id: str, request: Request):
+        user = actor(request)
+        project_id = _request_id(import_id)
+        try:
+            uploads.acquire_nowait()
+        except WouldBlock:
+            raise HTTPException(status_code=429, detail="Imports are busy. Try again shortly.") from None
+        try:
+            with TemporaryDirectory(prefix="mds-bundle-upload-") as staging:
+                source = Path(staging) / "project.zip"
+                await _upload(request, source)
+                try:
+                    verified = await run_in_threadpool(
+                        verify_project_bundle, source, max_total_asset_bytes=BROWSER_BUNDLE_BYTES,
+                    )
+                except ValueError:
+                    raise HTTPException(status_code=422, detail="Choose a valid MDS project export.") from None
+                current = await run_in_threadpool(service, create=True)
+                if current is None:
+                    raise HTTPException(status_code=503, detail="Saved projects could not be opened.")
+                expected = verified["source_snapshot_digest"]
+                existing = await run_in_threadpool(_review_existing, current, project_id, expected)
+                if existing is not None:
+                    return existing
+                try:
+                    saved = await run_in_threadpool(
+                        import_project, current, source, actor=user, expected_snapshot_digest=expected,
+                        new_project_id=project_id,
+                    )
+                except sqlite3.IntegrityError as exc:
+                    if getattr(exc, "sqlite_errorcode", None) not in {
+                        sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_UNIQUE,
+                    }:
+                        raise
+                    existing = await run_in_threadpool(_review_existing, current, project_id, expected)
+                    if existing is not None:
+                        return existing
+                    raise HTTPException(status_code=409, detail="This import reference is already in use.") from None
+                return _report(saved["project"])
+        except _READ_FAILURES + (ValueError,):
+            raise HTTPException(status_code=503, detail="Import could not be confirmed. Check saved projects.") from None
+        finally:
+            uploads.release()

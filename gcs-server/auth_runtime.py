@@ -166,7 +166,9 @@ def _role_allows_request(role: str, method: str, path: str) -> tuple[bool, str |
     return True, None
 
 
-def require_admin_request(request: Request) -> dict[str, Any]:
+def require_admin_request(
+    request: Request, *, detail: str = "Admin role required for destructive log operations."
+) -> dict[str, Any]:
     """Enforce an admin role at a destructive route boundary."""
 
     context = getattr(request.state, "mds_auth_context", None)
@@ -175,7 +177,7 @@ def require_admin_request(request: Request) -> dict[str, Any]:
     if str(context.get("role") or "viewer").strip().lower() != "admin":
         raise HTTPException(
             status_code=403,
-            detail="Admin role required for destructive log operations.",
+            detail=detail,
         )
     return dict(context)
 

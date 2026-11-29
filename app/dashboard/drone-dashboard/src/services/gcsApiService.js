@@ -20,6 +20,7 @@ export const GCS_ROUTE_KEYS = Object.freeze({
   fleetCandidates: 'fleetCandidates',
   fleetNetworkStatus: 'fleetNetworkStatus',
   fleetConfig: 'fleetConfig',
+  projectLibrary: 'projectLibrary',
   saveFleetConfig: 'saveFleetConfig',
   validateFleetConfig: 'validateFleetConfig',
   dronePositions: 'dronePositions',
@@ -122,6 +123,7 @@ export const GCS_ROUTES = Object.freeze({
   [GCS_ROUTE_KEYS.fleetCandidates]: '/api/v1/fleet/candidates',
   [GCS_ROUTE_KEYS.fleetNetworkStatus]: '/api/v1/fleet/network-status',
   [GCS_ROUTE_KEYS.fleetConfig]: '/api/v1/config/fleet',
+  [GCS_ROUTE_KEYS.projectLibrary]: '/api/v1/system/projects',
   [GCS_ROUTE_KEYS.saveFleetConfig]: '/api/v1/config/fleet',
   [GCS_ROUTE_KEYS.validateFleetConfig]: '/api/v1/config/fleet/validation',
   [GCS_ROUTE_KEYS.dronePositions]: '/api/v1/config/fleet/trajectory-start-positions',
@@ -489,6 +491,55 @@ export async function fetchBlobGcsResource(routeOrPath, config = {}) {
     ...config,
     responseType: config.responseType || 'blob',
   }, 'GET'));
+}
+
+function projectImportPath(id) {
+  return `${GCS_ROUTES[GCS_ROUTE_KEYS.projectLibrary]}/imports/${encodeURIComponent(id)}`;
+}
+
+export function importProjectCopy(id, file) {
+  return postGcsResource(projectImportPath(id), file, {
+    headers: { 'Content-Type': 'application/zip' }, timeout: 120000,
+  });
+}
+
+export function getProjectImport(id) {
+  return fetchGcsResource(projectImportPath(id), { timeout: 8000 });
+}
+
+export function downloadProjectBundle(id, signal) {
+  const path = `${GCS_ROUTES[GCS_ROUTE_KEYS.projectLibrary]}/${encodeURIComponent(id)}/bundle`;
+  return fetchBlobGcsResource(path, { signal, timeout: 120000 });
+}
+
+function savedProjectPath(id, action) {
+  return `${GCS_ROUTES[GCS_ROUTE_KEYS.projectLibrary]}/${encodeURIComponent(id)}/${action}`;
+}
+
+export function reviewSavedProject(id, signal) {
+  return fetchGcsResource(savedProjectPath(id, 'review'), { signal, timeout: 8000 });
+}
+
+export function renameSavedProject(id, name, tag) {
+  return patchGcsResource(savedProjectPath(id, 'name'), { name }, {
+    headers: { 'If-Match': tag }, timeout: 8000,
+  });
+}
+
+export function archiveSavedProject(id, archived, tag) {
+  return patchGcsResource(savedProjectPath(id, 'archive'), { archived }, {
+    headers: { 'If-Match': tag }, timeout: 8000,
+  });
+}
+
+export function getSavedConfiguration(id, signal) {
+  return fetchGcsResource(savedProjectPath(id, 'configuration'), { signal, timeout: 8000 });
+}
+
+export function saveProjectConfiguration(id, configuration, tag) {
+  return putGcsResource(savedProjectPath(id, 'configuration'), configuration, {
+    headers: { 'If-Match': tag }, timeout: 12000,
+  });
 }
 
 export async function postGcsResource(routeOrPath, payload = {}, config = {}) {

@@ -276,6 +276,17 @@ resources:
   - sitl
   - simulation
   searchable: true
+- id: mds.project_setup
+  title: Project Setup
+  path: docs/guides/project-setup.md
+  mime_type: text/markdown
+  audience: operator
+  sensitivity: public
+  summary: Edit a saved project, review concurrent changes and transfer a copy between ground stations.
+  tags:
+  - project
+  - configuration
+  searchable: true
 - id: mds.dashboard_operator
   title: Overview operator guide
   path: docs/guides/dashboard-operator.md

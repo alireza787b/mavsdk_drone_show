@@ -41,6 +41,11 @@ DOC_PATHS = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
 
 GCS_EXPECTED_HTTP = {
     "GET": {
+        "/api/v1/system/projects",
+        "/api/v1/system/projects/{project_id}/configuration",
+        "/api/v1/system/projects/{project_id}/review",
+        "/api/v1/system/projects/{project_id}/bundle",
+        "/api/v1/system/projects/imports/{import_id}",
         "/ping",
         "/health",
         "/.well-known/oauth-protected-resource",
@@ -175,6 +180,8 @@ GCS_EXPECTED_HTTP = {
         "/api/sar/findings",
     },
     "POST": {
+        "/api/v1/system/projects",
+        "/api/v1/system/projects/imports/{import_id}",
         "/api/v1/px4-params/reviews",
         "/api/v1/shows/custom/preview",
         "/api/v1/fleet/heartbeats",
@@ -263,6 +270,8 @@ GCS_EXPECTED_HTTP = {
         "/api/sar/elevation/batch",
     },
     "PATCH": {
+        "/api/v1/system/projects/{project_id}/name",
+        "/api/v1/system/projects/{project_id}/archive",
         "/api/v1/config/swarm/assignments/{hw_id}",
         "/api/v1/auth/me/password",
         "/api/v1/auth/users/{username}",
@@ -277,6 +286,7 @@ GCS_EXPECTED_HTTP = {
         "/api/sar/findings/{finding_id}",
     },
     "PUT": {
+        "/api/v1/system/projects/{project_id}/configuration",
         "/api/v1/swarm-trajectories/formation",
         "/api/v1/config/fleet",
         "/api/v1/config/swarm",

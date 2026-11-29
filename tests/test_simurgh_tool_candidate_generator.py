@@ -279,7 +279,9 @@ def test_generated_candidate_artifact_is_review_only_and_current():
 
     by_path = {candidate["source"]["path"]: candidate for candidate in artifact["candidates"]}
     for path in ("/api/v1/px4-params/reviews/{review_id}",
-                 "/api/v1/px4-params/patch-jobs/by-idempotency/{idempotency_key}"):
+                 "/api/v1/px4-params/patch-jobs/by-idempotency/{idempotency_key}",
+                 "/api/v1/system/projects",
+                 "/api/v1/system/projects/{project_id}/configuration"):
         assert by_path[path]["classification"]["eligible_read_only_mcp_candidate"] is False
     assert by_path["/api/v1/commands"]["classification"]["eligible_read_only_mcp_candidate"] is False
     assert "command/control route" in by_path["/api/v1/commands"]["classification"]["review_reasons"]

@@ -2,6 +2,31 @@
   "version": 1,
   "entries": [
     {
+      "name": "MDS_DATA_ROOT",
+      "title": "External project-data directory",
+      "scope": "deployment",
+      "domain": "system",
+      "source_of_truth": "GCS process environment or host-local /etc/mds/gcs.env",
+      "value_type": "path",
+      "default": "",
+      "secret": false,
+      "editable": false,
+      "ui_visibility": "advanced",
+      "restart_required": "manual",
+      "apply_action": "manual",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": [
+        "src/project_data/paths.py",
+        "gcs-server/project_context.py"
+      ],
+      "notes": "Optional absolute directory for saved projects outside the code checkout. Real and SITL each use a separate catalog and immutable assets. Defaults to XDG_DATA_HOME/mds or ~/.local/share/mds for the service user. Fixed at process start. Back up the catalog and referenced assets together.",
+      "owner": "platform"
+    },
+    {
       "name": "MDS_SYNCHRONIZED_SHOW_PREPARATION_SEC",
       "title": "Synchronized show executor preparation lead (seconds)",
       "scope": "deployment",
