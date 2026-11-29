@@ -2,7 +2,7 @@
 
 Open **Project Setup** in the sidebar. Choose **Open sample** to try the public five-aircraft project, or **Import project** to open a saved MDS ZIP. Choose **Mission Config** beside **Active station** to open the original station editor. Existing aircraft bookmarks still open the selected aircraft.
 
-![Project Setup with Open sample and Import project in an empty library](../assets/operator-workspaces/project-setup-library.png)
+![The empty project library with Mission Config beside Active station](../assets/operator-workspaces/project-setup-library.png)
 
 ## Find the original Mission Config editor
 
@@ -14,7 +14,7 @@ From the project library, choose **Mission Config**. From inside a saved project
 2. Edit a callsign inline. Choose **Details** beside an aircraft to edit its show slot, connection settings and additional fields. Hardware ID identifies the row across saved revisions.
 3. Under **Additional fields**, choose **Add field**, enter a name and choose a type. Use JSON for a list or object. Choose **Save** in the project header, then reopen the project to check the stored values. Saving changes the library project. Station selection and aircraft assignment have their own actions.
 
-![Saved callsign Atlas 01 with Download available in the project header](../assets/operator-workspaces/project-setup-saved.png)
+![H2 expanded in a saved project, showing its serial connection and additional fields](../assets/operator-workspaces/project-setup-saved.png)
 
 If another operator edits the same project first, choose **Review changes**. Compare the stored value with your draft before saving again.
 
@@ -44,7 +44,7 @@ to the aircraft shown in the inspector. [Local rehearsal setup](../../tools/rehe
 
 1. In the open project, choose **Download** after saving. The ZIP includes the latest saved changes, including any from another editor.
 2. On the other station, open **Project Setup → Import project**, choose the ZIP and select **Save copy**.
-3. Check the aircraft callsigns in the imported copy. Both stations keep their current active fleet and origin.
+3. Open an aircraft’s **Details** and check the saved callsign, connection settings and additional fields in the imported copy. Both stations keep their current active fleet and origin.
 
 ![Receiving station with the chosen ZIP beside Save copy](../assets/operator-workspaces/project-setup-import.png)
 

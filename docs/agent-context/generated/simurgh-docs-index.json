@@ -6625,7 +6625,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "edf39ce9c3f1ad7a69827c14ecdf32050058067f3327fb276aba5ad02196fe53",
+      "content_hash": "9f442b4f3251085452f1a1d08e41d9595a3f1b3c264f921b4fc173d58162a2ae",
       "heading": "Project Setup",
       "id": "mds.project_setup:001-01-project-setup",
       "links": [],
@@ -6638,7 +6638,7 @@
         "project",
         "configuration"
       ],
-      "text": "# Project Setup\n\nOpen **Project Setup** in the sidebar. Choose **Open sample** to try the public five-aircraft project, or **Import project** to open a saved MDS ZIP. Choose **Mission Config** beside **Active station** to open the original station editor. Existing aircraft bookmarks still open the selected aircraft.\n\n![Project Setup with Open sample and Import project in an empty library](../assets/operator-workspaces/project-setup-library.png)",
+      "text": "# Project Setup\n\nOpen **Project Setup** in the sidebar. Choose **Open sample** to try the public five-aircraft project, or **Import project** to open a saved MDS ZIP. Choose **Mission Config** beside **Active station** to open the original station editor. Existing aircraft bookmarks still open the selected aircraft.\n\n![The empty project library with Mission Config beside Active station](../assets/operator-workspaces/project-setup-library.png)",
       "title": "Project Setup"
     },
     {
@@ -6663,7 +6663,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "cb1bbfd6fbbf2f4021d7078a545693168356908a244ee7d9a34a9d083218e173",
+      "content_hash": "a413bf2bf820c42f8a82f8ea08219efc15d327934a9fc803d6f8a3d5bb25f987",
       "heading": "Edit a saved project",
       "id": "mds.project_setup:003-01-edit-a-saved-project",
       "links": [],
@@ -6676,7 +6676,7 @@
         "project",
         "configuration"
       ],
-      "text": "## Edit a saved project\n\n1. Open the project. Each row shows the aircraft hardware ID, assigned slot and callsign.\n2. Edit a callsign inline. Choose **Details** beside an aircraft to edit its show slot, connection settings and additional fields. Hardware ID identifies the row across saved revisions.\n3. Under **Additional fields**, choose **Add field**, enter a name and choose a type. Use JSON for a list or object. Choose **Save** in the project header, then reopen the project to check the stored values. Saving changes the library project. Station selection and aircraft assignment have their own actions.\n\n![Saved callsign Atlas 01 with Download available in the project header](../assets/operator-workspaces/project-setup-saved.png)\n\nIf another operator edits the same project first, choose **Review changes**. Compare the stored value with your draft before saving again.",
+      "text": "## Edit a saved project\n\n1. Open the project. Each row shows the aircraft hardware ID, assigned slot and callsign.\n2. Edit a callsign inline. Choose **Details** beside an aircraft to edit its show slot, connection settings and additional fields. Hardware ID identifies the row across saved revisions.\n3. Under **Additional fields**, choose **Add field**, enter a name and choose a type. Use JSON for a list or object. Choose **Save** in the project header, then reopen the project to check the stored values. Saving changes the library project. Station selection and aircraft assignment have their own actions.\n\n![H2 expanded in a saved project, showing its serial connection and additional fields](../assets/operator-workspaces/project-setup-saved.png)\n\nIf another operator edits the same project first, choose **Review changes**. Compare the stored value with your draft before saving again.",
       "title": "Project Setup"
     },
     {
@@ -6720,7 +6720,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "27a6b59f8b843d9cfc06962c8d94493551d7baeed3c9b92b7d7926447abd3c29",
+      "content_hash": "68aca2f6ab97de799c4591973b3e7f4493996db1cd85212b231f543053f397ef",
       "heading": "Transfer to another station",
       "id": "mds.project_setup:006-01-transfer-to-another-station",
       "links": [],
@@ -6733,7 +6733,7 @@
         "project",
         "configuration"
       ],
-      "text": "## Transfer to another station\n\n1. In the open project, choose **Download** after saving. The ZIP includes the latest saved changes, including any from another editor.\n2. On the other station, open **Project Setup → Import project**, choose the ZIP and select **Save copy**.\n3. Check the aircraft callsigns in the imported copy. Both stations keep their current active fleet and origin.\n\n![Receiving station with the chosen ZIP beside Save copy](../assets/operator-workspaces/project-setup-import.png)\n\nThe ZIP carries the supported saved fleet, swarm definition, origin and their referenced attachments. Browser transfers support up to 16 MiB compressed and expanded. Shows, trajectories, host credentials and full-station recovery have separate scopes. The project list’s **Manage** control also provides rename and archive. Use the station configuration reference for existing station setup fields. [Station configuration reference](config-json-format.md)",
+      "text": "## Transfer to another station\n\n1. In the open project, choose **Download** after saving. The ZIP includes the latest saved changes, including any from another editor.\n2. On the other station, open **Project Setup → Import project**, choose the ZIP and select **Save copy**.\n3. Open an aircraft’s **Details** and check the saved callsign, connection settings and additional fields in the imported copy. Both stations keep their current active fleet and origin.\n\n![Receiving station with the chosen ZIP beside Save copy](../assets/operator-workspaces/project-setup-import.png)\n\nThe ZIP carries the supported saved fleet, swarm definition, origin and their referenced attachments. Browser transfers support up to 16 MiB compressed and expanded. Shows, trajectories, host credentials and full-station recovery have separate scopes. The project list’s **Manage** control also provides rename and archive. Use the station configuration reference for existing station setup fields. [Station configuration reference](config-json-format.md)",
       "title": "Project Setup"
     },
     {
@@ -17940,7 +17940,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 6,
-      "content_hash": "7492132ce0d8e87ab33c75239a0adeae9385342888932a47b30b2fa3324c9b95",
+      "content_hash": "0ca1d92857cdaf933940e3328aaeffc799cfe8c13881a168d9e927bcbfbe4c35",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
