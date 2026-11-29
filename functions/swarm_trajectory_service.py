@@ -32,7 +32,6 @@ from functions.swarm_trajectory_processor import (
 )
 from functions.swarm_trajectory_utils import get_project_root, get_swarm_trajectory_folders
 from src.params import Params
-from utils import git_operations
 
 logger = logging.getLogger(__name__)
 
@@ -849,7 +848,7 @@ def get_validation_payload(status_payload=None) -> Dict:
     if workspace_state == "unknown":
         blockers.append(_swarm_issue(
             "swarm_trajectory_swarm_structure_unavailable",
-            "Swarm structure could not be analyzed. Check the swarm configuration before preview, commit, or transfer.",
+            "Swarm structure could not be analyzed. Check the swarm configuration before preview or transfer.",
             "blocker",
         ))
     elif status.get("has_results") and int(cluster_summary.get("cluster_count") or 0) == 0:
@@ -862,7 +861,7 @@ def get_validation_payload(status_payload=None) -> Dict:
     if not status.get("has_results"):
         blockers.append(_swarm_issue(
             "swarm_trajectory_no_processed_outputs",
-            "No processed Swarm Trajectory package is available. Process leader uploads before preview, commit, or transfer.",
+            "No processed Swarm Trajectory package is available. Process leader uploads before preview or transfer.",
             "blocker",
         ))
 
@@ -905,14 +904,14 @@ def get_validation_payload(status_payload=None) -> Dict:
     if session_changes.get("requires_full_reprocess"):
         blockers.append(_swarm_issue(
             "swarm_trajectory_reprocess_required",
-            "The saved processing session is stale. Reprocess the package before commit or transfer.",
+            "The saved processing session is stale. Reprocess the package before transfer.",
             "blocker",
             details=session_changes,
         ))
     elif session_changes.get("has_previous_session") and not session_changes.get("safe_to_incremental", True):
         warnings.append(_swarm_issue(
             "swarm_trajectory_session_review_required",
-            "Processing session changes require operator review before committing outputs.",
+            "Processing session changes require operator review before using the outputs.",
             "warning",
             details=session_changes,
         ))
@@ -1468,22 +1467,4 @@ def clear_individual_drone_payload(drone_id: int) -> Dict:
         "success": True,
         "message": f"Drone {drone_id} trajectory files removed successfully",
         "removed_files": removed_files,
-    }
-
-
-def commit_trajectory_changes_payload(commit_message: str | None = None) -> Dict:
-    message = commit_message or f"Swarm trajectory update - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
-    git_result = git_operations(get_project_root(), message)
-
-    if git_result.get("success"):
-        return {
-            "success": True,
-            "message": "Trajectory changes committed and pushed successfully",
-            "git_info": git_result,
-        }
-
-    return {
-        "success": False,
-        "error": git_result.get("message", "Git operations failed"),
-        "git_info": git_result,
     }

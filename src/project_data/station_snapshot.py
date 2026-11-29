@@ -71,6 +71,7 @@ class StationReview:
     domains: dict[str, Inspection]
     archive: bytes | None
     digest: str | None
+    candidate_etag: str | None = None
 
 
 def _report_plan_limit(inputs, message):
@@ -84,6 +85,10 @@ def review_station(code_root: Path, mode: str, *, include_custom_fields=False, p
     inputs = inspect_station(code_root, mode, include_custom_fields=include_custom_fields)
     inventory = StationReview(inputs, None, None)
     fleet, swarm, origin = (inputs[name].data for name in ("fleet", "swarm", "origin"))
+    # First use also produces a reviewed archive. Empty/missing station inputs
+    # must still be checked again at download, including an optional origin.
+    if all(inputs[key].state in {"missing", "empty"} for key in ("fleet", "swarm")):
+        fleet, swarm = [], []
     if fleet is None or swarm is None:
         if swarm:
             inputs["swarm"].detail += " Fleet membership could not be checked against the station fleet."
@@ -115,11 +120,11 @@ def review_station(code_root: Path, mode: str, *, include_custom_fields=False, p
                 "include_custom_fields": include_custom_fields, "plan_digest": plan_digest}
     snapshot_digest = hashlib.sha256(canonical_bytes(identity)).hexdigest()
     try:
-        archive = inline_resource_bundle("station-" + snapshot_digest, "Station setup", "fleet-plan", envelope)
+        archive, candidate_etag = inline_resource_bundle("station-" + snapshot_digest, "Station setup", "fleet-plan", envelope)
     except ValueError:
         _report_plan_limit(inputs, "These records could not be represented in a portable project bundle.")
         return inventory
-    return StationReview(inputs, archive, snapshot_digest)
+    return StationReview(inputs, archive, snapshot_digest, candidate_etag)
 
 
 def preview_station(code_root: Path, mode: str, project_service: ProjectService | None = None,
@@ -151,5 +156,6 @@ def preview_station(code_root: Path, mode: str, project_service: ProjectService 
                         "difference_count": difference_count})
     return {"schema_version": 1, "mode": mode, "project_id": project_id,
             "saved_revision": record["revision"] if record else None, "domains": domains,
+            "candidate_etag": review.candidate_etag,
             "snapshot_digest": review.digest if project_id is None else None, "include_custom_fields": include_custom_fields,
             "can_review_custom_fields": any(item.can_review_fields for item in review.domains.values())}

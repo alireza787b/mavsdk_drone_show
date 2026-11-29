@@ -1386,44 +1386,12 @@ class TestShowManagementEndpoints:
         assert any('High velocity' in issue for issue in data['issues'])
 
     @patch('app_fastapi.git_operations')
-    def test_deploy_show_accepts_json_content_type_with_charset(self, mock_git_operations, test_client):
-        """POST /api/v1/shows/skybrush/deployments should parse standard JSON content-type variants."""
-        mock_git_operations.return_value = {
-            'success': True,
-            'message': 'ok',
-            'commit': 'abc12345',
-        }
-
-        response = test_client.post(
-            '/api/v1/shows/skybrush/deployments',
-            data=json.dumps({'message': 'Deploy via API'}),
-            headers={'content-type': 'application/json; charset=utf-8'},
-        )
-
-        assert response.status_code == 200
-        assert response.json()['success'] is True
-        mock_git_operations.assert_called_once()
-        assert mock_git_operations.call_args.args[1] == 'Deploy via API'
-
-    @patch('app_fastapi.git_operations')
-    def test_deploy_show_v1_accepts_json_content_type_with_charset(self, mock_git_operations, test_client):
-        """Canonical deployment route should parse standard JSON content-type variants."""
-        mock_git_operations.return_value = {
-            'success': True,
-            'message': 'ok',
-            'commit': 'abc12345',
-        }
-
-        response = test_client.post(
-            '/api/v1/shows/skybrush/deployments',
-            data=json.dumps({'message': 'Deploy via API'}),
-            headers={'content-type': 'application/json; charset=utf-8'},
-        )
-
-        assert response.status_code == 200
-        assert response.json()['success'] is True
-        mock_git_operations.assert_called_once()
-        assert mock_git_operations.call_args.args[1] == 'Deploy via API'
+    def test_retired_show_deployment_reports_gone_without_writing_git(self, git, test_client):
+        response = test_client.post('/api/v1/shows/skybrush/deployments',
+            headers={'Content-Type': 'application/json; charset=utf-8'}, json={'message': 'Deploy via API'})
+        assert response.status_code == 410
+        assert 'retired' in response.json()['detail']
+        git.assert_not_called()
 
 
 # ============================================================================
@@ -2396,23 +2364,10 @@ class TestSwarmTrajectoryEndpoints:
         assert payload["detail"][0]["loc"][0] == "body"
         assert payload["path"] == "/api/v1/swarm-trajectories/process"
 
-    @patch("app_fastapi.swarm_trajectory_service.commit_trajectory_changes_payload")
-    def test_swarm_trajectory_commit_surfaces_shared_operation_error(self, mock_commit, test_client):
-        mock_commit.return_value = {
-            "success": False,
-            "error": "Git push failed: network error. Check internet connectivity.",
-        }
-
-        response = test_client.post(
-            "/api/v1/swarm-trajectories/commit",
-            json={"message": "commit outputs"},
-        )
-
-        assert response.status_code == 502
-        payload = response.json()
-        assert payload["error"] == "Bad gateway"
-        assert payload["detail"] == "Git push failed: network error. Check internet connectivity."
-        assert payload["path"] == "/api/v1/swarm-trajectories/commit"
+    def test_retired_trajectory_commit_reports_gone(self, test_client):
+        response = test_client.post("/api/v1/swarm-trajectories/commit", json={"message":"legacy"})
+        assert response.status_code == 410
+        assert "retired" in response.json()["detail"]
 
 
 # ============================================================================

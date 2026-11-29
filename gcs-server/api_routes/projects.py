@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -13,13 +14,16 @@ from starlette.concurrency import run_in_threadpool
 from auth_runtime import require_admin_request
 from api_routes.project_bundle_transfer import add_bundle_transfer_routes
 from api_routes.project_library_review import add_library_review_routes
+from api_routes.project_station_snapshot import station_snapshot_router
+from api_routes.project_workspace import add_workspace_routes
+from src.project_data.workspace import selection_generation
 from src.project_data.contracts import MAX_PAYLOAD_BYTES, RevisionConflict, identifier
 from src.project_data.resources import ExtensionReviewRequired, configuration_envelope
 from src.project_data.library_review import list_saved_projects
 
 
 _ADMIN_DETAIL = "Admin role required for project maintenance."
-_ETAG = re.compile(r'"project:([A-Za-z0-9][A-Za-z0-9_.-]{0,79}):fleet-plan:([1-9][0-9]*):([0-9a-f]{64})"\Z')
+_ETAG = re.compile(r'"project:([A-Za-z0-9][A-Za-z0-9_.-]{0,79}):fleet-plan:([1-9][0-9]*):([0-9a-f]{64})(?::w([1-9][0-9]{0,18}))?"\Z')
 _SAFE_LOCATIONS = {"body", "name", "request_id", "configuration", "fleet", "swarm", "origin"}
 
 
@@ -139,8 +143,9 @@ def _configuration_record(service, project_id):
         raise HTTPException(status_code=503, detail="Project storage unavailable.") from None
 
 
-def _etag(record):
-    return f'"project:{record["project_id"]}:fleet-plan:{record["revision"]}:{record["digest"]}"'
+def _etag(record, generation=0):
+    suffix = f":w{generation}" if generation else ""
+    return f'"project:{record["project_id"]}:fleet-plan:{record["revision"]}:{record["digest"]}{suffix}"'
 
 
 def _configuration_response(mode, record):
@@ -158,6 +163,11 @@ def _configuration_response(mode, record):
 
 def create_project_router(deps) -> APIRouter:
     router = APIRouter(prefix="/api/v1/system/projects", tags=["Project library"])
+    router.include_router(station_snapshot_router(
+        lambda: Path(deps.BASE_DIR), deps.project_mode, lambda: deps._project_service_provider.paths,
+        require_admin_request, prefix="/station",
+    ))
+    add_workspace_routes(router, deps=deps, actor=_actor, service=lambda: _service(deps), read_body=_body)
     add_bundle_transfer_routes(router, actor=_actor, service=lambda **kwargs: _service(deps, **kwargs))
     add_library_review_routes(router, actor=_actor, required_service=lambda: _required_service(deps), read_body=_body)
 
@@ -211,8 +221,11 @@ def create_project_router(deps) -> APIRouter:
     @router.get("/{project_id}/configuration")
     def get_configuration(project_id: str, request: Request, response: Response):
         _actor(request)
-        record = _configuration_record(_required_service(deps), project_id)
-        response.headers["ETag"] = _etag(record)
+        service = _required_service(deps)
+        generation = selection_generation(service.catalog)
+        record = _configuration_record(service, project_id)
+        response.headers["ETag"] = _etag(record, generation)
+        response.headers["Cache-Control"] = "no-store"
         return _configuration_response(deps.project_mode, record)
 
     @router.put("/{project_id}/configuration", openapi_extra={
@@ -229,7 +242,8 @@ def create_project_router(deps) -> APIRouter:
         body = await _body(request, ProjectConfigurationRequest)
         service = await run_in_threadpool(_required_service, deps)
         record = await run_in_threadpool(_configuration_record, service, project_id)
-        if reviewed != _etag(record):
+        generation = int(parsed[4] or 0)
+        if reviewed != _etag(record, generation):
             raise HTTPException(status_code=409, detail="Project configuration changed; review again.")
         try:
             # The editor changes configuration fields. Keep the reviewed revision's
@@ -240,6 +254,7 @@ def create_project_router(deps) -> APIRouter:
                 schema_version=envelope["schema_version"],
                 expected_revision=record["revision"], actor=actor,
                 asset_digests=tuple(record["assets"]), references=record["references"],
+                expected_workspace_generation=generation,
             )
         except RevisionConflict:
             raise HTTPException(status_code=409, detail="Project configuration changed; review again.") from None
@@ -251,7 +266,7 @@ def create_project_router(deps) -> APIRouter:
             raise _invalid(exc) from None
         except (OSError, RuntimeError, sqlite3.Error):
             raise HTTPException(status_code=503, detail="Project storage unavailable.") from None
-        response.headers["ETag"] = _etag(updated)
+        response.headers["ETag"] = _etag(updated, generation)
         return _configuration_response(deps.project_mode, updated)
 
     return router

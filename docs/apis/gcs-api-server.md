@@ -232,8 +232,8 @@ intentional active formation edits retain their existing semantics. This local
 guard is not a distributed flight reservation.
 
 After uncertain Apply responses, read the canonical resource/revision rather than
-resampling or blindly submitting another operation. Repository publication uses
-the existing revision-bound publish endpoint. Preview is an operator API; adding
+resampling or blindly submitting another operation. The retired repository publication
+endpoint returns HTTP 410. Project saves use the revision-checked project configuration route. Preview is an operator API; adding
 it here does not implicitly expose a new Simurgh/MCP tool or grant flight authority.
 
 See the [illustrated operator workflow](../guides/smart-swarm-field-workflow.md).
@@ -1338,26 +1338,7 @@ is `UNKNOWN`. UI, cached workspace validation and optional agent read tools shar
 same assessment function. This analysis is not a flight-safety certification.
 
 #### `POST /api/v1/shows/skybrush/deployments`
-Deploy show changes to git repository for drone fleet.
-
-**Request:**
-```json
-{
-  "message": "Deploy drone show update"
-}
-```
-
-**Response:**
-```json
-{
-  "success": true,
-  "message": "Show deployed successfully to drone fleet",
-  "git_info": {...}
-}
-```
-
-The request body is optional. When provided, it must be a JSON object with an
-optional `message` field.
+This retired endpoint returns HTTP 410. Show import stores its validated files on this station. Device deployment requires a separate delivery and readback workflow.
 
 ---
 
@@ -1446,16 +1427,11 @@ Deploy the GCS before nodes that send the optional authenticated
 
 #### `POST /api/v1/config/swarm/publish`
 
-Body: `{ "revision": "<current GCS revision>" }`. Commits/pushes only the
-already-applied canonical configuration; accepts no draft assignments. A stale
-revision returns 409. Git failure does not undo the GCS configuration or imply
-aircraft synchronization. The older PUT `commit=true` combination remains a
-compatibility API, not the new editor's Publish action.
+This retired endpoint returns HTTP 410. Saving a project formation uses its revision-checked project configuration endpoint. Applying writes the station formation.
 
 #### PUT request and response
 
-**Parameters:**
-- `commit` (optional): Whether to commit to git
+Older clients can continue sending the `commit` query parameter. All values save the applied station formation without Git.
 
 **Request:**
 ```json
@@ -1810,14 +1786,13 @@ this evidence cannot authorize a ground-start trajectory mission.
 - `DELETE /api/v1/swarm-trajectories/remove/{leader_id}`
 - `POST /api/v1/swarm-trajectories/clear-drone/{drone_id}`
 - `GET /api/v1/swarm-trajectories/download-cluster-kml/{leader_id}`
-- `POST /api/v1/swarm-trajectories/commit`
+- `POST /api/v1/swarm-trajectories/commit` (retired, HTTP 410)
 
 The older versionless `/api/swarm/...` compatibility routes for this domain are retired.
 
 Swarm Trajectory failures now use the same shared error envelope as the rest of
-the cleaned GCS HTTP surface. Git sync failures on `commit` are surfaced as
-operation errors with an explicit HTTP status (`409` or `502`) and a readable
-`detail` field instead of route-local `success=false` payloads.
+the GCS HTTP surface. A legacy repository `commit` request receives HTTP 410
+with an explanation that generation already stores outputs on this station.
 
 The active Swarm Trajectory success surfaces are now typed in the GCS schema
 layer as well, so `/docs` and `/openapi.json` expose the current contract for:
@@ -1838,9 +1813,8 @@ layer as well, so `/docs` and `/openapi.json` expose the current contract for:
 - `POST /api/v1/swarm-trajectories/clear-leader/{leader_id}`
 - `DELETE /api/v1/swarm-trajectories/remove/{leader_id}`
 - `POST /api/v1/swarm-trajectories/clear-drone/{drone_id}`
-- `POST /api/v1/swarm-trajectories/commit`
 
-`process` and `commit` now accept optional typed JSON bodies, so schema/body
+`process` accepts an optional typed JSON body. Schema/body
 violations use the standard shared `422 Validation error` envelope instead of
 custom route-local parsing behavior.
 

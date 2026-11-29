@@ -217,7 +217,7 @@ export const buildSwarmTrajectoryLaunchReadiness = ({
 
   if (!loading && !error) {
     if (clusterCount === 0) {
-      blockers.push('No swarm clusters are configured. Publish the hierarchy in Swarm Design first.');
+      blockers.push('No swarm clusters are configured. Apply a formation in Design Swarm.');
     }
 
     if (!session.exists && processedDroneCount > 0) {

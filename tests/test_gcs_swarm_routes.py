@@ -163,11 +163,11 @@ def test_publish_never_installs_a_draft():
     app.include_router(create_swarm_router(deps))
     with TestClient(app) as client:
         invalid = client.post('/api/v1/config/swarm/publish', json={'revision': '0' * 64})
-        assert invalid.status_code == 409
+        assert invalid.status_code == 410
         valid = client.post('/api/v1/config/swarm/publish', json={'revision': topology_revision(deps.load_swarm())})
-    assert valid.status_code == 200
+    assert valid.status_code == 410
     deps.save_swarm.assert_not_called()
-    deps.git_operations.assert_called_once()
+    deps.git_operations.assert_not_called()
 
 
 def test_application_status_requires_effective_revision_not_just_fetched_revision():
@@ -235,56 +235,19 @@ def test_duplicate_assignments_never_reach_storage():
     deps.save_swarm.assert_not_called()
 
 
-def test_swarm_router_commit_true_reports_git_failure_after_local_save():
+def test_legacy_commit_option_still_applies_without_writing_to_git():
     deps = _make_deps()
-    deps.git_operations = Mock(return_value={
-        "success": False,
-        "message": "Git push failed: authenticated write access is required",
-    })
     app = FastAPI()
     app.include_router(create_swarm_router(deps))
-
     with TestClient(app) as client:
         response = client.put(
             "/api/v1/config/swarm?commit=true",
-            json={"version": 1, "assignments": [{"hw_id": 1, "follow": 0}, {"hw_id": 2, "follow": 1}]},
+            json={"version": 1, "assignments": [{"hw_id": 1}, {"hw_id": 2, "follow": 1}]},
         )
-
     assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "git_failed"
-    assert "saved locally" in body["message"]
-    assert "authenticated write access" in body["message"]
-    assert body["git_result"]["success"] is False
+    assert response.json()["git_result"] is None
     deps.save_swarm.assert_called_once()
-    deps.git_operations.assert_called_once()
-
-
-def test_swarm_router_commit_true_reports_local_commit_when_remote_push_is_disabled():
-    deps = _make_deps()
-    deps.git_operations = Mock(return_value={
-        "success": True,
-        "message": "Changes committed locally. Auto-push is disabled on this GCS.",
-        "commit_hash": "abc12345",
-        "auto_push_enabled": False,
-        "pushed": False,
-    })
-    app = FastAPI()
-    app.include_router(create_swarm_router(deps))
-
-    with TestClient(app) as client:
-        response = client.put(
-            "/api/v1/config/swarm?commit=true",
-            json={"version": 1, "assignments": [{"hw_id": 1, "follow": 0}, {"hw_id": 2, "follow": 1}]},
-        )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "git_not_pushed"
-    assert body["git_result"]["pushed"] is False
-    assert body["git_result"]["commit_hash"] == "abc12345"
-    deps.save_swarm.assert_called_once()
-    deps.git_operations.assert_called_once()
+    deps.git_operations.assert_not_called()
 
 
 def test_swarm_router_canonical_get_returns_enveloped_assignments():

@@ -157,7 +157,6 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
   ].filter((entry) => runtime.docs?.[entry.key]);
 
   const [draftMode, setDraftMode] = useState('sitl');
-  const [draftGitAutoPush, setDraftGitAutoPush] = useState(false);
   const [draftDirty, setDraftDirty] = useState(false);
   const [optimisticConfig, setOptimisticConfig] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -177,9 +176,6 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
 
   const effectiveConfiguredMode = optimisticConfig?.configuredMode || runtime.configuredMode || runtime.mode || 'sitl';
   const effectiveConfiguredModeLabel = optimisticConfig?.configuredModeLabel || runtime.configuredModeLabel || runtime.modeLabel;
-  const effectiveConfiguredGitAutoPush = Object.prototype.hasOwnProperty.call(optimisticConfig || {}, 'configuredGitAutoPush')
-    ? optimisticConfig.configuredGitAutoPush
-    : runtime.configuredGitAutoPush;
   const effectiveRestartRequired = Object.prototype.hasOwnProperty.call(optimisticConfig || {}, 'restartRequired')
     ? optimisticConfig.restartRequired
     : runtime.restartRequired;
@@ -187,22 +183,19 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
   useEffect(() => {
     if (!draftDirty) {
       setDraftMode(effectiveConfiguredMode || 'sitl');
-      setDraftGitAutoPush(Boolean(effectiveConfiguredGitAutoPush));
     }
-  }, [draftDirty, effectiveConfiguredGitAutoPush, effectiveConfiguredMode]);
+  }, [draftDirty, effectiveConfiguredMode]);
 
   useEffect(() => {
     if (
       optimisticConfig
       && runtime.configuredMode === optimisticConfig.configuredMode
-      && runtime.configuredGitAutoPush === optimisticConfig.configuredGitAutoPush
       && runtime.restartRequired === optimisticConfig.restartRequired
     ) {
       setOptimisticConfig(null);
     }
   }, [
     optimisticConfig,
-    runtime.configuredGitAutoPush,
     runtime.configuredMode,
     runtime.restartRequired,
   ]);
@@ -227,10 +220,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     });
   }, [refreshSecurityLists]);
 
-  const hasDraftChanges = useMemo(
-    () => draftMode !== effectiveConfiguredMode || Boolean(draftGitAutoPush) !== Boolean(effectiveConfiguredGitAutoPush),
-    [draftGitAutoPush, draftMode, effectiveConfiguredGitAutoPush, effectiveConfiguredMode],
-  );
+  const hasDraftChanges = draftMode !== effectiveConfiguredMode;
   const activeAuthTokens = useMemo(
     () => authTokens.filter((token) => !token.revoked),
     [authTokens],
@@ -258,7 +248,6 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     : runtime.repoAccessMode === 'https_token_file'
       ? (tokenConfigured ? 'Token file configured' : 'Token file missing')
       : 'No private secret required';
-  const gcsRepoRole = runtime.gitAutoPush || effectiveConfiguredGitAutoPush ? 'GCS writer' : 'GCS read-only/demo';
   const mavlinkHostSummary = runtime.mavlinkRuntime?.runtime_present
     ? `GCS-local ${runtime.mavlinkRuntime?.management_mode || 'local'} runtime; router ${runtime.mavlinkRuntime?.router_service_status || 'unknown'}`
     : 'Not installed on this GCS host';
@@ -271,26 +260,16 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     setDraftDirty(true);
   };
 
-  const setGitAutoPushDraft = (nextValue) => {
-    setDraftGitAutoPush(nextValue);
-    setDraftDirty(true);
-  };
-
   const persistRuntimeSettings = async () => {
     const response = await saveGcsConfigResponse({
       mode: draftMode,
-      git_auto_push: draftGitAutoPush,
     });
     const payload = response?.data || {};
     const configuredMode = String(payload.configured_mode || draftMode || effectiveConfiguredMode).trim().toLowerCase() || 'sitl';
-    const configuredGitAutoPush = Object.prototype.hasOwnProperty.call(payload, 'configured_git_auto_push')
-      ? Boolean(payload.configured_git_auto_push)
-      : Boolean(draftGitAutoPush);
     const restartRequired = Boolean(payload.restart_required);
     setOptimisticConfig({
       configuredMode,
       configuredModeLabel: configuredMode === 'real' ? 'REAL' : 'SITL',
-      configuredGitAutoPush,
       restartRequired,
     });
     setDraftDirty(false);
@@ -505,9 +484,6 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
           <StatusPill tone={effectiveConfiguredMode === 'real' ? 'real' : 'sitl'}>
             Config {effectiveConfiguredModeLabel}
           </StatusPill>
-          <StatusPill tone={runtime.gitAutoPush ? 'good' : 'warning'}>
-            {runtime.gitAutoPush ? 'Auto-push on' : 'Auto-push off'}
-          </StatusPill>
           <StatusPill>{formatRepoAccessModeLabel(runtime.repoAccessMode)}</StatusPill>
           <StatusPill tone={authHealthTone}>{runtime.gitAuthHealth?.status || 'unknown'} auth</StatusPill>
           {auth.dashboardAuthEnabled ? <StatusPill tone="good">Login on</StatusPill> : <StatusPill>Login off</StatusPill>}
@@ -718,30 +694,6 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
               </div>
             </div>
 
-            <div className="runtime-admin-page__control-group">
-              <span className="runtime-admin-page__control-label">Git auto-push</span>
-              <div className="runtime-admin-page__segmented">
-                <button
-                  type="button"
-                  className={`runtime-admin-page__segmented-btn ${draftGitAutoPush ? 'is-active is-good' : ''}`}
-                  onClick={() => setGitAutoPushDraft(true)}
-                  aria-label="Enable git auto-push"
-                  disabled={saving || applying || Boolean(restartWatch)}
-                >
-                  ON
-                </button>
-                <button
-                  type="button"
-                  className={`runtime-admin-page__segmented-btn ${!draftGitAutoPush ? 'is-active is-warning' : ''}`}
-                  onClick={() => setGitAutoPushDraft(false)}
-                  aria-label="Disable git auto-push"
-                  disabled={saving || applying || Boolean(restartWatch)}
-                >
-                  OFF
-                </button>
-              </div>
-            </div>
-
             <div className="runtime-admin-page__control-actions">
               <button
                 type="button"
@@ -774,14 +726,6 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             <div>
               <dt>Configured mode</dt>
               <dd>{effectiveConfiguredModeLabel}</dd>
-            </div>
-            <div>
-              <dt>Running auto-push</dt>
-              <dd>{runtime.gitAutoPush ? 'Enabled' : 'Disabled'}</dd>
-            </div>
-            <div>
-              <dt>Configured auto-push</dt>
-              <dd>{effectiveConfiguredGitAutoPush ? 'Enabled' : 'Disabled'}</dd>
             </div>
             <div>
               <dt>Local SITL containers</dt>
@@ -869,20 +813,12 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
           </div>
           <dl className="runtime-admin-page__facts">
             <div>
-              <dt>Host role</dt>
-              <dd>{gcsRepoRole}</dd>
-            </div>
-            <div>
               <dt>Access mode</dt>
               <dd>{formatRepoAccessModeLabel(runtime.repoAccessMode)}</dd>
             </div>
             <div>
               <dt>Auth health</dt>
               <dd>{runtime.gitAuthHealth?.summary || 'Unknown'}</dd>
-            </div>
-            <div>
-              <dt>Auto-push</dt>
-              <dd>{runtime.gitAutoPush ? 'Enabled' : 'Disabled'}</dd>
             </div>
             <div>
               <dt>Secret posture</dt>

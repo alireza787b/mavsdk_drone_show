@@ -89,12 +89,7 @@ mission**, hidden by default. They are not counted as followers or selected for
 launch. Inspect them explicitly if needed; review does not
 silently delete retained files or assign new aircraft.
 
-**Publish package** records and pushes to the configured repository.
-**Record package** only records it on this GCS. Neither is the browser
-library's Save draft. Same-host SITL can share generated files; hardware deployments must
-synchronize and verify the matching package on the nodes before launch.
-
-![Package review, validation and repository save controls](../assets/swarm-trajectory/04-review.png)
+Path generation stores the package and session on this station. Review the saved outputs here or download CSV/KML. The browser route library saves editable route drafts separately. Full portable project backup of trajectory sources and outputs is planned.
 
 ### 5. Review and start
 
@@ -167,7 +162,7 @@ to the tracked stock origin. It never writes either origin. It backs up the
 entire replaced package under ignored `artifacts/trajectory-demo-backups/`, then
 uses normal processing/validation and checks sample clocks, finite motion,
 planned separation and reviewed file hashes. Failure restores the original.
-Commit the generated package **including** its `.trajectory_session.json` and
+Retain the generated package **including** its `.trajectory_session.json` and
 `formation.json`; editing raw routes, outputs or formation still requires normal
 regeneration. Mission CSV/manifest files use enforced LF checkout endings so
 platform newline settings do not invalidate their content hashes. Do not install
@@ -187,9 +182,8 @@ Swarm Trajectory uses global latitude/longitude and stored MSL altitude througho
 | Leader route | The operator-authored path for a top leader. |
 | Follower path | A generated per-drone route derived from the leader route and mission-owned formation offsets. |
 | Cluster | A top leader plus the followers that depend on it directly or through a nested chain. |
-| Validation | Backend readiness truth for commit/transfer/launch review. |
+| Validation | Backend readiness for transfer and launch review. |
 | Preview | Downsampled processed paths and cluster relationships for visualization. |
-| Commit | Git record/sync boundary for generated artifacts, not a safety guarantee by itself. |
 | Operate Start | Mission Type 4 dispatch using the same command tracking and node readiness as other control surfaces. |
 
 This mode is not live Smart Swarm. Smart Swarm is the live leader/follower control mode. Swarm Trajectory generates individual per-drone files before execution.
@@ -202,7 +196,7 @@ Operator-visible safety rules:
 
 - Only top leaders are authored or uploaded manually.
 - Follower outputs are generated from the mission-owned hierarchy and offsets.
-- Validation blocks commit/transfer when the processed package cannot be trusted.
+- Validation blocks transfer when the processed package cannot be trusted.
 - Unknown swarm structure, missing clusters, missing leader uploads, stale processed outputs, and missing processed drones are blockers.
 - Partial outputs are visible as partial, not launch-ready.
 - AGL is an authoring convenience. The package stores MSL altitude.
@@ -282,7 +276,7 @@ Sea-level terrain references are valid. A resolved ground elevation of `0.0 m MS
 |-----------|-------------------------|
 | No Mapbox token | Leaflet fallback remains available. |
 | Terrain provider unavailable | AGL waypoint authoring blocks with a specific terrain error; MSL authoring remains available. |
-| No valid processed package | Validation reports blockers; commit/transfer is blocked. |
+| No valid processed package | Validation reports blockers; transfer is blocked. |
 | Missing leader upload | The leader/cluster is shown as missing upload; processing cannot make a complete package. |
 | Partial follower output | The affected cluster is shown as partial; review and reprocess before launch. |
 | Processing takes too long | The async processing job dialog shows progress, can request cancel, and ends in a bounded terminal state. |
@@ -318,7 +312,7 @@ The canonical API namespace is `/api/v1/swarm-trajectories/*`. The old versionle
 | `GET` | `/api/v1/swarm-trajectories/download/{drone_id}` | Download one processed drone CSV. |
 | `GET` | `/api/v1/swarm-trajectories/download-kml/{drone_id}` | Download one drone KML. |
 | `GET` | `/api/v1/swarm-trajectories/download-cluster-kml/{leader_id}` | Download one cluster KML. |
-| `POST` | `/api/v1/swarm-trajectories/commit` | Commit/push or locally record generated artifacts according to GCS writeback mode. |
+| `POST` | `/api/v1/swarm-trajectories/commit` | Retired. Returns HTTP 410. Generation stores the outputs on this station. |
 | `GET` | `/api/v1/swarm-trajectories/plots/{filename}` | Serve generated plot images. |
 
 Processing job state is in memory. A GCS restart may lose active job status, but raw uploads and processed artifacts remain in the configured trajectory workspace.
@@ -355,7 +349,7 @@ shapes/ or shapes_sitl/
       combined_swarm.jpg
 ```
 
-Same-host SITL may use a shared `shapes_sitl/swarm_trajectory/` workspace so the GCS and containers see the same generated files without dirtying container repos. Hardware and remote deployments still require the normal commit/push/sync flow.
+Same-host SITL may use a shared `shapes_sitl/swarm_trajectory/` workspace so the GCS and containers see the same generated files without dirtying container repos. Hardware and remote deployments need separate delivery and readback of the saved package.
 
 ## Implementation Map
 
@@ -411,7 +405,7 @@ Before field handoff or a serious SITL demo:
 - Process through the async job dialog and verify success, failure, and cancel behavior where possible.
 - Review validation blockers/warnings/advisories.
 - Verify leader and follower preview paths, clusters, and role labels.
-- Commit outputs in the intended writeback mode.
+- Reopen the saved outputs and verify that review shows the same package.
 - Launch from **Swarm Trajectory → Operate → Start mission** only after native ground-start readiness and package validation are clear; review the exact cluster and package identity before confirmation.
 - Clear/reset the package and verify validation returns to missing-upload/missing-output state.
 - Repeat with no Mapbox token to confirm Leaflet fallback.

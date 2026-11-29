@@ -396,7 +396,7 @@ def test_active_trajectory_blocks_package_mutations_but_not_review(tmp_path):
     app = FastAPI()
     app.include_router(create_swarm_trajectory_router(deps))
     with TestClient(app) as client:
-        for path in ('/process', '/process/jobs', '/clear', '/clear-processed', '/clear-leader/1', '/clear-drone/2', '/commit'):
+        for path in ('/process', '/process/jobs', '/clear', '/clear-processed', '/clear-leader/1', '/clear-drone/2'):
             result = client.post('/api/v1/swarm-trajectories' + path, json={})
             assert result.status_code == 409, (path, result.text)
         assert client.delete('/api/v1/swarm-trajectories/remove/1').status_code == 409
@@ -558,25 +558,13 @@ def test_swarm_trajectory_router_service_error_uses_shared_problem_envelope(tmp_
     assert payload["path"] == "/api/v1/swarm-trajectories/status"
 
 
-def test_swarm_trajectory_router_commit_git_failure_maps_to_operation_error(tmp_path):
-    deps = _make_deps(tmp_path)
-    deps.swarm_trajectory_service.commit_trajectory_changes_payload = lambda message=None: {
-        "success": False,
-        "error": "Git push failed: network error. Check internet connectivity.",
-        "git_info": {"message": "Git push failed: network error. Check internet connectivity."},
-    }
-
+def test_obsolete_git_publication_has_no_side_effects(tmp_path):
     app = FastAPI()
-    app.include_router(create_swarm_trajectory_router(deps))
-
+    app.include_router(create_swarm_trajectory_router(_make_deps(tmp_path)))
     with TestClient(app) as client:
-        response = client.post("/api/v1/swarm-trajectories/commit", json={"message": "sync outputs"})
-
-    assert response.status_code == 502
-    payload = response.json()
-    assert payload["error"] == "Bad gateway"
-    assert payload["detail"] == "Git push failed: network error. Check internet connectivity."
-    assert payload["path"] == "/api/v1/swarm-trajectories/commit"
+        result = client.post("/api/v1/swarm-trajectories/commit", json={"message":"legacy"})
+    assert result.status_code == 410
+    assert "retired" in result.json()["detail"]
 
 
 def test_swarm_trajectory_router_openapi_exposes_typed_contracts(tmp_path):
@@ -613,9 +601,8 @@ def test_swarm_trajectory_router_openapi_exposes_typed_contracts(tmp_path):
         "/SwarmTrajectoryCommitRequest"
     )
     assert commit_request_schema["anyOf"][1]["type"] == "null"
-    assert commit_spec["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith(
-        "/SwarmTrajectoryCommitResponse"
-    )
+    assert commit_spec["deprecated"] is True
+    assert "410" in commit_spec["responses"] and "200" not in commit_spec["responses"]
     assert status_spec["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith(
         "/SwarmTrajectoryStatusResponse"
     )

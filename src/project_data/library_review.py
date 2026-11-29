@@ -1,6 +1,7 @@
 """Saved-project metadata and reference review, independent of live setup."""
 from hashlib import sha256
 
+from .workspace import check_edit, selection
 from .catalog import _now
 from .contracts import RevisionConflict, canonical_bytes, identifier, label
 
@@ -65,7 +66,11 @@ def _project_metadata(catalog, project_id):
     retained = bool(row["has_retained_assignment"])
     archived = bool(row["archived"])
     revision = row["metadata_revision"]
-    checksum = sha256(canonical_bytes([project_id, project["name"], archived, retained, revision])).hexdigest()
+    version = [project_id, project["name"], archived, retained, revision]
+    generation, _ = selection(catalog)
+    if generation:
+        version.append(generation)
+    checksum = sha256(canonical_bytes(version)).hexdigest()
     return project, f'"saved-project:{checksum}"', revision, archived, retained
 
 
@@ -113,6 +118,7 @@ def rename_saved_project(catalog, project_id: str, name: str, *, expected_tag: s
     name, actor = label(name), label(actor, maximum=128)
     with catalog._transaction():
         project, tag, revision, _, _ = _project_metadata(catalog, project_id)
+        check_edit(catalog, project_id, expected_generation=None)
         if expected_tag != tag:
             raise RevisionConflict("Saved project name changed since review")
         if project["name"] != name:
@@ -132,7 +138,8 @@ def set_saved_project_archive(catalog, project_id: str, archived: bool, *, expec
         project, tag, revision, previous, retained = _project_metadata(catalog, project_id)
         if expected_tag != tag:
             raise RevisionConflict("Saved project changed since review")
-        if archived and retained:
+        if archived and (retained or catalog._db.execute(
+                "SELECT 1 FROM project_workspace_history WHERE project_id=? LIMIT 1", (project_id,)).fetchone()):
             raise ProjectArchiveBlocked("Referenced by setup history")
         if archived != previous:
             action = "archive_project" if archived else "restore_project"

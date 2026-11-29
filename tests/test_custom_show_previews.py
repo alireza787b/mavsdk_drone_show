@@ -17,10 +17,10 @@ from show_management import (
 CSV = b't,px,py,pz,vx,vy,vz,ax,ay,az,yaw,mode\n0,0,0,0,0,0,0,0,0,0,0,70\n1,2,1,-5,0,0,0,0,0,0,0,70\n'
 
 def test_import_and_refresh_preserve_source_and_generate_both_themes(tmp_path):
-    result = import_custom_show_csv(base_dir=str(tmp_path), shapes_dir=str(tmp_path / 'shapes'),
-        filename='example.csv', content=CSV, git_auto_push=False,
+    result = import_custom_show_csv(shapes_dir=str(tmp_path / 'shapes'),
+        filename='example.csv', content=CSV,
         inspect_custom_show_csv_func=inspect_custom_show_csv,
-        generate_custom_show_preview_func=generate_custom_show_preview, git_operations_func=lambda *args: {})
+        generate_custom_show_preview_func=generate_custom_show_preview)
     shapes = tmp_path / 'shapes'
     assert result['success']
     before = (shapes / 'active.csv').stat()

@@ -1,51 +1,35 @@
-# Project Setup
+# Mission Config
 
-Open **Project Setup** in the sidebar. Choose **Open sample** to try the public five-aircraft project, or **Import project** to open a saved MDS ZIP. Choose **Mission Config** beside **Active station** to open the original station editor. Existing aircraft bookmarks still open the selected aircraft.
+Open **Mission Config** in the sidebar. It opens the station’s current aircraft roster. The REAL and SITL modes keep separate settings.
 
-![The empty project library with Mission Config beside Active station](../assets/operator-workspaces/project-setup-library.png)
+![Mission Config with one station roster](../assets/operator-workspaces/project-setup-library.png)
 
-## Find the original Mission Config editor
+## First use
 
-From the project library, choose **Mission Config**. From inside a saved project, first choose **Projects**. In the active station editor, choose **Edit** on an aircraft to see its hardware and position IDs, IP address, MAVLink port, serial device, baud rate and additional mission fields. This workspace uses the station’s existing **Save & Commit** workflow. [Station configuration](config-json-format.md)
+Choose **Use station setup** to review the installed fleet, formation and origin. If the station has additional fields, inspect their names and include them. Confirm **Use station setup**. A station can also start from a compatible project ZIP using **Restore backup**. If an older installation contains several saved setups, select the one that belongs to this station once. The earlier records remain recoverable.
 
-## Edit a saved project
+## Define an aircraft
 
-1. Open the project. Each row shows the aircraft hardware ID, assigned slot and callsign.
-2. Edit a callsign inline. Choose **Details** beside an aircraft to edit its show slot, connection settings and additional fields. Hardware ID identifies the row across saved revisions.
-3. Under **Additional fields**, choose **Add field**, enter a name and choose a type. Use JSON for a list or object. Choose **Save** in the project header, then reopen the project to check the stored values. Saving changes the library project. Station selection and aircraft assignment have their own actions.
+1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the address, MAVLink and serial settings. **Additional fields** holds your own values.
+2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.
+3. Use **Origin** to review latitude, longitude, altitude in metres MSL and custom origin fields. A manual coordinate change records manual provenance. Saving a custom field alone preserves the recorded coordinate source.
 
-![H2 expanded in a saved project, showing its serial connection and additional fields](../assets/operator-workspaces/project-setup-saved.png)
+![Expanded H2 with labeled groups](../assets/operator-workspaces/project-setup-saved.png)
 
-If another operator edits the same project first, choose **Review changes**. Compare the stored value with your draft before saving again.
+If another editor saved first, **Review changes** keeps the draft available for comparison. Project revisions and their content hashes live in the mode-specific SQLite catalog. Referenced objects live in its asset store. Software updates continue to use Git.
 
-### Save a station snapshot as a new project in the local rehearsal
+## Connect detected hardware
 
-1. Return to **Projects** and choose **Review station snapshot**. Inspect the fleet, formation and origin source states.
-2. If the source contains eligible additional fields, choose **Include additional fields** and review their names. Unknown formats or ambiguous inputs need attention before they can be copied.
-3. Choose **Save as new project** to open an independent saved copy. Closing the review before saving leaves the library as it was. If the source changes between review and save, review it again.
-4. Open **Details** on an aircraft, edit it and **Save**. **Preview station files** compares the latest saved revision with the source. Enable the same additional fields for the comparison. **Download** exports the saved project with its supported metadata.
+Open **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.
 
-Portable aircraft and origin metadata can carry text, numbers, booleans, null and structured JSON. User fields live under `extensions` in the versioned project format. Names that collide with native fields require review. Use the installation’s protected settings for credentials. Projects with additional fields require a reader that supports fleet-plan version 2.
+The registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)
 
-### Try assigning a saved revision on the local bench
+## Export or restore
 
-In the catalog rehearsal, open a saved project and choose **Assign saved revision**.
-Select the simulated aircraft that should receive it and confirm. **Open Fleet Ops**
-shows each selected aircraft's assigned revision alongside its last verified report.
-An offline aircraft keeps its previous report until it reconnects and reads the
-assigned copy. Saving another edit leaves the existing assignment in place.
+1. In Mission Config open **Backup → Export backup** to save the current project ZIP.
+2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.
+3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.
 
-Before verification finishes, **Cancel pending assignment** restores the previous
-assignment. After two different revisions have been verified, **Roll back to
-previous verified** requests a fresh check of the earlier copy. Both actions apply
-to the aircraft shown in the inspector. [Local rehearsal setup](../../tools/rehearsals/reconnect/README.md)
+![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)
 
-## Transfer to another station
-
-1. In the open project, choose **Download** after saving. The ZIP includes the latest saved changes, including any from another editor.
-2. On the other station, open **Project Setup → Import project**, choose the ZIP and select **Save copy**.
-3. Open an aircraft’s **Details** and check the saved callsign, connection settings and additional fields in the imported copy. Both stations keep their current active fleet and origin.
-
-![Receiving station with the chosen ZIP beside Save copy](../assets/operator-workspaces/project-setup-import.png)
-
-The ZIP carries the supported saved fleet, swarm definition, origin and their referenced attachments. Browser transfers support up to 16 MiB compressed and expanded. Shows, trajectories, host credentials and full-station recovery have separate scopes. The project list’s **Manage** control also provides rename and archive. Use the station configuration reference for existing station setup fields. [Station configuration reference](config-json-format.md)
+This ZIP covers the saved aircraft, formation, origin, additional fleet and origin fields, and referenced attachments. The browser transfer limit is 16 MiB compressed and expanded. Standard and custom show packages, trajectories, parameter profiles, credentials and station history are separate migration work. The legacy station tools at `/mission-config?station=1` retain the station’s JSON/CSV and runtime workflows. **Save station changes** there writes the station files. [Station file format](config-json-format.md)

@@ -77,18 +77,26 @@ def _validate_manifest(service, manifest, *, max_total_asset_bytes=None):
     )
 
 
-def _portable_content_digest(resources, heads, sizes) -> str:
-    """Fingerprint the validated graph, independent of the enclosing project."""
+def _graph_identity(resources, heads):
     revisions = [
         [*reference_key(row), content_digest(row["payload"], tuple(row["assets"]), row["references"])]
         for row in sorted(resources, key=reference_key)
     ]
+    return {"heads": sorted(heads, key=reference_key), "revisions": revisions}
+
+
+def _portable_content_digest(resources, heads, sizes) -> str:
+    """Fingerprint the validated graph, independent of the enclosing project."""
     return hashlib.sha256(canonical_bytes({
-        "format": "mds-portable-content-v1",
-        "heads": sorted(heads, key=reference_key),
-        "revisions": revisions,
+        "format": "mds-portable-content-v1", **_graph_identity(resources, heads),
         "objects": [[checksum, sizes[checksum]] for checksum in sorted(sizes)],
     })).hexdigest()
+
+
+def backup_selection_tag(name, resources, heads) -> str:
+    """Bind a reviewed backup to its restored name, complete graph, and pinned object hashes."""
+    encoded = canonical_bytes({"name": name, **_graph_identity(resources, heads)})
+    return f'"backup:{hashlib.sha256(encoded).hexdigest()}"'
 
 
 def _export_manifest(project: dict, resources: list[dict], heads: list[dict], assets: list[dict]) -> dict:
@@ -99,7 +107,7 @@ def _export_manifest(project: dict, resources: list[dict], heads: list[dict], as
     }
 
 
-def inline_resource_bundle(project_id: str, name: str, domain: str, payload: dict) -> bytes:
+def inline_resource_bundle(project_id: str, name: str, domain: str, payload: dict) -> tuple[bytes, str]:
     """Package one typed, asset-free resource without initializing a project store."""
     from .service import ProjectService
 
@@ -111,7 +119,7 @@ def inline_resource_bundle(project_id: str, name: str, domain: str, payload: dic
     with io.BytesIO() as buffer:
         with zipfile.ZipFile(buffer, "w", allowZip64=False) as archive:
             archive.writestr(zipfile.ZipInfo("manifest.json"), raw)
-        return buffer.getvalue()
+        return buffer.getvalue(), backup_selection_tag(name, [resource], [pointer])
 
 
 def export_project(service, project_id: str, destination: Path, *, max_archive_bytes: int | None = None) -> dict:
@@ -338,7 +346,7 @@ def _verify_object(stream, checksum, expected_size):
 
 
 def verify_project_bundle(source: Path, *, expected_snapshot_digest: str | None = None,
-                          max_total_asset_bytes: int | None = None) -> dict:
+                          max_total_asset_bytes: int | None = None, workspace_preview: bool = False) -> dict:
     """Verify a portable bundle without constructing a store or returning its data."""
     from .service import ProjectService
 
@@ -346,7 +354,18 @@ def verify_project_bundle(source: Path, *, expected_snapshot_digest: str | None 
         ProjectService, source, _verify_object, expected_snapshot_digest=expected_snapshot_digest,
         max_total_asset_bytes=max_total_asset_bytes,
     )
-    return {"format_version": manifest["format_version"], "head_count": len(heads),
+    details = {}
+    if workspace_preview:
+        head = next((row for row in heads if row["domain"] == "fleet-plan" and row["resource_id"] == "default"), None)
+        if head is None:
+            raise BundleError("This backup has no default fleet plan")
+        record = next(row for row in prepared if all(row[key] == value for key, value in head.items()))
+        plan = record["payload"]["data"]
+        details = {"name": manifest["project"]["name"],
+                   "candidate_etag": backup_selection_tag(manifest["project"]["name"], prepared, heads),
+                   "aircraft_count": len(plan["fleet"]),
+                   "swarm_count": len(plan["swarm"])}
+    return {**details, "format_version": manifest["format_version"], "head_count": len(heads),
             "resource_count": len(prepared), "asset_count": len(sizes),
             "asset_bytes": sum(sizes.values()), "source_snapshot_digest": snapshot_digest,
             "portable_content_digest": _portable_content_digest(prepared, heads, sizes)}

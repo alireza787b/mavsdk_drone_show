@@ -3,7 +3,7 @@
 import asyncio
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from auth_runtime import authorize_websocket
 from formation_watch import FormationWatch, matches_etag
@@ -123,38 +123,6 @@ def _validate_swarm_cycle_constraints(payload: Any) -> None:
             raise HTTPException(status_code=400, detail=f"Follow update would create a cycle for hw_id={hw_id}")
 
 
-def _swarm_git_result_failed(git_result: Any) -> bool:
-    return isinstance(git_result, dict) and git_result.get("success") is False
-
-
-def _swarm_git_result_not_pushed(git_result: Any) -> bool:
-    if not isinstance(git_result, dict) or git_result.get("success") is False:
-        return False
-    return git_result.get("pushed") is False or git_result.get("auto_push_enabled") is False
-
-
-def _build_swarm_save_message(should_commit: bool, git_result: Any) -> tuple[str, str, str]:
-    if not should_commit:
-        return "success", "Swarm configuration saved locally", "INFO"
-
-    if _swarm_git_result_failed(git_result):
-        message = "Swarm configuration saved locally, but git commit/push failed"
-        if git_result.get("message"):
-            message = f"{message}: {git_result['message']}"
-        return "git_failed", message, "WARNING"
-
-    if _swarm_git_result_not_pushed(git_result):
-        message = "Swarm configuration saved and committed locally, but it was not pushed to remote"
-        if isinstance(git_result, dict) and git_result.get("message"):
-            message = git_result["message"]
-        return "git_not_pushed", message, "WARNING"
-
-    if isinstance(git_result, dict) and git_result.get("message"):
-        return "success", git_result["message"], "INFO"
-
-    return "success", "Swarm configuration saved and committed successfully", "INFO"
-
-
 def _apply_swarm_assignment_patch(deps: Any, hw_id: int, data: dict[str, Any]) -> dict[str, Any]:
     try:
         # Offset/frame-only edits must preserve the existing relationship.
@@ -255,23 +223,9 @@ def create_swarm_router(deps: Any) -> APIRouter:
     async def preview_capture(payload: SwarmCapturePreviewRequest):
         return await capture_preview(deps, payload)
 
-    @router.post("/api/v1/config/swarm/publish", response_model=SwarmConfigSaveResponse, tags=["Swarm"])
+    @router.post("/api/v1/config/swarm/publish", status_code=410, deprecated=True, tags=["Swarm"])
     async def publish_swarm(payload: SwarmPublishRequest):
-        # Publishing persists the already-applied resource; it cannot install a draft.
-        async with write_lock:
-            assignments = deps.load_swarm() or []
-            if payload.revision != topology_revision(assignments):
-                raise HTTPException(409, "Swarm layout changed; review the applied formation before publishing")
-            loop = asyncio.get_running_loop()
-            git_result = await loop.run_in_executor(
-                None, deps.git_operations, deps.BASE_DIR, "config: publish applied swarm formation"
-            )
-            status, message, _ = _build_swarm_save_message(True, git_result)
-            return SwarmConfigSaveResponse(
-                status=status, message=message,
-                config=SwarmConfig.model_validate(_build_swarm_config_resource(assignments)),
-                git_result=git_result,
-            )
+        raise HTTPException(410, "Repository publishing has been retired. Formation changes are stored by Save or Apply.")
 
     @router.get("/api/v1/config/swarm", response_model=SwarmConfig, tags=["Swarm"])
     async def get_swarm_config(request: Request, response: Response):
@@ -286,11 +240,11 @@ def create_swarm_router(deps: Any) -> APIRouter:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @router.put("/api/v1/config/swarm", response_model=SwarmConfigSaveResponse, tags=["Swarm"])
-    async def put_swarm_config(payload: SwarmConfigApplyRequest, commit: Optional[bool] = Query(None)):
+    async def put_swarm_config(payload: SwarmConfigApplyRequest):
         async with write_lock:
-            return await save_swarm_config(payload, commit)
+            return await save_swarm_config(payload)
 
-    async def save_swarm_config(payload, commit):
+    async def save_swarm_config(payload):
         try:
             swarm_data = [assignment.model_dump(exclude_none=True) for assignment in payload.assignments]
             if not swarm_data:
@@ -324,30 +278,14 @@ def create_swarm_router(deps: Any) -> APIRouter:
                 deps.save_swarm(swarm_data)
             deps.log_system_event("✅ Swarm configuration saved successfully", "INFO", "swarm")
 
-            should_commit = commit if commit is not None else deps.Params.GIT_AUTO_PUSH
-            git_result = None
-
-            if should_commit:
-                loop = asyncio.get_running_loop()
-                git_result = await loop.run_in_executor(
-                    None, deps.git_operations, deps.BASE_DIR, "config: update swarm.json via dashboard"
-                )
-            status, message, log_level = _build_swarm_save_message(should_commit, git_result)
-            deps.log_system_event(
-                f"Smart Swarm save completed: status={status} commit_requested={should_commit} message={message}",
-                log_level,
-                "swarm",
-            )
-
             return SwarmConfigSaveResponse(
-                status=status,
-                message=message,
+                status="success",
+                message="Formation applied on this station",
                 config=SwarmConfig(
                     version=int(payload.version),
                     assignments=payload.assignments,
                     revision=topology_revision(swarm_data),
                 ),
-                git_result=git_result,
                 application=await formation_status(deps, swarm_data) if payload.revision else None,
             )
 

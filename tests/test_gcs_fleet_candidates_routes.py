@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -129,7 +129,7 @@ def test_fleet_candidates_router_accepts_candidate():
     assert body["candidate"]["registration_state"] == "accepted"
     assert body["candidate"]["resolution"] == "accepted_as_new"
     assert body["candidate"]["replacement_target_pos_id"] == "12"
-    assert body["post_sync"]["mode"] == "manual_repo_sync_required"
+    assert body["post_sync"]["mode"] == "verify_aircraft"
     assert body["post_sync"]["target_pos_id"] == "12"
     deps.reconcile_background_services.assert_awaited_once()
 
@@ -149,7 +149,7 @@ def test_fleet_candidates_router_replaces_candidate():
     body = response.json()
     assert body["candidate"]["resolution"] == "replaced_existing"
     assert body["candidate"]["replacement_target_hw_id"] == "12"
-    assert body["post_sync"]["mode"] == "manual_repo_sync_required"
+    assert body["post_sync"]["mode"] == "verify_aircraft"
     deps.reconcile_background_services.assert_awaited_once()
 
 
@@ -168,14 +168,14 @@ def test_fleet_candidates_router_recovers_candidate():
     body = response.json()
     assert body["candidate"]["resolution"] == "recovered_existing"
     assert body["candidate"]["replacement_target_hw_id"] == "12"
-    assert body["post_sync"]["mode"] == "manual_repo_sync_required"
+    assert body["post_sync"]["mode"] == "verify_aircraft"
     deps.reconcile_background_services.assert_awaited_once()
 
 
-def test_fleet_candidates_router_surfaces_git_push_failure_as_warning():
+def test_fleet_candidates_router_saves_even_with_old_git_flag():
     deps = _make_deps()
     deps.Params = SimpleNamespace(GIT_AUTO_PUSH=True)
-    deps.git_operations = lambda *args, **kwargs: {"success": False, "message": "push failed"}
+    deps.git_operations = Mock()
     app = FastAPI()
     app.include_router(create_fleet_candidates_router(deps))
 
@@ -191,7 +191,8 @@ def test_fleet_candidates_router_surfaces_git_push_failure_as_warning():
         )
 
     assert response.status_code == 200
+    deps.git_operations.assert_not_called()
     body = response.json()
-    assert body["status"] == "warning"
-    assert "push failed" in body["warnings"]
-    assert body["post_sync"]["mode"] == "repo_push_recovery_required"
+    assert body["status"] == "success"
+    assert body["git_result"] is None
+    assert body["post_sync"]["mode"] == "verify_aircraft"

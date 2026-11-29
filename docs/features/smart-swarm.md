@@ -121,22 +121,12 @@ Current's availability and reason come from the backend's frozen observations,
 not separate UI thresholds. A captured draft still requires inactive, revision-aware
 Apply; other clusters and existing in-flight edit behavior remain unchanged.
 
-The normal operator path is:
+1. Select an aircraft. Set **Follows**, the reference frame and spacing.
+2. Choose **Save** to store this formation in the current station project. Project backup includes the saved formation. **Files → Open saved formation** returns a saved formation to the editor.
+3. Choose **Apply plan** when the active GCS formation should change. Running Smart Swarm nodes may observe the applied revision through their existing configuration watch. Each aircraft reports its own adoption.
+4. Use **Operate** for flight commands.
 
-1. select an aircraft in the plan;
-2. set `Follows` and spacing;
-3. select **Apply plan** to use it on this GCS, or **Save to repo** to apply
-   and then commit/push the acknowledged revision;
-4. use **Operate** for flight commands.
-
-Edits are kept in a browser-local draft until explicitly applied. **Apply plan**
-writes the validated formation to the GCS; running Smart Swarm nodes may observe
-that revision through the configuration watch with HTTP reconciliation. **Save to repo** applies
-a changed draft first, then commits/pushes that exact revision when repository
-write access is available. An already-applied plan is published without reapplying.
-Repository failure does not undo a successful Apply; retry saves to the repo only.
-These outcomes are separate from aircraft synchronization; the page reports
-each outcome independently. Import and export remain under the Files menu.
+The station and the project must currently contain the same aircraft identities for the Design Swarm editor to save into the project. An interrupted save can be checked by reloading the project. A stale save keeps the draft for review. Import and export remain under Files.
 The separate **Revert** icon restores the last loaded/applied GCS plan locally after confirmation
 and is undoable; **Undo** reverses the last complete edit or drag.
 
@@ -248,9 +238,7 @@ networked flight-mode request, not a replacement for the pilot's RC takeover.
 
 ### Design persistence workflow
 
-Use the **Apply plan** and **Save to repo** controls described above. A failed
-repository publication does not undo a successful GCS Apply; retry publication
-without reapplying. Progress distinguishes the GCS save, commit and remote push.
+**Save** updates the project revision. **Apply plan** updates the formation used by this GCS. A saved project formation can be reopened and edited before application.
 
 Offset fields accept signed meter values. On mobile, use the normal text
 keyboard if the numeric keyboard does not expose a minus key.
@@ -423,7 +411,7 @@ automatic mission. The first saved cluster is the initial default. The runtime
 selection is retained for this GCS/mode browser session and is independent of
 drone inspection, formation plots and general dashboard dispatch selection.
 If the selected cluster disappears, select again; MDS never substitutes another.
-The **Design Swarm** tab holds editing, graphs, imports, exports and publishing.
+The **Design Swarm** tab holds editing, graphs, imports, exports and project saves.
 
 Managed Return defaults to **Sequential RTL · 10 s** with the order and interval in its
 confirmation. This is timed dispatch, not collision avoidance or waiting for
@@ -651,7 +639,7 @@ That workflow captures:
 ### Current transport behavior and next-step roadmap
 
 The configuration watch sends a complete revisioned snapshot on connection and
-after canonical saves, before optional Git publication. Slow clients keep only
+after the station formation changes. Slow clients keep only
 the latest snapshot. Reconnect uses jittered backoff capped at 15 seconds and
 always resynchronizes current state; missed edits are not replayed as commands.
 One server reader also checks for external Git/file replacement every second

@@ -102,31 +102,7 @@ export const handleSaveChangesToServer = async(configData, setConfigData, setLoa
         const refreshResponse = await getFleetConfigResponse();
         setConfigData(refreshResponse.data);
 
-        // Success toast with git info
-        const gitInfo = response.data.git_result || response.data.git_info;
-        if (gitInfo) {
-            if (gitInfo.success) {
-                toast.success(
-                    `Configuration saved and committed to git successfully.
-
-Reboot all drones from the Actions tab to apply changes.`,
-                    { autoClose: 8000 }
-                );
-            } else {
-                toast.warning(
-                    `Configuration saved, but git commit failed: ${gitInfo.message}`,
-                    { autoClose: 8000 }
-                );
-            }
-        } else {
-            toast.success(
-                `${response.data.message || 'Configuration saved successfully'}
-
-Reboot all drones from the Actions tab to apply changes.`,
-                { autoClose: 8000 }
-            );
-        }
-
+        toast.success(response.data.message || 'Station configuration saved.');
     } catch (error) {
         console.error('Error saving updated config data:', error);
 

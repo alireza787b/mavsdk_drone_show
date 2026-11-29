@@ -158,13 +158,15 @@ The dashboard supports both JSON (primary) and CSV (legacy) import/export:
 - **Export CSV**: Downloads `config_export.csv` (core 6 fields only; custom fields remain JSON-only)
 - **Import**: Accepts `.json` or `.csv`, auto-detects format
 
-### Mission Config UI Behavior
+### Legacy station editor
+
+The current project roster and its backup are in [Mission Config](project-setup.md). The following actions describe the station file tools available at `/mission-config?station=1`.
 
 - Mission Config edits aircraft, show slots and the shared origin. **Drone Show ·
   launch layout** opens the expected/live plot and map in Drone Show; the editor
   does not load trajectory plots or issue per-slot CSV requests.
 - Edit an aircraft, review its identity/transport fields, then apply the row.
-  **Save & Commit** reviews and persists the fleet changes. Import/export and
+  **Save station changes** reviews and persists the fleet changes. Import/export and
   origin/KML tools remain in the secondary sections; no configuration action
   starts an aircraft.
 - Mission Config treats `hw_id` and `pos_id` as the only primary identity fields

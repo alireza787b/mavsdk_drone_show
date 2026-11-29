@@ -52,18 +52,18 @@ const ControlButtons = ({
           <button
             className="save"
             onClick={handleSaveChangesToServer}
-            data-help="Save configuration and commit to git repository"
+            data-help="Save station configuration"
             disabled={loading}
           >
             {loading ? (
               <>
                 <CircularProgress size={20} color="inherit" />
-                &nbsp;Saving & Committing...
+                &nbsp;Saving…
               </>
             ) : (
               <>
                 <FaSave aria-hidden="true" />
-                Save & Commit to Git
+                Save station changes
               </>
             )}
           </button>
@@ -77,9 +77,9 @@ const ControlButtons = ({
             Fleet Ops Sync
           </a>
 
-          <button className="add" onClick={addNewDrone} data-help="Add a new drone">
+          <button className="add" onClick={addNewDrone} data-help="Open Enrollment">
             <FaPlus aria-hidden="true" />
-            Add New Drone
+            Enroll aircraft
           </button>
 
           <button className="set-origin" onClick={openOriginModal} data-help="Set origin reference">

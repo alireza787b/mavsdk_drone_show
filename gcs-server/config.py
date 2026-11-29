@@ -16,7 +16,7 @@ from params import Params
 from collections import defaultdict
 
 # Import shared utilities (single source of truth)
-from functions.file_utils import load_json, save_json
+from functions.file_utils import load_json
 from functions.git_manager import get_local_git_report, get_remote_git_status
 from mds_logging import get_logger
 
@@ -46,7 +46,7 @@ def save_config(config, file_path=None):
     """Save fleet config as JSON with version wrapper."""
     path = file_path or CONFIG_FILE_PATH
     wrapped = {"version": 1, "drones": config}
-    save_json(wrapped, path)
+    _save_station_json(os.path.realpath(path), wrapped)
 
 
 def load_swarm(file_path=None):
@@ -64,6 +64,13 @@ def save_swarm(swarm, file_path=None):
     """Save swarm config as JSON with version wrapper."""
     path = os.path.realpath(file_path or SWARM_FILE_PATH)
     wrapped = {"version": 1, "assignments": swarm}
+    _save_station_json(path, wrapped)
+    if path == os.path.realpath(SWARM_FILE_PATH):
+        from formation_watch import notify_formation_saved
+        notify_formation_saved()
+
+
+def _save_station_json(path, wrapped):
     # Readers/watchers must see a complete old or new document, never a
     # truncated intermediate file. Persistence failures must reach the caller.
     directory = os.path.dirname(os.path.abspath(path))
@@ -82,9 +89,6 @@ def save_swarm(swarm, file_path=None):
     finally:
         if temporary is not None and os.path.exists(temporary):
             os.unlink(temporary)
-    if path == os.path.realpath(SWARM_FILE_PATH):
-        from formation_watch import notify_formation_saved
-        notify_formation_saved()
 
 
 def get_gcs_git_report():

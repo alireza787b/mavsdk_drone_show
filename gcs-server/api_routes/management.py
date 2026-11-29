@@ -631,7 +631,6 @@ def _describe_repo_access_mode(repo_url: str, token_file: str, ssh_key_file: str
 
 def _build_git_auth_health(
     repo_access_mode: str,
-    git_auto_push: bool,
     token_file: str | None,
     token_file_readable: bool,
     ssh_key_file: str | None,
@@ -643,13 +642,8 @@ def _build_git_auth_health(
         issues.append("HTTPS token-file mode is selected but the configured token file is missing or unreadable.")
     if repo_access_mode == "ssh_key" and not ssh_key_file_readable:
         issues.append("SSH-key mode is selected but the configured SSH key file is missing or unreadable.")
-    if git_auto_push and repo_access_mode == "https_public_or_read_only":
-        issues.append("Git auto-push is enabled, but the current HTTPS repo posture is read-only; write-back will fail.")
-    if git_auto_push and repo_access_mode == "custom_or_unknown":
-        issues.append("Git auto-push is enabled, but the current repo/auth posture is custom or unknown; verify write access explicitly.")
-
     if issues:
-        status = "error" if any("missing or unreadable" in issue for issue in issues) else "warning"
+        status = "error"
     else:
         status = "healthy"
 
@@ -659,11 +653,9 @@ def _build_git_auth_health(
         elif repo_access_mode == "ssh_key":
             summary = "SSH-key access is configured and readable."
         elif repo_access_mode == "https_public_or_read_only":
-            summary = "HTTPS read-only/public access is active; this is safe when auto-push is disabled."
+            summary = "HTTPS public read access is configured for software updates."
         else:
             summary = "Runtime git auth posture does not report any immediate issues."
-    elif status == "warning":
-        summary = "Runtime git auth posture is usable but needs operator attention."
     else:
         summary = "Runtime git auth posture is broken for the currently selected access mode."
 
@@ -885,7 +877,6 @@ def _build_runtime_status_response(deps: Any) -> RuntimeStatusResponse:
         git_ssh_key_file_readable=bool(git_ssh_key_file and os.path.isfile(git_ssh_key_file)),
         git_auth_health=_build_git_auth_health(
             repo_access_mode=repo_access_mode,
-            git_auto_push=bool(deps.Params.GIT_AUTO_PUSH),
             token_file=git_auth_token_file,
             token_file_readable=bool(git_auth_token_file and os.path.isfile(git_auth_token_file)),
             ssh_key_file=git_ssh_key_file,

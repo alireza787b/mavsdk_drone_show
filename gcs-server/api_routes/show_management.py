@@ -11,7 +11,6 @@ from schemas import (
     CustomShowInfoResponse,
     CustomShowPreviewResponse,
     ShowDeploymentRequest,
-    ShowDeploymentResponse,
     ShowImportResponse,
 )
 from show_management import (
@@ -49,8 +48,6 @@ def create_show_management_router(deps: Any) -> APIRouter:
                     allowed_file_func=deps.allowed_file,
                     run_formation_process_func=deps.run_formation_process,
                     clear_show_directories_func=deps.clear_show_directories,
-                    git_operations_func=deps.git_operations,
-                    git_auto_push=bool(deps.Params.GIT_AUTO_PUSH),
                     skybrush_dir=deps.skybrush_dir,
                     processed_dir=deps.processed_dir,
                     plots_directory=deps.plots_directory,
@@ -126,14 +123,11 @@ def create_show_management_router(deps: Any) -> APIRouter:
             payload = await loop.run_in_executor(
                 None,
                 lambda: import_custom_show_csv(
-                    base_dir=deps.BASE_DIR,
                     shapes_dir=deps.shapes_dir,
                     filename=file.filename or "",
                     content=content,
-                    git_auto_push=bool(deps.Params.GIT_AUTO_PUSH),
                     inspect_custom_show_csv_func=deps._inspect_custom_show_csv,
                     generate_custom_show_preview_func=deps._generate_custom_show_preview,
-                    git_operations_func=deps.git_operations,
                 ),
             )
             return CustomShowImportResponse(**payload)
@@ -198,32 +192,9 @@ def create_show_management_router(deps: Any) -> APIRouter:
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Error validating trajectory: {exc}") from exc
 
-    @router.post("/api/v1/shows/skybrush/deployments", response_model=ShowDeploymentResponse, tags=["Show Management"])
+    @router.post("/api/v1/shows/skybrush/deployments", status_code=410, deprecated=True, tags=["Show Management"])
     async def deploy_show(payload: Optional[ShowDeploymentRequest] = None):
-        """Commit and push show changes for the fleet."""
-        try:
-            commit_message = (payload.message if payload else None) or (
-                f"Deploy drone show: {deps.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
-            )
-
-            loop = asyncio.get_running_loop()
-            git_result = await loop.run_in_executor(
-                None,
-                lambda: deps.git_operations(deps.BASE_DIR, commit_message),
-            )
-
-            if git_result.get("success"):
-                return ShowDeploymentResponse(
-                    success=True,
-                    message="Show deployed successfully to drone fleet",
-                    git_info=git_result,
-                )
-
-            raise HTTPException(status_code=500, detail=f"Deployment failed: {git_result.get('message')}")
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Error during deployment: {exc}") from exc
+        raise HTTPException(410, "Repository deployment has been retired. Import stores the show on this station.")
 
     @router.get("/api/v1/shows/skybrush/plots/{filename}", tags=["Show Management"])
     async def get_show_plot_image(filename: str):

@@ -55,17 +55,19 @@ function validHost(value) {
   return !!value && !/[\s/@?#%]/u.test(value);
 }
 
-function parseField(field, draft) {
-  if (isExtension(field)) {
-    if (draft === removeExtension) return undefined;
-    if (draft.type === CUSTOM_FIELD_TYPES.NUMBER && !String(draft.value).trim()) throw new Error('Enter a number.');
-    if (draft.type === CUSTOM_FIELD_TYPES.COLOR && !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(draft.value.trim())) {
-      throw new Error('Use #RGB or #RRGGBB.');
-    }
-    const value = parseMissionCustomFieldDraftValue(draft);
-    if (!browserSafeValues(value)) throw new Error('Enter a number the browser can represent exactly, or use text.');
-    return value;
+export function parseExtensionInput(draft) {
+  if (draft === removeExtension) return undefined;
+  if (draft.type === CUSTOM_FIELD_TYPES.NUMBER && !String(draft.value).trim()) throw new Error('Enter a number.');
+  if (draft.type === CUSTOM_FIELD_TYPES.COLOR && !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(draft.value.trim())) {
+    throw new Error('Use #RGB or #RRGGBB.');
   }
+  const value = parseMissionCustomFieldDraftValue(draft);
+  if (!browserSafeValues(value)) throw new Error('Enter a number the browser can represent exactly, or use text.');
+  return value;
+}
+
+function parseField(field, draft) {
+  if (isExtension(field)) return parseExtensionInput(draft);
   if (field === 'pos_id' || field === 'mavlink_port' || field === 'baudrate') {
     const number = Number(draft);
     if (!wholeNumber.test(draft) || !Number.isSafeInteger(number) || (field !== 'baudrate' && number < 1)) {
@@ -160,4 +162,21 @@ export function validateAircraftEdits(fleet, edits) {
     return fields?.size ? saved : row;
   });
   return { fleet: updated, errors };
+}
+
+export function readProjectConfiguration(response, id) {
+  const { data, headers } = response;
+  const payload = data?.configuration?.payload;
+  const config = payload?.data;
+  const version = payload?.schema_version ?? 1;
+  if (!headers?.etag || data?.metadata?.project_id !== id || data.operational_adoption !== false ||
+    ![1, 2].includes(version) || !Array.isArray(config?.fleet) || !Array.isArray(config.swarm)) {
+    throw new Error('Incomplete project configuration');
+  }
+  const { desired_revision: revision, desired_digest: digest } = data.metadata;
+  const saved = Number.isSafeInteger(revision) && revision > 0 && typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest)
+    ? { project_id: id, revision, digest } : null;
+  const editable = browserSafeValues(config);
+  if (editable && !validAircraftIdentities(config.fleet)) throw new Error('Invalid aircraft identities');
+  return { config, tag: headers.etag, saved, editable, version };
 }

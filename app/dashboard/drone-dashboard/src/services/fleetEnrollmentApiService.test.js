@@ -50,30 +50,30 @@ describe('fleetEnrollmentApiService', () => {
     );
   });
 
-  it('posts accept, replace, and recover mutations with explicit commit policy', async () => {
+  it('posts accept, replace, and recover mutations with optional reviewed project identity', async () => {
     gcsApi.postGcsResource.mockResolvedValue({ data: { status: 'success' } });
 
-    await service.acceptFleetCandidate('hw-101', { pos_id: 12, mavlink_port: 14550 }, { commit: true });
-    await service.replaceFleetCandidate('hw-101', { target_hw_id: 12 }, { commit: false });
-    await service.recoverFleetCandidate('node-12b', { mavlink_port: 14620 }, { commit: true });
+    await service.acceptFleetCandidate('hw-101', { pos_id: 12, mavlink_port: 14550 }, 'review-a');
+    await service.replaceFleetCandidate('hw-101', { target_hw_id: 12 }, undefined);
+    await service.recoverFleetCandidate('node-12b', { mavlink_port: 14620 }, 'review-a');
 
     expect(gcsApi.postGcsResource).toHaveBeenNthCalledWith(
       1,
       'http://gcs.test:5030/api/v1/fleet/candidates/hw-101/accept',
       { pos_id: 12, mavlink_port: 14550 },
-      { params: { commit: 'true' } },
+      {headers:{'X-Project-Review':'review-a'}},
     );
     expect(gcsApi.postGcsResource).toHaveBeenNthCalledWith(
       2,
       'http://gcs.test:5030/api/v1/fleet/candidates/hw-101/replace',
       { target_hw_id: 12 },
-      { params: { commit: 'false' } },
+      {},
     );
     expect(gcsApi.postGcsResource).toHaveBeenNthCalledWith(
       3,
       'http://gcs.test:5030/api/v1/fleet/candidates/node-12b/recover',
       { mavlink_port: 14620 },
-      { params: { commit: 'true' } },
+      {headers:{'X-Project-Review':'review-a'}},
     );
   });
 

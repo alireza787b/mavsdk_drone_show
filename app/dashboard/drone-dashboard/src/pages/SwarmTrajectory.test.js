@@ -11,7 +11,6 @@ import {
   clearSwarmTrajectoryDrone,
   clearSwarmTrajectoryLeader,
   clearProcessedData,
-  commitSwarmTrajectoryOutputs,
   createSwarmTrajectoryProcessJob,
   downloadSwarmClusterKml,
   downloadSwarmTrajectoryCsv,
@@ -48,7 +47,6 @@ jest.mock('../services/droneApiService', () => ({
   clearSwarmTrajectoryDrone: jest.fn(),
   clearSwarmTrajectoryLeader: jest.fn(),
   clearProcessedData: jest.fn(),
-  commitSwarmTrajectoryOutputs: jest.fn(),
   createSwarmTrajectoryProcessJob: jest.fn(),
   downloadSwarmClusterKml: jest.fn(),
   downloadSwarmTrajectoryCsv: jest.fn(),
@@ -223,7 +221,6 @@ describe('SwarmTrajectory git writeback messaging', () => {
     clearSwarmTrajectoryDrone.mockResolvedValue({ success: true });
     clearSwarmTrajectoryLeader.mockResolvedValue({ success: true });
     clearProcessedData.mockResolvedValue({ success: true });
-    commitSwarmTrajectoryOutputs.mockResolvedValue({ success: true });
     downloadSwarmClusterKml.mockResolvedValue(new Blob(['cluster']));
     downloadSwarmTrajectoryCsv.mockResolvedValue(new Blob(['csv']));
     downloadSwarmTrajectoryKml.mockResolvedValue(new Blob(['kml']));
@@ -235,7 +232,7 @@ describe('SwarmTrajectory git writeback messaging', () => {
     window.innerWidth = 1024;
   });
 
-  test('labels commit step as local-only when GCS auto-push is disabled', async () => {
+  test('review does not expose repository publication', async () => {
     render(
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <SwarmTrajectory />
@@ -247,7 +244,7 @@ describe('SwarmTrajectory git writeback messaging', () => {
     });
     fireEvent.click(screen.getByRole('tab', { name: /review/i }));
 
-    expect(screen.getByRole('button', { name: 'Record package' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /record package|publish package|save package/i })).not.toBeInTheDocument();
     expect(screen.getByTestId('route-review')).toBeInTheDocument();
   });
 
@@ -274,8 +271,7 @@ describe('SwarmTrajectory git writeback messaging', () => {
     render(<MemoryRouter><SwarmTrajectory /></MemoryRouter>);
     await waitFor(() => expect(screen.getByRole('tab', { name: /review/i })).toBeInTheDocument());
     fireEvent.click(screen.getByRole('tab', { name: /review/i }));
-    expect(screen.getByRole('button', { name: 'Record package' })).toBeDisabled();
-    expect(commitSwarmTrajectoryOutputs).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /record package|publish package/i })).not.toBeInTheDocument();
   });
 
   test('treats partial outputs as attention items instead of normal launch-ready flow', async () => {

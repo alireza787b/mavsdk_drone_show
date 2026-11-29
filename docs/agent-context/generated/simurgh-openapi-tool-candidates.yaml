@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 245
+candidate_count: 252
 candidates:
 - callable: false
   classification:
@@ -2094,6 +2094,45 @@ candidates:
     operation_id: get_fleet_candidate_api_v1_fleet_candidates__candidate_id__get
     path: /api/v1/fleet/candidates/{candidate_id}
     summary: Get Fleet Candidate
+    tags:
+    - Fleet Enrollment
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - admin review of private project and enrollment data
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.candidates.by.candidate.id.project.definition
+  parameters:
+  - description: ''
+    in: path
+    name: candidate_id
+    required: true
+    schema:
+      title: Candidate Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: review_api_v1_fleet_candidates__candidate_id__project_definition_get
+    path: /api/v1/fleet/candidates/{candidate_id}/project-definition
+    summary: Review
     tags:
     - Fleet Enrollment
 - callable: false
@@ -5219,7 +5258,7 @@ candidates:
     inferred_sensitivity: []
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
-    - private project library managed from the dashboard
+    - private project configuration and backups managed from the dashboard
   has_request_body: false
   id: candidate.gcs.get.api.v1.system.projects
   parameters:
@@ -5259,7 +5298,7 @@ candidates:
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
     - keyword:download
-    - private project library managed from the dashboard
+    - private project configuration and backups managed from the dashboard
   has_request_body: false
   id: candidate.gcs.get.api.v1.system.projects.by.project.id.bundle
   parameters:
@@ -5298,7 +5337,7 @@ candidates:
     - configuration
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
-    - private project library managed from the dashboard
+    - private project configuration and backups managed from the dashboard
   has_request_body: false
   id: candidate.gcs.get.api.v1.system.projects.by.project.id.configuration
   parameters:
@@ -5336,7 +5375,7 @@ candidates:
     inferred_sensitivity: []
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
-    - private project library managed from the dashboard
+    - private project configuration and backups managed from the dashboard
   has_request_body: false
   id: candidate.gcs.get.api.v1.system.projects.by.project.id.review
   parameters:
@@ -5374,7 +5413,38 @@ candidates:
     inferred_sensitivity: []
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
-    - private project library managed from the dashboard
+    - private project configuration and backups managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.current
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: current_workspace_api_v1_system_projects_current_get
+    path: /api/v1/system/projects/current
+    summary: Current Workspace
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project configuration and backups managed from the dashboard
   has_request_body: false
   id: candidate.gcs.get.api.v1.system.projects.imports.by.import.id
   parameters:
@@ -5402,6 +5472,85 @@ candidates:
     operation_id: get_import_api_v1_system_projects_imports__import_id__get
     path: /api/v1/system/projects/imports/{import_id}
     summary: Get Import
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project configuration and backups managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.station.bundle
+  parameters:
+  - description: ''
+    in: query
+    name: snapshot_digest
+    required: false
+    schema:
+      default: ''
+      title: Snapshot Digest
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: bundle_api_v1_system_projects_station_bundle_get
+    path: /api/v1/system/projects/station/bundle
+    summary: Bundle
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project configuration and backups managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.station.preview
+  parameters:
+  - description: ''
+    in: query
+    name: project_id
+    required: false
+    schema:
+      anyOf:
+      - type: string
+      - type: 'null'
+      title: Project Id
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: preview_api_v1_system_projects_station_preview_get
+    path: /api/v1/system/projects/station/preview
+    summary: Preview
     tags:
     - Project library
 - callable: false
@@ -5929,7 +6078,7 @@ candidates:
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
     - non_get_method
-    - private project library managed from the dashboard
+    - private project configuration and backups managed from the dashboard
     - request_body_present
   has_request_body: true
   id: candidate.gcs.patch.api.v1.system.projects.by.project.id.archive
@@ -5969,7 +6118,7 @@ candidates:
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
     - non_get_method
-    - private project library managed from the dashboard
+    - private project configuration and backups managed from the dashboard
     - request_body_present
   has_request_body: true
   id: candidate.gcs.patch.api.v1.system.projects.by.project.id.name
@@ -7275,8 +7424,7 @@ candidates:
     default_callable: false
     default_exposure: exclude
     reviewed_registry_entry_required: true
-  response_schema:
-    $ref: '#/components/schemas/SwarmConfigSaveResponse'
+  response_schema: {}
   review_status: needs_review
   source:
     method: POST
@@ -7341,16 +7489,6 @@ candidates:
       description: Candidate identifier
       title: Candidate Id
       type: string
-  - description: Commit and push repo changes after acceptance
-    in: query
-    name: commit
-    required: false
-    schema:
-      anyOf:
-      - type: boolean
-      - type: 'null'
-      description: Commit and push repo changes after acceptance
-      title: Commit
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -7435,16 +7573,6 @@ candidates:
       description: Candidate identifier
       title: Candidate Id
       type: string
-  - description: Commit and push repo changes after recovery
-    in: query
-    name: commit
-    required: false
-    schema:
-      anyOf:
-      - type: boolean
-      - type: 'null'
-      description: Commit and push repo changes after recovery
-      title: Commit
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -7529,16 +7657,6 @@ candidates:
       description: Candidate identifier
       title: Candidate Id
       type: string
-  - description: Commit and push repo changes after replacement
-    in: query
-    name: commit
-    required: false
-    schema:
-      anyOf:
-      - type: boolean
-      - type: 'null'
-      description: Commit and push repo changes after replacement
-      title: Commit
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -8247,8 +8365,7 @@ candidates:
     default_callable: false
     default_exposure: exclude
     reviewed_registry_entry_required: true
-  response_schema:
-    $ref: '#/components/schemas/ShowDeploymentResponse'
+  response_schema: {}
   review_status: needs_review
   source:
     method: POST
@@ -8739,8 +8856,7 @@ candidates:
     default_callable: false
     default_exposure: exclude
     reviewed_registry_entry_required: true
-  response_schema:
-    $ref: '#/components/schemas/SwarmTrajectoryCommitResponse'
+  response_schema: {}
   review_status: needs_review
   source:
     method: POST
@@ -9046,7 +9162,7 @@ candidates:
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
     - non_get_method
-    - private project library managed from the dashboard
+    - private project configuration and backups managed from the dashboard
     - request_body_present
   has_request_body: true
   id: candidate.gcs.post.api.v1.system.projects
@@ -9079,7 +9195,40 @@ candidates:
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
     - non_get_method
-    - private project library managed from the dashboard
+    - private project configuration and backups managed from the dashboard
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.post.api.v1.system.projects.import.preview
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: preview_import_api_v1_system_projects_import_preview_post
+    path: /api/v1/system/projects/import-preview
+    summary: Preview Import
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - private project configuration and backups managed from the dashboard
     - request_body_present
   has_request_body: true
   id: candidate.gcs.post.api.v1.system.projects.imports.by.import.id
@@ -9333,16 +9482,7 @@ candidates:
     - request_body_present
   has_request_body: true
   id: candidate.gcs.put.api.v1.config.fleet
-  parameters:
-  - description: ''
-    in: query
-    name: commit
-    required: false
-    schema:
-      anyOf:
-      - type: boolean
-      - type: 'null'
-      title: Commit
+  parameters: []
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -9377,16 +9517,7 @@ candidates:
     - request_body_present
   has_request_body: true
   id: candidate.gcs.put.api.v1.config.swarm
-  parameters:
-  - description: ''
-    in: query
-    name: commit
-    required: false
-    schema:
-      anyOf:
-      - type: boolean
-      - type: 'null'
-      title: Commit
+  parameters: []
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -9407,6 +9538,46 @@ candidates:
     summary: Put Swarm Config
     tags:
     - Swarm
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - admin review of private project and enrollment data
+    - non_get_method
+  has_request_body: false
+  id: candidate.gcs.put.api.v1.fleet.candidates.by.candidate.id.project.definition
+  parameters:
+  - description: ''
+    in: path
+    name: candidate_id
+    required: true
+    schema:
+      title: Candidate Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: PUT
+    operation_id: finish_link_api_v1_fleet_candidates__candidate_id__project_definition_put
+    path: /api/v1/fleet/candidates/{candidate_id}/project-definition
+    summary: Finish Link
+    tags:
+    - Fleet Enrollment
 - callable: false
   classification:
     default_registry_exposure: exclude
@@ -9694,7 +9865,7 @@ candidates:
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
     - non_get_method
-    - private project library managed from the dashboard
+    - private project configuration and backups managed from the dashboard
     - request_body_present
   has_request_body: true
   id: candidate.gcs.put.api.v1.system.projects.by.project.id.configuration
@@ -9725,6 +9896,39 @@ candidates:
     summary: Put Configuration
     tags:
     - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - private project configuration and backups managed from the dashboard
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.put.api.v1.system.projects.current
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: PUT
+    operation_id: set_current_workspace_api_v1_system_projects_current_put
+    path: /api/v1/system/projects/current
+    summary: Set Current Workspace
+    tags:
+    - Project library
 policy:
   adapter_note: Generated candidates are independent of FastAPI-MCP/FastMCP/MCPify so the adapter can
     be swapped without changing MDS policy semantics.
@@ -9735,7 +9939,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 617c4cd4cbf0845a80b2c9d886bb6f1d12deeaea5039a30ec9f57a86ba2f21c7
+  openapi_sha256: bcaef8d03a0a08920df6c53a2da82dcba76bf986386adc1530ba43b7328610ab
   title: GCS Server API
   version: '5.5'
 summary:

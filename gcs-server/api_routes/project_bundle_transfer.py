@@ -44,6 +44,12 @@ def _review_existing(current, project_id: str, expected: str) -> dict | None:
     return _report(receipt)
 
 
+def _check_bundle_tag(request: Request, expected_digest: str):
+    tag = request.headers.get("If-Match")
+    if tag is not None and tag != f'"bundle:{expected_digest}"':
+        raise HTTPException(409, "Backup contents changed. Review the file again.", headers=_NO_STORE)
+
+
 async def _upload(request: Request, path: Path) -> None:
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type not in {"application/zip", "application/octet-stream"}:
@@ -113,6 +119,30 @@ def add_bundle_transfer_routes(router: APIRouter, *, actor, service) -> None:
         finally:
             downloads.release()
 
+    @router.post("/import-preview", openapi_extra={"requestBody": {"required": True, "content": {
+        "application/zip": {"schema": {"type": "string", "format": "binary"}},
+    }}})
+    async def preview_import(request: Request, response: Response):
+        actor(request)
+        try:
+            uploads.acquire_nowait()
+        except WouldBlock:
+            raise HTTPException(429, "Imports are busy. Try again shortly.") from None
+        try:
+            with TemporaryDirectory(prefix="mds-bundle-review-") as staging:
+                source = Path(staging) / "project.zip"
+                await _upload(request, source)
+                result = await run_in_threadpool(verify_project_bundle, source, max_total_asset_bytes=BROWSER_BUNDLE_BYTES,
+                                                 workspace_preview=True)
+            response.headers.update(_NO_STORE)
+            return result
+        except ValueError:
+            raise HTTPException(422, "Choose a valid MDS project backup with a fleet plan.") from None
+        except _READ_FAILURES:
+            raise HTTPException(503, "The backup could not be reviewed.") from None
+        finally:
+            uploads.release()
+
     @router.get("/imports/{import_id}")
     def get_import(import_id: str, request: Request, response: Response):
         actor(request)
@@ -125,6 +155,7 @@ def add_bundle_transfer_routes(router: APIRouter, *, actor, service) -> None:
                                 headers=_NO_STORE) from None
         if receipt is None:
             raise HTTPException(status_code=404, detail="No saved copy found.", headers=_NO_STORE)
+        _check_bundle_tag(request, receipt["source_snapshot_digest"])
         response.headers.update(_NO_STORE)
         return _report(receipt)
 
@@ -150,6 +181,7 @@ def add_bundle_transfer_routes(router: APIRouter, *, actor, service) -> None:
                     )
                 except ValueError:
                     raise HTTPException(status_code=422, detail="Choose a valid MDS project export.") from None
+                _check_bundle_tag(request, verified["source_snapshot_digest"])
                 current = await run_in_threadpool(service, create=True)
                 if current is None:
                     raise HTTPException(status_code=503, detail="Saved projects could not be opened.")

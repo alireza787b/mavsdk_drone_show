@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Papa from 'papaparse';
 import { useSearchParams } from 'react-router-dom';
 import {
-  FaCloudUploadAlt,
+  FaCheck,
   FaDownload,
   FaProjectDiagram,
   FaSave,
@@ -18,7 +18,7 @@ import { createSwarmCaptureRequest } from '../utilities/swarmCaptureDraft';
 import { preservePositionPatch } from '../utilities/swarmFormationGeometry';
 import { getBackendURL } from '../config/apiConfig';
 import useSwarmDesignDraft from '../hooks/useSwarmDesignDraft';
-import { saveSwarmPlan } from '../utilities/saveSwarmPlan';
+import { readProjectConfiguration } from '../components/missionConfig/projectAircraftFields';
 import { readSwarmDesignDraft } from '../utilities/swarmDesignDraftStorage';
 import {
   ActionIconButton,
@@ -32,7 +32,7 @@ import '../styles/SwarmDesign.css';
 import {
   getFleetConfigResponse,
   getSwarmConfigResponse,
-  getUnifiedGitStatusResponse,
+  getCurrentProject, getSavedConfiguration, saveProjectConfiguration, saveSwarmConfigResponse,
   getSwarmDesignStatusResponse,
   unwrapSwarmConfigPayload,
 } from '../services/gcsApiService';
@@ -55,125 +55,6 @@ function hasIncompleteNumericValue(value) {
   }
 
   return ['', '-', '.', '-.'].includes(value.trim());
-}
-
-function extractGcsUncommittedChanges(gitStatus) {
-  const changes = gitStatus?.gcs_status?.uncommitted_changes;
-  return Array.isArray(changes) ? changes.map((change) => String(change)) : [];
-}
-
-function isSwarmJsonChange(change) {
-  return String(change || '').trim().split(/\s+/).includes('swarm.json')
-    || String(change || '').includes('/swarm.json');
-}
-
-function buildGitResultMessage(gitResult) {
-  if (!gitResult || typeof gitResult !== 'object') {
-    return 'No git write-back report was returned by the GCS.';
-  }
-
-  const parts = [];
-  if (gitResult.message) {
-    parts.push(gitResult.message);
-  }
-  if (gitResult.commit_hash) {
-    parts.push(`commit ${gitResult.commit_hash}`);
-  }
-  if (gitResult.pushed === true) {
-    parts.push('pushed to remote');
-  } else if (gitResult.auto_push_enabled === false) {
-    parts.push('auto-push disabled');
-  }
-
-  return parts.length > 0 ? parts.join(' · ') : 'Git write-back finished.';
-}
-
-function getSwarmSaveGitResult(responseData) {
-  return responseData?.git_result || responseData?.git_info || null;
-}
-
-function classifySwarmSaveOutcome(responseData, withCommit) {
-  const gitResult = getSwarmSaveGitResult(responseData);
-  const status = String(responseData?.status || 'success');
-
-  if (!withCommit) {
-    return {
-      tone: 'success',
-      title: 'Plan applied',
-      message: 'GCS plan updated. Repository unchanged.',
-      stepStates: ['done', 'skipped', 'skipped'],
-      gitResult,
-    };
-  }
-
-  if (status === 'git_failed' || gitResult?.success === false) {
-    return {
-      tone: 'danger',
-      title: 'Plan applied · Repository save failed',
-      message: buildGitResultMessage(gitResult),
-      stepStates: ['done', gitResult?.commit_hash ? 'done' : 'blocked', 'blocked'],
-      gitResult,
-    };
-  }
-
-  if (status === 'git_not_pushed' || gitResult?.pushed === false || gitResult?.auto_push_enabled === false) {
-    return {
-      tone: 'warning',
-      title: 'Committed locally, push pending',
-      message: buildGitResultMessage(gitResult),
-      stepStates: ['done', 'done', 'blocked'],
-      gitResult,
-    };
-  }
-
-  return {
-    tone: 'success',
-    title: 'Saved to repository',
-    message: buildGitResultMessage(gitResult),
-    stepStates: ['done', 'done', 'done'],
-    gitResult,
-  };
-}
-
-function buildSwarmSaveProgress({ title, message, tone = 'info', stepStates = ['pending', 'pending', 'pending'], withCommit = true }) {
-  const labels = ['Apply', 'Commit', 'Push'];
-  return {
-    title,
-    message,
-    tone,
-    steps: labels.map((label, index) => ({
-      label,
-      state: withCommit ? stepStates[index] : index === 0 ? stepStates[index] : 'skipped',
-    })),
-  };
-}
-
-function SwarmSaveProgress({ progress }) {
-  if (!progress) {
-    return null;
-  }
-
-  return (
-    <section
-      className={'swarm-save-progress is-' + (progress.tone || 'info')}
-      aria-label="Smart Swarm save progress"
-      aria-live="polite"
-      role="status"
-    >
-      <div className="swarm-save-progress__copy">
-        <strong>{progress.title}</strong>
-        <span>{progress.message}</span>
-      </div>
-      <ol className="swarm-save-progress__steps">
-        {(progress.steps || []).map((step) => (
-          <li key={step.label} className={'is-' + (step.state || 'pending')}>
-            <span aria-hidden="true" />
-            <p>{step.label}</p>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
 }
 
 function SwarmDesign() {
@@ -200,11 +81,11 @@ function SwarmDesign() {
   const [selectedDroneId, setSelectedDroneId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveOperation, setSaveOperation] = useState(null);
-  const [gitStatus, setGitStatus] = useState(null);
-  const [gitStatusLoading, setGitStatusLoading] = useState(false);
+  const [project, setProject] = useState(null);
+  const [projectError, setProjectError] = useState('');
+  const [projectRead, setProjectRead] = useState(0);
+  const [reviewProjectSave, setReviewProjectSave] = useState(false);
   const [saveReport, setSaveReport] = useState(null);
-  const [saveProgress, setSaveProgress] = useState(null);
-  const [localSwarmCommitPending, setLocalSwarmCommitPending] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState(null);
   const requestedDroneId = String(searchParams.get('drone') || '').trim();
 
@@ -222,14 +103,13 @@ function SwarmDesign() {
   );
   const hasPendingSync = syncChanges.addedIds.length > 0 || syncChanges.removedIds.length > 0;
   const hasStagedChanges = dirtyIds.length > 0;
-  const gcsUncommittedChanges = useMemo(() => extractGcsUncommittedChanges(gitStatus), [gitStatus]);
-  const hasSavedSwarmCommitPending = useMemo(
-    () => gcsUncommittedChanges.some((change) => isSwarmJsonChange(change)),
-    [gcsUncommittedChanges]
-  );
-  const hasCommitPending = hasSavedSwarmCommitPending || localSwarmCommitPending;
   const canUpdateSwarm = hasStagedChanges || hasPendingSync;
-  const canCommitSwarm = canUpdateSwarm || hasCommitPending;
+  const projectFleet = project?.config.fleet;
+  const compatibleFleet = Boolean(projectFleet && workingAssignments.length > 0 &&
+    projectFleet.length === workingAssignments.length &&
+    workingAssignments.every(row => project.memberIds.has(String(row.hw_id))));
+  const projectHasChanges = compatibleFleet && (workingAssignments.length !== project.config.swarm.length ||
+    getDirtyAssignmentIds(workingAssignments, project.config.swarm).length > 0);
   const hasBlockingIssues = viewModel.summary.blockingIssueCount > 0;
   const hasIncompleteInputs = workingAssignments.some((assignment) =>
     ['offset_x', 'offset_y', 'offset_z'].some((field) => hasIncompleteNumericValue(assignment[field]) || !Number.isFinite(Number(assignment[field])))
@@ -305,29 +185,30 @@ function SwarmDesign() {
     }
   }, [baselineAssignments, workingAssignments, recoverableDraft, previewHeadings, draftCapture]);
 
-  const refreshGitStatus = async () => {
-    setGitStatusLoading(true);
-    try {
-      const response = await getUnifiedGitStatusResponse();
-      setGitStatus(response?.data || null);
-      return response?.data || null;
-    } catch (error) {
-      console.error('Error fetching GCS git status:', error);
-      setGitStatus(null);
-      setSaveReport({
-        tone: 'warning',
-        title: 'Git status unavailable',
-        message: 'Smart Swarm can still save assignments, but commit readiness could not be checked from GCS git status.',
-      });
-      return null;
-    } finally {
-      setGitStatusLoading(false);
-    }
-  };
-
   useEffect(() => {
-    refreshGitStatus();
-  }, []);
+    if (tab !== 'formation') return undefined;
+    const controller = new AbortController();
+    async function read() {
+      try {
+        const { data } = await getCurrentProject(controller.signal);
+        const id = data?.project?.project_id;
+        if (!id) throw new Error('Set up the station project in Mission Config.');
+        const snapshot = readProjectConfiguration(await getSavedConfiguration(id, controller.signal), id);
+        if (!snapshot.editable) throw new Error('This project contains values the browser cannot edit.');
+        if (!controller.signal.aborted) {
+          setProject({ ...snapshot, id, memberIds: new Set(snapshot.config.fleet.map(row => String(row.hw_id))) });
+          setProjectError('');
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setProject(null);
+          setProjectError(error.response ? 'Project unavailable.' : error.message || 'Project unavailable.');
+        }
+      }
+    }
+    read();
+    return () => controller.abort();
+  }, [projectRead, tab]);
 
   useEffect(() => {
     if (tab !== 'formation' || !serverSwarmRevision) return undefined;
@@ -380,34 +261,11 @@ function SwarmDesign() {
     });
     setSelectedDroneId(candidate.clusterId);
     setSaveReport(null);
-    setSaveProgress(null);
     setCaptureRequest(null);
-  };
-
-  const refreshFromServer = async () => {
-    const [swarmResponse, configResponse] = await Promise.all([
-      getSwarmConfigResponse(),
-      getFleetConfigResponse(),
-    ]);
-
-    const normalizedConfig = (Array.isArray(configResponse?.data) ? configResponse.data : [])
-      .map((entry) => normalizeConfigDrone(entry))
-      .filter(Boolean);
-    const normalizedSwarm = (unwrapSwarmConfigPayload(swarmResponse?.data) || [])
-      .map((entry) => normalizeSwarmAssignment(entry))
-      .filter(Boolean);
-    const { assignments } = buildWorkingSwarmAssignments(normalizedConfig, normalizedSwarm);
-
-    setConfigData(normalizedConfig);
-    setServerSwarmData(normalizedSwarm);
-    setServerSwarmRevision(String(swarmResponse?.data?.revision || ''));
-    setBaselineAssignments(assignments);
-    setWorkingAssignments(assignments, { previewHeadings });
   };
 
   const handleAssignmentChange = (hwId, patch) => {
     setSaveReport(null);
-    setSaveProgress(null);
     const current = workingRef.current;
     let actualPatch = patch;
     try {
@@ -456,7 +314,6 @@ function SwarmDesign() {
 
         draftHistory.replace(importedResult.assignments, { previewHeadings });
         setSaveReport(null);
-        setSaveProgress(null);
 
         const importedCount = importedAssignments.length;
         const defaultedCount = importedResult.syncChanges.addedIds.length;
@@ -561,188 +418,118 @@ function SwarmDesign() {
         draftHistory.replace(baselineAssignments, { previewHeadings });
         try { window.localStorage.removeItem(DRAFT_KEY); } catch { setDraftStorageError(true); }
         setSaveReport(null);
-        setSaveProgress(null);
         toast.info('Draft reverted. Undo is available.');
       },
     });
   };
 
-  const saveSwarmData = async (withCommit, acknowledgedUnavailableIds = [], captured = null) => {
-    const request = captured || { assignments: toSwarmApiPayload(workingRef.current),
-      revision: serverSwarmRevision, needsApply: canUpdateSwarm,
-      requireInactiveHwIds: draftCapture?.hwIds || [] };
-    const operation = withCommit ? 'commit' : 'update';
-    setSaveOperation(operation);
+  const applyFormation = async (request, acknowledgedUnavailableIds = []) => {
+    setSaveOperation('apply');
     setSaving(true);
-    setSaveProgress(buildSwarmSaveProgress({
-      title: withCommit ? 'Saving to repository' : 'Applying plan',
-      message: '',
-      tone: 'info',
-      withCommit,
-      stepStates: withCommit ? ['active', 'pending', 'pending'] : ['active', 'skipped', 'skipped'],
-    }));
-
+    setSaveReport(null);
     try {
-      const response = await saveSwarmPlan({ ...request, publish: withCommit, acknowledgedUnavailableIds,
-        onApplied: (data) => {
-          setApplicationStatus(data.application || null);
-          setLocalSwarmCommitPending(true);
-          const normalized = (data.config?.assignments || request.assignments).map(normalizeSwarmAssignment).filter(Boolean);
-          const next = buildWorkingSwarmAssignments(configData, normalized).assignments;
-          setServerSwarmData(normalized);
-          setServerSwarmRevision(String(data.config?.revision || ''));
-          setBaselineAssignments(next);
-          setWorkingAssignments(next, { previewHeadings });
-        },
-        onPublishing: () => setSaveProgress(buildSwarmSaveProgress({ title: 'Saving to repository',
-          message: '', withCommit: true, stepStates: ['done', 'active', 'pending'] })),
+      const response = await saveSwarmConfigResponse(request.assignments, {
+        commit: false, revision: request.revision, acknowledgedUnavailableIds,
+        ...(request.requireInactiveHwIds.length ? { requireInactiveHwIds: request.requireInactiveHwIds } : {}),
       });
-
-      const responseData = response?.data || {};
-      if (responseData.application) setApplicationStatus(responseData.application);
-      const outcome = classifySwarmSaveOutcome(responseData, withCommit);
-      const gitResult = outcome.gitResult;
-      if (!withCommit) {
-        setLocalSwarmCommitPending(true);
-      } else if (outcome.tone === 'danger') {
-        setLocalSwarmCommitPending(true);
-      } else if (outcome.tone === 'warning') {
-        setLocalSwarmCommitPending(true);
-      } else {
-        setLocalSwarmCommitPending(false);
-      }
-      if (withCommit && outcome.tone === 'danger') {
-        toast.warning("Smart Swarm saved locally, but git commit/push failed: " + (gitResult?.message || responseData.message || "unknown git error"));
-        setSaveReport({
-          tone: outcome.tone,
-          title: outcome.title,
-          message: outcome.message,
-        });
-        setSaveProgress(buildSwarmSaveProgress({
-          title: outcome.title,
-          message: outcome.message,
-          tone: outcome.tone,
-          withCommit,
-          stepStates: outcome.stepStates,
-        }));
-      } else {
-        const toastMessage = responseData.message || (withCommit
-          ? 'Smart Swarm configuration published successfully.'
-          : 'Smart Swarm configuration saved successfully.');
-        if (withCommit && outcome.tone === 'warning') {
-          toast.warning(toastMessage);
-        } else {
-          toast.success(toastMessage);
-        }
-        setSaveReport({
-          tone: outcome.tone,
-          title: outcome.title,
-          message: outcome.message,
-        });
-        setSaveProgress(buildSwarmSaveProgress({
-          title: outcome.title,
-          message: outcome.message,
-          tone: outcome.tone,
-          withCommit,
-          stepStates: outcome.stepStates,
-        }));
-      }
-      await refreshFromServer().catch(() => toast.warning('Plan saved. Readback delayed; refresh when connected.'));
-      await refreshGitStatus();
+      const data = response.data;
+      const normalized = data.config.assignments.map(normalizeSwarmAssignment).filter(Boolean);
+      const next = buildWorkingSwarmAssignments(configData, normalized).assignments;
+      setApplicationStatus(data.application || null);
+      setServerSwarmData(normalized);
+      setServerSwarmRevision(data.config.revision);
+      setBaselineAssignments(next);
+      setWorkingAssignments(next, { previewHeadings });
+      toast.success('Formation applied on this station.');
     } catch (error) {
-      const detail = error?.response?.data?.detail;
+      const detail = error.response?.data?.detail;
       if (detail?.code === 'unavailable_confirmation_required') {
         const ids = detail.unavailable_hw_ids || [];
         setConfirmDialog({
           title: 'Some aircraft are unreachable', confirmLabel: 'Apply anyway',
-          message: <p>{ids.map((id) => viewModel.dronesById[id]?.callsign || viewModel.dronesById[id]?.title || `Aircraft ${id}`).join(', ')}. Reachable aircraft may change first; others can pick up this plan when they reconnect.</p>,
-          onConfirm: () => { setConfirmDialog(null); saveSwarmData(withCommit, ids, request); },
+          message: <p>{ids.map(id => viewModel.dronesById[id]?.callsign || viewModel.dronesById[id]?.title || `Aircraft ${id}`).join(', ')}. Reachable aircraft may change first; others can pick up this plan when they reconnect.</p>,
+          onConfirm: () => { setConfirmDialog(null); applyFormation(request, ids); },
         });
-        setSaveProgress(null);
-        return;
+      } else {
+        setSaveReport({ title: 'Apply unconfirmed', message: typeof detail === 'string' ? detail : detail?.message || 'Check station readback before retrying.' });
       }
-      const errorMessage = typeof detail === 'string' ? detail : detail?.message || error?.message || 'The formation could not be applied.';
-      const repositoryFailure = error?.saveStage === 'publish';
-      if (repositoryFailure) {
-        setLocalSwarmCommitPending(true);
-        // The Apply has already succeeded; keep retries publication-only.
-        await refreshFromServer().catch(() => {});
-      }
-      console.error('Failed to save Smart Swarm configuration:', error);
-      setSaveReport({
-        tone: 'danger',
-        title: repositoryFailure ? 'Plan applied · Repository save failed' : 'Plan not applied',
-        message: errorMessage,
-      });
-      setSaveProgress(buildSwarmSaveProgress({
-        title: repositoryFailure ? 'Plan applied · Repository save failed' : 'Plan not applied',
-        message: errorMessage,
-        tone: 'danger',
-        withCommit,
-        stepStates: repositoryFailure ? ['done', 'blocked', 'blocked'] : ['blocked', 'skipped', 'skipped'],
-      }));
-      toast.error('Failed to save Smart Swarm configuration.');
     } finally {
       setSaving(false);
       setSaveOperation(null);
     }
   };
 
-  const confirmAndSave = (withCommit) => {
-    if (hasBlockingIssues) {
-      toast.error('Resolve blocking follow-chain issues before saving Smart Swarm assignments.');
-      return;
-    }
-
-    if (hasIncompleteInputs) {
-      toast.error('Complete or clear all offset fields before saving.');
-      return;
-    }
-
-    if (!withCommit && !canUpdateSwarm) {
-      toast.info('No Smart Swarm changes are staged for update.');
-      return;
-    }
-
-    if (withCommit && !canCommitSwarm) {
-      toast.info('No Smart Swarm changes are staged or pending commit.');
-      return;
-    }
-
-    const request = { assignments: toSwarmApiPayload(workingRef.current), revision: serverSwarmRevision, needsApply: canUpdateSwarm,
+  const confirmApply = () => {
+    const request = { assignments: toSwarmApiPayload(workingRef.current), revision: serverSwarmRevision,
       requireInactiveHwIds: draftCapture?.hwIds || [] };
-    const summaryLines = [withCommit ? `${canUpdateSwarm ? 'Apply this plan, then' : 'Save the applied plan:'} commit and push to the repository.` : `${dirtyIds.length} aircraft changed. Update the GCS plan.`];
     setConfirmDialog({
-      title: withCommit ? 'Save plan to repository?' : 'Apply plan?',
-      confirmLabel: withCommit ? 'Save to repo' : 'Apply plan',
-      message: (
-        <div className="swarm-confirm-summary">
-          <ul>
-            {summaryLines.map((line) => <li key={line}>{line}</li>)}
-          </ul>
-        </div>
-      ),
+      title: 'Apply plan?', confirmLabel: 'Apply plan',
+      message: <p>Update the formation used on this station?</p>,
+      onConfirm: () => { setConfirmDialog(null); applyFormation(request); },
+    });
+  };
+
+  const saveProjectFormation = async () => {
+    if (saving || !projectHasChanges || !project) return;
+    setSaving(true);
+    setSaveOperation('save');
+    setSaveReport(null);
+    try {
+      const data = { ...project.config, swarm: toSwarmApiPayload(workingRef.current),
+        ...(project.version === 2 && { schema_version: 2 }) };
+      const saved = readProjectConfiguration(await saveProjectConfiguration(project.id, data, project.tag), project.id);
+      setProject({ ...project, ...saved });
+      setReviewProjectSave(false);
+    } catch (error) {
+      const stale = [409, 412].includes(error.response?.status);
+      setProject(null);
+      setReviewProjectSave(true);
+      setProjectError(stale ? 'Project changed. Reload its saved formation to review your draft.'
+        : 'Save unconfirmed. Reload the project to check the saved formation.');
+    } finally {
+      setSaving(false);
+      setSaveOperation(null);
+    }
+  };
+
+  const requestProjectSave = () => {
+    if (!reviewProjectSave) return saveProjectFormation();
+    setConfirmDialog({
+      title: 'Replace saved formation?', confirmLabel: 'Save this draft',
+      message: <p>Save this draft over the current project formation?</p>,
+      onConfirm: () => { setConfirmDialog(null); saveProjectFormation(); },
+    });
+  };
+
+  const loadProjectFormation = () => {
+    setConfirmDialog({
+      title: 'Open saved formation?', confirmLabel: 'Open formation',
+      message: <p>Replace this draft with the saved formation? Undo is available.</p>,
       onConfirm: () => {
         setConfirmDialog(null);
-        saveSwarmData(withCommit, [], request);
+        draftHistory.replace(buildWorkingSwarmAssignments(configData, project.config.swarm).assignments, draftHistory.metadataRef.current);
+        setReviewProjectSave(false);
+        setRecoverableDraft(null);
+        setSaveReport(null);
       },
     });
   };
 
-  const pageStatusTone = saving
-    ? 'info'
-    : hasBlockingIssues || hasIncompleteInputs
-    ? 'danger'
-    : hasStagedChanges || hasPendingSync
-      ? 'warning'
-      : 'success';
-  const pageStatusLabel = saving
-    ? (saveOperation === 'commit' ? 'Committing' : 'Saving')
-    : hasBlockingIssues || hasIncompleteInputs
-      ? 'Blocked'
-      : hasStagedChanges || hasPendingSync
-        ? 'Staged'
-      : 'Clean';
+  const unsaved = compatibleFleet ? projectHasChanges : canUpdateSwarm;
+  let pageStatusLabel = compatibleFleet ? 'Saved' : 'Station plan';
+  let pageStatusTone = compatibleFleet ? 'success' : 'neutral';
+  if (unsaved) {
+    pageStatusLabel = 'Unsaved';
+    pageStatusTone = 'warning';
+  }
+  if (hasBlockingIssues || hasIncompleteInputs) {
+    pageStatusLabel = 'Check draft';
+    pageStatusTone = 'danger';
+  }
+  if (saving) {
+    pageStatusLabel = saveOperation === 'apply' ? 'Applying' : 'Saving';
+    pageStatusTone = 'info';
+  }
 
   return (
     <PageShell
@@ -757,28 +544,24 @@ function SwarmDesign() {
         <PageActionBar
           className="swarm-design-actions"
           primary={[
-            <ActionIconButton
-              key="update"
-              icon={<FaSave />}
-              label="Apply plan"
-              onClick={() => confirmAndSave(false)}
-              tone="info"
-              active={saving && saveOperation === 'update'}
-              aria-busy={saving && saveOperation === 'update'}
-              className={saving && saveOperation === 'update' ? 'is-busy' : ''}
-              disabled={saving || hasBlockingIssues || hasIncompleteInputs || !canUpdateSwarm}
-              data-help="Apply the validated formation on this GCS. Running swarm nodes may observe it through normal configuration polling."
-            >
-              {saving && saveOperation === 'update' ? 'Applying' : 'Apply plan'}
+            <ActionIconButton key="save-project" icon={<FaSave />} label="Save to project"
+              onClick={requestProjectSave} tone="info" aria-busy={saveOperation === 'save'}
+              disabled={saving || hasBlockingIssues || hasIncompleteInputs || !projectHasChanges}
+              data-help="Store this formation in the station project.">
+              {saveOperation === 'save' ? 'Saving…' : 'Save'}
             </ActionIconButton>,
-            <ActionIconButton key="commit" icon={<FaCloudUploadAlt />} label="Save to repo"
-              onClick={() => confirmAndSave(true)} tone="neutral" aria-busy={saving && saveOperation === 'commit'}
-              disabled={saving || hasBlockingIssues || hasIncompleteInputs || !canCommitSwarm}
-              data-help="Apply this draft, then save it to the repository. Does not start a mission.">
-              {saving && saveOperation === 'commit' ? 'Saving' : 'Save to repo'}
+            <ActionIconButton key="apply" icon={<FaCheck />} label="Apply plan"
+              onClick={confirmApply} tone="neutral" aria-busy={saveOperation === 'apply'}
+              disabled={saving || hasBlockingIssues || hasIncompleteInputs || !canUpdateSwarm || !serverSwarmRevision}
+              data-help="Apply the formation on this station. Running aircraft may observe the change.">
+              {saveOperation === 'apply' ? 'Applying…' : 'Apply plan'}
             </ActionIconButton>,
           ]}
           secondary={[
+            ...(projectHasChanges && project.config.swarm.length ? [
+              <ActionIconButton key="open" icon={<FaHistory />} label="Open saved project formation"
+                onClick={loadProjectFormation} disabled={saving}>Open saved formation</ActionIconButton>,
+            ] : []),
             <label
               key="import"
               className="operator-action-icon-button operator-action-icon-button--neutral operator-action-icon-button--md swarm-action-file-button"
@@ -822,7 +605,7 @@ function SwarmDesign() {
 
       <div role="tablist" aria-label="Swarm workspace" className="swarm-workspace-tabs">
         <button type="button" role="tab" aria-selected={tab === 'operate'} onClick={() => setTab('operate')}>Operate</button>
-        <button type="button" role="tab" aria-selected={tab === 'formation'} onClick={() => setTab('formation')}>Design Swarm{tab === 'formation' && hasStagedChanges ? ' •' : ''}</button>
+        <button type="button" role="tab" aria-selected={tab === 'formation'} onClick={() => setTab('formation')}>Design Swarm{tab === 'formation' && unsaved ? ' •' : ''}</button>
       </div>
       {tab === 'operate' && <section role="tabpanel" aria-label="Operate">
         <SwarmRuntimeControls />
@@ -831,14 +614,15 @@ function SwarmDesign() {
       <div className="swarm-design-summary">
         <span>{viewModel.summary.totalDrones} aircraft</span>
         <span>{viewModel.summary.clusterCount} cluster{viewModel.summary.clusterCount === 1 ? '' : 's'}</span>
-        <span>{dirtyIds.length ? `${dirtyIds.length} unsaved` : 'Plan saved'}</span>
+        <span>{canUpdateSwarm ? 'Awaiting Apply' : 'Applied on station'}</span>
         {draftCapture && <span className="swarm-capture-stamp" role="status" data-help="Frozen aircraft spacing in this browser draft. No aircraft commands sent.">
           Draft capture · {Number.isFinite(new Date(draftCapture.capturedAtMs).getTime())
             ? <time dateTime={new Date(draftCapture.capturedAtMs).toISOString()}>{new Date(draftCapture.capturedAtMs).toLocaleString()}</time>
             : 'Time unavailable'}
         </span>}
       </div>
-      <SwarmSaveProgress progress={saveProgress} />
+      {projectError && <p role="status">{projectError} <button type="button" onClick={() => setProjectRead(value => value + 1)}>Reload project</button></p>}
+      {project && workingAssignments.length > 0 && !compatibleFleet && <p role="status">Project and station aircraft differ. Review the fleet in Mission Config to save this formation.</p>}
       {draftStorageError && <p role="status">Draft recovery unavailable in this browser. Export before closing.</p>}
       {recoverableDraft && <details className="swarm-draft-recovery">
         <summary><FaHistory aria-hidden="true" /> Unsaved draft</summary>
@@ -849,7 +633,6 @@ function SwarmDesign() {
             recoverableDraft.metadata);
           setRecoverableDraft(null);
           setSaveReport(null);
-          setSaveProgress(null);
         }}>Restore draft</ActionIconButton>
         <ActionIconButton label="Discard draft" icon={<FaTrashAlt />} disabled={saving}
           onClick={() => setRecoverableDraft(null)}>Discard draft</ActionIconButton>
@@ -885,27 +668,12 @@ function SwarmDesign() {
             <span>
               {hasBlockingIssues ? 'Resolve self-follow, missing leader, or cycle issues.' : ''}
               {hasBlockingIssues && hasIncompleteInputs ? ' ' : ''}
-              {hasIncompleteInputs ? 'Complete partial offset values before update or commit.' : ''}
+              {hasIncompleteInputs ? 'Complete partial offset values before applying or saving.' : ''}
             </span>
           </OperatorNotice>
         )}
 
-        {saveReport && !saveProgress && (
-          <OperatorNotice
-            tone={saveReport?.tone || (hasCommitPending ? 'warning' : 'info')}
-            title={saveReport.title}
-            className="swarm-status-card git"
-          >
-            <span>
-              {saveReport?.message
-                || (gitStatusLoading
-                  ? 'Reading GCS repository status.'
-                  : localSwarmCommitPending
-                    ? 'Applied on this GCS; applied formation is ready to publish.'
-                    : 'The applied formation is current on this GCS.')}
-            </span>
-          </OperatorNotice>
-        )}
+        {saveReport && <OperatorNotice tone="danger" title={saveReport.title}>{saveReport.message}</OperatorNotice>}
       </section>
 
       <SwarmDesignWorkspace assignments={workingAssignments} configData={configData}

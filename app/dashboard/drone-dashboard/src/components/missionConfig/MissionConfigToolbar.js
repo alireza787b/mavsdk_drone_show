@@ -1,12 +1,12 @@
 import React from 'react';
 import PropTypes from 'prop-types';
-import { FaMapMarkerAlt, FaPlus, FaSave } from 'react-icons/fa';
+import { FaMapMarkerAlt, FaSatelliteDish, FaSave } from 'react-icons/fa';
 
 export default function MissionConfigToolbar({
   headline,
   loading,
   onSave,
-  onAddDrone,
+  onEnroll,
   searchValue,
   onSearchChange,
   searchPlaceholder,
@@ -35,14 +35,14 @@ export default function MissionConfigToolbar({
             onClick={onSave}
             disabled={loading}
           >
-            <FaSave aria-hidden="true" />{loading ? 'Saving…' : 'Save & Commit'}
+            <FaSave aria-hidden="true" />{loading ? 'Saving…' : 'Save station changes'}
           </button>
           <button
             type="button"
             className="mission-config-primary-button mission-config-primary-button--add"
-            onClick={onAddDrone}
+            onClick={onEnroll}
           >
-            <FaPlus aria-hidden="true" />Add aircraft
+            <FaSatelliteDish aria-hidden="true" /> Enroll aircraft
           </button>
           <button type="button" className="mission-config-primary-button" onClick={onReviewOrigin}
             aria-label={`Origin ${origin?.value || 'unknown'} review`}><FaMapMarkerAlt aria-hidden="true" />Origin · <span>{origin?.value || 'Unknown'}</span></button>
@@ -70,7 +70,7 @@ MissionConfigToolbar.propTypes = {
   headline: PropTypes.string.isRequired,
   loading: PropTypes.bool.isRequired,
   onSave: PropTypes.func.isRequired,
-  onAddDrone: PropTypes.func.isRequired,
+  onEnroll: PropTypes.func.isRequired,
   searchValue: PropTypes.string.isRequired,
   onSearchChange: PropTypes.func.isRequired,
   searchPlaceholder: PropTypes.string.isRequired,

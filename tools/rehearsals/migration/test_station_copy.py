@@ -15,8 +15,8 @@ from src.project_data.assets import AssetStore
 from src.project_data.catalog import ProjectCatalog
 from src.project_data.paths import ProjectPaths
 from src.project_data.service import ProjectService
-from tools.rehearsals.migration import station_sources
-from tools.rehearsals.migration.preview import preview_station
+from src.project_data import station_sources
+from src.project_data.station_snapshot import preview_station
 from tools.rehearsals.migration.router import make_migration_router
 
 

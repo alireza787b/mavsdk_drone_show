@@ -36,7 +36,7 @@ Before touching a customer deployment, decide these five things:
 
 1. Which repo is the customer source of truth?
 2. Which branch should GCS, drones, and SITL follow?
-3. Does the GCS need write-back (`MDS_GIT_AUTO_PUSH=true`) or read-only behavior?
+3. Which read credentials does the station need for the software repository?
 4. Will SITL stay mutable on boot (`MDS_SITL_GIT_SYNC=true`) or use a pinned validated image?
 5. How will the customer repo receive official MDS updates later?
 
@@ -63,7 +63,7 @@ Important rules:
 
 | Target | Recommended access | Why |
 |--------|--------------------|-----|
-| GCS with dashboard write-back | host-only SSH deploy key or another non-interactive writable Git credential | config/show saves may need commit + push |
+| GCS with private software | host-only read access to the software repository | software updates can fetch the selected version |
 | GCS read-only evaluation | HTTPS + `MDS_GIT_AUTO_PUSH=false` | simplest safe demo path |
 | Real drones | SSH deploy key or HTTPS read-only | drones normally pull only |
 | SITL development, public repo | public HTTPS | easiest when many containers come and go |
@@ -163,7 +163,7 @@ Recommendation:
 
 ## GCS Workflow
 
-For a customer-owned GitHub repo with dashboard write-back:
+For a customer-owned software repository:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_gcs.sh | \
@@ -206,7 +206,7 @@ sudo ./tools/mds_gcs_init.sh \
 What matters after install:
 - `/etc/mds/gcs.env` stores `MDS_REPO_URL`, `MDS_BRANCH`, and `MDS_GIT_AUTO_PUSH`
 - `app/linux_dashboard_start.sh` exports those values before backend startup
-- dashboard saves/imports use those values for commit/push behavior
+- software updates use the configured repository and branch. Dashboard data saves use the station’s own storage.
 - repo-local `core.sshCommand` is pinned when SSH is used, so pre-existing `~/.ssh/config` GitHub identities do not silently hijack the intended MDS deploy key
 - rerunning `mds_gcs_init.sh` with a different repo, branch, or access mode now rewrites `/etc/mds/gcs.env` accordingly, even in non-interactive mode, so launcher state does not drift behind the selected repo
 
@@ -369,8 +369,7 @@ SSH-only Git access.
 
 Credential split:
 
-- GCS write-back: use a dedicated SSH deploy key or machine-user key with write
-  access only when dashboard saves must push back to the customer repo
+- GCS software updates need repository read access. Manage any software development write credentials separately.
 - drone/SITL read-sync: prefer a read-only HTTPS token file exposed as
   `MDS_GIT_AUTH_TOKEN_FILE`; use `MDS_GIT_SSH_KEY_FILE` as a read-only SSH
   fallback
@@ -451,12 +450,7 @@ Fix:
 
 ### 3. Dashboard pushes fail on a read-only repo
 
-Result:
-- show/config save succeeds locally but push fails
-
-Fix:
-- set `MDS_GIT_AUTO_PUSH=false`
-- or give the GCS real write credentials
+Dashboard data saves persist on the station. Repository access errors concern software sync. Check the software URL, branch and read credentials.
 
 ### 4. Running containers are edited manually
 
@@ -472,8 +466,8 @@ Fix:
 For serious customer work:
 
 1. Keep official MDS on GitHub as the upstream reference.
-2. Keep each customer on their own repo and branch.
-3. Use GCS SSH write-back only where the customer actually wants dashboard saves committed automatically.
+2. Use a customer fork only for software changes that differ from official MDS.
+3. Back up the station project and inventory any customer assets whose storage still needs migration.
 4. Validate custom behavior in SITL before moving it to hardware.
 5. Rebuild a pinned custom SITL image once the customer branch is approved.
 6. Document the customer repo URL, branch, image tag, and update policy in one place.

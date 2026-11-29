@@ -11,7 +11,8 @@ from src.project_data.assets import AssetStore
 from src.project_data.catalog import ProjectCatalog, _SCHEMA, inspect_catalog_schema
 from src.project_data.paths import ProjectPaths
 from src.project_data.service import ProjectService
-from tools.rehearsals.migration import router as migration
+from api_routes import project_station_snapshot as migration
+from tools.rehearsals.migration.router import make_migration_router
 
 
 PREVIEW = "/api/rehearsal/migration/preview"
@@ -37,7 +38,7 @@ def client(station):
             raise HTTPException(403, detail)
 
     app = FastAPI()
-    app.include_router(migration.make_migration_router(*station, authorize=authorize))
+    app.include_router(make_migration_router(*station, authorize=authorize))
     with TestClient(app) as http:
         yield http
 

@@ -436,15 +436,6 @@ export const clearSwarmTrajectoryDrone = async (droneId) => {
   }
 };
 
-export const commitSwarmTrajectoryOutputs = async (message) => {
-  try {
-    const response = await postGcsResource(buildSwarmTrajectoryUrl('/commit'), { message });
-    return response.data;
-  } catch (error) {
-    throw new Error(await extractApiErrorMessage(error, 'Commit failed'));
-  }
-};
-
 export const downloadSwarmTrajectoryCsv = async (droneId) => {
   try {
     const response = await fetchBlobGcsResource(

@@ -33,12 +33,9 @@ also turn their own noses toward the followed aircraft's heading.
    If the device cannot display 3D, use the linked 2D views and spacing fields.
    In editable 3D, select a follower and drag its Up arrow to edit Above; all
    directions are available by default. Move-plane restrictions are optional.
-5. Choose **Apply plan**. Use **Save to repo** when the formation should also be
-   published for fleet startup synchronization.
+5. Choose **Save** to keep the formation in the station project. Choose **Apply plan** when the station should use that formation. The page shows which aircraft have reported the applied revision.
 
-**Apply plan** persists on this GCS until replaced. It is not a temporary flight
-session. Repository publication and effective aircraft adoption are reported
-separately; neither means that aircraft have reached their target positions.
+**Files → Open saved formation** loads the project formation into the draft. Undo restores your previous edits.
 
 **Plan formation** opens the editable workspace. **Capture positions** previews
 measurements and adds them to that same draft only after **Use capture**. Switching
@@ -86,7 +83,7 @@ does not control cable tension or a shared suspended load.
    Capture obtains new measurements. Changing leader, frame or height choice in
    the capture dialog recalculates from the same frozen measurements. A failed
    refresh retains the drawing but disables Use until a complete refresh succeeds.
-7. Select **Apply plan**, or **Save to repo** to apply and publish.
+7. Review the draft and choose **Save** to store the formation in the project. **Apply plan** updates the active station formation.
 
 ![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)
 
@@ -219,7 +216,7 @@ ready to resume. RC takeover remains independent of the networked request.
 | Change Geographic to Leader-relative without changing the intended preview shape | Change Reference in Design; review using the correct preview heading before Apply. |
 | Choose a new leader before starting | Capture → choose Leader → inspect the resulting Links and spacing → Use capture → Apply plan. |
 | Choose a new leader while airborne | Hold the cluster → confirm following stopped → let aircraft settle → capture with the new leader → Apply → explicitly Start Swarm. |
-| Reuse the same formation tomorrow | Save to repo; review it again before the next start. |
+| Reuse the same formation tomorrow | Choose **Save**. Open the saved formation from **Files** for review. |
 | Use a different field arrangement | Capture again; do not assume yesterday's spacing matches today's placement. |
 
 Changing leaders preserves existing relay links by reversing the path to the new
@@ -300,7 +297,7 @@ Land here descends at the current location; RTL follows PX4's return procedure.
 | Aircraft moving or turning | Let the aircraft settle, then Refresh. |
 | Following or another action active | Finish or explicitly stop that action; confirm the state before retrying. |
 | Plan changed | Keep the draft, review the newer GCS plan, then retry; do not overwrite another operator's work blindly. |
-| Plan applied, repo save failed | The GCS plan is already saved. Resolve Git access and retry repository publication. |
+| Project changed during Save | Reload the project. Review the saved formation and decide whether to keep the draft. |
 | Aircraft offline | On Overview choose **Filter aircraft -> Unavailable** (or **All aircraft**) to inspect configured offline aircraft; filtering does not change command targets. **Targets -> All** changes command scope instead. Current flight states are unavailable, not proof of disarm or landing. |
 | Start still finishing takeoff | Wait for the native takeoff transition to finish, then review Start again. |
 

@@ -1,101 +1,201 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FaFileImport } from 'react-icons/fa';
-import { getProjectImport, importProjectCopy } from '../../services/gcsApiService';
+import { FaFileImport, FaUndo } from 'react-icons/fa';
+import { getCurrentProject, importProjectCopy, previewProjectBackup } from '../../services/gcsApiService';
 import { browserUuid } from '../../utilities/browserUuid';
+import { ConfirmDialog } from '../ui';
 
-const MAX_FILE_BYTES = 16 * 1024 * 1024;
+const maxBytes = 16 * 1024 * 1024;
 
-export default function ProjectImport({ onSaved, openSample, sampleBusy }) {
+export default function ProjectImport({
+  workspace,
+  mode,
+  onSelected,
+  onClose,
+  onWorkspaceChanged,
+  exportControl,
+  exportMessage,
+  onCompare,
+}) {
+  const [station, setStation] = useState(null);
+  const [file, setFile] = useState(null);
+  const [review, setReview] = useState(null);
+  const [previous, setPrevious] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const picker = useRef(null);
-  const busy = useRef(false);
-  const mounted = useRef(false);
+  const controller = useRef(null);
   useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-  const [job, setJob] = useState(null);
-  const [status, setStatus] = useState({ phase: 'idle', message: '' });
+    const request = new AbortController();
+    controller.current = request;
+    getCurrentProject(request.signal)
+      .then(({ data }) => {
+        if (request.signal.aborted) return;
+        if (data.mode !== mode || !data.etag || data.project?.project_id !== workspace.project?.project_id)
+          throw new Error();
+        setStation(data);
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setMessage('Could not verify the current setup.');
+      });
+    return () => request.abort();
+  }, [mode, workspace.project?.project_id, attempt]);
 
-  const saved = (data, id) => {
-    const project = data?.project;
-    if (project?.project_id !== id || typeof project.name !== 'string' || data.operational_adoption !== false) {
-      throw new Error('Missing saved copy receipt');
-    }
-    setJob(null);
-    setStatus({ phase: 'idle', message: `Saved copy: ${project.name}` });
-    onSaved(project);
-  };
-
-  const choose = (event) => {
-    const file = event.target.files?.[0];
+  async function inspect(event) {
+    const selection = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
-    if (!/\.zip$/i.test(file.name) || !file.size) {
-      setStatus({ phase: 'idle', message: 'Choose an exported MDS project ZIP.' });
-    } else if (file.size > MAX_FILE_BYTES) {
-      setStatus({ phase: 'idle', message: 'File is too large. Choose a project ZIP under 16 MB.' });
-    } else {
-      try {
-        setJob({ file, id: browserUuid() });
-        setStatus({ phase: 'review', message: '' });
-      } catch {
-        setStatus({ phase: 'idle', message: 'Could not prepare the import. Reload and try again.' });
-      }
+    if (!selection) return;
+    setMessage('');
+    setFile(null);
+    setReview(null);
+    if (!/\.zip$/i.test(selection.name) || !selection.size || selection.size > maxBytes) {
+      setMessage('Choose an MDS project ZIP up to 16 MiB.');
+      return;
     }
-  };
-
-  const submit = async (checkOnly = false) => {
-    if (!job || busy.current) return;
-    busy.current = true;
-    setStatus({ phase: 'busy', message: checkOnly ? 'Checking saved projects…' : 'Saving project copy…' });
+    const signal = controller.current.signal;
+    setBusy(true);
     try {
-      const { data } = checkOnly ? await getProjectImport(job.id) : await importProjectCopy(job.id, job.file);
-      if (mounted.current) saved(data, job.id);
+      const { data } = await previewProjectBackup(selection, signal);
+      if (signal.aborted) return;
+      if (
+        typeof data?.name !== 'string' ||
+        !Number.isSafeInteger(data.aircraft_count) ||
+        data.aircraft_count < 0 ||
+        !/^"backup:[0-9a-f]{64}"$/.test(data.candidate_etag) ||
+        !/^[a-f0-9]{64}$/.test(data.source_snapshot_digest)
+      )
+        throw new Error();
+      setReview(data);
+      setFile(selection);
     } catch (error) {
-      if (!mounted.current) return;
-      const code = error?.response?.status;
-      if (code === 401 || code === 403) {
-        setJob(null);
-        setStatus({ phase: 'idle', message: 'Project import is unavailable for this session.' });
-      } else if (!checkOnly && [413, 415, 422, 409].includes(code)) {
-        setJob(null);
-        setStatus({ phase: 'idle', message: code === 413 ? 'File is too large. Choose a smaller project ZIP.'
-          : code === 409 ? 'This import is already in use. Choose the file again.'
-            : 'Could not read this project. Choose an exported MDS project ZIP.' });
-      } else if ((checkOnly && code === 404) || code === 429) {
-        setStatus({ phase: 'retry', message: code === 429 ? 'Imports are busy. Try again shortly.'
-          : 'No saved copy found yet. You can try again.' });
-      } else {
-        setStatus({ phase: 'check', message: 'Could not confirm the import. Check for the saved copy.' });
-      }
+      if (!signal.aborted)
+        setMessage(
+          error.response?.status === 413
+            ? 'Backup exceeds the 16 MiB transfer limit.'
+            : 'Could not read this backup. Choose an exported MDS project ZIP.'
+        );
     } finally {
-      busy.current = false;
+      if (!signal.aborted) setBusy(false);
     }
-  };
-
+  }
+  async function confirm() {
+    if (!station || busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      if (previous) {
+        await onSelected({
+          kind: 'existing',
+          id: station.previous.project_id,
+          candidateTag: station.previous.etag,
+          tag: station.etag,
+        });
+        onClose();
+      } else {
+        const id = browserUuid();
+        const digest = review.source_snapshot_digest;
+        await onSelected({ kind: 'zip', id, digest, candidateTag: review.candidate_etag, tag: station.etag }, async () => {
+          const receipt = await importProjectCopy(id, file, digest);
+          if (receipt.data?.project?.project_id !== id || receipt.data.operational_adoption !== false)
+            throw new Error('Unconfirmed backup');
+        });
+        onClose();
+      }
+    } catch {
+      setMessage('Could not prepare the restore. Reopen Backup and try again.');
+    } finally {
+      if (!controller.current.signal.aborted) setBusy(false);
+    }
+  }
+  const reviewing = Boolean(review || previous);
   return (
-    <div className="saved-projects__import">
-      <input ref={picker} type="file" accept=".zip,application/zip" aria-label="Project ZIP" hidden onChange={choose} />
-      {status.phase === 'idle' && openSample}
-      {job && ['review', 'retry'].includes(status.phase) ? (
-        <div className="saved-projects__import-actions">
-          <span className="saved-projects__filename">{job.file.name}</span>
-          <button type="button" className="operator-button operator-button--primary" onClick={() => submit()}>
-            {status.phase === 'retry' ? 'Try again' : 'Save copy'}
-          </button>
-          <button type="button" className="operator-button operator-button--ghost" onClick={() => {
-            setJob(null);
-            setStatus({ phase: 'idle', message: '' });
-          }}>Cancel</button>
+    <ConfirmDialog
+      open
+      appearance="console"
+      title={
+        previous
+          ? 'Restore previous setup?'
+          : review
+            ? 'Restore this backup?'
+            : workspace.project
+              ? 'Backup'
+              : 'Restore backup'
+      }
+      busy={busy}
+      cancelLabel={reviewing ? 'Cancel' : 'Close'}
+      confirmLabel="Restore"
+      onCancel={onClose}
+      onConfirm={reviewing && station ? confirm : undefined}
+      message={
+        <div className="project-backup">
+          <input
+            type="file"
+            accept=".zip,application/zip"
+            ref={picker}
+            hidden
+            aria-label="Project backup ZIP"
+            onChange={inspect}
+          />
+          {reviewing ? (
+            <>
+              <dl className="project-restore-review">
+                <dt>{previous ? 'Previous setup' : 'Backup'}</dt>
+                <dd>{previous ? station.previous.name : file.name}</dd>
+                {review && (
+                  <>
+                    <dt>Aircraft</dt>
+                    <dd>{review.aircraft_count}</dd>
+                  </>
+                )}
+                {station.project && (
+                  <>
+                    <dt>Replaces</dt>
+                    <dd>{station.project.name}</dd>
+                  </>
+                )}
+              </dl>
+              {station.project && <p>The current setup will be kept for recovery.</p>}
+            </>
+          ) : (
+            <div className="project-backup-actions">
+              {exportControl}
+              <button
+                type="button"
+                className="project-backup-action"
+                disabled={!station || busy}
+                onClick={() => picker.current?.click()}
+              >
+                <FaFileImport aria-hidden="true" /> Choose backup ZIP
+              </button>
+              {station?.previous && (
+                <button type="button" className="project-backup-action" onClick={() => setPrevious(true)}>
+                  <FaUndo aria-hidden="true" /> Restore previous setup
+                </button>
+              )}
+              {onCompare && (
+                <button type="button" className="project-action" onClick={onCompare}>
+                  Compare station files
+                </button>
+              )}
+            </div>
+          )}
+          {busy && <p role="status">Working…</p>}
+          {(message || exportMessage) && <p role="status">{message || exportMessage}</p>}
+          {!station && message && (
+            <button
+              type="button"
+              className="project-action"
+              onClick={() => {
+                setMessage('');
+                setAttempt(value => value + 1);
+                onWorkspaceChanged?.();
+              }}
+            >
+              Retry
+            </button>
+          )}
         </div>
-      ) : status.phase === 'check' ? (
-        <button type="button" className="operator-button operator-button--ghost" onClick={() => submit(true)}>Check import</button>
-      ) : status.phase !== 'busy' ? (
-        <button type="button" className="operator-button operator-button--ghost" disabled={sampleBusy} onClick={() => picker.current?.click()}>
-          <FaFileImport aria-hidden="true" /> Import project
-        </button>
-      ) : null}
-      {status.message ? <p className="saved-projects__state" role="status">{status.message}</p> : null}
-    </div>
+      }
+    />
   );
 }

@@ -277,7 +277,7 @@ resources:
   - simulation
   searchable: true
 - id: mds.project_setup
-  title: Project Setup
+  title: Mission Config
   path: docs/guides/project-setup.md
   mime_type: text/markdown
   audience: operator

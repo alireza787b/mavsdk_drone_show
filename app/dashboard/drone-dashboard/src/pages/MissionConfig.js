@@ -276,34 +276,6 @@ const StationConfig = ({ onProjects }) => {
     toast.success(`${formatDroneLabel(normalizedOriginalHwId)} updated successfully.`);
   };
 
-  const addNewDrone = () => {
-    const newHwId = availableHwIds[0]?.toString() || '1';
-    if (!newHwId) return;
-
-    const commonSubnet = configData.length > 0
-      ? configData[0].ip.split('.').slice(0, -1).join('.') + '.'
-      : '';
-
-    const newDrone = normalizeDroneConfigEntry({
-      hw_id: newHwId,
-      ip: commonSubnet,
-      mavlink_port: (14550 + parseInt(newHwId, 10)).toString(),
-      x: '0',
-      y: '0',
-      pos_id: newHwId,
-      serial_port: '/dev/ttyS0',  // Default for Raspberry Pi 4
-      baudrate: '57600',           // Standard baudrate
-      isNew: true,
-    });
-
-    if (!newDrone) {
-      return;
-    }
-
-    setConfigData((prevConfig) => [...prevConfig, newDrone]);
-    toast.success(`Draft ${formatDroneLabel(newHwId)} added.`);
-  };
-
   const removeDrone = (hw_id) => {
     const normalizedHwId = normalizeComparableId(hw_id);
     if (window.confirm(`Are you sure you want to remove ${formatDroneLabel(normalizedHwId)}?`)) {
@@ -395,7 +367,7 @@ const StationConfig = ({ onProjects }) => {
     }
 
     // Show confirmation dialog with preview
-    const message = `Reset ${dronesNeedingReset.length} drone(s) so each drone flies its own show slot?\n\nThis will set Show Slot = Hardware ID for:\n${dronesNeedingReset.map((drone) => `${formatDroneLabel(drone.hw_id)}: ${formatShowSlotLabel(drone.pos_id)} → ${formatShowSlotLabel(drone.hw_id)}`).join('\n')}\n\nNote: Changes will NOT be saved until you click "Save & Commit to Git".`;
+    const message = `Reset ${dronesNeedingReset.length} drone(s) so each drone flies its own show slot?\n\nThis will set Show Slot = Hardware ID for:\n${dronesNeedingReset.map((drone) => `${formatDroneLabel(drone.hw_id)}: ${formatShowSlotLabel(drone.pos_id)} → ${formatShowSlotLabel(drone.hw_id)}`).join('\n')}\n\nNote: Changes will NOT be saved until you click "Save station changes".`;
 
     if (window.confirm(message)) {
       // Reset pos_id to hw_id for all drones
@@ -742,7 +714,7 @@ const StationConfig = ({ onProjects }) => {
   return (
     <PageShell
       className="mission-config-container operator-console"
-      title="Mission Config"
+      title="Station settings"
       icon={<FaClipboardList />}
       docsRoute="/mission-config"
       docsOptions={{
@@ -759,12 +731,12 @@ const StationConfig = ({ onProjects }) => {
       )}
     >
 
-      {onProjects && <button type="button" className="project-action project-back" onClick={onProjects}>‹ Project Setup</button>}
+      {onProjects && <button type="button" className="project-action project-back" onClick={onProjects}>‹ Mission Config</button>}
       <MissionConfigToolbar
         headline={missionWorkspaceHeadline}
         loading={loading}
         onSave={handleSaveChangesToServerWrapper}
-        onAddDrone={addNewDrone}
+        onEnroll={() => openFleetEnrollment()}
         searchValue={missionConfigSearch}
         onSearchChange={setMissionConfigSearch}
         searchPlaceholder={DRONE_SEARCH_PLACEHOLDER}
@@ -927,7 +899,7 @@ const StationConfig = ({ onProjects }) => {
             <span>Mission tools</span>
           </summary>
           <ControlButtons
-            addNewDrone={addNewDrone}
+            addNewDrone={() => openFleetEnrollment()}
             handleSaveChangesToServer={handleSaveChangesToServerWrapper}
             handleRevertChanges={handleRevertChangesWrapper}
             handleFileChange={handleFileChangeWrapper}
@@ -999,25 +971,27 @@ const StationConfig = ({ onProjects }) => {
 export default function MissionConfig({ runtimeStatus }) {
   const auth = useAuth();
   const [params, setParams] = useSearchParams();
-  const libraryAvailable = !auth.loading && !auth.error && auth.authenticated && (!auth.authRequired || auth.role === 'admin');
-  const projectId = params.get('project');
-  const station = !projectId && Array.from(params.keys()).some(key => key !== 'project');
-  if (station || !libraryAvailable) {
-    return <StationConfig onProjects={libraryAvailable ? () => setParams({}) : null} />;
+  if (auth.loading || auth.error || !auth.authenticated) {
+    return <PageShell title="Mission Config" icon={<FaClipboardList />} className="mission-config-container operator-console">
+      <p role="status">{auth.loading ? 'Checking station access…' : 'Station access unavailable.'}</p>
+    </PageShell>;
+  }
+  const canManageProject = !auth.authRequired || auth.role === 'admin';
+  if (params.get('station') === '1' || !canManageProject) {
+    return <StationConfig onProjects={canManageProject ? () => setParams({}) : null} />;
   }
   // The shell replaces mode-scoped stores on first contact and later switches.
   // Offer project actions only after the server identifies their backing store.
   const storeMode = runtimeStatus?.raw?.mode?.toLowerCase();
   const storeReady = storeMode === 'real' || storeMode === 'sitl';
-  return <PageShell title="Project Setup" icon={<FaClipboardList />}
+  return <PageShell title="Mission Config" icon={<FaClipboardList />}
     className="mission-config-container operator-console">
-    {storeReady ? <ProjectSetup key={`${storeMode}:${projectId || 'shelf'}`} projectId={projectId} mode={storeMode}
-      onProject={id => setParams(id ? { project: id } : {})}
+    {storeReady ? <ProjectSetup key={storeMode} mode={storeMode} aircraftId={params.get('drone')}
       onStation={() => setParams({ station: '1' })} />
       : runtimeStatus?.error || (runtimeStatus?.raw && !storeReady)
         ? <p className="project-feedback" role="status">Project storage unavailable.
           <button type="button" className="project-action" onClick={() => runtimeStatus.refresh()}>Retry</button>
-          <button type="button" className="project-action" onClick={() => setParams({ station: '1' })}>Mission Config</button>
+          <button type="button" className="project-action" onClick={() => setParams({ station: '1' })}>Inspect station settings</button>
         </p>
         : <p role="status">Opening project storage…</p>}
   </PageShell>;

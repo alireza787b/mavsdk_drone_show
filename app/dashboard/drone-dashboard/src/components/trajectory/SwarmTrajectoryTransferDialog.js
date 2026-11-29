@@ -310,7 +310,7 @@ const SwarmTrajectoryTransferDialog = ({
             <div className="swarm-transfer-note">
               <strong>Execution note:</strong> this step uploads only the selected leader CSV.
               Run processing on <Link to="/swarm-trajectory">Swarm Trajectory</Link> to regenerate
-              follower paths, plots, and commit-ready outputs.
+              follower paths and plots.
             </div>
 
             {successMessage && !locked ? (

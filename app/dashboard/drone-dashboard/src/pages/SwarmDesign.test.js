@@ -8,15 +8,15 @@ jest.mock('../hooks/useSwarmCaptureLiveView', () => () => ({ positions: [], fres
 jest.mock('../components/SwarmFormation3D', () => ({ selectedId, onSelect }) => <div data-testid="3d-view"><span>Selected {selectedId}</span><button onClick={() => onSelect('2')}>Select follower in 3D</button></div>);
 jest.mock('../components/DroneGraph', () => ({ selectedDroneId, onSelectDrone }) => <div data-testid="graph-view"><span>Selected {selectedDroneId}</span><button onClick={() => onSelectDrone('2')}>Select follower in graph</button></div>);
 jest.mock('../services/gcsApiService', () => ({
-  getFleetConfigResponse: jest.fn(), getUnifiedGitStatusResponse: jest.fn(), getSwarmConfigResponse: jest.fn(),
-  saveSwarmConfigResponse: jest.fn(), getSwarmDesignStatusResponse: jest.fn(), publishSwarmConfigResponse: jest.fn(),
+  getFleetConfigResponse: jest.fn(), getCurrentProject: jest.fn(), getSavedConfiguration: jest.fn(), getSwarmConfigResponse: jest.fn(),
+  saveSwarmConfigResponse: jest.fn(), getSwarmDesignStatusResponse: jest.fn(), saveProjectConfiguration: jest.fn(),
   previewSwarmCaptureResponse: jest.fn(),
   unwrapSwarmConfigPayload: (payload) => Array.isArray(payload) ? payload : payload?.assignments || [],
 }));
 
 const { default: SwarmDesign } = require('./SwarmDesign');
-const { getFleetConfigResponse, getUnifiedGitStatusResponse, getSwarmConfigResponse,
-  saveSwarmConfigResponse, getSwarmDesignStatusResponse, publishSwarmConfigResponse,
+const { getFleetConfigResponse, getCurrentProject, getSavedConfiguration, getSwarmConfigResponse,
+  saveSwarmConfigResponse, getSwarmDesignStatusResponse, saveProjectConfiguration,
   previewSwarmCaptureResponse } = require('../services/gcsApiService');
 const { toast } = require('react-toastify');
 const { GIT_REPO } = require('../version');
@@ -28,7 +28,7 @@ let server;
 const renderPage = (route = '/swarm-design?tab=design') => render(<MemoryRouter initialEntries={[route]}
   future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SwarmDesign /></MemoryRouter>);
 const applyButton = () => screen.getByRole('button', { name: 'Apply plan' });
-const publishButton = () => screen.getByRole('button', { name: 'Save to repo' });
+const saveButton = () => screen.getByRole('button', { name: 'Save to project' });
 async function selectFollower() {
   fireEvent.click((await screen.findAllByRole('button', { name: 'NET-LEADER, formation position' }))[0]);
   return screen.getByRole('spinbutton', { name: 'offset_x metres' });
@@ -47,13 +47,19 @@ beforeEach(() => {
     { hw_id: 1, pos_id: 1, callsign: 'SCOUT' }, { hw_id: 2, pos_id: 2, callsign: 'NET-LEADER' },
   ] });
   getSwarmConfigResponse.mockImplementation(async () => ({ data: server }));
-  getUnifiedGitStatusResponse.mockResolvedValue({ data: { gcs_status: { uncommitted_changes: [] } } });
+  const fleet = [{hw_id:1,pos_id:1},{hw_id:2,pos_id:2}];
+  const configResponse = swarm => ({headers:{etag:'"project-rev"'},data:{
+    metadata:{project_id:'station',desired_revision:1,desired_digest:'a'.repeat(64)},
+    operational_adoption:false, configuration:{payload:{schema_version:1,data:{fleet,swarm,origin:null}}}
+  }});
+  getCurrentProject.mockResolvedValue({data:{project:{project_id:'station'}}});
+  getSavedConfiguration.mockResolvedValue(configResponse(initialAssignments));
+  saveProjectConfiguration.mockImplementation(async (id, data) => configResponse(data.swarm));
   getSwarmDesignStatusResponse.mockResolvedValue({ data: { revision: 'revision-1', nodes: [] } });
   saveSwarmConfigResponse.mockImplementation(async (assignments) => {
     server = { version: 1, revision: 'revision-2', assignments };
     return { data: { status: 'success', config: server, application: { revision: 'revision-2', nodes: [] } } };
   });
-  publishSwarmConfigResponse.mockResolvedValue({ data: { status: 'success', git_result: { success: true, pushed: true } } });
   previewSwarmCaptureResponse.mockResolvedValue({ data: {
     capture_id: 'capture-1', captured_at_ms: 1794052800000, revision: 'revision-1', cluster_id: '1',
     flight_state: 'grounded', recommended_height_mode: 'level',
@@ -102,8 +108,8 @@ test('independent views toggle stops linked viewport broadcasts', async () => {
 test('numeric edits remain browser-local and undo/redo restore exact offsets', async () => {
   renderPage(); await editNorth('9');
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(9);
-  expect(applyButton()).toBeEnabled(); expect(publishButton()).toBeEnabled();
-  expect(saveSwarmConfigResponse).not.toHaveBeenCalled(); expect(publishSwarmConfigResponse).not.toHaveBeenCalled();
+  expect(applyButton()).toBeEnabled(); expect(saveButton()).toBeEnabled();
+  expect(saveSwarmConfigResponse).not.toHaveBeenCalled(); expect(saveProjectConfiguration).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Undo formation edit' }));
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(6);
   fireEvent.click(screen.getByRole('button', { name: 'Redo formation edit' }));
@@ -128,18 +134,13 @@ test('Apply waits for confirmation and carries the loaded revision', async () =>
   await waitFor(() => expect(saveSwarmConfigResponse).toHaveBeenCalledTimes(1));
   expect(saveSwarmConfigResponse).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ hw_id: 2, follow: 1, offset_x: 8 })]),
     { commit: false, revision: 'revision-1', acknowledgedUnavailableIds: [] });
-  await waitFor(() => expect(publishButton()).toBeEnabled());
+  await waitFor(() => expect(saveButton()).toBeEnabled());
 });
 
-test('Publish uses the applied revision without another config write', async () => {
-  getUnifiedGitStatusResponse.mockResolvedValue({ data: { gcs_status: { uncommitted_changes: [' M swarm.json'] } } });
+test('the formation workspace does not offer repository publishing', async () => {
   renderPage(); await selectFollower();
-  await waitFor(() => expect(publishButton()).toBeEnabled());
-  fireEvent.click(publishButton());
-  const dialog = await screen.findByRole('dialog', { name: 'Save plan to repository?' });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Save to repo' }));
-  await waitFor(() => expect(publishSwarmConfigResponse).toHaveBeenCalledWith('revision-1'));
-  expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', {name:/repo|publish/i})).not.toBeInTheDocument();
+  expect(saveButton()).toBeDisabled();
 });
 
 test('unreachable aircraft require explicit acknowledgement without silently retrying', async () => {
@@ -161,7 +162,7 @@ test('revision conflicts retain the draft and do not report success', async () =
   renderPage(); await editNorth(); await confirmApply();
   await screen.findAllByText('Formation changed; refresh and review.');
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(8);
-  expect(toast.success).not.toHaveBeenCalled(); expect(publishSwarmConfigResponse).not.toHaveBeenCalled();
+  expect(toast.success).not.toHaveBeenCalled(); expect(saveProjectConfiguration).not.toHaveBeenCalled();
   consoleError.mockRestore();
 });
 
@@ -225,7 +226,7 @@ test('cluster overview and view changes do not change flight scope or save', asy
   fireEvent.click(screen.getByRole('button', { name: /All clusters/ }));
   expect(screen.getByText(/Open formation/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: 'Side' }));
-  expect(saveSwarmConfigResponse).not.toHaveBeenCalled(); expect(publishSwarmConfigResponse).not.toHaveBeenCalled();
+  expect(saveSwarmConfigResponse).not.toHaveBeenCalled(); expect(saveProjectConfiguration).not.toHaveBeenCalled();
 });
 
 test('aircraft acknowledgements distinguish unreachable from applied', async () => {
@@ -239,26 +240,24 @@ test('aircraft acknowledgements distinguish unreachable from applied', async () 
   expect(status).not.toHaveTextContent('NET-LEADER · Applied');
 });
 
-test('Save to repo applies the draft and publishes the returned revision', async () => {
-  renderPage(); await editNorth('8.25');
-  fireEvent.click(publishButton());
-  const dialog = await screen.findByRole('dialog', { name: 'Save plan to repository?' });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Save to repo' }));
-  await waitFor(() => expect(publishSwarmConfigResponse).toHaveBeenCalledWith('revision-2'));
-  expect(saveSwarmConfigResponse).toHaveBeenCalledTimes(1);
-  expect(saveSwarmConfigResponse.mock.invocationCallOrder[0]).toBeLessThan(publishSwarmConfigResponse.mock.invocationCallOrder[0]);
+test('saving a formation updates only its project and leaves Apply available', async () => {
+  renderPage(); await editNorth('9'); fireEvent.click(saveButton());
+  await waitFor(() => expect(saveProjectConfiguration).toHaveBeenCalledWith('station',
+    expect.objectContaining({origin:null, fleet:expect.any(Array),swarm:expect.arrayContaining([
+      expect.objectContaining({hw_id:2,offset_x:9})])}), '"project-rev"'));
+  await waitFor(() => expect(saveButton()).toBeDisabled());
+  expect(screen.getByText('Saved',{exact:true})).toBeVisible();
+  expect(screen.getByText('Awaiting Apply')).toBeVisible();
+  expect(applyButton()).toBeEnabled();
+  expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
 });
 
-test('unreachable acknowledgement continues the entire Save to repo workflow', async () => {
-  saveSwarmConfigResponse.mockRejectedValueOnce({ response: { data: { detail: {
-    code: 'unavailable_confirmation_required', unavailable_hw_ids: ['2'],
-  } } } });
-  renderPage(); await editNorth(); fireEvent.click(publishButton());
-  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Save plan to repository?' })).getByRole('button', { name: 'Save to repo' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Some aircraft are unreachable' });
-  expect(publishSwarmConfigResponse).not.toHaveBeenCalled();
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply anyway' }));
-  await waitFor(() => expect(publishSwarmConfigResponse).toHaveBeenCalledWith('revision-2'));
+test('a project with different members cannot silently replace the saved formation', async () => {
+  const response = await getSavedConfiguration();
+  response.data.configuration.payload.data.fleet = [{hw_id:1,pos_id:1}];
+  renderPage(); await editNorth();
+  expect(await screen.findByText(/project and station aircraft differ/i)).toBeInTheDocument();
+  expect(saveButton()).toBeDisabled();
 });
 
 test('separate Revert icon is confirmed, local-only and undoable', async () => {
@@ -305,18 +304,15 @@ test('Four views share the selected draft without dispatching or publishing', as
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
 });
 
-test('repository failure after Apply leaves a publication-only retry', async () => {
-  const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
-  publishSwarmConfigResponse.mockRejectedValueOnce(new Error('Repository offline'));
-  renderPage(); await editNorth('8'); fireEvent.click(publishButton());
-  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Save plan to repository?' })).getByRole('button', { name: 'Save to repo' }));
-  await screen.findByText('Plan applied · Repository save failed');
-  expect(applyButton()).toBeDisabled();
-  fireEvent.click(publishButton());
-  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Save plan to repository?' })).getByRole('button', { name: 'Save to repo' }));
-  await waitFor(() => expect(publishSwarmConfigResponse).toHaveBeenCalledTimes(2));
-  expect(saveSwarmConfigResponse).toHaveBeenCalledTimes(1);
-  consoleError.mockRestore();
+test('a stale project save keeps the draft for review and makes no operational writes', async () => {
+  saveProjectConfiguration.mockRejectedValueOnce({response:{status:409}});
+  renderPage(); await editNorth('9'); fireEvent.click(saveButton());
+  expect(await screen.findByText(/Project changed/)).toBeInTheDocument();
+  expect(screen.getByRole('spinbutton',{name:'offset_x metres'})).toHaveValue(9);
+  expect(saveButton()).toBeDisabled();
+  fireEvent.click(screen.getByRole('button',{name:'Reload project'}));
+  await waitFor(() => expect(saveButton()).toBeEnabled());
+  expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
 });
 
 test('missing names use hardware IDs and never invent a position ID', async () => {

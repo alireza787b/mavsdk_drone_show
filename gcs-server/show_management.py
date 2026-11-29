@@ -248,8 +248,6 @@ def import_show_archive(
     allowed_file_func: Callable[[str], bool],
     run_formation_process_func: Callable[..., Dict[str, Any]],
     clear_show_directories_func: Callable[[str], None],
-    git_operations_func: Callable[[str, str], Dict[str, Any]],
-    git_auto_push: bool,
     skybrush_dir: str,
     processed_dir: str,
     plots_directory: str,
@@ -266,7 +264,6 @@ def import_show_archive(
         raise HTTPException(status_code=400, detail="Only ZIP archives are supported")
 
     warnings: List[str] = []
-    git_result: Optional[Dict[str, Any]] = None
 
     temp_root = os.path.join(base_dir, "temp")
     os.makedirs(temp_root, exist_ok=True)
@@ -347,10 +344,6 @@ def import_show_archive(
 
         log_event(f"✅ Show processing completed: {processed_count} drones", "INFO", "show")
 
-        if git_auto_push:
-            git_result = git_operations_func(base_dir, f"show: import {filename} ({processed_count} drones)")
-            if not git_result.get("success"):
-                warnings.append(f"Git auto-push failed: {git_result.get('message', 'unknown error')}")
 
     return {
         "success": True,
@@ -365,7 +358,6 @@ def import_show_archive(
             "Review launch positions and origin in Mission Config.",
             "Confirm telemetry and readiness in Overview before launch.",
         ],
-        "git_info": git_result,
     }
 
 
@@ -450,14 +442,11 @@ def build_custom_show_info_payload(shapes_dir: str) -> Dict[str, Any]:
 
 def import_custom_show_csv(
     *,
-    base_dir: str,
     shapes_dir: str,
     filename: str,
     content: bytes,
-    git_auto_push: bool,
     inspect_custom_show_csv_func: Callable[[str], Dict[str, Any]],
     generate_custom_show_preview_func: Callable[[List[Dict[str, float]], str], None],
-    git_operations_func: Callable[[str, str], Dict[str, Any]],
 ) -> Dict[str, Any]:
     if not filename:
         raise HTTPException(status_code=400, detail="No file part or empty filename")
@@ -465,7 +454,6 @@ def import_custom_show_csv(
         raise HTTPException(status_code=400, detail="Only CSV files are supported for Custom CSV mode")
 
     warnings: List[str] = []
-    git_result: Optional[Dict[str, Any]] = None
     os.makedirs(shapes_dir, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix=".custom-show-import-", dir=shapes_dir) as staging_root:
@@ -493,13 +481,6 @@ def import_custom_show_csv(
             elif os.path.exists(active_dark):
                 os.unlink(active_dark)  # Never retain a dark image of the previous CSV.
 
-        if git_auto_push:
-            git_result = git_operations_func(
-                base_dir,
-                f"custom-show: import {filename} ({inspected['row_count']} samples)",
-            )
-            if not git_result.get("success"):
-                warnings.append(f"Git auto-push failed: {git_result.get('message', 'unknown error')}")
 
     return {
         "success": True,
@@ -516,7 +497,6 @@ def import_custom_show_csv(
             "Remember: every drone will execute the same CSV in its own local launch frame.",
             "Use Mission Config and Overview to confirm spacing and readiness before launch.",
         ],
-        "git_info": git_result,
     }
 
 

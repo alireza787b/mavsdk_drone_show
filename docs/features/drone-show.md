@@ -293,21 +293,9 @@ Operational dashboard note:
 - those standalone scheduled actions remain best-effort after acceptance; they do not inherit the strict offboard fail-closed queue window used by Drone Show / Custom CSV / Swarm Trajectory
 - maintenance and danger actions remain immediate so recovery operations do not silently inherit a delayed trigger
 
-## Read-only Demo and Tester Setups
+## Where imports are saved
 
-If the GCS is using the official repository over HTTPS with no authenticated push access:
-
-- set `MDS_GIT_AUTO_PUSH=false`
-- imports and saves still modify the local working tree
-- the backend now fails fast instead of hanging on a username/password prompt
-
-That is the correct mode for most SITL/demo/tester VPS setups.
-
-For writable production workflows:
-
-- use verified non-interactive git credentials
-- keep `MDS_GIT_AUTO_PUSH=true`
-- confirm the repository/branch in `/etc/mds/gcs.env`
+A SkyBrush import stores the source, processed outputs and plots in the station’s show directory. A Custom CSV import stores the validated CSV and its previews in the station’s custom-show directory. Each import reports its local result. Hardware readback and transfer are separate workflows. These show packages still need their own migration into portable project backups.
 
 ## Custom CSV Operational Note
 
@@ -347,7 +335,7 @@ the collapsed **Last run** section rather than occupying the flight controls.
 ![Custom Show setup with a generated dark preview](../assets/operator-workspaces/custom-setup-dark.png)
 ![Custom Show controls and selected aircraft](../assets/operator-workspaces/custom-operate-dark.png)
 
-Mission Config places assignment search, Save & Commit and origin review above
+Mission Config places assignment search, Save and origin review above
 the responsive aircraft editor. Live plot/map review belongs to Drone Show's
 Launch geometry panel, reached through **Drone Show · launch layout**.
 Enrollment, identity guidance and import/export tools remain available in

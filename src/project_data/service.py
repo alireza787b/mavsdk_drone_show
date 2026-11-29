@@ -37,7 +37,8 @@ class ProjectService:
     def save_resource(self, project_id: str, domain: str, payload: dict | list, *,
                       schema_version: int = 1, expected_revision: int | None,
                       actor: str, asset_digests: tuple[str, ...] = (),
-                      resource_id: str = "default", references: tuple | list = ()) -> dict:
+                      resource_id: str = "default", references: tuple | list = (),
+                      expected_workspace_generation: int | None = None) -> dict:
         normalized = self.validate_resource_payload(domain, payload, schema_version)
         self.validate_resource_references(domain, references)
         # Existing immutable objects are verified before the database can name
@@ -47,12 +48,13 @@ class ProjectService:
         return self.catalog.save_revision(
             project_id, domain, {"schema_version": schema_version, "data": normalized},
             expected_revision=expected_revision, actor=actor, asset_digests=asset_digests,
-            resource_id=resource_id, references=references,
+            resource_id=resource_id, references=references, expected_workspace_generation=expected_workspace_generation,
         )
 
     def save_configuration(self, project_id: str, fleet: list, swarm: list,
                            origin: dict | None, *, expected_revision: int | None,
-                           actor: str, resource_id: str = "default", schema_version: int | None = None) -> dict:
+                           actor: str, resource_id: str = "default", schema_version: int | None = None,
+                           expected_workspace_generation: int | None = None) -> dict:
         """One coherent fleet/follow/origin snapshot, not three partial commits."""
         reviewed = None
         if expected_revision is not None:
@@ -66,6 +68,7 @@ class ProjectService:
             expected_revision=expected_revision, actor=actor, resource_id=resource_id,
             asset_digests=tuple(reviewed["assets"]) if reviewed else (),
             references=reviewed["references"] if reviewed else (),
+            expected_workspace_generation=expected_workspace_generation,
         )
 
     def get_resource(self, project_id: str, domain: str, *, resource_id: str = "default") -> dict | None:

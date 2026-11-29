@@ -1,119 +1,263 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { FaArchive, FaArrowRight, FaChevronRight, FaEllipsisH, FaFolder, FaFolderOpen, FaSatelliteDish } from 'react-icons/fa';
-import { TbDrone } from 'react-icons/tb';
-import { fetchGcsResource, getProjectImport, GCS_ROUTE_KEYS, importProjectCopy } from '../../services/gcsApiService';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FaFileImport, FaSatelliteDish } from 'react-icons/fa';
+import {
+  buildGcsUrl,
+  getCurrentProject,
+  getProjectImport,
+  getSavedConfiguration,
+  selectCurrentProject,
+} from '../../services/gcsApiService';
+import { ConfirmDialog } from '../ui';
 import ProjectImport from './ProjectImport';
-import SavedProjectReview from './SavedProjectReview';
 import ProjectAircraftEditor from './ProjectAircraftEditor';
 import StationFilesPreview from './StationFilesPreview';
 import '../../styles/ProjectSetup.css';
 
-// Stable import identity for this version of the bundled sample on each station.
-const SAMPLE_IMPORT_ID = '29dc4507-b010-4ec8-ad4b-4b31027e5201';
-
-function ProjectShelf({ mode, onProject, onStation }) {
-  const [archived, setArchived] = useState(false);
-  const [reload, setReload] = useState(0);
-  const [rows, setRows] = useState(null);
-  const [loadError, setLoadError] = useState(false);
-  const [sampleBusy, setSampleBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const [review, setReview] = useState(null);
-  const request = useRef(null);
-  useEffect(() => () => request.current?.abort(), []);
-  useEffect(() => {
-    const controller = new AbortController();
-    setRows(null);
-    setLoadError(false);
-    const route = archived ? GCS_ROUTE_KEYS.projectLibrary + '?archived=true' : GCS_ROUTE_KEYS.projectLibrary;
-    fetchGcsResource(route, { signal: controller.signal, timeout: 8000 }).then(({ data }) => {
-      if (!Array.isArray(data.projects) || !data.projects.every(item => item.project_id && item.name)) {
-        throw new Error('Invalid project list');
-      }
-      if (!controller.signal.aborted) setRows(data.projects);
-    }).catch(() => { if (!controller.signal.aborted) setLoadError(true); });
-    return () => controller.abort();
-  }, [archived, reload]);
-
-  async function openSample() {
-    if (request.current) return;
-    const controller = new AbortController();
-    request.current = controller;
-    setSampleBusy(true);
-    setMessage('');
-    try {
-      let receipt;
-      try {
-        receipt = await getProjectImport(SAMPLE_IMPORT_ID);
-      } catch (error) {
-        if (error.response?.status !== 404) throw error;
-        const file = await fetch((process.env.PUBLIC_URL || '') + '/project-sample.zip', { signal: controller.signal });
-        if (!file.ok) throw new Error('Sample file unavailable');
-        const bytes = await file.blob();
-        if (controller.signal.aborted) return;
-        receipt = await importProjectCopy(SAMPLE_IMPORT_ID, bytes);
-      }
-      if (receipt?.data?.project?.project_id !== SAMPLE_IMPORT_ID || receipt.data.operational_adoption !== false) {
-        throw new Error('Missing sample receipt');
-      }
-      if (!controller.signal.aborted) onProject(SAMPLE_IMPORT_ID);
-    } catch {
-      if (!controller.signal.aborted) setMessage('Could not open the sample. Try again.');
-    } finally {
-      request.current = null;
-      if (!controller.signal.aborted) setSampleBusy(false);
-    }
+function checkedWorkspace(response, mode) {
+  const data = response?.data;
+  const valid = item => item && typeof item.name === 'string' && typeof item.project_id === 'string';
+  if (
+    data?.mode !== mode ||
+    data.operational_adoption !== false ||
+    typeof data.etag !== 'string' ||
+    (data.project !== null && !valid(data.project)) ||
+    !Array.isArray(data.candidates) ||
+    !data.candidates.every(valid)
+  ) {
+    throw new Error('Invalid station configuration');
   }
-
-  const totals = new Map();
-  const seen = new Map();
-  for (const item of rows || []) totals.set(item.name, (totals.get(item.name) || 0) + 1);
-  return <section className="project-setup" aria-label="Project library">
-    <header className="project-heading">
-      <span className="project-heading__icon"><FaFolderOpen aria-hidden="true" /></span>
-      <h2>{archived ? 'Archived projects' : 'Saved projects'}</h2>
-      <div className="project-station-scope project-heading__end">
-        <small>Active station</small>
-        <button type="button" className="project-action" onClick={onStation}>
-          <FaSatelliteDish aria-hidden="true" /> Mission Config
-        </button>
-      </div>
-    </header>
-    {loadError ? <p className="project-feedback" role="status">Projects unavailable.
-      <button className="project-action" onClick={() => setReload(value => value + 1)}>Retry</button></p>
-      : !rows ? <p role="status">Loading projects…</p>
-      : rows.length ? <ul className="project-library-list">{rows.map(project => {
-        const copy = (seen.get(project.name) || 0) + 1;
-        seen.set(project.name, copy);
-        const label = project.name + (totals.get(project.name) > 1 ? ' · copy ' + copy : '');
-        return <li key={project.project_id}>
-          <button className="project-open" onClick={() => archived ? setReview(project.project_id) : onProject(project.project_id)}
-            aria-label={(archived ? 'Review ' : 'Open ') + label}>
-            <FaFolder aria-hidden="true" /><strong>{label}</strong><FaChevronRight aria-hidden="true" />
-          </button>
-          {!archived && <button className="project-icon" onClick={() => setReview(project.project_id)}
-            title={'Manage ' + label} aria-label={'Manage ' + label}><FaEllipsisH aria-hidden="true" /></button>}
-        </li>;
-      })}</ul> : <div className="project-empty"><TbDrone aria-hidden="true" /><h3>{archived ? 'No archived projects' : 'Open your first project'}</h3></div>}
-    <div className="project-actions">
-      {!archived && <ProjectImport onSaved={item => onProject(item.project_id)} sampleBusy={sampleBusy} openSample={(
-        <button className={'operator-button ' + (!rows?.length ? 'operator-button--primary' : 'operator-button--ghost')}
-          type="button" disabled={sampleBusy} onClick={openSample}><TbDrone aria-hidden="true" />{sampleBusy ? 'Opening…' : 'Open sample'}</button>
-      )} />}
-      {!archived && <StationFilesPreview mode={mode} onSaved={onProject} />}
-      <button type="button" className="project-icon project-actions__end" title={archived ? 'Saved projects' : 'Archived projects'}
-        aria-label={archived ? 'Show saved projects' : 'Show archived projects'}
-        onClick={() => { setMessage(''); setArchived(!archived); }}>{archived ? <FaArrowRight /> : <FaArchive />}</button>
-    </div>
-    {message && <p role="status" className="project-feedback">{message}</p>}
-    {review && <SavedProjectReview id={review} onClose={() => setReview(null)}
-      onSaved={() => { setReview(null); setReload(value => value + 1); }}
-      onMoved={() => { setReview(null); setReload(value => value + 1); }} />}
-  </section>;
+  return data;
 }
 
-export default function ProjectSetup({ projectId, mode, onProject, onStation }) {
-  return projectId
-    ? <ProjectAircraftEditor key={projectId} id={projectId} mode={mode} onClose={() => onProject(null)} />
-    : <ProjectShelf mode={mode} onProject={onProject} onStation={onStation} />;
+export default function ProjectSetup({ mode, aircraftId, onStation }) {
+  const [workspace, setWorkspace] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [restore, setRestore] = useState(false);
+  const [candidate, setCandidate] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [showRecovery, setShowRecovery] = useState(true);
+  const key =
+    'mds:current-project:' +
+    new URL(buildGcsUrl('/api/v1/system/projects/current'), window.location.href).origin +
+    ':' +
+    mode;
+  const [pending, setPending] = useState(() => {
+    try {
+      const job = JSON.parse(window.sessionStorage.getItem(key));
+      if (
+        typeof job?.id === 'string' &&
+        typeof job.tag === 'string' &&
+        ['zip', 'station', 'existing'].includes(job.kind)
+      )
+        return job;
+    } catch {
+      /* The current session can still recover while this page is open. */
+    }
+    return null;
+  });
+  const active = useRef(true);
+  const running = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoadError(false);
+    getCurrentProject(controller.signal)
+      .then(response => {
+        if (!controller.signal.aborted) {
+          setWorkspace(checkedWorkspace(response, mode));
+          setCandidate('');
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadError(true);
+      });
+    return () => controller.abort();
+  }, [mode, reload]);
+
+  function remember(job) {
+    try {
+      if (job) window.sessionStorage.setItem(key, JSON.stringify(job));
+      else window.sessionStorage.removeItem(key);
+    } catch {
+      /* In-memory state continues to hold the pending receipt. */
+    }
+    if (active.current) setPending(job);
+  }
+  const reloadWorkspace = useCallback(() => setReload(count => count + 1), []);
+  function finish(data) {
+    remember(null);
+    if (active.current) {
+      setWorkspace(data);
+      setRestore(false);
+      setNotice('');
+      setCandidate('');
+    }
+  }
+  // Staging and selecting are distinct. A lost response is recovered only by the
+  // same identity and the station revision reviewed before staging.
+  async function select(job, stage, recovery = false) {
+    if (running.current) return false;
+    if (pending && !recovery) {
+      setShowRecovery(true);
+      return false;
+    }
+    running.current = true;
+    setBusy(true);
+    setNotice('');
+    try {
+      if (!recovery) {
+        remember(job);
+        setShowRecovery(true);
+      }
+      if (recovery) {
+        const current = checkedWorkspace(await getCurrentProject(), mode);
+        if (current.project?.project_id === job.id) {
+          finish(current);
+          return true;
+        }
+        if (current.etag !== job.tag) {
+          finish(current);
+          setNotice('Mission Config changed. Review the current setup before restoring.');
+          return false;
+        }
+        if (job.kind === 'zip' || job.kind === 'station') {
+          const receipt = await getProjectImport(job.id, job.digest);
+          if (receipt.data?.project?.project_id !== job.id || receipt.data.operational_adoption !== false) {
+            throw new Error('Unconfirmed import receipt');
+          }
+        } else {
+          const record = await getSavedConfiguration(job.id);
+          if (record.data?.metadata?.project_id !== job.id) throw new Error('Unconfirmed saved setup');
+        }
+      } else if (stage) await stage();
+      if (!active.current) return false;
+      const selected = checkedWorkspace(await selectCurrentProject(job.id, job.tag, job.candidateTag), mode);
+      if (selected.project?.project_id !== job.id) throw new Error('Unconfirmed restore');
+      finish(selected);
+      return true;
+    } catch (error) {
+      if (!active.current) return false;
+      const status = error.response?.status;
+      if ([404, 409, 412, 422, 413, 415, 428].includes(status)) {
+        remember(null);
+        let reason = 'This setup could not be restored.';
+        if (status === 413) reason = 'Backup exceeds the 16 MiB transfer limit.';
+        if (status === 404) reason = 'The pending setup was not saved. Choose the source again.';
+        if ([409, 412, 428].includes(status))
+          reason = 'Station data changed. Review the current setup and try again.';
+        setNotice(reason);
+        reloadWorkspace();
+      } else
+        setNotice(
+          status === 401 || status === 403
+            ? 'Sign in and check the pending setup.'
+            : 'Save unconfirmed. Check the pending setup.'
+        );
+      return false;
+    } finally {
+      running.current = false;
+      if (active.current) setBusy(false);
+    }
+  }
+  function choose(job, stage) {
+    return select({ ...job, tag: job.tag || workspace.etag }, stage);
+  }
+  function selectLegacySetup() {
+    const record = workspace.candidates.find(item => item.project_id === candidate);
+    if (record) choose({ id: record.project_id, candidateTag: record.etag, kind: 'existing' });
+  }
+  return (
+    <>
+      {notice && (
+        <p className="project-feedback" role="status">
+          {notice}
+        </p>
+      )}
+      {loadError ? (
+        <p role="status" className="project-feedback">
+          Mission Config unavailable.{' '}
+          <button type="button" className="project-action" onClick={reloadWorkspace}>
+            Retry
+          </button>
+        </p>
+      ) : !workspace ? (
+        <p role="status">Opening Mission Config…</p>
+      ) : workspace.project ? (
+        <ProjectAircraftEditor
+          key={workspace.project.project_id}
+          workspace={workspace}
+          mode={mode}
+          aircraftId={aircraftId}
+          onSelected={choose}
+          onWorkspaceChanged={reloadWorkspace}
+        />
+      ) : (
+        <section className="project-setup project-first-use" aria-label="Set up Mission Config">
+          <FaSatelliteDish className="project-setup-mark" aria-hidden="true" />
+          <h2>Set up Mission Config</h2>
+          {workspace.candidates.length > 0 ? (
+            <div className="project-setup-legacy">
+              <label>
+                Existing setup
+                <select value={candidate} onChange={event => setCandidate(event.target.value)}>
+                  <option value="">Choose a saved setup</option>
+                  {workspace.candidates.map(row => (
+                    <option key={row.project_id} value={row.project_id}>
+                      {row.name} · {row.project_id.slice(0, 8)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="operator-button operator-button--primary"
+                disabled={!candidate || busy}
+                onClick={selectLegacySetup}
+              >
+                Use selected setup
+              </button>
+            </div>
+          ) : null}
+          <div className="project-actions">
+            <StationFilesPreview mode={mode} onSelect={choose} onStation={onStation} disabled={busy} />
+            <button type="button" className="project-action" disabled={busy} onClick={() => setRestore(true)}>
+              <FaFileImport aria-hidden="true" /> Restore backup
+            </button>
+          </div>
+          {restore && (
+            <ProjectImport
+              workspace={workspace}
+              mode={mode}
+              onSelected={choose}
+              onClose={() => setRestore(false)}
+            />
+          )}
+        </section>
+      )}
+      {pending && !showRecovery && !busy && (
+        <button type="button" className="project-action" onClick={() => setShowRecovery(true)}>
+          Check pending setup
+        </button>
+      )}
+      {pending && showRecovery && !busy && workspace && (
+        <ConfirmDialog
+          open
+          appearance="console"
+          title="Pending setup"
+          message="Check whether your last save reached this station."
+          cancelLabel="Close"
+          confirmLabel="Check saved setup"
+          onCancel={() => setShowRecovery(false)}
+          onConfirm={() => select(pending, null, true)}
+        />
+      )}
+    </>
+  );
 }

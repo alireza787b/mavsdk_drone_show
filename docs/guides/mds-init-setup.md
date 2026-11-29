@@ -446,23 +446,9 @@ The announce payload includes the node's canonical `runtime_mode` from
 `/etc/mds/node_identity.json`, so a SITL node cannot pollute the REAL enrollment
 queue and a REAL node cannot pollute the SITL queue.
 
-After the node appears in **Fleet Enrollment**:
+In **Fleet Enrollment**, select the detected aircraft. **Link aircraft** uses an existing project definition. **Enroll aircraft** can create a definition for a new member of the current project. Use **Replace existing slot** for a spare airframe or **Recover existing node** when the same airframe returns with a rebuilt companion.
 
-1. accept, replace, or recover the candidate on GCS
-2. commit/push the updated fleet repo state on GCS if auto-push is disabled
-3. run a node repo sync before relying on the new assignment at runtime
-
-When the reported and saved addresses differ, choose **GCS address** to keep
-the saved route, **Reported address** to use the candidate's route, or **Custom
-address** to enter a host name or IP. Confirm the selected member when replacing
-a node. Enrollment rechecks the current fleet at save time. If another member
-owns the address, its hardware ID appears in the error and the saved fleet stays
-intact. Selecting an address changes the GCS record. Changing the device's own
-network settings is a separate maintenance action.
-
-Operational rule:
-- GCS enrollment updates the fleet manifest immediately
-- the node still runs from its local repo/config state until the sync step applies that change
+Choose the saved, reported or custom address when they differ. Inspect the new station record and check the aircraft’s own reported settings separately in Fleet Ops. Software sync belongs to software maintenance. [Mission Config and enrollment recovery](project-setup.md)
 
 Check the installation log:
 

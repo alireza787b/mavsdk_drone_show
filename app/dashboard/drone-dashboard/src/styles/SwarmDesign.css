@@ -19,15 +19,6 @@
 .swarm-status-strip { display:flex; flex-wrap:wrap; gap:8px; }
 .swarm-status-strip:empty { display:none; }
 .swarm-design-page .swarm-status-card { box-shadow:none; border-radius:0; border:0; border-left:3px solid var(--color-warning); padding:8px 12px; background:var(--color-bg-secondary); }
-.swarm-save-progress { display:flex; flex-wrap:wrap; align-items:center; gap:16px; padding:8px 0; border-bottom:1px solid var(--color-border-primary); font-size:.8rem; }
-.swarm-save-progress__copy { display:flex; gap:12px; flex-wrap:wrap; }
-.swarm-save-progress__copy span { color:var(--color-text-secondary); }
-.swarm-save-progress__steps { list-style:none; display:flex; gap:12px; margin:0; padding:0; }
-.swarm-save-progress__steps li { display:flex; align-items:center; gap:4px; color:var(--color-text-secondary); }
-.swarm-save-progress__steps p { margin:0; }
-.swarm-save-progress__steps .is-done { color:var(--color-success); }
-.swarm-save-progress__steps .is-blocked { color:var(--color-danger); }
-.swarm-save-progress__steps .is-skipped { display:none; }
 .swarm-apply-status { display:flex; flex-wrap:wrap; gap:16px; font-size:.8rem; }
 .swarm-apply-status .is-applied { color:var(--color-success); }
 .swarm-apply-status .is-pending,.swarm-apply-status .is-not_reachable { color:var(--color-warning); }

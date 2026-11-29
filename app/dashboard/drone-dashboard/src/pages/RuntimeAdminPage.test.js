@@ -165,7 +165,7 @@ describe('RuntimeAdminPage', () => {
     expect(screen.getByText(/config real/i)).toBeInTheDocument();
     expect(screen.getByText('/opt/demo-gcs')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /host capabilities/i })).toBeInTheDocument();
-    expect(screen.getByText('GCS read-only/demo')).toBeInTheDocument();
+    expect(screen.queryByText('GCS read-only/demo')).not.toBeInTheDocument();
     expect(screen.getByText('Token file configured')).toBeInTheDocument();
     expect(screen.getByText('smart-wifi-manager')).toBeInTheDocument();
     expect(screen.getByText(/https token-file access is configured and readable/i)).toBeInTheDocument();
@@ -251,13 +251,12 @@ describe('RuntimeAdminPage', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /set runtime mode to sitl/i }));
-    fireEvent.click(screen.getByRole('button', { name: /enable git auto-push/i }));
+    expect(screen.queryByRole('button', { name: /enable git auto-push/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /save runtime settings/i }));
 
     await waitFor(() => {
       expect(mockSaveGcsConfigResponse).toHaveBeenCalledWith({
         mode: 'sitl',
-        git_auto_push: true,
       });
     });
 
@@ -314,7 +313,6 @@ describe('RuntimeAdminPage', () => {
     await waitFor(() => {
       expect(mockSaveGcsConfigResponse).toHaveBeenCalledWith({
         mode: 'sitl',
-        git_auto_push: false,
       });
     });
     await waitFor(() => {

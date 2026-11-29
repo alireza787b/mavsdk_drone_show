@@ -174,7 +174,7 @@ export function buildSwarmTrajectoryStages({ viewModel, recommendation, hasProce
     processingStage.summary = recommendation?.message || 'The active processed package is stale.';
     processingStage.details = buildRecommendationDetails(
       recommendation,
-      'Run a fresh processing pass before commit or launch.',
+      'Run a fresh processing pass before using these outputs.',
     );
   } else if (viewModel.clusterSummary.all_clusters_ready && viewModel.processedDroneCount > 0) {
     processingStage.tone = 'ready';
@@ -205,13 +205,13 @@ export function buildSwarmTrajectoryStages({ viewModel, recommendation, hasProce
   const reviewStage = {
     id: 'review',
     step: 3,
-    title: 'Review, Commit, and Launch',
+    title: 'Review and Launch',
   };
 
   if (!hasProcessedOutputs || viewModel.processedDroneCount === 0) {
     reviewStage.tone = 'blocked';
     reviewStage.label = 'Blocked';
-    reviewStage.summary = 'Review and commit stay locked until processed outputs exist.';
+    reviewStage.summary = 'Generate paths to review this package.';
     reviewStage.details = ['Generate the mission package first, then inspect plots and downloads here.'];
   } else if (requiresFullReprocess) {
     reviewStage.tone = 'blocked';
@@ -219,7 +219,7 @@ export function buildSwarmTrajectoryStages({ viewModel, recommendation, hasProce
     reviewStage.summary = 'Current processed outputs are stale relative to the active swarm state.';
     reviewStage.details = buildRecommendationDetails(
       recommendation,
-      'Do not commit or launch until processing is rerun.',
+      'Generate fresh paths before using this package.',
     );
   } else if (viewModel.currentOutcome === 'partial' || attentionItemCount > 0 || !viewModel.clusterSummary.all_clusters_ready) {
     reviewStage.tone = 'attention';

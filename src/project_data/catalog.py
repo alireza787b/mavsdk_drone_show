@@ -26,7 +26,9 @@ from .deployment_schema import DEPLOYMENT_SCHEMA, DEPLOYMENT_TABLES
 from .delivery_schema import DELIVERY_TABLES, V5_DELIVERY_SCHEMA, V5_DELIVERY_TABLES, migrate_v6, migrate_v7
 from .storage_identity import FileIdentity
 
-SCHEMA_VERSION = 7
+from . import workspace
+
+SCHEMA_VERSION = 8
 _SCHEMA = (
     "CREATE TABLE projects (project_id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL)",
     """CREATE TABLE revisions (
@@ -79,7 +81,7 @@ def inspect_catalog_schema(connection: sqlite3.Connection) -> int:
     This is not a resource-content or database-integrity verification.
     """
     version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0, 1, 2, 3, 4, 5, 6, SCHEMA_VERSION):
+    if version not in (0, 1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION):
         raise SchemaVersionError(f"Unsupported project catalog schema {version}")
     existing = {row[0] for row in connection.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
@@ -95,6 +97,8 @@ def inspect_catalog_schema(connection: sqlite3.Connection) -> int:
         required.update(V5_DELIVERY_TABLES)
     if version >= 6:
         required.update(DELIVERY_TABLES)
+    if version >= 8:
+        required.update({"project_workspace_history", "project_workspace_legacy"})
     if (version == 0 and existing) or (version > 0 and not required <= existing):
         raise SchemaVersionError("Unrecognized database is not a supported catalog")
     if version >= 7 and "delivery_epoch" not in {
@@ -239,6 +243,9 @@ class ProjectCatalog:
                 if version == 6:
                     migrate_v7(self._db)
                     version = 7
+                if version == 7:
+                    workspace.migrate_v8(self)
+                    version = 8
                 if version != SCHEMA_VERSION:
                     raise SchemaVersionError(f"Unsupported project catalog schema {version}")
         except BaseException:
@@ -421,13 +428,14 @@ class ProjectCatalog:
     def save_revision(self, project_id: str, domain: str, payload: dict | list, *,
                       expected_revision: int | None, actor: str,
                       asset_digests: tuple[str, ...] = (), resource_id: str = "default",
-                      references=()) -> dict:
+                      references=(), expected_workspace_generation: int | None = None) -> dict:
         identifier(project_id)
         if expected_revision is not None:
             revision_number(expected_revision)
         prepared = _prepare_revision(domain, payload, actor, asset_digests,
                                      resource_id=resource_id, references=references)
         with self._transaction():
+            workspace.check_edit(self, project_id, expected_workspace_generation)
             return self._insert_revision(project_id, prepared, expected_revision)
 
     def _insert_revision(self, project_id: str, prepared: _PreparedRevision,

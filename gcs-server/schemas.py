@@ -193,7 +193,7 @@ class SwarmConfigSaveResponse(BaseModel):
     status: str = Field(..., description="Save status")
     message: str = Field(..., description="Operator-facing result summary")
     config: SwarmConfig = Field(..., description="Persisted swarm configuration resource")
-    git_result: Optional[Dict[str, Any]] = Field(None, description="Git commit/push result if auto-push enabled")
+    git_result: Optional[Dict[str, Any]] = Field(None, description="Legacy field. Station saves return null.")
     application: Optional[Dict[str, Any]] = Field(None, description="Observed per-aircraft configuration installation, not arrival")
 
 
@@ -235,7 +235,7 @@ class ConfigUpdateResponse(BaseModel):
     success: bool = Field(..., description="Update success status")
     message: str = Field(..., description="Status message")
     updated_count: int = Field(..., ge=0, description="Number of drones updated")
-    git_result: Optional[Dict[str, Any]] = Field(None, description="Git commit/push result if auto-push enabled")
+    git_result: Optional[Dict[str, Any]] = Field(None, description="Legacy field. Station saves return null.")
 
 
 class ConnectivityProfileUpdateRequest(BaseModel):
@@ -424,7 +424,7 @@ class FleetCandidateRecoverRequest(BaseModel):
 class FleetCandidatePostSyncPlan(BaseModel):
     """Operator/MCP-facing follow-up required after enrollment updates GCS-side state."""
     required: bool = Field(..., description="Whether the node still needs a follow-up sync/apply step")
-    mode: str = Field(..., description="Sync doctrine such as git_sync_required or manual_repo_sync_required")
+    mode: str = Field(..., description="Follow-up to verify the enrolled aircraft")
     target_hw_id: Optional[str] = Field(None, description="Hardware ID the operator should sync or verify")
     target_pos_id: Optional[str] = Field(None, description="Slot identity affected by the enrollment action")
     summary: str = Field(..., description="Short operator-facing summary of the required next step")
@@ -437,7 +437,7 @@ class FleetCandidateMutationResponse(BaseModel):
     message: str = Field(..., description="Operator-facing summary")
     candidate: FleetCandidateRecord = Field(..., description="Updated candidate record")
     warnings: List[str] = Field(default_factory=list, description="Non-blocking warnings")
-    git_result: Optional[Dict[str, Any]] = Field(None, description="Git commit/push result if auto-push was requested")
+    git_result: Optional[Dict[str, Any]] = Field(None, description="Legacy field. Enrollment saves return null.")
     post_sync: Optional[FleetCandidatePostSyncPlan] = Field(
         None,
         description="Required node follow-up after GCS-side enrollment changes",
@@ -1577,7 +1577,7 @@ class ShowImportResponse(BaseModel):
     plots_generated: int = Field(0, ge=0, description="Number of generated plot images")
     warnings: List[str] = Field(default_factory=list, description="Non-fatal warnings raised during import")
     next_steps: List[str] = Field(default_factory=list, description="Operator follow-up actions after import")
-    git_info: Optional[Dict[str, Any]] = Field(None, description="Git auto-push result when enabled")
+    git_info: Optional[Dict[str, Any]] = Field(None, description="Legacy field. Show imports return null.")
 
 
 class ShowDeploymentRequest(BaseModel):
@@ -1635,7 +1635,7 @@ class CustomShowImportResponse(BaseModel):
     preview_generated: bool = Field(..., description="Whether the preview image was regenerated")
     warnings: List[str] = Field(default_factory=list, description="Non-fatal warnings raised during import")
     next_steps: List[str] = Field(default_factory=list, description="Operator follow-up actions after import")
-    git_info: Optional[Dict[str, Any]] = Field(None, description="Git auto-push result when enabled")
+    git_info: Optional[Dict[str, Any]] = Field(None, description="Legacy field. Show imports return null.")
 
 
 class CommandRequest(BaseModel):

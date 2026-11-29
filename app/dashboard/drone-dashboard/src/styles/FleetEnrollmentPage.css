@@ -59,14 +59,14 @@
 }
 
 .fleet-enrollment-toolbar label,
-.fleet-enrollment-form-grid label,
+.fleet-enrollment-form-grid > label,
 .fleet-enrollment-form-stack {
   display: grid;
   gap: 0.4rem;
 }
 
 .fleet-enrollment-toolbar span,
-.fleet-enrollment-form-grid span,
+.fleet-enrollment-form-grid > label > span,
 .fleet-enrollment-form-stack span {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
@@ -77,8 +77,8 @@
 
 .fleet-enrollment-toolbar input,
 .fleet-enrollment-toolbar select,
-.fleet-enrollment-form-grid input,
-.fleet-enrollment-form-grid select,
+.fleet-enrollment-form-grid > label > input,
+.fleet-enrollment-form-grid > label > select,
 .fleet-enrollment-form-stack textarea,
 .fleet-enrollment-form-stack input {
   width: 100%;
@@ -359,3 +359,20 @@
     flex-direction: column;
   }
 }
+
+.fleet-enrollment-details { border-top: 1px solid var(--color-border-primary); }
+.fleet-enrollment-details > summary {
+  cursor: pointer;
+  padding: var(--spacing-sm) 0;
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-semibold);
+}
+.fleet-enrollment-plan { margin: 0 0 var(--spacing-sm); }
+
+.fleet-enrollment-controls, .fleet-enrollment-secondary { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); align-items: start; }
+.fleet-enrollment-controls > details { border: 0; }
+.fleet-enrollment-link-fields { align-items: start; }
+.fleet-enrollment-route > summary { cursor: pointer; padding: .2rem 0; }
+.fleet-enrollment-route > summary span { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.fleet-enrollment-route > summary code { display: block; margin-top: .5rem; font: inherit; font-variant-numeric: tabular-nums; }
+.fleet-enrollment-form-grid .fleet-address-choice { grid-column: 1 / -1; margin-top: 0; }

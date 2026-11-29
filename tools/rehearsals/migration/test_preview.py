@@ -8,7 +8,7 @@ from src.project_data.assets import AssetStore
 from src.project_data.catalog import ProjectCatalog
 from src.project_data.contracts import MAX_PAYLOAD_BYTES
 from src.project_data.service import ProjectService
-from tools.rehearsals.migration.preview import MAX_DIFFERENCES, preview_station
+from src.project_data.station_snapshot import MAX_DIFFERENCES, preview_station
 
 
 FLEET = {"hw_id": 1, "pos_id": 1, "ip": "192.0.2.1", "mavlink_port": 14550,

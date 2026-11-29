@@ -92,8 +92,6 @@ policy reconcile all require dry-run first and explicit confirmation second.
 |---------|------|-------------|
 | Boot service | Drone startup | `update_repo_ssh.sh` runs via systemd service |
 | Fleet Ops sync dry-run/apply | Operator-initiated | `POST /api/v1/fleet/git-sync/dry-run` previews targets, then `POST /api/v1/fleet/git-sync/apply` sends `UPDATE_CODE` (Mission 103) only to confirmed eligible drones |
-| UI "Save & Commit" button | Config/swarm save | `git_operations()` commits + pushes on GCS |
-| UI "Commit Mission Outputs" | Swarm Trajectory review | creates a local git commit, and only pushes when `MDS_GIT_AUTO_PUSH=true` |
 | UPDATE_CODE command | GCS command | Drone runs `actions.py --action=update_code` which calls `update_repo_ssh.sh` |
 
 ### Mixed-version bootstrap boundary
@@ -360,22 +358,9 @@ This means MDS now owns the external tool version/channel safely, without
 pretending every node in the fleet must share the same UART device or FC input
 profile.
 
-## Auto-Commit on Config Save
+## Operator data saves
 
-When `GIT_AUTO_PUSH` is enabled, saving configuration, swarm data, or imported show assets via the dashboard automatically:
-
-1. Stages all changes
-2. Commits with a descriptive message (e.g., `config: update config.json via dashboard (10 drones updated)`)
-3. Rebases on top of remote changes
-4. Pushes to origin
-
-The commit result (hash or error) is returned to the frontend and displayed in a toast notification or import summary.
-
-For fresh GCS installs that stay on the default HTTPS/read-only repository path, the installer now writes `MDS_GIT_AUTO_PUSH=false` into `/etc/mds/gcs.env`. That keeps demo and evaluation setups from attempting write-back they cannot perform. SSH/fork installs keep auto-push enabled.
-
-A 30-second timeout protects against network hangs during fetch/pull/push operations.
-
-When `MDS_GIT_AUTO_PUSH=false`, the dedicated Swarm Trajectory commit endpoint still allows a **local** git commit on the GCS for traceability, but it now skips pull/push entirely and reports that write-back is disabled for this deployment. That keeps read-only/demo stacks honest instead of pretending a repo push happened.
+Mission Config and Design Swarm save portable project revisions in the station catalog. Explicit **Apply plan** updates the active station formation. Standard and custom show imports and trajectory generation continue to store files on the station. These workflows do not call Git. Software sync retains its separate Fleet Ops workflow and credentials. The legacy `MDS_GIT_AUTO_PUSH` setting has no effect on dashboard data saves.
 
 ## Monitoring: Git Status Polling
 

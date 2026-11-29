@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import FleetEnrollmentPage from './FleetEnrollmentPage';
 import useFetch from '../hooks/useFetch';
@@ -14,6 +14,8 @@ import {
 jest.mock('../hooks/useFetch');
 jest.mock('../services/fleetEnrollmentApiService', () => ({
   acceptFleetCandidate: jest.fn(),
+  enrollmentDefinitionPath: id => '/api/v1/fleet/candidates/'+id+'/project-definition',
+  finishEnrollmentDefinition: jest.fn(),
   ignoreFleetCandidate: jest.fn(),
   recoverFleetCandidate: jest.fn(),
   rejectFleetCandidate: jest.fn(),
@@ -39,8 +41,11 @@ describe('FleetEnrollmentPage', () => {
     jest.clearAllMocks();
   });
 
-  function mockFetch({ candidates, config }) {
+  function mockFetch({ candidates, config, project }) {
     useFetch.mockImplementation((endpoint) => {
+      if (String(endpoint).includes('/project-definition')) {
+        return { data: project || {state:'no_project'}, loading:false, error:null };
+      }
       if (String(endpoint).startsWith('fleetCandidates')) {
         return {
           data: { candidates },
@@ -83,10 +88,8 @@ describe('FleetEnrollmentPage', () => {
 
     renderPage();
 
-    expect(screen.getByText(/same hardware id already exists in fleet config/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/different spare airframe is taking over the slot/i).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /recover existing node/i })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /add as new fleet member/i })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^enroll aircraft$/i })).toBeNull();
   });
 
   test('shows replacement banner when opened from mission config with a target slot', () => {
@@ -141,7 +144,7 @@ describe('FleetEnrollmentPage', () => {
     expect(submit).toBeEnabled();
     fireEvent.click(submit);
     await waitFor(() => expect(recoverFleetCandidate).toHaveBeenCalledWith(
-      'return-12', expect.objectContaining({ ip: expectedIp }), { commit: true },
+      'return-12', expect.objectContaining({ ip: expectedIp }), undefined,
     ));
   });
 
@@ -163,8 +166,32 @@ describe('FleetEnrollmentPage', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'GCS address' }));
     fireEvent.click(submit);
     await waitFor(() => expect(replaceFleetCandidate).toHaveBeenCalledWith(
-      'spare', expect.objectContaining({ target_hw_id: 13, ip: '192.0.2.13' }), { commit: true },
+      'spare', expect.objectContaining({ target_hw_id: 13, ip: '192.0.2.13' }), undefined,
     ));
+  });
+
+  test('opens only the requested aircraft and enrolls with its saved slot and connection settings', async () => {
+    mockFetch({ config: [], candidates: [
+      { candidate_id:'other', hw_id:'8', registration_state:'conflict' },
+      { candidate_id:'planned', hw_id:'2', registration_state:'pending_operator_review', primary_control_ip:'192.0.2.2' }
+    ], project: { state:'defined', candidate_id:'planned', review:'reviewed-2',
+      definition:{hw_id:2,pos_id:7,callsign:'Survey',ip:'192.0.2.2',mavlink_port:14650,serial_port:'COM7',baudrate:115200} } });
+    acceptFleetCandidate.mockResolvedValue({data:{message:'Linked'}});
+    renderPage('/fleet-enrollment?aircraft=2');
+    fireEvent.click(screen.getByRole('button', {name:'Link aircraft'}));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByLabelText('Position ID')).toHaveValue(7);
+    expect(dialog.getByLabelText('Position ID')).toBeDisabled();
+    fireEvent.click(dialog.getByRole('button', {name:'Link aircraft'}));
+    await waitFor(() => expect(acceptFleetCandidate).toHaveBeenCalledWith('planned',
+      expect.objectContaining({pos_id:7,mavlink_port:14650,serial_port:'COM7',baudrate:115200}), 'reviewed-2'));
+  });
+
+  test('waits for the bookmarked hardware when only an unrelated candidate is present', () => {
+    mockFetch({config:[],candidates:[{candidate_id:'other',hw_id:'9',registration_state:'pending_operator_review'}]});
+    renderPage('/fleet-enrollment?aircraft=2');
+    expect(screen.getByText(/waiting for drone 2/i)).toBeVisible();
+    expect(screen.queryByRole('button',{name:'Enroll aircraft'})).toBeNull();
   });
 
   test('submits accept-as-new through the canonical service', async () => {
@@ -195,17 +222,17 @@ describe('FleetEnrollmentPage', () => {
         warnings: [],
         post_sync: {
           required: true,
-          mode: 'git_sync_required',
+          mode: 'verify_aircraft',
           summary: 'Enrollment updated GCS state.',
-          action_hint: 'Run Git Sync for the affected node before flight use.',
+          action_hint: 'Check the reported setup in Fleet Ops.',
         },
       },
     });
 
     renderPage();
 
-    fireEvent.click(screen.getByRole('button', { name: /add as new fleet member/i }));
-    fireEvent.click(screen.getByRole('button', { name: /accept as new member/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^enroll aircraft$/i }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Enroll aircraft' }));
 
     await waitFor(() => {
       expect(acceptFleetCandidate).toHaveBeenCalledWith(
@@ -215,7 +242,7 @@ describe('FleetEnrollmentPage', () => {
           ip: '10.0.0.101',
           mavlink_port: 14550,
         }),
-        { commit: true },
+        undefined,
       );
     });
 

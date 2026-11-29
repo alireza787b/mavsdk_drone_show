@@ -884,3 +884,238 @@ def test_extension_create_rejects_invalid_metadata_without_echo_or_partial_state
     config["fleet"][0]["extensions"] = {"inspection": {"interval": 20}}
     response = _create(storage, configuration=config)
     assert response.json()["configuration"]["payload"]["schema_version"] == 2
+
+
+def test_one_current_project_restore_and_rollback_fence_stale_editors(storage):
+    url = _BASE + "/current"
+    client = storage.client
+    empty = client.get(url)
+    assert empty.status_code == 200
+    assert empty.json()["project"] is None and empty.json()["previous"] is None
+    assert empty.json()["candidates"] == []
+    assert empty.json()["etag"] == empty.headers["etag"]
+    with_ids = []
+    for name in ("Campus", "Survey"):
+        with_ids.append(_create(storage, name=name).json()["project"]["project_id"])
+    campus, survey = with_ids
+    choose = lambda project, tag, **more: client.put(url, headers={"If-Match": tag},
+                                                      json={"project_id": project, **more})
+    initial = client.get(url)
+    assert initial.json()["candidates"] == []  # New staged records are never offered as old workspaces.
+    assert initial.headers["etag"] == empty.headers["etag"]
+    assert client.put(url, json={"project_id": campus}).status_code == 428
+    assert choose(campus, initial.headers["etag"], candidate_etag='"candidate:obsolete"').status_code == 409
+    selected = choose(campus, initial.headers["etag"])
+    assert selected.status_code == 200, selected.text
+    station = selected.json()
+    assert station["generation"] == 1 and station["candidates"] == [] and station["project"]["project_id"] == campus
+    assert choose(survey, initial.headers["etag"]).status_code == 409
+    same = choose(campus, station["etag"])
+    assert same.json() == station
+    campus_url = f"{_BASE}/{campus}/configuration"
+    loaded = client.get(campus_url)
+    draft = loaded.json()["configuration"]["payload"]["data"]
+    draft["fleet"][0]["callsign"] = "Edited"
+    updated = client.put(campus_url, headers={"If-Match": loaded.headers["etag"]}, json=draft)
+    assert updated.status_code == 200, updated.text
+    assert choose(survey, station["etag"]).status_code == 409
+    switched = choose(survey, client.get(url).headers["etag"])
+    assert switched.json()["generation"] == 2
+    assert switched.json()["previous"]["project_id"] == campus
+    assert client.put(campus_url, headers={"If-Match": updated.headers["etag"]}, json=draft).status_code == 409
+    restored = choose(campus, switched.headers["etag"], candidate_etag=switched.json()["previous"]["etag"])
+    assert restored.json()["generation"] == 3
+    assert client.put(campus_url, headers={"If-Match": updated.headers["etag"]}, json=draft).status_code == 409
+    assert client.get(campus_url).json()["configuration"] == updated.json()["configuration"]
+    assert client.get(url).json() == restored.json()
+    assert not _state(storage)["configuration_assignments"]
+    assert len(storage.catalog.list_projects()) == 2
+
+
+def test_normal_station_snapshot_preview_and_zip_review_leave_storage_intact(storage, tmp_path):
+    source = tmp_path / "station"
+    source.mkdir()
+    storage.deps.BASE_DIR = source
+    fleet = _configuration()["fleet"]
+    (source / "config_sitl.json").write_text(json.dumps(fleet))
+    (source / "swarm_sitl.json").write_text(json.dumps([]))
+    before = _state(storage)
+    client = storage.client
+    base = _BASE + "/station"
+    inventory = client.get(base + "/preview").json()
+    params = {"snapshot_digest": inventory["snapshot_digest"]}
+    reviewed = client.get(base + "/bundle", params=params)
+    assert reviewed.status_code == 200
+    missing = client.get(_BASE + "/current").json()
+    preview = client.post(_BASE + "/import-preview", headers=_ZIP, content=reviewed.content)
+    assert preview.status_code == 200, preview.text
+    info = preview.json()
+    assert info["candidate_etag"] == inventory["candidate_etag"]
+    assert info["aircraft_count"] == 2 and info["swarm_count"] == 0
+    assert info["name"] == "Station setup"
+    assert _state(storage) == before
+    old = source / "config_sitl.json"
+    old.write_text(old.read_text() + " ")
+    assert client.get(base + "/bundle", params=params).status_code == 409
+    import_url = _BASE + "/imports/" + str(uuid4())
+    headers = {**_ZIP, "If-Match": f'"bundle:{info["source_snapshot_digest"]}"'}
+    assert client.post(import_url, headers={**_ZIP, "If-Match": '"stale"'}, content=reviewed.content).status_code == 409
+    assert _state(storage) == before
+    staged = client.post(import_url, headers=headers, content=reviewed.content)
+    assert staged.status_code == 201
+    assert client.get(import_url, headers={"If-Match": '"different"'}).status_code == 409
+    assert client.get(import_url, headers=headers).json() == staged.json()
+    assert client.get(_BASE + "/current").json()["project"] is None
+    active = client.put(_BASE + "/current", headers={"If-Match": missing["etag"]},
+                        json={"project_id": staged.json()["project"]["project_id"], "candidate_etag": info["candidate_etag"]})
+    assert active.status_code == 200
+    assert active.json()["project"]["project_id"] == staged.json()["project"]["project_id"]
+
+
+@pytest.mark.parametrize("legacy_count", [0, 1, 2])
+def test_v7_migration_preserves_and_only_selects_unambiguous_old_project(tmp_path, legacy_count):
+    from src.project_data.workspace import read_workspace
+    path = tmp_path / "test.sqlite3"
+    catalog = ProjectCatalog(path)
+    store = ProjectService(catalog, AssetStore(tmp_path / "assets"))
+    ids = []
+    for i in range(legacy_count):
+        project_id = catalog.create_project("Previous " + str(i))["project_id"]
+        ids.append(project_id)
+        store.save_configuration(project_id, [], [], None, expected_revision=None, actor="fixture")
+    catalog.close()
+    with sqlite3.connect(path) as previous:
+        previous.execute("DROP TABLE project_workspace_history")
+        previous.execute("DROP TABLE project_workspace_legacy")
+        previous.execute("DROP INDEX project_audit_sequence")
+        previous.execute("PRAGMA user_version=7")
+        expected = previous.execute("SELECT * FROM revisions ORDER BY project_id").fetchall()
+    catalog = ProjectCatalog(path)
+    try:
+        state = read_workspace(catalog)
+        if legacy_count == 1:
+            assert state["project"]["project_id"] == ids[0] and state["candidates"] == []
+        else:
+            assert state["project"] is None
+            assert {p["project_id"] for p in state["candidates"]} == set(ids)
+        with sqlite3.connect(path) as conn:
+            assert conn.execute("SELECT * FROM revisions ORDER BY project_id").fetchall() == expected
+            assert conn.execute("SELECT * FROM configuration_assignments").fetchall() == []
+    finally:
+        catalog.close()
+
+
+def test_project_selection_rechecks_both_sides_after_archive_validation(storage, monkeypatch):
+    """A second catalog connection can commit while a large backup is checked."""
+    from src.project_data.workspace import choose_workspace, read_workspace
+
+    first = _create(storage).json()["project"]["project_id"]
+    second = _create(storage).json()["project"]["project_id"]
+    tag = read_workspace(storage.catalog)["etag"]
+    selected = choose_workspace(storage.service, first, expected_tag=tag, candidate_etag=None, actor="first")
+    reader = ProjectCatalog(storage.catalog.path)
+    try:
+        concurrent = ProjectService(reader, storage.assets)
+        verify = storage.service.snapshot
+
+        def racing_snapshot(project_id):
+            before = verify(project_id)
+            assert project_id == second
+            current = concurrent.get_resource(first, "fleet-plan")
+            updated = current["payload"]["data"]
+            updated["fleet"][0]["callsign"] = "From another tab"
+            concurrent.save_configuration(first, **updated, expected_revision=current["revision"],
+                                          expected_workspace_generation=selected["generation"], actor="second")
+            return before
+
+        monkeypatch.setattr(storage.service, "snapshot", racing_snapshot)
+        with pytest.raises(RevisionConflict):
+            choose_workspace(storage.service, second, expected_tag=selected["etag"], candidate_etag=None, actor="first")
+        final = read_workspace(reader)
+        assert final["project"]["project_id"] == first
+        assert final["generation"] == selected["generation"] and final["etag"] != selected["etag"]
+        assert final["previous"] is None
+    finally:
+        reader.close()
+
+
+def test_new_workspace_requests_require_admin_and_an_empty_station_read_creates_no_store(storage):
+    paths = [("get", "/current"), ("put", "/current"), ("get", "/station/preview"),
+             ("get", "/station/bundle"), ("post", "/import-preview")]
+    storage.deps.get_project_service.reset_mock()
+    viewer = _client(storage.deps, {"role": "viewer"})
+    for method, endpoint in paths:
+        assert getattr(viewer, method)(_BASE + endpoint).status_code == 403
+    storage.deps.get_project_service.assert_not_called()
+    storage.deps.get_project_service.return_value = None
+    status = storage.client.get(_BASE + "/current")
+    assert status.status_code == 200
+    assert status.json()["project"] is None and status.json()["candidates"] == []
+    storage.deps.get_project_service.assert_called_once_with(create=False)
+
+
+def test_former_workspace_retains_its_backup_and_rejects_edits_through_legacy_library(storage):
+    client = storage.client
+    old, new = [_create(storage).json()["project"]["project_id"] for _ in range(2)]
+    url = _BASE + "/current"
+    first_tag = client.get(url).headers["etag"]
+    first = client.put(url, json={"project_id": old}, headers={"If-Match": first_tag})
+    original_name_review = client.get(f"{_BASE}/{old}/review").headers["etag"]
+    assert client.put(url, json={"project_id": new}, headers={"If-Match": first.headers["etag"]}).status_code == 200
+    latest = client.get(f"{_BASE}/{old}/review").headers["etag"]
+    assert latest != original_name_review
+    assert client.patch(f"{_BASE}/{old}/name", json={"name":"Different name"}, headers={"If-Match":latest}).status_code == 409
+    assert client.patch(f"{_BASE}/{old}/archive", json={"archived":True}, headers={"If-Match":latest}).status_code == 409
+    assert client.get(f"{_BASE}/{old}/bundle").status_code == 200
+    assert client.get(url).json()["previous"]["project_id"] == old
+
+
+def test_first_use_on_empty_station_rechecks_absence_and_preserves_packaged_origin(storage, tmp_path):
+    source = tmp_path / "empty-station"
+    source.mkdir()
+    (source / "data").mkdir()
+    storage.deps.BASE_DIR = source
+    origin = _configuration()["origin"] | {"version":2, "alt_source":"sitl_default"}
+    (source / "data" / "origin.sitl.default.json").write_text(json.dumps(origin))
+    url = _BASE + "/station"
+    client = storage.client
+    inventory = client.get(url + "/preview").json()
+    assert inventory["snapshot_digest"]
+    params = {"snapshot_digest": inventory["snapshot_digest"]}
+    bundle = client.get(url + "/bundle", params=params)
+    assert bundle.status_code == 200
+    imported = client.post(_BASE + "/imports/" + str(uuid4()), headers=_ZIP, content=bundle.content)
+    project_id = imported.json()["project"]["project_id"]
+    saved = client.get(f"{_BASE}/{project_id}/configuration").json()["configuration"]["payload"]["data"]
+    assert saved == {"fleet":[], "swarm":[], "origin":origin}
+    # Even an empty file alters the reviewed source set.
+    (source / "config_sitl.json").write_text("[]")
+    assert client.get(url + "/bundle", params=params).status_code == 409
+    (source / "config_sitl.json").write_text("{bad")
+    assert not client.get(url + "/preview").json()["snapshot_digest"]
+
+
+def test_confirmed_backup_content_cannot_be_replaced_by_legacy_save_before_first_setup(storage):
+    client = storage.client
+    source = _create(storage).json()["project"]["project_id"]
+    archive = client.get(f"{_BASE}/{source}/bundle").content
+    preview = client.post(_BASE + "/import-preview", headers=_ZIP, content=archive).json()
+    staged_id = str(uuid4())
+    staged_url = f"{_BASE}/imports/{staged_id}"
+    assert client.post(staged_url, headers=_ZIP, content=archive).status_code == 201
+    current = client.get(_BASE + "/current")
+    def choose(candidate_tag):
+        data = {"project_id": staged_id}
+        if candidate_tag is not None:
+            data["candidate_etag"] = candidate_tag
+        return client.put(_BASE + "/current", headers={"If-Match": current.headers["etag"]}, json=data)
+    assert choose(None).status_code == 428
+    config_url = f"{_BASE}/{staged_id}/configuration"
+    old = client.get(config_url)
+    changed = old.json()["configuration"]["payload"]["data"]
+    changed["fleet"][0]["callsign"] = "Changed elsewhere"
+    assert client.put(config_url, headers={"If-Match": old.headers["etag"]}, json=changed).status_code == 200
+    # Replay returns the original staging receipt, which alone cannot authorize recovery.
+    assert client.post(staged_url, headers=_ZIP, content=archive).status_code == 201
+    assert choose(preview["candidate_etag"]).status_code == 409
+    assert client.get(_BASE + "/current").json()["project"] is None

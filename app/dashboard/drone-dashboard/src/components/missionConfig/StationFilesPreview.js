@@ -1,12 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FaChevronRight, FaMapMarkerAlt, FaNetworkWired, FaRegFileAlt } from 'react-icons/fa';
 import { TbDrone } from 'react-icons/tb';
-import { buildGcsUrl, fetchBlobGcsResource, fetchGcsResource, getProjectImport, importProjectCopy } from '../../services/gcsApiService';
+import { fetchBlobGcsResource, fetchGcsResource, importProjectCopy } from '../../services/gcsApiService';
 import { browserUuid } from '../../utilities/browserUuid';
 import { ConfirmDialog, StatusBadge } from '../ui';
 
-const previewEndpoint = '/api/rehearsal/migration/preview';
-const bundleEndpoint = '/api/rehearsal/migration/bundle';
+const previewEndpoint = '/api/v1/system/projects/station/preview';
+const bundleEndpoint = '/api/v1/system/projects/station/bundle';
 const fieldPreviewLimit = 32;
 const domains = {
   fleet: { label: 'Fleet', Icon: TbDrone, unit: 'aircraft', plural: 'aircraft' },
@@ -38,39 +38,10 @@ const strings = values => Array.isArray(values) && values.every(value => typeof 
 const isDigest = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 const fieldLabel = field => Object.hasOwn(fieldLabels, field) ? fieldLabels[field] : field.replace(/[_-]/g, ' ');
 
-function pendingKey(mode) {
-  if (process.env.REACT_APP_MIGRATION_PREVIEW !== 'true' || !['real', 'sitl'].includes(mode)) return null;
-  const origin = new URL(buildGcsUrl(previewEndpoint), window.location.href).origin;
-  return `mds:station-snapshot:${origin}:${mode}`;
-}
-
-function readPending(key) {
-  if (!key) return null;
-  try {
-    const job = JSON.parse(window.sessionStorage.getItem(key));
-    if (/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(job?.id)
-      && isDigest(job.digest) && typeof job.includeFields === 'boolean') return job;
-  } catch {
-    // The in-memory receipt is available when a browser disallows storage.
-  }
-  return null;
-}
-
-function writePending(pending, key, job) {
-  pending.current = job;
-  if (!key) return;
-  try {
-    if (job) window.sessionStorage.setItem(key, JSON.stringify(job));
-    else window.sessionStorage.removeItem(key);
-  } catch {
-    // A storage failure must not interrupt receipt lookup in this session.
-  }
-}
-
 function isPreview(data, projectId, includeFields, mode) {
   return data?.schema_version === 1 && ['real', 'sitl'].includes(data.mode) && (!mode || data.mode === mode)
     && data.project_id === (projectId || null) && (data.saved_revision === null || nonnegativeInteger(data.saved_revision))
-    && (data.snapshot_digest == null || isDigest(data.snapshot_digest))
+    && (data.snapshot_digest == null || (isDigest(data.snapshot_digest) && /^"backup:[0-9a-f]{64}"$/.test(data.candidate_etag)))
     && (data.can_review_custom_fields === undefined || typeof data.can_review_custom_fields === 'boolean')
     && (data.include_custom_fields === includeFields || (!includeFields && data.include_custom_fields === undefined))
     && Array.isArray(data.domains) && data.domains.length === Object.keys(domains).length
@@ -160,14 +131,14 @@ function SourceFiles({ reports }) {
   </details>;
 }
 
-function PreviewDialog({ title, projectId, projectName, mode, onClose, onSaved, pending, storageKey }) {
+function PreviewDialog({ title, projectId, projectName, mode, onClose, onSelect, onStation }) {
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  const [includeFields, setIncludeFields] = useState(pending.current?.includeFields ?? false);
+  const [includeFields, setIncludeFields] = useState(false);
   const [canReviewFields, setCanReviewFields] = useState(false);
-  const [phase, setPhase] = useState(pending.current ? 'check' : 'ready');
-  const [message, setMessage] = useState(pending.current ? 'Check whether the project was saved.' : '');
+  const [phase, setPhase] = useState('ready');
+  const [message, setMessage] = useState('');
   const body = useRef(null);
   const request = useRef(null);
 
@@ -202,84 +173,47 @@ function PreviewDialog({ title, projectId, projectName, mode, onClose, onSaved, 
     setAttempt(current => current + 1);
   }
 
-  async function saveCopy(check = false) {
-    if (request.current) return;
-    let job = pending.current;
-    const recovering = Boolean(job);
-    if (!check && !job && report?.snapshot_digest) {
-      try {
-        job = { id: browserUuid(), digest: report.snapshot_digest, includeFields };
-      } catch {
-        setMessage('Could not prepare the copy. Reload and try again.');
-        return;
-      }
-    }
-    if (!job) return;
+  const noAircraft = report?.domains.find(item => item.domain === 'fleet')?.count === 0;
+
+  async function applyStationSetup() {
+    if (request.current || !report?.snapshot_digest) return;
     const controller = new AbortController();
     request.current = controller;
     setPhase('busy');
-    setMessage(check ? 'Checking saved projects…' : 'Saving an inactive project…');
-    let importing = false;
+    setMessage('');
     try {
-      let receipt;
-      if (check) {
-        receipt = await getProjectImport(job.id);
-      } else {
-        const { data: bundle } = await fetchBlobGcsResource(bundleEndpoint, {
-          signal: controller.signal,
-          timeout: 8000,
-          params: { snapshot_digest: job.digest, ...(job.includeFields && { include_custom_fields: true }) },
-        });
-        if (controller.signal.aborted) return;
-        if (bundle?.type !== 'application/zip' || !bundle.size) throw new Error('Invalid station snapshot archive');
-        importing = true;
-        writePending(pending, storageKey, job);
-        receipt = await importProjectCopy(job.id, bundle);
-      }
+      const { data: bundle } = await fetchBlobGcsResource(bundleEndpoint, {
+        signal: controller.signal,
+        timeout: 12000,
+        params: {snapshot_digest: report.snapshot_digest, ...(includeFields && {include_custom_fields: true})},
+      });
       if (controller.signal.aborted) return;
-      const { data } = receipt;
-      if (data?.project?.project_id !== job.id || data.operational_adoption !== false) {
-        throw new Error('Missing station project receipt');
-      }
-      writePending(pending, storageKey, null);
-      onSaved(job.id);
-    } catch (failure) {
+      if (bundle?.type !== 'application/zip' || !bundle.size) throw new Error('Invalid station snapshot');
+      const id = browserUuid();
+      await onSelect({ id, kind: 'station', candidateTag: report.candidate_etag }, async () => {
+        const receipt = await importProjectCopy(id, bundle);
+        if (receipt.data?.project?.project_id !== id || receipt.data.operational_adoption !== false) {
+          throw new Error('Unconfirmed station import');
+        }
+      });
+      if (!controller.signal.aborted) onClose();
+    } catch (error) {
       if (controller.signal.aborted) return;
-      const status = failure.response?.status;
-      if (check && status === 404) {
-        setPhase('retry');
-        setMessage('No saved copy found yet. You can try saving again.');
-      } else if (importing && status === 429) {
-        setPhase('retry');
-        setMessage('Imports are busy. Try again shortly.');
-      } else if (recovering && (status === 401 || status === 403)) {
-        setPhase('check');
-        setMessage('Sign in again, then check for the saved copy.');
-      } else if (status === 401 || status === 403 || (importing && [413, 415, 422].includes(status))) {
-        writePending(pending, storageKey, null);
-        setPhase('ready');
-        setMessage(status === 401 || status === 403 ? 'Saving is unavailable for this session.' : 'The station snapshot could not be imported.');
-      } else if (!check && !importing && status === 409) {
-        writePending(pending, storageKey, null);
+      if (error.response?.status === 409) {
         setPhase('changed');
-        setMessage('Station files changed. Review the updated snapshot.');
-      } else if (check || importing) {
-        setPhase('check');
-        setMessage('Could not confirm the save. Check for the saved copy.');
+        setMessage('Station files changed. Review the updated setup.');
       } else {
-        setPhase(pending.current ? 'retry' : 'ready');
-        setMessage('Could not prepare the station snapshot. Try again.');
+        setPhase('ready');
+        setMessage('Could not prepare station settings. Try again.');
       }
     } finally {
       request.current = null;
     }
   }
-
-  const canSave = onSaved && (phase === 'check' || phase === 'retry' || phase === 'changed' || phase === 'busy' || report?.snapshot_digest);
-  const confirmLabel = { check: 'Check saved copy', retry: 'Try again', changed: 'Review updated snapshot' }[phase] || 'Save as new project';
+  const canSave = onSelect && (phase === 'changed' || phase === 'busy' || report?.snapshot_digest);
+  const label = phase === 'changed' ? 'Review updated setup' : noAircraft ? 'Start empty' : 'Use station setup';
   return <ConfirmDialog open appearance="console" title={title} cancelLabel="Close" onCancel={onClose}
-    busy={phase === 'busy'} confirmLabel={confirmLabel}
-    onConfirm={canSave ? () => phase === 'changed' ? reloadPreview() : saveCopy(phase === 'check') : undefined}
+    busy={phase === 'busy'} confirmLabel={label} onConfirm={canSave ? (phase === 'changed' ? reloadPreview : applyStationSetup) : undefined}
     message={<div className="station-files-preview" ref={body} tabIndex={-1}>
     <p className="station-files-preview__context">
       {projectId ? <>{report ? 'Compared with' : 'Saved project'} <strong>{projectName}</strong>
@@ -307,25 +241,20 @@ function PreviewDialog({ title, projectId, projectName, mode, onClose, onSaved, 
         setIncludeFields(event.target.checked);
       }} /> Include additional fields
     </label>}
-    {onSaved && report?.snapshot_digest && phase === 'ready' && <p>Save an inactive copy in Project Setup.</p>}
-    {onSaved && report?.snapshot_digest === null && phase === 'ready' && (!canReviewFields || includeFields)
-      && <p>Resolve the reported issues in Mission Config before saving a copy.</p>}
+    {onSelect && report && !report.snapshot_digest && (!canReviewFields || includeFields) &&
+      <button type="button" className="project-action" onClick={onStation}>Inspect station settings</button>}
     {message && <p role="status">{message}</p>}
   </div>} />;
 }
 
-export default function StationFilesPreview({ projectId, projectName, mode, disabled = false, onSaved }) {
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  const storageKey = onSaved ? pendingKey(mode) : null;
-  const pending = useMemo(() => ({ current: readPending(storageKey) }), [storageKey]);
-  const title = onSaved ? 'Review station snapshot' : 'Preview station files';
-  if (process.env.REACT_APP_MIGRATION_PREVIEW !== 'true') return null;
-
+export default function StationFilesPreview({ projectId, projectName, mode, disabled=false, onSelect, onStation, openDialog=false, onClose }) {
+  const [open,setOpen]=useState(false);
+  const title=onSelect ? 'Review station setup' : 'Compare station files';
+  function close() {setOpen(false);onClose?.();}
   return <>
-    <button type="button" className="operator-button operator-button--ghost" disabled={disabled}
-      onClick={() => setOpen(true)}><FaRegFileAlt aria-hidden="true" />{title}</button>
-    {open && <PreviewDialog title={title} projectId={projectId} projectName={projectName} mode={mode} onClose={close}
-      onSaved={onSaved && (id => { close(); onSaved(id); })} pending={pending} storageKey={storageKey} />}
+    {!openDialog && <button type="button" disabled={disabled} className={'operator-button '+(onSelect?'operator-button--primary':'operator-button--ghost')}
+      onClick={()=>setOpen(true)}><FaRegFileAlt aria-hidden="true" />{onSelect ? 'Use station setup' : title}</button>}
+    {(openDialog || open) && <PreviewDialog title={title} projectId={projectId} projectName={projectName} mode={mode}
+      onClose={close} onSelect={onSelect} onStation={onStation} />}
   </>;
 }

@@ -4,6 +4,7 @@ import {
   GCS_ROUTE_KEYS,
   GCS_ROUTES,
   postGcsResource,
+  putGcsResource,
 } from './gcsApiService';
 
 export function buildFleetCandidateUrl(candidateId = '', suffix = '') {
@@ -33,22 +34,29 @@ export async function announceFleetCandidate(payload) {
   return postGcsResource(buildFleetCandidateUrl('', '/announce'), payload);
 }
 
-export async function acceptFleetCandidate(candidateId, payload, { commit = true } = {}) {
-  return postGcsResource(buildFleetCandidateUrl(candidateId, '/accept'), payload, {
-    params: { commit: commit ? 'true' : 'false' },
-  });
+export function enrollmentDefinitionPath(candidateId) {
+  return buildFleetCandidateUrl(candidateId, '/project-definition');
 }
 
-export async function replaceFleetCandidate(candidateId, payload, { commit = true } = {}) {
-  return postGcsResource(buildFleetCandidateUrl(candidateId, '/replace'), payload, {
-    params: { commit: commit ? 'true' : 'false' },
-  });
+export function finishEnrollmentDefinition(candidateId, review) {
+  return putGcsResource(enrollmentDefinitionPath(candidateId), null, { headers: { 'If-Match': '"' + review + '"' } });
 }
 
-export async function recoverFleetCandidate(candidateId, payload, { commit = true } = {}) {
-  return postGcsResource(buildFleetCandidateUrl(candidateId, '/recover'), payload, {
-    params: { commit: commit ? 'true' : 'false' },
-  });
+function recordEnrollment(candidateId, action, payload, projectReview) {
+  const options = projectReview ? { headers: { 'X-Project-Review': projectReview } } : {};
+  return postGcsResource(buildFleetCandidateUrl(candidateId, '/' + action), payload, options);
+}
+
+export function acceptFleetCandidate(candidateId, payload, review) {
+  return recordEnrollment(candidateId, 'accept', payload, review);
+}
+
+export function replaceFleetCandidate(candidateId, payload, review) {
+  return recordEnrollment(candidateId, 'replace', payload, review);
+}
+
+export function recoverFleetCandidate(candidateId, payload, review) {
+  return recordEnrollment(candidateId, 'recover', payload, review);
 }
 
 export async function rejectFleetCandidate(candidateId, payload = {}) {

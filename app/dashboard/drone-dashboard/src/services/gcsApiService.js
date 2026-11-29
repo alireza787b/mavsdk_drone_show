@@ -497,14 +497,32 @@ function projectImportPath(id) {
   return `${GCS_ROUTES[GCS_ROUTE_KEYS.projectLibrary]}/imports/${encodeURIComponent(id)}`;
 }
 
-export function importProjectCopy(id, file) {
+export function importProjectCopy(id, file, reviewedDigest) {
   return postGcsResource(projectImportPath(id), file, {
-    headers: { 'Content-Type': 'application/zip' }, timeout: 120000,
+    headers: { 'Content-Type': 'application/zip', ...(reviewedDigest && { 'If-Match': `"bundle:${reviewedDigest}"` }) }, timeout: 120000,
   });
 }
 
-export function getProjectImport(id) {
-  return fetchGcsResource(projectImportPath(id), { timeout: 8000 });
+const workspacePath = GCS_ROUTES[GCS_ROUTE_KEYS.projectLibrary] + '/current';
+
+export function getCurrentProject(signal) {
+  return fetchGcsResource(workspacePath, { signal, timeout: 8000 });
+}
+
+export function selectCurrentProject(projectId, tag, candidateTag, signal) {
+  return putGcsResource(workspacePath, { project_id: projectId, ...(candidateTag && { candidate_etag: candidateTag }) }, {
+    signal, headers: { 'If-Match': tag }, timeout: 12000,
+  });
+}
+
+export function previewProjectBackup(file, signal) {
+  return postGcsResource(GCS_ROUTES[GCS_ROUTE_KEYS.projectLibrary] + '/import-preview', file, {
+    signal, headers: { 'Content-Type': 'application/zip' }, timeout: 120000,
+  });
+}
+
+export function getProjectImport(id, reviewedDigest) {
+  return fetchGcsResource(projectImportPath(id), { timeout: 8000, ...(reviewedDigest && { headers: { 'If-Match': `"bundle:${reviewedDigest}"` } }) });
 }
 
 export function downloadProjectBundle(id, signal) {
@@ -514,22 +532,6 @@ export function downloadProjectBundle(id, signal) {
 
 function savedProjectPath(id, action) {
   return `${GCS_ROUTES[GCS_ROUTE_KEYS.projectLibrary]}/${encodeURIComponent(id)}/${action}`;
-}
-
-export function reviewSavedProject(id, signal) {
-  return fetchGcsResource(savedProjectPath(id, 'review'), { signal, timeout: 8000 });
-}
-
-export function renameSavedProject(id, name, tag) {
-  return patchGcsResource(savedProjectPath(id, 'name'), { name }, {
-    headers: { 'If-Match': tag }, timeout: 8000,
-  });
-}
-
-export function archiveSavedProject(id, archived, tag) {
-  return patchGcsResource(savedProjectPath(id, 'archive'), { archived }, {
-    headers: { 'If-Match': tag }, timeout: 8000,
-  });
 }
 
 export function getSavedConfiguration(id, signal) {
@@ -809,10 +811,6 @@ export function previewSwarmCaptureResponse(payload, config = {}) {
 
 export function getSwarmDesignStatusResponse(config = {}) {
   return fetchGcsResource('/api/v1/config/swarm/status', config);
-}
-
-export function publishSwarmConfigResponse(revision, config = {}) {
-  return postGcsResource('/api/v1/config/swarm/publish', { revision }, config);
 }
 
 export async function getUnifiedGitStatusResponse(config = {}) {

@@ -17,7 +17,6 @@ from schemas import (
     SwarmTrajectoryClearLeaderResponse,
     SwarmTrajectoryClearProcessedResponse,
     SwarmTrajectoryCommitRequest,
-    SwarmTrajectoryCommitResponse,
     SwarmTrajectoryElevationBatchRequest,
     SwarmTrajectoryElevationBatchResponse,
     SwarmTrajectoryLeaderListResponse,
@@ -58,15 +57,6 @@ def _swarm_problem_response(request: Request, *, status_code: int, detail: str |
 
 def _log_swarm_internal_error(deps: Any, message: str, exc: Exception) -> None:
     deps.log_system_error(f"{message}: {exc}", "swarm")
-
-
-def _git_failure_status_code(message: str | None) -> int:
-    normalized = (message or "").lower()
-    if any(token in normalized for token in ("diverged", "non-fast-forward", "rejected", "conflict")):
-        return 409
-    if any(token in normalized for token in ("timed out", "authentication", "permission denied", "network error")):
-        return 502
-    return 500
 
 
 def _build_swarm_trajectory_policy_payload(params: Any) -> dict[str, Any]:
@@ -570,34 +560,17 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
 
     @router.post(
         "/api/v1/swarm-trajectories/commit",
-        response_model=SwarmTrajectoryCommitResponse,
+        status_code=410,
+        deprecated=True,
         tags=["Swarm Trajectories"],
     )
     async def commit_trajectory_changes(
         request: Request,
         payload: SwarmTrajectoryCommitRequest | None = Body(default=None),
     ):
-        """Commit and push swarm trajectory changes to git."""
-        await require_idle_trajectory()
-        try:
-            commit_request = payload or SwarmTrajectoryCommitRequest()
-
-            loop = asyncio.get_running_loop()
-            result = await loop.run_in_executor(
-                None,
-                partial(deps.swarm_trajectory_service.commit_trajectory_changes_payload, commit_request.message),
-            )
-            if result.get("success"):
-                return SwarmTrajectoryCommitResponse.model_validate(result)
-            return _swarm_problem_response(
-                request,
-                status_code=_git_failure_status_code(result.get("error")),
-                detail=result.get("error", "Git operations failed"),
-            )
-        except deps.swarm_trajectory_service.SwarmTrajectoryError as exc:
-            return _swarm_error_response(request, exc)
-        except Exception as exc:
-            _log_swarm_internal_error(deps, "Failed to commit swarm trajectory changes", exc)
-            return _swarm_problem_response(request, status_code=500)
+        return _swarm_problem_response(
+            request, status_code=410,
+            detail="Repository publishing has been retired. Generated trajectories are stored on this station.",
+        )
 
     return router
