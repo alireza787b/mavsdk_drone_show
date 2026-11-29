@@ -65,6 +65,13 @@
 .saved-project-review { min-width: 0; }
 .saved-project-review__items { padding-inline-start: 1rem; }
 .saved-project-review__items small { display: block; }
+.project-bench { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-sm) var(--spacing-base); padding-block: .75rem; border-bottom: 1px solid var(--color-border-light); }
+.project-bench > div { flex: 1 1 15rem; }
+.project-bench p { margin: .25rem 0 0; color: var(--color-text-secondary); font-size: .9rem; }
+.project-bench__receipt { width: 100%; }
+.project-bench-dialog fieldset { margin-block: .75rem; border: 1px solid var(--color-border-primary); }
+.project-bench-dialog label { display: flex; align-items: center; gap: .6rem; min-height: 36px; }
+.project-bench-dialog label span { color: var(--color-text-secondary); font-size: .9rem; }
 @media (max-width: 680px) {
   .project-heading { flex-wrap: wrap; }
   .project-toolbar { width: 100%; margin-inline-start: 0; }

@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import ProjectSetup from './ProjectSetup';
 import {
   fetchGcsResource, getProjectImport, getSavedConfiguration, importProjectCopy,
@@ -11,6 +12,11 @@ jest.mock('../../services/gcsApiService', () => ({
   fetchGcsResource: jest.fn(), getProjectImport: jest.fn(), importProjectCopy: jest.fn(),
   getSavedConfiguration: jest.fn(), reviewSavedProject: jest.fn(), saveProjectConfiguration: jest.fn(),
 }));
+let mockCatalogEnabled, mockBench;
+jest.mock('../../features/fleet-ops/ReconnectRehearsalContext', () => ({
+  get catalogRehearsalEnabled() { return mockCatalogEnabled; },
+  useReconnectRehearsal: () => mockBench,
+}));
 
 const id = 'test-project';
 const base = {
@@ -18,16 +24,21 @@ const base = {
   swarm: [{ hw_id: 2, follow: 1 }],
   origin: { lat: 4, lon: 6 },
 };
-const response = (config = base, tag = '"rev-1"') => ({
+const digest = 'f'.repeat(64);
+const response = (config = base, tag = '"rev-1"', revision = 1, hash = digest) => ({
   headers: { etag: tag },
-  data: { configuration: { payload: { data: config } }, metadata: { project_id: id }, operational_adoption: false },
+  data: { configuration: { payload: { data: config } },
+    metadata: { project_id: id, desired_revision: revision, desired_digest: hash }, operational_adoption: false },
 });
 const failure = status => Object.assign(new Error('Request failed'), { response: { status } });
-function editor() {
-  return render(<ProjectSetup projectId={id} onProject={jest.fn()} onStation={jest.fn()} />);
-}
+const Editor = () => <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+  <ProjectSetup projectId={id} onProject={jest.fn()} onStation={jest.fn()} /></MemoryRouter>;
+const editor = () => render(<Editor />);
 beforeEach(() => {
   jest.resetAllMocks();
+  mockCatalogEnabled = false;
+  mockBench = { snapshot: { catalogEnabled: true, generation: 7, libraryId: 'test-library', mode: 'sitl', nodes: [{ id: 'H1', online: true },
+    { id: 'H2', online: false, canCancel: true }, { id: 'H3', online: true }] }, act: jest.fn().mockResolvedValue(true) };
   reviewSavedProject.mockResolvedValue({ data: { project: { project_id: id, name: 'Test project' }, archived: false } });
   getSavedConfiguration.mockResolvedValue(response());
 });
@@ -36,6 +47,7 @@ it('keeps the complete project and original revision when saving a callsign', as
   saveProjectConfiguration.mockImplementation((unused, payload) => Promise.resolve(response(payload, '"rev-2"')));
   editor();
   const field = await screen.findByLabelText('Callsign for aircraft 1');
+  expect(screen.queryByRole('button', { name: 'Assign saved revision' })).not.toBeInTheDocument();
   fireEvent.change(field, { target: { value: 'Bravo' } });
   expect(screen.getByRole('button', { name: 'Download project' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
@@ -43,6 +55,75 @@ it('keeps the complete project and original revision when saving a callsign', as
     { ...base, fleet: [{ ...base.fleet[0], callsign: 'Bravo' }, base.fleet[1]] }, '"rev-1"'));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Download project' })).toBeEnabled());
   expect(field).toHaveValue('Bravo');
+});
+
+it('assigns only reviewed saved revision recipients and restores keyboard focus', async () => {
+  mockCatalogEnabled = true;
+  editor();
+  const assign = await screen.findByRole('button', { name: 'Assign saved revision' });
+  const field = screen.getByLabelText('Callsign for aircraft 1');
+  fireEvent.change(field, { target: { value: 'Unsaved' } });
+  expect(assign).toBeDisabled();
+  fireEvent.change(field, { target: { value: 'Alpha' } });
+  assign.focus();
+  fireEvent.click(assign);
+  const dialog = within(screen.getByRole('dialog'));
+  const submit = dialog.getByRole('button', { name: 'Assign selected aircraft' });
+  expect(submit).toBeDisabled();
+  expect(dialog.getByRole('checkbox', { name: 'H1' })).toHaveFocus();
+  expect(dialog.queryByRole('checkbox', { name: 'H3' })).not.toBeInTheDocument();
+  expect(dialog.getByText('Offline · Assignment pending')).toBeVisible();
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'H2' }));
+  expect(submit).toBeDisabled();
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'Replace pending assignments' }));
+  fireEvent.click(submit);
+  expect(await screen.findByRole('link', { name: 'Open Fleet Ops' })).toHaveAttribute('href', '/fleet-ops?bench=H2');
+  expect(mockBench.act).toHaveBeenCalledWith('assign_saved', { project_id: id, revision: 1, digest, generation: 7,
+    library_id: 'test-library', mode: 'sitl', targets: ['H2'], replace_pending: true });
+  expect(assign).toHaveFocus();
+});
+
+it.each([{ generation: 8 }, { libraryId: 'another-library' }, { mode: 'real' }])(
+  'requires renewed target review after the bench changes to %o', async change => {
+  mockCatalogEnabled = true;
+  const view = editor();
+  const assign = await screen.findByRole('button', { name: 'Assign saved revision' });
+  fireEvent.click(assign);
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'H2' }));
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'Replace pending assignments' }));
+  expect(dialog.getByRole('button', { name: 'Assign selected aircraft' })).toBeEnabled();
+  mockBench.snapshot = { ...mockBench.snapshot, ...change };
+  view.rerender(<Editor />);
+  expect(dialog.getByRole('button', { name: 'Assign selected aircraft' })).toBeDisabled();
+  expect(dialog.getByText(/Bench assignments changed/)).toBeVisible();
+  expect(mockBench.act).not.toHaveBeenCalled();
+});
+
+it('refreshes a server-rejected catalog identity without carrying forward selected targets', async () => {
+  mockCatalogEnabled = true;
+  mockBench.act.mockResolvedValueOnce(false);
+  mockBench.actionError = 'Saved revision changed. Review again.';
+  const nextDigest = 'a'.repeat(64);
+  getSavedConfiguration.mockResolvedValueOnce(response()).mockResolvedValueOnce(response(base, '"rev-2"', 2, nextDigest));
+  editor();
+  const assign = await screen.findByRole('button', { name: 'Assign saved revision' });
+  fireEvent.click(assign);
+  let dialog = within(screen.getByRole('dialog'));
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'H1' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Assign selected aircraft' }));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Saved revision changed');
+  expect(dialog.getByRole('button', { name: 'Assign selected aircraft' })).toBeDisabled();
+  fireEvent.click(dialog.getByRole('button', { name: 'Refresh saved revision' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  fireEvent.click(assign);
+  dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText('aaaaaaaa')).toBeVisible();
+  expect(dialog.getByRole('checkbox', { name: 'H1' })).not.toBeChecked();
+  fireEvent.click(dialog.getByRole('checkbox', { name: 'H1' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Assign selected aircraft' }));
+  await waitFor(() => expect(mockBench.act).toHaveBeenLastCalledWith('assign_saved', { project_id: id, revision: 2,
+    digest: nextDigest, generation: 7, library_id: 'test-library', mode: 'sitl', targets: ['H1'] }));
 });
 
 it('shows the concurrent value, retains the draft and preserves unrelated edits from the second writer', async () => {

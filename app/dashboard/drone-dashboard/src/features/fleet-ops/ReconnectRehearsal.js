@@ -3,12 +3,12 @@ import { Link, useLocation } from 'react-router-dom';
 import { FaCheckCircle, FaChevronRight, FaExclamationTriangle, FaFlask, FaTools } from 'react-icons/fa';
 import { PageShell } from '../../components/ui';
 import { AircraftSilhouette } from '../../components/SwarmAircraftSymbol';
-import { useReconnectRehearsal } from './ReconnectRehearsalContext';
+import { catalogRehearsalEnabled, useReconnectRehearsal } from './ReconnectRehearsalContext';
 import AddressChoice from './AddressChoice';
 import './ReconnectRehearsal.css';
 
 const states = { offline: 'Offline', address: 'Review address', identity: 'Identity unknown', pending: 'Pending',
-  syncing: 'Syncing', failed: 'Failed', verified: 'Verified', unverified: 'Unverified' };
+  syncing: 'Syncing', failed: 'Failed', verified: 'Verified', unverified: 'Unverified', unassigned: 'Not assigned' };
 const short = value => value ? String(value).replace(/^sha256:/i, '').slice(0, 8) : 'Unknown';
 const setup = item => item?.revision == null ? 'Unknown' : 'r' + item.revision + ' · ' + short(item.data);
 
@@ -17,25 +17,48 @@ function BenchStatus({ state }) {
   return <span className={'bench-status bench-state-' + state}>{Icon && <Icon aria-hidden="true" />}{states[state] || 'Unknown'}</span>;
 }
 
-function BenchInspector({ node, snapshot, act, busy }) {
-  const { desired } = snapshot;
+function CatalogHistory({ node, action, busy }) {
+  const proof = (item, missing) => item ? <><strong>{item.projectName}</strong> <code>{setup(item)}</code></> : missing;
+  return <div className="bench-history">
+    <div className="bench-evidence"><span>Last verified</span><span>{proof(node.lastVerified, 'Not yet verified')}</span></div>
+    <div className="bench-evidence"><span>Previous verified</span><span>{proof(node.previousVerified, 'None')}</span></div>
+    {node.canCancel && <div className="bench-task"><p>This assignment has not been verified.</p>
+      <button type="button" className="operator-button operator-button--ghost" disabled={busy}
+        onClick={() => action('cancel_saved')}>Cancel pending assignment</button></div>}
+    {node.canRollback && <div className="bench-task"><p>Rollback sends the previous verified setup for a new readback.</p>
+      <button type="button" className="operator-button operator-button--ghost" disabled={busy}
+        onClick={() => action('rollback_saved')}>Roll back to previous verified</button></div>}
+  </div>;
+}
+
+function BenchInspector({ node, snapshot, act, busy, catalog }) {
+  const desired = (catalog ? node.desired : snapshot.desired) || {};
   const others = snapshot.nodes.filter(other => other.id !== node.id).flatMap(other =>
     [other.configuredIp, other.online && other.reportedIp].filter(Boolean).map(ip => ({ id: other.id, ip })));
   const action = (name, extra = {}) => act(name, { node: node.id, ...extra });
+  const catalogAction = name => action(name, { generation: snapshot.generation, library_id: snapshot.libraryId, mode: snapshot.mode });
   const report = node.lastReportAt && new Date(node.lastReportAt);
+  const reportedProject = node.lastVerified?.data === node.data && node.lastVerified?.revision === node.revision
+    ? node.lastVerified?.projectName : null;
   return <section className="bench-inspector" aria-label="Inspect bench aircraft">
     <header><h3>{node.id} <span>Readback</span></h3><BenchStatus state={node.state} /></header>
     <table><thead><tr><th scope="col">Track</th><th scope="col">Assigned</th><th scope="col">Last reported</th></tr></thead>
       <tbody><tr><th scope="row">Software</th><td><code>{short(desired.software)}</code></td>
         <td><code>{short(node.software)}</code><BenchStatus state={node.softwareState} /></td></tr>
-      <tr><th scope="row">Setup</th><td><code>{setup(desired)}</code></td>
-        <td><code>{setup(node)}</code><BenchStatus state={node.dataState} /></td></tr>
-      <tr><th scope="row">H2 callsign</th><td>{desired.callsign || 'Unknown'}</td><td>{node.callsign || 'Unknown'}</td></tr></tbody></table>
+      <tr><th scope="row">Setup</th><td>{catalog && <small>{desired.projectName || 'Not assigned'}</small>}
+        {(!catalog || desired.revision != null) && <code>{setup(desired)}</code>}</td>
+        <td>{catalog && reportedProject && <small>{reportedProject}</small>}
+          <code>{setup(node)}</code><BenchStatus state={node.dataState} /></td></tr>
+      <tr><th scope="row">{catalog ? 'Callsign' : 'H2 callsign'}</th>
+        <td>{catalog ? desired.callsign ?? '—' : desired.callsign || 'Unknown'}</td>
+        <td>{catalog ? node.callsign ?? '—' : node.callsign || 'Unknown'}</td></tr></tbody></table>
+    {catalog && <CatalogHistory node={node} action={catalogAction} busy={busy || !snapshot.libraryId || !snapshot.mode} />}
     <div className="bench-evidence"><span>GCS address</span><code>{node.configuredIp || 'Unknown'}</code></div>
     <div className="bench-evidence"><span>Reported address</span><code>{node.reportedIp || 'Unknown'}</code></div>
     <div className="bench-evidence"><span>Last report</span>{report && Number.isFinite(report.getTime())
       ? <time dateTime={node.lastReportAt} title={report.toISOString()}>{report.toLocaleString()}</time> : 'Unknown'}</div>
-    {node.state === 'offline' && <div className="bench-task"><p>Last report retained. Reconnect to check the assigned revision.</p>
+    {node.state === 'offline' && <div className="bench-task"><p>{catalog && desired.revision == null
+      ? 'Reconnect this bench aircraft to check its identity.' : 'Last report retained. Reconnect to check the assigned revision.'}</p>
       <button type="button" className="operator-button operator-button--primary" disabled={busy}
         onClick={() => action('reconnect')}>Reconnect {node.id}</button></div>}
     {node.state === 'address' && <AddressChoice ipv4Only configuredIp={node.configuredIp} reportedIp={node.reportedIp}
@@ -70,12 +93,12 @@ function RevisionForm({ snapshot, busy, act, scope }) {
   </form>;
 }
 
-function BenchOptions({ node, busy, act, scope, setScope }) {
+function BenchOptions({ node, busy, act, scope, setScope, catalog }) {
   const action = (name, extra = {}) => act(name, { node: node.id, ...extra });
   return <details className="bench-options"><summary>Bench options</summary><div>
-    <label>Assignment tracks<select value={scope} onChange={event => setScope(event.target.value)} disabled={busy}>
+    {!catalog && <label>Assignment tracks<select value={scope} onChange={event => setScope(event.target.value)} disabled={busy}>
       <option value="both">Software and setup</option><option value="software">Software only</option><option value="data">Setup only</option>
-    </select></label>
+    </select></label>}
     <label>Next verification on {node.id}<select disabled={busy} aria-label="Next verification" value={node.faultTrack || 'none'}
       onChange={event => action('fault', { track: event.target.value })}>
       <option value="none">Clean return</option><option value="data">Fail setup once</option><option value="software">Fail software once</option>
@@ -90,6 +113,9 @@ function BenchOptions({ node, busy, act, scope, setScope }) {
 
 export default function ReconnectRehearsal() {
   const { snapshot, sourceError, actionError, busy, act } = useReconnectRehearsal();
+  const catalog = catalogRehearsalEnabled;
+  const wrongMode = snapshot && catalog !== Boolean(snapshot.catalogEnabled);
+  const locked = busy || (catalog && Boolean(sourceError));
   const location = useLocation();
   const requested = new URLSearchParams(location.search).get('bench');
   const [scope, setScope] = useState('both');
@@ -98,23 +124,28 @@ export default function ReconnectRehearsal() {
   const node = snapshot?.nodes.find(item => item.id === selection) || snapshot?.nodes[0];
   return <PageShell className="fleet-console" title="Fleet Ops" docsRoute="/fleet-ops" actions={
     <Link className="fleet-console-link" to="/maintenance"><FaTools aria-hidden="true" /> Maintenance</Link>}>
-    <section className="bench-console" aria-label="Reconnect rehearsal">
-      <header className="bench-title"><div><span><FaFlask aria-hidden="true" /> Local bench</span><h2>Reconnect rehearsal</h2></div>
+    <section className="bench-console" aria-label={catalog ? 'Saved project assignments' : 'Reconnect rehearsal'}>
+      <header className="bench-title"><div><span><FaFlask aria-hidden="true" /> Local bench</span><h2>{catalog ? 'Saved project assignments' : 'Reconnect rehearsal'}</h2></div>
         {snapshot && <div className="bench-counts"><strong>{snapshot.nodes.filter(item => item.online).length} / {snapshot.nodes.length}</strong> online</div>}</header>
       {(sourceError || actionError) && <p role="alert" className="fleet-feed-error">{actionError || ('Bench unavailable · ' + sourceError)}</p>}
+      {wrongMode && <p role="alert" className="fleet-feed-error">The dashboard and local bench are not set to the same rehearsal mode.</p>}
       {!snapshot && !sourceError && <p role="status">Loading bench aircraft…</p>}
-      {snapshot && node && <>
-        <div className="bench-targets"><div><span>Assigned software</span><strong>{short(snapshot.desired.software)}</strong><small>{snapshot.desired.branch}</small></div>
+      {snapshot && node && !wrongMode && <>
+        {catalog ? <p className="bench-catalog-summary">Inspect the assigned setup and device readback separately. To assign a revision, open a saved copy in <Link to="/mission-config">Project Setup</Link>.</p> : <>
+          <div className="bench-targets"><div><span>Assigned software</span><strong>{short(snapshot.desired.software)}</strong><small>{snapshot.desired.branch}</small></div>
           <div><span>Assigned setup</span><strong>r{snapshot.desired.revision}</strong><small>{short(snapshot.desired.data)}</small></div>
           <div><span>Project</span><strong>{snapshot.project}</strong><small>{snapshot.desired.source}</small></div></div>
-        <RevisionForm scope={scope} snapshot={snapshot} busy={busy} act={act} />
+          <RevisionForm scope={scope} snapshot={snapshot} busy={busy} act={act} />
+        </>}
         <div className="bench-layout"><section className="bench-roster" aria-label="Bench roster"><h3>Bench aircraft</h3>
           {snapshot.nodes.map(item => <button key={item.id} type="button" aria-label={'Inspect ' + item.id}
             aria-pressed={item.id === node.id} onClick={() => setSelection(item.id)}>
             <svg viewBox="-22 -22 44 44" aria-hidden="true"><AircraftSilhouette /></svg>
-            <span><strong>{item.id}</strong><small>{item.configuredIp}</small></span><BenchStatus state={item.state} /><FaChevronRight aria-hidden="true" /></button>)}
-          </section><BenchInspector key={node.id} node={node} snapshot={snapshot} act={act} busy={busy} /></div>
-        <BenchOptions scope={scope} setScope={setScope} node={node} busy={busy} act={act} />
+            <span><strong>{item.id}</strong><small>{item.configuredIp}</small>
+              {catalog && <small>{item.desired?.revision == null ? 'No assigned setup' : 'Assigned r' + item.desired.revision}</small>}</span>
+            <BenchStatus state={item.state} /><FaChevronRight aria-hidden="true" /></button>)}
+          </section><BenchInspector key={node.id} node={node} snapshot={snapshot} act={act} busy={locked} catalog={catalog} /></div>
+        <BenchOptions scope={scope} setScope={setScope} node={node} busy={locked} act={act} catalog={catalog} />
       </>}
     </section>
   </PageShell>;

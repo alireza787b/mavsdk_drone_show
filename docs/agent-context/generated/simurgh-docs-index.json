@@ -1,5 +1,5 @@
 {
-  "chunk_count": 899,
+  "chunk_count": 900,
   "chunks": [
     {
       "audience": "developer",
@@ -6663,9 +6663,28 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
+      "content_hash": "09649eb30ac504dde0762725ef8a4376e818d3a23abe37cb581cfbc40936debf",
+      "heading": "Try assigning a saved revision on the local bench",
+      "id": "mds.project_setup:003-01-try-assigning-a-saved-revision-on-the-local-bench",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/project-setup.md",
+      "resource_id": "mds.project_setup",
+      "route_hint": "/mission-config",
+      "summary": "Edit a saved project, review concurrent changes and transfer a copy between ground stations.",
+      "tags": [
+        "project",
+        "configuration"
+      ],
+      "text": "### Try assigning a saved revision on the local bench\n\nIn the catalog rehearsal, open a saved project and choose **Assign saved revision**.\nSelect the simulated aircraft that should receive it and confirm. **Open Fleet Ops**\nshows each selected aircraft's assigned revision alongside its last verified report.\nAn offline aircraft keeps its previous report until it reconnects and reads the\nassigned copy. Saving another edit leaves the existing assignment in place.\n\nBefore verification finishes, **Cancel pending assignment** restores the previous\nassignment. After two different revisions have been verified, **Roll back to\nprevious verified** requests a fresh check of the earlier copy. Both actions apply\nto the aircraft shown in the inspector. [Local rehearsal setup](../../tools/rehearsals/reconnect/README.md)",
+      "title": "Project Setup"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "content_hash": "27a6b59f8b843d9cfc06962c8d94493551d7baeed3c9b92b7d7926447abd3c29",
       "heading": "Transfer to another station",
-      "id": "mds.project_setup:003-01-transfer-to-another-station",
+      "id": "mds.project_setup:004-01-transfer-to-another-station",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -17882,8 +17901,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "chunk_count": 3,
-      "content_hash": "22c9419ebb4ad783982e4be28f2af42e7378e3949d5361305a86b506f052d4df",
+      "chunk_count": 4,
+      "content_hash": "a9823811e0041e12bf2aa928aa1fad90949980eb29ce10a6af1ff0d9e551915a",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",

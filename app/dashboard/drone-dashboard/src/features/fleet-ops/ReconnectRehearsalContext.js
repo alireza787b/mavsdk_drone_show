@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { buildGcsUrl } from '../../services/gcsApiService';
 
 export const rehearsalEnabled = process.env.REACT_APP_RECONNECT_REHEARSAL === 'true';
+export const catalogRehearsalEnabled = rehearsalEnabled && process.env.REACT_APP_CATALOG_REHEARSAL === 'true';
 const endpoint = '/api/rehearsal/reconnect';
 const Context = createContext(null);
 export const useReconnectRehearsal = () => useContext(Context);

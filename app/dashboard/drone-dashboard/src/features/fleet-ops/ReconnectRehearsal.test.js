@@ -7,8 +7,10 @@ import { resolveAddressChoice } from './AddressChoice';
 import FleetAlertsPanel from '../fleet-overview/FleetAlertsPanel';
 import { FleetAlertsProvider } from '../fleet-overview/FleetAlertsContext';
 
+let mockCatalogEnabled;
 jest.mock('./ReconnectRehearsalContext', () => ({
   ...jest.requireActual('./ReconnectRehearsalContext'), rehearsalEnabled: true,
+  get catalogRehearsalEnabled() { return mockCatalogEnabled; },
 }));
 
 const target = { revision: 4, software: 'abcdef123456789', data: '0987654321', callsign: 'Bravo' };
@@ -19,16 +21,53 @@ const initial = { generation: 5, desired: target, project: 'Bench', nodes: [
 let current;
 const oldFetch = global.fetch;
 beforeEach(() => {
+  mockCatalogEnabled = false;
   current = initial;
   global.fetch = jest.fn(async (url, options) => {
     if (options.method === 'POST') {
       const payload = JSON.parse(options.body);
+      if (payload.action === 'cancel_saved' || payload.action === 'rollback_saved') {
+        current = { ...current, generation: current.generation + 1, nodes: current.nodes.map(item => item.id !== payload.node ? item
+          : payload.action === 'cancel_saved' ? { ...item, desired: item.lastVerified, canCancel: false, canRollback: true }
+            : { ...item, desired: item.previousVerified, canRollback: false, canCancel: true, dataState: 'pending' }) };
+        return { ok: true, json: async () => current };
+      }
       const next = payload.action === 'address' ? { state: 'failed', error: 'Setup readback failed', done: 2, total: 3 }
         : { state: 'syncing', done: 1, total: 3 };
       current = { ...current, generation: current.generation + 1, nodes: [current.nodes[0], { ...node, ...next }] };
     }
     return { ok: true, json: async () => current };
   });
+});
+
+test('shows per-aircraft assigned and verified catalog history and scopes cancellation and rollback', async () => {
+  mockCatalogEnabled = true;
+  const release1 = { ...target, projectName: 'Catalog project', projectId: 'saved', revision: 1, data: '1111111111', callsign: 'Alpha' };
+  const release2 = { ...release1, revision: 2, data: '2222222222', callsign: 'Beta' };
+  const release3 = { ...release1, revision: 3, data: '3333333333', callsign: 'Gamma' };
+  current = { catalogEnabled: true, generation: 5, libraryId: 'test-library', mode: 'sitl', nodes: [{ ...initial.nodes[0], revision: null, data: null,
+    desired: { software: target.software }, dataState: 'unverified' }, { ...node, ...release2, online: false,
+    state: 'offline', dataState: 'pending', desired: release3, lastVerified: release2, previousVerified: release1, canCancel: true }] };
+  render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <ReconnectRehearsalProvider><ReconnectRehearsal /></ReconnectRehearsalProvider></MemoryRouter>);
+  const inspect = await screen.findByRole('region', { name: 'Inspect bench aircraft' });
+  const find = within(inspect);
+  expect(screen.queryByRole('textbox', { name: 'Fixture callsign' })).not.toBeInTheDocument();
+  const setupRow = find.getByRole('row', { name: /Setup/ });
+  expect(within(setupRow).getAllByRole('cell')[0]).toHaveTextContent('Catalog projectr3 · 33333333');
+  expect(within(setupRow).getAllByRole('cell')[1]).toHaveTextContent('Catalog projectr2 · 22222222Pending');
+  expect(find.getByText('Gamma')).toBeVisible();
+  expect(find.getByText('Beta')).toBeVisible();
+  expect(find.queryByRole('button', { name: 'Roll back to previous verified' })).not.toBeInTheDocument();
+  fireEvent.click(find.getByRole('button', { name: 'Cancel pending assignment' }));
+  fireEvent.click(await find.findByRole('button', { name: 'Roll back to previous verified' }));
+  await waitFor(() => expect(within(setupRow).getAllByRole('cell')[0]).toHaveTextContent('r1 · 11111111'));
+  expect(within(setupRow).getAllByRole('cell')[1]).toHaveTextContent('r2 · 22222222');
+  expect(posts()).toEqual([{ action: 'cancel_saved', generation: 5, library_id: 'test-library', mode: 'sitl', node: 'H2' },
+    { action: 'rollback_saved', generation: 6, library_id: 'test-library', mode: 'sitl', node: 'H2' }]);
+  fireEvent.click(screen.getByRole('button', { name: 'Inspect H1' }));
+  expect(screen.getByRole('region', { name: 'Inspect bench aircraft' })).toHaveTextContent('Not assigned');
+  expect(screen.queryByRole('button', { name: 'Cancel pending assignment' })).not.toBeInTheDocument();
 });
 afterEach(() => { global.fetch = oldFetch; });
 const posts = () => global.fetch.mock.calls.filter(([, options]) => options.method === 'POST').map(([, options]) => JSON.parse(options.body));

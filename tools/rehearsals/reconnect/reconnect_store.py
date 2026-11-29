@@ -24,11 +24,22 @@ class Conflict(ValueError):
     """Operator request no longer applies to the current rehearsal."""
 
 
+Device = Literal["H1", "H2", "H3"]
+
+
 class Action(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["assign", "disconnect", "reconnect", "retry", "address", "fault", "reset"]
+    action: Literal["assign", "disconnect", "reconnect", "retry", "address", "fault", "reset",
+                    "assign_saved", "cancel_saved", "rollback_saved"]
     generation: int = Field(ge=1, strict=True)
-    node: Literal["H1", "H2", "H3"] | None = None
+    node: Device | None = None
+    library_id: str | None = Field(default=None, max_length=64)
+    mode: Literal["sitl", "real"] | None = None
+    project_id: str | None = Field(default=None, min_length=1, max_length=80)
+    revision: int | None = Field(default=None, strict=True, ge=1, le=2**63 - 1)
+    digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    targets: list[Device] | None = Field(default=None, min_length=1, max_length=3)
+    replace_pending: bool = Field(default=False, strict=True)
     choice: Literal["gcs", "reported", "custom"] | None = None
     ip: str | None = Field(default=None, max_length=64)
     callsign: str | None = Field(default=None, max_length=64)
@@ -75,8 +86,14 @@ class ReconnectStore:
         with self._connection(write=True) as db:
             db.execute("CREATE TABLE IF NOT EXISTS session(id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)")
             self.releases = self.artifacts.releases()
-            if not db.execute("SELECT 1 FROM session").fetchone():
+            if db.execute("SELECT 1 FROM session").fetchone():
+                self._check_session(self._load(db))
+            else:
                 self._save(db, self._seed(1))
+
+    def _check_session(self, session):
+        if session.get("catalogEnabled"):
+            raise Conflict("Open this reader session with its saved-project library.")
 
     @contextmanager
     def _connection(self, *, write=False):
@@ -128,6 +145,10 @@ class ReconnectStore:
         with self._connection() as db:
             return self._load(db)
 
+    @staticmethod
+    def _desired(session, node):
+        return session["desired"]
+
     def _address(self, session, node, action):
         if node["state"] != "address" or not node["online"] or node["identity"] != "verified":
             raise Conflict("Address review is no longer available.")
@@ -154,7 +175,7 @@ class ReconnectStore:
         if peer is None or node_uuid(peer) != node["enrolledUuid"] or node["reportedUuid"] != node["enrolledUuid"]:
             raise Conflict("This address has no matching enrolled device in the rehearsal.")
         node["configuredIp"] = address
-        pending(node, session["desired"], reason="Address verified")
+        pending(node, self._desired(session, node), reason="Address verified")
 
     def _change_node(self, session, action):
         node = next((row for row in session["nodes"] if row["id"] == action.node), None)
@@ -182,14 +203,36 @@ class ReconnectStore:
                             softwareState="unverified", dataState="unverified")
             else:
                 node["identity"] = "verified"
-                pending(node, session["desired"])
+                pending(node, self._desired(session, node))
         elif action.action == "fault":
             track = action.track or "data"
             node.update(faultArmed=track != "none", faultTrack=None if track == "none" else track)
         elif action.action == "retry":
             if node["state"] != "failed" or not node["online"] or node["identity"] != "verified":
                 raise Conflict("Retry is available for a failed online device.")
-            pending(node, session["desired"], reason="Retry queued")
+            pending(node, self._desired(session, node), reason="Retry queued")
+
+    def _assign(self, session, action):
+        desired = session["desired"]
+        if action.scope == "software" and desired["software"] == self.releases[1]:
+            raise Conflict("Latest rehearsal software is already assigned.")
+        if action.scope != "software":
+            revision = desired["revision"] + 1
+            callsign = (action.callsign if action.callsign is not None else f"Atlas {revision:02d}").strip()
+            if not callsign or any(not character.isprintable() for character in callsign):
+                raise Conflict("Enter a callsign with 1–64 printable characters.")
+            if callsign == desired["callsign"]:
+                raise Conflict("Change the H2 callsign before assigning another revision.")
+            digest = self.artifacts.package(callsign, revision)
+            desired.update(callsign=callsign, data=digest, revision=revision)
+        if action.scope != "data":
+            desired["software"] = self.releases[1]
+        for node in session["nodes"]:
+            if node["online"] and node["state"] not in ("address", "identity"):
+                pending(node, desired)
+
+    def _saved_action(self, session, action):
+        raise Conflict("Saved assignments require the catalog rehearsal.")
 
     def apply(self, action: Action):
         with self._connection(write=True) as db:
@@ -198,24 +241,10 @@ class ReconnectStore:
                 raise Conflict("The rehearsal changed. Refresh and review the current state.")
             if action.action == "reset":
                 session = self._seed(session["generation"])
+            elif action.action.endswith("_saved"):
+                self._saved_action(session, action)
             elif action.action == "assign":
-                desired = session["desired"]
-                if action.scope == "software" and desired["software"] == self.releases[1]:
-                    raise Conflict("Latest rehearsal software is already assigned.")
-                if action.scope != "software":
-                    revision = desired["revision"] + 1
-                    callsign = (action.callsign if action.callsign is not None else f"Atlas {revision:02d}").strip()
-                    if not callsign or any(not character.isprintable() for character in callsign):
-                        raise Conflict("Enter a callsign with 1–64 printable characters.")
-                    if callsign == desired["callsign"]:
-                        raise Conflict("Change the H2 callsign before assigning another revision.")
-                    digest = self.artifacts.package(callsign, revision)
-                    desired.update(callsign=callsign, data=digest, revision=revision)
-                if action.scope != "data":
-                    desired["software"] = self.releases[1]
-                for node in session["nodes"]:
-                    if node["online"] and node["state"] not in ("address", "identity"):
-                        pending(node, desired)
+                self._assign(session, action)
             else:
                 self._change_node(session, action)
             session["generation"] += 1
@@ -229,6 +258,19 @@ class ReconnectStore:
         node.update(faultTrack=None, faultArmed=False)
         return True
 
+    def _software_step(self, node, desired, directory):
+        expected_version = self.artifacts.version_file(desired["software"])
+        trial = directory / "release.pending"
+        publish(trial, b"corrupt\n" if self._fault(node, "software") else expected_version)
+        if trial.read_bytes() != expected_version:
+            raise ValueError("Release mismatch")
+        selected = directory / desired["software"]
+        publish(selected, trial.read_bytes())
+        if selected.read_bytes() != expected_version:
+            raise ValueError("Selected release differs")
+        node.update(software=desired["software"], softwareState="verified",
+                    phase="Software verified", state="syncing", lastReportAt=now())
+
     def _step(self, node, desired):
         done = node["done"]
         directory = self.artifacts.node_dir(node["id"])
@@ -237,17 +279,7 @@ class ReconnectStore:
         track = "software" if done == 0 else "data"
         try:
             if done == 0:
-                expected_version = self.artifacts.version_file(desired["software"])
-                trial = directory / "release.pending"
-                publish(trial, b"corrupt\n" if self._fault(node, track) else expected_version)
-                if trial.read_bytes() != expected_version:
-                    raise ValueError("Release mismatch")
-                selected = directory / desired["software"]
-                publish(selected, trial.read_bytes())
-                if selected.read_bytes() != expected_version:
-                    raise ValueError("Selected release differs")
-                node.update(software=desired["software"], softwareState="verified",
-                            phase="Software verified", state="syncing", lastReportAt=now())
+                self._software_step(node, desired, directory)
             elif done == 1:
                 if node["dataState"] == "verified" and node["data"] == desired["data"]:
                     self.artifacts.verify_data(installed, desired["data"])
@@ -289,7 +321,9 @@ class ReconnectStore:
             changed = False
             for node in session["nodes"]:
                 if node["online"] and node["identity"] == "verified" and node["state"] in ("pending", "syncing"):
-                    self._step(node, session["desired"])
+                    if self._step(node, self._desired(session, node)):
+                        # A new receipt changes the reviewed cancel/rollback options.
+                        session["generation"] += 1
                     changed = True
             if changed:
                 self._save(db, session)

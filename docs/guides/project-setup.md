@@ -14,6 +14,19 @@ Open **Project Setup** in the sidebar. Choose **Open sample** to try the public 
 
 If another operator edits the same project first, choose **Review changes**. Compare the stored value with your draft before saving again.
 
+### Try assigning a saved revision on the local bench
+
+In the catalog rehearsal, open a saved project and choose **Assign saved revision**.
+Select the simulated aircraft that should receive it and confirm. **Open Fleet Ops**
+shows each selected aircraft's assigned revision alongside its last verified report.
+An offline aircraft keeps its previous report until it reconnects and reads the
+assigned copy. Saving another edit leaves the existing assignment in place.
+
+Before verification finishes, **Cancel pending assignment** restores the previous
+assignment. After two different revisions have been verified, **Roll back to
+previous verified** requests a fresh check of the earlier copy. Both actions apply
+to the aircraft shown in the inspector. [Local rehearsal setup](../../tools/rehearsals/reconnect/README.md)
+
 ## Transfer to another station
 
 1. In the open project, choose **Download** after saving. The ZIP includes the latest saved changes, including any from another editor.

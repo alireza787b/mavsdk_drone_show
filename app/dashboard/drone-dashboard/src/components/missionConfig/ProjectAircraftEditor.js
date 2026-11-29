@@ -2,8 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { FaArrowLeft, FaCheck, FaDownload, FaFolderOpen, FaPen, FaSave } from 'react-icons/fa';
 import { TbDrone } from 'react-icons/tb';
 import { downloadProjectBundle, getSavedConfiguration, reviewSavedProject, saveProjectConfiguration } from '../../services/gcsApiService';
+import { catalogRehearsalEnabled } from '../../features/fleet-ops/ReconnectRehearsalContext';
 import { ConfirmDialog } from '../ui';
 import SavedProjectReview from './SavedProjectReview';
+import ProjectBenchAssignment from './ProjectBenchAssignment';
 
 function readConfiguration(response, id) {
   const { data, headers } = response;
@@ -12,7 +14,10 @@ function readConfiguration(response, id) {
     !Array.isArray(config?.fleet) || !Array.isArray(config.swarm)) {
     throw new Error('Incomplete project configuration');
   }
-  return { config, tag: headers.etag };
+  const { desired_revision: revision, desired_digest: digest } = data.metadata;
+  const saved = Number.isSafeInteger(revision) && revision > 0 && typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest)
+    ? { project_id: id, revision, digest } : null;
+  return { config, tag: headers.etag, saved };
 }
 
 function saveZip(blob, name) {
@@ -114,6 +119,7 @@ export default function ProjectAircraftEditor({ id, onClose }) {
         setReviewed(false);
         setMessage('');
       }
+      return true;
     } catch (error) {
       if (signal.aborted) return;
       const status = error.response?.status;
@@ -124,6 +130,7 @@ export default function ProjectAircraftEditor({ id, onClose }) {
         setMessage(action === 'download' ? status === 413 ? 'Project exceeds the browser download limit.' : 'Download failed. Try again.'
           : action === 'review' ? 'Could not check the saved copy. Try again.' : 'Check the callsign and try again.');
       }
+      return false;
     } finally {
       inFlight.current = false;
       if (!signal.aborted) setBusy('');
@@ -157,6 +164,8 @@ export default function ProjectAircraftEditor({ id, onClose }) {
           </div>
         </header>
         {message && <p className="project-feedback" role="status">{message}</p>}
+        {catalogRehearsalEnabled && <ProjectBenchAssignment name={project.name} saved={snapshot.saved} fleet={snapshot.config.fleet}
+          onRefresh={() => perform('review')} disabled={dirty || !!busy} />}
         <h3 className="project-section-title">Aircraft <span>{snapshot.config.fleet.length}</span></h3>
         <div className="project-fleet" aria-label="Project aircraft">
           <div className="project-fleet__head" aria-hidden="true"><span>Aircraft</span><span>Slot</span><span>Callsign</span></div>

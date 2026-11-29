@@ -28,6 +28,10 @@
 .bench-inspector table :is(th,td) { text-align: start; padding: .55rem .25rem; border-block-end: 1px solid var(--color-border-secondary); overflow-wrap: anywhere; vertical-align: top; }
 .bench-inspector table th:first-child { width: 24%; }
 .bench-inspector td .bench-status { display: flex; font-size: var(--font-size-xs); margin-top: .15rem; }
+.bench-inspector td small { display: block; color: var(--color-text-secondary); }
+.bench-history { display: grid; gap: .35rem; margin-block: .75rem; padding-bottom: .75rem; border-bottom: 1px solid var(--color-border-secondary); }
+.bench-history .bench-evidence > span:last-child { text-align: end; overflow-wrap: anywhere; }
+.bench-catalog-summary { color: var(--color-text-secondary); margin: 0; }
 .bench-inspector .bench-task, .bench-progress { display: grid; gap: .6rem; margin: .8rem 0 0; }
 .bench-task button, .bench-progress button { justify-self: start; }
 .bench-progress progress { width: 100%; accent-color: var(--color-primary); }
