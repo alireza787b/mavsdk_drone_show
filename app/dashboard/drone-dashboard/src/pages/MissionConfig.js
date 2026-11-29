@@ -1009,7 +1009,7 @@ export default function MissionConfig({ runtimeStatus }) {
   // Offer project actions only after the server identifies their backing store.
   const storeMode = runtimeStatus?.raw?.mode?.toLowerCase();
   const storeReady = storeMode === 'real' || storeMode === 'sitl';
-  return <PageShell title="Project Setup" icon={<FaClipboardList />} docsRoute="/mission-config"
+  return <PageShell title="Project Setup" icon={<FaClipboardList />}
     className="mission-config-container operator-console">
     {storeReady ? <ProjectSetup key={projectId || 'shelf'} projectId={projectId}
       onProject={id => setParams(id ? { project: id } : {})}
