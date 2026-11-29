@@ -1,13 +1,15 @@
 # gcs-server/origin.py
 
+import fcntl
 import math
 import os
 import json
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from params import Params
+from config import _save_station_json, active_station_store
 from pyproj import Proj, Transformer
 from scipy.optimize import minimize
 from coordinate_utils import get_expected_position_from_trajectory
@@ -17,6 +19,7 @@ from origin_reference import (
     coerce_valid_origin_values,
     validate_fresh_global_position,
 )
+from src.project_data.resources import FormationOrigin
 
 logger = get_logger("origin")
 
@@ -45,9 +48,7 @@ BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 origin_file_path = os.path.join(BASE_DIR, 'data', 'origin.json')
 sitl_default_origin_file_path = os.path.join(BASE_DIR, 'data', 'origin.sitl.default.json')
 
-# Ensure the data directory exists
-if not os.path.exists(os.path.dirname(origin_file_path)):
-    os.makedirs(os.path.dirname(origin_file_path))
+_REFERENCE_FIELDS = ('reference_hw_id', 'reference_pos_id', 'reference_position_timestamp_ms')
 
 
 def _normalize_origin_payload(data: Dict[str, Any], *, default_alt_source: str) -> Dict[str, Any]:
@@ -63,15 +64,11 @@ def _normalize_origin_payload(data: Dict[str, Any], *, default_alt_source: str) 
         'version': int(data.get('version', 2) or 2),
     }
 
-    for metadata_key in (
-        'reference_hw_id',
-        'reference_pos_id',
-        'reference_position_timestamp_ms',
-    ):
+    for metadata_key in _REFERENCE_FIELDS:
         if data.get(metadata_key) not in (None, ''):
             normalized[metadata_key] = data.get(metadata_key)
 
-    if data.get('timestamp'):
+    if data.get('timestamp') not in (None, ''):
         normalized['timestamp'] = data.get('timestamp')
 
     return normalized
@@ -105,9 +102,38 @@ def load_sitl_default_origin() -> Optional[Dict[str, Any]]:
         logger.error(f"Error loading packaged SITL default origin: {e}")
         return None
 
+
+def _with_origin_extensions(previous, origin_data):
+    # The new observation replaces the old reference IDs and timestamp.
+    extensions = {key: value for key, value in previous.items() if key not in FormationOrigin.model_fields}
+    return {**extensions, **origin_data}
+
+
+def _save_file_origin(origin_data, *, migrating=None):
+    path = os.path.realpath(origin_file_path)
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    # Atomic replacement changes the file inode. Lock the stable parent for
+    # cooperating GCS writers during the short read/merge/replace operation.
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            with open(path, encoding='utf-8') as stream:
+                previous = json.load(stream)
+        except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
+            previous = None  # An explicit save can repair a missing or unreadable document.
+        if migrating is not None and previous != migrating:
+            return  # A newer write or removal won the race with the legacy read.
+        previous = previous if isinstance(previous, dict) else {}
+        _save_station_json(path, _with_origin_extensions(previous, origin_data), allow_nan=False)
+    finally:
+        os.close(fd)
+
+
 def save_origin(data):
     """
-    Save the origin coordinates to a JSON file (v2 schema with altitude support).
+    Save the origin coordinates to the active station backend.
 
     Schema v2:
       - lat: float (required) - Latitude in decimal degrees
@@ -131,20 +157,21 @@ def save_origin(data):
             'lon': longitude,
             'alt': altitude_msl,  # Default to 0 for backwards compatibility.
             'alt_source': data.get('alt_source', 'manual'),
-            'timestamp': datetime.now().isoformat(),
+            'timestamp': data.get('timestamp') or datetime.now(timezone.utc).isoformat(),
             'version': 2
         }
 
-        for metadata_key in (
-            'reference_hw_id',
-            'reference_pos_id',
-            'reference_position_timestamp_ms',
-        ):
+        for metadata_key in _REFERENCE_FIELDS:
             if data.get(metadata_key) not in (None, ''):
                 origin_data[metadata_key] = data.get(metadata_key)
 
-        with open(origin_file_path, 'w', encoding='utf-8') as f:
-            json.dump(origin_data, f, indent=2, allow_nan=False)
+        store = active_station_store()
+        if store is None:
+            _save_file_origin(origin_data)
+        else:
+            with store.transaction():
+                previous = store.read_origin() or {}
+                store.write_origin(_with_origin_extensions(previous, origin_data))
 
         logger.info(f"Origin coordinates saved successfully: lat={origin_data['lat']}, "
                    f"lon={origin_data['lon']}, alt={origin_data['alt']}m")
@@ -154,13 +181,18 @@ def save_origin(data):
 
 def load_origin():
     """
-    Load the origin coordinates from a JSON file with backwards compatibility.
+    Read the selected station override or its mode's default.
 
     Automatically migrates v1 format (lat/lon only) to v2 (with altitude).
 
     :return: Dictionary containing origin data in v2 format
     """
-    if os.path.exists(origin_file_path):
+    store = active_station_store()
+    if store is not None:
+        data = store.read_origin()
+        if data is not None:
+            return _normalize_origin_payload(data, default_alt_source='manual')
+    elif os.path.exists(origin_file_path):
         try:
             with open(origin_file_path, 'r', encoding='utf-8') as f:
                 data = json.load(f)
@@ -169,19 +201,23 @@ def load_origin():
             if 'version' not in data or data.get('version') == 1:
                 # Migrate from v1 to v2
                 logger.info("Migrating origin data from v1 to v2 schema")
+                original = data
                 data = {
                     'lat': data.get('lat', ''),
                     'lon': data.get('lon', ''),
                     'alt': 0,  # Old format assumed ground level
                     'alt_source': 'manual',
-                    'timestamp': datetime.now().isoformat(),
+                    'timestamp': datetime.now(timezone.utc).isoformat(),
                     'version': 2
                 }
                 # Save migrated data
                 try:
-                    save_origin(data)
-                except Exception:
-                    pass  # Don't fail if save fails during migration
+                    data['lat'], data['lon'], data['alt'] = coerce_valid_origin_values(
+                        data['lat'], data['lon'], data['alt'],
+                    )
+                    _save_file_origin(data, migrating=original)
+                except (OSError, ValueError) as exc:
+                    logger.warning("Could not persist the legacy origin conversion: %s", exc)
 
             logger.debug("Origin coordinates loaded successfully.")
             return _normalize_origin_payload(data, default_alt_source='manual')

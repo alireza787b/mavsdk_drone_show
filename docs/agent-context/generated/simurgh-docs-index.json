@@ -6683,7 +6683,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "4842e4cda85066a1c3c059c1573056cff58fb2f26e78fbb92c95e13557d9ed92",
+      "content_hash": "ef4bc0629863fd34ab50119fb7adc3311a2d9cf0c09979edeab80651a8786f5a",
       "heading": "Define an aircraft",
       "id": "mds.project_setup:003-01-define-an-aircraft",
       "links": [],
@@ -6696,7 +6696,7 @@
         "project",
         "configuration"
       ],
-      "text": "## Define an aircraft\n\n1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, MAVLink port and serial settings. Enter a host name or an IP address. **Additional fields** holds your own values.\n2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.\n3. Use **Origin** to review latitude, longitude, altitude in metres MSL and custom origin fields. A manual coordinate change records manual provenance. Saving a custom field alone preserves the recorded coordinate source.\n\n![Expanded H2 with labeled groups](../assets/operator-workspaces/project-setup-saved.png)\n\nIf another editor saved first, **Review changes** keeps the draft available for comparison. Project revisions and their content hashes live in the mode-specific SQLite catalog. Referenced objects live in its asset store. Software updates continue to use Git.\n\nThe ground station address comes from companion bootstrap and installation settings. If an older definition contains a GCS address, expand **Legacy GCS address** to inspect it. Ordinary edits and project backups preserve the historical value. The destination station keeps its own connection settings when it restores a project.",
+      "text": "## Define an aircraft\n\n1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, MAVLink port and serial settings. Enter a host name or an IP address. **Additional fields** holds your own values.\n2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.\n3. Use **Origin** to review latitude, longitude, altitude in metres MSL and custom origin fields. A manual coordinate change records manual provenance. Saving a custom field alone preserves the recorded coordinate source. To change the active GCS origin, open **Station settings** and review **Origin**. A station edit leaves the planned project origin available in the project and its backup.\n\n![Expanded H2 with labeled groups](../assets/operator-workspaces/project-setup-saved.png)\n\nIf another editor saved first, **Review changes** keeps the draft available for comparison. Project revisions and their content hashes live in the mode-specific SQLite catalog. Referenced objects live in its asset store. Software updates continue to use Git.\n\nThe ground station address comes from companion bootstrap and installation settings. If an older definition contains a GCS address, expand **Legacy GCS address** to inspect it. Ordinary edits and project backups preserve the historical value. The destination station keeps its own connection settings when it restores a project.",
       "title": "Mission Config"
     },
     {
@@ -8065,7 +8065,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "4fecd4218c773b20883d25f5e31350574a27d6afa1515590f341dc75af44726b",
+      "content_hash": "abf8f8804225b71ee4519890590567bc58d42d1c6ff0efeafd687c069e26d1ea",
       "heading": "`GET /api/v1/origin`",
       "id": "mds.gcs_api:051-01-get-api-v1-origin",
       "links": [],
@@ -8078,7 +8078,7 @@
         "api",
         "gcs"
       ],
-      "text": "#### `GET /api/v1/origin`\nGet current origin coordinates.\n\n**Response:**\n```json\n{\n \"lat\": 35.123456,\n \"lon\": -120.654321,\n \"alt\": 488.0,\n \"timestamp\": 1700000000000,\n \"source\": \"manual\"\n}\n```",
+      "text": "#### `GET /api/v1/origin`\nGet the current station origin. The response includes `X-MDS-Origin-Storage` with the value `files` or `sqlite`, including a 404 for an unset origin. The header identifies the selected backend. A SITL station using either backend may return the packaged default as its source.\n\n**Response:**\n```json\n{\n \"lat\": 35.123456,\n \"lon\": -120.654321,\n \"alt\": 488.0,\n \"timestamp\": 1700000000000,\n \"source\": \"manual\"\n}\n```",
       "title": "GCS API server guide"
     },
     {
@@ -11091,7 +11091,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.origin_system/markdown",
-      "content_hash": "8b130f582e180cde8d8fd10a16a118a4204208ab0981d37d9499383aa7c96223",
+      "content_hash": "1e500baf4f2ed27bda832a2f5a9eec316e3fc428e981d9f40e143cb2ceeaff75",
       "heading": "Sources of truth",
       "id": "mds.origin_system:004-01-sources-of-truth",
       "links": [],
@@ -11107,7 +11107,7 @@
         "geometry",
         "static_doc"
       ],
-      "text": "## Sources of truth\n\n- `data/origin.json`: local runtime override written by the canonical origin API\n- `data/origin.sitl.default.json`: tracked stock-SITL fallback only\n- trajectory first rows: intended per-slot North/East launch offsets\n- `/api/v1/fleet/telemetry`: live per-hardware position evidence\n\nOn a fresh SITL install, the packaged default is used only when no runtime\noverride exists. Real-hardware deployments must treat origin as reviewed\noperator state. Do not commit customer/field origin overrides as code.",
+      "text": "## Sources of truth\n\n- The station origin API reads and writes the selected GCS store. File-backed installations use `data/origin.json`. SQLite-backed installations keep the explicit override in the mode-specific active database. [Station storage and rollback](../guides/runtime-config-sources.md#active-fleet-and-formation)\n- `data/origin.sitl.default.json`: tracked stock-SITL fallback only\n- trajectory first rows: intended per-slot North/East launch offsets\n- `/api/v1/fleet/telemetry`: live per-hardware position evidence\n\nOn a fresh SITL install, the packaged default is used only when no runtime\noverride exists. Real-hardware deployments must treat origin as reviewed\noperator state. Do not commit customer/field origin overrides as code.",
       "title": "Origin System guide"
     },
     {
@@ -11135,7 +11135,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.origin_system/markdown",
-      "content_hash": "66e88a17d04d06e51a6537c86b6fba0d34d561a6d0c43d86239f88e78001ba30",
+      "content_hash": "0b70e13f7f92ed3f8755b39d084970bbab83f11d95dfb89e32d928d030b3049d",
       "heading": "Manual origin",
       "id": "mds.origin_system:006-01-manual-origin",
       "links": [],
@@ -11151,7 +11151,7 @@
         "geometry",
         "static_doc"
       ],
-      "text": "### Manual origin\n\nUse this when the operator has independently verified WGS84 coordinates and MSL\naltitude. Mission Config sends a typed manual request and updates its local state\nonly after the GCS confirms persistence.\n\nThe UI accepts latitude or longitude equal to zero. Latitude must be in\n`[-90, 90]`, longitude in `[-180, 180]`, and altitude must be finite.",
+      "text": "### Manual origin\n\nUse this when the operator has independently verified WGS84 coordinates and MSL\naltitude. The active station editor in **Mission Config → Station settings** sends a typed manual request and updates its local state\nonly after the GCS confirms persistence.\n\nThe UI accepts latitude or longitude equal to zero. Latitude must be in\n`[-90, 90]`, longitude in `[-180, 180]`, and altitude must be finite.",
       "title": "Origin System guide"
     },
     {
@@ -17960,7 +17960,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 5,
-      "content_hash": "689be7b0fed98e84e71073b019eb21d2f884047d17809da35c996e7ad045af8d",
+      "content_hash": "bb012d04d020c665fcb1080d21031cab194f049507c45d151e2f8711e14930b4",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -17993,7 +17993,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 169,
-      "content_hash": "1531794a5a8e78ea9d6dacb5d3594c7d5b64a9c73d8069462f63c178bb0e81aa",
+      "content_hash": "b45808b71479520f0c78e2bbb281423978d4c9821a3e7e54fbe4600e1364ce80",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",
@@ -18064,7 +18064,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.origin_system/markdown",
       "chunk_count": 16,
-      "content_hash": "0ed576220153bb1150debdc2edc274bfd823327e7a24d7acc576c3b45f74a480",
+      "content_hash": "9c8098ff7dc04cca7ec7a2033d7912cc4b144ddcda2180e775522110079b4e88",
       "id": "mds.origin_system",
       "mime_type": "text/markdown",
       "path": "docs/features/origin-system.md",

@@ -13,7 +13,7 @@ from src.project_data.paths import ProjectPaths
 from src.project_data.service import ProjectService
 
 from src.project_data.station_snapshot import preview_station, review_station
-from src.project_data.station_sources import StationPair
+from src.project_data.station_sources import ActiveStationInputs
 
 
 _NO_STORE = {"Cache-Control": "no-store"}
@@ -30,7 +30,7 @@ def _include_fields(request: Request) -> bool:
 
 
 def _compare_saved(source_root: Path, paths: ProjectPaths, project_id: str, include_custom_fields: bool, *,
-                   active_pair: StationPair | None = None) -> dict:
+                   active_inputs: ActiveStationInputs | None = None) -> dict:
     try:
         catalog = ProjectCatalog(paths.catalog, read_only=True)
     except FileNotFoundError as exc:
@@ -38,19 +38,23 @@ def _compare_saved(source_root: Path, paths: ProjectPaths, project_id: str, incl
     with closing(catalog):
         service = ProjectService(catalog, AssetStore(paths.assets, create=False))
         return preview_station(source_root, paths.mode, service, project_id, include_custom_fields=include_custom_fields,
-                               active_pair=active_pair)
+                               active_inputs=active_inputs)
 
 
 def station_snapshot_router(source_root: Callable, mode: str, get_paths: Callable, authorize: Callable, *,
                             prefix: str, active_store: Callable | None = None) -> APIRouter:
     router = APIRouter(prefix=prefix)
 
-    def read_active_pair() -> StationPair | None:
+    def read_active_inputs() -> ActiveStationInputs | None:
         if active_store is None:
             return None
         try:
             store = active_store()
-            return store.read_pair() if store is not None else None
+            if store is None:
+                return None
+            with store.snapshot():
+                fleet, swarm = store.read_pair()
+                return ActiveStationInputs(fleet, swarm, store.read_origin())
         except (OSError, RuntimeError, ValueError, sqlite3.Error):
             raise HTTPException(503, "Active station setup could not be read.", headers=_NO_STORE) from None
 
@@ -68,14 +72,14 @@ def station_snapshot_router(source_root: Callable, mode: str, get_paths: Callabl
         response.headers.update(_NO_STORE)
         if project_id is None:
             return preview_station(source_root(), mode, include_custom_fields=include_custom_fields,
-                                   active_pair=read_active_pair())
+                                   active_inputs=read_active_inputs())
         try:
             identifier(project_id)
         except ValueError as exc:
             raise HTTPException(422, "Invalid project identifier.", headers=_NO_STORE) from exc
         try:
             return _compare_saved(source_root(), get_paths(), project_id, include_custom_fields,
-                                  active_pair=read_active_pair())
+                                  active_inputs=read_active_inputs())
         except LookupError as exc:
             raise HTTPException(404, "Saved project not found.", headers=_NO_STORE) from exc
         except (OSError, ValueError, SchemaVersionError, sqlite3.Error) as exc:
@@ -89,10 +93,10 @@ def station_snapshot_router(source_root: Callable, mode: str, get_paths: Callabl
             digest(snapshot_digest)
         except ValueError:
             raise HTTPException(422, "Choose a reviewed station snapshot.", headers=_NO_STORE) from None
-        active_pair = read_active_pair()
-        review = review_station(source_root(), mode, include_custom_fields=include_custom_fields, active_pair=active_pair)
+        active_inputs = read_active_inputs()
+        review = review_station(source_root(), mode, include_custom_fields=include_custom_fields, active_inputs=active_inputs)
         if review.digest != snapshot_digest or review.archive is None:
-            message = ("Station setup changed or needs review." if active_pair is not None
+            message = ("Station setup changed or needs review." if active_inputs is not None
                        else "Station files changed or need review.")
             raise HTTPException(409, f"{message} Open a fresh preview.", headers=_NO_STORE)
         return Response(review.archive, media_type="application/zip",

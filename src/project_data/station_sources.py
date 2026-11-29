@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from src.project_data.contracts import MAX_PAYLOAD_BYTES, canonical_bytes
-from src.project_data.resources import FleetEntry, FormationOrigin, configuration_schema_version, validate_resource
+from src.project_data.resources import FleetEntry, FormationOrigin, configuration_schema_version, native_origin_fields, validate_resource
 from src.smart_swarm_contract import SwarmMember
 
 from .legacy_fields import DOCUMENTED_FLEET_FIELDS, review_flat_fields
@@ -27,7 +27,13 @@ _MODELS = {"fleet": FleetEntry, "swarm": SwarmMember, "origin": FormationOrigin}
 _CSV_SWARM_ALIASES = {"offset_n": "offset_x", "offset_e": "offset_y",
                       "offset_alt": "offset_z", "body_coord": "frame"}
 _PUBLIC_EXTENSIONS = DOCUMENTED_FLEET_FIELDS | {"x", "y", "debug_port"}
-StationPair = tuple[list[dict], list[dict]]
+
+
+@dataclass(frozen=True)
+class ActiveStationInputs:
+    fleet: list[dict]
+    swarm: list[dict]
+    origin: dict | None
 
 
 @dataclass
@@ -297,8 +303,15 @@ def _active_source(rows, domain, include_custom_fields):
         raw = canonical_bytes(rows)
         # Review can modify the records in memory. Keep the reviewed source
         # digest bound to the original snapshot, including fields changed by normalization.
-        result = _inspect_records(json.loads(raw), domain, include_custom_fields,
-                                  csv_input=False, notes=set(), header=(), sqlite_input=True)
+        data = json.loads(raw)
+        notes = set()
+        if domain == "origin":
+            interpreted = data | native_origin_fields(data)
+            if data != interpreted:
+                notes.add("Converted native coordinates, defaults or timestamp for the portable project.")
+            data = interpreted
+        result = _inspect_records(data, domain, include_custom_fields,
+                                  csv_input=False, notes=notes, header=(), sqlite_input=True)
         result.source_digests[label] = hashlib.sha256(raw).hexdigest()
     except _Issue as issue:
         result = Inspection(issue.state, str(issue))
@@ -352,22 +365,30 @@ def _identity(root, relative):
 
 
 def inspect_station(code_root: Path, mode: str, *, include_custom_fields=False,
-                    active_pair: StationPair | None = None) -> dict[str, Inspection]:
+                    active_inputs: ActiveStationInputs | None = None) -> dict[str, Inspection]:
     if mode not in ("sitl", "real"):
         raise ValueError("Expected an explicit sitl or real station mode.")
     suffix = "_sitl" if mode == "sitl" else ""
     checked = {}
     paths = {}
-    if active_pair is None:
+    packaged_origin = "data/origin.sitl.default.json"
+    if active_inputs is None:
         paths.update(fleet=[f"config{suffix}.json", f"config{suffix}.csv"],
-                     swarm=[f"swarm{suffix}.json", f"swarm{suffix}.csv"])
+                     swarm=[f"swarm{suffix}.json", f"swarm{suffix}.csv"],
+                     origin=["data/origin.json"])
+        if mode == "sitl":
+            paths["origin"].append(packaged_origin)
     else:
-        fleet, swarm = active_pair
-        checked.update(fleet=_active_source(fleet, "fleet", include_custom_fields),
-                       swarm=_active_source(swarm, "swarm", include_custom_fields))
-    paths["origin"] = ["data/origin.json"]
-    if mode == "sitl":
-        paths["origin"].append("data/origin.sitl.default.json")
+        checked.update(fleet=_active_source(active_inputs.fleet, "fleet", include_custom_fields),
+                       swarm=_active_source(active_inputs.swarm, "swarm", include_custom_fields))
+        if active_inputs.origin is not None:
+            checked["origin"] = _active_source(active_inputs.origin, "origin", include_custom_fields)
+        elif mode == "sitl":
+            paths["origin"] = [packaged_origin]
+        else:
+            checked["origin"] = Inspection("missing", "No origin has been saved at this station.")
+    if not paths:
+        return checked
     directory = Path(code_root).absolute()
     try:
         if ".." in directory.parts:

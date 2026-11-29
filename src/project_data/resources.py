@@ -6,7 +6,7 @@ These validators approve data shape/semantics, never aircraft readiness.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 import re
 from types import MappingProxyType
@@ -131,6 +131,30 @@ class FormationOrigin(_ResourceModel):
         if not _ISO_DATETIME.fullmatch(value):
             raise ValueError("Origin timestamp must be an ISO datetime string")
         return datetime.fromisoformat(value.replace("Z", "+00:00")).isoformat()
+
+
+def native_origin_fields(origin: dict) -> dict:
+    """Interpret a native v2 override for project validation, without changing its stored representation."""
+    if not isinstance(origin, dict):
+        raise ValueError("Expected a station origin object")
+    if type(origin.get("version")) is not int or origin["version"] != 2:
+        raise ValueError("Review the station origin altitude and source, then save a version 2 origin before migration")
+    known = {k: origin[k] for k in FormationOrigin.model_fields if k in origin}
+    known.setdefault("alt", 0)
+    known.setdefault("alt_source", "manual")
+    for field in ("lat", "lon", "alt"):
+        if isinstance(known.get(field), str):
+            known[field] = float(known[field])
+    if type(known.get("timestamp")) is int:
+        milliseconds = known["timestamp"]
+        if milliseconds < 0:
+            raise ValueError("Invalid origin timestamp")
+        try:
+            utc = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=milliseconds)
+        except OverflowError as exc:
+            raise ValueError("Invalid origin timestamp") from exc
+        known["timestamp"] = utc.isoformat()
+    return FormationOrigin.model_validate(known).model_dump(exclude_unset=True)
 
 
 def validate_extension_fields(domain: str, fields: dict) -> dict:

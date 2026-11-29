@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-End-to-end Mission Config / origin validation for SITL fleets.
+End-to-end Mission Config / origin validation for disposable file-backed SITL fleets.
 
 This validator exercises the saved configuration surfaces used by the operator
 configuration workflows rather than mission execution alone:
@@ -22,6 +22,9 @@ This validator is intentionally conservative:
   GCS with git auto-push enabled does not create accidental commits
 - it restores exact origin-file presence/content on disk so hosts that relied on
   packaged SITL default origin do not keep an unintended local override
+- it checks the target's origin storage before testing. Successful responses
+  without X-MDS-Origin-Storage are treated as legacy file-backed software.
+  Proxies to newer GCS releases must forward that header.
 """
 
 from __future__ import annotations
@@ -191,8 +194,18 @@ class ApiClient:
         telemetry = payload.get("telemetry", {})
         return {str(key): value for key, value in telemetry.items()}
 
-    def get_origin(self) -> dict[str, Any]:
-        return self.get_json(GCS_ORIGIN_ROUTE)
+    def get_origin_for_file_restore(self) -> dict[str, Any]:
+        try:
+            with urllib.request.urlopen(f"{self.base_url}{GCS_ORIGIN_ROUTE}", timeout=30) as response:
+                storage = response.headers.get_all("X-MDS-Origin-Storage")
+                require(storage is None or storage == ["files"],
+                        "Configuration validation requires file-backed origin storage for cleanup")
+                origin = json.load(response)
+                require(isinstance(origin, dict) and {"lat", "lon", "alt"} <= origin.keys(),
+                        "Unexpected origin response from the SITL target")
+                return origin
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(format_http_error(exc)) from exc
 
     def put_origin(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self.put_json(GCS_ORIGIN_ROUTE, payload)
@@ -443,25 +456,24 @@ def select_origin_reference_hw_id(
 
 def load_origin_file_snapshot(repo_root: Path) -> dict[str, Any]:
     origin_path = repo_root / "data" / "origin.json"
-    if not origin_path.exists():
-        return {"exists": False, "path": str(origin_path), "content": None}
-    return {
-        "exists": True,
-        "path": str(origin_path),
-        "content": origin_path.read_text(encoding="utf-8"),
-    }
+    try:
+        content = origin_path.read_bytes()
+    except FileNotFoundError:
+        content = None
+    return {"exists": content is not None, "path": str(origin_path), "content": content}
 
 
 def restore_origin_file_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
     origin_path = Path(snapshot["path"])
-    origin_path.parent.mkdir(parents=True, exist_ok=True)
-    if snapshot.get("exists"):
-        origin_path.write_text(str(snapshot.get("content") or ""), encoding="utf-8")
+    if snapshot["exists"]:
+        origin_path.parent.mkdir(parents=True, exist_ok=True)
+        origin_path.write_bytes(snapshot["content"])
         return {"status": "restored_file", "path": str(origin_path)}
-    if origin_path.exists():
+    try:
         origin_path.unlink()
-        return {"status": "removed_override", "path": str(origin_path)}
-    return {"status": "already_absent", "path": str(origin_path)}
+    except FileNotFoundError:
+        return {"status": "already_absent", "path": str(origin_path)}
+    return {"status": "removed_override", "path": str(origin_path)}
 
 
 def resolve_selected_ids(args: argparse.Namespace) -> list[int]:
@@ -508,6 +520,11 @@ def main() -> int:
     try:
         results["health"] = wait_api_ready(client)
         results["target_runtime"] = fetch_and_require_sitl_runtime(args.base_url)
+        # A file-backed GET can upgrade a v1 origin in place. Read the old
+        # bytes first, but only schedule restoration after the backend check.
+        origin_file_candidate = load_origin_file_snapshot(args.repo_root)
+        original_origin = client.get_origin_for_file_restore()
+        original_origin_file = origin_file_candidate
         gcs_config = client.get_gcs_config()
         results["gcs_config"] = gcs_config
         if gcs_config.get("git_auto_push"):
@@ -515,8 +532,6 @@ def main() -> int:
 
         original_fleet = client.get_fleet_config()
         original_swarm = client.get_swarm_config()
-        original_origin = client.get_origin()
-        original_origin_file = load_origin_file_snapshot(args.repo_root)
 
         results["original_origin"] = original_origin
         results["origin_file_snapshot"] = {
@@ -668,10 +683,9 @@ def main() -> int:
         results["origin_deviations_keys"] = sorted(str(key) for key in deviation_payload.keys())
 
         results["result"] = "PASS"
-        return 0
     except Exception as exc:
         results["error"] = str(exc)
-        return 1
+        print(f"Configuration validation failed: {exc}", file=sys.stderr)
     finally:
         cleanup: dict[str, Any] = {"steps": []}
 
@@ -686,12 +700,6 @@ def main() -> int:
                 cleanup["steps"].append({"swarm_restore": client.put_swarm_config(original_swarm, commit=False)})
             except Exception as exc:
                 cleanup.setdefault("errors", []).append(f"swarm_restore: {exc}")
-
-        if original_origin_file is not None:
-            try:
-                cleanup["steps"].append({"origin_file_restore": restore_origin_file_snapshot(original_origin_file)})
-            except Exception as exc:
-                cleanup.setdefault("errors", []).append(f"origin_restore: {exc}")
 
         try:
             if original_fleet is not None:
@@ -710,15 +718,27 @@ def main() -> int:
                         restored_swarm.get(int(hw_id)) == original_swarm_index.get(int(hw_id)),
                         f"Swarm restore mismatch for hw_id={hw_id}",
                     )
-            if original_origin_file is not None:
-                cleanup["restored_origin"] = client.get_origin()
         except Exception as exc:
             cleanup.setdefault("errors", []).append(f"post_restore_verify: {exc}")
+
+        # Verify origin directly on disk. An origin GET would migrate a
+        # restored v1 file again and could also fail for a missing override.
+        if original_origin_file is not None:
+            try:
+                restored = restore_origin_file_snapshot(original_origin_file)
+                require(load_origin_file_snapshot(args.repo_root) == original_origin_file,
+                        "Restored origin file differs from the initial snapshot")
+                cleanup["steps"].append({"origin_file_restore": restored})
+            except Exception as exc:
+                cleanup.setdefault("errors", []).append(f"origin_restore: {exc}")
 
         results["cleanup"] = cleanup
         if cleanup.get("errors"):
             results["result"] = "FAIL"
+            for error in cleanup["errors"]:
+                print(f"Configuration cleanup failed: {error}", file=sys.stderr)
         write_json_report(args.json_output, results)
+    return 0 if results["result"] == "PASS" else 1
 
 
 if __name__ == "__main__":

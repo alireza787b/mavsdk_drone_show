@@ -12,7 +12,7 @@ Choose **Use station setup** to review the installed fleet, formation and origin
 
 1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, MAVLink port and serial settings. Enter a host name or an IP address. **Additional fields** holds your own values.
 2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.
-3. Use **Origin** to review latitude, longitude, altitude in metres MSL and custom origin fields. A manual coordinate change records manual provenance. Saving a custom field alone preserves the recorded coordinate source.
+3. Use **Origin** to review latitude, longitude, altitude in metres MSL and custom origin fields. A manual coordinate change records manual provenance. Saving a custom field alone preserves the recorded coordinate source. To change the active GCS origin, open **Station settings** and review **Origin**. A station edit leaves the planned project origin available in the project and its backup.
 
 ![Expanded H2 with labeled groups](../assets/operator-workspaces/project-setup-saved.png)
 

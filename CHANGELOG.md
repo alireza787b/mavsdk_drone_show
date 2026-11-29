@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- The optional SQLite station store now includes the mode-specific origin. Station setup, project preview and stopped rollback export use the same override. Existing SQLite installations can upgrade their store in place while the GCS is stopped.
+
 - Enrollment measures last contact with the station clock, including when a returning companion has the wrong time.
 - The optional companion configuration download preserves its previous cache if the request fails or the downloaded file cannot supply that aircraft's entry.
 

@@ -54,7 +54,9 @@ def active_station_store():
 
 def active_station_source():
     store = active_station_store()
-    return str(store.path) if store is not None else f"{Params.config_file_name}, {Params.swarm_file_name}"
+    if store is not None:
+        return str(store.path)
+    return f"{Params.config_file_name}, {Params.swarm_file_name}, data/origin.json"
 
 
 class FormationEditConflict(Exception):
@@ -118,7 +120,7 @@ def save_swarm(swarm, file_path=None, *, expected=None):
     notify_formation_saved()
 
 
-def _save_station_json(path, wrapped):
+def _save_station_json(path, wrapped, *, allow_nan=True):
     # Readers/watchers must see a complete old or new document, never a
     # truncated intermediate file. Persistence failures must reach the caller.
     directory = os.path.dirname(os.path.abspath(path))
@@ -128,7 +130,7 @@ def _save_station_json(path, wrapped):
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as stream:
             temporary = stream.name
-            json.dump(wrapped, stream, indent=2, ensure_ascii=False)
+            json.dump(wrapped, stream, indent=2, ensure_ascii=False, allow_nan=allow_nan)
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())

@@ -850,7 +850,7 @@ async def lifespan(app: FastAPI):
     # Startup - only runs in worker process
     mode = "Simulation" if Params.sim_mode else "Production"
     log_system_event(f"Starting GCS FastAPI server ({mode} mode)...", "INFO", "startup")
-    log_system_event(f"Active fleet and formation: {active_station_source()}", "INFO", "startup")
+    log_system_event(f"Active fleet, formation and origin: {active_station_source()}", "INFO", "startup")
 
     # Load drones
     drones = load_config()
@@ -1182,6 +1182,7 @@ async def http_error_handler(request: Request, exc: StarletteHTTPException):
         safe_detail = None
     return JSONResponse(
         status_code=exc.status_code,
+        headers=exc.headers,
         content=build_error_payload(
             request,
             status_code=exc.status_code,
@@ -1222,7 +1223,7 @@ if __name__ == "__main__":
     print(f"  Host:    0.0.0.0")
     print(f"  Port:    {port}")
     print(f"  Reload:  {'Enabled (auto-reload on file changes)' if is_dev else 'Disabled'}")
-    print(f"  Active fleet and formation: {active_station_source()}")
+    print(f"  Active fleet, formation and origin: {active_station_source()}")
     print(f"{'='*60}\n")
 
     uvicorn.run(

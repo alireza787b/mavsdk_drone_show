@@ -18,6 +18,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(dirname "$SCRIPT_DIR")"
 LED_CMD="$REPO_DIR/venv/bin/python $REPO_DIR/led_indicator.py"
 LOCAL_ENV_FILE="${MDS_LOCAL_ENV_FILE:-/etc/mds/local.env}"
+RECOVERY_PROCESS_MODE="${MDS_MODE-}"
+RECOVERY_PROCESS_MODE_SET="${MDS_MODE+x}"
 
 if [[ -f "${LOCAL_ENV_FILE}" ]]; then
     set -a
@@ -193,6 +195,7 @@ health_check() {
     echo ""
 
     local issues=0
+    local warnings=0
 
     # Check services
     echo "1. Service Status:"
@@ -222,19 +225,30 @@ health_check() {
         issues=$((issues + 1))
     fi
 
-    # Check config files
-    echo ""
-    echo "3. Configuration:"
-    if [[ -f "$REPO_DIR/config.json" ]]; then
-        echo -e "   ${GREEN}[OK]${NC}   config.json exists"
-    else
-        echo -e "   ${YELLOW}[WARN]${NC} config.json missing"
+    # Match the companion's mode precedence and default for this file inventory.
+    local mode="${MDS_MODE:-sitl}"
+    if [[ -n "$RECOVERY_PROCESS_MODE_SET" ]]; then
+        mode="$RECOVERY_PROCESS_MODE"
+    fi
+    local config_name="config_sitl.json"
+    if [[ "${mode,,}" =~ ^[[:space:]]*real[[:space:]]*$ ]]; then
+        config_name="config.json"
     fi
 
-    if [[ -f /etc/mds/local.env ]]; then
-        echo -e "   ${GREEN}[OK]${NC}   /etc/mds/local.env exists"
+    echo ""
+    echo "3. Companion configuration file inventory:"
+    if [[ -f "$REPO_DIR/$config_name" ]]; then
+        echo -e "   ${GREEN}[OK]${NC}   $config_name exists"
     else
-        echo -e "   ${YELLOW}[WARN]${NC} /etc/mds/local.env missing (using defaults)"
+        echo -e "   ${YELLOW}[WARN]${NC} $config_name missing"
+        warnings=$((warnings + 1))
+    fi
+
+    if [[ -f "$LOCAL_ENV_FILE" ]]; then
+        echo -e "   ${GREEN}[OK]${NC}   $LOCAL_ENV_FILE exists"
+    else
+        echo -e "   ${YELLOW}[WARN]${NC} $LOCAL_ENV_FILE missing"
+        warnings=$((warnings + 1))
     fi
 
     # Check venv
@@ -250,10 +264,12 @@ health_check() {
     # Summary
     echo ""
     echo "=========================================="
-    if [[ $issues -eq 0 ]]; then
-        echo -e "${GREEN}Health check passed - no issues found${NC}"
+    if (( issues > 0 )); then
+        echo -e "${RED}Health check found $issues issue(s) and $warnings warning(s)${NC}"
+    elif (( warnings > 0 )); then
+        echo -e "${YELLOW}Health check found $warnings warning(s)${NC}"
     else
-        echo -e "${RED}Health check found $issues issue(s)${NC}"
+        echo -e "${GREEN}Health check passed - no issues found${NC}"
     fi
 }
 

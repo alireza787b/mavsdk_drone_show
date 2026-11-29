@@ -981,7 +981,7 @@ def _make_active_station(source, fleet, swarm):
     return ActiveStationStore(path, "sitl")
 
 
-def test_active_station_preview_uses_one_pair_and_keeps_legacy_origin(storage, tmp_path):
+def test_active_station_preview_uses_sqlite_and_packaged_origin_fallback(storage, tmp_path):
     configuration = _configuration()
     fleet, swarm, origin = (configuration[domain] for domain in ("fleet", "swarm", "origin"))
     fleet[0].update(marker_color="#abc", mavlink_port="14551", baudrate="57600",
@@ -994,9 +994,9 @@ def test_active_station_preview_uses_one_pair_and_keeps_legacy_origin(storage, t
     origin_file = source / "data" / "origin.sitl.default.json"
     origin_file.write_text(json.dumps(origin | {"version": 2, "alt_source": "sitl_default"}))
     store = _make_active_station(source, fleet, swarm)
-    read_pair = Mock(wraps=store.read_pair)
+    (source / "data/origin.json").write_text(json.dumps(origin | {"version": 2, "lat": 88.0}))
     storage.deps.BASE_DIR = source
-    storage.deps.active_station_store = Mock(return_value=SimpleNamespace(read_pair=read_pair))
+    storage.deps.active_station_store = Mock(return_value=store)
     client = _client(storage.deps)
     url = _BASE + "/station"
     options = {"include_custom_fields": "true"}
@@ -1015,12 +1015,10 @@ def test_active_station_preview_uses_one_pair_and_keeps_legacy_origin(storage, t
     assert domains["origin"]["sources"] == ["data/origin.sitl.default.json"]
     assert preview["snapshot_digest"]
     reviewed = options | {"snapshot_digest": preview["snapshot_digest"]}
-    assert read_pair.call_count == 2
 
     legacy.write_text("changed file ignored in active mode")
     bundle = client.get(url + "/bundle", params=reviewed)
     assert bundle.status_code == 200, bundle.text
-    assert read_pair.call_count == 3
     with ZipFile(BytesIO(bundle.content)) as archive:
         envelope = json.loads(archive.read("manifest.json"))["resources"][0]["payload"]
     assert envelope["schema_version"] == 2
@@ -1046,11 +1044,25 @@ def test_active_station_preview_uses_one_pair_and_keeps_legacy_origin(storage, t
     saved = _create(storage, configuration=copied).json()["project"]["project_id"]
     paths = SimpleNamespace(catalog=storage.catalog.path, assets=tmp_path / "assets", mode="sitl")
     storage.deps._project_service_provider = SimpleNamespace(paths=paths)
-    read_pair.reset_mock()
     compared = client.get(url + "/preview", params=options | {"project_id": saved})
     assert compared.status_code == 200, compared.text
     assert {domain["comparison"] for domain in compared.json()["domains"]} == {"same"}
-    read_pair.assert_called_once_with()
+
+    # Changing only the station origin invalidates the reviewed archive.
+    reviewed = client.get(url + "/preview", params=options).json()
+    override = {"lat": "0", "lon": 0.0, "version": 2, "alt": "112.0", "survey_lot": "B"}
+    store.write_origin(override)
+    assert client.get(url + "/bundle", params=options | {"snapshot_digest": reviewed["snapshot_digest"]}).status_code == 409
+    fresh = client.get(url + "/preview", params=options).json()
+    origin_domain = next(d for d in fresh["domains"] if d["domain"] == "origin")
+    assert origin_domain["sources"] == ["Active station SQLite (origin)"]
+    assert origin_domain["reviewed_fields"] == ["survey_lot"]
+    downloaded = client.get(url + "/bundle", params=options | {"snapshot_digest": fresh["snapshot_digest"]})
+    with ZipFile(BytesIO(downloaded.content)) as archive:
+        origin_copy = json.loads(archive.read("manifest.json"))["resources"][0]["payload"]["data"]["origin"]
+    assert origin_copy["alt"] == 112.0 and origin_copy["extensions"]["survey_lot"] == "B"
+    assert origin_copy["alt_source"] == "manual"
+    assert store.read_origin() == override
 
 
 @pytest.mark.parametrize("failure", ["missing", "missing-table"])
@@ -1061,8 +1073,7 @@ def test_missing_or_unreadable_active_station_does_not_use_legacy_files(storage,
     (source / "swarm_sitl.json").write_text("[]")
     storage.deps.BASE_DIR = source
     store = _make_active_station(source, [], [])
-    reader = Mock(wraps=store.read_pair)
-    storage.deps.active_station_store = Mock(return_value=SimpleNamespace(read_pair=reader))
+    storage.deps.active_station_store = Mock(return_value=store)
     client = _client(storage.deps)
     url = _BASE + "/station"
 
@@ -1079,10 +1090,10 @@ def test_missing_or_unreadable_active_station_does_not_use_legacy_files(storage,
         assert result.status_code == 503
         assert result.headers["cache-control"] == "no-store"
         assert result.json() == {"detail": "Active station setup could not be read."}
-    assert reader.call_count == 2
+    assert storage.deps.active_station_store.call_count == 2
     storage.deps.active_station_store.side_effect = OSError("private-db-path")
     assert client.get(url + "/preview").status_code == 503
-    assert reader.call_count == 2
+    assert storage.deps.active_station_store.call_count == 3
 
 
 @pytest.mark.parametrize("legacy_count", [0, 1, 2])

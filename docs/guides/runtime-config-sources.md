@@ -48,7 +48,7 @@ Changing the storage path requires restarting the GCS with the intended catalog 
 
 ## Active fleet and formation
 
-Existing installations use `MDS_ACTIVE_CONFIG_BACKEND=files`. A prepared station can select `sqlite` in its host-local GCS environment. The GCS then reads and writes `<MDS_DATA_ROOT>/<real|sitl>/station/active.sqlite3`. The project plan has its own revision history. The enrollment registry, event journal and active origin keep their existing installation paths.
+Existing installations use `MDS_ACTIVE_CONFIG_BACKEND=files`. A prepared station can select `sqlite` in its host-local GCS environment. The GCS then reads and writes `<MDS_DATA_ROOT>/<real|sitl>/station/active.sqlite3`. The database owns the active fleet, formation and explicit station origin for the selected mode. The project plan has its own revision history. The enrollment registry and event journal stay with the installation.
 
 Perform a local cutover with the GCS stopped and a backup of its station files and installation state. Use the same data root and mode as the service. For example, with the installation’s Python environment active:
 
@@ -56,15 +56,23 @@ Perform a local cutover with the GCS stopped and a backup of its station files a
 python tools/mds_station_data.py prepare --mode sitl --station-root /path/to/mds --data-root /path/to/station-data
 ```
 
-Preparation requires both fleet and formation. It checks the source formats and verifies the new database before publishing it. An existing database or conflicting JSON and CSV requires review. Set the host’s backend to `sqlite`, restart the GCS and check the **station** fleet and applied formation. A missing or invalid selected database produces a startup error. Normal dashboard saves require no additional operator steps.
+Preparation requires the fleet and formation. It also imports a valid version 2 override from `data/origin.json` if present, including site-specific fields. Check the altitude and its source before converting an older origin. With no override, REAL starts unset and SITL uses its packaged default. Each selected mode has its own database. A legacy checkout has just one origin file, so review its applicability before preparing each mode.
 
-Before rolling back to file-based software, stop the station and export its current active pair to a new directory:
+If the station already uses the earlier version 1 SQLite store, stop the GCS, back up the database and its legacy origin, then run the upgrade for the selected mode. It retains the database's current roster, formation and enrollment receipts. Repeating the upgrade on version 2 keeps the saved origin.
+
+```sh
+python tools/mds_station_data.py upgrade --mode sitl --station-root /path/to/mds --data-root /path/to/station-data
+```
+
+Select `sqlite` in the host environment, restart the GCS, then check the fleet, applied formation and origin in **Station settings**. **Use station setup** reviews the same active records before copying them to a project. A missing or invalid selected database produces a startup error.
+
+To roll back to file-based software, stop the station and export its current configuration to a new directory.
 
 ```sh
 python tools/mds_station_data.py export --mode sitl --data-root /path/to/station-data --output /path/to/new-export
 ```
 
-Install **both** exported JSON files in the stopped file-based release, retain the same physical enrollment registry and journal, select `files` and verify both resources after restart. The original checkout files represent the earlier cutover point. If export reports pending replacement delivery, restart the SQLite-backed station with its enrollment registry, resolve the reported error and stop it before exporting again. Repeat preparation and export separately for REAL and SITL where used.
+Install the exported fleet and formation files and the optional `data/origin.json` in the stopped file-based release. If that file is absent from the export, archive any stale override in the destination so its absence is restored. Use separate older software directories if REAL and SITL have different overrides. Keep the existing physical registry and journal, select `files`, restart, and verify all three values. If export reports pending replacement delivery, resolve it with the SQLite-backed station running and stop it again before exporting.
 
 ### What a returning companion reads
 
@@ -76,7 +84,7 @@ The optional URL reader requires both `MDS_LOCAL_CONFIG_MODE=false` and an expli
 
 Allow a pending Enrollment **Replace** to finish on the original mode and storage before exporting or switching backends. The fleet, applied formation and replacement decision commit together. After an interruption, the station completes the corresponding registry entry and event on restart.
 
-The standalone RTK Streamer GUI, native Gazebo/SITL setup scripts and companion-local tools still read their own files. Where one of these tools is required, keep its inputs synchronized through a reviewed export or stay on file storage until its integration is qualified.
+The standalone RTK Streamer GUI opens its REAL roster file by default. Native SITL setup and companion-local tools also read files. The historical configuration runtime validator restores a checkout file and requires a disposable file-backed station. Where one of these tools is required, keep its inputs synchronized through a reviewed export or stay on file storage until its integration is qualified.
 
 ## Canonical Environment Registry
 

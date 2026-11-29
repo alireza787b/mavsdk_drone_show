@@ -7,8 +7,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import config
+import origin
 from api_routes.origin import create_origin_router
 from origin import build_desired_launch_positions_report
+from src.project_data.active_station import ActiveStationStore, build_staged_database
 
 
 def _fresh_reference_telemetry(**overrides):
@@ -35,6 +38,7 @@ def _fresh_reference_telemetry(**overrides):
 
 def _make_deps():
     return SimpleNamespace(
+        active_station_store=lambda: None,
         Params=SimpleNamespace(
             sim_mode=False,
             LOCAL_MAVLINK_STALE_TIMEOUT_SEC=15,
@@ -111,6 +115,50 @@ def test_origin_router_registers_expected_routes():
     assert "/get-position-deviations" not in routes
     assert "/compute-origin" not in routes
     assert "/get-desired-launch-positions" not in routes
+
+
+@pytest.mark.parametrize("backend", ["files", "sqlite"])
+def test_origin_storage_receipt_survives_coordinate_save_and_readback(tmp_path, monkeypatch, backend):
+    runtime = tmp_path / "data/origin.json"
+    monkeypatch.setattr(origin, "origin_file_path", str(runtime))
+    monkeypatch.setattr(origin.Params, "sim_mode", False)
+    store = None
+    if backend == "sqlite":
+        path = tmp_path / "station.sqlite3"
+        path.touch()
+        build_staged_database(path, "real", [], [])
+        store = ActiveStationStore(path, "real")
+    monkeypatch.setattr(config, "_ACTIVE_STATION", store)
+    deps = _make_deps()
+    deps.active_station_store = config.active_station_store
+    deps.load_origin, deps.save_origin = origin.load_origin, origin.save_origin
+    app = FastAPI()
+    app.include_router(create_origin_router(deps))
+    with TestClient(app) as client:
+        missing = client.get("/api/v1/origin")
+        assert missing.status_code == 404 and missing.headers["X-MDS-Origin-Storage"] == backend
+        navigation = client.get("/api/v1/navigation/global-origin")
+        assert navigation.status_code == 200
+        assert navigation.json() == {"latitude": 0, "longitude": 0, "altitude": 0, "has_origin": False}
+        saved = client.put("/api/v1/origin", json={"method": "manual", "lat": 0, "lon": 0, "alt": 12.5})
+        assert saved.status_code == 200 and saved.json()["source"] == "manual"
+        assert isinstance(saved.json()["timestamp"], int)
+        reopened = client.get("/api/v1/origin")
+        assert reopened.headers["X-MDS-Origin-Storage"] == backend
+        assert saved.json() == reopened.json() == client.get("/api/v1/origin/bootstrap").json()
+        assert client.get("/api/v1/navigation/global-origin").json()["has_origin"] is True
+    assert runtime.exists() == (backend == "files")
+
+
+@pytest.mark.parametrize(("stored", "expected"), [(1_700_000_000_123, 1_700_000_000_123), (0, 0), ("invalid", None)])
+def test_origin_read_does_not_assign_a_new_time_to_historical_data(stored, expected):
+    deps = _make_deps()
+    deps.load_origin.return_value["timestamp"] = stored
+    app = FastAPI()
+    app.include_router(create_origin_router(deps))
+    with TestClient(app) as client:
+        response = client.get("/api/v1/origin")
+        assert response.status_code == 200 and response.json()["timestamp"] == expected
 
 
 def test_origin_router_uses_live_load_origin_dependency_after_router_creation():

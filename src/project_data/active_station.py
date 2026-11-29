@@ -1,4 +1,4 @@
-"""Mode-bound local storage for the station's native configuration arrays."""
+"""Mode-bound local storage for the station's active configuration."""
 from __future__ import annotations
 
 from contextlib import closing, contextmanager
@@ -8,18 +8,21 @@ import sqlite3
 import threading
 
 from .contracts import canonical_bytes
+from .resources import native_origin_fields
 from .storage_identity import FileIdentity
 
 
 _DOMAINS = ("fleet", "swarm")
 _APPLICATION_ID = 0x4D445341  # MDSA
-_SCHEMA = (
+_SCHEMA_V1 = (
     "CREATE TABLE station (mode TEXT NOT NULL CHECK(mode IN ('real','sitl')))",
     "CREATE TABLE configuration (domain TEXT PRIMARY KEY NOT NULL CHECK(domain IN ('fleet','swarm')), "
     "payload TEXT NOT NULL)",
     "CREATE TABLE replacement_receipts (id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL, "
     "pending INTEGER NOT NULL CHECK(pending IN (0,1)))",
 )
+_ORIGIN_TABLE = "CREATE TABLE origin (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT)"
+_SCHEMA = (*_SCHEMA_V1, _ORIGIN_TABLE)
 
 
 def _unique_object(pairs):
@@ -43,7 +46,26 @@ def _rows(domain, value):
     return canonical_bytes(value).decode("utf-8")
 
 
-def build_staged_database(path: Path, mode: str, fleet: list, swarm: list) -> None:
+def _origin_payload(origin: dict | None) -> str | None:
+    if origin is None:
+        return None
+    encoded = canonical_bytes(origin).decode("utf-8")
+    native_origin_fields(origin)
+    return encoded
+
+
+def _schema_version(db, mode):
+    version, = db.execute("PRAGMA user_version").fetchone()
+    schema = {sql for (sql,) in db.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL")}
+    if (db.execute("PRAGMA application_id").fetchone() != (_APPLICATION_ID,)
+            or version not in (1, 2) or schema != set(_SCHEMA_V1 if version == 1 else _SCHEMA)):
+        raise ValueError("Unrecognized active station database schema")
+    if db.execute("SELECT mode FROM station").fetchall() != [(mode,)]:
+        raise ValueError("Active station database mode mismatch")
+    return version
+
+
+def build_staged_database(path: Path, mode: str, fleet: list, swarm: list, *, origin=None) -> None:
     """Initialize an exclusively-owned, empty staging file. Never initialize an active path."""
     if mode not in ("real", "sitl") or path.stat().st_size != 0:
         raise ValueError("Expected explicit station mode and empty staging file")
@@ -55,8 +77,9 @@ def build_staged_database(path: Path, mode: str, fleet: list, swarm: list) -> No
         for statement in _SCHEMA:
             db.execute(statement)
         db.execute(f"PRAGMA application_id={_APPLICATION_ID}")
-        db.execute("PRAGMA user_version=1")
+        db.execute("PRAGMA user_version=2")
         db.execute("INSERT INTO station VALUES (?)", (mode,))
+        db.execute("INSERT INTO origin VALUES (1,?)", (_origin_payload(origin),))
         db.executemany("INSERT INTO configuration VALUES (?,?)",
                        [(domain, _rows(domain, rows)) for domain, rows in zip(_DOMAINS, (fleet, swarm))])
 
@@ -64,7 +87,7 @@ def build_staged_database(path: Path, mode: str, fleet: list, swarm: list) -> No
 class ActiveStationStore:
     """Open an existing prepared database. Each outer scope owns one SQLite connection."""
 
-    def __init__(self, path: Path, mode: str, *, read_only: bool = False):
+    def __init__(self, path: Path, mode: str, *, read_only: bool = False, _allow_upgrade: bool = False):
         self.path = Path(path).absolute()
         self.mode = mode
         self.read_only = read_only
@@ -76,16 +99,30 @@ class ActiveStationStore:
         info = self.path.lstat()
         self._identity = FileIdentity(self.path, info.st_dev, info.st_ino)
         with self._scope(write=False) as db:
-            if (db.execute("PRAGMA application_id").fetchone() != (_APPLICATION_ID,)
-                    or db.execute("PRAGMA user_version").fetchone() != (1,)
-                    or {sql for (sql,) in db.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL")} != set(_SCHEMA)):
-                raise ValueError("Unrecognized active station database schema")
-            if db.execute("SELECT mode FROM station").fetchall() != [(mode,)]:
-                raise ValueError("Active station database mode mismatch")
+            version = _schema_version(db, mode)
+            if version == 1 and not _allow_upgrade:
+                raise ValueError("Active station schema 1 requires a stopped upgrade. "
+                                 "Run tools/mds_station_data.py upgrade with --mode, --data-root and --station-root.")
             if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                 raise ValueError("Active station database failed integrity check")
             for domain, rows in zip(_DOMAINS, self.read_pair()):
                 _rows(domain, rows)
+            if version == 2:
+                self.read_origin()
+
+    @classmethod
+    def upgrade_from_v1(cls, path: Path, mode: str, read_legacy_origin) -> None:
+        """Adopt the stopped station's override once, preserving configuration and receipts."""
+        store = cls(path, mode, _allow_upgrade=True)
+        with store._scope(write=True) as db:
+            if _schema_version(db, mode) == 2:
+                return
+            encoded = _origin_payload(read_legacy_origin())
+            db.execute(_ORIGIN_TABLE)
+            db.execute("INSERT INTO origin VALUES (1,?)", (encoded,))
+            db.execute("PRAGMA user_version=2")
+            if _origin_payload(store.read_origin()) != encoded:
+                raise ValueError("Upgraded station origin verification failed")
 
     @contextmanager
     def _scope(self, *, write):
@@ -154,6 +191,29 @@ class ActiveStationStore:
     def read_pair(self) -> tuple[list, list]:
         with self._scope(write=False):
             return self.read("fleet"), self.read("swarm")
+
+    def read_origin(self) -> dict | None:
+        with self._scope(write=False) as db:
+            row = db.execute("SELECT payload FROM origin WHERE id=1").fetchone()
+            if row is None:
+                raise ValueError("Missing active station origin record")
+            if row[0] is None:
+                return None
+            if not isinstance(row[0], str):
+                raise ValueError("Invalid active station origin record")
+            origin = decode_json(row[0])
+            if origin is None:
+                raise ValueError("Invalid active station origin record")
+            _origin_payload(origin)
+            return origin
+
+    def write_origin(self, origin: dict) -> None:
+        encoded = _origin_payload(origin)
+        if encoded is None:
+            raise ValueError("A station origin edit requires an explicit override")
+        with self._scope(write=True) as db:
+            if db.execute("UPDATE origin SET payload=? WHERE id=1", (encoded,)).rowcount != 1:
+                raise ValueError("Missing active station origin record")
 
     def write(self, domain: str, rows: list) -> None:
         payload = _rows(domain, rows)

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Prepare or export a local, stopped station's fleet and applied formation."""
+"""Prepare, upgrade or export a stopped station's fleet, formation and origin override."""
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import csv
 import ctypes
 from decimal import Decimal, InvalidOperation
@@ -14,6 +15,7 @@ import sqlite3
 import stat
 import sys
 import tempfile
+import threading
 
 CODE_ROOT = Path(__file__).resolve().parents[1]
 if str(CODE_ROOT) not in sys.path:
@@ -28,6 +30,8 @@ from src.project_data.station_sources import _csv_rows, _directory, _identity, _
 from src.smart_swarm_contract import SwarmMember
 
 _DOMAINS = {"fleet": ("config", "drones"), "swarm": ("swarm", "assignments")}
+_ORIGIN = "data/origin.json"
+_MAINTENANCE_LOCK = threading.Lock()
 _ALIASES = {"body_coord": "frame", "offset_n": "offset_x", "offset_e": "offset_y", "offset_alt": "offset_z"}
 
 
@@ -106,10 +110,21 @@ def _validate_source(domain, rows):
     validate_resource(domain, projection)
 
 
-def _source_pair(station_root, mode):
+def _read_origin(directory):
+    try:
+        raw = _read(directory, _ORIGIN)
+    except FileNotFoundError:
+        return None
+    origin = decode_json(raw.decode("utf-8"), parse_float=_native_float)
+    if not isinstance(origin, dict):
+        raise ValueError("Station origin override must be an object")
+    return origin
+
+
+def _station_sources(station_root, mode):
     sources = {domain: [_filename(domain, mode) + ext for ext in (".json", ".csv")] for domain in _DOMAINS}
     with _directory(station_root) as directory:
-        files = [name for names in sources.values() for name in names]
+        files = [_ORIGIN, *(name for names in sources.values() for name in names)]
         before = {name: _identity(directory, name) for name in files}
         result = {}
         for domain, names in sources.items():
@@ -128,12 +143,13 @@ def _source_pair(station_root, mode):
                 result.setdefault(domain, rows)
             if domain not in result:
                 raise ValueError(f"Missing {domain} station source")
+        origin = _read_origin(directory)
         if before != {name: _identity(directory, name) for name in files}:
             raise ValueError("Station sources changed during preparation")
     fleet_ids = {int(row["hw_id"]) for row in result["fleet"]}
     if any(int(row["hw_id"]) not in fleet_ids for row in result["swarm"]):
         raise ValueError("Swarm includes hardware outside the source fleet")
-    return result["fleet"], result["swarm"]
+    return result["fleet"], result["swarm"], origin
 
 
 def _check_separate(first, second):
@@ -158,16 +174,18 @@ def prepare_station(station_root: Path, paths: ProjectPaths) -> Path:
     _check_path(target)
     _check_separate(source, paths.root)
     _check_separate(CODE_ROOT, paths.root)
-    fleet, swarm = _source_pair(source, paths.mode)
+    fleet, swarm, origin = _station_sources(source, paths.mode)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if any(os.path.lexists(str(target) + suffix) for suffix in ("", "-journal", "-wal", "-shm")):
         raise FileExistsError("Active station destination or SQLite sidecar already exists")
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".station-") as tmp:
         stage = Path(tmp) / target.name
         stage.touch(mode=0o600, exist_ok=False)
-        build_staged_database(stage, paths.mode, fleet, swarm)
-        verified = ActiveStationStore(stage, paths.mode, read_only=True).read_pair()
-        if any(canonical_bytes(old) != canonical_bytes(new) for old, new in zip((fleet, swarm), verified)):
+        build_staged_database(stage, paths.mode, fleet, swarm, origin=origin)
+        store = ActiveStationStore(stage, paths.mode, read_only=True)
+        with store.snapshot():
+            verified = (*store.read_pair(), store.read_origin())
+        if any(canonical_bytes(old) != canonical_bytes(new) for old, new in zip((fleet, swarm, origin), verified)):
             raise ValueError("Prepared station verification failed")
         os.link(stage, target)
         _sync_directory(target.parent)
@@ -175,7 +193,7 @@ def prepare_station(station_root: Path, paths: ProjectPaths) -> Path:
 
 
 def _publish_directory(stage, target):
-    # Linux renameat2(RENAME_NOREPLACE) atomically publishes the complete pair
+    # Linux renameat2(RENAME_NOREPLACE) atomically publishes the complete export
     # and cannot replace even an empty directory created by another exporter.
     libc = ctypes.CDLL(None, use_errno=True)
     try:
@@ -191,29 +209,64 @@ def _publish_directory(stage, target):
         os.fsync(directory)
 
 
+def _check_stopped_database(db_path):
+    _check_path(db_path)
+    # Maintenance requires a stopped owner. Fail before SQLite opens a
+    # hot or WAL-mode source: recovery or WAL shared-memory creation would write.
+    if any(os.path.lexists(str(db_path) + suffix) for suffix in ("-journal", "-wal", "-shm")):
+        raise ValueError("Stop the station and resolve existing SQLite sidecars before maintenance")
+    descriptor = os.open(db_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise ValueError("Station maintenance requires a regular database")
+        require_rollback_journal_header(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def _stopped_database(db_path):
+    # Closing the raw header descriptor can release POSIX locks held by this
+    # process on the same inode. Keep overlapping in-process maintenance calls
+    # out until SQLite has also closed; separate CLI processes use SQLite locks.
+    with _MAINTENANCE_LOCK:
+        _check_stopped_database(db_path)
+        yield
+
+
+def upgrade_station(station_root: Path, paths: ProjectPaths) -> Path:
+    source = Path(station_root).absolute()
+    _check_path(source)
+    _check_separate(source, paths.root)
+    _check_separate(CODE_ROOT, paths.root)
+    db_path = paths.active_station
+
+    def read_legacy_origin():
+        with _directory(source) as directory:
+            before = _identity(directory, _ORIGIN)
+            origin = _read_origin(directory)
+            if before != _identity(directory, _ORIGIN):
+                raise ValueError("Station origin changed during upgrade")
+            return origin
+
+    with _stopped_database(db_path):
+        ActiveStationStore.upgrade_from_v1(db_path, paths.mode, read_legacy_origin)
+    return db_path
+
+
 def export_station(paths: ProjectPaths, output: Path) -> Path:
     target = Path(output).absolute()
     _check_path(target)
     _check_separate(paths.root, target)
     _check_separate(CODE_ROOT, target)
     db_path = paths.active_station
-    _check_path(db_path)
-    # Maintenance export requires a stopped owner. Fail before SQLite opens a
-    # hot or WAL-mode source: recovery or WAL shared-memory creation would write.
-    if any(os.path.lexists(str(db_path) + suffix) for suffix in ("-journal", "-wal", "-shm")):
-        raise ValueError("Stop the station and resolve existing SQLite sidecars before export")
-    descriptor = os.open(db_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-    try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise ValueError("Export requires a regular station database")
-        require_rollback_journal_header(descriptor)
-    finally:
-        os.close(descriptor)
-    store = ActiveStationStore(db_path, paths.mode, read_only=True)
-    with store.snapshot():
-        if store.pending_receipts():
-            raise ValueError("Finish pending replacement registry delivery before rollback export")
-        fleet, swarm = store.read_pair()
+    with _stopped_database(db_path):
+        store = ActiveStationStore(db_path, paths.mode, read_only=True)
+        with store.snapshot():
+            if store.pending_receipts():
+                raise ValueError("Finish pending replacement registry delivery before rollback export")
+            fleet, swarm = store.read_pair()
+            origin = store.read_origin()
     if os.path.lexists(target):
         raise FileExistsError("Rollback output must be a new directory")
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".station-export-") as tmp:
@@ -226,6 +279,14 @@ def export_station(paths: ProjectPaths, output: Path) -> Path:
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
+        if origin is not None:
+            origin_path = stage / _ORIGIN
+            origin_path.parent.mkdir()
+            with origin_path.open("xb") as stream:
+                stream.write(canonical_bytes(origin))
+                stream.flush()
+                os.fsync(stream.fileno())
+            _sync_directory(origin_path.parent)
         _sync_directory(stage)
         _publish_directory(stage, target)
     return target
@@ -235,10 +296,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     prepare = commands.add_parser("prepare", help="prepare an external SQLite database from station files")
-    prepare.add_argument("--station-root", type=Path, required=True)
+    upgrade = commands.add_parser("upgrade", help="upgrade a prepared station and adopt its origin override")
+    for sub in (prepare, upgrade):
+        sub.add_argument("--station-root", type=Path, required=True)
     export = commands.add_parser("export", help="stage native rollback JSON in a new directory")
     export.add_argument("--output", type=Path, required=True)
-    for sub in (prepare, export):
+    for sub in (prepare, upgrade, export):
         sub.add_argument("--mode", choices=("sitl", "real"), required=True)
         sub.add_argument("--data-root", type=Path, help="override MDS_DATA_ROOT with an absolute external path")
     args = parser.parse_args(argv)
@@ -247,7 +310,11 @@ def main(argv=None):
         if args.data_root is not None:
             env["MDS_DATA_ROOT"] = str(args.data_root)
         paths = ProjectPaths.resolve(code_root=CODE_ROOT, mode=args.mode, environ=env)
-        path = prepare_station(args.station_root, paths) if args.command == "prepare" else export_station(paths, args.output)
+        if args.command == "export":
+            path = export_station(paths, args.output)
+        else:
+            action = prepare_station if args.command == "prepare" else upgrade_station
+            path = action(args.station_root, paths)
     except (OSError, ValueError, sqlite3.Error, csv.Error, RecursionError) as exc:
         parser.exit(1, f"Station maintenance failed: {exc}\n")
     print(path)

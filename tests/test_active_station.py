@@ -13,7 +13,7 @@ import pytest
 from src.project_data.active_station import ActiveStationStore
 from src.project_data.contracts import MAX_PAYLOAD_BYTES, canonical_bytes
 from src.project_data.paths import ProjectPaths
-from tools.mds_station_data import export_station, main, prepare_station
+from tools.mds_station_data import export_station, main, prepare_station, upgrade_station
 
 
 @pytest.fixture
@@ -219,7 +219,7 @@ def test_nested_rollback_replay_and_export_guard(station, tmp_path):
     assert export_station(paths, tmp_path / "rollback").is_dir()
 
 
-def test_serialized_writers_and_consistent_read_pair(station):
+def test_serialized_writers_and_consistent_station_snapshot(station):
     source, paths, _, _ = station
     store = ActiveStationStore(prepare_station(source, paths), paths.mode)
     other = ActiveStationStore(paths.active_station, paths.mode)
@@ -239,10 +239,12 @@ def test_serialized_writers_and_consistent_read_pair(station):
         list(pool.map(increment, range(4)))
     assert store.read("fleet")[0]["counter"] == 48
     staged, finish = Event(), Event()
+    updated_origin = {"version": 2, "lat": 0.0, "lon": 0.0, "alt": 25, "alt_source": "manual"}
 
     def writer():
         with other.transaction():
             other.write("fleet", [])
+            other.write_origin(updated_origin)
             staged.set()
             assert finish.wait(5)
             other.write("swarm", [])
@@ -254,10 +256,12 @@ def test_serialized_writers_and_consistent_read_pair(station):
                 assert store.read("fleet")[0]["counter"] == 48
                 finish.set()
                 assert store.read("swarm") == [{"counter": 48}]
+                assert store.read_origin() is None
         finally:
             finish.set()
         result.result()
     assert store.read_pair() == ([], [])
+    assert store.read_origin() == updated_origin
 
 
 @pytest.mark.parametrize("commit", [False, True])
@@ -293,3 +297,124 @@ def test_concurrent_exports_and_prepares_publish_once(station, tmp_path):
             futures = [pool.submit(operation, *args) for _ in range(2)]
         assert sum(isinstance(f.exception(), FileExistsError) for f in futures) == 1
         assert sum(f.exception() is None for f in futures) == 1
+
+
+def test_origin_override_is_mode_local_and_round_trips_metadata(station, tmp_path):
+    source, sitl, *_ = station
+    real = ProjectPaths(sitl.root, "real")
+    for name in ("config", "swarm"):
+        (source / (name + ".json")).write_text("[]")
+    (source / "data").mkdir()
+    override = source / "data/origin.json"
+    original = {"lat": "0", "lon": 1, "alt": -4, "version": 2, "timestamp": 1700000000000,
+                "alt_source": "manual", "reference_pos_id": 7, "site": {"name": "A", "tags": [False, 1]}}
+    original_bytes = json.dumps(original, indent=4).encode()
+    override.write_bytes(original_bytes)
+    real_store = ActiveStationStore(prepare_station(source, real), "real")
+    assert real_store.read_origin() == original
+    assert override.read_bytes() == original_bytes
+    override.unlink()
+    fallback = source / "data/origin.sitl.default.json"
+    fallback.write_text(json.dumps({**original, "alt_source": "sitl_default"}))
+    sitl_store = ActiveStationStore(prepare_station(source, sitl), "sitl")
+    assert sitl_store.read_origin() is None
+    exported_default = export_station(sitl, tmp_path / "default")
+    assert not (exported_default / "data").exists()
+
+    updated = {**original, "lat": 2}
+    real_store.write_origin(updated)
+    assert sitl_store.read_origin() is None
+    exported = export_station(real, tmp_path / "custom")
+    assert json.loads((exported / "data/origin.json").read_bytes()) == updated
+    restored_path = prepare_station(exported, ProjectPaths(tmp_path / "restored", "real"))
+    assert ActiveStationStore(restored_path, "real").read_origin() == updated
+
+
+@pytest.mark.parametrize("text", [
+    "null", '{"lat":0,"lon":1}', '{"lat":0,"lon":1,"version":3}', '{"lat":91,"lon":1,"version":2}',
+    '{"lat":0,"lat":1,"lon":1,"version":2}', '{"lat":0,"lon":1,"version":2,"extra":NaN}',
+    '{"lat":0,"lon":1,"version":2,"timestamp":999999999999999999999999}',
+])
+def test_prepare_refuses_invalid_origin_without_changing_source(station, text):
+    source, paths, *_ = station
+    (source / "data").mkdir()
+    override = source / "data/origin.json"
+    override.write_text(text)
+    with pytest.raises(ValueError):
+        prepare_station(source, paths)
+    assert not paths.active_station.exists()
+    assert override.read_text() == text
+
+
+def test_previous_schema_upgrade_preserves_current_database_and_is_retryable(station, tmp_path, monkeypatch):
+    source, paths, fleet, swarm = station
+    path = prepare_station(source, paths)
+    store = ActiveStationStore(path, paths.mode)
+    fleet[0]["callsign"] = "Saved after initial cutover"
+    store.write("fleet", fleet)
+    store.record_receipt("prior-replacement", {"registered": True})
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("DROP TABLE origin")
+        db.execute("PRAGMA user_version=1")
+    (source / "data").mkdir()
+    override = source / "data/origin.json"
+    override.write_text('{"lat":1,"lon":1,"version":1}')
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="upgrade"):
+        ActiveStationStore(path, paths.mode)
+    with pytest.raises(ValueError, match="version 2"):
+        upgrade_station(source, paths)
+    assert path.read_bytes() == before
+    origin = {"lat": 1, "lon": 1, "version": 2, "alt": 0, "alt_source": "manual", "field": {"id": 8}}
+    override.write_text(json.dumps(origin))
+    with monkeypatch.context() as patch:
+        def interrupt(store):
+            raise RuntimeError("interrupt schema verification")
+        patch.setattr(ActiveStationStore, "read_origin", interrupt)
+        with pytest.raises(RuntimeError):
+            upgrade_station(source, paths)
+    assert path.read_bytes() == before
+    assert main(["upgrade", "--mode", paths.mode, "--station-root", str(source), "--data-root", str(paths.root)]) == 0
+    upgraded = ActiveStationStore(path, paths.mode)
+    assert upgraded.read_origin() == origin
+    assert upgraded.read_pair() == (fleet, swarm)
+    assert upgraded.pending_receipts() == {"prior-replacement": {"registered": True}}
+    assert not list(tmp_path.glob("**/*-journal"))
+    override.write_text("incomplete legacy file after cutover")
+    after = path.read_bytes()
+    assert upgrade_station(source, paths) == path
+    assert path.read_bytes() == after
+
+
+def test_invalid_stored_origin_does_not_become_a_missing_override(station, tmp_path):
+    source, paths, *_ = station
+    path = prepare_station(source, paths)
+    store = ActiveStationStore(path, paths.mode)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE origin SET payload='null'")
+    with pytest.raises(ValueError, match="origin"):
+        store.read_origin()
+    with pytest.raises(ValueError, match="origin"):
+        export_station(paths, tmp_path / "export")
+    assert not (tmp_path / "export").exists()
+
+
+def test_competing_schema_upgrades_adopt_exactly_one_override(station):
+    source, paths, *_ = station
+    path = prepare_station(source, paths)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("DROP TABLE origin")
+        db.execute("PRAGMA user_version=1")
+    start = Barrier(2)
+    adopted = []
+
+    def upgrade(site):
+        def read_source():
+            adopted.append(site)
+            return {"lat": 0, "lon": 0, "version": 2, "site": site}
+        start.wait(timeout=5)
+        ActiveStationStore.upgrade_from_v1(path, paths.mode, read_source)
+
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(upgrade, ["A", "B"]))
+    assert [ActiveStationStore(path, paths.mode).read_origin()["site"]] == adopted

@@ -4,7 +4,7 @@ import csv
 import io
 import math
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Response
@@ -30,18 +30,22 @@ _LAUNCH_POSITION_FORMATS = {"json", "csv", "kml"}
 
 def _coerce_origin_timestamp_ms(origin: dict[str, Any]) -> int | None:
     timestamp = origin.get("timestamp")
+    if type(timestamp) is int:
+        return timestamp if timestamp >= 0 else None
     if not timestamp:
         return None
 
     try:
         return int(datetime.fromisoformat(timestamp).timestamp() * 1000)
-    except (TypeError, ValueError):
-        return int(time.time() * 1000)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
 
 
-def _validate_origin(origin: dict[str, Any] | None, *, detail: str, status_code: int) -> dict[str, Any]:
+def _validate_origin(
+    origin: dict[str, Any] | None, *, detail: str, status_code: int, headers: dict[str, str] | None = None,
+) -> dict[str, Any]:
     if not origin or origin.get("lat") in ("", None) or origin.get("lon") in ("", None):
-        raise HTTPException(status_code=status_code, detail=detail)
+        raise HTTPException(status_code=status_code, detail=detail, headers=headers)
     return origin
 
 
@@ -240,14 +244,18 @@ def create_origin_router(deps: Any) -> APIRouter:
         }
 
     @router.get("/api/v1/origin", response_model=OriginResponse, tags=["Origin"])
-    async def get_origin():
+    async def get_origin(response: Response):
         """Get current origin coordinates."""
         try:
+            storage = "files" if deps.active_station_store() is None else "sqlite"
+            headers = {"X-MDS-Origin-Storage": storage}
             origin = _validate_origin(
                 deps.load_origin(),
                 detail="Origin not set",
                 status_code=404,
+                headers=headers,
             )
+            response.headers.update(headers)
             return _build_origin_response(origin)
         except HTTPException:
             raise
@@ -271,7 +279,6 @@ def create_origin_router(deps: Any) -> APIRouter:
                     "reference_hw_id": reference["hw_id"],
                     "reference_pos_id": reference["pos_id"],
                     "reference_position_timestamp_ms": reference["position_timestamp_ms"],
-                    "timestamp": datetime.now().isoformat(),
                     "version": 2,
                 }
             else:
@@ -280,18 +287,11 @@ def create_origin_router(deps: Any) -> APIRouter:
                     "lon": origin_req.lon,
                     "alt": float(origin_req.alt),
                     "alt_source": "manual",
-                    "timestamp": datetime.now().isoformat(),
                     "version": 2,
                 }
+            origin_data["timestamp"] = datetime.now(timezone.utc).isoformat()
             deps.save_origin(origin_data)
-
-            return OriginResponse(
-                lat=float(origin_data["lat"]),
-                lon=float(origin_data["lon"]),
-                alt=float(origin_data["alt"]),
-                timestamp=int(time.time() * 1000),
-                source=str(origin_data["alt_source"]),
-            )
+            return _build_origin_response(origin_data)
         except HTTPException:
             raise
         except Exception as exc:
@@ -306,9 +306,9 @@ def create_origin_router(deps: Any) -> APIRouter:
             has_origin = bool(origin and origin.get("lat") not in ("", None) and origin.get("lon") not in ("", None))
 
             return GPSGlobalOriginResponse(
-                latitude=float(origin.get("lat", 0)) if origin else 0,
-                longitude=float(origin.get("lon", 0)) if origin else 0,
-                altitude=float(origin.get("alt", 0)) if origin else 0,
+                latitude=float(origin["lat"]) if has_origin else 0,
+                longitude=float(origin["lon"]) if has_origin else 0,
+                altitude=float(origin.get("alt", 0)) if has_origin else 0,
                 has_origin=has_origin,
             )
         except Exception as exc:

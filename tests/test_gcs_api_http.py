@@ -786,6 +786,13 @@ class TestHeartbeatEndpoints:
 class TestOriginEndpoints:
     """Test origin management endpoints"""
 
+    @patch('app_fastapi.load_origin', return_value={'lat': '', 'lon': ''})
+    @patch('app_fastapi.active_station_store', return_value=object())
+    def test_origin_unset_preserves_backend_header_in_error_response(self, _store, _load, test_client):
+        response = test_client.get("/api/v1/origin")
+        assert response.status_code == 404
+        assert response.headers["X-MDS-Origin-Storage"] == "sqlite"
+
     @patch('app_fastapi.load_origin')
     def test_get_origin(self, mock_load, test_client, mock_origin):
         """Test GET /api/v1/origin"""

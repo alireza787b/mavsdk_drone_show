@@ -11,7 +11,7 @@ from src.project_data.contracts import canonical_bytes, content_digest
 from src.project_data.resources import configuration_schema_version
 from src.project_data.service import ProjectService
 
-from .station_sources import Inspection, StationPair, inspect_station
+from .station_sources import Inspection, ActiveStationInputs, inspect_station
 
 
 MAX_DIFFERENCES = 50
@@ -82,8 +82,8 @@ def _report_plan_limit(inputs, message):
 
 
 def review_station(code_root: Path, mode: str, *, include_custom_fields=False, prepare_copy=True,
-                   active_pair: StationPair | None = None) -> StationReview:
-    inputs = inspect_station(code_root, mode, include_custom_fields=include_custom_fields, active_pair=active_pair)
+                   active_inputs: ActiveStationInputs | None = None) -> StationReview:
+    inputs = inspect_station(code_root, mode, include_custom_fields=include_custom_fields, active_inputs=active_inputs)
     inventory = StationReview(inputs, None, None)
     fleet, swarm, origin = (inputs[name].data for name in ("fleet", "swarm", "origin"))
     # First use also produces a reviewed archive. Empty/missing station inputs
@@ -132,10 +132,10 @@ def review_station(code_root: Path, mode: str, *, include_custom_fields=False, p
 
 def preview_station(code_root: Path, mode: str, project_service: ProjectService | None = None,
                     project_id: str | None = None, *, include_custom_fields=False,
-                    active_pair: StationPair | None = None) -> dict:
+                    active_inputs: ActiveStationInputs | None = None) -> dict:
     """Inspect the explicit station mode. The caller supplies its mode-scoped service."""
     review = review_station(code_root, mode, include_custom_fields=include_custom_fields,
-                            prepare_copy=project_id is None, active_pair=active_pair)
+                            prepare_copy=project_id is None, active_inputs=active_inputs)
     record = None
     if project_id is not None:
         if project_service is None:

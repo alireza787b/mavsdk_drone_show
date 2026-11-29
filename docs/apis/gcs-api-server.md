@@ -873,7 +873,7 @@ This route is distinct from `GET /api/v1/fleet/network-status`: it exposes detai
 Canonical origin routes are exposed under `/api/v1/...`.
 
 #### `GET /api/v1/origin`
-Get current origin coordinates.
+Get the current station origin. The response includes `X-MDS-Origin-Storage` with the value `files` or `sqlite`, including a 404 for an unset origin. The header identifies the selected backend. A SITL station using either backend may return the packaged default as its source.
 
 **Response:**
 ```json

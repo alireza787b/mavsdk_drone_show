@@ -39,7 +39,7 @@ MDS requires a fresh, estimator-approved current global position.
 
 ## Sources of truth
 
-- `data/origin.json`: local runtime override written by the canonical origin API
+- The station origin API reads and writes the selected GCS store. File-backed installations use `data/origin.json`. SQLite-backed installations keep the explicit override in the mode-specific active database. [Station storage and rollback](../guides/runtime-config-sources.md#active-fleet-and-formation)
 - `data/origin.sitl.default.json`: tracked stock-SITL fallback only
 - trajectory first rows: intended per-slot North/East launch offsets
 - `/api/v1/fleet/telemetry`: live per-hardware position evidence
@@ -53,7 +53,7 @@ operator state. Do not commit customer/field origin overrides as code.
 ### Manual origin
 
 Use this when the operator has independently verified WGS84 coordinates and MSL
-altitude. Mission Config sends a typed manual request and updates its local state
+altitude. The active station editor in **Mission Config → Station settings** sends a typed manual request and updates its local state
 only after the GCS confirms persistence.
 
 The UI accepts latitude or longitude equal to zero. Latitude must be in

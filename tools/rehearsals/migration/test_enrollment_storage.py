@@ -377,3 +377,53 @@ def test_returning_companion_metadata_and_address_readback(tmp_path, bwrap, mode
     journal = scratch / "commands/commands.sqlite3"
     with sqlite3.connect(f"{journal.as_uri()}?mode=ro", uri=True) as db:
         assert db.execute("SELECT count(*) FROM commands").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("mode", ["real", "sitl"])
+def test_origin_native_save_restart_and_legacy_export(tmp_path, bwrap, previous_source, mode):
+    from src.project_data.paths import ProjectPaths
+    from tools.mds_station_data import export_station, prepare_station
+
+    software = _stage_launcher(REPO, tmp_path / "software", "192.0.2.18")
+    previous = _stage_launcher(previous_source, tmp_path / "previous", "192.0.2.18")
+    if mode == "sitl":
+        for tree in (software, previous):
+            for domain in ("config", "swarm"):
+                shutil.copy2(tree / f"{domain}.json", tree / f"{domain}_sitl.json")
+    scratch = tmp_path / "origin-receipts"
+    scratch.mkdir()
+    paths = ProjectPaths(scratch / "data", mode)
+    prepare_station(software, paths)
+    auth = _probe_credentials(scratch)
+    environment = dict(auth, MDS_MODE=mode, MDS_DATA_ROOT=paths.root)
+    # Simulate an obsolete legacy coordinate left behind after preparation.
+    checkout = software / "data/origin.json"
+    old_file = json.dumps({"version": 2, "lat": 77, "lon": 76, "alt": 75, "alt_source": "manual"})
+    checkout.write_text(old_file)
+
+    def start(tree, phase, backend, status=200, edit=None):
+        return _start_launcher(
+            bwrap, tree, tree / "runtime_data", scratch, phase, {"expected_status": status},
+            settings_override=dict(environment, MDS_ACTIVE_CONFIG_BACKEND=backend),
+            probe=PROBE.with_name("origin_launcher_probe.py"), station_edit=edit,
+        )
+
+    manual = {"lat": 0.0, "lon": 0.0, "alt": 123.25}
+    update = start(software, "sqlite-save", "sqlite", status=404 if mode == "real" else 200, edit=manual)
+    if mode == "sitl":
+        assert update["before"]["source"] == "sitl_default"
+    for key, value in manual.items():
+        assert update["origin"][key] == value
+    assert update["origin"]["source"] == "manual" and update["origin"]["timestamp"] > 0
+    assert update["review_source"] == ["Active station SQLite (origin)"]
+    reopened = start(software, "sqlite-restart", "sqlite")
+    assert reopened["origin"] == reopened["before"] == update["origin"]
+    assert checkout.read_text() == old_file
+    exported = export_station(paths, tmp_path / "legacy-export")
+    shutil.copytree(exported, previous, dirs_exist_ok=True)
+    rolled_back = start(previous, "files-rollback", "files")
+    assert rolled_back["origin"] == update["origin"]
+    assert rolled_back["review_source"] == ["data/origin.json"]
+    journal = scratch / "commands/commands.sqlite3"
+    with sqlite3.connect(f"{journal.as_uri()}?mode=ro", uri=True) as db:
+        assert db.execute("SELECT count(*) FROM commands").fetchone() == (0,)
