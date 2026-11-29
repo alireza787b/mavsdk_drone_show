@@ -191,7 +191,9 @@ describe('FleetEnrollmentPage', () => {
     acceptFleetCandidate.mockResolvedValue({ data: { message: 'Enrollment saved' } });
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Enroll aircraft' }));
-    const dialog = within(screen.getByRole('dialog'));
+    const panel = screen.getByRole('dialog');
+    expect(panel.closest('.operator-console')).toBeInTheDocument();
+    const dialog = within(panel);
     const submit = dialog.getByRole('button', { name: 'Enroll aircraft' });
     expect(submit).toBeDisabled();
     expect(dialog.getByRole('radio', { name: label }).closest('label').textContent).not.toContain(interfaceName);
