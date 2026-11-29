@@ -327,6 +327,13 @@
   gap: var(--spacing-base);
 }
 
+/* Keep the native disclosure marker on expandable enrollment fields. */
+.operator-console .fleet-enrollment-dialog-content details > summary {
+  display: list-item;
+  box-sizing: border-box;
+  padding-block: var(--spacing-sm);
+}
+
 .fleet-enrollment-dialog-content__description {
   margin: 0;
   color: var(--color-text-secondary);
