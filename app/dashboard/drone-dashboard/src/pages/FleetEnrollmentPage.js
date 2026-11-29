@@ -219,6 +219,7 @@ function ActionDialog({
 
   return (
     <ConfirmDialog
+      appearance="console"
       open={isOpen}
       title={title}
       message={(
