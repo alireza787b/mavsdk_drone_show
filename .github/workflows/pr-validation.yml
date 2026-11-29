@@ -64,6 +64,7 @@ jobs:
             tests/test_git_sync_script_static.py \
             tests/test_git_sync_sdk_guard.py \
             tests/test_fleet_candidate_registry.py \
+            tests/test_drone_config_components.py \
             tests/test_gcs_fleet_candidates_routes.py \
             tests/test_heartbeat_sender.py \
             tests/test_drone_api_http.py \

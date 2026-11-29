@@ -2976,7 +2976,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "bb2c096e0af4caae72eb3ae6ec2289cdb555eadc1e9097a5677fcb36a10a22f9",
+      "content_hash": "55497449f8d0a88e0fc77c9b0798a0e9fd74746c018d98d8f64147a7372ee819",
       "heading": "Enrollment Follow-Up",
       "id": "mds.init_setup:029-01-enrollment-follow-up",
       "links": [],
@@ -2990,7 +2990,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "## Enrollment Follow-Up\n\nBootstrap and candidate announce do not finish fleet enrollment on their own.\nThe announce payload includes the node's canonical `runtime_mode` from\n`/etc/mds/node_identity.json`, so a SITL node cannot pollute the REAL enrollment\nqueue and a REAL node cannot pollute the SITL queue.\n\nIn **Fleet Enrollment**, select the detected aircraft. **Link aircraft** uses an existing project definition. **Enroll aircraft** can create a definition for a new member of the current project. Use **Replace existing slot** for a spare airframe or **Recover existing node** when the same airframe returns with a rebuilt companion.\n\nReview one control address for this station. Current LAN and VPN IPv4 addresses appear by interface when a recent heartbeat reports the same companion UUID, hardware ID and runtime mode as its bootstrap announcement. When one option is clear, review it under **Control address** and use **Change** to pick another. Choose the interface reachable from the station. If the interface list is empty, you can choose the saved aircraft address or enter a custom address you have verified. Older companions can still show their single reported address. Inspect the saved station record and check the aircraft’s reported settings in Fleet Ops. [Mission Config and enrollment recovery](project-setup.md)\n\nCheck the installation log:\n\n```bash\ncat /var/log/mds/mds_init.log\n```",
+      "text": "## Enrollment Follow-Up\n\nBootstrap and candidate announce do not finish fleet enrollment on their own.\nThe announce payload includes the node's canonical `runtime_mode` from\n`/etc/mds/node_identity.json`, so a SITL node cannot pollute the REAL enrollment\nqueue and a REAL node cannot pollute the SITL queue.\n\nIn **Fleet Enrollment**, select the detected aircraft. **Link aircraft** uses an existing project definition. **Enroll aircraft** can create a definition for a new member of the current project. Use **Replace existing slot** for a spare airframe or **Recover existing node** when the same airframe returns with a rebuilt companion.\n\nReview one control address for this station. Current LAN and VPN IPv4 addresses appear by interface when a recent heartbeat reports the same companion UUID, hardware ID and runtime mode as its bootstrap announcement. When one option is clear, review it under **Control address** and use **Change** to pick another. Choose the interface reachable from the station. If the interface list is empty, you can choose the saved aircraft address or enter a custom address you have verified. Older companions can still show their single reported address. Inspect the saved station record and check the aircraft’s reported settings in Fleet Ops. [Mission Config and enrollment recovery](project-setup.md)\n\nEnrollment measures last contact on the station clock when it receives an accepted heartbeat. The timestamp of an interface observation is checked separately. A companion can be online while its interface list is stale. A returning companion can report a new IP while its enrolled control address stays the same.\n\nCheck the installation log:\n\n```bash\ncat /var/log/mds/mds_init.log\n```",
       "title": "MDS init setup"
     },
     {
@@ -3119,7 +3119,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "de5d5c4cba3ef17644787f3287569c4ce1bbe8646b689da757420379d3e548c0",
+      "content_hash": "be0d52cdd91e65f196f19e7412bc594b59efcbdc28b63fde0a0060cf9a6b378e",
       "heading": "Source Of Truth",
       "id": "mds.init_setup:035-01-source-of-truth",
       "links": [],
@@ -3133,7 +3133,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "### Source Of Truth\n\nUse these ownership rules consistently:\n\n- **Mission Config** saves the current project’s planned roster, formation and origin in SQLite.\n- The real station uses `config.json` for active membership and `swarm.json` for its applied formation. SITL uses its mode-specific files.\n- `Fleet Enrollment`: canonical workflow that mutates `config.json` for accept / replace / recover\n- `/etc/mds/local.env`: node-local runtime identity and GCS routing source of truth on each companion computer\n- `src/params.py`: fallback defaults only; not the normal operator customization point for real hardware\n- See [Runtime Config Sources](runtime-config-sources.md) for the full precedence table and ownership model.\n\nPractical consequence:\n\n- changing `MDS_GCS_IP` or `MDS_GCS_API_BASE_URL` belongs in `/etc/mds/local.env`\n- enrolling a new node belongs in `Fleet Enrollment`, which updates `config.json`\n- replacing a failed airframe also belongs in `Fleet Enrollment`; replacement rewrites the affected `config.json` row and any relevant `swarm.json` references\n- editing `src/params.py` should be reserved for code-level defaults that apply repo-wide, not for per-deployment runtime state",
+      "text": "### Source Of Truth\n\nUse these ownership rules consistently:\n\n- **Mission Config** saves the current project’s planned roster, formation and origin in SQLite.\n- The station's active backend owns its membership and applied formation. File installations use `config.json` and `swarm.json` in REAL and their `_sitl.json` variants in SITL. A prepared SQLite installation uses the external active database for its mode.\n- **Fleet Enrollment** records physical enrollment and writes the active station backend on accept, replace or recover.\n- `/etc/mds/local.env`: node-local runtime identity and GCS routing source of truth on each companion computer\n- `src/params.py`: fallback defaults only; not the normal operator customization point for real hardware\n- See [Runtime Config Sources](runtime-config-sources.md) for the full precedence table and ownership model.\n\nPractical consequence:\n\n- changing `MDS_GCS_IP` or `MDS_GCS_API_BASE_URL` belongs in `/etc/mds/local.env`\n- enrolling a new node belongs in **Fleet Enrollment**\n- replacing a failed airframe in **Fleet Enrollment** updates its active fleet row and the affected formation references\n- editing `src/params.py` should be reserved for code-level defaults that apply repo-wide, not for per-deployment runtime state",
       "title": "MDS init setup"
     },
     {
@@ -17878,7 +17878,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 43,
-      "content_hash": "ab1a9abbcfa171b09fb16353e4307f41c5b44a3124934c557df725b8ca067ad5",
+      "content_hash": "092dda3807f6a8522d510b9929ea49a21127c50b693b912fbdb12c756a68a8b1",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",

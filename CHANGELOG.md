@@ -9,6 +9,9 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Enrollment measures last contact with the station clock, including when a returning companion has the wrong time.
+- The optional companion configuration download preserves its previous cache if the request fails or the downloaded file cannot supply that aircraft's entry.
+
 - Fleet Enrollment offers current LAN and VPN interface addresses from identified
   companions alongside saved and custom addresses. It saves one operator-selected
   control address and checks its current ownership. Older companions can still

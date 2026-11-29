@@ -101,18 +101,6 @@ def _normalize_runtime_mode(value: Any) -> Optional[str]:
     return None
 
 
-def _normalize_timestamp_ms(value: Any, fallback_ms: Optional[int] = None) -> int:
-    if value is None:
-        return fallback_ms or _now_ms()
-    try:
-        numeric = float(value)
-    except (TypeError, ValueError):
-        return fallback_ms or _now_ms()
-    if numeric < 10_000_000_000:
-        numeric *= 1000.0
-    return int(numeric)
-
-
 def _normalize_hw_id_int(value: Any) -> int:
     try:
         normalized = int(str(value).strip())
@@ -200,10 +188,24 @@ class FleetCandidateRegistry:
             if station_store is not None and (self.events_path.exists() or station_store.has_replacement_history()):
                 raise FileNotFoundError("Fleet candidate registry is missing. Restore the installation registry.")
             self._persist_state_locked()
-        self._load_state()
+        saved_at = self._load_state()
         self._deliver_replacements_locked()
+        # Older registries stored node time. A contact later than the station's
+        # save time is impossible. Reconcile exact replacement receipts first.
+        corrected = False
+        if isinstance(saved_at, int) and saved_at > 0:
+            for record in self._candidates.values():
+                for field in ("first_seen", "last_seen", "last_announce"):
+                    if (record.get(field) or 0) > saved_at:
+                        record[field] = saved_at
+                        corrected = True
+                if (record.get("last_heartbeat") or 0) > saved_at:
+                    record["last_heartbeat"] = None
+                    corrected = True
+        if corrected:
+            self._persist_state_locked()
 
-    def _load_state(self) -> None:
+    def _load_state(self) -> int | None:
         if self._station_store is None:
             payload = load_json(str(self.state_path))
         else:
@@ -229,6 +231,7 @@ class FleetCandidateRegistry:
                 continue
             loaded[candidate_id] = record.model_dump(mode="json", exclude=_LIVE_ENDPOINT_FIELDS)
         self._candidates = loaded
+        return payload.get("updated_at") if isinstance(payload, dict) else None
 
     def _store_candidate_locked(self, record: FleetCandidateRecord) -> None:
         self._candidates[record.candidate_id] = record.model_dump(mode="json", exclude=_LIVE_ENDPOINT_FIELDS)
@@ -516,8 +519,8 @@ class FleetCandidateRegistry:
         heartbeat_age_sec = None
         heartbeat_status = "unknown"
         thresholds = resolve_presence_thresholds()
-        if last_heartbeat:
-            heartbeat_age_sec = max(0, int((now_ms - int(last_heartbeat)) / 1000))
+        if last_heartbeat and last_heartbeat <= now_ms:
+            heartbeat_age_sec = (now_ms - last_heartbeat) // 1000
             if heartbeat_age_sec <= thresholds.live_sec:
                 heartbeat_status = "online"
             elif heartbeat_age_sec <= thresholds.stale_sec:
@@ -587,15 +590,14 @@ class FleetCandidateRegistry:
         if not hw_id:
             return None
 
-        timestamp_ms = _normalize_timestamp_ms(heartbeat.get("timestamp"))
         heartbeat_ip = _normalize_ip(heartbeat.get("ip"))
         runtime_mode = _normalize_runtime_mode(heartbeat.get("runtime_mode"))
-        now_ms = _now_ms()
-        report = _heartbeat_endpoint_report(heartbeat, hw_id, runtime_mode, now_ms)
         network = heartbeat.get("network_info")
         has_endpoint_metadata = isinstance(network, dict) and "enrollment_endpoints" in network
 
         with self._reconciled():
+            now_ms = _now_ms()
+            report = _heartbeat_endpoint_report(heartbeat, hw_id, runtime_mode, now_ms)
             config_entries = load_config()
             configured_hw_ids, _configured_ips = self._configured_maps(config_entries)
             candidate_key = None
@@ -624,7 +626,7 @@ class FleetCandidateRegistry:
                     runtime_mode=runtime_mode,
                     hw_id=hw_id,
                     node_uuid=None,
-                    first_seen=timestamp_ms,
+                    first_seen=now_ms,
                 )
                 is_new_candidate = True
 
@@ -638,8 +640,9 @@ class FleetCandidateRegistry:
             previous_state = _normalize_string(record.get("registration_state")) or FleetCandidateState.PENDING_OPERATOR_REVIEW.value
             record["hw_id"] = hw_id
             record["runtime_mode"] = runtime_mode or record.get("runtime_mode")
-            record["last_seen"] = max(timestamp_ms, record.get("last_seen") or 0)
-            record["last_heartbeat"] = now_ms if report is not None else timestamp_ms
+            record["first_seen"] = min(record["first_seen"], now_ms)
+            record["last_seen"] = now_ms
+            record["last_heartbeat"] = now_ms
 
             reported_pos_id = _normalize_string(heartbeat.get("pos_id"))
             detected_pos_id = _normalize_string(heartbeat.get("detected_pos_id"))
@@ -674,12 +677,12 @@ class FleetCandidateRegistry:
             return refreshed
 
     def announce_candidate(self, request: FleetCandidateAnnounceRequest, *, load_config) -> FleetCandidateRecord:
-        timestamp_ms = _normalize_timestamp_ms(request.timestamp)
         hw_id = _normalize_string(request.hw_id)
         node_uuid = _normalize_string(request.node_uuid)
         hostname = _normalize_string(request.hostname)
         runtime_mode = _normalize_runtime_mode(request.runtime_mode)
         with self._reconciled():
+            now_ms = _now_ms()
             config_entries = load_config()
             candidate_key = self._find_candidate_key_locked(
                 node_uuid=node_uuid,
@@ -693,7 +696,7 @@ class FleetCandidateRegistry:
                     runtime_mode=runtime_mode,
                     hw_id=hw_id,
                     node_uuid=node_uuid,
-                    first_seen=timestamp_ms,
+                    first_seen=now_ms,
                 )
             )
             previous_state = _normalize_string(record.get("registration_state")) or FleetCandidateState.PENDING_OPERATOR_REVIEW.value
@@ -718,8 +721,9 @@ class FleetCandidateRegistry:
                     "mavlink_routing_mode": _normalize_string(request.mavlink_routing_mode) or record.get("mavlink_routing_mode"),
                     "mavlink_input_type": _normalize_string(request.mavlink_input_type) or record.get("mavlink_input_type"),
                     "mavlink_input_device": _normalize_string(request.mavlink_input_device) or record.get("mavlink_input_device"),
-                    "last_seen": timestamp_ms,
-                    "last_announce": timestamp_ms,
+                    "first_seen": min(record["first_seen"], now_ms),
+                    "last_seen": now_ms,
+                    "last_announce": now_ms,
                 }
             )
             if record.get("primary_control_ip"):

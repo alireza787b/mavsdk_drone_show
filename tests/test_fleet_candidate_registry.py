@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -604,3 +605,49 @@ def test_recovery_of_existing_hardware_keeps_previous_uuid_history(tmp_path):
     registry.recover_candidate(returning.candidate_id, FleetCandidateRecoverRequest(), **callbacks)
     assert fleet[0]["ip"] == "192.168.1.102"
     assert registry.get_candidate(original.candidate_id, load_config=lambda: fleet).node_uuid == "old-companion"
+
+
+@pytest.mark.parametrize("skew", [-86_400_000, 86_400_000])
+def test_candidate_contact_uses_station_time(tmp_path, monkeypatch, skew):
+    now = 1_800_000_000_000
+    monkeypatch.setattr("fleet_candidates._now_ms", lambda: now)
+    registry = FleetCandidateRegistry(str(tmp_path / "candidates.json"), str(tmp_path / "events.jsonl"))
+    load = lambda: []
+    candidate = registry.announce_candidate(FleetCandidateAnnounceRequest(
+        node_uuid="companion-a", hw_id="101", runtime_mode="real", timestamp=now + skew,
+    ), load_config=load)
+    assert candidate.first_seen == candidate.last_seen == candidate.last_announce == now
+    now += 1000
+    packet = dict(hw_id="101", runtime_mode="real", timestamp=now + skew)
+    candidate = registry.observe_heartbeat(packet, load_config=load)
+    assert candidate.last_seen == candidate.last_heartbeat == now
+    assert candidate.heartbeat_status == "online"
+    assert candidate.endpoint_report is None
+    now += 86_400_000
+    assert registry.get_candidate(candidate.candidate_id, load_config=load).heartbeat_status == "offline"
+
+    now += 1000
+    legacy = registry.observe_heartbeat(dict(hw_id="102", runtime_mode="real", timestamp=now + skew), load_config=load)
+    assert legacy.first_seen == legacy.last_seen == legacy.last_heartbeat == now
+
+
+def test_legacy_future_contact_cannot_come_online_after_restart(tmp_path, monkeypatch):
+    saved_at = 1_800_000_000_000
+    now = saved_at + 86_400_000
+    monkeypatch.setattr("fleet_candidates._now_ms", lambda: now)
+    path = tmp_path / "candidates.json"
+    path.write_text(json.dumps({"version": 1, "updated_at": saved_at, "candidates": [{
+        "candidate_id": "real:companion-a", "node_uuid": "companion-a", "hw_id": "101",
+        "runtime_mode": "real", "first_seen": now, "last_seen": now,
+        "last_announce": now, "last_heartbeat": now,
+        "registration_state": "pending_operator_review",
+    }]}))
+    registry = FleetCandidateRegistry(str(path), str(tmp_path / "events.jsonl"))
+    candidate = registry.get_candidate("real:companion-a", load_config=lambda: [])
+    assert candidate.heartbeat_status == "unknown"
+    assert candidate.last_heartbeat is None
+    assert candidate.first_seen == candidate.last_seen == candidate.last_announce == saved_at
+    returned = registry.observe_heartbeat(dict(hw_id="101", runtime_mode="real", timestamp=saved_at),
+                                          load_config=lambda: [])
+    assert returned.last_heartbeat == returned.last_seen == now
+    assert returned.heartbeat_status == "online"

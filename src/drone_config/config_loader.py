@@ -14,6 +14,8 @@ This module provides stateless methods for:
 import csv
 import logging
 import os
+import stat
+import tempfile
 from typing import Dict, Optional, Any
 
 import requests
@@ -84,7 +86,7 @@ class ConfigLoader:
         """
         try:
             import json
-            with open(filename, 'r') as f:
+            with open(filename, 'rb') as f:
                 data = json.load(f)
             entries = ConfigLoader._extract_entries(data, filename)
             if not isinstance(entries, list):
@@ -116,16 +118,42 @@ class ConfigLoader:
         """
         logger.info(f"Loading configuration from {url}...")
         try:
-            response = requests.get(url)
+            response = requests.get(url, timeout=Params.HTTP_REQUEST_TIMEOUT)
 
             if response.status_code != 200:
                 logger.error(f'Error downloading file: {response.status_code} {response.reason}')
                 return None
 
-            with open(local_filename, 'w') as f:
-                f.write(response.text)
+            # Keep the old cache available until its replacement has been read
+            # successfully. Resolve existing symlinks so they stay in place.
+            cache_path = os.path.realpath(local_filename)
+            try:
+                cache_mode = os.stat(cache_path).st_mode
+                if not stat.S_ISREG(cache_mode):
+                    raise ValueError(f'Online configuration cache is not a regular file: {local_filename}')
+                cache_mode = stat.S_IMODE(cache_mode)
+            except FileNotFoundError:
+                cache_mode = None
 
-            return ConfigLoader.read_file(local_filename, 'online config', hw_id)
+            temporary_path = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=os.path.dirname(cache_path), delete=False) as stream:
+                    temporary_path = stream.name
+                    stream.write(response.content)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+
+                config = ConfigLoader.read_file(temporary_path, 'online config', hw_id)
+                if config is None:
+                    return None
+                if cache_mode is not None:
+                    os.chmod(temporary_path, cache_mode)
+                os.replace(temporary_path, cache_path)
+                temporary_path = None
+                return config
+            finally:
+                if temporary_path is not None:
+                    os.unlink(temporary_path)
 
         except Exception as e:
             logger.error(f"Failed to load online configuration: {e}")

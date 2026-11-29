@@ -66,7 +66,13 @@ python tools/mds_station_data.py export --mode sitl --data-root /path/to/station
 
 Install **both** exported JSON files in the stopped file-based release, retain the same physical enrollment registry and journal, select `files` and verify both resources after restart. The original checkout files represent the earlier cutover point. If export reports pending replacement delivery, restart the SQLite-backed station with its enrollment registry, resolve the reported error and stop it before exporting again. Repeat preparation and export separately for REAL and SITL where used.
 
-Companion-local caches and standalone tools that directly open the native files still require their own data. Use the stopped-station export for a controlled file-based handoff. Preparing this GCS store does not deliver files to returning devices. [Mission Config](project-setup.md)
+### What a returning companion reads
+
+The default companion reader loads its aircraft row from local `config.json` (REAL) or `config_sitl.json` (SITL) at startup. If you edit a callsign on the GCS while the companion is offline, its next heartbeat confirms contact. The companion can still be using the old callsign. The station also keeps its enrolled address when the companion reports a different one. Review the observed address before changing the binding. [Mission Config](project-setup.md)
+
+For a file-based handoff, export the active pair for the correct mode with the station stopped. Install the reviewed pair on the stopped companion, then restart its reader and check the value it loaded. The Enrollment online indicator only measures contact.
+
+The optional URL reader requires both `MDS_LOCAL_CONFIG_MODE=false` and an explicit `MDS_CONFIG_URL`. It sends no station credential. It replaces its existing cache only after the response parses and contains the requested hardware ID. A failed read leaves the old cache on disk and reports failure to the caller.
 
 Allow a pending Enrollment **Replace** to finish on the original mode and storage before exporting or switching backends. The fleet, applied formation and replacement decision commit together. After an interruption, the station completes the corresponding registry entry and event on restart.
 

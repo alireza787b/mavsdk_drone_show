@@ -44,7 +44,30 @@ def _wait_for_health(server):
     raise AssertionError(f"GCS did not become healthy, launcher status: {server.poll()}")
 
 
-def main():
+def inspect_enrollment(software, scratch, request, payload, edit):
+    result = request("GET", f"{CANDIDATES}?include_inactive=true")
+    assert result["runtime_mode_filter"] == "real"
+    candidates = {entry["candidate_id"]: entry for entry in result["candidates"]}
+    announced = request("POST", f"{CANDIDATES}/announce", payload) if payload else None
+    station = None
+    if edit is not None:
+        fleet_url, formation_url = "/api/v1/config/fleet", "/api/v1/config/swarm"
+        if edit:
+            fleet = request("GET", fleet_url)
+            fleet[0]["callsign"] = edit["callsign"]
+            request("PUT", fleet_url, fleet)
+            request("PUT", formation_url, {"assignments": edit["assignments"]})
+            if announced:
+                replace_url = f"{CANDIDATES}/{announced['candidate_id']}/replace"
+                replacement = {"target_hw_id": int(fleet[0]["hw_id"])}
+                for _ in range(2):
+                    saved = request("POST", replace_url, replacement)
+                    assert saved["candidate"]["resolution"] == "replaced_existing"
+        station = {"fleet": request("GET", fleet_url), "formation": request("GET", formation_url)}
+    return {"candidates": candidates, "announced": announced, "station": station}
+
+
+def main(inspect=inspect_enrollment):
     software, backing, phase, scratch, host_network, raw_payload, raw_station_edit = sys.argv[1:]
     software = Path(software)
     scratch = Path(scratch)
@@ -69,27 +92,7 @@ def main():
             health = _wait_for_health(server)
             if credential.exists():
                 _request("GET", CANDIDATES, expected=401)
-            result = request("GET", f"{CANDIDATES}?include_inactive=true")
-            assert result["runtime_mode_filter"] == "real"
-            candidates = {entry["candidate_id"]: entry for entry in result["candidates"]}
-            payload = json.loads(raw_payload)
-            announced = request("POST", f"{CANDIDATES}/announce", payload) if payload else None
-            edit = json.loads(raw_station_edit)
-            station = None
-            if edit is not None:
-                fleet_url, formation_url = "/api/v1/config/fleet", "/api/v1/config/swarm"
-                if edit:
-                    fleet = request("GET", fleet_url)
-                    fleet[0]["callsign"] = edit["callsign"]
-                    request("PUT", fleet_url, fleet)
-                    request("PUT", formation_url, {"assignments": edit["assignments"]})
-                    if announced:
-                        replace_url = f"{CANDIDATES}/{announced['candidate_id']}/replace"
-                        replacement = {"target_hw_id": int(fleet[0]["hw_id"])}
-                        for _ in range(2):
-                            saved = request("POST", replace_url, replacement)
-                            assert saved["candidate"]["resolution"] == "replaced_existing"
-                station = {"fleet": request("GET", fleet_url), "formation": request("GET", formation_url)}
+            receipt = inspect(software, scratch, request, json.loads(raw_payload), json.loads(raw_station_edit))
         finally:
             if server.poll() is None:
                 server.terminate()
@@ -109,9 +112,7 @@ def main():
         "backing_path": backing,
         "launcher_exit_status": server.returncode,
         "health": health,
-        "candidates": candidates,
-        "announced": announced,
-        "station": station,
+        **receipt,
         "authenticated": credential.exists(),
     }))
 

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 
@@ -28,11 +29,11 @@ def _stage_software(source, destination):
     return destination
 
 
-def _start_registry(bwrap, software, backing, action, control_ip="203.0.113.18"):
+def _start_registry(bwrap, software, backing, action, control_ip="203.0.113.18", *, mode="real"):
     child = subprocess.run(
         [bwrap, "--unshare-user", "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev",
          "--bind", str(backing), str(software / "runtime_data"), "--",
-         sys.executable, "-I", "-B", str(PROBE), str(software), str(backing), action, control_ip],
+         sys.executable, "-I", "-B", str(PROBE), str(software), str(backing), action, control_ip, mode],
         capture_output=True, text=True, timeout=30,
     )
     assert child.returncode == 0, child.stderr
@@ -164,7 +165,7 @@ def _stage_launcher(source, destination, control_ip):
     return software
 
 
-def _start_launcher(bwrap, software, backing, scratch, phase, payload=None, *, settings_override=None, station_edit=None):
+def _start_launcher(bwrap, software, backing, scratch, phase, payload=None, *, settings_override=None, station_edit=None, probe=LAUNCHER_PROBE):
     env_file = scratch / "gcs.env"
     local_env = scratch / "local.env"
     local_env.touch()
@@ -187,7 +188,7 @@ def _start_launcher(bwrap, software, backing, scratch, phase, payload=None, *, s
             "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/run",
             "--bind", str(backing), str(software / "runtime_data"),
             "--bind", str(scratch), str(scratch), "--chdir", str(software), "--",
-            sys.executable, "-I", "-B", str(LAUNCHER_PROBE), str(software), str(backing),
+            sys.executable, "-I", "-B", str(probe), str(software), str(backing),
             phase, str(scratch), os.readlink("/proc/self/ns/net"), json.dumps(payload), json.dumps(station_edit),
         ],
         env={
@@ -266,10 +267,27 @@ def test_native_enrollment_launcher_upgrade_and_restart(tmp_path, bwrap, previou
     (scratch / "storage.json").write_text(json.dumps(storage_receipt, indent=2) + "\n")
 
 
-def test_native_launcher_active_station_sqlite_cutover_and_legacy_export(tmp_path, bwrap, previous_source):
+def _probe_credentials(scratch, *, include_companion=False):
     from dataclasses import replace
-    from src.project_data.paths import ProjectPaths
     from src.security.auth import AuthSettings, AuthStore
+
+    tokens = scratch / "test-tokens.json"
+    auth = AuthStore(replace(AuthSettings.from_env(), tokens_file=tokens))
+    roles = {"probe-token": "admin"}
+    if include_companion:
+        roles["companion-token"] = "drone"
+    for filename, role in roles.items():
+        issued = auth.create_token(f"loopback-{role}", [role], ttl_seconds=600)
+        with open(scratch / filename, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
+            file.write(issued["token"])
+    return {"MDS_API_AUTH_ENABLED": "true", "MDS_API_TOKENS_FILE": tokens,
+                   "MDS_AUTH_USERS_FILE": scratch / "users.json",
+                   "MDS_AUTH_CSRF_SECRET_FILE": scratch / "csrf",
+                   "MDS_AUTH_SESSION_SECRET_FILE": scratch / "session"}
+
+
+def test_native_launcher_active_station_sqlite_cutover_and_legacy_export(tmp_path, bwrap, previous_source):
+    from src.project_data.paths import ProjectPaths
     from tools.mds_station_data import export_station, prepare_station
 
     previous = _stage_launcher(previous_source, tmp_path / "previous", "127.0.0.18")
@@ -279,15 +297,7 @@ def test_native_launcher_active_station_sqlite_cutover_and_legacy_export(tmp_pat
     scratch.mkdir()
     paths = ProjectPaths(scratch / "data", "real")
     prepare_station(previous, paths)
-    tokens = scratch / "test-tokens.json"
-    auth = AuthStore(replace(AuthSettings.from_env(), tokens_file=tokens))
-    issued = auth.create_token("loopback-rehearsal", ["admin"], ttl_seconds=600)
-    with open(scratch / "probe-token", "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
-        file.write(issued["token"])
-    credentials = {"MDS_API_AUTH_ENABLED": "true", "MDS_API_TOKENS_FILE": tokens,
-                   "MDS_AUTH_USERS_FILE": scratch / "users.json",
-                   "MDS_AUTH_CSRF_SECRET_FILE": scratch / "csrf",
-                   "MDS_AUTH_SESSION_SECRET_FILE": scratch / "session"}
+    credentials = _probe_credentials(scratch)
     selection = {**credentials, "MDS_DATA_ROOT": paths.root, "MDS_ACTIVE_CONFIG_BACKEND": "sqlite"}
     names = ["config.json", "swarm.json"]
     source_bytes = {name: (upgraded / name).read_bytes() for name in names}
@@ -313,3 +323,57 @@ def test_native_launcher_active_station_sqlite_cutover_and_legacy_export(tmp_pat
     assert rolled_back["station"] == applied
     assert rolled_back["candidates"][NEW_NODE]["resolution"] == "replaced_existing"
     assert _event_keys((backing / EVENTS).read_bytes()).count(("candidate.replaced", NEW_NODE)) == 1
+
+
+@pytest.mark.parametrize("mode", ["real", "sitl"])
+def test_returning_companion_metadata_and_address_readback(tmp_path, bwrap, mode):
+    from src.project_data.paths import ProjectPaths
+    from tools.mds_station_data import export_station, prepare_station
+
+    selected = "192.0.2.18"
+    software = _stage_launcher(REPO, tmp_path / "software", selected)
+    scratch = tmp_path / "receipts"
+    node = scratch / "companion"
+    node.mkdir(parents=True)
+    suffix = "_sitl" if mode == "sitl" else ""
+    names = (f"config{suffix}.json", f"swarm{suffix}.json")
+    roster = software / names[0]
+    original = json.loads((software / "config.json").read_text())
+    if mode == "sitl":
+        shutil.copy2(software / "swarm.json", software / names[1])
+    original["drones"][0].update(callsign="Hangar 18", inventory_tag="KIT-18")
+    roster.write_text(json.dumps(original))
+    for name in names:
+        shutil.copy2(software / name, node / name)
+    shutil.copy2(roster, node / "online_config.json")
+    original_bytes = roster.read_bytes()
+    paths = ProjectPaths(scratch / "data", mode)
+    prepare_station(software, paths)
+    backing = software / "runtime_data"
+    _start_registry(bwrap, software, backing, "seed", selected, mode=mode)
+    env = {**_probe_credentials(scratch, include_companion=True),
+           "MDS_MODE": mode, "MDS_DATA_ROOT": paths.root, "MDS_ACTIVE_CONFIG_BACKEND": "sqlite"}
+    identity = {"runtime_mode": mode, "node_uuid": "rehearsal-node-18", "hw_id": "18"}
+
+    def observe(phase, edit=None):
+        return _start_launcher(bwrap, software, backing, scratch, phase, identity, settings_override=env,
+                               station_edit=edit, probe=PROBE.with_name("returning_companion_probe.py"))
+
+    offline = observe("returned", {"callsign": "Survey 18"})
+    assert offline["companion_after_heartbeat"] == original["drones"][0]
+    assert offline["station"]["callsign"] == "Survey 18"
+    assert (node / names[0]).read_bytes() == roster.read_bytes() == original_bytes
+
+    # Deliberate stopped-node maintenance handoff, using the existing exporter.
+    exported = export_station(paths, tmp_path / "export")
+    for name in names:
+        shutil.copy2(exported / name, node / name)
+    installed = observe("after-install-and-restart")
+    assert installed["companion_at_start"] == installed["companion_after_heartbeat"] == installed["station"]
+    assert installed["station"] == offline["station"]
+    assert installed["companion_at_start"]["inventory_tag"] == "KIT-18"
+    assert installed["candidate"] == offline["candidate"] == f"{mode}:rehearsal-node-18"
+    assert roster.read_bytes() == (node / "online_config.json").read_bytes() == original_bytes
+    journal = scratch / "commands/commands.sqlite3"
+    with sqlite3.connect(f"{journal.as_uri()}?mode=ro", uri=True) as db:
+        assert db.execute("SELECT count(*) FROM commands").fetchone() == (0,)

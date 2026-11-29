@@ -11,10 +11,13 @@ Tests for the modular DroneConfig package components:
 
 import pytest
 import os
+import stat
 import tempfile
+import requests
 from unittest.mock import Mock, patch, MagicMock
 
 from src.drone_config import DroneConfig, ConfigLoader, DroneConfigData, DroneState
+from src.params import Params
 
 
 class TestConfigLoader:
@@ -184,7 +187,7 @@ class TestConfigLoader:
         with patch('requests.get') as mock_get:
             mock_response = Mock()
             mock_response.status_code = 200
-            mock_response.text = json_content
+            mock_response.content = json_content.encode('utf-8')
             mock_get.return_value = mock_response
 
             result = ConfigLoader.fetch_online_config(
@@ -194,6 +197,62 @@ class TestConfigLoader:
             )
             assert result is not None
             assert result['hw_id'] == 1
+            assert local_file.read_text() == json_content
+            mock_get.assert_called_once_with('http://test.com/config.json', timeout=Params.HTTP_REQUEST_TIMEOUT)
+
+    def test_fetch_online_config_updates_symlink_target_with_existing_mode(self, tmp_path):
+        target = tmp_path / 'cached.json'
+        target.write_text('[{"hw_id": 2, "callsign": "Old"}]')
+        target.chmod(0o640)
+        cache = tmp_path / 'online_config.json'
+        cache.symlink_to(target.name)
+        body = '[{"hw_id": "2", "callsign": "Érable"}]'
+
+        with patch('requests.get', return_value=Mock(status_code=200, content=body.encode('utf-8'))):
+            assert ConfigLoader.fetch_online_config('http://test.com/config.json', str(cache), 2) == {
+                'hw_id': '2', 'callsign': 'Érable',
+            }
+
+        assert cache.is_symlink()
+        assert target.read_text() == body
+        assert stat.S_IMODE(target.stat().st_mode) == 0o640
+
+    @pytest.mark.parametrize('body', ['not JSON', '{"drones":[{"hw_id":2}', '{"drones":[{"hw_id":3}]}'])
+    def test_fetch_online_config_rejects_unusable_response_without_replacing_cache(self, tmp_path, body):
+        cache = tmp_path / 'online_config.json'
+        previous = b'{"drones":[{"hw_id":2,"callsign":"Old"}]}'
+        cache.write_bytes(previous)
+
+        with patch('requests.get', return_value=Mock(status_code=200, content=body.encode('utf-8'))):
+            assert ConfigLoader.fetch_online_config('http://test.com/config.json', str(cache), 2) is None
+
+        assert cache.read_bytes() == previous
+        assert list(tmp_path.iterdir()) == [cache]
+
+    def test_fetch_online_config_timeout_keeps_cache_without_using_it(self, tmp_path):
+        cache = tmp_path / 'online_config.json'
+        previous = b'{"drones":[{"hw_id":2,"callsign":"Old"}]}'
+        cache.write_bytes(previous)
+
+        with patch('requests.get', side_effect=requests.Timeout):
+            assert ConfigLoader.fetch_online_config('http://test.com/config.json', str(cache), 2) is None
+
+        assert cache.read_bytes() == previous
+        assert list(tmp_path.iterdir()) == [cache]
+
+    @pytest.mark.parametrize('operation', ['fsync', 'replace'])
+    def test_fetch_online_config_write_error_keeps_cache(self, tmp_path, operation):
+        cache = tmp_path / 'online_config.json'
+        previous = b'{"drones":[{"hw_id":2,"callsign":"Old"}]}'
+        cache.write_bytes(previous)
+        body = '{"drones":[{"hw_id":2,"callsign":"New"}]}'
+
+        with patch('requests.get', return_value=Mock(status_code=200, content=body.encode('utf-8'))):
+            with patch(f'src.drone_config.config_loader.os.{operation}', side_effect=OSError('write failed')):
+                assert ConfigLoader.fetch_online_config('http://test.com/config.json', str(cache), 2) is None
+
+        assert cache.read_bytes() == previous
+        assert list(tmp_path.iterdir()) == [cache]
 
     def test_fetch_online_config_http_error(self):
         """Test handling HTTP error during fetch"""

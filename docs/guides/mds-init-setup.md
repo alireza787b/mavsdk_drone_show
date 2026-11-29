@@ -469,6 +469,8 @@ In **Fleet Enrollment**, select the detected aircraft. **Link aircraft** uses an
 
 Review one control address for this station. Current LAN and VPN IPv4 addresses appear by interface when a recent heartbeat reports the same companion UUID, hardware ID and runtime mode as its bootstrap announcement. When one option is clear, review it under **Control address** and use **Change** to pick another. Choose the interface reachable from the station. If the interface list is empty, you can choose the saved aircraft address or enter a custom address you have verified. Older companions can still show their single reported address. Inspect the saved station record and check the aircraft’s reported settings in Fleet Ops. [Mission Config and enrollment recovery](project-setup.md)
 
+Enrollment measures last contact on the station clock when it receives an accepted heartbeat. The timestamp of an interface observation is checked separately. A companion can be online while its interface list is stale. A returning companion can report a new IP while its enrolled control address stays the same.
+
 Check the installation log:
 
 ```bash
@@ -631,8 +633,8 @@ After installation, key configuration files are:
 Use these ownership rules consistently:
 
 - **Mission Config** saves the current project’s planned roster, formation and origin in SQLite.
-- The real station uses `config.json` for active membership and `swarm.json` for its applied formation. SITL uses its mode-specific files.
-- `Fleet Enrollment`: canonical workflow that mutates `config.json` for accept / replace / recover
+- The station's active backend owns its membership and applied formation. File installations use `config.json` and `swarm.json` in REAL and their `_sitl.json` variants in SITL. A prepared SQLite installation uses the external active database for its mode.
+- **Fleet Enrollment** records physical enrollment and writes the active station backend on accept, replace or recover.
 - `/etc/mds/local.env`: node-local runtime identity and GCS routing source of truth on each companion computer
 - `src/params.py`: fallback defaults only; not the normal operator customization point for real hardware
 - See [Runtime Config Sources](runtime-config-sources.md) for the full precedence table and ownership model.
@@ -640,8 +642,8 @@ Use these ownership rules consistently:
 Practical consequence:
 
 - changing `MDS_GCS_IP` or `MDS_GCS_API_BASE_URL` belongs in `/etc/mds/local.env`
-- enrolling a new node belongs in `Fleet Enrollment`, which updates `config.json`
-- replacing a failed airframe also belongs in `Fleet Enrollment`; replacement rewrites the affected `config.json` row and any relevant `swarm.json` references
+- enrolling a new node belongs in **Fleet Enrollment**
+- replacing a failed airframe in **Fleet Enrollment** updates its active fleet row and the affected formation references
 - editing `src/params.py` should be reserved for code-level defaults that apply repo-wide, not for per-deployment runtime state
 
 ### Editing Local Configuration

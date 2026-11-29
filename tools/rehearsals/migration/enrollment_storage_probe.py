@@ -7,7 +7,7 @@ import sys
 
 
 def main():
-    software, backing, action, control_ip = sys.argv[1:]
+    software, backing, action, control_ip, mode = sys.argv[1:]
     software = Path(software)
     runtime = software / "runtime_data"
     assert os.statvfs(software).f_flag & os.ST_RDONLY
@@ -30,7 +30,7 @@ def main():
     def announce(hw_id, address):
         return registry.announce_candidate(
             FleetCandidateAnnounceRequest(
-                runtime_mode="real", node_uuid=f"rehearsal-node-{hw_id}",
+                runtime_mode=mode, node_uuid=f"rehearsal-node-{hw_id}",
                 hw_id=hw_id, primary_control_ip=address,
             ),
             load_config=lambda: fleet,
@@ -52,7 +52,7 @@ def main():
     else:
         assert action == "read"
 
-    records = registry.list_candidates(load_config=lambda: fleet, include_inactive=True, runtime_mode="real")
+    records = registry.list_candidates(load_config=lambda: fleet, include_inactive=True, runtime_mode=mode)
     print(json.dumps({record.candidate_id: record.model_dump(mode="json") for record in records}))
 
 
