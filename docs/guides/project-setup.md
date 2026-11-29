@@ -10,7 +10,7 @@ Choose **Use station setup** to review the installed fleet, formation and origin
 
 ## Define an aircraft
 
-1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the address, MAVLink and serial settings. **Additional fields** holds your own values.
+1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, MAVLink port and serial settings. Enter a host name or an IP address. **Additional fields** holds your own values.
 2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.
 3. Use **Origin** to review latitude, longitude, altitude in metres MSL and custom origin fields. A manual coordinate change records manual provenance. Saving a custom field alone preserves the recorded coordinate source.
 
@@ -18,9 +18,15 @@ Choose **Use station setup** to review the installed fleet, formation and origin
 
 If another editor saved first, **Review changes** keeps the draft available for comparison. Project revisions and their content hashes live in the mode-specific SQLite catalog. Referenced objects live in its asset store. Software updates continue to use Git.
 
+The ground station address comes from companion bootstrap and installation settings. If an older definition contains a GCS address, expand **Legacy GCS address** to inspect it. Ordinary edits and project backups preserve the historical value. The destination station keeps its own connection settings when it restores a project.
+
 ## Connect detected hardware
 
 Open **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.
+
+Enrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. The saved project carries the planned aircraft address. Observed interfaces and physical bindings stay with the installation.
+
+![Choosing between the reported LAN and VPN addresses for one aircraft](../assets/operator-workspaces/enrollment-addresses.png)
 
 The registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)
 

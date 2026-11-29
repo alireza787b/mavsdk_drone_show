@@ -29,7 +29,7 @@ const comparisonLabels = {
   different: 'Differs from saved project',
 };
 const changeLabels = { station_only: 'Station only', saved_only: 'Saved project only', changed: 'Changed' };
-const fieldLabels = { hw_id: 'Hardware ID', pos_id: 'Slot', ip: 'IP address', follow: 'Leader', x: 'X', y: 'Y', z: 'Z',
+const fieldLabels = { hw_id: 'Hardware ID', pos_id: 'Slot', ip: 'Aircraft address', follow: 'Leader', x: 'X', y: 'Y', z: 'Z',
   lat: 'Latitude', lon: 'Longitude', alt: 'Altitude' };
 
 const nonnegativeInteger = value => Number.isSafeInteger(value) && value >= 0;

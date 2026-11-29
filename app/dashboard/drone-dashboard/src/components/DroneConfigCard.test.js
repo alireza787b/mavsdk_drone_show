@@ -4,6 +4,27 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import DroneConfigCard from './DroneConfigCard';
 
 describe('DroneConfigCard', () => {
+  it('shows the legacy GCS address separately from editable station aircraft settings', () => {
+    const drone = { hw_id: '1', pos_id: '1', ip: '192.0.2.11', mavlink_port: '14551',
+      serial_port: '', baudrate: '0', gcs_ip: 'legacy.example.test' };
+    const saveChanges = jest.fn();
+    const card = editingDroneId => <DroneConfigCard drone={drone} configData={[drone]}
+      availableHwIds={['1']} editingDroneId={editingDroneId} setEditingDroneId={jest.fn()}
+      saveChanges={saveChanges} removeDrone={jest.fn()} />;
+    const view = render(card(null));
+    fireEvent.click(within(screen.getByLabelText('Operator card indicators')).getByRole('button', { name: /link/i }));
+    fireEvent.click(screen.getByText('Legacy GCS address'));
+    expect(screen.getByText(drone.gcs_ip)).toBeVisible();
+
+    view.rerender(card('1'));
+    fireEvent.click(screen.getByText('Legacy GCS address'));
+    expect(screen.getByText(drone.gcs_ip)).toBeVisible();
+    expect(screen.queryByDisplayValue(drone.gcs_ip)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'IP Address' }), { target: { value: '192.0.2.12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(saveChanges).toHaveBeenCalledWith('1', { ...drone, ip: '192.0.2.12', isNew: false });
+  });
+
   it.each([
     { pos_id: 0, last_heartbeat: 0, presence: { state: 'never_seen', heartbeat_age_sec: null } },
     { pos_id: 0, ip: '192.0.2.99', last_heartbeat: Date.now() - 120000, presence: { state: 'offline' } },

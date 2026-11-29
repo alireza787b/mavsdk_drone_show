@@ -33,8 +33,8 @@ These parameters are required but can be provided interactively if omitted:
 | `--netbird-url URL` | Netbird management URL |
 | `--static-ip IP/CIDR` | Static IP address (e.g., `192.168.1.42/24`) |
 | `--gateway IP` | Gateway for static IP |
-| `--gcs-ip IP` | Override GCS IP address |
-| `--gcs-api-url URL` | Override GCS API base URL used for candidate announce |
+| `--gcs-ip HOST` | GCS host reachable from this companion |
+| `--gcs-api-url URL` | Management API base URL used for candidate announcement and node boot status |
 
 ## MAVSDK Options
 
@@ -92,8 +92,9 @@ The script respects these environment variables (override CLI defaults):
 |----------|---------|---------|
 | `MDS_REPO_URL` | Override repository URL | CLI or default |
 | `MDS_BRANCH` | Override git branch | CLI or default |
-| `MDS_GCS_IP` | Override node-local GCS control IP | `/etc/mds/local.env`, then environment, then `src/params.py` fallback |
-| `MDS_GCS_API_BASE_URL` | Override candidate-announce API base URL | Explicit value, otherwise derived from `MDS_GCS_IP` |
+| `MDS_GCS_IP` | Station host for this companion | Explicit bootstrap input, otherwise the saved host. The running coordinator falls back to its deployment profile. |
+| `MDS_GCS_API_BASE_URL` | Management URL for announce and boot status | Explicit or saved URL, otherwise the station host and API port |
+| `MDS_GCS_API_PORT` | Station API port with the host form | Explicit or saved port, otherwise the deployment default |
 
 ## Exit Codes
 
@@ -344,7 +345,10 @@ URL resolution order:
 1. `--gcs-api-url`
 2. `MDS_GCS_API_BASE_URL`
 3. `MDS_GCS_API_BASE_URL` from `/etc/mds/local.env`
-4. `MDS_GCS_IP` / `--gcs-ip` with default port `5030`
+4. Configured station host and port. During bootstrap `--gcs-ip` sets the host. The stock API port is `5030`.
+
+A host change preserves an explicitly configured management URL. Update the URL as well when moving both destinations.
+
 | `/var/lib/mds/init_state.json` | Installation state |
 | `/var/log/mds/mds_init.log` | Installation log |
 | `/home/droneshow/mavsdk_drone_show/` | MDS installation directory |

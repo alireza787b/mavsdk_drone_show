@@ -21,6 +21,19 @@
 .mission-config-alert__action { color:var(--color-primary); margin-left:auto; flex-shrink:0; }
 .mission-config-container .content-flex { margin:1rem 0; min-width:0; }
 .mission-config-container .content-flex > * { min-width:0; }
+.mission-config-container .mission-config-legacy-gcs {
+  margin-block-start: var(--spacing-xs);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+.mission-config-container .mission-config-legacy-gcs > summary {
+  display: list-item;
+  width: fit-content;
+  padding-block: var(--spacing-sm);
+  cursor: pointer;
+}
+.mission-config-container .mission-config-legacy-gcs > p { margin-block: var(--spacing-xs) 0; }
 .mission-config-container .drone-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr)); gap:.8rem; align-items:start; }
 .mission-config-container :is(.mission-config-card-panel-header,.mission-config-aircraft.is-editing) { grid-column:1/-1; }
 .mission-config-show-link { display:inline-flex; align-items:center; min-height:44px; color:var(--color-primary); font-size:.8rem; }

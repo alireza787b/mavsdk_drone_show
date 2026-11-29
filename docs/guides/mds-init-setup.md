@@ -439,6 +439,25 @@ an LED warning. LED feedback is not required for Smart Swarm; light-show LED
 hardware needs its own acceptance test. A native driver crash is a real process
 failure, even if a successful action result was emitted before shutdown.
 
+## Station address during provisioning
+
+Use a common GCS host for companions that can reach the same station. Set it once
+in the provisioning inputs supplied to that group. A node on a different network
+can have its own installation override. The companion reads its installed settings
+from `/etc/mds/local.env`. Restoring a Mission Config project preserves the
+receiving installation’s endpoint and token file.
+
+| Existing setting | Consumer |
+| --- | --- |
+| `--gcs-ip` / `MDS_GCS_IP`, with `MDS_GCS_API_PORT` | The companion's native heartbeat and execution callbacks use the host and port. The management helpers use them when no explicit API URL is set. |
+| `--gcs-api-url` / `MDS_GCS_API_BASE_URL` | Candidate announcement and boot-status reporting can use a distinct HTTP(S) management endpoint, including a reverse proxy. |
+| MAVLink profile | Delivery of MAVLink traffic has its own endpoints, ports and direction. |
+
+A DNS name can remain stable across address changes where DNS is available on
+the participating networks. Rerunning bootstrap preserves a saved endpoint unless a replacement is supplied. On `--resume`, completed phases stay completed. To announce immediately to a new station, run `mds_node_announce.sh` after updating the destination. For a site with an overlay, provision a destination
+the companion can reach from that overlay. Check enrollment and heartbeat
+separately when validating a new installation. [CLI settings](mds-init-cli-reference.md)
+
 ## Enrollment Follow-Up
 
 Bootstrap and candidate announce do not finish fleet enrollment on their own.
@@ -448,7 +467,7 @@ queue and a REAL node cannot pollute the SITL queue.
 
 In **Fleet Enrollment**, select the detected aircraft. **Link aircraft** uses an existing project definition. **Enroll aircraft** can create a definition for a new member of the current project. Use **Replace existing slot** for a spare airframe or **Recover existing node** when the same airframe returns with a rebuilt companion.
 
-Choose the saved, reported or custom address when they differ. Inspect the new station record and check the aircraft’s own reported settings separately in Fleet Ops. Software sync belongs to software maintenance. [Mission Config and enrollment recovery](project-setup.md)
+Review one control address for this station. Current LAN and VPN IPv4 addresses appear by interface when a recent heartbeat reports the same companion UUID, hardware ID and runtime mode as its bootstrap announcement. When one option is clear, review it under **Control address** and use **Change** to pick another. Choose the interface reachable from the station. If the interface list is empty, you can choose the saved aircraft address or enter a custom address you have verified. Older companions can still show their single reported address. Inspect the saved station record and check the aircraft’s reported settings in Fleet Ops. [Mission Config and enrollment recovery](project-setup.md)
 
 Check the installation log:
 

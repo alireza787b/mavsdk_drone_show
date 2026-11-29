@@ -13,6 +13,7 @@ import os
 import sys
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from src.enrollment_endpoints import EndpointReport, EndpointReview
 from src.smart_swarm_contract import OptionalSwarmLinkObservation
 from typing import Optional, List, Dict, Any, Union, Literal
 from enum import Enum
@@ -291,7 +292,10 @@ class FleetCandidateRecord(BaseModel):
     last_announce: Optional[int] = Field(None, ge=0, description="Last explicit announce timestamp for this candidate (Unix ms)")
     heartbeat_age_sec: Optional[int] = Field(None, ge=0, description="Derived heartbeat age in seconds")
     heartbeat_status: Optional[str] = Field(None, description="Derived heartbeat presence status")
-    ip_addresses: List[str] = Field(default_factory=list, description="Unique observed candidate IP addresses")
+    endpoint_report: Optional[EndpointReport] = Field(None, description="Current interface addresses from an identified heartbeat")
+    endpoint_observation_supported: bool = Field(False, description="Candidate has reported identified interface addresses")
+    endpoint_conflicts: Dict[str, str] = Field(default_factory=dict, description="Other candidates currently reporting an interface address")
+    ip_addresses: List[str] = Field(default_factory=list, description="Historical primary addresses observed for this candidate")
     primary_control_ip: Optional[str] = Field(None, description="Preferred control-plane IP for the candidate")
     network_mode: Optional[str] = Field(None, description="Provisioned network mode")
     netbird_ip: Optional[str] = Field(None, description="NetBird-assigned overlay IP if present")
@@ -390,6 +394,7 @@ class FleetCandidateAcceptRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     pos_id: int = Field(..., ge=1, description="Assigned fleet position ID for the accepted candidate")
+    endpoint_review: Optional[EndpointReview] = Field(None, description="Recheck the selected interface address and identity before enrollment")
     ip: Optional[str] = Field(None, description="Override control-plane IP to save into config")
     mavlink_port: int = Field(..., ge=1, description="MAVLink UDP port to save into config")
     serial_port: str = Field('', description="Serial device path, empty for non-serial routing")
@@ -403,6 +408,7 @@ class FleetCandidateReplaceRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     target_hw_id: int = Field(..., ge=1, description="Existing fleet hardware ID to replace")
+    endpoint_review: Optional[EndpointReview] = Field(None, description="Recheck the selected interface address and identity before enrollment")
     ip: Optional[str] = Field(None, description="Override control-plane IP to save into config")
     mavlink_port: Optional[int] = Field(None, ge=1, description="Override MAVLink UDP port to save into config")
     serial_port: Optional[str] = Field(None, description="Override serial device path")
@@ -414,6 +420,7 @@ class FleetCandidateRecoverRequest(BaseModel):
     """Recover an existing configured fleet member using the same hardware ID."""
     model_config = ConfigDict(extra='forbid')
 
+    endpoint_review: Optional[EndpointReview] = Field(None, description="Recheck the selected interface address and identity before enrollment")
     ip: Optional[str] = Field(None, description="Override control-plane IP to save into config")
     mavlink_port: Optional[int] = Field(None, ge=1, description="Override MAVLink UDP port to save into config")
     serial_port: Optional[str] = Field(None, description="Override serial device path")

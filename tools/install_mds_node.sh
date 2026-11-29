@@ -631,7 +631,7 @@ PASSTHROUGH OPTIONS (to mds_node_init.sh):
     --https             Use HTTPS for git operations
     --netbird-key KEY   Netbird VPN setup key
     --static-ip IP      Static IP address (CIDR format)
-    --gcs-api-url URL   Explicit GCS API base URL for candidate announce
+    --gcs-api-url URL   Save the preferred GCS management API base URL
     --connectivity-backend NAME
                         Connectivity backend: none|smart-wifi-manager
     --smart-wifi-mode MODE

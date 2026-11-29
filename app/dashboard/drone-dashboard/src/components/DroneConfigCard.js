@@ -2,6 +2,7 @@ import React, { useState, useEffect, memo } from 'react';
 import PropTypes from 'prop-types';
 import DroneGitStatus from './DroneGitStatus';
 import InfoHint from './InfoHint';
+import LegacyGcsAddress from './missionConfig/LegacyGcsAddress';
 import { ConfirmDialog } from './ui';
 import { toast } from 'react-toastify';
 import {
@@ -506,6 +507,7 @@ const DroneReadOnlyView = memo(function DroneReadOnlyView({
           <span className="info-label">Serial transport</span>
           <span className="info-value">{serialPortLabel} · {baudrateLabel}</span>
         </div>
+        <LegacyGcsAddress aircraft={drone} />
       </div>
 
       <div className="network-section">
@@ -1221,6 +1223,7 @@ const DroneEditForm = memo(function DroneEditForm({
                 {errors.baudrate && <span className="error-message">{errors.baudrate}</span>}
               </div>
             </div>
+            <LegacyGcsAddress aircraft={droneData} />
           </div>
 
           <div className="form-section-block">

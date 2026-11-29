@@ -101,14 +101,16 @@ are not already set. That means the effective order is:
 3. `deployment/defaults.env`
 4. code defaults
 
-### Node announce URL resolution
+### Station address on a companion
 
-`mds_node_announce.sh` resolves the GCS API URL in this order:
+Bootstrap enrollment, standalone enrollment and boot status share the same management API address lookup. They use the first available value below.
 
 1. explicit `--gcs-api-url`
 2. `MDS_GCS_API_BASE_URL` in process env
 3. `MDS_GCS_API_BASE_URL` in `/etc/mds/local.env`
-4. `MDS_GCS_IP` plus the default API port (`5030`)
+4. `MDS_GCS_IP` and `MDS_GCS_API_PORT` from the environment or local settings. The standard port is `5030`.
+
+The explicit URL option applies to enrollment. Provision the same reachable station host and port on companions in the same network. Native heartbeat and execution callbacks use these host and port settings directly. When management HTTP uses a reverse proxy, supply its base URL as well. MAVLink destinations belong to the MAVLink routing profile.
 
 ### Node heartbeat runtime identity
 

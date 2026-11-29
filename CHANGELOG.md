@@ -9,8 +9,10 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
-- Fleet Enrollment offers saved, reported and custom control addresses. Accept,
-  replace and recover check current address ownership before saving.
+- Fleet Enrollment offers current LAN and VPN interface addresses from identified
+  companions alongside saved and custom addresses. It saves one operator-selected
+  control address and checks its current ownership. Older companions can still
+  report a single address.
 
 - Finished flight-log notices can be dismissed from the dashboard and reopened in Flight logs. Sign-in uses MDS aircraft artwork and supports saved credentials. Startup and page changes show a compact loading indicator, with a retry if the first connection fails.
 

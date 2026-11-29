@@ -116,7 +116,7 @@ export default function ProjectMembership({
             <legend>Connection</legend>
             <div className="project-fields-grid">
               <label>
-                IP address
+                Aircraft address
                 <input maxLength={254} value={ip} onChange={e => setIp(e.target.value)} />
               </label>
               <label>

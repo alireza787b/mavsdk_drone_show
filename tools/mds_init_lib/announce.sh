@@ -9,7 +9,8 @@
 [[ -n "${_MDS_ANNOUNCE_LOADED:-}" ]] && return 0
 _MDS_ANNOUNCE_LOADED=1
 
-readonly DEFAULT_GCS_API_PORT="${MDS_DEFAULT_GCS_API_PORT:-5030}"
+# shellcheck source=tools/mds_init_lib/gcs_api.sh
+source "$(dirname "${BASH_SOURCE[0]}")/gcs_api.sh"
 readonly DEFAULT_ANNOUNCE_TIMEOUT_SEC="15"
 
 ANNOUNCE_LAST_STATUS=""
@@ -28,106 +29,6 @@ reset_announce_result() {
     ANNOUNCE_LAST_CANDIDATE_ID=""
     ANNOUNCE_LAST_REGISTRATION_STATE=""
     ANNOUNCE_LAST_ERROR=""
-}
-
-read_key_value_file() {
-    local file_path="$1"
-    local key="$2"
-
-    if [[ ! -f "$file_path" ]]; then
-        return 1
-    fi
-
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
-        if [[ "$line" == "${key}="* ]]; then
-            printf '%s\n' "${line#*=}"
-            return 0
-        fi
-    done < "$file_path"
-
-    return 1
-}
-
-normalize_api_base_url() {
-    local raw="${1:-}"
-    raw="${raw%/}"
-    raw="${raw%/api/v1/fleet/candidates/announce}"
-    raw="${raw%/api/v1}"
-    raw="${raw%/api}"
-    printf '%s\n' "$raw"
-}
-
-format_api_host_for_url() {
-    local host="${1:-}"
-    if [[ "$host" == *":"* ]] && [[ "$host" != \[*\]* ]]; then
-        printf '[%s]\n' "$host"
-        return 0
-    fi
-    printf '%s\n' "$host"
-}
-
-resolve_gcs_api_base_url() {
-    local explicit_url="${1:-}"
-    local local_env_path="${2:-${MDS_LOCAL_ENV}}"
-    local base_url=""
-    local host=""
-    local port=""
-
-    if [[ -n "$explicit_url" ]]; then
-        base_url="$explicit_url"
-    elif [[ -n "${MDS_GCS_API_BASE_URL:-}" ]]; then
-        base_url="${MDS_GCS_API_BASE_URL}"
-    else
-        base_url="$(read_key_value_file "$local_env_path" "MDS_GCS_API_BASE_URL" 2>/dev/null || true)"
-    fi
-
-    if [[ -n "$base_url" ]]; then
-        normalize_api_base_url "$base_url"
-        return 0
-    fi
-
-    if [[ -n "${GCS_IP:-}" ]]; then
-        host="${GCS_IP}"
-    elif [[ -n "${MDS_GCS_IP:-}" ]]; then
-        host="${MDS_GCS_IP}"
-    else
-        host="$(read_key_value_file "$local_env_path" "MDS_GCS_IP" 2>/dev/null || true)"
-    fi
-
-    if [[ -z "$host" ]]; then
-        return 1
-    fi
-
-    if [[ -n "${MDS_GCS_API_PORT:-}" ]]; then
-        port="${MDS_GCS_API_PORT}"
-    else
-        port="$(read_key_value_file "$local_env_path" "MDS_GCS_API_PORT" 2>/dev/null || true)"
-    fi
-    port="${port:-${DEFAULT_GCS_API_PORT}}"
-
-    host="$(format_api_host_for_url "$host")"
-    normalize_api_base_url "http://${host}:${port}"
-}
-
-read_gcs_api_token() {
-    local local_env_path="${1:-${MDS_LOCAL_ENV}}"
-    local token_file=""
-    local token=""
-
-    if [[ -n "${MDS_GCS_API_TOKEN_FILE:-}" ]]; then
-        token_file="${MDS_GCS_API_TOKEN_FILE}"
-    else
-        token_file="$(read_key_value_file "$local_env_path" "MDS_GCS_API_TOKEN_FILE" 2>/dev/null || true)"
-    fi
-
-    if [[ -z "$token_file" || ! -r "$token_file" ]]; then
-        return 1
-    fi
-
-    token="$(tr -d '\r\n' < "$token_file")"
-    [[ -n "$token" ]] || return 1
-    printf '%s\n' "$token"
 }
 
 determine_bootstrap_status_for_announce() {
@@ -277,6 +178,8 @@ announce_candidate_to_gcs() {
     local report_path="${3:-}"
     local timeout_sec="${4:-${DEFAULT_ANNOUNCE_TIMEOUT_SEC}}"
     local dry_run="${5:-false}"
+    local local_env_path="${6:-${MDS_LOCAL_ENV}}"
+    local token_file="${7:-}"
 
     reset_announce_result
 
@@ -292,25 +195,24 @@ announce_candidate_to_gcs() {
         return 1
     fi
 
-    local resolved_url endpoint payload_file response_file
-    resolved_url="$(normalize_api_base_url "$gcs_api_url")"
-    endpoint="${resolved_url}/api/v1/fleet/candidates/announce"
+    local endpoint payload_file response_file
+    endpoint="${gcs_api_url}/api/v1/fleet/candidates/announce"
     payload_file="$(mktemp)"
     response_file="$(mktemp)"
-    ANNOUNCE_LAST_URL="$resolved_url"
+    ANNOUNCE_LAST_URL="$gcs_api_url"
 
     if ! build_candidate_announce_payload "$identity_file" "$payload_file"; then
         rm -f "$payload_file" "$response_file"
         ANNOUNCE_LAST_STATUS="failed"
         ANNOUNCE_LAST_ERROR="payload_build_failed"
-        write_candidate_announce_report "$report_path" "failed" "$resolved_url" "$endpoint" "$identity_file" "$payload_file" "" "$ANNOUNCE_LAST_ERROR" "$response_file"
+        write_candidate_announce_report "$report_path" "failed" "$gcs_api_url" "$endpoint" "$identity_file" "$payload_file" "" "$ANNOUNCE_LAST_ERROR" "$response_file"
         return 1
     fi
 
     if [[ "$dry_run" == "true" ]]; then
         ANNOUNCE_LAST_STATUS="dry_run"
         ANNOUNCE_LAST_MESSAGE="candidate announce dry-run only"
-        write_candidate_announce_report "$report_path" "dry_run" "$resolved_url" "$endpoint" "$identity_file" "$payload_file" "" "" "$response_file"
+        write_candidate_announce_report "$report_path" "dry_run" "$gcs_api_url" "$endpoint" "$identity_file" "$payload_file" "" "" "$response_file"
         rm -f "$payload_file" "$response_file"
         return 0
     fi
@@ -318,7 +220,7 @@ announce_candidate_to_gcs() {
     local curl_rc=0 http_status=""
     local curl_config_file=""
     local token=""
-    token="$(read_gcs_api_token "${MDS_LOCAL_ENV:-}" 2>/dev/null || true)"
+    token="$(read_gcs_api_token "$local_env_path" "$token_file" 2>/dev/null || true)"
     if [[ -n "$token" ]]; then
         curl_config_file="$(mktemp)"
         chmod 600 "$curl_config_file" 2>/dev/null || true
@@ -348,7 +250,7 @@ announce_candidate_to_gcs() {
     if [[ "$curl_rc" -ne 0 ]]; then
         ANNOUNCE_LAST_STATUS="failed"
         ANNOUNCE_LAST_ERROR="curl_exit_${curl_rc}"
-        write_candidate_announce_report "$report_path" "failed" "$resolved_url" "$endpoint" "$identity_file" "$payload_file" "$http_status" "$ANNOUNCE_LAST_ERROR" "$response_file"
+        write_candidate_announce_report "$report_path" "failed" "$gcs_api_url" "$endpoint" "$identity_file" "$payload_file" "$http_status" "$ANNOUNCE_LAST_ERROR" "$response_file"
         rm -f "$payload_file" "$response_file"
         return 1
     fi
@@ -359,7 +261,7 @@ announce_candidate_to_gcs() {
         if [[ -s "$response_file" ]] && jq empty "$response_file" >/dev/null 2>&1; then
             ANNOUNCE_LAST_MESSAGE="$(jq -r '.detail // .message // ""' "$response_file" 2>/dev/null || true)"
         fi
-        write_candidate_announce_report "$report_path" "failed" "$resolved_url" "$endpoint" "$identity_file" "$payload_file" "$http_status" "$ANNOUNCE_LAST_ERROR" "$response_file"
+        write_candidate_announce_report "$report_path" "failed" "$gcs_api_url" "$endpoint" "$identity_file" "$payload_file" "$http_status" "$ANNOUNCE_LAST_ERROR" "$response_file"
         rm -f "$payload_file" "$response_file"
         return 1
     fi
@@ -370,7 +272,7 @@ announce_candidate_to_gcs() {
         ANNOUNCE_LAST_REGISTRATION_STATE="$(jq -r '.candidate.registration_state // .registration_state // ""' "$response_file" 2>/dev/null || true)"
         ANNOUNCE_LAST_MESSAGE="$(jq -r '.message // ""' "$response_file" 2>/dev/null || true)"
     fi
-    write_candidate_announce_report "$report_path" "ok" "$resolved_url" "$endpoint" "$identity_file" "$payload_file" "$http_status" "" "$response_file"
+    write_candidate_announce_report "$report_path" "ok" "$gcs_api_url" "$endpoint" "$identity_file" "$payload_file" "$http_status" "" "$response_file"
     rm -f "$payload_file" "$response_file"
     return 0
 }
@@ -383,7 +285,7 @@ run_candidate_announce_phase() {
     write_node_identity_manifest "${DRONE_ID:-$(state_get_value hw_id "")}" "${bootstrap_status}" || true
 
     local gcs_api_url
-    gcs_api_url="$(resolve_gcs_api_base_url "${GCS_API_URL:-}" "${MDS_LOCAL_ENV}" 2>/dev/null || true)"
+    gcs_api_url="$(resolve_gcs_api_base_url "${GCS_API_URL:-}" "${MDS_LOCAL_ENV}" "${GCS_IP:-}" 2>/dev/null || true)"
     if [[ -z "$gcs_api_url" ]]; then
         log_warn "Skipping candidate announce: no GCS API URL or GCS IP is configured"
         state_set_value "announce_status" "skipped"
@@ -399,7 +301,8 @@ run_candidate_announce_phase() {
         return 0
     fi
 
-    if announce_candidate_to_gcs "$gcs_api_url" "${MDS_NODE_IDENTITY_FILE}" "${ANNOUNCE_REPORT_JSON:-}" "${ANNOUNCE_TIMEOUT_SEC:-${DEFAULT_ANNOUNCE_TIMEOUT_SEC}}" "${DRY_RUN:-false}"; then
+    if announce_candidate_to_gcs "$gcs_api_url" "${MDS_NODE_IDENTITY_FILE}" "${ANNOUNCE_REPORT_JSON:-}" "${ANNOUNCE_TIMEOUT_SEC:-${DEFAULT_ANNOUNCE_TIMEOUT_SEC}}" \
+            "${DRY_RUN:-false}" "${MDS_LOCAL_ENV}" "${GCS_API_TOKEN_FILE:-}"; then
         state_set_value "announce_status" "${ANNOUNCE_LAST_STATUS}"
         state_set_value "announce_url" "${ANNOUNCE_LAST_URL}"
         state_set_value "announce_http_status" "${ANNOUNCE_LAST_HTTP_STATUS}"

@@ -813,6 +813,12 @@
       "domain": "runtime",
       "scope": "process",
       "reason": "Inherited command control-release ownership marker."
+    },
+    {
+      "name": "MDS_REHEARSAL_PREVIOUS_SOFTWARE",
+      "domain": "runtime",
+      "scope": "test",
+      "reason": "Earlier software snapshot used by the isolated enrollment storage compatibility test."
     }
   ]
 }

@@ -175,6 +175,49 @@ class TestHeartbeatSending:
                         assert call_args[1]['json']['ip'] == '192.0.2.1'
                         assert HeartbeatSender._gcs_connected is True
 
+    def test_reports_assigned_lan_and_vpn_addresses_with_heartbeat_identity(self, monkeypatch):
+        import src.heartbeat_sender as heartbeat_sender
+
+        config = Mock(hw_id=5, pos_id=2, detected_pos_id=0, config={"ip": "192.168.1.9"})
+        sender = HeartbeatSender(config)
+        monkeypatch.setattr(heartbeat_sender.Params, "runtime_mode", "real")
+        monkeypatch.setattr(heartbeat_sender, "load_node_identity", lambda: {
+            "hw_id": 5, "node_uuid": "node-5", "runtime_mode": "real",
+        })
+        addresses = {
+            "lo": [{"addr": "127.0.0.1"}],
+            "lan0": [{"addr": "192.168.1.5"}, {"addr": "169.254.1.5"}],
+            "wt0": [{"addr": "100.97.0.5"}],
+        }
+        monkeypatch.setattr(heartbeat_sender.netifaces, "interfaces", lambda: list(addresses))
+        monkeypatch.setattr(heartbeat_sender.netifaces, "ifaddresses",
+                            lambda interface: {heartbeat_sender.netifaces.AF_INET: addresses[interface]})
+        monkeypatch.setattr(sender, "_get_netbird_ip", lambda: None)
+        monkeypatch.setattr(sender, "_get_network_info", lambda: {
+            "active_links": [{"interface": "lan0", "type": "ethernet"}],
+        })
+        response = Mock(status_code=200)
+        response.json.return_value = {"accepted": True}
+        post = Mock(return_value=response)
+        monkeypatch.setattr(heartbeat_sender.requests, "post", post)
+
+        sender.send_heartbeat()
+
+        body = post.call_args.kwargs["json"]
+        assert body["ip"] == "192.168.1.9"
+        assert body["network_info"]["enrollment_endpoints"] == {
+            "node_uuid": "node-5", "runtime_mode": "real", "hw_id": body["hw_id"],
+            "observed_at_ms": body["timestamp"],
+            "addresses": [
+                {"interface": "lan0", "network": "lan", "ip": "192.168.1.5"},
+                {"interface": "wt0", "network": "vpn", "ip": "100.97.0.5"},
+            ],
+        }
+
+        monkeypatch.setattr(heartbeat_sender.Params, "runtime_mode", "sitl")
+        sender.send_heartbeat()
+        assert "enrollment_endpoints" not in post.call_args.kwargs["json"]["network_info"]
+
     @pytest.mark.parametrize('receipt', [
         {'success': True, 'accepted': False, 'message': 'Heartbeat runtime mode REAL does not match SITL'},
         {'success': False, 'message': 'Presence update refused'},

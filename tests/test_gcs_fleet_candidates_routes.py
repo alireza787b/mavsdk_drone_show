@@ -1,10 +1,14 @@
 from types import SimpleNamespace
+from time import time
 from unittest.mock import AsyncMock, Mock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import heartbeat
+from api_routes.core import create_core_router
 from api_routes.fleet_candidates import create_fleet_candidates_router
+from fleet_candidates import FleetCandidateRegistry
 from schemas import FleetCandidateRecord, FleetCandidateState
 
 
@@ -132,6 +136,65 @@ def test_fleet_candidates_router_accepts_candidate():
     assert body["post_sync"]["mode"] == "verify_aircraft"
     assert body["post_sync"]["target_pos_id"] == "12"
     deps.reconcile_background_services.assert_awaited_once()
+
+
+def test_accepted_heartbeat_addresses_flow_through_enrollment_api(tmp_path, monkeypatch):
+    monkeypatch.setattr(heartbeat, "resolve_runtime_mode", lambda: SimpleNamespace(mode="real"))
+    for name in ("last_heartbeats", "network_info_from_heartbeats"):
+        monkeypatch.setattr(heartbeat, name, {})
+    registry = FleetCandidateRegistry(str(tmp_path / "candidates.json"), str(tmp_path / "events.jsonl"))
+    deps = _make_deps()
+    fleet = []
+    deps.handle_heartbeat_post = heartbeat.handle_heartbeat_post
+    deps.observe_fleet_candidate_heartbeat = lambda data: registry.observe_heartbeat(data, load_config=lambda: fleet)
+    deps.announce_fleet_candidate = lambda data: registry.announce_candidate(data, load_config=lambda: fleet)
+    deps.list_fleet_candidates = lambda **kwargs: registry.list_candidates(load_config=lambda: fleet, **kwargs)
+    deps.accept_fleet_candidate = lambda key, data: registry.accept_candidate(
+        key, data, load_config=lambda: fleet, save_config=lambda rows: fleet.extend(rows),
+        validate_and_process_config=lambda rows: {"updated_config": rows, "summary": {}},
+    )
+
+    app = FastAPI()
+    app.include_router(create_core_router(deps))
+    app.include_router(create_fleet_candidates_router(deps))
+    node = dict(node_uuid="node-101", hw_id="101", runtime_mode="real")
+    sent_at = int(time() * 1000)
+    body = {
+        "hw_id": "101", "pos_id": 0, "ip": "192.168.1.101", "timestamp": sent_at, "runtime_mode": "real",
+        "network_info": {"enrollment_endpoints": {**node, "observed_at_ms": sent_at, "addresses": [
+            {"interface": "eth0", "network": "lan", "ip": "192.168.1.101"},
+            {"interface": "wt0", "network": "vpn", "ip": "100.97.0.101"},
+        ]}},
+    }
+    with TestClient(app) as client:
+        response = client.post("/api/v1/fleet/heartbeats", json={**body, "runtime_mode": "sitl"})
+        assert response.json()["accepted"] is False
+        assert not client.get("/api/v1/fleet/candidates?runtime_mode=real").json()["candidates"]
+
+        bad = {**body, "network_info": {"enrollment_endpoints": "new software could not parse this"}}
+        assert client.post("/api/v1/fleet/heartbeats", json=bad).json()["accepted"] is True
+        malformed = client.get("/api/v1/fleet/candidates?runtime_mode=real").json()["candidates"][0]
+        assert malformed["endpoint_report"] is None
+        assert malformed["primary_control_ip"] is None
+
+        assert client.post("/api/v1/fleet/heartbeats", json=body).json()["accepted"] is True
+        unannounced = client.get("/api/v1/fleet/candidates?runtime_mode=real").json()["candidates"][0]
+        assert unannounced["endpoint_report"] is None
+        assert unannounced["node_uuid"] is None
+        assert unannounced["primary_control_ip"] is None
+        announced = client.post("/api/v1/fleet/candidates/announce", json=node)
+        assert announced.status_code == 200
+        assert announced.json()["candidate_id"] == unannounced["candidate_id"]
+        assert client.post("/api/v1/fleet/heartbeats", json=body).json()["accepted"] is True
+        rows = client.get("/api/v1/fleet/candidates?runtime_mode=real").json()["candidates"]
+        assert len(rows) == 1
+        assert [entry["ip"] for entry in rows[0]["endpoint_report"]["addresses"]] == ["192.168.1.101", "100.97.0.101"]
+        saved = client.post(f"/api/v1/fleet/candidates/{rows[0]['candidate_id']}/accept", json={
+            "pos_id": 12, "mavlink_port": 14550, "ip": "100.97.0.101",
+            "endpoint_review": {**node, "interface": "wt0"},
+        })
+    assert saved.status_code == 200
+    assert fleet[0]["ip"] == "100.97.0.101"
 
 
 def test_fleet_candidates_router_replaces_candidate():

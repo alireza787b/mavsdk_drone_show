@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 import uuid
@@ -13,6 +12,8 @@ from typing import Any, Optional
 from functions.file_utils import load_json, save_json
 from mds_logging import get_logger
 from presence import resolve_presence_thresholds
+from pydantic import ValidationError
+from src.enrollment_endpoints import EndpointReport, EndpointReview
 from src.network_address import address_conflict_owner, host_address
 from schemas import (
     FleetCandidateAcceptRequest,
@@ -33,6 +34,7 @@ _RESOLVED_STATES = {
     FleetCandidateState.IGNORED.value,
     FleetCandidateState.SUPERSEDED.value,
 }
+_LIVE_ENDPOINT_FIELDS = {"endpoint_report", "endpoint_conflicts"}
 
 
 def get_fleet_candidate_registry() -> "FleetCandidateRegistry":
@@ -129,6 +131,33 @@ def _review_address(value, fleet, *, existing_hw_id=None):
     return address
 
 
+def _endpoint_identity_matches(identity, record):
+    return (
+        identity.node_uuid == record.get("node_uuid")
+        and identity.hw_id == record.get("hw_id")
+        and identity.runtime_mode == record.get("runtime_mode")
+    )
+
+
+def _heartbeat_endpoint_report(heartbeat, hw_id, runtime_mode, now_ms):
+    network = heartbeat.get("network_info")
+    if not isinstance(network, dict) or "enrollment_endpoints" not in network:
+        return None
+    try:
+        report = EndpointReport.model_validate(network["enrollment_endpoints"])
+    except ValidationError:
+        return None
+    live_ms = resolve_presence_thresholds().live_sec * 1000
+    if (
+        report.hw_id == hw_id
+        and report.runtime_mode == runtime_mode
+        and report.observed_at_ms == heartbeat.get("timestamp")
+        and abs(now_ms - report.observed_at_ms) <= live_ms
+    ):
+        return report
+    return None
+
+
 def _active_candidate_sort_key(candidate: FleetCandidateRecord) -> tuple[int, int, int, str]:
     state_rank = {
         FleetCandidateState.CONFLICT.value: 0,
@@ -161,6 +190,7 @@ class FleetCandidateRegistry:
         self.events_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._candidates: dict[str, dict[str, Any]] = {}
+        self._endpoint_reports: dict[str, tuple[EndpointReport, int]] = {}
         if not self.state_path.exists():
             save_json(
                 {
@@ -187,8 +217,11 @@ class FleetCandidateRegistry:
             except Exception as exc:  # pragma: no cover - defensive against stale malformed state
                 logger.warning("Skipping invalid fleet candidate %s: %s", candidate_id, exc)
                 continue
-            loaded[candidate_id] = record.model_dump(mode="json")
+            loaded[candidate_id] = record.model_dump(mode="json", exclude=_LIVE_ENDPOINT_FIELDS)
         self._candidates = loaded
+
+    def _store_candidate_locked(self, record: FleetCandidateRecord) -> None:
+        self._candidates[record.candidate_id] = record.model_dump(mode="json", exclude=_LIVE_ENDPOINT_FIELDS)
 
     def _persist_state_locked(self) -> None:
         ordered = [self._candidates[key] for key in sorted(self._candidates)]
@@ -214,14 +247,8 @@ class FleetCandidateRegistry:
 
     def _candidate_key_seed(self, *, runtime_mode: Optional[str], node_uuid: Optional[str], hw_id: Optional[str]) -> str:
         base_id = node_uuid or (f"hw-{hw_id}" if hw_id else None) or f"candidate-{uuid.uuid4().hex[:8]}"
-        if runtime_mode:
-            return f"{runtime_mode}:{base_id}"
-        return base_id
-
-    def _candidate_runtime_matches(self, raw: dict[str, Any], runtime_mode: Optional[str]) -> bool:
-        if runtime_mode is None:
-            return True
-        return _normalize_runtime_mode(raw.get("runtime_mode")) == runtime_mode
+        seed = f"{runtime_mode}:{base_id}" if runtime_mode else base_id
+        return f"{seed}:{uuid.uuid4().hex[:8]}" if seed in self._candidates else seed
 
     def _find_candidate_key_locked(
         self,
@@ -230,15 +257,97 @@ class FleetCandidateRegistry:
         hw_id: Optional[str],
         runtime_mode: Optional[str] = None,
     ) -> Optional[str]:
+        domain = [(key, record) for key, record in self._candidates.items()
+                  if record.get("runtime_mode") == runtime_mode]
         if node_uuid:
-            for candidate_id, raw in self._candidates.items():
-                if self._candidate_runtime_matches(raw, runtime_mode) and _normalize_string(raw.get("node_uuid")) == node_uuid:
-                    return candidate_id
-        if hw_id:
-            for candidate_id, raw in self._candidates.items():
-                if self._candidate_runtime_matches(raw, runtime_mode) and _normalize_string(raw.get("hw_id")) == hw_id:
-                    return candidate_id
+            identified = [key for key, record in domain if record.get("node_uuid") == node_uuid
+                          and (not hw_id or record.get("hw_id") in (None, hw_id))]
+            if len(identified) == 1:
+                return identified[0]
+        if not hw_id:
+            return None
+        matches = [(key, record) for key, record in domain if record.get("hw_id") == hw_id]
+        if len(matches) == 1:
+            key, record = matches[0]
+            if not record.get("node_uuid") or (not node_uuid and not record.get("endpoint_observation_supported")):
+                return key
         return None
+
+    def _current_endpoint_report_locked(self, record, now_ms, live_ms):
+        observation = self._endpoint_reports.get(record["candidate_id"])
+        if observation is None:
+            return None
+        report, received_at = observation
+        if (
+            0 <= now_ms - received_at <= live_ms
+            and abs(now_ms - report.observed_at_ms) <= live_ms
+            and _endpoint_identity_matches(report, record)
+        ):
+            return report
+        return None
+
+    def _other_candidates_locked(self, record):
+        return (
+            other for other in self._candidates.values()
+            if other["candidate_id"] != record["candidate_id"]
+            and other.get("runtime_mode") == record.get("runtime_mode")
+        )
+
+    def _has_competing_hw_id_locked(self, record):
+        return any(
+            other.get("hw_id") == record.get("hw_id") and other.get("registration_state") not in _RESOLVED_STATES
+            for other in self._other_candidates_locked(record)
+        )
+
+    def _endpoint_owners_locked(self, now_ms, live_ms):
+        owners: dict[tuple[str, str], list[tuple[str, str]]] = {}
+        for candidate_id in self._endpoint_reports:
+            record = self._candidates[candidate_id]
+            state = record.get("registration_state")
+            if state in _RESOLVED_STATES and state != FleetCandidateState.ACCEPTED.value:
+                continue
+            report = self._current_endpoint_report_locked(record, now_ms, live_ms)
+            if report is None:
+                continue
+            for ip in {entry.ip for entry in report.addresses}:
+                claims = owners.setdefault((report.runtime_mode, ip), [])
+                # Two distinct claimants are enough to find an owner other than the selected candidate.
+                if len(claims) < 2:
+                    claims.append((candidate_id, f"H{report.hw_id} ({report.node_uuid})"))
+        return owners
+
+    @staticmethod
+    def _other_endpoint_owner(record, address, owners):
+        claims = owners.get((record.get("runtime_mode"), address), ())
+        return next((owner for candidate_id, owner in claims if candidate_id != record["candidate_id"]), None)
+
+    def _resolve_candidate_address_locked(
+        self, record, ip, endpoint_review: EndpointReview | None, fleet, *, existing_hw_id=None, fallback=None,
+    ):
+        if self._has_competing_hw_id_locked(record):
+            raise FleetCandidateConflictError("Another active candidate uses this hardware ID. Review its identity first.")
+        requested = _normalize_ip(ip)
+        if endpoint_review is not None and not requested:
+            raise FleetCandidateValidationError("Choose a reported interface address")
+        if record.get("endpoint_observation_supported") and not requested:
+            raise FleetCandidateValidationError("Choose a control address before saving this candidate")
+        address = requested or _normalize_ip(record.get("primary_control_ip")) or fallback
+        if not address:
+            return None
+        address = _review_address(address, fleet, existing_hw_id=existing_hw_id)
+        now_ms = _now_ms()
+        live_ms = resolve_presence_thresholds().live_sec * 1000
+        if endpoint_review is not None:
+            report = self._current_endpoint_report_locked(record, now_ms, live_ms)
+            if not (
+                report and _endpoint_identity_matches(endpoint_review, record)
+                and any(entry.ip == address and entry.interface == endpoint_review.interface for entry in report.addresses)
+            ):
+                raise FleetCandidateConflictError("The selected interface address is no longer current. Review the address again.")
+        owner = self._other_endpoint_owner(record, address, self._endpoint_owners_locked(now_ms, live_ms))
+        if owner is not None:
+            raise FleetCandidateConflictError(f"Address {address} is also reported by {owner}")
+        return address
 
     def _build_candidate_locked(
         self,
@@ -277,6 +386,7 @@ class FleetCandidateRegistry:
         *,
         config_entries: list[dict[str, Any]],
         now_ms: Optional[int] = None,
+        endpoint_owners: Optional[dict] = None,
     ) -> FleetCandidateRecord:
         now_ms = now_ms or _now_ms()
         record = dict(raw_record)
@@ -302,17 +412,8 @@ class FleetCandidateRegistry:
                     conflict_reasons.append("ip_already_in_fleet")
                     break
 
-            if hw_id:
-                duplicate_candidates = [
-                    candidate_id
-                    for candidate_id, other in self._candidates.items()
-                    if candidate_id != record["candidate_id"]
-                    and _normalize_string(other.get("hw_id")) == hw_id
-                    and _normalize_runtime_mode(other.get("runtime_mode")) == runtime_mode
-                    and _normalize_string(other.get("registration_state")) not in _RESOLVED_STATES
-                ]
-                if duplicate_candidates:
-                    conflict_reasons.append("duplicate_candidate_hw_id")
+            if hw_id and self._has_competing_hw_id_locked(record):
+                conflict_reasons.append("duplicate_candidate_hw_id")
 
             state = (
                 FleetCandidateState.CONFLICT.value
@@ -339,6 +440,14 @@ class FleetCandidateRegistry:
         record["heartbeat_age_sec"] = heartbeat_age_sec
         record["heartbeat_status"] = heartbeat_status
         record["ip_addresses"] = sorted({_normalize_ip(ip) for ip in record.get("ip_addresses") or [] if _normalize_ip(ip)})
+        endpoint_report = self._current_endpoint_report_locked(record, now_ms, thresholds.live_sec * 1000)
+        if endpoint_report is not None and state not in _RESOLVED_STATES:
+            record["endpoint_report"] = endpoint_report
+            if endpoint_owners:
+                record["endpoint_conflicts"] = {
+                    address: owner for address in {entry.ip for entry in endpoint_report.addresses}
+                    if (owner := self._other_endpoint_owner(record, address, endpoint_owners))
+                }
         return FleetCandidateRecord.model_validate(record)
 
     def list_candidates(
@@ -352,11 +461,14 @@ class FleetCandidateRegistry:
         with self._lock:
             config_entries = load_config()
             now_ms = _now_ms()
+            endpoint_owners = self._endpoint_owners_locked(now_ms, resolve_presence_thresholds().live_sec * 1000)
             results: list[FleetCandidateRecord] = []
             for candidate_id in sorted(self._candidates):
                 raw_record = self._candidates[candidate_id]
-                record = self._refresh_candidate_state_locked(raw_record, config_entries=config_entries, now_ms=now_ms)
-                self._candidates[candidate_id] = record.model_dump(mode="json")
+                record = self._refresh_candidate_state_locked(
+                    raw_record, config_entries=config_entries, now_ms=now_ms, endpoint_owners=endpoint_owners,
+                )
+                self._store_candidate_locked(record)
                 if normalized_runtime_mode and record.runtime_mode != normalized_runtime_mode:
                     continue
                 if include_inactive or record.registration_state.value not in _RESOLVED_STATES:
@@ -370,8 +482,12 @@ class FleetCandidateRegistry:
             raw_record = self._candidates.get(normalized_candidate_id or "")
             if raw_record is None:
                 raise FleetCandidateNotFoundError(f"Candidate {candidate_id} not found")
-            record = self._refresh_candidate_state_locked(raw_record, config_entries=load_config(), now_ms=_now_ms())
-            self._candidates[record.candidate_id] = record.model_dump(mode="json")
+            now_ms = _now_ms()
+            endpoint_owners = self._endpoint_owners_locked(now_ms, resolve_presence_thresholds().live_sec * 1000)
+            record = self._refresh_candidate_state_locked(
+                raw_record, config_entries=load_config(), now_ms=now_ms, endpoint_owners=endpoint_owners,
+            )
+            self._store_candidate_locked(record)
             self._persist_state_locked()
             return record
 
@@ -383,15 +499,33 @@ class FleetCandidateRegistry:
         timestamp_ms = _normalize_timestamp_ms(heartbeat.get("timestamp"))
         heartbeat_ip = _normalize_ip(heartbeat.get("ip"))
         runtime_mode = _normalize_runtime_mode(heartbeat.get("runtime_mode"))
+        now_ms = _now_ms()
+        report = _heartbeat_endpoint_report(heartbeat, hw_id, runtime_mode, now_ms)
+        network = heartbeat.get("network_info")
+        has_endpoint_metadata = isinstance(network, dict) and "enrollment_endpoints" in network
 
         with self._lock:
             config_entries = load_config()
             configured_hw_ids, _configured_ips = self._configured_maps(config_entries)
-            candidate_key = self._find_candidate_key_locked(node_uuid=None, hw_id=hw_id, runtime_mode=runtime_mode)
+            candidate_key = None
+            if report is not None:
+                candidate_key = next((
+                    key for key, record in self._candidates.items()
+                    if record.get("last_announce") is not None and _endpoint_identity_matches(report, record)
+                ), None)
+            if candidate_key is None:
+                report = None
+                candidate_key = self._find_candidate_key_locked(node_uuid=None, hw_id=hw_id, runtime_mode=runtime_mode)
+                if candidate_key and has_endpoint_metadata and self._candidates[candidate_key].get("node_uuid"):
+                    # An unbound or malformed report cannot update an announced identity.
+                    return None
             is_new_candidate = False
 
             if candidate_key is None:
-                if hw_id in configured_hw_ids:
+                if hw_id in configured_hw_ids or (report is None and any(
+                    record.get("runtime_mode") == runtime_mode and record.get("hw_id") == hw_id
+                    for record in self._candidates.values()
+                )):
                     return None
                 candidate_key = self._candidate_key_seed(runtime_mode=runtime_mode, node_uuid=None, hw_id=hw_id)
                 self._candidates[candidate_key] = self._build_candidate_locked(
@@ -404,11 +538,17 @@ class FleetCandidateRegistry:
                 is_new_candidate = True
 
             record = dict(self._candidates[candidate_key])
+            if report is not None:
+                previous = self._endpoint_reports.get(candidate_key)
+                if previous is not None and report.observed_at_ms <= previous[0].observed_at_ms:
+                    return None
+                record["endpoint_observation_supported"] = True
+                self._endpoint_reports[candidate_key] = (report, now_ms)
             previous_state = _normalize_string(record.get("registration_state")) or FleetCandidateState.PENDING_OPERATOR_REVIEW.value
             record["hw_id"] = hw_id
             record["runtime_mode"] = runtime_mode or record.get("runtime_mode")
-            record["last_seen"] = timestamp_ms
-            record["last_heartbeat"] = timestamp_ms
+            record["last_seen"] = max(timestamp_ms, record.get("last_seen") or 0)
+            record["last_heartbeat"] = now_ms if report is not None else timestamp_ms
 
             reported_pos_id = _normalize_string(heartbeat.get("pos_id"))
             detected_pos_id = _normalize_string(heartbeat.get("detected_pos_id"))
@@ -416,15 +556,16 @@ class FleetCandidateRegistry:
                 record["reported_pos_id"] = reported_pos_id
             if detected_pos_id:
                 record["detected_pos_id"] = detected_pos_id
-            if heartbeat_ip:
+            # Only legacy senders can suggest an address outside the identity-bound report.
+            if heartbeat_ip and not has_endpoint_metadata and previous_state not in _RESOLVED_STATES:
                 ip_addresses = list(record.get("ip_addresses") or [])
                 if heartbeat_ip not in ip_addresses:
                     ip_addresses.append(heartbeat_ip)
                 record["ip_addresses"] = ip_addresses
                 record["primary_control_ip"] = heartbeat_ip
 
-            refreshed = self._refresh_candidate_state_locked(record, config_entries=config_entries, now_ms=_now_ms())
-            self._candidates[candidate_key] = refreshed.model_dump(mode="json")
+            refreshed = self._refresh_candidate_state_locked(record, config_entries=config_entries, now_ms=now_ms)
+            self._store_candidate_locked(refreshed)
             self._persist_state_locked()
 
             if is_new_candidate:
@@ -447,15 +588,13 @@ class FleetCandidateRegistry:
         node_uuid = _normalize_string(request.node_uuid)
         hostname = _normalize_string(request.hostname)
         runtime_mode = _normalize_runtime_mode(request.runtime_mode)
-        candidate_key_seed = self._candidate_key_seed(runtime_mode=runtime_mode, node_uuid=node_uuid, hw_id=hw_id)
-
         with self._lock:
             config_entries = load_config()
             candidate_key = self._find_candidate_key_locked(
                 node_uuid=node_uuid,
                 hw_id=hw_id,
                 runtime_mode=runtime_mode,
-            ) or candidate_key_seed
+            ) or self._candidate_key_seed(runtime_mode=runtime_mode, node_uuid=node_uuid, hw_id=hw_id)
             record = dict(
                 self._candidates.get(candidate_key)
                 or self._build_candidate_locked(
@@ -481,7 +620,10 @@ class FleetCandidateRegistry:
                     "bootstrap_version": _normalize_string(request.bootstrap_version) or record.get("bootstrap_version"),
                     "bootstrap_status": _normalize_string(request.bootstrap_status) or record.get("bootstrap_status"),
                     "network_mode": _normalize_string(request.network_mode) or record.get("network_mode"),
-                    "primary_control_ip": _normalize_ip(request.primary_control_ip) or record.get("primary_control_ip"),
+                    "primary_control_ip": (
+                        _normalize_ip(request.primary_control_ip)
+                        if previous_state not in _RESOLVED_STATES else None
+                    ) or record.get("primary_control_ip"),
                     "mavlink_routing_mode": _normalize_string(request.mavlink_routing_mode) or record.get("mavlink_routing_mode"),
                     "mavlink_input_type": _normalize_string(request.mavlink_input_type) or record.get("mavlink_input_type"),
                     "mavlink_input_device": _normalize_string(request.mavlink_input_device) or record.get("mavlink_input_device"),
@@ -496,7 +638,7 @@ class FleetCandidateRegistry:
                 record["ip_addresses"] = ip_addresses
 
             refreshed = self._refresh_candidate_state_locked(record, config_entries=config_entries, now_ms=_now_ms())
-            self._candidates[candidate_key] = refreshed.model_dump(mode="json")
+            self._store_candidate_locked(refreshed)
             self._persist_state_locked()
             self._append_event_locked("candidate.announced", candidate_key, refreshed.model_dump(mode="json"))
             if refreshed.registration_state.value != previous_state:
@@ -535,10 +677,9 @@ class FleetCandidateRegistry:
             if any(_normalize_string(entry.get("hw_id")) == str(candidate_hw_id) for entry in config_entries):
                 raise FleetCandidateConflictError(f"hw_id {candidate_hw_id} is already enrolled in fleet config")
 
-            candidate_ip = _normalize_ip(request.ip) or _normalize_ip(record.get("primary_control_ip"))
+            candidate_ip = self._resolve_candidate_address_locked(record, request.ip, request.endpoint_review, config_entries)
             if not candidate_ip:
                 raise FleetCandidateValidationError("Accepted candidate requires a control-plane IP")
-            candidate_ip = _review_address(candidate_ip, config_entries)
 
             new_entry = {
                 "hw_id": candidate_hw_id,
@@ -572,7 +713,7 @@ class FleetCandidateRegistry:
                 record["notes"] = request.notes
 
             refreshed = self._refresh_candidate_state_locked(record, config_entries=report["updated_config"], now_ms=_now_ms())
-            self._candidates[refreshed.candidate_id] = refreshed.model_dump(mode="json")
+            self._store_candidate_locked(refreshed)
             self._persist_state_locked()
             self._append_event_locked("candidate.accepted", refreshed.candidate_id, refreshed.model_dump(mode="json"))
 
@@ -621,8 +762,12 @@ class FleetCandidateRegistry:
             target_entry = dict(config_entries[target_index])
             updated_entry = dict(target_entry)
             updated_entry["hw_id"] = candidate_hw_id
-            route = _normalize_ip(request.ip) or _normalize_ip(record.get("primary_control_ip")) or target_entry.get("ip")
-            updated_entry["ip"] = _review_address(route, config_entries, existing_hw_id=target_hw_id)
+            updated_entry["ip"] = self._resolve_candidate_address_locked(
+                record, request.ip, request.endpoint_review, config_entries,
+                existing_hw_id=target_hw_id, fallback=target_entry.get("ip"),
+            )
+            if not updated_entry["ip"]:
+                raise FleetCandidateValidationError("Replacement candidate requires a control-plane IP")
             if request.mavlink_port is not None:
                 updated_entry["mavlink_port"] = int(request.mavlink_port)
             if request.serial_port is not None:
@@ -670,7 +815,7 @@ class FleetCandidateRegistry:
                 record["notes"] = request.notes
 
             refreshed = self._refresh_candidate_state_locked(record, config_entries=report["updated_config"], now_ms=_now_ms())
-            self._candidates[refreshed.candidate_id] = refreshed.model_dump(mode="json")
+            self._store_candidate_locked(refreshed)
             self._persist_state_locked()
             self._append_event_locked("candidate.replaced", refreshed.candidate_id, refreshed.model_dump(mode="json"))
 
@@ -708,9 +853,11 @@ class FleetCandidateRegistry:
 
             target_entry = dict(config_entries[target_index])
             updated_entry = dict(target_entry)
-            resolved_ip = _normalize_ip(request.ip) or _normalize_ip(record.get("primary_control_ip"))
+            resolved_ip = self._resolve_candidate_address_locked(
+                record, request.ip, request.endpoint_review, config_entries, existing_hw_id=candidate_hw_id,
+            )
             if resolved_ip:
-                updated_entry["ip"] = _review_address(resolved_ip, config_entries, existing_hw_id=candidate_hw_id)
+                updated_entry["ip"] = resolved_ip
             if request.mavlink_port is not None:
                 updated_entry["mavlink_port"] = int(request.mavlink_port)
             if request.serial_port is not None:
@@ -745,7 +892,7 @@ class FleetCandidateRegistry:
                 config_entries=report["updated_config"],
                 now_ms=_now_ms(),
             )
-            self._candidates[refreshed.candidate_id] = refreshed.model_dump(mode="json")
+            self._store_candidate_locked(refreshed)
             self._persist_state_locked()
             self._append_event_locked("candidate.recovered", refreshed.candidate_id, refreshed.model_dump(mode="json"))
 
@@ -774,7 +921,7 @@ class FleetCandidateRegistry:
             if reason:
                 record["notes"] = reason
             refreshed = self._refresh_candidate_state_locked(record, config_entries=load_config(), now_ms=_now_ms())
-            self._candidates[refreshed.candidate_id] = refreshed.model_dump(mode="json")
+            self._store_candidate_locked(refreshed)
             self._persist_state_locked()
             self._append_event_locked(
                 f"candidate.{new_state.value}",

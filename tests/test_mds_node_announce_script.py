@@ -1,13 +1,17 @@
 import json
+import os
 import socketserver
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
+import pytest
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPO_ROOT / "tools" / "mds_node_announce.sh"
+GIT_SYNC_SCRIPT = REPO_ROOT / "tools" / "update_repo_ssh.sh"
 
 
 def write_identity_file(path: Path) -> None:
@@ -47,7 +51,9 @@ class AnnounceRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length).decode("utf-8")
-        self.server.calls.append({"path": self.path, "body": json.loads(body)})
+        self.server.calls.append({
+            "path": self.path, "body": json.loads(body), "authorization": self.headers.get("Authorization"),
+        })
         payload = {
             "status": "ok",
             "message": "Candidate recorded",
@@ -87,10 +93,22 @@ def run_server_with_handler(handler_cls):
     return server, thread
 
 
-def run_script(*args):
+def station_env(tmp_path, **overrides):
+    env = os.environ.copy()
+    for key in ("MDS_GCS_API_BASE_URL", "MDS_GCS_IP", "GCS_IP", "MDS_GCS_API_PORT", "MDS_GCS_API_TOKEN_FILE"):
+        env.pop(key, None)
+    return env | {
+        "MDS_LOCAL_ENV_FILE": str(tmp_path / "local.env"),
+        "MDS_GCS_ENV_FILE": str(tmp_path / "gcs.env"),
+        "MDS_USER_ENV_FILE": str(tmp_path / "user.env"),
+    } | overrides
+
+
+def run_script(*args, env=None):
     return subprocess.run(
         ["bash", str(SCRIPT_PATH), *args],
         cwd=REPO_ROOT,
+        env=env,
         text=True,
         capture_output=True,
         check=False,
@@ -176,6 +194,95 @@ def test_node_announce_uses_local_env_api_url_when_not_passed(tmp_path):
     report = json.loads(report_file.read_text(encoding="utf-8"))
     assert report["status"] == "dry_run"
     assert report["gcs_api_url"] == "http://127.0.0.1:5999"
+
+
+@pytest.mark.parametrize(("file_contents", "env_values", "expected_base"), [
+    (
+        "MDS_GCS_API_BASE_URL='https://station.example/prefix/api/'\nMDS_GCS_IP=2001:db8::55\n",
+        {"MDS_GCS_IP": "192.0.2.20"},
+        "https://station.example/prefix",
+    ),
+    (
+        "MDS_GCS_API_BASE_URL=https://old.example/api/v1\nMDS_GCS_IP=2001:db8::55\n",
+        {"MDS_GCS_API_BASE_URL": "https://station.example/api/v1/"},
+        "https://station.example",
+    ),
+    (
+        "MDS_GCS_IP='2001:db8::55'\nMDS_GCS_API_PORT=5443\n",
+        {},
+        "http://[2001:db8::55]:5443",
+    ),
+    (
+        "MDS_GCS_IP='[2001:db8::55]'\nMDS_GCS_API_PORT=5443\n",
+        {"MDS_GCS_API_PORT": "6443"},
+        "http://[2001:db8::55]:6443",
+    ),
+])
+def test_candidate_announce_and_boot_status_share_station_url_precedence(tmp_path, file_contents, env_values, expected_base):
+    identity = tmp_path / "node_identity.json"
+    report = tmp_path / "announce_report.json"
+    local_env = tmp_path / "local.env"
+    write_identity_file(identity)
+    local_env.write_text(file_contents)
+    env = station_env(tmp_path, **env_values)
+
+    announce = run_script(
+        "--identity-file", str(identity), "--local-env", str(local_env), "--dry-run", "--report-json", str(report), env=env,
+    )
+    boot = subprocess.run(
+        ["bash", "-c", 'source "$1"; LOG_FILE=/dev/null; load_runtime_env_files; resolve_gcs_boot_status_url',
+         "bash", str(GIT_SYNC_SCRIPT)],
+        env=env, text=True, capture_output=True, check=False,
+    )
+
+    assert announce.returncode == 0, announce.stderr
+    assert boot.returncode == 0, boot.stderr
+    assert json.loads(report.read_text())["endpoint"] == expected_base + "/api/v1/fleet/candidates/announce"
+    assert boot.stdout.strip() == expected_base + "/api/v1/fleet/node-boot-status"
+
+
+@pytest.mark.parametrize("use_process_overrides", [False, True])
+def test_candidate_announce_and_boot_status_read_token_file_from_station_settings(tmp_path, use_process_overrides):
+    identity = tmp_path / "node_identity.json"
+    local_env = tmp_path / "local.env"
+    token_file = tmp_path / "station token"
+    token_file.write_text("test-bearer-token\r\n")
+    sync_link = tmp_path / GIT_SYNC_SCRIPT.name
+    sync_link.symlink_to(GIT_SYNC_SCRIPT)
+    write_identity_file(identity)
+    server, thread = run_server()
+    try:
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        local_env.write_text(f"MDS_HW_ID=12\nMDS_GCS_API_BASE_URL={base}/api/v1\nMDS_GCS_API_TOKEN_FILE='{token_file}'\n")
+        env = station_env(tmp_path)
+        expected_prefix = ""
+        expected_token = "test-bearer-token"
+        if use_process_overrides:
+            expected_prefix = "/process"
+            expected_token = "process-bearer-token"
+            override_token_file = tmp_path / "process token"
+            override_token_file.write_text(expected_token)
+            env.update(
+                MDS_GCS_API_BASE_URL=f"{base}{expected_prefix}/api/",
+                MDS_GCS_API_TOKEN_FILE=str(override_token_file),
+            )
+        announce = run_script("--identity-file", str(identity), "--local-env", str(local_env), env=env)
+        boot = subprocess.run(
+            ["bash", "-c", 'source "$1"; LOG_FILE=/dev/null; load_runtime_env_files; post_node_boot_status starting test',
+             "bash", str(sync_link)],
+            env=env, text=True, capture_output=True, check=False,
+        )
+
+        assert announce.returncode == 0, announce.stderr
+        assert boot.returncode == 0, boot.stderr
+        assert [call["path"] for call in server.calls] == [
+            f"{expected_prefix}/api/v1/fleet/candidates/announce", f"{expected_prefix}/api/v1/fleet/node-boot-status",
+        ]
+        assert [call["authorization"] for call in server.calls] == [f"Bearer {expected_token}"] * 2
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 class DirectCandidateResponseHandler(BaseHTTPRequestHandler):

@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from fleet_candidates import FleetCandidateConflictError, FleetCandidateRegistry
+from fleet_candidates import FleetCandidateConflictError, FleetCandidateRegistry, FleetCandidateValidationError
 from schemas import (
     FleetCandidateAcceptRequest,
     FleetCandidateAnnounceRequest,
@@ -301,3 +301,242 @@ def test_enrollment_rechecks_address_owner_and_saves_canonical_route(tmp_path, o
     rows = save_config.call_args.args[0]
     assert next(row["ip"] for row in rows if row["hw_id"] == new_member) == "2001:db8::12"
     assert next(row["ip"] for row in rows if row["hw_id"] == 77) == "2001:db8::77"
+
+
+def _interface_heartbeat(now, *, node="companion-a", hw="101", runtime_mode="real", lan="192.168.1.101"):
+    return {
+        "hw_id": hw, "ip": "192.168.1.9", "timestamp": now, "runtime_mode": runtime_mode,
+        "network_info": {"enrollment_endpoints": {
+            "node_uuid": node, "hw_id": hw, "runtime_mode": runtime_mode, "observed_at_ms": now,
+            "addresses": [
+                {"interface": "eth0", "network": "lan", "ip": lan},
+                {"interface": "wt0", "network": "vpn", "ip": "100.97.0.101"},
+            ],
+        }},
+    }
+
+
+def _announce_interface_heartbeat(registry, heartbeat, load_config):
+    identity = heartbeat["network_info"]["enrollment_endpoints"]
+    return registry.announce_candidate(FleetCandidateAnnounceRequest(
+        node_uuid=identity["node_uuid"], hw_id=identity["hw_id"], runtime_mode=identity["runtime_mode"],
+    ), load_config=load_config)
+
+
+@pytest.mark.parametrize("operation", ["accept", "replace", "recover"])
+def test_only_the_manually_reviewed_interface_address_is_saved(tmp_path, monkeypatch, operation):
+    now = 1_800_000_000_000
+    monkeypatch.setattr("fleet_candidates._now_ms", lambda: now)
+    registry = FleetCandidateRegistry(str(tmp_path / "candidates.json"), str(tmp_path / "events.jsonl"))
+    fleet = [] if operation == "accept" else [{"hw_id": 12, "pos_id": 12, "ip": "10.0.0.12"}]
+    hw = "12" if operation == "recover" else "101"
+    candidate = registry.announce_candidate(
+        FleetCandidateAnnounceRequest(node_uuid="companion-a", hw_id=hw, runtime_mode="real"),
+        load_config=lambda: fleet,
+    )
+    observation = registry.observe_heartbeat(_interface_heartbeat(now, hw=hw), load_config=lambda: fleet)
+    assert observation.candidate_id == candidate.candidate_id
+    assert [(entry.network, entry.ip) for entry in observation.endpoint_report.addresses] == [
+        ("lan", "192.168.1.101"), ("vpn", "100.97.0.101"),
+    ]
+    assert observation.primary_control_ip is None
+    save_config = Mock()
+    callbacks = dict(load_config=lambda: fleet, save_config=save_config, validate_and_process_config=_validate_stub)
+    endpoint_review = dict(node_uuid="companion-a", hw_id=hw, runtime_mode="real", interface="wt0")
+
+    def save(ip, review=endpoint_review):
+        if operation == "accept":
+            request = FleetCandidateAcceptRequest(pos_id=12, mavlink_port=14550, ip=ip, endpoint_review=review)
+            return registry.accept_candidate(candidate.candidate_id, request, **callbacks)
+        if operation == "replace":
+            request = FleetCandidateReplaceRequest(target_hw_id=12, ip=ip, endpoint_review=review)
+            return registry.replace_candidate(
+                candidate.candidate_id, request, load_swarm=lambda: [], save_swarm=Mock(), **callbacks,
+            )
+        request = FleetCandidateRecoverRequest(ip=ip, endpoint_review=review)
+        return registry.recover_candidate(candidate.candidate_id, request, **callbacks)
+
+    with pytest.raises(FleetCandidateValidationError, match="Choose a control address"):
+        save(None, None)
+    with pytest.raises(FleetCandidateConflictError, match="no longer current"):
+        save("192.168.1.101")
+    with pytest.raises(FleetCandidateConflictError, match="no longer current"):
+        save("100.97.0.101", {**endpoint_review, "node_uuid": "other-companion"})
+    save_config.assert_not_called()
+    accepted, _warnings = save("100.97.0.101")
+    assert accepted.primary_control_ip == "100.97.0.101"
+    assert accepted.endpoint_report is None
+    assert save_config.call_args.args[0][0]["ip"] == "100.97.0.101"
+    assert "192.168.1.101" not in str(save_config.call_args)
+
+
+def test_interface_evidence_expires_and_legacy_or_delayed_heartbeat_cannot_republish_it(tmp_path, monkeypatch):
+    now = 1_800_000_000_000
+    monkeypatch.setattr("fleet_candidates._now_ms", lambda: now)
+    paths = (str(tmp_path / "candidates.json"), str(tmp_path / "events.jsonl"))
+    registry = FleetCandidateRegistry(*paths)
+    load = lambda: []
+    old = {"hw_id": "101", "ip": "192.168.1.5", "timestamp": now, "runtime_mode": "real"}
+    placeholder = registry.observe_heartbeat(old, load_config=load)
+    assert placeholder.primary_control_ip == "192.168.1.5"
+    assert placeholder.endpoint_observation_supported is False
+
+    first = _interface_heartbeat(now)
+    unbound = registry.observe_heartbeat(first, load_config=load)
+    assert unbound.node_uuid is None
+    assert unbound.endpoint_report is None
+    assert unbound.primary_control_ip == placeholder.primary_control_ip
+    assert not unbound.endpoint_observation_supported
+    asserted = _announce_interface_heartbeat(registry, first, load)
+    assert asserted.candidate_id == placeholder.candidate_id
+    candidate = registry.observe_heartbeat(first, load_config=load)
+    assert candidate.candidate_id == placeholder.candidate_id
+    assert candidate.node_uuid == "companion-a"
+    assert candidate.endpoint_report is not None
+    now += 1000
+    refreshed = registry.observe_heartbeat(_interface_heartbeat(now, lan="192.168.1.150"), load_config=load)
+    assert refreshed.endpoint_report.addresses[0].ip == "192.168.1.150"
+    assert registry.observe_heartbeat(first, load_config=load) is None
+    assert registry.get_candidate(candidate.candidate_id, load_config=load).endpoint_report == refreshed.endpoint_report
+
+    now += 25_000
+    assert registry.observe_heartbeat({**old, "timestamp": now}, load_config=load) is None
+    expired = registry.get_candidate(candidate.candidate_id, load_config=load)
+    assert expired.endpoint_observation_supported is True
+    assert expired.endpoint_report is None
+    assert FleetCandidateRegistry(*paths).get_candidate(candidate.candidate_id, load_config=load).endpoint_report is None
+    request = FleetCandidateAcceptRequest(pos_id=12, mavlink_port=14550, ip="100.97.0.101",
+        endpoint_review=dict(node_uuid="companion-a", hw_id="101", runtime_mode="real", interface="wt0"))
+    save_config = Mock()
+    with pytest.raises(FleetCandidateConflictError, match="no longer current"):
+        registry.accept_candidate(candidate.candidate_id, request, load_config=load, save_config=save_config,
+                                  validate_and_process_config=_validate_stub)
+    save_config.assert_not_called()
+
+
+def test_distinct_candidates_keep_their_own_evidence_and_cannot_claim_the_same_route(tmp_path, monkeypatch):
+    now = 1_800_000_000_000
+    monkeypatch.setattr("fleet_candidates._now_ms", lambda: now)
+    registry = FleetCandidateRegistry(str(tmp_path / "candidates.json"), str(tmp_path / "events.jsonl"))
+    load = lambda: []
+    first_beat = _interface_heartbeat(now)
+    second_beat = _interface_heartbeat(now, node="companion-b", hw="102")
+    _announce_interface_heartbeat(registry, first_beat, load)
+    _announce_interface_heartbeat(registry, second_beat, load)
+    primary = registry.observe_heartbeat(first_beat, load_config=load)
+    peer = registry.observe_heartbeat(second_beat, load_config=load)
+    assert peer.node_uuid == "companion-b"
+    candidate = registry.get_candidate(primary.candidate_id, load_config=load)
+    assert candidate.endpoint_conflicts["192.168.1.101"] == "H102 (companion-b)"
+    save_config = Mock()
+    request = FleetCandidateAcceptRequest(pos_id=12, mavlink_port=14550, ip="192.168.1.101",
+        endpoint_review=dict(node_uuid="companion-a", hw_id="101", runtime_mode="real", interface="eth0"))
+    with pytest.raises(FleetCandidateConflictError, match="also reported by H102"):
+        registry.accept_candidate(candidate.candidate_id, request, load_config=load, save_config=save_config,
+                                  validate_and_process_config=_validate_stub)
+    duplicate_beat = _interface_heartbeat(now, node="companion-c", lan="192.168.2.101")
+    assert registry.observe_heartbeat(duplicate_beat, load_config=load) is None
+    _announce_interface_heartbeat(registry, duplicate_beat, load)
+    duplicate = registry.observe_heartbeat(duplicate_beat, load_config=load)
+    assert duplicate.candidate_id != primary.candidate_id
+    assert duplicate.node_uuid == "companion-c"
+    assert "duplicate_candidate_hw_id" in duplicate.conflict_reasons
+    with pytest.raises(FleetCandidateConflictError, match="Another active candidate"):
+        registry.accept_candidate(candidate.candidate_id, request, load_config=load, save_config=save_config,
+                                  validate_and_process_config=_validate_stub)
+    sitl_beat = _interface_heartbeat(now, runtime_mode="sitl")
+    _announce_interface_heartbeat(registry, sitl_beat, load)
+    paired_sitl = registry.observe_heartbeat(sitl_beat, load_config=load)
+    assert paired_sitl.candidate_id != primary.candidate_id
+    assert not registry.get_candidate(paired_sitl.candidate_id, load_config=load).endpoint_conflicts
+    assert paired_sitl.endpoint_report.runtime_mode == "sitl"
+    save_config.assert_not_called()
+
+
+def test_accepted_peer_can_still_report_a_conflicting_secondary_interface(tmp_path, monkeypatch):
+    now = 1_800_000_000_000
+    monkeypatch.setattr("fleet_candidates._now_ms", lambda: now)
+    registry = FleetCandidateRegistry(str(tmp_path / "candidates.json"), str(tmp_path / "events.jsonl"))
+    fleet = []
+    callbacks = dict(load_config=lambda: fleet, save_config=lambda updated: fleet.__setitem__(slice(None), updated),
+                     validate_and_process_config=_validate_stub)
+    first_beat = _interface_heartbeat(now)
+    second_beat = _interface_heartbeat(now, node="companion-b", hw="102", lan="192.168.1.102")
+    _announce_interface_heartbeat(registry, first_beat, lambda: fleet)
+    _announce_interface_heartbeat(registry, second_beat, lambda: fleet)
+    first = registry.observe_heartbeat(first_beat, load_config=lambda: fleet)
+    registry.accept_candidate(first.candidate_id, FleetCandidateAcceptRequest(
+        pos_id=12, ip="192.168.1.101", mavlink_port=14550,
+        endpoint_review=dict(node_uuid="companion-a", hw_id="101", runtime_mode="real", interface="eth0"),
+    ), **callbacks)
+    second = registry.observe_heartbeat(second_beat, load_config=lambda: fleet)
+    listed = registry.list_candidates(load_config=lambda: fleet)
+    assert [candidate.candidate_id for candidate in listed] == [second.candidate_id]
+    assert listed[0].endpoint_conflicts == {"100.97.0.101": "H101 (companion-a)"}
+    with pytest.raises(FleetCandidateConflictError, match="also reported by H101"):
+        registry.accept_candidate(second.candidate_id, FleetCandidateAcceptRequest(
+            pos_id=13, ip="100.97.0.101", mavlink_port=14550,
+            endpoint_review=dict(node_uuid="companion-b", hw_id="102", runtime_mode="real", interface="wt0"),
+        ), **callbacks)
+    assert len(fleet) == 1
+
+
+@pytest.mark.parametrize("field,value", [
+    ("hw_id", "999"),
+    ("runtime_mode", "sitl"),
+    ("addresses", [{"interface": "eth0", "network": "lan", "ip": "127.0.0.1"}]),
+    ("addresses", [{"interface": "eth0", "network": "lan", "ip": "192.168.1.5"}] * 17),
+])
+def test_invalid_metadata_does_not_publish_a_primary_but_a_legacy_heartbeat_can(tmp_path, monkeypatch, field, value):
+    now = 1_800_000_000_000
+    monkeypatch.setattr("fleet_candidates._now_ms", lambda: now)
+    registry = FleetCandidateRegistry(str(tmp_path / "candidates.json"), str(tmp_path / "events.jsonl"))
+    heartbeat = _interface_heartbeat(now)
+    heartbeat["network_info"]["enrollment_endpoints"][field] = value
+    candidate = registry.observe_heartbeat(heartbeat, load_config=lambda: [])
+    assert candidate.primary_control_ip is None
+    assert candidate.endpoint_report is None
+    assert candidate.endpoint_observation_supported is False
+    del heartbeat["network_info"]
+    legacy = registry.observe_heartbeat(heartbeat, load_config=lambda: [])
+    assert legacy.candidate_id == candidate.candidate_id
+    assert legacy.primary_control_ip == heartbeat["ip"]
+
+
+@pytest.mark.parametrize("skew_ms", [-3_600_000, 3_600_000])
+def test_bad_companion_clock_does_not_make_an_interface_address_current(tmp_path, monkeypatch, skew_ms):
+    now = 1_800_000_000_000
+    monkeypatch.setattr("fleet_candidates._now_ms", lambda: now)
+    registry = FleetCandidateRegistry(str(tmp_path / "candidates.json"), str(tmp_path / "events.jsonl"))
+    heartbeat = _interface_heartbeat(now + skew_ms)
+    unannounced = registry.observe_heartbeat(heartbeat, load_config=lambda: [])
+    assert unannounced.primary_control_ip is None
+    assert unannounced.endpoint_report is None
+    candidate = _announce_interface_heartbeat(registry, heartbeat, lambda: [])
+    assert registry.observe_heartbeat(heartbeat, load_config=lambda: []) is None
+    candidate = registry.get_candidate(candidate.candidate_id, load_config=lambda: [])
+    assert candidate.endpoint_report is None
+
+
+def test_reports_and_announcements_cannot_overwrite_a_different_identity(tmp_path, monkeypatch):
+    now = 1_800_000_000_000
+    monkeypatch.setattr("fleet_candidates._now_ms", lambda: now)
+    registry = FleetCandidateRegistry(str(tmp_path / "candidates.json"), str(tmp_path / "events.jsonl"))
+    load = lambda: []
+    original_beat = _interface_heartbeat(now)
+    original = _announce_interface_heartbeat(registry, original_beat, load)
+    wrong_uuid = _interface_heartbeat(now, node="other-node", lan="192.168.1.200")
+    assert registry.observe_heartbeat(wrong_uuid, load_config=load) is None
+    untouched = registry.get_candidate(original.candidate_id, load_config=load)
+    assert untouched.primary_control_ip is None
+    assert untouched.endpoint_report is None
+    assert untouched.last_heartbeat is None
+    assert untouched.node_uuid == "companion-a"
+
+    same_uuid_different_hw = _interface_heartbeat(now, hw="400")
+    different = _announce_interface_heartbeat(registry, same_uuid_different_hw, load)
+    assert different.candidate_id != original.candidate_id
+    expected = registry.observe_heartbeat(original_beat, load_config=load)
+    changed = registry.observe_heartbeat(same_uuid_different_hw, load_config=load)
+    assert (expected.candidate_id, expected.endpoint_report.hw_id) == (original.candidate_id, "101")
+    assert (changed.candidate_id, changed.endpoint_report.hw_id) == (different.candidate_id, "400")

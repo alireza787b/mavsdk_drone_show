@@ -6,7 +6,7 @@ import {
 } from '../../utilities/missionConfigFields';
 import { extensionField, extensionInputFor, removeExtension, savedFieldValue } from './projectAircraftFields';
 
-const aircraftNames = new Set(['callsign', 'gcs_ip', 'notes', 'color']);
+const aircraftNames = new Set(['callsign', 'notes', 'color']);
 const originNames = new Set(['lat', 'lon', 'alt', 'alt_source', 'timestamp', 'version', 'reference_hw_id',
   'reference_pos_id', 'reference_position_timestamp_ms']);
 const reservedNames = new Set(['extensions', 'constructor', 'prototype',

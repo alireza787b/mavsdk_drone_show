@@ -11,6 +11,8 @@ from src.params import Params
 from src.drone_config import DroneConfig
 from src.gcs_auth_client import gcs_auth_headers
 from src.network_status import build_network_info
+from src.enrollment_endpoints import EndpointReport, InterfaceAddress
+from src.settings.identity import load_node_identity
 from src.swarm_runtime_state import read_runtime_swarm_assignment
 
 logger = get_logger("heartbeat")
@@ -103,12 +105,15 @@ class HeartbeatSender:
             except Exception:
                 logger.debug("Flight network observation could not be recorded", exc_info=True)
 
+        report = self._interface_report(hw_id, Params.runtime_mode, network_info)
+        if report is not None:
+            network_info = {**network_info, "enrollment_endpoints": report}
         data = {
             "hw_id": hw_id,
             "pos_id": pos_id,
             "detected_pos_id": detected_pos_id,
             "ip": netbird_ip,
-            "timestamp": int(time.time() * 1000),  # ms precision
+            "timestamp": report["observed_at_ms"] if report is not None else int(time.time() * 1000),
             "network_info": network_info,  # Include network details
             "runtime_mode": Params.runtime_mode,
         }
@@ -159,6 +164,54 @@ class HeartbeatSender:
             HeartbeatSender._gcs_rejection_reason = reason
         else:
             logger.debug(f'Heartbeat still not accepted by GCS: hw_id={hw_id}, reason={reason}')
+
+    @staticmethod
+    def _interface_report(hw_id, runtime_mode, network_info):
+        identity = load_node_identity() or {}
+        if (not identity.get("node_uuid") or str(identity.get("hw_id")).strip() != hw_id
+                or identity.get("runtime_mode") != runtime_mode):
+            return None
+
+        # NetworkManager can omit unmanaged interfaces, including NetBird's wt0.
+        active = {
+            link["interface"]: link.get("type")
+            for link in network_info.get("active_links") or []
+            if link.get("interface")
+        }
+        devices = {
+            interface: "vpn" if kind == "vpn" else "lan"
+            for interface, kind in active.items()
+            if kind in {"wifi", "ethernet", "vpn"} and not interface.startswith("veth")
+        }
+        try:
+            installed = netifaces.interfaces()
+        except (ValueError, OSError):
+            return None
+        for interface in installed:
+            if interface.startswith(("wt", "tun", "tap", "wg")):
+                devices[interface] = "vpn"
+            elif interface not in active and interface.startswith(("en", "eth", "wl")):
+                devices[interface] = "lan"
+        addresses = []
+        for device in sorted(devices.keys() & set(installed)):
+            try:
+                rows = netifaces.ifaddresses(device).get(netifaces.AF_INET, [])
+            except (ValueError, OSError):
+                continue
+            for row in rows:
+                try:
+                    entry = InterfaceAddress(interface=device, network=devices[device], ip=row.get("addr"))
+                except ValueError:
+                    continue
+                if entry not in addresses and len(addresses) < 16:
+                    addresses.append(entry)
+        try:
+            return EndpointReport(
+                node_uuid=identity["node_uuid"], hw_id=hw_id, runtime_mode=runtime_mode,
+                observed_at_ms=int(time.time() * 1000), addresses=addresses,
+            ).model_dump()
+        except ValueError:
+            return None
 
     def _get_netbird_ip(self):
         """

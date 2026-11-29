@@ -1,5 +1,5 @@
 {
-  "chunk_count": 901,
+  "chunk_count": 902,
   "chunks": [
     {
       "audience": "developer",
@@ -2956,9 +2956,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "1d24dc05b5ac18e6d18a87cdddf961f17fc57ad184de747e42aea45a88c0a253",
-      "heading": "Enrollment Follow-Up",
-      "id": "mds.init_setup:028-01-enrollment-follow-up",
+      "content_hash": "1b01b9ef5359a0e53247adbf64c0f45012b3bfa0584840561799cc76c67a34e4",
+      "heading": "Station address during provisioning",
+      "id": "mds.init_setup:028-01-station-address-during-provisioning",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -2970,7 +2970,27 @@
         "companion",
         "bootstrap"
       ],
-      "text": "## Enrollment Follow-Up\n\nBootstrap and candidate announce do not finish fleet enrollment on their own.\nThe announce payload includes the node's canonical `runtime_mode` from\n`/etc/mds/node_identity.json`, so a SITL node cannot pollute the REAL enrollment\nqueue and a REAL node cannot pollute the SITL queue.\n\nIn **Fleet Enrollment**, select the detected aircraft. **Link aircraft** uses an existing project definition. **Enroll aircraft** can create a definition for a new member of the current project. Use **Replace existing slot** for a spare airframe or **Recover existing node** when the same airframe returns with a rebuilt companion.\n\nChoose the saved, reported or custom address when they differ. Inspect the new station record and check the aircraft’s own reported settings separately in Fleet Ops. Software sync belongs to software maintenance. [Mission Config and enrollment recovery](project-setup.md)\n\nCheck the installation log:\n\n```bash\ncat /var/log/mds/mds_init.log\n```",
+      "text": "## Station address during provisioning\n\nUse a common GCS host for companions that can reach the same station. Set it once\nin the provisioning inputs supplied to that group. A node on a different network\ncan have its own installation override. The companion reads its installed settings\nfrom `/etc/mds/local.env`. Restoring a Mission Config project preserves the\nreceiving installation’s endpoint and token file.\n\n| Existing setting | Consumer |\n| --- | --- |\n| `--gcs-ip` / `MDS_GCS_IP`, with `MDS_GCS_API_PORT` | The companion's native heartbeat and execution callbacks use the host and port. The management helpers use them when no explicit API URL is set. |\n| `--gcs-api-url` / `MDS_GCS_API_BASE_URL` | Candidate announcement and boot-status reporting can use a distinct HTTP(S) management endpoint, including a reverse proxy. |\n| MAVLink profile | Delivery of MAVLink traffic has its own endpoints, ports and direction. |\n\nA DNS name can remain stable across address changes where DNS is available on\nthe participating networks. Rerunning bootstrap preserves a saved endpoint unless a replacement is supplied. On `--resume`, completed phases stay completed. To announce immediately to a new station, run `mds_node_announce.sh` after updating the destination. For a site with an overlay, provision a destination\nthe companion can reach from that overlay. Check enrollment and heartbeat\nseparately when validating a new installation. [CLI settings](mds-init-cli-reference.md)",
+      "title": "MDS init setup"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
+      "content_hash": "bb2c096e0af4caae72eb3ae6ec2289cdb555eadc1e9097a5677fcb36a10a22f9",
+      "heading": "Enrollment Follow-Up",
+      "id": "mds.init_setup:029-01-enrollment-follow-up",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/mds-init-setup.md",
+      "resource_id": "mds.init_setup",
+      "route_hint": "/fleet-enrollment",
+      "summary": "Setup workflow for MDS nodes and companion computers.",
+      "tags": [
+        "setup",
+        "companion",
+        "bootstrap"
+      ],
+      "text": "## Enrollment Follow-Up\n\nBootstrap and candidate announce do not finish fleet enrollment on their own.\nThe announce payload includes the node's canonical `runtime_mode` from\n`/etc/mds/node_identity.json`, so a SITL node cannot pollute the REAL enrollment\nqueue and a REAL node cannot pollute the SITL queue.\n\nIn **Fleet Enrollment**, select the detected aircraft. **Link aircraft** uses an existing project definition. **Enroll aircraft** can create a definition for a new member of the current project. Use **Replace existing slot** for a spare airframe or **Recover existing node** when the same airframe returns with a rebuilt companion.\n\nReview one control address for this station. Current LAN and VPN IPv4 addresses appear by interface when a recent heartbeat reports the same companion UUID, hardware ID and runtime mode as its bootstrap announcement. When one option is clear, review it under **Control address** and use **Change** to pick another. Choose the interface reachable from the station. If the interface list is empty, you can choose the saved aircraft address or enter a custom address you have verified. Older companions can still show their single reported address. Inspect the saved station record and check the aircraft’s reported settings in Fleet Ops. [Mission Config and enrollment recovery](project-setup.md)\n\nCheck the installation log:\n\n```bash\ncat /var/log/mds/mds_init.log\n```",
       "title": "MDS init setup"
     },
     {
@@ -2978,7 +2998,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "d22a05c61ccfa561054bf4a790b5bb54cea6b51eb2c56970f38908fb70cd2e92",
       "heading": "Configure remote Wi-Fi dashboard access",
-      "id": "mds.init_setup:029-01-configure-remote-wi-fi-dashboard-access",
+      "id": "mds.init_setup:030-01-configure-remote-wi-fi-dashboard-access",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -2998,7 +3018,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "6c3dc422f67a88ef68d80316c62aa13f222287c5b549c79322b7c29b12e243f5",
       "heading": "Configure MAVLink Routing",
-      "id": "mds.init_setup:030-01-configure-mavlink-routing",
+      "id": "mds.init_setup:031-01-configure-mavlink-routing",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -3018,7 +3038,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "f0e4c2aeb04196483eb20b9051d5d7df5296cfa38dc4ec8edee01ab26c1aeeb0",
       "heading": "Configure MAVLink Routing",
-      "id": "mds.init_setup:030-02-configure-mavlink-routing",
+      "id": "mds.init_setup:031-02-configure-mavlink-routing",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -3038,7 +3058,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "0815218e11dd0010f16cfe4cdd4fb330299115cc48c2147bccfa3214b6c13b62",
       "heading": "CM5 on the Holybro carrier",
-      "id": "mds.init_setup:031-01-cm5-on-the-holybro-carrier",
+      "id": "mds.init_setup:032-01-cm5-on-the-holybro-carrier",
       "links": [
         "https://docs.holybro.com/autopilot/pixhawk-baseboards/pixhawk-rpi-cm4-5-baseboard/connections-and-ports",
         "https://www.raspberrypi.com/documentation/computers/configuration.html#configure-device-tree-overlays-for-uarts"
@@ -3061,7 +3081,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "f6a8cb8e935c003ed35f34a063d2901a95cf9a31a17f140922cf0caf367ad978",
       "heading": "Reboot",
-      "id": "mds.init_setup:032-01-reboot",
+      "id": "mds.init_setup:033-01-reboot",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -3081,7 +3101,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "5a69ff12c949ecb74f0366b6534370a61761b8fa57e258a3beaea89e52502970",
       "heading": "Configuration Files",
-      "id": "mds.init_setup:033-01-configuration-files",
+      "id": "mds.init_setup:034-01-configuration-files",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -3101,7 +3121,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "de5d5c4cba3ef17644787f3287569c4ce1bbe8646b689da757420379d3e548c0",
       "heading": "Source Of Truth",
-      "id": "mds.init_setup:034-01-source-of-truth",
+      "id": "mds.init_setup:035-01-source-of-truth",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -3121,7 +3141,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "dc26d3c9906db336a3ee24b967b13e4133bbcf7890645448f07455407492692f",
       "heading": "Editing Local Configuration",
-      "id": "mds.init_setup:035-01-editing-local-configuration",
+      "id": "mds.init_setup:036-01-editing-local-configuration",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -3141,7 +3161,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "49f87660521e1dba6a5b35f2d82c3a31621dee0eef874154168b57dab6fea5dc",
       "heading": "Troubleshooting",
-      "id": "mds.init_setup:036-01-troubleshooting",
+      "id": "mds.init_setup:037-01-troubleshooting",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -3161,7 +3181,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "cddfc47732b0336130940b2a589e7b04d08cf37eb4b7a929f4116c35d7ca0234",
       "heading": "Quick Fixes",
-      "id": "mds.init_setup:037-01-quick-fixes",
+      "id": "mds.init_setup:038-01-quick-fixes",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -3181,7 +3201,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "ce97291ad3e79a91927693e18cab071090fe75152e269e0c53fb417f4f75aa63",
       "heading": "Next Steps",
-      "id": "mds.init_setup:038-01-next-steps",
+      "id": "mds.init_setup:039-01-next-steps",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -3201,7 +3221,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "82ea368bc7078791b65fff8bfe066a1f95ffa554c2a7b6a634fdb1e8b3adc69b",
       "heading": "Related Documentation",
-      "id": "mds.init_setup:039-01-related-documentation",
+      "id": "mds.init_setup:040-01-related-documentation",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -6663,7 +6683,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "5cf0bc1c6c86f0e9e1cc92a1a4f2866d4cc13d43cea545bba00520af9d6529db",
+      "content_hash": "4842e4cda85066a1c3c059c1573056cff58fb2f26e78fbb92c95e13557d9ed92",
       "heading": "Define an aircraft",
       "id": "mds.project_setup:003-01-define-an-aircraft",
       "links": [],
@@ -6676,13 +6696,13 @@
         "project",
         "configuration"
       ],
-      "text": "## Define an aircraft\n\n1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the address, MAVLink and serial settings. **Additional fields** holds your own values.\n2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.\n3. Use **Origin** to review latitude, longitude, altitude in metres MSL and custom origin fields. A manual coordinate change records manual provenance. Saving a custom field alone preserves the recorded coordinate source.\n\n![Expanded H2 with labeled groups](../assets/operator-workspaces/project-setup-saved.png)\n\nIf another editor saved first, **Review changes** keeps the draft available for comparison. Project revisions and their content hashes live in the mode-specific SQLite catalog. Referenced objects live in its asset store. Software updates continue to use Git.",
+      "text": "## Define an aircraft\n\n1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, MAVLink port and serial settings. Enter a host name or an IP address. **Additional fields** holds your own values.\n2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.\n3. Use **Origin** to review latitude, longitude, altitude in metres MSL and custom origin fields. A manual coordinate change records manual provenance. Saving a custom field alone preserves the recorded coordinate source.\n\n![Expanded H2 with labeled groups](../assets/operator-workspaces/project-setup-saved.png)\n\nIf another editor saved first, **Review changes** keeps the draft available for comparison. Project revisions and their content hashes live in the mode-specific SQLite catalog. Referenced objects live in its asset store. Software updates continue to use Git.\n\nThe ground station address comes from companion bootstrap and installation settings. If an older definition contains a GCS address, expand **Legacy GCS address** to inspect it. Ordinary edits and project backups preserve the historical value. The destination station keeps its own connection settings when it restores a project.",
       "title": "Mission Config"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "1e098b19119e6c2b05ca0526968b5a809decccf916dd6e347041df180d90cf9f",
+      "content_hash": "3896096b56a67af25037aa9791cd63d35d4b865d557f23b2e4a674d8f77b855a",
       "heading": "Connect detected hardware",
       "id": "mds.project_setup:004-01-connect-detected-hardware",
       "links": [],
@@ -6695,7 +6715,7 @@
         "project",
         "configuration"
       ],
-      "text": "## Connect detected hardware\n\nOpen **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.\n\nThe registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)",
+      "text": "## Connect detected hardware\n\nOpen **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.\n\nEnrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. The saved project carries the planned aircraft address. Observed interfaces and physical bindings stay with the installation.\n\n![Choosing between the reported LAN and VPN addresses for one aircraft](../assets/operator-workspaces/enrollment-addresses.png)\n\nThe registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)",
       "title": "Mission Config"
     },
     {
@@ -11888,7 +11908,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "e2dcb34bc2b007733af9a3bca955b9abba6993a11b743926eb69a34284cb9395",
+      "content_hash": "8aa5b92a8a29538db1e72b7010b96077f0a18856e182fab739b74f6901f71ba5",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-01-generated-mds-environment-registry",
       "links": [],
@@ -11901,7 +11921,7 @@
         "environment",
         "config"
       ],
-      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `14ccd2566ebf1f55da5e04b29cd7e7367e9760629f54c8c85a31df3a973c6159`",
+      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `8e0092e736bc8ea80089bc8ecb8bb1b7345552fc2535012bc96e143797bdcba2`",
       "title": "MDS environment registry reference"
     },
     {
@@ -15718,7 +15738,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "177b3373f2b086b75f34c7da2984a046ac7f530b461847ac9093c3f599887bcc",
+      "content_hash": "f172551b371b8f06501e3a2b9d6e059d44fc416613b53edb3fea2dae84244708",
       "heading": "`MDS_GCS_API_BASE_URL`",
       "id": "mds.environment_registry:182-01-mds-gcs-api-base-url",
       "links": [],
@@ -15731,13 +15751,13 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_GCS_API_BASE_URL`\n\n- Title: GCS API base URL\n- Scope: `node`\n- Domain: `runtime`\n- Type: `url`\n- Default: `-`\n- Editable: yes\n- Restart: `node_service`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `restart_node_service`\n- Docs: [guide](../guides/runtime-config-sources.md)\n- Notes: Overrides host/port assembly for node announce and automation.\n\n<a id=\"env-mds-gcs-ip\"></a>",
+      "text": "### `MDS_GCS_API_BASE_URL`\n\n- Title: GCS API base URL\n- Scope: `node`\n- Domain: `runtime`\n- Type: `url`\n- Default: `-`\n- Editable: yes\n- Restart: `node_service`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `restart_node_service`\n- Docs: [guide](../guides/runtime-config-sources.md)\n- Notes: Management HTTP base for enrollment announcements and boot reports. Native heartbeat and execution callbacks use the station host and API port.\n\n<a id=\"env-mds-gcs-ip\"></a>",
       "title": "MDS environment registry reference"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "ce90c09c049caa9f88d3068ea2b1995b855d7a099983370c12a4523e87038b17",
+      "content_hash": "52f84fe03e8ccaf19e1b03483fb8886044cb63d39caeec4ac3e0cf7a4725ac90",
       "heading": "`MDS_GCS_IP`",
       "id": "mds.environment_registry:183-01-mds-gcs-ip",
       "links": [],
@@ -15750,7 +15770,7 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_GCS_IP`\n\n- Title: Node GCS IP override\n- Scope: `node`\n- Domain: `runtime`\n- Type: `string`\n- Default: `-`\n- Editable: yes\n- Restart: `node_service`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `restart_node_service`\n- Docs: [guide](../guides/runtime-config-sources.md)\n- Notes: Node-specific override for the GCS address.\n\n<a id=\"env-mds-hw-id\"></a>",
+      "text": "### `MDS_GCS_IP`\n\n- Title: Station host for this node\n- Scope: `node`\n- Domain: `runtime`\n- Type: `string`\n- Default: `-`\n- Editable: yes\n- Restart: `node_service`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `restart_node_service`\n- Docs: [guide](../guides/runtime-config-sources.md)\n- Notes: Installation host used by the native heartbeat and execution callbacks. Provision the same reachable station host across a fleet unless a node needs a different route.\n\n<a id=\"env-mds-hw-id\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -17838,8 +17858,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "chunk_count": 42,
-      "content_hash": "dc8313dbd1bd75aabf6aba98d3a4c82154bbff28a6b80d4d1f6bf30849a927fc",
+      "chunk_count": 43,
+      "content_hash": "ab1a9abbcfa171b09fb16353e4307f41c5b44a3124934c557df725b8ca067ad5",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -17921,7 +17941,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 5,
-      "content_hash": "26622a2cbf79a1cdebdd982de6f1da852941e0cf7d643db48d51d1ca867c74a8",
+      "content_hash": "1b678a41b849951fcf4abcb52b7d1bd5bfc6ff06fa52214c86fbc2b654e7df2c",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -18062,7 +18082,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "chunk_count": 215,
-      "content_hash": "d15f19eb5b5b7012cf0170aeae304e502d11f5c5d075247fd6017692dad570e5",
+      "content_hash": "6e8ad23cc808dc1a177dae10fa0b056f318930b1cc466735adb12ec600204a0b",
       "id": "mds.environment_registry",
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",

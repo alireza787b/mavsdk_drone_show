@@ -97,6 +97,16 @@ describe('missionConfigFields', () => {
     }));
   });
 
+  test('preserves legacy GCS address values and field spelling outside the custom-field editor', () => {
+    const formState = buildMissionConfigFormState({ hw_id: 7, gcs_ip: null, 'GCS IP': ' old.example.test ' });
+
+    expect(formState.custom_fields).toEqual([]);
+    expect(serializeMissionConfigFormState(formState)).toMatchObject({
+      gcs_ip: null,
+      'GCS IP': ' old.example.test ',
+    });
+  });
+
   test('normalizes custom field keys to lowercase snake_case', () => {
     expect(normalizeMissionCustomFieldKey('Call Sign')).toBe('call_sign');
     expect(normalizeMissionCustomFieldKey('batteryCycles')).toBe('battery_cycles');
@@ -107,6 +117,7 @@ describe('missionConfigFields', () => {
       { id: 'a', key: 'my_field', type: CUSTOM_FIELD_TYPES.TEXT, value: 'A' },
       { id: 'b', key: 'My Field', type: CUSTOM_FIELD_TYPES.TEXT, value: 'B' },
       { id: 'c', key: 'hw_id', type: CUSTOM_FIELD_TYPES.TEXT, value: 'bad' },
+      { id: 'd', key: 'GCS IP', type: CUSTOM_FIELD_TYPES.TEXT, value: 'legacy.example.test' },
     ]);
 
     expect(validation.isValid).toBe(false);
@@ -115,6 +126,7 @@ describe('missionConfigFields', () => {
     expect(validation.errorsById.b.key).toMatch(/unique/i);
     // 'hw_id' is a reserved core field
     expect(validation.errorsById.c.key).toMatch(/reserved/i);
+    expect(validation.errorsById.d.key).toMatch(/reserved/i);
   });
 
   test('provides predefined optional field templates for operator-friendly config edits', () => {

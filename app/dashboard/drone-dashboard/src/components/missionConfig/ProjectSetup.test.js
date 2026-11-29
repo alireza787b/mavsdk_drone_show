@@ -85,6 +85,7 @@ it('keeps the complete project and original revision when saving a callsign', as
   saveProjectConfiguration.mockImplementation((unused, payload) => Promise.resolve(response(payload, '"rev-2"')));
   editor();
   const field = await screen.findByLabelText('Callsign');
+  expect(screen.queryByText('Legacy GCS address')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Assign saved revision' })).not.toBeInTheDocument();
   fireEvent.change(field, { target: { value: 'Bravo' } });
   expect(screen.getByRole('button', { name: 'Backup' })).toBeDisabled();
@@ -93,6 +94,31 @@ it('keeps the complete project and original revision when saving a callsign', as
     { ...base, fleet: [{ ...base.fleet[0], callsign: 'Bravo' }, base.fleet[1]] }, '"rev-1"'));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Backup' })).toBeEnabled());
   expect(field).toHaveValue('Bravo');
+});
+
+it('discloses a legacy GCS address and preserves it when the aircraft connection changes', async () => {
+  const aircraft = { ...base.fleet[0], ip: '192.0.2.11', gcs_ip: 'station.example.test' };
+  const config = { ...base, fleet: [aircraft, base.fleet[1]] };
+  getSavedConfiguration.mockResolvedValue(response(config));
+  saveProjectConfiguration.mockImplementation((unused, payload) => Promise.resolve(response(payload, '"rev-2"')));
+  editor();
+
+  const summary = await screen.findByText('Legacy GCS address');
+  expect(screen.queryByRole('textbox', { name: /GCS IP/ })).not.toBeInTheDocument();
+  expect(screen.getByText(aircraft.gcs_ip)).not.toBeVisible();
+  fireEvent.click(summary);
+  expect(screen.getByText(aircraft.gcs_ip)).toBeVisible();
+  expect(screen.getByText('/etc/mds/local.env')).toBeVisible();
+
+  const address = screen.getByRole('textbox', { name: 'Aircraft address' });
+  fireEvent.change(address, { target: { value: '999.0.2.12' } });
+  expect(screen.getByText('Enter an IP address or hostname.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  fireEvent.change(address, { target: { value: 'School-VPN.example.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+  await waitFor(() => expect(saveProjectConfiguration).toHaveBeenCalledWith(id, {
+    ...config, fleet: [{ ...aircraft, ip: 'school-vpn.example' }, base.fleet[1]],
+  }, '"rev-1"'));
 });
 
 it('assigns only reviewed saved revision recipients and restores keyboard focus', async () => {
@@ -220,7 +246,7 @@ it('edits individual aircraft fields and adds typed metadata without replacing o
   expect(screen.getByText('Slot P4 is also assigned to H2.')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Show slot'), { target: { value: '6' } });
-  fireEvent.change(screen.getByLabelText('IP address', { exact: true }), { target: { value: '192.0.2.13' } });
+  fireEvent.change(screen.getByLabelText('Aircraft address', { exact: true }), { target: { value: '192.0.2.13' } });
   fireEvent.change(screen.getByLabelText('Serial port'), { target: { value: '/dev/ttyS0' } });
   fireEvent.change(screen.getByLabelText('Baud rate'), { target: { value: '57600' } });
   fireEvent.change(screen.getByLabelText('School Team'), { target: { value: 'Green' } });
@@ -307,7 +333,7 @@ it('saves a new project member independently of enrollment',async()=>{
   editor();
   fireEvent.click(await screen.findByRole('button',{name:'Add aircraft'}));
   const dialog=within(screen.getByRole('dialog',{name:'Add aircraft'}));
-  fireEvent.change(dialog.getByLabelText('IP address'),{target:{value:'192.0.2.3'}});
+  fireEvent.change(dialog.getByLabelText('Aircraft address'),{target:{value:'192.0.2.3'}});
   fireEvent.change(dialog.getByLabelText('MAVLink port'),{target:{value:'14553'}});
   fireEvent.click(dialog.getByRole('button',{name:'Save aircraft'}));
   await waitFor(()=>expect(saveProjectConfiguration).toHaveBeenCalledWith(id,{...base,fleet:[...base.fleet,

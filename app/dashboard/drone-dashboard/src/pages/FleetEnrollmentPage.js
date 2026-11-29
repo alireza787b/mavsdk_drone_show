@@ -13,6 +13,7 @@ import {
   FaSyncAlt,
 } from 'react-icons/fa';
 import useFetch from '../hooks/useFetch';
+import { canonicalHost } from '../utilities/networkAddress';
 import {
   acceptFleetCandidate,
   finishEnrollmentDefinition,
@@ -129,6 +130,7 @@ function buildCandidateSearchBlob(candidate) {
     candidate.node_uuid,
     candidate.primary_control_ip,
     ...(candidate.ip_addresses || []),
+    ...(candidate.endpoint_report?.addresses || []).map(entry => entry.ip),
     candidate.reported_pos_id,
     candidate.detected_pos_id,
     candidate.runtime_mode,
@@ -347,13 +349,21 @@ function FleetEnrollmentPage() {
       return;
     }
 
-    const reported = selectedCandidate.primary_control_ip || '';
-    const configured = mode === 'replace' ? replacementTargetDrone?.ip : matchingConfiguredDrone?.ip || planned?.ip;
-    const choice = reported && (!configured || configured === reported) ? 'reported'
-      : configured && !reported ? 'gcs' : '';
+    const target = mode === 'replace' ? replacementTargetDrone : mode === 'recover' ? matchingConfiguredDrone : null;
+    const props = getAddressProps(mode, target);
+    const { configuredIp: configured, reportedIp: reported } = props;
+    const sameAsSaved = observed.filter(entry => entry.ip === canonicalHost(configured));
+    const singleAddress = new Set(observed.map(entry => entry.ip)).size === 1;
+    const preferred = singleAddress && (!configured || sameAsSaved.length) ? observed[0]
+      : sameAsSaved.length === 1 ? sameAsSaved[0] : null;
+    const suggested = preferred && !resolveAddressChoice({ ...props, value: { choice: preferred.id } }).error;
+    const choice = suggested ? preferred.id : supportsEndpointObservation ? ''
+      : reported && (!configured || configured === reported) ? 'reported' : configured && !reported ? 'gcs' : '';
     const address = {
-      candidateId: selectedCandidate.candidate_id, choice, custom: '',
+      candidateIdentity, choice, custom: '',
       reviewed: choice === 'reported' ? reported : configured || '',
+      suggested: !!suggested,
+      suggestedChoice: suggested ? choice : '',
     };
     if (mode === 'accept') {
       setDialogState({
@@ -419,27 +429,62 @@ function FleetEnrollmentPage() {
 
   const addressTarget = dialogMode === 'recover' ? matchingConfiguredDrone : dialogMode === 'replace'
     ? configData.find(row => String(row.hw_id) === String(dialogState.target_hw_id)) : null;
+  const candidateIdentity = JSON.stringify([selectedCandidate?.candidate_id, selectedCandidate?.node_uuid,
+    selectedCandidate?.hw_id, selectedCandidate?.runtime_mode]);
+  const endpointReport = selectedCandidate?.endpoint_report;
+  const observed = (endpointReport?.addresses || []).map(entry => ({
+    ...entry,
+    id: 'observed:' + entry.interface + ':' + entry.ip,
+    label: (entry.network === 'vpn' ? 'VPN' : 'LAN') + ' · ' + entry.interface,
+  }));
+  const supportsEndpointObservation = selectedCandidate?.endpoint_observation_supported;
   const addressDraft = dialogState.address;
-  const addressProps = {
-    configuredIp: addressTarget?.ip || (dialogMode === 'accept' ? planned?.ip : '') || '', reportedIp: selectedCandidate?.primary_control_ip || '',
-    occupied: configData.filter(row => row !== addressTarget).map(row => ({ id: 'H' + row.hw_id, ip: row.ip })),
-  };
+  const getAddressProps = (mode, target) => ({
+    configuredIp: target?.ip || (mode === 'accept' ? planned?.ip : '') || '',
+    reportedIp: supportsEndpointObservation ? '' : selectedCandidate?.primary_control_ip || '',
+    observed,
+    showUnavailable: !supportsEndpointObservation,
+    occupied: [
+      ...configData.filter(row => row !== target).map(row => ({ id: 'H' + row.hw_id, ip: row.ip })),
+      ...Object.entries(selectedCandidate?.endpoint_conflicts || {}).map(([ip, id]) => ({ id, ip })),
+    ],
+  });
+  const addressProps = getAddressProps(dialogMode, addressTarget);
+  const observationChanged = addressDraft?.choice.startsWith('observed:') &&
+    !observed.some(entry => entry.id === addressDraft.choice);
   const sourceChanged = addressDraft && (
     (addressDraft.choice === 'gcs' && addressDraft.reviewed !== addressProps.configuredIp) ||
-    (addressDraft.choice === 'reported' && addressDraft.reviewed !== addressProps.reportedIp));
+    (addressDraft.choice === 'reported' && addressDraft.reviewed !== addressProps.reportedIp) ||
+    (addressDraft.choice && addressDraft.choice === addressDraft.suggestedChoice &&
+      addressDraft.reviewed !== addressProps.configuredIp) ||
+    observationChanged);
+  useEffect(() => {
+    if (sourceChanged) {
+      setDialogState(current => current.address === addressDraft
+        ? { ...current, address: { ...addressDraft, choice: '', observationChanged } } : current);
+    }
+  }, [addressDraft, observationChanged, sourceChanged]);
   const reviewValue = sourceChanged ? { ...addressDraft, choice: '' } : addressDraft;
   const resolved = reviewValue ? resolveAddressChoice({ ...addressProps, value: reviewValue }) : {};
-  const addressInvalid = !!addressDraft && (!!resolved.error || addressDraft.candidateId !== selectedCandidate?.candidate_id ||
+  const addressInvalid = !!addressDraft && (!!resolved.error || addressDraft.candidateIdentity !== candidateIdentity ||
     (dialogMode === 'replace' && !addressTarget));
-  const addressChoices = addressDraft && <AddressChoice {...addressProps} value={reviewValue} busy={busy}
-    onChange={(choice, reviewed, error, custom) => updateDialogState('address', { ...addressDraft, choice, reviewed, custom })} />;
+  const addressChoices = addressDraft && <>
+    {(observationChanged || addressDraft.observationChanged) &&
+      <p role="status">The selected interface address is no longer current. Choose an address again.</p>}
+    <AddressChoice {...addressProps} value={reviewValue} busy={busy}
+      onChange={(choice, reviewed, error, custom) => updateDialogState('address', {
+        ...addressDraft, choice, reviewed, custom, observationChanged: false, suggestedChoice: '',
+      })} />
+  </>;
 
-  // A matching route needs no decision. Keep alternatives one tap away.
   const matchingAddress = addressProps.reportedIp &&
     (!addressProps.configuredIp || addressProps.configuredIp === addressProps.reportedIp);
-  const addressField = matchingAddress && (reviewValue?.choice === 'custom' || !addressInvalid) ? (
+  const addressConflict = observed.some(entry => resolveAddressChoice({ ...addressProps, value: { choice: entry.id } }).error);
+  const compactAddress = (matchingAddress || (addressDraft?.suggested && !addressConflict)) &&
+    (reviewValue?.choice === 'custom' || !addressInvalid);
+  const addressField = compactAddress ? (
     <details className="fleet-enrollment-route">
-      <summary><span>Control address</span><code>{resolved.address}</code></summary>
+      <summary><span>Control address · Change</span><code>{resolved.address}</code></summary>
       {addressChoices}
     </details>
   ) : addressChoices;
@@ -454,6 +499,10 @@ function FleetEnrollmentPage() {
 
     try {
       let response;
+      const endpointReview = resolved.observation ? {
+        node_uuid: endpointReport.node_uuid, hw_id: endpointReport.hw_id,
+        runtime_mode: endpointReport.runtime_mode, interface: resolved.observation.interface,
+      } : undefined;
 
       if (dialogMode === 'accept') {
         response = await acceptFleetCandidate(
@@ -461,6 +510,7 @@ function FleetEnrollmentPage() {
           {
             pos_id: Number(dialogState.pos_id),
             ip: resolved.address,
+            ...(endpointReview && { endpoint_review: endpointReview }),
             mavlink_port: Number(dialogState.mavlink_port),
             serial_port: dialogState.serial_port || '',
             baudrate: Number(dialogState.baudrate || 0),
@@ -475,6 +525,7 @@ function FleetEnrollmentPage() {
           {
             target_hw_id: Number(dialogState.target_hw_id),
             ip: resolved.address,
+            ...(endpointReview && { endpoint_review: endpointReview }),
             mavlink_port: normalizeOptionalInteger(dialogState.mavlink_port),
             serial_port: normalizeOptionalString(dialogState.serial_port),
             baudrate: normalizeOptionalInteger(dialogState.baudrate),
@@ -487,6 +538,7 @@ function FleetEnrollmentPage() {
           selectedCandidate.candidate_id,
           {
             ip: resolved.address,
+            ...(endpointReview && { endpoint_review: endpointReview }),
             mavlink_port: normalizeOptionalInteger(dialogState.mavlink_port),
             serial_port: normalizeOptionalString(dialogState.serial_port),
             baudrate: normalizeOptionalInteger(dialogState.baudrate),
@@ -719,7 +771,9 @@ function FleetEnrollmentPage() {
                   </div>
                   <div className="fleet-enrollment-candidate-card__meta">
                     <span>{slotHint}</span>
-                    <span>{candidate.primary_control_ip || candidate.ip_addresses?.[0] || 'IP pending'}</span>
+                    <span>{candidate.endpoint_observation_supported && ACTIVE_STATE_SET.has(candidate.registration_state)
+                      ? candidate.endpoint_report?.addresses?.length ? 'Network addresses available' : 'No current addresses'
+                      : candidate.primary_control_ip || candidate.ip_addresses?.[0] || 'IP pending'}</span>
                     <span>{formatHeartbeatSummary(candidate)}</span>
                   </div>
                   {candidate.conflict_reasons?.length ? (
@@ -763,7 +817,12 @@ function FleetEnrollmentPage() {
                   <h3>Bootstrap / network</h3>
                   <dl>
                     <div><dt>Hostname</dt><dd>{selectedCandidate.hostname || '—'}</dd></div>
-                    <div><dt>Primary IP</dt><dd>{selectedCandidate.primary_control_ip || '—'}</dd></div>
+                    {(!supportsEndpointObservation || accepted) &&
+                      <div><dt>{accepted ? 'Saved control address' : 'Reported control address'}</dt>
+                        <dd>{selectedCandidate.primary_control_ip || '—'}</dd></div>}
+                    {observed.length > 0 && <div><dt>Observed addresses</dt><dd>
+                      {observed.map(entry => <div key={entry.id}>{entry.label} <code>{entry.ip}</code></div>)}
+                    </dd></div>}
                     <div><dt>Network mode</dt><dd>{selectedCandidate.network_mode || '—'}</dd></div>
                     <div><dt>Repo / branch</dt><dd>{selectedCandidate.repo_url ? `${selectedCandidate.repo_url} @ ${selectedCandidate.branch || 'unknown'}` : (selectedCandidate.branch || '—')}</dd></div>
                     <div><dt>Bootstrap status</dt><dd>{selectedCandidate.bootstrap_status || '—'}</dd></div>
@@ -873,7 +932,10 @@ function FleetEnrollmentPage() {
           <span>Target fleet member</span>
           <select value={dialogState.target_hw_id ?? ''} onChange={event => {
             const target = event.target.value;
-            setDialogState(current => ({ ...current, target_hw_id: target, address: { ...current.address, choice: '', reviewed: '', custom: '' } }));
+            setDialogState(current => ({
+              ...current, target_hw_id: target,
+              address: { ...current.address, choice: '', reviewed: '', custom: '', suggested: false, suggestedChoice: '' },
+            }));
           }}>
             <option value="">Select the failed slot</option>
             {configData.map((drone) => (

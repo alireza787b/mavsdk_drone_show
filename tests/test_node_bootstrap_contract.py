@@ -28,6 +28,24 @@ remove_local_env_value ABSENT_KEY
     assert (env.stat().st_uid, env.stat().st_gid) == (previous.st_uid, previous.st_gid)
 
 
+def test_mavlink_clone_preserves_nonempty_install_directory(tmp_path):
+    existing = tmp_path / "mavlink"
+    existing.mkdir()
+    fixture = existing / "existing-settings"
+    fixture.write_text("board-specific settings\n")
+    result = subprocess.run(["bash", "-c", f"""
+set -euo pipefail
+source '{LIBS / "mavlink_setup.sh"}'
+log_step() {{ :; }}
+is_dry_run() {{ return 1; }}
+MAVLINK_ANYWHERE_DIR='{existing}'
+MAVLINK_ANYWHERE_REPO_URL='{tmp_path / "missing-repo"}'
+clone_mavlink_anywhere
+"""], capture_output=True, text=True, check=False)
+    assert result.returncode == 1
+    assert fixture.read_text() == "board-specific settings\n"
+
+
 @pytest.mark.parametrize("input_type", ["uart", "udp"])
 def test_mavlink_auto_preserves_explicit_transport_and_endpoints(tmp_path, input_type):
     args = tmp_path / "configure-args"

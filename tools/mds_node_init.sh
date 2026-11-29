@@ -195,8 +195,8 @@ OPTIONAL COMPONENTS:
     --netbird-url URL           Netbird management URL
     --static-ip IP/CIDR         Static IP address (e.g., 192.168.1.42/24)
     --gateway IP                Gateway for static IP
-    --gcs-ip IP                 Override GCS IP address
-    --gcs-api-url URL           Override GCS API base URL for candidate announce
+    --gcs-ip HOST               Save the station host for native heartbeat and API host fallback
+    --gcs-api-url URL           Save the preferred GCS management API base URL
     --gcs-api-token-file PATH   Bearer token file for auth-protected GCS APIs
     --connectivity-backend NAME Connectivity backend: none|smart-wifi-manager
     --smart-wifi-mode MODE      Smart Wi-Fi Manager mode: manage|observe|disabled
@@ -299,8 +299,9 @@ ENVIRONMENT VARIABLES:
     MDS_BRANCH                  Override git branch
     MDS_GIT_AUTH_TOKEN_FILE     Preferred private HTTPS Git token file
     MDS_GIT_SSH_KEY_FILE        Existing SSH private key file for private GitHub SSH access
-    MDS_GCS_IP                  Override GCS IP address
-    MDS_GCS_API_BASE_URL        Override candidate-announce API base URL
+    MDS_GCS_IP                  Native station host and fallback for management HTTP
+    MDS_GCS_API_BASE_URL        Preferred GCS management API base URL
+    MDS_GCS_API_PORT            Port used with the fallback GCS host (default: 5030)
     MDS_GCS_API_TOKEN_FILE      Bearer token file for auth-protected GCS APIs
     MDS_MAVLINK_MANAGEMENT_MODE local, fleet-merge, fleet-strict, or observe mavlink-anywhere ownership
     MDS_MAVLINK_ANYWHERE_REPO_URL Managed mavlink-anywhere repo URL override
@@ -518,6 +519,7 @@ parse_args() {
                 ;;
             --mavlink-install-dir)
                 MAVLINK_ANYWHERE_INSTALL_DIR="$2"
+                MAVLINK_ANYWHERE_DIR="$2"
                 MAVLINK_MANAGEMENT_MODE="fleet-merge"
                 MAVLINK_MANAGEMENT_SELECTION_EXPLICIT="true"
                 shift 2
@@ -764,6 +766,13 @@ main() {
 
     # Initialize state
     state_init
+
+    if [[ "$RESUME" == "true" && "$(state_get_phase identity)" == "completed" ]]; then
+        if ! refresh_bootstrap_gcs_env; then
+            log_error "Failed to save GCS settings to ${MDS_LOCAL_ENV}"
+            exit 1
+        fi
+    fi
 
     # Get git info if available
     local git_info branch commit git_date

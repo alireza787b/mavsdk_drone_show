@@ -530,10 +530,7 @@ clone_mavlink_anywhere() {
             return 0
         fi
 
-        if [[ -e "$MAVLINK_ANYWHERE_DIR" ]]; then
-            rm -rf "$MAVLINK_ANYWHERE_DIR"
-        fi
-        git clone --depth 1 --branch "$repo_ref" "$repo_url" "$MAVLINK_ANYWHERE_DIR"
+        git clone --depth 1 --branch "$repo_ref" "$repo_url" "$MAVLINK_ANYWHERE_DIR" || return 1
     fi
 
     return 0
@@ -1000,7 +997,8 @@ run_mavlink_setup_phase() {
     if check_mavlink_router_installed && check_mavlink_router_running; then
         log_success "mavlink-router is installed and running"
 
-        if [[ "${MAVLINK_MANAGEMENT_SELECTION_EXPLICIT:-false}" == "true" || "${MAVLINK_ANYWHERE_REPO_URL_EXPLICIT:-false}" == "true" || "${MAVLINK_ANYWHERE_REF_EXPLICIT:-false}" == "true" ]]; then
+        if [[ "${MAVLINK_SKIP:-false}" == "true" || "${MAVLINK_MANAGEMENT_SELECTION_EXPLICIT:-false}" == "true" ||
+              "${MAVLINK_ANYWHERE_REPO_URL_EXPLICIT:-false}" == "true" || "${MAVLINK_ANYWHERE_REF_EXPLICIT:-false}" == "true" ]]; then
             management_overrides_requested="true"
         fi
         if [[ -n "${MAVLINK_UART:-}" || -n "${MAVLINK_ENDPOINTS:-}" || -n "${MAVLINK_PUSH_ENDPOINT:-}" ]]; then

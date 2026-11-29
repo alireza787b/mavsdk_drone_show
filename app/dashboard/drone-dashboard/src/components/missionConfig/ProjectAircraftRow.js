@@ -2,6 +2,7 @@ import React, { useId } from 'react';
 import { FaChevronRight, FaTrashAlt, FaLink } from 'react-icons/fa';
 import { Link } from 'react-router-dom';
 import { TbDrone } from 'react-icons/tb';
+import LegacyGcsAddress from './LegacyGcsAddress';
 import ProjectAdditionalFields, { InputFeedback } from './ProjectAdditionalFields';
 
 const identityFields = [
@@ -13,9 +14,8 @@ const presentationFields = [
   ['color', 'Color', 7],
 ];
 const networkFields = [
-  ['ip', 'IP address', 254],
+  ['ip', 'Aircraft address', 254],
   ['mavlink_port', 'MAVLink port', null, 'numeric'],
-  ['gcs_ip', 'GCS IP address', 254],
 ];
 const serialFields = [
   ['serial_port', 'Serial port', 256],
@@ -102,6 +102,7 @@ export default function ProjectAircraftRow({
               <legend>Connection</legend>
               <div className="project-fields-grid">{networkFields.map(fieldInput)}</div>
               <div className="project-fields-grid">{serialFields.map(fieldInput)}</div>
+              <LegacyGcsAddress aircraft={row} />
             </fieldset>
             <ProjectAdditionalFields
               row={row}

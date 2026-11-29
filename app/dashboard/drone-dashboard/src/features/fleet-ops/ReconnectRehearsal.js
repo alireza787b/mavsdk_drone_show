@@ -53,7 +53,7 @@ function BenchInspector({ node, snapshot, act, busy, catalog }) {
         <td>{catalog ? desired.callsign ?? '—' : desired.callsign || 'Unknown'}</td>
         <td>{catalog ? node.callsign ?? '—' : node.callsign || 'Unknown'}</td></tr></tbody></table>
     {catalog && <CatalogHistory node={node} action={catalogAction} busy={busy || !snapshot.libraryId || !snapshot.mode} />}
-    <div className="bench-evidence"><span>GCS address</span><code>{node.configuredIp || 'Unknown'}</code></div>
+    <div className="bench-evidence"><span>Saved aircraft address</span><code>{node.configuredIp || 'Unknown'}</code></div>
     <div className="bench-evidence"><span>Reported address</span><code>{node.reportedIp || 'Unknown'}</code></div>
     <div className="bench-evidence"><span>Last report</span>{report && Number.isFinite(report.getTime())
       ? <time dateTime={node.lastReportAt} title={report.toISOString()}>{report.toLocaleString()}</time> : 'Unknown'}</div>

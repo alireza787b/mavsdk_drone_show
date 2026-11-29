@@ -11,13 +11,15 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(dirname "$(readlink -f -- "${BASH_SOURCE[0]}")")"
 MDS_REPO_ROOT="${MDS_REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 DEPLOYMENT_PROFILE_LOADER="${MDS_REPO_ROOT}/tools/load_deployment_profile.sh"
 if [[ -f "${DEPLOYMENT_PROFILE_LOADER}" ]]; then
     # shellcheck disable=SC1090
     source "${DEPLOYMENT_PROFILE_LOADER}"
 fi
+# shellcheck source=tools/mds_init_lib/gcs_api.sh
+source "${SCRIPT_DIR}/mds_init_lib/gcs_api.sh"
 if [[ -f "${SCRIPT_DIR}/git_sync_mds/sdk_runtime_guard.sh" ]]; then
     # shellcheck source=git_sync_mds/sdk_runtime_guard.sh
     source "${SCRIPT_DIR}/git_sync_mds/sdk_runtime_guard.sh"
@@ -256,15 +258,9 @@ json_string() {
 }
 
 resolve_gcs_boot_status_url() {
-    local base_url="${MDS_GCS_API_BASE_URL:-}"
-    local host="${MDS_GCS_IP:-${GCS_IP:-}}"
-    local port="${MDS_GCS_API_PORT:-5030}"
-
-    if [[ -z "$base_url" && -n "$host" ]]; then
-        base_url="http://${host}:${port}"
-    fi
-    [[ -n "$base_url" ]] || return 1
-    printf '%s/api/v1/fleet/node-boot-status\n' "${base_url%/}"
+    local base_url
+    base_url="$(resolve_gcs_api_base_url "" "$LOCAL_ENV_FILE")" || return 1
+    printf '%s/api/v1/fleet/node-boot-status\n' "$base_url"
 }
 
 post_node_boot_status() {
@@ -274,7 +270,6 @@ post_node_boot_status() {
     local hw_id="${MDS_HW_ID:-${HW_ID:-}}"
     local pos_id="${MDS_POS_ID:-}"
     local runtime_mode="${MDS_MODE:-}"
-    local token_file="${MDS_GCS_API_TOKEN_FILE:-}"
     local token=""
     local url=""
     local timestamp_ms=""
@@ -286,11 +281,9 @@ post_node_boot_status() {
     [[ -n "$url" ]] || return 0
     command -v curl >/dev/null 2>&1 || return 0
 
-    if [[ -n "$token_file" && -r "$token_file" ]]; then
-        token="$(tr -d '\r\n' < "$token_file")"
-        if [[ -n "$token" ]]; then
-            curl_args+=(-H "Authorization: Bearer ${token}")
-        fi
+    token="$(read_gcs_api_token "$LOCAL_ENV_FILE" 2>/dev/null || true)"
+    if [[ -n "$token" ]]; then
+        curl_args+=(-H "Authorization: Bearer ${token}")
     fi
 
     timestamp_ms=$(date +%s%3N 2>/dev/null || echo "")
@@ -316,8 +309,13 @@ report_git_sync_phase() {
 # Runtime Environment Loading
 # ----------------------------------
 load_runtime_env_files() {
-    local env_file=""
+    local env_file key
     local loaded_files=()
+    local -A station_overrides=()
+
+    for key in MDS_GCS_API_BASE_URL MDS_GCS_IP GCS_IP MDS_GCS_API_PORT MDS_GCS_API_TOKEN_FILE; do
+        station_overrides[$key]="${!key:-}"
+    done
 
     for env_file in "$GCS_ENV_FILE" "$LOCAL_ENV_FILE" "$USER_ENV_FILE"; do
         if [[ -f "$env_file" ]]; then
@@ -327,6 +325,13 @@ load_runtime_env_files() {
             source "$env_file"
             set +a
             loaded_files+=("$env_file")
+        fi
+    done
+
+    # Station API settings use the same process-over-file precedence as announce.
+    for key in "${!station_overrides[@]}"; do
+        if [[ -n "${station_overrides[$key]}" ]]; then
+            export "$key=${station_overrides[$key]}"
         fi
     done
 
@@ -784,7 +789,7 @@ sync_logic_changed_between_heads() {
 
     while IFS= read -r changed_path; do
         case "$changed_path" in
-            tools/update_repo_ssh.sh|tools/load_deployment_profile.sh)
+            tools/update_repo_ssh.sh|tools/load_deployment_profile.sh|tools/mds_init_lib/gcs_api.sh)
                 return 0
                 ;;
         esac

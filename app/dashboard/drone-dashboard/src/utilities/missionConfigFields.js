@@ -17,9 +17,12 @@ export const TRANSIENT_MISSION_CONFIG_FIELDS = [
   'custom_fields',
 ];
 
+const legacyGcsAddressField = 'gcs_ip';
+
 export const RESERVED_MISSION_CONFIG_FIELDS = new Set([
   ...CORE_MISSION_CONFIG_FIELDS,
   ...TRANSIENT_MISSION_CONFIG_FIELDS,
+  legacyGcsAddressField,
 ]);
 
 export const CUSTOM_FIELD_TYPES = {
@@ -180,6 +183,12 @@ export function isReservedMissionConfigField(key) {
   return RESERVED_MISSION_CONFIG_FIELDS.has(normalizeMissionCustomFieldKey(key));
 }
 
+const isLegacyGcsAddressField = key => normalizeMissionCustomFieldKey(key) === legacyGcsAddressField;
+
+export function legacyGcsAddressEntries(drone) {
+  return Object.entries(drone).filter(([key]) => isLegacyGcsAddressField(key));
+}
+
 export function formatMissionCustomFieldValue(value, type = inferMissionCustomFieldType(value)) {
   if (type === CUSTOM_FIELD_TYPES.BOOLEAN) {
     return value ? 'True' : 'False';
@@ -218,7 +227,7 @@ export function getMissionConfigCustomFields(drone = {}) {
   }
 
   return Object.entries(drone)
-    .filter(([key]) => !RESERVED_MISSION_CONFIG_FIELDS.has(key))
+    .filter(([key]) => !RESERVED_MISSION_CONFIG_FIELDS.has(key) && !isLegacyGcsAddressField(key))
     .map(([key, value]) => {
       const type = inferMissionCustomFieldType(value, key);
       const template = getMissionCustomFieldTemplate(key);
@@ -324,6 +333,7 @@ export function buildMissionConfigFormState(drone = {}) {
   };
 
   return {
+    ...Object.fromEntries(legacyGcsAddressEntries(drone)),
     hw_id: normalizeComparableId(normalized.hw_id),
     pos_id: normalizeComparableId(normalized.pos_id, normalized.hw_id),
     ip: normalized.ip || '',
@@ -377,13 +387,13 @@ export function serializeMissionConfigFormState(formState = {}) {
 
   customFields.forEach((field) => {
     const normalizedKey = normalizeMissionCustomFieldKey(field.key);
-    if (!normalizedKey) {
+    if (!normalizedKey || normalizedKey === legacyGcsAddressField) {
       return;
     }
     serialized[normalizedKey] = parseMissionCustomFieldDraftValue(field);
   });
 
-  return serialized;
+  return { ...serialized, ...Object.fromEntries(legacyGcsAddressEntries(formState)) };
 }
 
 export function validateMissionCustomFields(customFields = []) {

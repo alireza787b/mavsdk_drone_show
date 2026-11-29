@@ -24,7 +24,7 @@ jest.mock('../services/fleetEnrollmentApiService', () => ({
 
 jest.setTimeout(15000);
 
-const renderPage = (initialEntry = '/fleet-enrollment') => render(
+const pageAt = (initialEntry = '/fleet-enrollment') => (
   <MemoryRouter
     initialEntries={[initialEntry]}
     future={{
@@ -35,6 +35,19 @@ const renderPage = (initialEntry = '/fleet-enrollment') => render(
     <FleetEnrollmentPage />
   </MemoryRouter>
 );
+const renderPage = initialEntry => render(pageAt(initialEntry));
+
+const interfaceCandidate = {
+  candidate_id: 'real:node-101', node_uuid: 'node-101', hw_id: '101', runtime_mode: 'real',
+  registration_state: 'pending_operator_review', detected_pos_id: '12', endpoint_observation_supported: true,
+  endpoint_report: {
+    node_uuid: 'node-101', hw_id: '101', runtime_mode: 'real',
+    addresses: [
+      { interface: 'eth0', network: 'lan', ip: '192.168.1.101' },
+      { interface: 'wt0', network: 'vpn', ip: '100.97.0.101' },
+    ],
+  },
+};
 
 describe('FleetEnrollmentPage', () => {
   beforeEach(() => {
@@ -120,7 +133,7 @@ describe('FleetEnrollmentPage', () => {
   });
 
   test.each([
-    ['GCS address', '192.0.2.12'],
+    ['Saved aircraft address', '192.0.2.12'],
     ['Reported address', '192.0.2.112'],
     ['Custom address', '192.0.2.56'],
   ])('recovery requires a reviewed address and sends the selected %s', async (source, expectedIp) => {
@@ -158,16 +171,116 @@ describe('FleetEnrollmentPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /replace existing slot/i }));
     const submit = screen.getByRole('button', { name: 'Replace slot' });
     expect(submit).toBeDisabled();
-    fireEvent.click(screen.getByRole('radio', { name: 'GCS address' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Saved aircraft address' }));
     expect(submit).toBeEnabled();
     fireEvent.change(screen.getByRole('combobox', { name: 'Target fleet member' }), { target: { value: '13' } });
     expect(submit).toBeDisabled();
-    expect(screen.getByRole('radio', { name: 'GCS address' })).not.toBeChecked();
-    fireEvent.click(screen.getByRole('radio', { name: 'GCS address' }));
+    expect(screen.getByRole('radio', { name: 'Saved aircraft address' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Saved aircraft address' }));
     fireEvent.click(submit);
     await waitFor(() => expect(replaceFleetCandidate).toHaveBeenCalledWith(
       'spare', expect.objectContaining({ target_hw_id: 13, ip: '192.0.2.13' }), undefined,
     ));
+  });
+
+  test.each([
+    ['LAN · eth0 192.168.1.101', 'eth0', '192.168.1.101'],
+    ['VPN · wt0 100.97.0.101', 'wt0', '100.97.0.101'],
+  ])('explicitly reviews %s and sends that one address with its node identity', async (label, interfaceName, ip) => {
+    mockFetch({ candidates: [interfaceCandidate], config: [] });
+    acceptFleetCandidate.mockResolvedValue({ data: { message: 'Enrollment saved' } });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Enroll aircraft' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const submit = dialog.getByRole('button', { name: 'Enroll aircraft' });
+    expect(submit).toBeDisabled();
+    expect(dialog.queryByRole('radio', { name: 'Saved aircraft address' })).not.toBeInTheDocument();
+    expect(dialog.queryByRole('radio', { name: 'Reported address' })).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('radio', { name: label }));
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(acceptFleetCandidate).toHaveBeenCalledWith('real:node-101', expect.objectContaining({
+      ip, endpoint_review: { node_uuid: 'node-101', hw_id: '101', runtime_mode: 'real', interface: interfaceName },
+    }), undefined));
+  });
+
+  test.each([undefined, '192.168.1.101'])('one current address has a compact review with saved address %s', async saved => {
+    const candidate = { ...interfaceCandidate, endpoint_report: { ...interfaceCandidate.endpoint_report,
+      addresses: interfaceCandidate.endpoint_report.addresses.slice(0, 1) } };
+    mockFetch({
+      candidates: [candidate], config: [],
+      project: saved && { candidate_id: candidate.candidate_id, state: 'defined',
+        definition: { hw_id: 101, pos_id: 12, ip: saved } },
+    });
+    acceptFleetCandidate.mockResolvedValue({ data: { message: 'Enrollment saved' } });
+    renderPage();
+    const action = saved ? 'Link aircraft' : 'Enroll aircraft';
+    fireEvent.click(screen.getByRole('button', { name: action }));
+    const dialog = within(screen.getByRole('dialog'));
+    const change = dialog.getByText('Control address · Change');
+    expect(change.closest('summary')).toHaveTextContent('192.168.1.101');
+    expect(change.closest('details')).not.toHaveAttribute('open');
+    expect(acceptFleetCandidate).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: action }));
+    await waitFor(() => expect(acceptFleetCandidate).toHaveBeenCalledWith(candidate.candidate_id,
+      expect.objectContaining({ ip: '192.168.1.101', endpoint_review: expect.objectContaining({ interface: 'eth0' }) }),
+      undefined));
+  });
+
+  test('a unique saved match is prefilled while Change allows selecting another interface', async () => {
+    mockFetch({ candidates: [{ ...interfaceCandidate, registration_state: 'conflict' }],
+      config: [{ hw_id: 101, pos_id: 12, ip: '192.168.1.101' }] });
+    recoverFleetCandidate.mockResolvedValue({ data: { message: 'Recovery saved' } });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /recover existing node/i }));
+    const dialog = within(screen.getByRole('dialog'));
+    const change = dialog.getByText('Control address · Change').closest('summary');
+    expect(change).toHaveTextContent('192.168.1.101');
+    fireEvent.click(change);
+    expect(dialog.getByRole('radio', { name: 'LAN · eth0 192.168.1.101' })).toBeChecked();
+    fireEvent.click(dialog.getByRole('radio', { name: 'VPN · wt0 100.97.0.101' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Recover node' }));
+    await waitFor(() => expect(recoverFleetCandidate).toHaveBeenCalledWith(interfaceCandidate.candidate_id,
+      expect.objectContaining({ ip: '100.97.0.101', endpoint_review: expect.objectContaining({ interface: 'wt0' }) }),
+      undefined));
+  });
+
+  test('a current address conflict allows the operator to choose a different interface', () => {
+    mockFetch({ candidates: [{ ...interfaceCandidate, endpoint_conflicts: { '100.97.0.101': 'H102 (node-102)' } }], config: [] });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Enroll aircraft' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const submit = dialog.getByRole('button', { name: 'Enroll aircraft' });
+    fireEvent.click(dialog.getByRole('radio', { name: 'VPN · wt0 100.97.0.101' }));
+    expect(dialog.getByText(/belongs to H102/)).toBeVisible();
+    expect(submit).toBeDisabled();
+    fireEvent.click(dialog.getByRole('radio', { name: 'LAN · eth0 192.168.1.101' }));
+    expect(submit).toBeEnabled();
+  });
+
+  test('an expired or removed interface address must be reviewed again even if it reappears', () => {
+    mockFetch({ candidates: [interfaceCandidate], config: [] });
+    const { rerender } = renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Enroll aircraft' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const submit = dialog.getByRole('button', { name: 'Enroll aircraft' });
+    const label = 'VPN · wt0 100.97.0.101';
+    expect(dialog.queryByText(/no longer current/)).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('radio', { name: label }));
+    expect(submit).toBeEnabled();
+
+    mockFetch({ candidates: [{ ...interfaceCandidate, primary_control_ip: '100.97.0.101', endpoint_report: null }], config: [] });
+    rerender(pageAt());
+    expect(dialog.queryByRole('radio', { name: 'Reported address' })).not.toBeInTheDocument();
+    expect(dialog.getByRole('status')).toHaveTextContent(/no longer current/);
+    expect(submit).toBeDisabled();
+
+    mockFetch({ candidates: [interfaceCandidate], config: [] });
+    rerender(pageAt());
+    expect(dialog.getByRole('radio', { name: label })).not.toBeChecked();
+    expect(submit).toBeDisabled();
+    fireEvent.click(dialog.getByRole('radio', { name: label }));
+    expect(submit).toBeEnabled();
   });
 
   test('opens only the requested aircraft and enrolls with its saved slot and connection settings', async () => {

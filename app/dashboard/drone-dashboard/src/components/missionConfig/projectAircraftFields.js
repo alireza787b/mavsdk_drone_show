@@ -1,4 +1,5 @@
 import isEqual from 'lodash/isEqual';
+import { canonicalHost } from '../../utilities/networkAddress';
 import {
   CUSTOM_FIELD_TYPES,
   coerceMissionCustomFieldValueForEditor,
@@ -51,10 +52,6 @@ export function unchangedAircraftInput(row, field, draft) {
   return draft === removeExtension ? saved === undefined : saved !== undefined && isEqual(draft, extensionInputFor(saved));
 }
 
-function validHost(value) {
-  return !!value && !/[\s/@?#%]/u.test(value);
-}
-
 export function parseExtensionInput(draft) {
   if (draft === removeExtension) return undefined;
   if (draft.type === CUSTOM_FIELD_TYPES.NUMBER && !String(draft.value).trim()) throw new Error('Enter a number.');
@@ -76,10 +73,9 @@ function parseField(field, draft) {
     if (field === 'mavlink_port' && number > 65535) throw new Error('Enter a port from 1 to 65535.');
     return field === 'pos_id' ? String(number) : number;
   }
-  if (field === 'ip' || field === 'gcs_ip') {
-    const value = draft.trim();
-    if (!value && field === 'gcs_ip') return undefined;
-    if (!validHost(value)) throw new Error('Enter an IP address or hostname.');
+  if (field === 'ip') {
+    const value = canonicalHost(draft.trim());
+    if (!value) throw new Error('Enter an IP address or hostname.');
     return value;
   }
   if (field === 'serial_port' && draft) {

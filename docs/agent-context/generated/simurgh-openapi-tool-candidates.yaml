@@ -9939,7 +9939,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: bcaef8d03a0a08920df6c53a2da82dcba76bf986386adc1530ba43b7328610ab
+  openapi_sha256: f2a11699bf3690e533155917409e604b1961f06439a34b3bf3b2a613d40463ab
   title: GCS Server API
   version: '5.5'
 summary:

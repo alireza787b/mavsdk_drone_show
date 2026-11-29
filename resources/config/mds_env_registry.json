@@ -2137,7 +2137,7 @@
     },
     {
       "name": "MDS_GCS_IP",
-      "title": "Node GCS IP override",
+      "title": "Station host for this node",
       "scope": "node",
       "domain": "runtime",
       "source_of_truth": "/etc/mds/local.env",
@@ -2155,9 +2155,9 @@
       "docs": "docs/guides/runtime-config-sources.md",
       "consumers": [
         "src/params.py",
-        "tools/mds_init_lib/announce.sh"
+        "tools/mds_init_lib/gcs_api.sh"
       ],
-      "notes": "Node-specific override for the GCS address.",
+      "notes": "Installation host used by the native heartbeat and execution callbacks. Provision the same reachable station host across a fleet unless a node needs a different route.",
       "owner": "platform"
     },
     {
@@ -2179,9 +2179,9 @@
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
       "consumers": [
-        "tools/mds_init_lib/announce.sh"
+        "tools/mds_init_lib/gcs_api.sh"
       ],
-      "notes": "Overrides host/port assembly for node announce and automation.",
+      "notes": "Management HTTP base for enrollment announcements and boot reports. Native heartbeat and execution callbacks use the station host and API port.",
       "owner": "platform"
     },
     {

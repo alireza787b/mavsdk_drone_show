@@ -58,6 +58,14 @@ jobs:
             tests/test_agent_turn_intent.py \
             tests/test_api_route_inventory.py \
             tests/test_bootstrap_installers.py \
+            tests/test_node_identity_env.py \
+            tests/test_node_bootstrap_contract.py \
+            tests/test_mds_node_announce_script.py \
+            tests/test_git_sync_script_static.py \
+            tests/test_git_sync_sdk_guard.py \
+            tests/test_fleet_candidate_registry.py \
+            tests/test_gcs_fleet_candidates_routes.py \
+            tests/test_heartbeat_sender.py \
             tests/test_drone_api_http.py \
             tests/test_env_registry.py \
             tests/test_gcs_core_routes.py \
