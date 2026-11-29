@@ -50,10 +50,10 @@ Use this order for a first board or an additional aircraft:
    repositories need a separately authorized **read-only** node credential,
    never the GCS write key. Preview an existing checkout with `--dry-run` before
    resuming or changing it; do not treat wrapper bootstrap as a no-write preview.
-4. **Enroll:** announce the candidate, review it in **Fleet Enrollment**, and
-   accept it as an additional aircraft rather than replacing an existing one.
-   Publish the private fleet manifest and verify node sync. Announce alone does
-   not add a drone to the fleet or make it ready for flight.
+4. **Enroll the aircraft.** Open the detected entry in **Enrollment**.
+   **Link aircraft** reuses its Mission Config definition. **Enroll aircraft**
+   creates a definition for a new entry when the station has a current project.
+   Check the roster in **Mission Config** and the node’s reported state in **Fleet Ops**.
 5. **Connect the flight controller:** MDS runs on the Linux companion; PX4
    normally runs on the separate flight controller. A companion with no FC can
    be provisioned, but cannot pass aircraft readiness. Confirm the actual
@@ -603,15 +603,16 @@ After installation, key configuration files are:
 | `/etc/mds/local.env` | Per-node runtime overrides (hardware ID, GCS routing, optional GCS API URL, repo/branch overrides, etc.) |
 | `/etc/mds/node_identity.json` | Structured machine-readable node manifest for automation, enrollment, and diagnostics |
 | `/var/lib/mds/init_state.json` | Installation state tracking |
-| `~/mavsdk_drone_show/config.json` | Fleet manifest source of truth for real-mode membership and per-node transport settings |
-| `~/mavsdk_drone_show/swarm.json` | Smart Swarm / follow-chain source of truth for real mode |
+| `~/mavsdk_drone_show/config.json` | Active real-mode membership and per-node transport for file-based readers |
+| `~/mavsdk_drone_show/swarm.json` | Applied real-mode formation for file-based readers |
 | `~/mavsdk_drone_show/src/params.py` | Transitional code defaults and fallback values while the typed settings layer is rolled out |
 
 ### Source Of Truth
 
 Use these ownership rules consistently:
 
-- `config.json` / `swarm.json`: fleet manifest and mission-structure source of truth on GCS
+- **Mission Config** saves the current project’s planned roster, formation and origin in SQLite.
+- The real station uses `config.json` for active membership and `swarm.json` for its applied formation. SITL uses its mode-specific files.
 - `Fleet Enrollment`: canonical workflow that mutates `config.json` for accept / replace / recover
 - `/etc/mds/local.env`: node-local runtime identity and GCS routing source of truth on each companion computer
 - `src/params.py`: fallback defaults only; not the normal operator customization point for real hardware

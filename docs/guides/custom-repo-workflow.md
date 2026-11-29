@@ -279,9 +279,9 @@ For real hardware, repo selection and enrollment are separate:
 1. bootstrap the node with the intended repo/branch
 2. let it announce to GCS as a fleet candidate
 3. accept, replace, or recover it in **Fleet Enrollment**
-4. sync the affected node after enrollment so its local repo/config state matches the new fleet manifest
+4. confirm its GCS roster entry in Mission Config and inspect its reported software and settings in Fleet Ops
 
-Do not treat heartbeat discovery as acceptance, and do not assume enrollment alone rewrites the running node state.
+A heartbeat identifies a candidate. Enrollment records the hardware decision. Device readback verifies the installed settings.
 
 ## SITL Workflow
 
@@ -431,9 +431,9 @@ These areas matter:
 
 ### 1. GCS points at customer repo, drones still point at official repo
 
-Result:
-- dashboard saves land in one repo
-- drones keep pulling another repo
+The GCS and the nodes can receive different software releases. Mission Config
+saves the fleet project in the GCS database. Check each target’s repository
+when investigating a software version difference.
 
 Fix:
 - verify `/etc/mds/gcs.env`
@@ -448,7 +448,7 @@ Result:
 Fix:
 - use authenticated HTTPS or a build environment with valid non-interactive credentials
 
-### 3. Dashboard pushes fail on a read-only repo
+### 3. Software sync fails on a private repository
 
 Dashboard data saves persist on the station. Repository access errors concern software sync. Check the software URL, branch and read credentials.
 

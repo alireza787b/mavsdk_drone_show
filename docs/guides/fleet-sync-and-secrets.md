@@ -27,17 +27,11 @@ MDS has three different kinds of state:
 
 ### A. Fleet desired state
 
-This is the configuration that should propagate across the fleet.
-
-Examples:
-
-- `config.json` / `config_sitl.json`
-- `swarm.json` / `swarm_sitl.json`
-- `deployment/defaults.env`
-- repo-owned connectivity profiles such as Smart Wi-Fi Manager bundles
-- future repo-owned fleet default MAVLink Anywhere profiles
-
-This state is git-tracked.
+Mission Config saves the planned aircraft, formation and origin in the current
+project. The GCS keeps their revisions in SQLite and includes them in the
+project ZIP. The active station still uses its mode’s fleet and swarm files
+for runtime consumers. The station’s installed connectivity baselines have
+their own writers and readback. [Mission Config](project-setup.md)
 
 ### B. Applied host runtime state
 
@@ -71,14 +65,9 @@ This state stays local or comes from a separate secure distribution path.
 
 ### Change once for the fleet
 
-Use git-tracked desired state for:
-
-- fleet membership intent
-- swarm topology
-- default repo/branch/channel intent
-- default GCS endpoint intent
-- default connectivity policy
-- default tool/profile references for the fleet
+Use Mission Config for planned membership and Design Swarm for formation
+edits. Set the software repository and branch in the installation settings.
+Use the existing Wi-Fi and MAVLink profile workflow for connectivity changes.
 
 ### Change per node
 
@@ -99,7 +88,8 @@ Bad pattern:
 
 Good pattern:
 
-- desired state in git
+- saved fleet and formation in the GCS project
+- software and shipped defaults in Git
 - applied runtime in `/etc/mds/*.env`
 - secrets in local secret files
 
@@ -208,25 +198,17 @@ never force-reset a dirty checkout to conceal an authentication failure.
 
 ## 4. How A Fleet Change Should Propagate
 
-### Ordinary config change
+### Fleet definition, formation and software changes
 
-Example:
+Save fleet definitions and the planning origin in **Mission Config**. **Save** in
+**Design Swarm** records a formation in the current GCS project. **Apply plan** updates
+the active station formation. Use **Backup** in Mission Config to transfer the
+supported project data to another station. [Project workflow](project-setup.md)
 
-- change fleet topology
-- change swarm defaults
-- change default branch/channel
-- change Wi-Fi profile intent
-- change future MAVLink profile intent
-
-Flow:
-
-1. operator or automation updates git-tracked desired state
-2. GCS commits/pushes if the runtime is write-capable
-3. nodes pull the configured branch
-4. nodes apply the updated desired state
-5. dashboard and logs report the applied state
-
-This should not require reconnecting to every node manually.
+**Fleet Ops** verifies each node’s reported software revision. Wi-Fi and MAVLink
+profiles retain their installation-specific preview, apply and readback workflows.
+Check the device report when verifying an installed setting. The GCS project
+save receipt covers the station copy. [Fleet Ops](fleet-ops.md)
 
 ### New node bootstrap
 
@@ -237,7 +219,7 @@ Flow:
 3. render `/etc/mds/local.env`
 4. start services
 5. announce/enroll with the GCS
-6. inherit current fleet desired state
+6. verify the saved aircraft definition and check the installed state in Fleet Ops
 
 ### Secret rotation
 
@@ -270,17 +252,18 @@ This is a controlled secret event, not a normal config save.
 
 ## 6. Smart Wi-Fi Manager And MAVLink Anywhere
 
-These tools follow the same pattern:
+Existing installations can source shared baselines from the checkout. Portable
+project presets require a separate migration. In the existing profile workflow:
 
-- fleet default profile intent should be repo-owned
+- the installation’s configured baseline supplies shared profile values
 - host-specific override should stay local
 - secrets should stay separate
 
 ### Smart Wi-Fi Manager
 
-Target model:
+Current checkout-backed profile flow:
 
-- repo owns fleet default connectivity profile intent
+- the configured baseline supplies shared connectivity settings
 - nodes apply that profile unless they have a justified local override
 - Fleet Ops can import a repo-owned profile into
   `deployment/connectivity/smart-wifi-manager/profile.json`
@@ -290,9 +273,9 @@ Target model:
 
 ### MAVLink Anywhere
 
-Target model:
+Routing profile ownership:
 
-- repo owns fleet default routing/profile intent
+- the installation supplies shared routing settings
 - nodes may override input source details when hardware requires it
 - local serial device path and board-specific differences remain host-local
 
@@ -344,7 +327,7 @@ Current expectation:
 ### Planned next
 
 - richer fleet-default versus node-override UI
-- future repo-owned MAVLink Anywhere default profile support
+- portable Wi-Fi and MAVLink presets with reviewed installation overrides
 - encrypted fleet Wi-Fi secret material instead of plaintext private profiles
 - long-term GitHub App support for better large-fleet credential management
 
