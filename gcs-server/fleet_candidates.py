@@ -299,6 +299,22 @@ class FleetCandidateRegistry:
             for other in self._other_candidates_locked(record)
         )
 
+    def _has_competing_node_uuid_locked(self, record):
+        node_uuid = record.get("node_uuid")
+        hw_id = record.get("hw_id")
+        if not node_uuid or not hw_id:
+            return False
+        return any(
+            other.get("node_uuid") == node_uuid
+            and other.get("hw_id") not in (None, hw_id)
+            and other.get("registration_state") in {
+                FleetCandidateState.PENDING_OPERATOR_REVIEW.value,
+                FleetCandidateState.CONFLICT.value,
+                FleetCandidateState.ACCEPTED.value,
+            }
+            for other in self._other_candidates_locked(record)
+        )
+
     def _endpoint_owners_locked(self, now_ms, live_ms):
         owners: dict[tuple[str, str], list[tuple[str, str]]] = {}
         for candidate_id in self._endpoint_reports:
@@ -326,6 +342,8 @@ class FleetCandidateRegistry:
     ):
         if self._has_competing_hw_id_locked(record):
             raise FleetCandidateConflictError("Another active candidate uses this hardware ID. Review its identity first.")
+        if self._has_competing_node_uuid_locked(record):
+            raise FleetCandidateConflictError("Another hardware ID uses this companion UUID. Review its identity first.")
         requested = _normalize_ip(ip)
         if endpoint_review is not None and not requested:
             raise FleetCandidateValidationError("Choose a reported interface address")
@@ -414,6 +432,8 @@ class FleetCandidateRegistry:
 
             if hw_id and self._has_competing_hw_id_locked(record):
                 conflict_reasons.append("duplicate_candidate_hw_id")
+            if self._has_competing_node_uuid_locked(record):
+                conflict_reasons.append("duplicate_candidate_node_uuid")
 
             state = (
                 FleetCandidateState.CONFLICT.value

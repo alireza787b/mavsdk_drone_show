@@ -6702,7 +6702,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "3896096b56a67af25037aa9791cd63d35d4b865d557f23b2e4a674d8f77b855a",
+      "content_hash": "9656793bd18439c2eecbfd333cc882270753938f177305fd53f74ab96a52901b",
       "heading": "Connect detected hardware",
       "id": "mds.project_setup:004-01-connect-detected-hardware",
       "links": [],
@@ -6715,7 +6715,7 @@
         "project",
         "configuration"
       ],
-      "text": "## Connect detected hardware\n\nOpen **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.\n\nEnrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. The saved project carries the planned aircraft address. Observed interfaces and physical bindings stay with the installation.\n\n![Choosing between the reported LAN and VPN addresses for one aircraft](../assets/operator-workspaces/enrollment-addresses.png)\n\nThe registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)",
+      "text": "## Connect detected hardware\n\nOpen **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.\n\nEnrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. For a new aircraft, the selected address becomes its project address. An existing aircraft keeps its planned project address. If this station needs a different address, Enrollment saves the local choice. To change the portable address too, edit the aircraft in Mission Config. Observed interfaces and physical bindings stay with the installation.\n\n![Choosing between the reported LAN and VPN addresses for one aircraft](../assets/operator-workspaces/enrollment-addresses.png)\n\nThe registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)",
       "title": "Mission Config"
     },
     {
@@ -17941,7 +17941,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 5,
-      "content_hash": "1b678a41b849951fcf4abcb52b7d1bd5bfc6ff06fa52214c86fbc2b654e7df2c",
+      "content_hash": "3b110cfbcd55f48fb56e22ace95d1b47092cd2c0aba99b966cff12f62d62dd52",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",

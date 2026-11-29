@@ -303,14 +303,16 @@ def test_enrollment_rechecks_address_owner_and_saves_canonical_route(tmp_path, o
     assert next(row["ip"] for row in rows if row["hw_id"] == 77) == "2001:db8::77"
 
 
-def _interface_heartbeat(now, *, node="companion-a", hw="101", runtime_mode="real", lan="192.168.1.101"):
+def _interface_heartbeat(
+    now, *, node="companion-a", hw="101", runtime_mode="real", lan="192.168.1.101", vpn="100.97.0.101",
+):
     return {
         "hw_id": hw, "ip": "192.168.1.9", "timestamp": now, "runtime_mode": runtime_mode,
         "network_info": {"enrollment_endpoints": {
             "node_uuid": node, "hw_id": hw, "runtime_mode": runtime_mode, "observed_at_ms": now,
             "addresses": [
                 {"interface": "eth0", "network": "lan", "ip": lan},
-                {"interface": "wt0", "network": "vpn", "ip": "100.97.0.101"},
+                {"interface": "wt0", "network": "vpn", "ip": vpn},
             ],
         }},
     }
@@ -533,10 +535,72 @@ def test_reports_and_announcements_cannot_overwrite_a_different_identity(tmp_pat
     assert untouched.last_heartbeat is None
     assert untouched.node_uuid == "companion-a"
 
-    same_uuid_different_hw = _interface_heartbeat(now, hw="400")
+    same_uuid_different_hw = _interface_heartbeat(now, hw="400", lan="192.168.1.40", vpn="100.97.0.40")
     different = _announce_interface_heartbeat(registry, same_uuid_different_hw, load)
     assert different.candidate_id != original.candidate_id
     expected = registry.observe_heartbeat(original_beat, load_config=load)
     changed = registry.observe_heartbeat(same_uuid_different_hw, load_config=load)
     assert (expected.candidate_id, expected.endpoint_report.hw_id) == (original.candidate_id, "101")
     assert (changed.candidate_id, changed.endpoint_report.hw_id) == (different.candidate_id, "400")
+    assert expected.conflict_reasons == changed.conflict_reasons == ["duplicate_candidate_node_uuid"]
+    assert not registry.get_candidate(expected.candidate_id, load_config=load).endpoint_conflicts
+    request = FleetCandidateAcceptRequest(pos_id=12, mavlink_port=14550, ip="192.168.1.101",
+        endpoint_review=dict(node_uuid="companion-a", hw_id="101", runtime_mode="real", interface="eth0"))
+    save_config = Mock()
+    with pytest.raises(FleetCandidateConflictError, match="Another hardware ID uses this companion UUID"):
+        registry.accept_candidate(expected.candidate_id, request, load_config=load, save_config=save_config,
+                                  validate_and_process_config=_validate_stub)
+    save_config.assert_not_called()
+
+    registry.update_candidate_state(different.candidate_id, new_state=FleetCandidateState.REJECTED, load_config=load)
+    assert not registry.get_candidate(expected.candidate_id, load_config=load).conflict_reasons
+    registry.accept_candidate(expected.candidate_id, request, load_config=load, save_config=save_config,
+                              validate_and_process_config=_validate_stub)
+    assert save_config.call_args.args[0][0]["hw_id"] == 101
+
+
+def test_accepted_companion_uuid_blocks_other_hardware_in_its_mode(tmp_path):
+    registry = FleetCandidateRegistry(str(tmp_path / "candidates.json"), str(tmp_path / "events.jsonl"))
+    fleet = []
+    load = lambda: fleet
+    save = Mock(side_effect=lambda rows: fleet.__setitem__(slice(None), rows))
+
+    def announce(hw_id, address, mode):
+        return registry.announce_candidate(FleetCandidateAnnounceRequest(
+            node_uuid="companion-a", hw_id=hw_id, primary_control_ip=address, runtime_mode=mode,
+        ), load_config=load)
+
+    original = announce("101", "192.168.1.101", "real")
+    registry.accept_candidate(original.candidate_id, FleetCandidateAcceptRequest(pos_id=12, mavlink_port=14550),
+                              load_config=load, save_config=save, validate_and_process_config=_validate_stub)
+    peer = announce("400", "192.168.1.40", "real")
+    assert peer.conflict_reasons == ["duplicate_candidate_node_uuid"]
+    with pytest.raises(FleetCandidateConflictError, match="Another hardware ID uses this companion UUID"):
+        registry.accept_candidate(peer.candidate_id, FleetCandidateAcceptRequest(pos_id=13, mavlink_port=14550),
+                                  load_config=load, save_config=save, validate_and_process_config=_validate_stub)
+    save.assert_called_once()
+
+    simulation = announce("400", "192.168.1.40", "sitl")
+    assert not simulation.conflict_reasons
+    registry.accept_candidate(simulation.candidate_id, FleetCandidateAcceptRequest(pos_id=13, mavlink_port=14550),
+                              load_config=load, save_config=save, validate_and_process_config=_validate_stub)
+    assert [row["hw_id"] for row in fleet] == [101, 400]
+
+
+def test_recovery_of_existing_hardware_keeps_previous_uuid_history(tmp_path):
+    registry = FleetCandidateRegistry(str(tmp_path / "candidates.json"), str(tmp_path / "events.jsonl"))
+    fleet = []
+    callbacks = dict(load_config=lambda: fleet, save_config=lambda rows: fleet.__setitem__(slice(None), rows),
+                     validate_and_process_config=_validate_stub)
+    original = registry.announce_candidate(FleetCandidateAnnounceRequest(
+        node_uuid="old-companion", hw_id="101", primary_control_ip="192.168.1.101", runtime_mode="real",
+    ), load_config=lambda: fleet)
+    registry.accept_candidate(original.candidate_id, FleetCandidateAcceptRequest(pos_id=12, mavlink_port=14550),
+                              **callbacks)
+    returning = registry.announce_candidate(FleetCandidateAnnounceRequest(
+        node_uuid="new-companion", hw_id="101", primary_control_ip="192.168.1.102", runtime_mode="real",
+    ), load_config=lambda: fleet)
+    assert returning.conflict_reasons == ["hw_id_already_in_fleet"]
+    registry.recover_candidate(returning.candidate_id, FleetCandidateRecoverRequest(), **callbacks)
+    assert fleet[0]["ip"] == "192.168.1.102"
+    assert registry.get_candidate(original.candidate_id, load_config=lambda: fleet).node_uuid == "old-companion"

@@ -102,6 +102,8 @@ function formatConflictReason(reason) {
       return 'Control-plane IP already exists in fleet config';
     case 'duplicate_candidate_hw_id':
       return 'Another active candidate is using the same hardware ID';
+    case 'duplicate_candidate_node_uuid':
+      return 'Another hardware ID reports the same companion UUID';
     case 'missing_identity':
       return 'Candidate is missing a stable node identity';
     default:
