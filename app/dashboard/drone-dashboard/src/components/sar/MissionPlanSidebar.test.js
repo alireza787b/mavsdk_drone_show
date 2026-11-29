@@ -85,7 +85,7 @@ describe('MissionPlanSidebar', () => {
     });
 
     const originLink = screen.getByRole('link', { name: 'Set origin' });
-    expect(originLink).toHaveAttribute('href', '/mission-config');
+    expect(originLink).toHaveAttribute('href', '/mission-config?station=1');
     expect(screen.getByText('Set an origin before using Origin Slots.')).toBeInTheDocument();
   });
 

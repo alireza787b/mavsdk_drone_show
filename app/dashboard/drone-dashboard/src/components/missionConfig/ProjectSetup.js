@@ -11,7 +11,7 @@ import '../../styles/ProjectSetup.css';
 // Stable import identity for this version of the bundled sample on each station.
 const SAMPLE_IMPORT_ID = '29dc4507-b010-4ec8-ad4b-4b31027e5201';
 
-function ProjectShelf({ onProject, onStation }) {
+function ProjectShelf({ mode, onProject, onStation }) {
   const [archived, setArchived] = useState(false);
   const [reload, setReload] = useState(0);
   const [rows, setRows] = useState(null);
@@ -72,7 +72,12 @@ function ProjectShelf({ onProject, onStation }) {
     <header className="project-heading">
       <span className="project-heading__icon"><FaFolderOpen aria-hidden="true" /></span>
       <h2>{archived ? 'Archived projects' : 'Saved projects'}</h2>
-      <button className="project-action project-heading__end" onClick={onStation}><FaSatelliteDish aria-hidden="true" /> Station setup</button>
+      <div className="project-station-scope project-heading__end">
+        <small>Active station</small>
+        <button type="button" className="project-action" onClick={onStation}>
+          <FaSatelliteDish aria-hidden="true" /> Mission Config
+        </button>
+      </div>
     </header>
     {loadError ? <p className="project-feedback" role="status">Projects unavailable.
       <button className="project-action" onClick={() => setReload(value => value + 1)}>Retry</button></p>
@@ -95,7 +100,7 @@ function ProjectShelf({ onProject, onStation }) {
         <button className={'operator-button ' + (!rows?.length ? 'operator-button--primary' : 'operator-button--ghost')}
           type="button" disabled={sampleBusy} onClick={openSample}><TbDrone aria-hidden="true" />{sampleBusy ? 'Opening…' : 'Open sample'}</button>
       )} />}
-      {!archived && <StationFilesPreview />}
+      {!archived && <StationFilesPreview mode={mode} onSaved={onProject} />}
       <button type="button" className="project-icon project-actions__end" title={archived ? 'Saved projects' : 'Archived projects'}
         aria-label={archived ? 'Show saved projects' : 'Show archived projects'}
         onClick={() => { setMessage(''); setArchived(!archived); }}>{archived ? <FaArrowRight /> : <FaArchive />}</button>
@@ -107,8 +112,8 @@ function ProjectShelf({ onProject, onStation }) {
   </section>;
 }
 
-export default function ProjectSetup({ projectId, onProject, onStation }) {
+export default function ProjectSetup({ projectId, mode, onProject, onStation }) {
   return projectId
-    ? <ProjectAircraftEditor key={projectId} id={projectId} onClose={() => onProject(null)} />
-    : <ProjectShelf onProject={onProject} onStation={onStation} />;
+    ? <ProjectAircraftEditor key={projectId} id={projectId} mode={mode} onClose={() => onProject(null)} />
+    : <ProjectShelf mode={mode} onProject={onProject} onStation={onStation} />;
 }

@@ -283,7 +283,7 @@ def test_invalid_manifest_contracts_have_no_project_or_head_writes(tmp_path, ser
     ("runtime", {"armed": True}, 1),
     ("credentials", {"private_key": "forbidden"}, 1),
     ("fleet", [{**FLEET[0], "api_key": "forbidden"}], 1),
-    ("fleet", FLEET, 2),
+    ("fleet", FLEET, 3),
     ("fleet", FLEET, True),
     ("fleet", [{**FLEET[0], "hw_id": "1"}], 1),
 ])

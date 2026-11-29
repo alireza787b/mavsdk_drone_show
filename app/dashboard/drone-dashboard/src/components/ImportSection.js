@@ -276,7 +276,7 @@ const ImportSection = ({ setUploadCount }) => {
   const handleGoToMissionConfig = () => {
     closeModal();
     setSelectedFile(null);
-    navigate('/mission-config');
+    navigate('/mission-config?station=1');
   };
 
   const handleGoToOverview = () => {
@@ -400,7 +400,7 @@ const ImportSection = ({ setUploadCount }) => {
             SkyBrush tutorial
           </Link>{' '}
           to create Blender/SkyBrush ZIP exports. After import, continue to{' '}
-          <Link component="button" type="button" onClick={() => navigate('/mission-config')} underline="hover">
+          <Link component="button" type="button" onClick={() => navigate('/mission-config?station=1')} underline="hover">
             Mission Config
           </Link>{' '}
           for final launch-position review.

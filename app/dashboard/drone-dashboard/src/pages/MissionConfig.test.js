@@ -188,6 +188,23 @@ describe('MissionConfig origin review surface', () => {
     expect(fetchGcsResource).toHaveBeenCalledTimes(1);
   });
 
+  test('opens the existing station editor from Project Setup and returns to the project library', async () => {
+    mockAuthRole = 'admin';
+    fetchGcsResource.mockResolvedValue({ data: { projects: [] } });
+    const responses = buildFetchResponseMap({ data: null, loading: true, error: null });
+    useFetch.mockImplementation(endpoint => responses[endpoint] || { data: null, loading: false, error: null });
+    render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MissionConfig runtimeStatus={{ raw: { mode: 'real' } }} />
+    </MemoryRouter>);
+    await screen.findByText('Open your first project');
+    fireEvent.click(screen.getByRole('button', { name: 'Mission Config' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Mission Config' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Mission Config guide' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Project Setup/ }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Project Setup' })).toBeVisible();
+    expect(await screen.findByText('Open your first project')).toBeVisible();
+  });
+
   test('does not show origin-needed warning while origin status is still loading', () => {
     const fetchResponses = buildFetchResponseMap({
       data: null,

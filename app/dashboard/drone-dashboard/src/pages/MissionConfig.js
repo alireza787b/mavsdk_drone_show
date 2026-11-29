@@ -759,7 +759,7 @@ const StationConfig = ({ onProjects }) => {
       )}
     >
 
-      {onProjects && <button type="button" className="project-setup-return" onClick={onProjects}>‹ Projects</button>}
+      {onProjects && <button type="button" className="project-action project-back" onClick={onProjects}>‹ Project Setup</button>}
       <MissionConfigToolbar
         headline={missionWorkspaceHeadline}
         loading={loading}
@@ -1011,13 +1011,13 @@ export default function MissionConfig({ runtimeStatus }) {
   const storeReady = storeMode === 'real' || storeMode === 'sitl';
   return <PageShell title="Project Setup" icon={<FaClipboardList />}
     className="mission-config-container operator-console">
-    {storeReady ? <ProjectSetup key={projectId || 'shelf'} projectId={projectId}
+    {storeReady ? <ProjectSetup key={`${storeMode}:${projectId || 'shelf'}`} projectId={projectId} mode={storeMode}
       onProject={id => setParams(id ? { project: id } : {})}
       onStation={() => setParams({ station: '1' })} />
       : runtimeStatus?.error || (runtimeStatus?.raw && !storeReady)
         ? <p className="project-feedback" role="status">Project storage unavailable.
           <button type="button" className="project-action" onClick={() => runtimeStatus.refresh()}>Retry</button>
-          <button type="button" className="project-action" onClick={() => setParams({ station: '1' })}>Station setup</button>
+          <button type="button" className="project-action" onClick={() => setParams({ station: '1' })}>Mission Config</button>
         </p>
         : <p role="status">Opening project storage…</p>}
   </PageShell>;

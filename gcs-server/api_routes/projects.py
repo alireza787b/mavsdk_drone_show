@@ -14,6 +14,7 @@ from auth_runtime import require_admin_request
 from api_routes.project_bundle_transfer import add_bundle_transfer_routes
 from api_routes.project_library_review import add_library_review_routes
 from src.project_data.contracts import MAX_PAYLOAD_BYTES, RevisionConflict, identifier
+from src.project_data.resources import ExtensionReviewRequired, configuration_envelope
 from src.project_data.library_review import list_saved_projects
 
 
@@ -27,6 +28,11 @@ class ProjectConfigurationRequest(BaseModel):
     fleet: list[dict]
     swarm: list[dict]
     origin: dict | None
+    schema_version: int | None = Field(default=None, ge=1, le=2)
+
+    def envelope(self, reviewed: dict | None = None) -> dict:
+        return configuration_envelope(self.model_dump(exclude={"schema_version"}),
+                                      requested_version=self.schema_version, reviewed=reviewed)
 
 
 class ProjectCreateRequest(BaseModel):
@@ -180,7 +186,7 @@ def create_project_router(deps) -> APIRouter:
         try:
             imported = await run_in_threadpool(service.import_snapshot, body.name, [{
                 "domain": "fleet-plan",
-                "payload": {"schema_version": 1, "data": body.configuration.model_dump()},
+                "payload": body.configuration.envelope(),
                 "assets": [],
             }], actor=actor, new_project_id=str(body.request_id))
         except sqlite3.IntegrityError as exc:
@@ -228,8 +234,10 @@ def create_project_router(deps) -> APIRouter:
         try:
             # The editor changes configuration fields. Keep the reviewed revision's
             # attachments and references when publishing its successor.
+            envelope = body.envelope(record["payload"])
             updated = await run_in_threadpool(
-                service.save_resource, project_id, "fleet-plan", body.model_dump(),
+                service.save_resource, project_id, "fleet-plan", envelope["data"],
+                schema_version=envelope["schema_version"],
                 expected_revision=record["revision"], actor=actor,
                 asset_digests=tuple(record["assets"]), references=record["references"],
             )
@@ -237,6 +245,8 @@ def create_project_router(deps) -> APIRouter:
             raise HTTPException(status_code=409, detail="Project configuration changed; review again.") from None
         except LookupError:
             raise HTTPException(status_code=404, detail="Project configuration not found.") from None
+        except ExtensionReviewRequired as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
         except ValueError as exc:
             raise _invalid(exc) from None
         except (OSError, RuntimeError, sqlite3.Error):

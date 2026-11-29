@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -14,8 +15,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from src.project_data.contracts import MAX_PAYLOAD_BYTES, canonical_bytes
-from src.project_data.resources import FleetEntry, FormationOrigin, validate_resource
+from src.project_data.resources import FleetEntry, FormationOrigin, configuration_schema_version, validate_resource
 from src.smart_swarm_contract import SwarmMember
+
+from .legacy_fields import DOCUMENTED_FLEET_FIELDS, review_flat_fields
 
 
 MAX_ROWS = 1024
@@ -23,8 +26,7 @@ MAX_FIELD_NAMES = 32
 _MODELS = {"fleet": FleetEntry, "swarm": SwarmMember, "origin": FormationOrigin}
 _CSV_SWARM_ALIASES = {"offset_n": "offset_x", "offset_e": "offset_y",
                       "offset_alt": "offset_z", "body_coord": "frame"}
-_PUBLIC_EXTENSIONS = {"maintenance_tag", "payload_type", "role_hint", "ready_for_show",
-                      "x", "y", "debug_port"}
+_PUBLIC_EXTENSIONS = DOCUMENTED_FLEET_FIELDS | {"x", "y", "debug_port"}
 
 
 @dataclass
@@ -35,6 +37,9 @@ class Inspection:
     data: list | dict | None = None
     sources: list[str] = field(default_factory=list)
     unknown: Counter = field(default_factory=Counter)
+    source_digests: dict[str, str] = field(default_factory=dict)
+    can_review_fields: bool = False
+    reviewed_fields: set[str] = field(default_factory=set)
 
     @property
     def unsupported_fields(self):
@@ -79,7 +84,7 @@ def _read(root, relative):
             if (len(raw) != before.st_size or before.st_dev != after.st_dev
                     or before.st_ino != after.st_ino or before.st_ctime_ns != after.st_ctime_ns):
                 raise _Issue("ambiguous", "File changed during review. Refresh the preview.")
-    return raw.decode("utf-8")
+    return raw
 
 
 def _unique_object(pairs):
@@ -121,6 +126,7 @@ def _csv_rows(text, domain):
     required = {"hw_id", "pos_id", "ip", "mavlink_port"} if domain == "fleet" else {"hw_id"}
     if not required.issubset(header):
         raise _Issue("malformed", "The CSV header is missing required columns.")
+    trim_fields = (set(_MODELS[domain].model_fields) - {"notes"}) | {"marker_color"} | set(_CSV_SWARM_ALIASES)
     rows = []
     for cells in reader:
         if not cells:
@@ -129,7 +135,7 @@ def _csv_rows(text, domain):
             raise _Issue("malformed", "A CSV row has a different number of fields from its header.")
         if len(rows) >= MAX_ROWS:
             raise _Issue("unsupported", f"File exceeds the {MAX_ROWS}-record preview limit.")
-        rows.append(dict(zip(header, (cell.strip() for cell in cells))))
+        rows.append({key: cell.strip() if key in trim_fields else cell for key, cell in zip(header, cells)})
     return rows, header
 
 
@@ -171,7 +177,7 @@ def _normalize_row(domain, row, csv_input, notes):
         notes.add("Station marker_color maps to the project's six-digit color field.")
 
 
-def _inspect(text, domain, path):
+def _inspect(text, domain, path, include_custom_fields):
     csv_input = path.endswith(".csv")
     notes = set()
     header = []
@@ -202,17 +208,20 @@ def _inspect(text, domain, path):
     if len(rows) > MAX_ROWS:
         raise _Issue("unsupported", f"File exceeds the {MAX_ROWS}-record preview limit.")
     known = set(_MODELS[domain].model_fields)
+    if domain in {"fleet", "origin"}:
+        known.add("extensions")
     if domain == "fleet":
         known.add("marker_color")
     if domain == "swarm" and csv_input:
         known.update(_CSV_SWARM_ALIASES)
-    unknown = Counter(key for row in rows for key in row if key not in known)
-    for key in header:
-        if key not in known:
-            unknown.setdefault(key, 0)
-    if unknown:
-        return Inspection("unsupported", "The project format cannot represent all station fields.",
-                          len(rows), unknown=unknown)
+    review = review_flat_fields(rows, header, domain, known, include=include_custom_fields)
+    if review.blocked:
+        return Inspection("unsupported", review.issue or "The project format cannot represent all station fields.",
+                          len(rows), unknown=review.blocked, can_review_fields=review.eligible)
+    if review.issue:
+        notes.add(review.issue)
+    elif review.included:
+        notes.add("Reviewed additional fields are included as portable metadata.")
 
     if domain == "origin":
         version = data.get("version")
@@ -229,7 +238,8 @@ def _inspect(text, domain, path):
     else:
         for row in rows:
             _normalize_row(domain, row, csv_input, notes)
-    checked = validate_resource(domain, data)
+    version = configuration_schema_version(rows if domain == "fleet" else [], data if domain == "origin" else None)
+    checked = validate_resource(domain, data, schema_version=version)
     if domain == "fleet":
         for row in checked:
             if "color" in row:
@@ -241,12 +251,15 @@ def _inspect(text, domain, path):
     except ValueError:
         return Inspection("unsupported", "Normalized records exceed the 1 MiB project limit.", len(rows))
     detail = " ".join(sorted(notes)) or "Validated against the project format."
-    return Inspection("ready" if rows else "empty", detail, len(rows), checked)
+    return Inspection("ready" if rows else "empty", detail, len(rows), checked,
+                      can_review_fields=review.eligible, reviewed_fields=review.included)
 
 
-def _source(root, path, domain):
+def _source(root, path, domain, include_custom_fields):
     try:
-        result = _inspect(_read(root, path), domain, path)
+        raw = _read(root, path)
+        result = _inspect(raw.decode("utf-8"), domain, path, include_custom_fields)
+        result.source_digests[path] = hashlib.sha256(raw).hexdigest()
     except FileNotFoundError:
         return None
     except _Issue as issue:
@@ -259,10 +272,10 @@ def _source(root, path, domain):
     return result
 
 
-def _choose(root, domain, paths):
+def _choose(root, domain, paths, include_custom_fields):
     found = []
     for path in paths:
-        item = _source(root, path, domain)
+        item = _source(root, path, domain, include_custom_fields)
         if item is not None:
             if domain == "origin":
                 if path.endswith(".default.json"):
@@ -279,16 +292,30 @@ def _choose(root, domain, paths):
         unknown = Counter()
         for item in invalid:
             unknown.update(item.unknown)
-        return Inspection(invalid[0].state, detail, sources=paths, unknown=unknown)
-    if found[0].data != found[1].data:
+        return Inspection(invalid[0].state, detail, sources=paths, unknown=unknown,
+                          can_review_fields=all(item.can_review_fields for item in invalid))
+    if canonical_bytes(found[0].data) != canonical_bytes(found[1].data):
         return Inspection("ambiguous", "The JSON and CSV files describe different records.", sources=paths)
     item = found[0]
     item.sources = paths
+    item.source_digests.update(found[1].source_digests)
+    item.can_review_fields |= found[1].can_review_fields
+    item.reviewed_fields |= found[1].reviewed_fields
     item.detail = "The JSON and CSV files describe the same records. " + found[1].detail
     return item
 
 
-def inspect_station(code_root: Path, mode: str) -> dict[str, Inspection]:
+def _identity(root, relative):
+    path = Path(relative)
+    try:
+        with _directory(path.parent, parent=root) as parent:
+            meta = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+        return meta.st_dev, meta.st_ino, meta.st_ctime_ns
+    except OSError as exc:
+        return exc.errno
+
+
+def inspect_station(code_root: Path, mode: str, *, include_custom_fields=False) -> dict[str, Inspection]:
     if mode not in ("sitl", "real"):
         raise ValueError("Expected an explicit sitl or real station mode.")
     suffix = "_sitl" if mode == "sitl" else ""
@@ -302,6 +329,14 @@ def inspect_station(code_root: Path, mode: str) -> dict[str, Inspection]:
         if ".." in directory.parts:
             raise ValueError("Invalid station directory.")
         with _directory(directory) as root:
-            return {name: _choose(root, name, candidates) for name, candidates in paths.items()}
+            before = {path: _identity(root, path) for candidates in paths.values() for path in candidates}
+            checked = {name: _choose(root, name, candidates, include_custom_fields) for name, candidates in paths.items()}
+            for domain, candidates in paths.items():
+                sources = checked[domain].sources
+                # The packaged origin is irrelevant when an override is present.
+                consulted = candidates[:1] if domain == "origin" and sources == candidates[:1] else candidates
+                if any(_identity(root, path) != before[path] for path in consulted):
+                    checked[domain] = Inspection("ambiguous", "Station files changed during review. Refresh the preview.")
+            return checked
     except (ValueError, OSError):
         return {name: Inspection("unsupported", "The station directory could not be read safely.") for name in paths}

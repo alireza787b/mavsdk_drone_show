@@ -11,7 +11,8 @@ import hmac
 from .assets import AssetStore
 from .catalog import ProjectCatalog
 from .contracts import canonical_bytes, content_digest
-from .resources import RESOURCE_DOMAINS, validate_configuration, validate_resource
+from .resources import (RESOURCE_DOMAINS, configuration_envelope, validate_configuration,
+                        validate_resource)
 
 
 class ProjectService:
@@ -21,12 +22,10 @@ class ProjectService:
 
     @staticmethod
     def validate_resource_payload(domain: str, data: dict | list, version: int) -> dict | list:
-        if type(version) is not int or version != 1:
-            raise ValueError("Unsupported project resource schema version")
         if domain == "fleet-plan":
             if not isinstance(data, dict) or set(data) != {"fleet", "swarm", "origin"}:
                 raise ValueError("A fleet plan requires fleet, swarm and explicit origin")
-            return validate_configuration(data["fleet"], data["swarm"], data["origin"])
+            return validate_configuration(data["fleet"], data["swarm"], data["origin"], schema_version=version)
         return validate_resource(domain, data, schema_version=version)
 
     @staticmethod
@@ -53,11 +52,20 @@ class ProjectService:
 
     def save_configuration(self, project_id: str, fleet: list, swarm: list,
                            origin: dict | None, *, expected_revision: int | None,
-                           actor: str, resource_id: str = "default") -> dict:
+                           actor: str, resource_id: str = "default", schema_version: int | None = None) -> dict:
         """One coherent fleet/follow/origin snapshot, not three partial commits."""
+        reviewed = None
+        if expected_revision is not None:
+            reviewed = self.get_revision(project_id, "fleet-plan", expected_revision, resource_id=resource_id)
+        envelope = configuration_envelope(
+            {"fleet": fleet, "swarm": swarm, "origin": origin}, requested_version=schema_version,
+            reviewed=reviewed["payload"] if reviewed else None,
+        )
         return self.save_resource(
-            project_id, "fleet-plan", {"fleet": fleet, "swarm": swarm, "origin": origin},
+            project_id, "fleet-plan", envelope["data"], schema_version=envelope["schema_version"],
             expected_revision=expected_revision, actor=actor, resource_id=resource_id,
+            asset_digests=tuple(reviewed["assets"]) if reviewed else (),
+            references=reviewed["references"] if reviewed else (),
         )
 
     def get_resource(self, project_id: str, domain: str, *, resource_id: str = "default") -> dict | None:

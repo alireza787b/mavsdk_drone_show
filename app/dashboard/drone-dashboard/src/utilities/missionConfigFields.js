@@ -347,7 +347,7 @@ export function buildMissionConfigFormState(drone = {}) {
   };
 }
 
-function parseMissionCustomFieldDraftValue(field) {
+export function parseMissionCustomFieldDraftValue(field) {
   switch (field.type) {
     case CUSTOM_FIELD_TYPES.NUMBER:
       return Number(field.value);

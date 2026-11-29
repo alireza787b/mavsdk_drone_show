@@ -176,9 +176,9 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
           </OperatorCard>
           <OperatorCard className="drone-show-workspace__readiness">
             <h2>Preflight</h2>
-            <ReadinessRow label="Package & aircraft slots" ready={readiness.packageReady && readiness.mappingReady} detail={!readiness.mappingReady ? 'Review package and hardware assignments.' : null} action={!readiness.mappingReady ? <Link to="/mission-config">Open Mission Config</Link> : null} />
+            <ReadinessRow label="Package & aircraft slots" ready={readiness.packageReady && readiness.mappingReady} detail={!readiness.mappingReady ? 'Review package and hardware assignments.' : null} action={!readiness.mappingReady ? <Link to="/mission-config?station=1">Open Mission Config</Link> : null} />
             <ReadinessRow label="PX4 readiness" ready={readiness.fleetReady} detail={!readiness.fleetReady ? `${unreadyFleet.slice(0, 3).map(d => `${d.name}: ${!d.telemetry_fresh ? 'No live telemetry' : d.readiness_summary}`).join(' · ')}${unreadyFleet.length > 3 ? ` · +${unreadyFleet.length - 3} more; see aircraft list` : ''}` : 'Aircraft connected and disarmed'} />
-            <ReadinessRow label="Home / origin" ready={readiness.originReady} detail={readiness.originReady ? 'Shared launch reference set.' : 'Set the shared origin before global auto-correction.'} action={!readiness.originReady ? <Link to="/mission-config">Set origin</Link> : null} />
+            <ReadinessRow label="Home / origin" ready={readiness.originReady} detail={readiness.originReady ? 'Shared launch reference set.' : 'Set the shared origin before global auto-correction.'} action={!readiness.originReady ? <Link to="/mission-config?station=1">Set origin</Link> : null} />
             <ReadinessRow label="Launch geometry" ready={readiness.geometryReady} caution={readiness.geometryState === 'review' || mode !== 'global-auto'} detail={mode !== 'global-auto' ? 'Manual placement mode.' : readiness.geometrySummary.worst_deviation != null ? `Worst ${Number(readiness.geometrySummary.worst_deviation).toFixed(1)} m · ${readiness.geometrySummary.warnings || 0} warning(s)` : 'Live positions are being checked.'} action={<a href="#launch-geometry" onClick={e => revealEvidence(e, 'launch-geometry')}>Review layout</a>} />
             <ReadinessRow label="Trajectory analysis" ready={readiness.analysisReady} caution={readiness.analysisStatus === 'WARNING'} status={readiness.analysisStatus === 'FAIL' ? 'Blocked' : readiness.analysisStatus === 'WARNING' ? 'Review' : null} detail={readiness.analysisStatus === 'UNKNOWN' ? 'Analysis not available.' : workspace?.validation?.findings?.[0]?.title || workspace?.validation?.issues?.[0]} action={<a href="#trajectory-analysis" onClick={e => revealEvidence(e, 'trajectory-analysis')}>View findings</a>} />
           </OperatorCard>
@@ -188,7 +188,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
           <div className="drone-show-workspace__layout-controls" role="group" aria-label="Launch layout view">
             {['plot', 'map'].map(view => <button type="button" key={view} aria-pressed={layoutView === view}
               onClick={() => setLayoutView(view)}>{view === 'plot' ? 'Plot' : 'Map'}</button>)}
-            <Link to="/mission-config">Edit assignments ↗</Link>
+            <Link to="/mission-config?station=1">Edit assignments ↗</Link>
           </div>
           <div className="drone-show-workspace__evidence-content">
             {layoutOpen && (layoutOriginReady ? layoutView === 'plot'
@@ -197,7 +197,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
               : <DronePositionMap drones={fleet} deviationData={geometryState.data} trajectoryPositionsByPosId={trajectoryPositionsByPosId}
                 originLat={originState.data.lat} originLon={originState.data.lon}
                 onDroneClick={hwId => navigate(`/mission-config?drone=${encodeURIComponent(hwId)}&edit=1`)} />
-              : <p><Link to="/mission-config">Set origin</Link> to review launch positions.</p>)}
+              : <p><Link to="/mission-config?station=1">Set origin</Link> to review launch positions.</p>)}
           </div>
         </details>
         <details id="trajectory-analysis" className="drone-show-workspace__metrics-panel">
@@ -227,7 +227,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
         <div className="drone-show-workspace__setup-intro"><div><span className="drone-show-workspace__eyebrow">Design / Setup</span><h2>Prepare the show package</h2><p>Import, review, then hand off to Operate.</p></div><Link className="drone-show-workspace__setup-next" to="/drone-show#launch-geometry" onClick={() => setLayoutOpen(true)}>Next: launch layout</Link></div>
         <ImportSection setUploadCount={setRevision} />
         <VisualizationSection uploadCount={revision} />
-        <Link to="/mission-config">Edit aircraft, slots & origin</Link>
+        <Link to="/mission-config?station=1">Edit aircraft, slots & origin</Link>
         <ExportSection />
         <details className="drone-show-workspace__advanced"><summary>Advanced · Custom CSV</summary><Link to="/custom-show">Open Custom CSV</Link></details>
       </div>}

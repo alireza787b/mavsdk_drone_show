@@ -544,7 +544,7 @@ function FleetEnrollmentPage() {
             </ActionIconButton>
           )}
           secondary={(
-            <Link className="operator-button operator-button--ghost" to="/mission-config">
+            <Link className="operator-button operator-button--ghost" to="/mission-config?station=1">
               Mission Config
             </Link>
           )}

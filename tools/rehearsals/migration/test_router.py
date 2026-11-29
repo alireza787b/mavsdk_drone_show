@@ -60,8 +60,8 @@ def test_requires_authorization_before_inspecting_or_validating(client, monkeypa
     monkeypatch.setattr(migration, "preview_station", forbidden_access)
     monkeypatch.setattr(migration, "ProjectCatalog", forbidden_access)
     monkeypatch.setattr(migration, "identifier", forbidden_access)
-    for params in ({}, {"project_id": "../invalid"}):
-        response = client.get(PREVIEW, params=params, headers=headers)
+    for route in (PREVIEW, "/api/rehearsal/migration/bundle"):
+        response = client.get(route, params={"project_id": "../invalid", "include_custom_fields": "private-value"}, headers=headers)
         assert response.status_code == status
         assert response.headers["cache-control"] == "no-store"
         if status == 401:

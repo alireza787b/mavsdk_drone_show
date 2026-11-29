@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 import re
 from types import MappingProxyType
 import unicodedata
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -19,6 +19,7 @@ from src.smart_swarm_contract import SwarmMember, normalize_topology
 from src.network_address import host_address as _address
 
 from .contracts import canonical_bytes
+from .extension_fields import validate_fields
 
 
 _SERIAL_COMPONENT = re.compile(r"[A-Za-z0-9_.+-]+\Z")
@@ -132,10 +133,77 @@ class FormationOrigin(_ResourceModel):
         return datetime.fromisoformat(value.replace("Z", "+00:00")).isoformat()
 
 
-def _fleet(payload: dict | list) -> list[dict]:
+def validate_extension_fields(domain: str, fields: dict) -> dict:
+    """Validate explicitly selected additional fields without interpreting them as settings."""
+    if domain == "fleet":
+        reserved = set(FleetEntry.model_fields) | {"marker_color", "custom_fields", "is_new", "isnew", "x", "y"}
+    elif domain == "origin":
+        reserved = set(FormationOrigin.model_fields)
+    else:
+        raise ValueError("Unsupported extension domain")
+    return validate_fields(fields, reserved)
+
+
+class FleetEntryV2(FleetEntry):
+    extensions: dict[str, Any] | None = None
+
+    @field_validator("extensions", mode="before")
+    @classmethod
+    def operator_fields(cls, value):
+        return validate_extension_fields("fleet", value)
+
+
+class FormationOriginV2(FormationOrigin):
+    extensions: dict[str, Any] | None = None
+
+    @field_validator("extensions", mode="before")
+    @classmethod
+    def operator_fields(cls, value):
+        return validate_extension_fields("origin", value)
+
+
+def configuration_schema_version(fleet: list, origin: dict | None, *, current: int = 1) -> int:
+    """Keep the reviewed format or select v2 when the operator supplies extensions."""
+    if type(current) is not int or current not in (1, 2):
+        raise ValueError("Unsupported fleet-plan schema version")
+    if not isinstance(fleet, list):
+        raise ValueError("A fleet must be an array")
+    if current == 2 or (isinstance(origin, dict) and "extensions" in origin):
+        return 2
+    return 2 if any(isinstance(row, dict) and "extensions" in row for row in fleet) else 1
+
+
+class ExtensionReviewRequired(ValueError):
+    """A partial or older editor would remove operator-defined data."""
+
+
+def _extension_snapshot(data: dict) -> bytes:
+    fleet = {str(row.get("hw_id")): row["extensions"] for row in data["fleet"]
+             if isinstance(row, dict) and "extensions" in row}
+    origin = data["origin"]
+    return canonical_bytes([fleet, origin.get("extensions") if isinstance(origin, dict) else None])
+
+
+def configuration_envelope(data: dict, *, requested_version: int | None = None,
+                           reviewed: dict | None = None) -> dict:
+    """Select a writable schema and detect loss from an older, partial editor."""
+    current = reviewed["schema_version"] if reviewed is not None else 1
+    inferred = configuration_schema_version(data["fleet"], data["origin"], current=current)
+    if requested_version is not None and (type(requested_version) is not int or requested_version not in (1, 2)):
+        raise ValueError("Unsupported fleet-plan schema version")
+    version = inferred if requested_version is None else requested_version
+    if version < current or (
+        current == 2 and requested_version is None
+        and _extension_snapshot(data) != _extension_snapshot(reviewed["data"])
+    ):
+        raise ExtensionReviewRequired("Review additional fields in an editor that supports this project version.")
+    return {"schema_version": version, "data": data}
+
+
+def _fleet(payload: dict | list, model=FleetEntry) -> list[dict]:
     if not isinstance(payload, list):
         raise ValueError("Fleet resource must be a canonical array, not a legacy wrapper")
-    entries = [FleetEntry.model_validate(row).model_dump(exclude_none=True) for row in payload]
+    entries = [model.model_validate(row).model_dump(exclude_none=True) for row in payload]
     for key in ("hw_id", "pos_id"):
         if len({entry[key] for entry in entries}) != len(entries):
             raise ValueError(f"Fleet {key} values must be unique")
@@ -159,13 +227,17 @@ def _swarm(payload: dict | list) -> list[dict]:
     return normalize_topology(validated)
 
 
-def _origin(payload: dict | list) -> dict:
+def _origin(payload: dict | list, model=FormationOrigin) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("Origin resource must be an object")
-    return FormationOrigin.model_validate(payload).model_dump(exclude_none=True)
+    return model.model_validate(payload).model_dump(exclude_none=True)
 
 
-_VALIDATORS = MappingProxyType({("fleet", 1): _fleet, ("swarm", 1): _swarm, ("origin", 1): _origin})
+_VALIDATORS = MappingProxyType({
+    ("fleet", 1): _fleet, ("swarm", 1): _swarm, ("origin", 1): _origin,
+    ("fleet", 2): lambda data: _fleet(data, FleetEntryV2),
+    ("origin", 2): lambda data: _origin(data, FormationOriginV2),
+})
 RESOURCE_DOMAINS = frozenset(domain for domain, _version in _VALIDATORS)
 
 
@@ -181,9 +253,9 @@ def validate_resource(domain: str, payload: dict | list, *, schema_version: int 
 
 
 def validate_configuration(fleet: dict | list, swarm: dict | list,
-                           origin: dict | None = None) -> dict:
+                           origin: dict | None = None, *, schema_version: int = 1) -> dict:
     """Validate a desired configuration bundle without applying it anywhere."""
-    normalized_fleet = validate_resource("fleet", fleet)
+    normalized_fleet = validate_resource("fleet", fleet, schema_version=schema_version)
     normalized_swarm = validate_resource("swarm", swarm)
     fleet_ids = {str(entry["hw_id"]) for entry in normalized_fleet}
     for member in normalized_swarm:
@@ -191,4 +263,4 @@ def validate_configuration(fleet: dict | list, swarm: dict | list,
                                                 and member["follow"] not in fleet_ids):
             raise ValueError("Swarm hardware identities and leaders must belong to the fleet")
     return {"fleet": normalized_fleet, "swarm": normalized_swarm,
-            "origin": validate_resource("origin", origin) if origin is not None else None}
+            "origin": validate_resource("origin", origin, schema_version=schema_version) if origin is not None else None}

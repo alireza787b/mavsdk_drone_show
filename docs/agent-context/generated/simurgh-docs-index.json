@@ -1,5 +1,5 @@
 {
-  "chunk_count": 901,
+  "chunk_count": 902,
   "chunks": [
     {
       "audience": "developer",
@@ -6625,7 +6625,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "0a2579aa500c67a8a8055da22147a86ee4f03efc56a9fc8074df89bfb06e8d2d",
+      "content_hash": "edf39ce9c3f1ad7a69827c14ecdf32050058067f3327fb276aba5ad02196fe53",
       "heading": "Project Setup",
       "id": "mds.project_setup:001-01-project-setup",
       "links": [],
@@ -6638,15 +6638,34 @@
         "project",
         "configuration"
       ],
-      "text": "# Project Setup\n\nOpen **Project Setup** in the sidebar. Choose **Open sample** to try the public five-aircraft project, or **Import project** to open a saved MDS ZIP. Choose **Station setup** to work on the station’s current configuration.\n\n![Project Setup with Open sample and Import project in an empty library](../assets/operator-workspaces/project-setup-library.png)",
+      "text": "# Project Setup\n\nOpen **Project Setup** in the sidebar. Choose **Open sample** to try the public five-aircraft project, or **Import project** to open a saved MDS ZIP. Choose **Mission Config** beside **Active station** to open the original station editor. Existing aircraft bookmarks still open the selected aircraft.\n\n![Project Setup with Open sample and Import project in an empty library](../assets/operator-workspaces/project-setup-library.png)",
       "title": "Project Setup"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "95629fbac529a075a497e64c2b93ab81d0d2302cda04b82402ef7120181789c4",
+      "content_hash": "b741b298ae0a22e6dd2f1e12ecb72100765c28f61a4f12155d1f5a787eb113cc",
+      "heading": "Find the original Mission Config editor",
+      "id": "mds.project_setup:002-01-find-the-original-mission-config-editor",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/project-setup.md",
+      "resource_id": "mds.project_setup",
+      "route_hint": "/mission-config",
+      "summary": "Edit a saved project, review concurrent changes and transfer a copy between ground stations.",
+      "tags": [
+        "project",
+        "configuration"
+      ],
+      "text": "## Find the original Mission Config editor\n\nFrom the project library, choose **Mission Config**. From inside a saved project, first choose **Projects**. In the active station editor, choose **Edit** on an aircraft to see its hardware and position IDs, IP address, MAVLink port, serial device, baud rate and additional mission fields. This workspace uses the station’s existing **Save & Commit** workflow. [Station configuration](config-json-format.md)",
+      "title": "Project Setup"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
+      "content_hash": "cb1bbfd6fbbf2f4021d7078a545693168356908a244ee7d9a34a9d083218e173",
       "heading": "Edit a saved project",
-      "id": "mds.project_setup:002-01-edit-a-saved-project",
+      "id": "mds.project_setup:003-01-edit-a-saved-project",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -6657,15 +6676,15 @@
         "project",
         "configuration"
       ],
-      "text": "## Edit a saved project\n\n1. Open the project. Each row shows the aircraft hardware ID, assigned slot and callsign.\n2. Change a callsign and choose **Save**. The saved indicator confirms the ground station has recorded your edit.\n3. Return to **Projects** and open the saved copy again to check the value.\n\n![Saved callsign Atlas 01 with Download available in the project header](../assets/operator-workspaces/project-setup-saved.png)\n\nIf another operator edits the same project first, choose **Review changes**. Compare the stored value with your draft before saving again.",
+      "text": "## Edit a saved project\n\n1. Open the project. Each row shows the aircraft hardware ID, assigned slot and callsign.\n2. Edit a callsign inline. Choose **Details** beside an aircraft to edit its show slot, connection settings and additional fields. Hardware ID identifies the row across saved revisions.\n3. Under **Additional fields**, choose **Add field**, enter a name and choose a type. Use JSON for a list or object. Choose **Save** in the project header, then reopen the project to check the stored values. Saving changes the library project. Station selection and aircraft assignment have their own actions.\n\n![Saved callsign Atlas 01 with Download available in the project header](../assets/operator-workspaces/project-setup-saved.png)\n\nIf another operator edits the same project first, choose **Review changes**. Compare the stored value with your draft before saving again.",
       "title": "Project Setup"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "5566cf6c1495b648d659e8776d88cdc822af672c3c677d0f776c9b6516d52e37",
-      "heading": "Compare station files in the local migration rehearsal",
-      "id": "mds.project_setup:003-01-compare-station-files-in-the-local-migration-rehearsal",
+      "content_hash": "823539f704f477eaf986d130c551c9f4cbd1f633042f1a9657e37e990f76339d",
+      "heading": "Save a station snapshot as a new project in the local rehearsal",
+      "id": "mds.project_setup:004-01-save-a-station-snapshot-as-a-new-project-in-the-local-rehearsal",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -6676,7 +6695,7 @@
         "project",
         "configuration"
       ],
-      "text": "### Compare station files in the local migration rehearsal\n\nFrom **Projects**, choose **Preview station files** to see the station’s fleet entries, swarm assignments and origin. Open a saved project and choose the same action to compare its latest saved revision. Expand **Review differences** to see which aircraft and fields differ.\n\nTo try a database save, open the sample, change the callsign for H2, choose **Save**, then reload. Open the preview again. The Fleet row identifies H2’s callsign change. A missing or unsupported source has its own status. Closing the preview leaves the original files in place. **Station setup** still edits the active station through its existing file workflow.",
+      "text": "### Save a station snapshot as a new project in the local rehearsal\n\n1. Return to **Projects** and choose **Review station snapshot**. Inspect the fleet, formation and origin source states.\n2. If the source contains eligible additional fields, choose **Include additional fields** and review their names. Unknown formats or ambiguous inputs need attention before they can be copied.\n3. Choose **Save as new project** to open an independent saved copy. Closing the review before saving leaves the library as it was. If the source changes between review and save, review it again.\n4. Open **Details** on an aircraft, edit it and **Save**. **Preview station files** compares the latest saved revision with the source. Enable the same additional fields for the comparison. **Download** exports the saved project with its supported metadata.\n\nPortable aircraft and origin metadata can carry text, numbers, booleans, null and structured JSON. User fields live under `extensions` in the versioned project format. Names that collide with native fields require review. Use the installation’s protected settings for credentials. Projects with additional fields require a reader that supports fleet-plan version 2.",
       "title": "Project Setup"
     },
     {
@@ -6684,7 +6703,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "content_hash": "09649eb30ac504dde0762725ef8a4376e818d3a23abe37cb581cfbc40936debf",
       "heading": "Try assigning a saved revision on the local bench",
-      "id": "mds.project_setup:004-01-try-assigning-a-saved-revision-on-the-local-bench",
+      "id": "mds.project_setup:005-01-try-assigning-a-saved-revision-on-the-local-bench",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -6703,7 +6722,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "content_hash": "27a6b59f8b843d9cfc06962c8d94493551d7baeed3c9b92b7d7926447abd3c29",
       "heading": "Transfer to another station",
-      "id": "mds.project_setup:005-01-transfer-to-another-station",
+      "id": "mds.project_setup:006-01-transfer-to-another-station",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -17920,8 +17939,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "chunk_count": 5,
-      "content_hash": "498f7ce53c8ce398f46be9f47fed4bcf02217139faf676d33b1f5eb65fb93c66",
+      "chunk_count": 6,
+      "content_hash": "7492132ce0d8e87ab33c75239a0adeae9385342888932a47b30b2fa3324c9b95",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",

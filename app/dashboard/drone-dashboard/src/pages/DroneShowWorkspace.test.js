@@ -35,7 +35,7 @@ test('launch evidence owns plot/map review and opens directly from Mission Confi
   fireEvent.click(screen.getByRole('button', { name: 'Map', exact: true }));
   expect(screen.getByText('Map evidence')).toBeInTheDocument();
   expect(screen.queryByText('Layout evidence')).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Edit assignments ↗' })).toHaveAttribute('href', '/mission-config');
+  expect(screen.getByRole('link', { name: 'Edit assignments ↗' })).toHaveAttribute('href', '/mission-config?station=1');
   expect(sendDroneCommand).not.toHaveBeenCalled();
 });
 

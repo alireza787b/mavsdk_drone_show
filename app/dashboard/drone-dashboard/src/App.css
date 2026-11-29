@@ -93,6 +93,15 @@ h1, h2, h3, h4, h5, h6 {
   width: 100%;
 }
 
+/* Keep the navigation trigger outside the scrollable aircraft form on phones and tablets. */
+.app-mobile > .content-mobile:has(> .mission-config-container) {
+  position: fixed;
+  inset: var(--page-top-inset) 0 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: var(--page-gutter);
+}
+
 /* The application shell owns the outer gutter. Pages retain their internal
    panel spacing, without adding a second gutter or narrowing wide workspaces. */
 .app-container .content > .operator-page-shell {

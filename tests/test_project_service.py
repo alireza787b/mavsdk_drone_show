@@ -99,7 +99,7 @@ def test_unsupported_domain_rejects_without_mutation(storage, domain):
     assert _snapshot(catalog) == before
 
 
-@pytest.mark.parametrize("schema_version", [0, 2, True, "1", None])
+@pytest.mark.parametrize("schema_version", [0, 3, True, "1", None])
 def test_unsupported_schema_version_rejects_without_mutation(storage, schema_version):
     catalog, _, service = storage
     before = _snapshot(catalog)
@@ -336,3 +336,21 @@ def test_no_reference_digest_retains_historical_payload_asset_contract(storage):
                           separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
     assert saved["references"] == []
     assert saved["digest"] == hashlib.sha256(old_bytes).hexdigest()
+
+
+def test_complete_configuration_save_keeps_reviewed_extensions_version_and_attachments(storage):
+    catalog, assets, service = storage
+    attachment = assets.put(b"public attachment").sha256
+    data = {"fleet": _fleet(), "swarm": _swarm(), "origin": _origin()}
+    data["fleet"][0]["extensions"] = {"workshop": True}
+    first = service.save_resource("project-a", "fleet-plan", data, expected_revision=None,
+                                  actor="test", schema_version=2, asset_digests=(attachment,))
+    del data["fleet"][0]["extensions"]
+    before = _snapshot(catalog, "fleet-plan")
+    with pytest.raises(ValueError, match="Review additional fields"):
+        service.save_configuration("project-a", **data, actor="test", expected_revision=first["revision"])
+    assert _snapshot(catalog, "fleet-plan") == before
+    cleared = service.save_configuration("project-a", **data, actor="test",
+                                         expected_revision=first["revision"], schema_version=2)
+    assert cleared["payload"]["schema_version"] == 2
+    assert cleared["assets"] == [attachment]

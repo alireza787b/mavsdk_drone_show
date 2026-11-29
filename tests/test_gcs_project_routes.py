@@ -729,7 +729,7 @@ def test_openapi_documents_manual_request_schemas_without_dangling_definitions(s
     update_schema = update["content"]["application/json"]["schema"]
     assert set(create_schema["required"]) == {"request_id", "name", "configuration"}
     assert create_schema["properties"]["request_id"]["format"] == "uuid"
-    assert set(create_schema["properties"]["configuration"]["properties"]) == {"fleet", "swarm", "origin"}
+    assert set(create_schema["properties"]["configuration"]["properties"]) == {"fleet", "swarm", "origin", "schema_version"}
     assert set(update_schema["required"]) == {"fleet", "swarm", "origin"}
     assert update_schema["additionalProperties"] is False
     assert "#/$defs/" not in json.dumps([create_schema, update_schema])
@@ -832,3 +832,55 @@ def test_project_maintenance_never_invokes_git_native_network_or_discovery(stora
         f"{_BASE}/{project_id}/configuration", json=_configuration(), headers={"If-Match": created.headers["etag"]}
     ).status_code == 200
     guard.assert_not_called()
+
+
+def test_versioned_extension_edit_export_and_reviewed_deletion(storage):
+    created = _create(storage)
+    project_id = created.json()["project"]["project_id"]
+    url = f"{_BASE}/{project_id}/configuration"
+    first = created.json()["configuration"]
+    assert first["payload"]["schema_version"] == 1
+    data = deepcopy(first["payload"]["data"])
+    data["fleet"][0]["extensions"] = {"maintenance_tag": ["public", {"rack": 2, "active": False}]}
+    data["origin"]["extensions"] = {"reference_label": "School survey"}
+    updated = storage.client.put(url, json=data, headers={"If-Match": created.headers["etag"]})
+    assert updated.status_code == 200, updated.text
+    saved = updated.json()["configuration"]
+    assert saved["payload"] == {"schema_version": 2, "data": data}
+    assert storage.service.get_revision(project_id, "fleet-plan", 1) == first
+
+    # A pre-v2 editor can still update a callsign if it forwards the complete snapshot.
+    data["fleet"][0]["callsign"] = "Campus One"
+    edited = storage.client.put(url, json=data, headers={"If-Match": updated.headers["etag"]})
+    assert edited.status_code == 200
+    current = edited.json()["configuration"]
+    bundle = storage.client.get(f"{_BASE}/{project_id}/bundle")
+    copy_id = str(uuid4())
+    imported = storage.client.post(f"{_BASE}/imports/{copy_id}", content=bundle.content, headers=_ZIP)
+    assert imported.status_code == 201, imported.text
+    copy = storage.service.get_resource(copy_id, "fleet-plan")
+    assert copy["payload"] == current["payload"] and copy["digest"] == current["digest"]
+
+    del data["fleet"][0]["extensions"], data["origin"]["extensions"]
+    before = _state(storage)
+    for candidate in [data, dict(data, schema_version=1)]:
+        response = storage.client.put(url, json=candidate, headers={"If-Match": edited.headers["etag"]})
+        assert response.status_code == 422
+    response = storage.client.put(url, json=dict(data, schema_version=2), headers={"If-Match": updated.headers["etag"]})
+    assert response.status_code == 409
+    assert _state(storage) == before
+    response = storage.client.put(url, json=dict(data, schema_version=2), headers={"If-Match": edited.headers["etag"]})
+    assert response.status_code == 200
+    assert response.json()["configuration"]["payload"] == {"schema_version": 2, "data": data}
+
+
+def test_extension_create_rejects_invalid_metadata_without_echo_or_partial_state(storage):
+    config = _configuration()
+    config["fleet"][0]["extensions"] = {"inspection": {"accessToken": "DO-NOT-EXPOSE"}}
+    before = _state(storage)
+    rejected = storage.client.post(_BASE, json=_creation(configuration=config))
+    assert rejected.status_code == 422 and "DO-NOT-EXPOSE" not in rejected.text and "accessToken" not in rejected.text
+    assert _state(storage) == before
+    config["fleet"][0]["extensions"] = {"inspection": {"interval": 20}}
+    response = _create(storage, configuration=config)
+    assert response.json()["configuration"]["payload"]["schema_version"] == 2

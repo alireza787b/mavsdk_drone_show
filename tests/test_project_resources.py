@@ -21,7 +21,7 @@ def test_domain_allowlist_is_small_explicit_and_immutable():
 
 @pytest.mark.parametrize("domain,version", [
     ("formation", 1), ("settings", 1), ("secrets", 1), ("Fleet", 1),
-    ("fleet", 0), ("fleet", 2), ("fleet", True), ("origin", "1"), (None, 1),
+    ("fleet", 0), ("fleet", 3), ("swarm", 2), ("fleet", True), ("origin", "1"), (None, 1),
 ])
 def test_only_explicit_domains_and_versions_are_accepted(domain, version):
     with pytest.raises(ValueError):
@@ -240,3 +240,43 @@ def test_documented_operator_color_is_preserved_and_validated():
     for value in ("red", "#12", "#12345678", "#000000;display:none"):
         with pytest.raises(ValueError):
             validate_resource("fleet", [_aircraft(color=value)])
+
+
+def test_extensions_preserve_nested_values_and_leave_v1_and_core_validation_intact():
+    from src.project_data.resources import configuration_schema_version, validate_extension_fields
+
+    fields = {"school_asset": "Team A", "inspection": {"Due date": None, "checks": [True, 2, 3.75]},
+              "marker": "#aabbcc"}
+    fleet = [_aircraft(serial_port="COM3", baudrate=115200, extensions=fields)]
+    origin = _origin(extensions={"survey_notes": ["Measured", {"uncertainty_m": 0.012}]})
+    before = deepcopy(fleet)
+    assert configuration_schema_version(fleet, origin) == 2
+    assert configuration_schema_version([_aircraft()], None) == 1
+    assert configuration_schema_version([_aircraft()], None, current=2) == 2
+    result = validate_configuration(fleet, [], origin, schema_version=2)
+    assert result["fleet"][0]["extensions"] == fields
+    assert result["origin"]["extensions"] == origin["extensions"]
+    result["fleet"][0]["extensions"]["inspection"]["checks"].append(3)
+    assert fleet == before
+    assert validate_extension_fields("fleet", {"count": 4.0}) == {"count": 4}
+    assert type(validate_extension_fields("fleet", {"count": 4.0})["count"]) is int
+    with pytest.raises(ValueError):
+        validate_configuration(fleet, [], origin)
+    with pytest.raises(ValueError):
+        validate_resource("fleet", [_aircraft(extensions=fields, arbitrary=True)], schema_version=2)
+    with pytest.raises(ValueError):
+        validate_resource("origin", _origin(alt_source="unknown", extensions={}), schema_version=2)
+
+
+@pytest.mark.parametrize("fields", [
+    None, [], {"hw_id": 3}, {"marker_color": "#aabbcc"}, {"revision": 3}, {"extensions": {}},
+    {"custom_fields": []}, {"Invalid field": True}, {"constructor": 7}, {"nested": [{"__proto__": "x"}]},
+    {"api_key": "private"}, {"notes_for_team": {"PrivateKey": "private"}},
+    {"tags": [{"APIKey": "private"}]}, {"wifi_psk": "private"}, {"token_file": "private"},
+    {"inventory": {"nested": 2**53}}, {"temperature": float("nan")},
+])
+def test_v2_extension_failures_preserve_native_fields_and_secret_boundaries(fields):
+    with pytest.raises(ValueError):
+        validate_resource("fleet", [_aircraft(extensions=fields)], schema_version=2)
+    with pytest.raises(ValueError):
+        validate_resource("origin", _origin(extensions={"alt": 3}), schema_version=2)

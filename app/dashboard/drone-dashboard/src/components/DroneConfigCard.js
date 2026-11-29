@@ -1,6 +1,7 @@
 import React, { useState, useEffect, memo } from 'react';
 import PropTypes from 'prop-types';
 import DroneGitStatus from './DroneGitStatus';
+import InfoHint from './InfoHint';
 import { ConfirmDialog } from './ui';
 import { toast } from 'react-toastify';
 import {
@@ -831,6 +832,7 @@ const DroneEditForm = memo(function DroneEditForm({
   onAcceptPosAuto,
 }) {
   const [showPosChangeDialog, setShowPosChangeDialog] = useState(false);
+  const [editDefinitions, setEditDefinitions] = useState(false);
   const [originalPosId] = useState(
     normalizeComparableId(droneData.pos_id, normalizeComparableId(droneData.hw_id))
   );
@@ -866,6 +868,7 @@ const DroneEditForm = memo(function DroneEditForm({
     if (!value) {
       return;
     }
+    if (value === '__custom__') setEditDefinitions(true);
     onAddCustomField(value === '__custom__' ? null : value);
   };
 
@@ -879,15 +882,6 @@ const DroneEditForm = memo(function DroneEditForm({
       target: {
         name,
         value: normalizeComparableId(event.target.value),
-      },
-    });
-  };
-
-  const handleIdentityQuickPick = (name, value) => {
-    onFieldChange({
-      target: {
-        name,
-        value: normalizeComparableId(value),
       },
     });
   };
@@ -1058,7 +1052,10 @@ const DroneEditForm = memo(function DroneEditForm({
         {/* Form Section */}
         <div className="form-section">
           <div className="form-section-block">
-            <div className="form-section-title">Identity Assignment</div>
+            <div className="form-section-title">Identity
+              <InfoHint hoverable placement="bottom" label="About aircraft and slot IDs"
+                content="Hardware ID identifies the physical aircraft. Position ID selects its show slot and trajectory." />
+            </div>
             <div className="form-grid">
               <div className="form-field">
                 <label className="form-label" htmlFor={hwIdInputId}>
@@ -1081,23 +1078,6 @@ const DroneEditForm = memo(function DroneEditForm({
                     <option key={id} value={id}>{formatDroneLabel(id)}</option>
                   ))}
                 </datalist>
-                <div className="field-help">
-                  The persistent identity printed on the drone and used by the runtime.
-                </div>
-                {hwIdSuggestions.length > 0 && (
-                  <div className="suggestion-chip-group">
-                    {hwIdSuggestions.slice(0, 8).map((id) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className={`suggestion-chip ${currentHwId === id ? 'active' : ''}`}
-                        onClick={() => handleIdentityQuickPick('hw_id', id)}
-                      >
-                        {formatDroneLabel(id)}
-                      </button>
-                    ))}
-                  </div>
-                )}
                 {errors.hw_id && <span className="error-message">{errors.hw_id}</span>}
               </div>
 
@@ -1122,23 +1102,6 @@ const DroneEditForm = memo(function DroneEditForm({
                     <option key={id} value={id}>{`Show Slot ${id}`}</option>
                   ))}
                 </datalist>
-                <div className="field-help">
-                  The show slot this drone will fly. This selects the matching <code>Drone {'{pos_id}'}.csv</code> file.
-                </div>
-                {knownPositionIds.length > 0 && (
-                  <div className="suggestion-chip-group">
-                    {knownPositionIds.slice(0, 12).map((id) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className={`suggestion-chip ${currentPosId === id ? 'active' : ''}`}
-                        onClick={() => handleIdentityQuickPick('pos_id', id)}
-                      >
-                        {`Slot ${id}`}
-                      </button>
-                    ))}
-                  </div>
-                )}
                 {errors.pos_id && <span className="error-message">{errors.pos_id}</span>}
                 {duplicatePositionDrone && (
                   <div className="field-warning">
@@ -1148,13 +1111,13 @@ const DroneEditForm = memo(function DroneEditForm({
               </div>
             </div>
 
-            <div className={`assignment-status-callout ${!currentPosId ? 'attention' : isRoleSwap ? 'role-swap' : 'default'}`}>
-              {!currentPosId
-                ? 'Assign a show slot before saving this drone.'
-                : isRoleSwap
-                ? `Slot swap active: ${formatDroneLabel(currentHwId, 'Drone')} will fly ${formatShowSlotLabel(currentPosId, 'Show Slot')}.`
-                : `${formatDroneLabel(currentHwId, 'Drone')} keeps ${formatShowSlotLabel(currentPosId, 'Show Slot')}.`}
-            </div>
+            {(!currentPosId || isRoleSwap) && (
+              <div className="assignment-status-callout">
+                {isRoleSwap
+                  ? `${formatDroneLabel(currentHwId)} is assigned to ${formatShowSlotLabel(currentPosId)}.`
+                  : 'Assign a show slot before saving.'}
+              </div>
+            )}
           </div>
 
           <div className="form-section-block">
@@ -1262,11 +1225,9 @@ const DroneEditForm = memo(function DroneEditForm({
 
           <div className="form-section-block">
             <div className="form-section-header">
-              <div>
-                <div className="form-section-title">Additional Mission Fields</div>
-                <div className="form-section-description">
-                  Optional per-drone metadata such as callsign, marker color, notes, or maintenance tags. Saved in JSON and preserved across dashboard edits.
-                </div>
+              <div className="form-section-title">Additional mission fields
+                <InfoHint hoverable placement="bottom" label="About additional mission fields"
+                  content="Add a callsign, color, notes or a field of your own. A JSON export retains these values. CSV carries the six core fields." />
               </div>
               <div className="custom-field-add-controls">
                 <select
@@ -1283,39 +1244,25 @@ const DroneEditForm = memo(function DroneEditForm({
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  className="action-button secondary compact"
-                  onClick={() => onAddCustomField(null)}
-                  data-help="Create a blank custom field"
-                  aria-label="Create custom additional field"
-                >
-                  <FaPlusCircle /> Custom
-                </button>
+                {customFields.length > 0 && <button
+                  type="button" className="project-action"
+                  aria-pressed={editDefinitions} onClick={() => setEditDefinitions(value => !value)}
+                ><FaEdit aria-hidden="true" /> Names &amp; types</button>}
               </div>
             </div>
 
             {customFields.length > 0 ? (
-              <div className="custom-field-editor-list">
+              <div className={`custom-field-editor-list${editDefinitions ? '' : ' custom-field-editor-list--values'}`}>
                 {customFields.map((field) => {
                   const fieldError = customFieldErrors?.[field.id] || {};
                   const normalizedPreviewKey = normalizeMissionCustomFieldKey(field.key);
                   const fieldTemplate = getMissionCustomFieldTemplate(normalizedPreviewKey);
+                  const showDefinition = editDefinitions || !field.key || Boolean(fieldError.key);
                   return (
                     <div key={field.id} className="custom-field-editor-card">
-                      <div className="custom-field-editor-grid">
-                        <div className="form-field">
-                          <label className="form-label">
-                            Field Name
-                            {fieldTemplate && (
-                              <span
-                                className="custom-field-template-badge"
-                                data-help={fieldTemplate.description}
-                              >
-                                defined
-                              </span>
-                            )}
-                          </label>
+                      <div className={`custom-field-editor-grid${showDefinition ? '' : ' custom-field-editor-grid--value'}`}>
+                        {showDefinition && <><div className="form-field">
+                          <label className="form-label">Field name</label>
                           <input
                             type="text"
                             value={field.key}
@@ -1328,14 +1275,9 @@ const DroneEditForm = memo(function DroneEditForm({
                             spellCheck={false}
                             aria-label="Additional field name"
                           />
-                          <div className="field-help">
-                            {fieldTemplate?.description || 'Saved as lowercase snake_case.'}
-                            {normalizedPreviewKey && normalizedPreviewKey !== field.key.trim() && (
-                              <span className="field-help-preview">
-                                {` Saved key: ${normalizedPreviewKey}`}
-                              </span>
-                            )}
-                          </div>
+                          {normalizedPreviewKey && normalizedPreviewKey !== field.key.trim() && (
+                            <span className="field-help-preview">Saved key · {normalizedPreviewKey}</span>
+                          )}
                           {fieldError.key && <span className="error-message">{fieldError.key}</span>}
                         </div>
 
@@ -1355,22 +1297,17 @@ const DroneEditForm = memo(function DroneEditForm({
                               </option>
                             ))}
                           </select>
-                        </div>
+                        </div></>}
 
                         <div className="form-field custom-field-value-field">
                           <label className="form-label">
                             {humanizeMissionConfigFieldKey(field.key || 'value')}
                           </label>
                           {renderCustomFieldValueControl(field)}
-                          {field.type === CUSTOM_FIELD_TYPES.JSON && (
-                            <div className="field-help">
-                              Use valid JSON for structured metadata. Keep operator-facing values as text when possible.
-                            </div>
-                          )}
                           {fieldError.value && <span className="error-message">{fieldError.value}</span>}
                         </div>
 
-                        <button
+                        {showDefinition && <button
                           type="button"
                           className="custom-field-remove-button"
                           onClick={() => onRemoveCustomField(field.id)}
@@ -1378,17 +1315,13 @@ const DroneEditForm = memo(function DroneEditForm({
                           aria-label={`Remove ${field.key || 'additional field'}`}
                         >
                           <FaTrash />
-                        </button>
+                        </button>}
                       </div>
                     </div>
                   );
                 })}
               </div>
-            ) : (
-              <div className="custom-field-empty-state">
-                No additional mission fields set for this drone.
-              </div>
-            )}
+            ) : null}
           </div>
 
           {ipMismatch && heartbeatIP && (

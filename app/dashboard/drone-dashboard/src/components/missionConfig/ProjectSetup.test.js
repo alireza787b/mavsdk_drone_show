@@ -3,15 +3,18 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import ProjectSetup from './ProjectSetup';
 import {
-  fetchGcsResource, getProjectImport, getSavedConfiguration, importProjectCopy,
+  fetchBlobGcsResource, fetchGcsResource, getProjectImport, getSavedConfiguration, importProjectCopy,
   reviewSavedProject, saveProjectConfiguration,
 } from '../../services/gcsApiService';
 
 jest.mock('../../services/gcsApiService', () => ({
   GCS_ROUTE_KEYS: { projectLibrary: 'projectLibrary' },
+  buildGcsUrl: path => 'http://station.local' + path,
+  fetchBlobGcsResource: jest.fn(),
   fetchGcsResource: jest.fn(), getProjectImport: jest.fn(), importProjectCopy: jest.fn(),
   getSavedConfiguration: jest.fn(), reviewSavedProject: jest.fn(), saveProjectConfiguration: jest.fn(),
 }));
+jest.mock('../../utilities/browserUuid', () => ({ browserUuid: () => '5f74e382-87b0-479e-bffe-1479aee304c5' }));
 let mockCatalogEnabled, mockBench;
 jest.mock('../../features/fleet-ops/ReconnectRehearsalContext', () => ({
   get catalogRehearsalEnabled() { return mockCatalogEnabled; },
@@ -33,6 +36,8 @@ const response = (config = base, tag = '"rev-1"', revision = 1, hash = digest) =
 const failure = status => Object.assign(new Error('Request failed'), { response: { status } });
 const migrationPreviewFlag = process.env.REACT_APP_MIGRATION_PREVIEW;
 const migrationEndpoint = '/api/rehearsal/migration/preview';
+const bundleEndpoint = '/api/rehearsal/migration/bundle';
+const stationDigest = 'a'.repeat(64);
 const previewResponse = (projectId = null) => {
   const domain = (name, overrides) => ({
     domain: name, sources: [], state: 'missing', count: null, detail: 'No station file found.',
@@ -60,6 +65,7 @@ const Editor = () => <MemoryRouter future={{ v7_startTransition: true, v7_relati
 const editor = () => render(<Editor />);
 beforeEach(() => {
   jest.resetAllMocks();
+  window.sessionStorage.clear();
   delete process.env.REACT_APP_MIGRATION_PREVIEW;
   mockCatalogEnabled = false;
   mockBench = { snapshot: { catalogEnabled: true, generation: 7, libraryId: 'test-library', mode: 'sitl', nodes: [{ id: 'H1', online: true },
@@ -197,13 +203,71 @@ it('does not recreate an aircraft removed by the other editor', async () => {
   expect(screen.getByRole('button', { name: 'Download project' })).toBeEnabled();
 });
 
+it('edits individual aircraft fields and adds typed metadata without replacing other project data', async () => {
+  const withFields = { ...base,
+    fleet: [{ ...base.fleet[0], extensions: { school_team: 'Blue', flight_card: { checked: true }, example: null } }, base.fleet[1]],
+    origin: { ...base.origin, extensions: { school_site: 'North' } },
+  };
+  getSavedConfiguration.mockResolvedValue(response(withFields));
+  saveProjectConfiguration.mockImplementation((unused, { schema_version, ...payload }) => Promise.resolve(response(payload, '"rev-2"')));
+  editor();
+  fireEvent.click(await screen.findByRole('button', { name: 'Details for aircraft 1' }));
+  expect(screen.getByLabelText('Hardware ID')).toHaveAttribute('readonly');
+  fireEvent.change(screen.getByLabelText('Show slot'), { target: { value: '4' } });
+  expect(screen.getByText('Slot P4 is also assigned to H2.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Show slot'), { target: { value: '6' } });
+  fireEvent.change(screen.getByLabelText('IP address', { exact: true }), { target: { value: '192.0.2.13' } });
+  fireEvent.change(screen.getByLabelText('Serial port'), { target: { value: '/dev/ttyS0' } });
+  fireEvent.change(screen.getByLabelText('Baud rate'), { target: { value: '57600' } });
+  fireEvent.change(screen.getByLabelText('School Team'), { target: { value: 'Green' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Example' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add field' }));
+  fireEvent.change(screen.getByLabelText('Field name'), { target: { value: 'Training complete' } });
+  fireEvent.change(screen.getByLabelText('Field type'), { target: { value: 'boolean' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add', exact: true }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Training Complete' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+  await waitFor(() => expect(saveProjectConfiguration).toHaveBeenCalledWith(id, { ...withFields, schema_version: 2,
+    fleet: [{ ...base.fleet[0], pos_id: 6, ip: '192.0.2.13', serial_port: '/dev/ttyS0', baudrate: 57600,
+      extensions: { school_team: 'Green', flight_card: { checked: true }, training_complete: true } }, base.fleet[1]],
+  }, '"rev-1"'));
+});
+
+it('retains per-field drafts after review and merges them with newly saved project extensions', async () => {
+  const changed = { ...base, fleet: [{ ...base.fleet[0], extensions: { team: 'Concurrent', seats: 3 } }, base.fleet[1]] };
+  getSavedConfiguration.mockResolvedValueOnce(response({ ...base, fleet: [{ ...base.fleet[0], extensions: { team: 'Blue' } }, base.fleet[1]] }))
+    .mockResolvedValueOnce(response(changed, '"rev-2"'));
+  saveProjectConfiguration.mockRejectedValueOnce(failure(409))
+    .mockImplementation((unused, { schema_version, ...payload }) => Promise.resolve(response(payload, '"rev-3"')));
+  editor();
+  fireEvent.click(await screen.findByRole('button', { name: 'Details for aircraft 1' }));
+  fireEvent.change(screen.getByLabelText('Team'), { target: { value: 'Green' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }));
+  await screen.findByText('Saved value: Concurrent');
+  expect(screen.getByLabelText('Team')).toHaveValue('Green');
+  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+  await waitFor(() => expect(saveProjectConfiguration).toHaveBeenLastCalledWith(id, { ...changed, schema_version: 2,
+    fleet: [{ ...changed.fleet[0], extensions: { team: 'Green', seats: 3 } }, base.fleet[1]],
+  }, '"rev-2"'));
+});
+
+it('keeps an exact project downloadable when a configuration number exceeds browser precision', async () => {
+  getSavedConfiguration.mockResolvedValue(response({ ...base, fleet: [{ ...base.fleet[0], hw_id: Number.MAX_SAFE_INTEGER + 1 }] }));
+  editor();
+  expect(await screen.findByText(/Some saved numbers exceed browser precision/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Download project' })).toBeEnabled();
+});
+
 it('reopens the existing sample without importing again', async () => {
   fetchGcsResource.mockResolvedValue({ data: { projects: [] } });
   getProjectImport.mockImplementation(ref => Promise.resolve({ data: { project: { project_id: ref, name: 'Public Demo' }, operational_adoption: false } }));
   const open = jest.fn();
   render(<ProjectSetup onProject={open} onStation={jest.fn()} />);
   await screen.findByText('Open your first project');
-  expect(screen.queryByRole('button', { name: 'Preview station files' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Review station snapshot' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Open sample' }));
   await waitFor(() => expect(open).toHaveBeenCalledWith(getProjectImport.mock.calls[0][0]));
   expect(importProjectCopy).not.toHaveBeenCalled();
@@ -215,7 +279,7 @@ it('distinguishes failed library reads from an empty library and keeps station a
   render(<ProjectSetup onProject={jest.fn()} onStation={station} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Open your first project')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Station setup' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Mission Config' }));
   expect(station).toHaveBeenCalled();
 });
 
@@ -223,16 +287,17 @@ it('reads station inventory on demand and distinguishes missing files from unsup
   process.env.REACT_APP_MIGRATION_PREVIEW = 'true';
   fetchGcsResource.mockResolvedValueOnce({ data: { projects: [] } }).mockResolvedValueOnce(previewResponse());
   render(<ProjectSetup onProject={jest.fn()} onStation={jest.fn()} />);
-  const preview = await screen.findByRole('button', { name: 'Preview station files' });
+  const preview = await screen.findByRole('button', { name: 'Review station snapshot' });
   expect(fetchGcsResource).toHaveBeenCalledTimes(1);
   preview.focus();
   fireEvent.click(preview);
-  const dialog = within(screen.getByRole('dialog', { name: 'Preview station files' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Review station snapshot' }));
   expect(dialog.getByRole('button', { name: 'Close', exact: true })).toHaveFocus();
   expect(await dialog.findByText('3 aircraft')).toBeVisible();
   expect(dialog.getByText('Station file inventory')).toBeVisible();
   expect(dialog.getByText('Missing')).toBeVisible();
   expect(dialog.getByText('Unsupported')).toBeVisible();
+  expect(dialog.getByText('config_sitl.json')).not.toBeVisible();
   fireEvent.click(dialog.getByText('Unsupported fields (1)'));
   expect(dialog.getByText('Custom field 1 · 1 occurrence')).toBeVisible();
   expect(dialog.getAllByRole('button')).toHaveLength(2);
@@ -266,15 +331,116 @@ it('compares station files with the open saved project after draft edits are cle
   expect(saveProjectConfiguration).not.toHaveBeenCalled();
 });
 
+it('can compare additional station fields to a saved project without creating another copy', async () => {
+  process.env.REACT_APP_MIGRATION_PREVIEW = 'true';
+  const standard = previewResponse(id);
+  const additional = previewResponse(id);
+  standard.data.can_review_custom_fields = true;
+  Object.assign(additional.data, { can_review_custom_fields: true, include_custom_fields: true, snapshot_digest: null });
+  additional.data.domains[0].reviewed_fields = ['school_team'];
+  fetchGcsResource.mockResolvedValueOnce(standard).mockResolvedValueOnce(additional);
+  editor();
+  fireEvent.click(await screen.findByRole('button', { name: 'Preview station files' }));
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.click(await dialog.findByRole('checkbox', { name: 'Include additional fields' }));
+  expect(await dialog.findByText('Included fields (1)')).toBeVisible();
+  expect(fetchGcsResource).toHaveBeenLastCalledWith(migrationEndpoint, {
+    params: { project_id: id, include_custom_fields: true }, signal: expect.any(AbortSignal), timeout: 8000,
+  });
+  expect(dialog.queryByRole('button', { name: 'Save as new project' })).not.toBeInTheDocument();
+  expect(importProjectCopy).not.toHaveBeenCalled();
+});
+
 it('keeps a failed preview read separate from station file statuses and retries the read', async () => {
   process.env.REACT_APP_MIGRATION_PREVIEW = 'true';
   fetchGcsResource.mockResolvedValueOnce({ data: { projects: [] } })
     .mockRejectedValueOnce(failure(503)).mockResolvedValueOnce(previewResponse());
   render(<ProjectSetup onProject={jest.fn()} onStation={jest.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Preview station files' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Preview station files' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Review station snapshot' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Review station snapshot' }));
   expect(await dialog.findByText('Station file preview is unavailable.')).toBeVisible();
   expect(dialog.queryByText('Missing')).not.toBeInTheDocument();
   fireEvent.click(dialog.getByRole('button', { name: 'Retry' }));
   expect(await dialog.findByText('3 aircraft')).toBeVisible();
+});
+
+function snapshotResponse(includeFields = false) {
+  const result = previewResponse();
+  Object.assign(result.data, { can_review_custom_fields: true, include_custom_fields: includeFields,
+    snapshot_digest: includeFields ? stationDigest : null });
+  if (includeFields) result.data.domains[0].reviewed_fields = ['school_team'];
+  return result;
+}
+
+it('saves one verified snapshot as an inactive project after the operator reviews additional field names', async () => {
+  process.env.REACT_APP_MIGRATION_PREVIEW = 'true';
+  fetchGcsResource.mockResolvedValueOnce({ data: { projects: [] } }).mockResolvedValueOnce(snapshotResponse())
+    .mockResolvedValueOnce(snapshotResponse(true));
+  const archive = new Blob(['example'], { type: 'application/zip' });
+  fetchBlobGcsResource.mockResolvedValue({ data: archive });
+  importProjectCopy.mockImplementation((ref) => Promise.resolve({ data: { project: { project_id: ref }, operational_adoption: false } }));
+  const open = jest.fn();
+  render(<ProjectSetup mode="sitl" onProject={open} onStation={jest.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review station snapshot' }));
+  const dialog = within(screen.getByRole('dialog'));
+  const include = await dialog.findByRole('checkbox', { name: 'Include additional fields' });
+  expect(dialog.queryByRole('button', { name: 'Save as new project' })).not.toBeInTheDocument();
+  fireEvent.click(include);
+  fireEvent.click(await dialog.findByText('Included fields (1)'));
+  expect(dialog.getByText('school_team')).toBeVisible();
+  expect(fetchGcsResource).toHaveBeenLastCalledWith(migrationEndpoint, {
+    params: { include_custom_fields: true }, signal: expect.any(AbortSignal), timeout: 8000,
+  });
+  fireEvent.click(dialog.getByRole('button', { name: 'Save as new project' }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith(importProjectCopy.mock.calls[0][0]));
+  expect(fetchBlobGcsResource).toHaveBeenCalledWith(bundleEndpoint, {
+    params: { snapshot_digest: stationDigest, include_custom_fields: true }, signal: expect.any(AbortSignal), timeout: 8000,
+  });
+  expect(importProjectCopy).toHaveBeenCalledTimes(1);
+  expect(importProjectCopy.mock.calls[0][1]).toBe(archive);
+  expect(window.sessionStorage.length).toBe(0);
+});
+
+it('requires renewed operator review after station files change before ZIP preparation', async () => {
+  process.env.REACT_APP_MIGRATION_PREVIEW = 'true';
+  const preview = snapshotResponse();
+  preview.data.snapshot_digest = stationDigest;
+  fetchGcsResource.mockResolvedValueOnce({ data: { projects: [] } }).mockResolvedValue(preview);
+  fetchBlobGcsResource.mockRejectedValueOnce(failure(409));
+  render(<ProjectSetup mode="sitl" onProject={jest.fn()} onStation={jest.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review station snapshot' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Save as new project' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Review updated snapshot' }));
+  expect(await screen.findByRole('button', { name: 'Save as new project' })).toBeVisible();
+  expect(fetchGcsResource).toHaveBeenCalledTimes(3);
+  expect(fetchBlobGcsResource).toHaveBeenCalledTimes(1);
+  expect(importProjectCopy).not.toHaveBeenCalled();
+});
+
+it('recovers a lost import response after a tab reload without submitting a duplicate', async () => {
+  process.env.REACT_APP_MIGRATION_PREVIEW = 'true';
+  const preview = snapshotResponse();
+  preview.data.snapshot_digest = stationDigest;
+  fetchGcsResource.mockImplementation(route => Promise.resolve(route === migrationEndpoint ? preview : { data: { projects: [] } }));
+  fetchBlobGcsResource.mockResolvedValue({ data: new Blob(['example'], { type: 'application/zip' }) });
+  importProjectCopy.mockRejectedValueOnce(new Error('Lost response'));
+  getProjectImport.mockRejectedValueOnce(failure(401))
+    .mockImplementation(ref => Promise.resolve({ data: { project: { project_id: ref }, operational_adoption: false } }));
+  const open = jest.fn();
+  const setup = <ProjectSetup mode="sitl" onProject={open} onStation={jest.fn()} />;
+  const first = render(setup);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review station snapshot' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Save as new project' }));
+  await screen.findByRole('button', { name: 'Check saved copy' });
+  first.unmount();
+  render(setup);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review station snapshot' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Check saved copy' }));
+  await screen.findByText('Sign in again, then check for the saved copy.');
+  expect(window.sessionStorage.length).toBe(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Check saved copy' }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith(importProjectCopy.mock.calls[0][0]));
+  expect(getProjectImport).toHaveBeenCalledWith(importProjectCopy.mock.calls[0][0]);
+  expect(importProjectCopy).toHaveBeenCalledTimes(1);
+  expect(window.sessionStorage.length).toBe(0);
 });

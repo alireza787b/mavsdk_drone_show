@@ -9,6 +9,7 @@ data transport, not signed artifacts, deployment instructions or flight approval
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import stat
@@ -90,6 +91,29 @@ def _portable_content_digest(resources, heads, sizes) -> str:
     })).hexdigest()
 
 
+def _export_manifest(project: dict, resources: list[dict], heads: list[dict], assets: list[dict]) -> dict:
+    return {
+        "format": "mds-project", "format_version": 2,
+        "project": {key: project[key] for key in ("project_id", "name")}, "heads": heads,
+        "resources": sorted(resources, key=reference_key), "assets": assets,
+    }
+
+
+def inline_resource_bundle(project_id: str, name: str, domain: str, payload: dict) -> bytes:
+    """Package one typed, asset-free resource without initializing a project store."""
+    from .service import ProjectService
+
+    pointer = {"domain": domain, "resource_id": "default", "revision": 1}
+    resource = {**pointer, "digest": content_digest(payload, ()), "payload": payload, "assets": [], "references": []}
+    manifest = _export_manifest({"project_id": project_id, "name": name}, [resource], [pointer], [])
+    _validate_manifest(ProjectService, manifest)
+    raw = _manifest_bytes(manifest)
+    with io.BytesIO() as buffer:
+        with zipfile.ZipFile(buffer, "w", allowZip64=False) as archive:
+            archive.writestr(zipfile.ZipInfo("manifest.json"), raw)
+        return buffer.getvalue()
+
+
 def export_project(service, project_id: str, destination: Path, *, max_archive_bytes: int | None = None) -> dict:
     """Publish a new, durable no-clobber archive of one current snapshot.
 
@@ -101,14 +125,8 @@ def export_project(service, project_id: str, destination: Path, *, max_archive_b
         key: row[key] for key in ("domain", "resource_id", "revision", "digest", "payload", "assets", "references")
     } for row in snapshot["resources"]]
     references = sorted({value for row in resources for value in row["assets"]})
-    manifest = {
-        "format": "mds-project", "format_version": 2,
-        "project": {key: snapshot["project"][key] for key in ("project_id", "name")},
-        "heads": snapshot["heads"],
-        "resources": sorted(resources, key=lambda row: (row["domain"], row["resource_id"], row["revision"])),
-        "assets": [{"sha256": checksum, "size_bytes": service.assets.verify(checksum).size_bytes}
-                   for checksum in references],
-    }
+    assets = [{"sha256": checksum, "size_bytes": service.assets.verify(checksum).size_bytes} for checksum in references]
+    manifest = _export_manifest(snapshot["project"], resources, snapshot["heads"], assets)
     prepared, heads, sizes = _validate_manifest(service, manifest)
     raw = _manifest_bytes(manifest)
     if max_archive_bytes is not None and len(raw) + sum(sizes.values()) > max_archive_bytes:

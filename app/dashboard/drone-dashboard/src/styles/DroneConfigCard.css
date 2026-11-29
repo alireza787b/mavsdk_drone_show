@@ -79,6 +79,7 @@
 .drone-config-card .form-section { display: grid; gap: .85rem; }
 .drone-config-card .form-section-block { padding-top: .8rem; min-width: 0; }
 .drone-config-card :is(.form-section-title,.custom-field-section-title) { font-size: .85rem; font-weight: 600; margin-bottom: .6rem; }
+.drone-config-card .form-section-title { display: flex; gap: .4rem; align-items: center; }
 .drone-config-card .form-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); align-items: start; gap: .8rem 1rem; }
 .drone-config-card .form-field { min-width: 0; display: grid; gap: .4rem; align-content: start; }
 .drone-config-card .form-label { font-size: .77rem; font-weight: 600; display: flex; align-items: center; gap: .4rem; }
@@ -88,11 +89,9 @@
 .drone-config-card .form-textarea { resize: vertical; }
 .drone-config-card .form-textarea-json { font-family: var(--font-family-mono); }
 .drone-config-card :is(input[type=checkbox],input[type=radio]) { width: 20px; height: 20px; accent-color: var(--color-primary); flex: none; }
-.drone-config-card :is(.suggestion-chip-group,.custom-field-add-controls,.custom-color-field) { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
-.drone-config-card .suggestion-chip { min-height: 36px; font-size: .72rem; padding: .35rem .55rem; }
-.drone-config-card :is(.suggestion-chip.active,.method-button.active) { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-bg-secondary); }
+.drone-config-card :is(.custom-field-add-controls,.custom-color-field) { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.drone-config-card .method-button.active { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-bg-secondary); }
 .drone-config-card :is(.assignment-status-callout,.mismatch-message,.field-warning) { padding: .6rem .75rem; margin-top: .6rem; border-inline-start: 2px solid var(--color-warning); font-size: .77rem; line-height: 1.5; color: var(--color-text-primary); background: var(--color-bg-secondary); }
-.drone-config-card .assignment-status-callout.default { border-color: var(--color-border-primary); color: var(--color-text-secondary); }
 .drone-config-card .mismatch-message button { margin-inline-start: .5rem; }
 .drone-config-card .input-invalid { border-color: var(--color-danger); }
 .drone-config-card .error-message { color: var(--color-danger); font-size: .75rem; }
@@ -116,8 +115,15 @@
 @media (max-width: 600px) {
   .drone-config-card .custom-field-editor-grid { grid-template-columns: minmax(0,1fr); }
   .drone-config-card .card-actions { justify-content: flex-start; }
-  .drone-config-card .form-grid { grid-template-columns: minmax(0,1fr); }
+  .drone-config-card .form-section-title { display: flex; gap: .4rem; align-items: center; }
+.drone-config-card .form-grid { grid-template-columns: minmax(0,1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .drone-config-card * { transition: none !important; animation: none !important; } }
 @media (prefers-contrast: more) { .drone-config-card :is(button,input,select,textarea) { border-width: 2px; } }
 @media print { .drone-config-card { break-inside: avoid; } .drone-config-card :is(button,.button-group) { display: none; } }
+
+.drone-config-card .custom-field-editor-list--values {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+.drone-config-card .custom-field-editor-grid--value { grid-template-columns: minmax(0,1fr); }
+.drone-config-card .custom-field-editor-list--values .custom-field-editor-card { border: 0; padding-top: 0; }

@@ -269,7 +269,7 @@ const MissionPlanSidebar = ({
               <div className={`qs-origin-status qs-origin-status--${originStatus.state || 'checking'}`}>
                 <span>{originStatus.message || 'Origin status unavailable.'}</span>
                 {originStatus.state !== 'ready' ? (
-                  <Link to="/mission-config" className="qs-inline-link">
+                  <Link to="/mission-config?station=1" className="qs-inline-link">
                     Set origin
                   </Link>
                 ) : null}
