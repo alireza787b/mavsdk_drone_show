@@ -13,6 +13,7 @@ from typing import Any, Optional
 from functions.file_utils import load_json, save_json
 from mds_logging import get_logger
 from presence import resolve_presence_thresholds
+from src.network_address import address_conflict_owner, host_address
 from schemas import (
     FleetCandidateAcceptRequest,
     FleetCandidateAnnounceRequest,
@@ -78,7 +79,11 @@ def _normalize_ip(value: Any) -> Optional[str]:
         return None
     if normalized.lower() in {"unknown", "n/a", "none"}:
         return None
-    return normalized
+    try:
+        return host_address(normalized)
+    except ValueError:
+        # Keep an invalid observation visible for review; enrollment validates it on save.
+        return normalized
 
 
 def _normalize_runtime_mode(value: Any) -> Optional[str]:
@@ -111,6 +116,17 @@ def _normalize_hw_id_int(value: Any) -> int:
     if normalized <= 0:
         raise FleetCandidateValidationError("Candidate hw_id must be a positive integer for enrollment")
     return normalized
+
+
+def _review_address(value, fleet, *, existing_hw_id=None):
+    try:
+        address = host_address(value)
+        owner = address_conflict_owner(address, fleet, exclude_hw_id=existing_hw_id)
+    except ValueError as error:
+        raise FleetCandidateValidationError(str(error)) from error
+    if owner is not None:
+        raise FleetCandidateConflictError(f"Address {address} is assigned to H{owner}")
+    return address
 
 
 def _active_candidate_sort_key(candidate: FleetCandidateRecord) -> tuple[int, int, int, str]:
@@ -522,6 +538,7 @@ class FleetCandidateRegistry:
             candidate_ip = _normalize_ip(request.ip) or _normalize_ip(record.get("primary_control_ip"))
             if not candidate_ip:
                 raise FleetCandidateValidationError("Accepted candidate requires a control-plane IP")
+            candidate_ip = _review_address(candidate_ip, config_entries)
 
             new_entry = {
                 "hw_id": candidate_hw_id,
@@ -604,7 +621,8 @@ class FleetCandidateRegistry:
             target_entry = dict(config_entries[target_index])
             updated_entry = dict(target_entry)
             updated_entry["hw_id"] = candidate_hw_id
-            updated_entry["ip"] = _normalize_ip(request.ip) or _normalize_ip(record.get("primary_control_ip")) or target_entry.get("ip")
+            route = _normalize_ip(request.ip) or _normalize_ip(record.get("primary_control_ip")) or target_entry.get("ip")
+            updated_entry["ip"] = _review_address(route, config_entries, existing_hw_id=target_hw_id)
             if request.mavlink_port is not None:
                 updated_entry["mavlink_port"] = int(request.mavlink_port)
             if request.serial_port is not None:
@@ -692,7 +710,7 @@ class FleetCandidateRegistry:
             updated_entry = dict(target_entry)
             resolved_ip = _normalize_ip(request.ip) or _normalize_ip(record.get("primary_control_ip"))
             if resolved_ip:
-                updated_entry["ip"] = resolved_ip
+                updated_entry["ip"] = _review_address(resolved_ip, config_entries, existing_hw_id=candidate_hw_id)
             if request.mavlink_port is not None:
                 updated_entry["mavlink_port"] = int(request.mavlink_port)
             if request.serial_port is not None:

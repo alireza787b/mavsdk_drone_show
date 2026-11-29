@@ -25,3 +25,20 @@ def host_address(value: str) -> str:
             or any(not _DNS_LABEL.fullmatch(part) for part in hostname.split("."))):
         raise ValueError("Expected an IP address or conservative DNS hostname")
     return hostname.lower()
+
+
+def address_conflict_owner(address, entries, *, exclude_hw_id=None):
+    """Return the other enrolled owner of this route. Works on host names and IP literals."""
+    proposed = host_address(address)
+    for entry in entries:
+        owner = entry.get("hw_id")
+        if owner is None or (exclude_hw_id is not None and str(owner) == str(exclude_hw_id)):
+            continue
+        try:
+            existing = host_address(entry.get("ip"))
+        except ValueError:
+            # Older fleets can contain placeholder or empty addresses.
+            continue
+        if existing == proposed:
+            return str(owner)
+    return None

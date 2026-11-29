@@ -29,6 +29,7 @@ import {
   normalizeDroneConfigData,
 } from '../utilities/missionIdentityUtils';
 import IdentityDoctrineStrip from '../components/IdentityDoctrineStrip';
+import AddressChoice, { resolveAddressChoice } from '../features/fleet-ops/AddressChoice';
 import {
   ActionIconButton,
   ConfirmDialog,
@@ -203,6 +204,7 @@ function ActionDialog({
   title,
   description,
   busy,
+  confirmDisabled = false,
   onClose,
   onSubmit,
   submitLabel,
@@ -224,6 +226,7 @@ function ActionDialog({
         </div>
       )}
       busy={busy}
+      confirmDisabled={confirmDisabled}
       onCancel={onClose}
       onConfirm={onSubmit}
       confirmLabel={submitLabel}
@@ -338,10 +341,18 @@ function FleetEnrollmentPage() {
       return;
     }
 
+    const reported = selectedCandidate.primary_control_ip || '';
+    const configured = mode === 'replace' ? replacementTargetDrone?.ip : matchingConfiguredDrone?.ip;
+    const choice = reported && (!configured || configured === reported) ? 'reported'
+      : configured && !reported ? 'gcs' : '';
+    const address = {
+      candidateId: selectedCandidate.candidate_id, choice, custom: '',
+      reviewed: choice === 'reported' ? reported : configured || '',
+    };
     if (mode === 'accept') {
       setDialogState({
         pos_id: selectedCandidate.reported_pos_id || selectedCandidate.detected_pos_id || '',
-        ip: selectedCandidate.primary_control_ip || '',
+        address,
         mavlink_port: 14550,
         serial_port: '',
         baudrate: 0,
@@ -352,7 +363,7 @@ function FleetEnrollmentPage() {
     } else if (mode === 'replace') {
       setDialogState({
         target_hw_id: requestedReplaceTarget || '',
-        ip: selectedCandidate.primary_control_ip || '',
+        address,
         mavlink_port: '',
         serial_port: '',
         baudrate: '',
@@ -361,7 +372,7 @@ function FleetEnrollmentPage() {
       });
     } else if (mode === 'recover') {
       setDialogState({
-        ip: selectedCandidate.primary_control_ip || matchingConfiguredDrone?.ip || '',
+        address,
         mavlink_port: matchingConfiguredDrone?.mavlink_port ?? '',
         serial_port: matchingConfiguredDrone?.serial_port ?? '',
         baudrate: matchingConfiguredDrone?.baudrate ?? '',
@@ -400,8 +411,25 @@ function FleetEnrollmentPage() {
     return Number.isFinite(numeric) ? numeric : undefined;
   };
 
+  const addressTarget = dialogMode === 'recover' ? matchingConfiguredDrone : dialogMode === 'replace'
+    ? configData.find(row => String(row.hw_id) === String(dialogState.target_hw_id)) : null;
+  const addressDraft = dialogState.address;
+  const addressProps = {
+    configuredIp: addressTarget?.ip || '', reportedIp: selectedCandidate?.primary_control_ip || '',
+    occupied: configData.filter(row => row !== addressTarget).map(row => ({ id: 'H' + row.hw_id, ip: row.ip })),
+  };
+  const sourceChanged = addressDraft && (
+    (addressDraft.choice === 'gcs' && addressDraft.reviewed !== addressProps.configuredIp) ||
+    (addressDraft.choice === 'reported' && addressDraft.reviewed !== addressProps.reportedIp));
+  const reviewValue = sourceChanged ? { ...addressDraft, choice: '' } : addressDraft;
+  const resolved = reviewValue ? resolveAddressChoice({ ...addressProps, value: reviewValue }) : {};
+  const addressInvalid = !!addressDraft && (!!resolved.error || addressDraft.candidateId !== selectedCandidate?.candidate_id ||
+    (dialogMode === 'replace' && !addressTarget));
+  const addressField = addressDraft && <AddressChoice {...addressProps} value={reviewValue} busy={busy}
+    onChange={(choice, reviewed, error, custom) => updateDialogState('address', { ...addressDraft, choice, reviewed, custom })} />;
+
   const handleMutation = async () => {
-    if (!selectedCandidate || !dialogMode) {
+    if (!selectedCandidate || !dialogMode || addressInvalid || busy) {
       return;
     }
 
@@ -416,7 +444,7 @@ function FleetEnrollmentPage() {
           selectedCandidate.candidate_id,
           {
             pos_id: Number(dialogState.pos_id),
-            ip: normalizeOptionalString(dialogState.ip),
+            ip: resolved.address,
             mavlink_port: Number(dialogState.mavlink_port),
             serial_port: dialogState.serial_port || '',
             baudrate: Number(dialogState.baudrate || 0),
@@ -430,7 +458,7 @@ function FleetEnrollmentPage() {
           selectedCandidate.candidate_id,
           {
             target_hw_id: Number(dialogState.target_hw_id),
-            ip: normalizeOptionalString(dialogState.ip),
+            ip: resolved.address,
             mavlink_port: normalizeOptionalInteger(dialogState.mavlink_port),
             serial_port: normalizeOptionalString(dialogState.serial_port),
             baudrate: normalizeOptionalInteger(dialogState.baudrate),
@@ -442,7 +470,7 @@ function FleetEnrollmentPage() {
         response = await recoverFleetCandidate(
           selectedCandidate.candidate_id,
           {
-            ip: normalizeOptionalString(dialogState.ip),
+            ip: resolved.address,
             mavlink_port: normalizeOptionalInteger(dialogState.mavlink_port),
             serial_port: normalizeOptionalString(dialogState.serial_port),
             baudrate: normalizeOptionalInteger(dialogState.baudrate),
@@ -814,6 +842,7 @@ function FleetEnrollmentPage() {
         busy={busy}
         onClose={closeDialog}
         onSubmit={handleMutation}
+        confirmDisabled={addressInvalid}
         submitLabel="Accept as new member"
       >
         <div className="fleet-enrollment-form-grid">
@@ -821,10 +850,7 @@ function FleetEnrollmentPage() {
             <span>Position ID</span>
             <input type="number" min="1" value={dialogState.pos_id ?? ''} onChange={(event) => updateDialogState('pos_id', event.target.value)} />
           </label>
-          <label>
-            <span>Control-plane IP</span>
-            <input type="text" value={dialogState.ip ?? ''} onChange={(event) => updateDialogState('ip', event.target.value)} />
-          </label>
+          {addressField}
           <label>
             <span>MAVLink port</span>
             <input type="number" min="1" value={dialogState.mavlink_port ?? ''} onChange={(event) => updateDialogState('mavlink_port', event.target.value)} />
@@ -859,11 +885,15 @@ function FleetEnrollmentPage() {
         busy={busy}
         onClose={closeDialog}
         onSubmit={handleMutation}
+        confirmDisabled={addressInvalid}
         submitLabel="Replace slot"
       >
         <label className="fleet-enrollment-form-stack">
           <span>Target fleet member</span>
-          <select value={dialogState.target_hw_id ?? ''} onChange={(event) => updateDialogState('target_hw_id', event.target.value)}>
+          <select value={dialogState.target_hw_id ?? ''} onChange={event => {
+            const target = event.target.value;
+            setDialogState(current => ({ ...current, target_hw_id: target, address: { ...current.address, choice: '', reviewed: '', custom: '' } }));
+          }}>
             <option value="">Select the failed slot</option>
             {configData.map((drone) => (
               <option key={drone.hw_id} value={drone.hw_id}>
@@ -873,10 +903,7 @@ function FleetEnrollmentPage() {
           </select>
         </label>
         <div className="fleet-enrollment-form-grid">
-          <label>
-            <span>Control-plane IP override</span>
-            <input type="text" value={dialogState.ip ?? ''} onChange={(event) => updateDialogState('ip', event.target.value)} />
-          </label>
+          {addressField}
           <label>
             <span>MAVLink port override</span>
             <input type="number" min="1" value={dialogState.mavlink_port ?? ''} onChange={(event) => updateDialogState('mavlink_port', event.target.value)} placeholder="Keep target value" />
@@ -907,6 +934,7 @@ function FleetEnrollmentPage() {
         busy={busy}
         onClose={closeDialog}
         onSubmit={handleMutation}
+        confirmDisabled={addressInvalid}
         submitLabel="Recover node"
       >
         <div className="fleet-enrollment-guidance fleet-enrollment-guidance--subtle">
@@ -917,10 +945,7 @@ function FleetEnrollmentPage() {
           </div>
         </div>
         <div className="fleet-enrollment-form-grid">
-          <label>
-            <span>Control-plane IP</span>
-            <input type="text" value={dialogState.ip ?? ''} onChange={(event) => updateDialogState('ip', event.target.value)} />
-          </label>
+          {addressField}
           <label>
             <span>MAVLink port</span>
             <input type="number" min="1" value={dialogState.mavlink_port ?? ''} onChange={(event) => updateDialogState('mavlink_port', event.target.value)} />

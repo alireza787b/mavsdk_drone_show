@@ -116,6 +116,57 @@ describe('FleetEnrollmentPage', () => {
     expect(screen.getByText(/replacement workflow armed for Drone 12/i)).toBeInTheDocument();
   });
 
+  test.each([
+    ['GCS address', '192.0.2.12'],
+    ['Reported address', '192.0.2.112'],
+    ['Custom address', '192.0.2.56'],
+  ])('recovery requires a reviewed address and sends the selected %s', async (source, expectedIp) => {
+    const config = [{ hw_id: 12, pos_id: 12, ip: '192.0.2.12' }, { hw_id: 13, pos_id: 13, ip: '192.0.2.13' }];
+    mockFetch({ candidates: [{ candidate_id: 'return-12', hw_id: '12', registration_state: 'conflict',
+      primary_control_ip: '192.0.2.112' }], config });
+    recoverFleetCandidate.mockResolvedValue({ data: { message: 'Recovery saved' } });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /recover existing node/i }));
+    const submit = screen.getByRole('button', { name: 'Recover node' });
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Custom address' }));
+    const custom = screen.getByRole('textbox', { name: 'Custom control address' });
+    fireEvent.change(custom, { target: { value: '192.0.2.13' } });
+    expect(screen.getByText(/belongs to H13/)).toBeVisible();
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(recoverFleetCandidate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: source }));
+    if (source === 'Custom address') fireEvent.change(custom, { target: { value: expectedIp } });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(recoverFleetCandidate).toHaveBeenCalledWith(
+      'return-12', expect.objectContaining({ ip: expectedIp }), { commit: true },
+    ));
+  });
+
+  test('changing the replacement target requires choosing its address again', async () => {
+    mockFetch({ candidates: [{ candidate_id: 'spare', hw_id: '101', registration_state: 'pending_operator_review',
+      primary_control_ip: '192.0.2.101' }], config: [
+      { hw_id: 12, pos_id: 12, ip: '192.0.2.12' }, { hw_id: 13, pos_id: 13, ip: '192.0.2.13' },
+    ] });
+    replaceFleetCandidate.mockResolvedValue({ data: { message: 'Replacement saved' } });
+    renderPage('/fleet-enrollment?replace=12');
+    fireEvent.click(screen.getByRole('button', { name: /replace existing slot/i }));
+    const submit = screen.getByRole('button', { name: 'Replace slot' });
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'GCS address' }));
+    expect(submit).toBeEnabled();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Target fleet member' }), { target: { value: '13' } });
+    expect(submit).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'GCS address' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'GCS address' }));
+    fireEvent.click(submit);
+    await waitFor(() => expect(replaceFleetCandidate).toHaveBeenCalledWith(
+      'spare', expect.objectContaining({ target_hw_id: 13, ip: '192.0.2.13' }), { commit: true },
+    ));
+  });
+
   test('submits accept-as-new through the canonical service', async () => {
     mockFetch({
       candidates: [

@@ -2956,7 +2956,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "11a70a695cdc8cecba103dc20121c160caf24ebeca10b55a39aa64437b31110c",
+      "content_hash": "7cef8922f8a4eb5aeee4fbf547c01f99dbfd899fa49bda38f744d12fff4f10e5",
       "heading": "Enrollment Follow-Up",
       "id": "mds.init_setup:028-01-enrollment-follow-up",
       "links": [],
@@ -2970,7 +2970,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "## Enrollment Follow-Up\n\nBootstrap and candidate announce do not finish fleet enrollment on their own.\nThe announce payload includes the node's canonical `runtime_mode` from\n`/etc/mds/node_identity.json`, so a SITL node cannot pollute the REAL enrollment\nqueue and a REAL node cannot pollute the SITL queue.\n\nAfter the node appears in **Fleet Enrollment**:\n\n1. accept, replace, or recover the candidate on GCS\n2. commit/push the updated fleet repo state on GCS if auto-push is disabled\n3. run a node repo sync before relying on the new assignment at runtime\n\nOperational rule:\n- GCS enrollment updates the fleet manifest immediately\n- the node still runs from its local repo/config state until the sync step applies that change\n\nCheck the installation log:\n\n```bash\ncat /var/log/mds/mds_init.log\n```",
+      "text": "## Enrollment Follow-Up\n\nBootstrap and candidate announce do not finish fleet enrollment on their own.\nThe announce payload includes the node's canonical `runtime_mode` from\n`/etc/mds/node_identity.json`, so a SITL node cannot pollute the REAL enrollment\nqueue and a REAL node cannot pollute the SITL queue.\n\nAfter the node appears in **Fleet Enrollment**:\n\n1. accept, replace, or recover the candidate on GCS\n2. commit/push the updated fleet repo state on GCS if auto-push is disabled\n3. run a node repo sync before relying on the new assignment at runtime\n\nWhen the reported and saved addresses differ, choose **GCS address** to keep\nthe saved route, **Reported address** to use the candidate's route, or **Custom\naddress** to enter a host name or IP. Confirm the selected member when replacing\na node. Enrollment rechecks the current fleet at save time. If another member\nowns the address, its hardware ID appears in the error and the saved fleet stays\nintact. Selecting an address changes the GCS record. Changing the device's own\nnetwork settings is a separate maintenance action.\n\nOperational rule:\n- GCS enrollment updates the fleet manifest immediately\n- the node still runs from its local repo/config state until the sync step applies that change\n\nCheck the installation log:\n\n```bash\ncat /var/log/mds/mds_init.log\n```",
       "title": "MDS init setup"
     },
     {
@@ -17801,7 +17801,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 42,
-      "content_hash": "c7033226fc31e2abd61ad336e1c4c4173050514cc300c7f1826656ece6039815",
+      "content_hash": "b8c1293297f158ba6107a20cc860ab0c0f5d5c81b20c57ade4fe0f1d83ee3ca7",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",

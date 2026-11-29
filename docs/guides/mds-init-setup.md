@@ -452,6 +452,14 @@ After the node appears in **Fleet Enrollment**:
 2. commit/push the updated fleet repo state on GCS if auto-push is disabled
 3. run a node repo sync before relying on the new assignment at runtime
 
+When the reported and saved addresses differ, choose **GCS address** to keep
+the saved route, **Reported address** to use the candidate's route, or **Custom
+address** to enter a host name or IP. Confirm the selected member when replacing
+a node. Enrollment rechecks the current fleet at save time. If another member
+owns the address, its hardware ID appears in the error and the saved fleet stays
+intact. Selecting an address changes the GCS record. Changing the device's own
+network settings is a separate maintenance action.
+
 Operational rule:
 - GCS enrollment updates the fleet manifest immediately
 - the node still runs from its local repo/config state until the sync step applies that change

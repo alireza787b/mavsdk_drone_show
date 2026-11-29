@@ -1,0 +1,6 @@
+.fleet-address-choice { display: grid; gap: .6rem; margin: .8rem 0 0; min-width: 0; border: 1px solid var(--color-border-primary); padding: .7rem; }
+.fleet-address-choice label { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; min-height: 34px; font-size: var(--font-size-sm); }
+.fleet-address-choice label code { margin-inline-start: auto; }
+.fleet-address-choice input:not([type=radio]) { box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 42px; border: 1px solid var(--color-border-primary); border-radius: 3px; background: var(--color-bg-primary); color: var(--color-text-primary); padding-inline: .6rem; font: inherit; }
+.fleet-address-choice button { justify-self: start; }
+.fleet-address-error { color: var(--color-warning-text); }

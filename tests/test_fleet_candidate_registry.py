@@ -1,6 +1,9 @@
 from pathlib import Path
+from unittest.mock import Mock
 
-from fleet_candidates import FleetCandidateRegistry
+import pytest
+
+from fleet_candidates import FleetCandidateConflictError, FleetCandidateRegistry
 from schemas import (
     FleetCandidateAcceptRequest,
     FleetCandidateAnnounceRequest,
@@ -243,3 +246,58 @@ def test_recover_candidate_updates_existing_config_for_same_hw_id(tmp_path: Path
     assert config_rows[0]["ip"] == "10.0.0.212"
     assert config_rows[0]["mavlink_port"] == 14620
     assert config_rows[0]["notes"] == "Recovered same airframe with new companion"
+
+
+@pytest.mark.parametrize("operation", ["accept", "replace", "recover"])
+def test_enrollment_rechecks_address_owner_and_saves_canonical_route(tmp_path, operation):
+    state = tmp_path / "candidates.json"
+    events = tmp_path / "events.jsonl"
+    registry = FleetCandidateRegistry(str(state), str(events))
+    new_member = 12 if operation == "recover" else 101
+    current_rows = [] if operation == "accept" else [
+        {"hw_id": 12, "pos_id": 12, "ip": "2001:db8::12", "mavlink_port": 14550}
+    ]
+    candidate = registry.announce_candidate(
+        FleetCandidateAnnounceRequest(
+            hw_id=str(new_member), node_uuid=f"test-{new_member}", runtime_mode="real",
+            primary_control_ip="2001:db8:0000::77",
+        ),
+        load_config=lambda: list(current_rows),
+    )
+    # Another device acquired the proposed route after the original announcement.
+    current_rows.append({"hw_id": 77, "pos_id": 77, "ip": "2001:db8::77", "mavlink_port": 14550})
+    preview = registry.get_candidate(candidate.candidate_id, load_config=lambda: list(current_rows))
+    assert "ip_already_in_fleet" in preview.conflict_reasons
+    save_config = Mock()
+    save_swarm = Mock()
+    callbacks = dict(load_config=lambda: list(current_rows), save_config=save_config,
+                     validate_and_process_config=_validate_stub)
+
+    def resolve(ip=None):
+        if operation == "accept":
+            return registry.accept_candidate(
+                candidate.candidate_id, FleetCandidateAcceptRequest(pos_id=12, mavlink_port=14550, ip=ip),
+                **callbacks,
+            )
+        if operation == "replace":
+            return registry.replace_candidate(
+                candidate.candidate_id, FleetCandidateReplaceRequest(target_hw_id=12, ip=ip),
+                load_swarm=lambda: [], save_swarm=save_swarm, **callbacks,
+            )
+        return registry.recover_candidate(candidate.candidate_id, FleetCandidateRecoverRequest(ip=ip),
+                                          **callbacks)
+
+    before_state, before_events = state.read_bytes(), events.read_bytes()
+    with pytest.raises(FleetCandidateConflictError, match="assigned to H77"):
+        resolve()
+    save_config.assert_not_called()
+    save_swarm.assert_not_called()
+    assert (state.read_bytes(), events.read_bytes()) == (before_state, before_events)
+
+    # The operator can select a free address, or retain the original member's
+    # route during recover/replace. Store the canonical representation.
+    resolved, _ = resolve("2001:0DB8:0:0:0:0:0:12")
+    assert resolved.registration_state == FleetCandidateState.ACCEPTED
+    rows = save_config.call_args.args[0]
+    assert next(row["ip"] for row in rows if row["hw_id"] == new_member) == "2001:db8::12"
+    assert next(row["ip"] for row in rows if row["hw_id"] == 77) == "2001:db8::77"
