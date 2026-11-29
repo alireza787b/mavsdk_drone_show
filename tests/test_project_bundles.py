@@ -101,6 +101,18 @@ def _reject(service, path):
     _reject_import(service, path)
 
 
+def test_inline_bundle_preserves_byte_export_when_requesting_a_review_tag(tmp_path):
+    plan = {"fleet": FLEET, "swarm": [{"hw_id": "1", "follow": "0"}], "origin": ORIGIN}
+    payload = {"schema_version": 1, "data": ProjectService.validate_resource_payload("fleet-plan", plan, 1)}
+    archive = tmp_path / "inline.zip"
+    archive.write_bytes(bundles.inline_resource_bundle("source-project", "Portable demo", "fleet-plan", payload))
+    reviewed, tag = bundles.inline_resource_bundle(
+        "source-project", "Portable demo", "fleet-plan", payload, with_review_tag=True,
+    )
+    assert reviewed == archive.read_bytes()
+    assert tag == bundles.verify_project_bundle(archive, workspace_preview=True)["candidate_etag"]
+
+
 def test_scoped_roundtrip_transports_current_artifacts_not_other_projects_or_history(
     tmp_path, service_factory,
 ):

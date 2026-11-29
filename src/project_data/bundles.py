@@ -107,7 +107,8 @@ def _export_manifest(project: dict, resources: list[dict], heads: list[dict], as
     }
 
 
-def inline_resource_bundle(project_id: str, name: str, domain: str, payload: dict) -> tuple[bytes, str]:
+def inline_resource_bundle(project_id: str, name: str, domain: str, payload: dict, *,
+                           with_review_tag: bool = False) -> bytes | tuple[bytes, str]:
     """Package one typed, asset-free resource without initializing a project store."""
     from .service import ProjectService
 
@@ -119,7 +120,10 @@ def inline_resource_bundle(project_id: str, name: str, domain: str, payload: dic
     with io.BytesIO() as buffer:
         with zipfile.ZipFile(buffer, "w", allowZip64=False) as archive:
             archive.writestr(zipfile.ZipInfo("manifest.json"), raw)
-        return buffer.getvalue(), backup_selection_tag(name, [resource], [pointer])
+        contents = buffer.getvalue()
+        if with_review_tag:
+            return contents, backup_selection_tag(name, [resource], [pointer])
+        return contents
 
 
 def export_project(service, project_id: str, destination: Path, *, max_archive_bytes: int | None = None) -> dict:

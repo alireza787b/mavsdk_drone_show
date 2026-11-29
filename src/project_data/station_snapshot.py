@@ -120,7 +120,9 @@ def review_station(code_root: Path, mode: str, *, include_custom_fields=False, p
                 "include_custom_fields": include_custom_fields, "plan_digest": plan_digest}
     snapshot_digest = hashlib.sha256(canonical_bytes(identity)).hexdigest()
     try:
-        archive, candidate_etag = inline_resource_bundle("station-" + snapshot_digest, "Station setup", "fleet-plan", envelope)
+        archive, candidate_etag = inline_resource_bundle(
+            "station-" + snapshot_digest, "Station setup", "fleet-plan", envelope, with_review_tag=True,
+        )
     except ValueError:
         _report_plan_limit(inputs, "These records could not be represented in a portable project bundle.")
         return inventory
