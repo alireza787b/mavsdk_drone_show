@@ -1,10 +1,13 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
 from pathlib import Path
+
+import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -835,6 +838,7 @@ PY
         }}
         SESSION_NAME="MDS-GCS"
         MDS_MODE="real"
+        MDS_DATA_ROOT="$tmpdir/external data"
         MDS_REPO_URL="git@github.com:demo/private.git"
         MDS_AUTH_ENABLED="true"
         MDS_API_AUTH_ENABLED="false"
@@ -844,6 +848,7 @@ PY
         sync_tmux_session_environment "$SESSION_NAME"
         tmux_prefix="$(build_tmux_runtime_env_prefix)"
         grep -q 'set-environment -t MDS-GCS MDS_MODE real' "$tmpdir/tmux.log"
+        grep -Fxq "set-environment -t MDS-GCS MDS_DATA_ROOT $MDS_DATA_ROOT" "$tmpdir/tmux.log"
         grep -q 'set-environment -t MDS-GCS MDS_REPO_URL git@github.com:demo/private.git' "$tmpdir/tmux.log"
         grep -q 'set-environment -t MDS-GCS MDS_AUTH_ENABLED true' "$tmpdir/tmux.log"
         grep -q 'set-environment -t MDS-GCS MDS_API_AUTH_ENABLED false' "$tmpdir/tmux.log"
@@ -851,6 +856,9 @@ PY
         grep -q 'set-environment -t MDS-GCS GCS_ENV production' "$tmpdir/tmux.log"
         grep -q 'set-environment -t MDS-GCS -u MDS_GIT_AUTH_TOKEN_FILE' "$tmpdir/tmux.log"
         grep -q 'export MDS_MODE=real;' <<<"$tmux_prefix"
+        unset MDS_DATA_ROOT
+        eval "$tmux_prefix"
+        test "$MDS_DATA_ROOT" = "$tmpdir/external data"
         grep -q 'export MDS_REPO_URL=git@github.com:demo/private.git;' <<<"$tmux_prefix"
         grep -q 'export MDS_AUTH_ENABLED=true;' <<<"$tmux_prefix"
         grep -q 'export MDS_API_AUTH_ENABLED=false;' <<<"$tmux_prefix"
@@ -861,6 +869,57 @@ PY
     )
 
     assert result.returncode == 0, result.stderr
+
+
+def test_dashboard_start_existing_tmux_server_passes_external_data_root_to_gcs_pane(tmp_path):
+    if shutil.which("tmux") is None:
+        pytest.skip("tmux is needed to check the child pane's actual environment")
+    start = REPO_ROOT / "app" / "linux_dashboard_start.sh"
+    fixture = tmp_path / "app" / start.name
+    fixture.parent.mkdir()
+    (tmp_path / "gcs-server").mkdir()
+    fixture.write_text(start.read_text().split("# MAIN EXECUTION", 1)[0])
+
+    result = subprocess.run(
+        ["bash", "-s", "--", str(fixture), str(tmp_path)],
+        input=r"""
+set -euo pipefail
+source "$1"
+scratch="$2"
+socket="$scratch/tmux.sock"
+unset TMUX
+export SHELL=/bin/bash TERM=xterm MDS_DATA_ROOT="$scratch/stale data"
+
+tmux() { command tmux -f /dev/null -S "$socket" "$@"; }
+trap 'tmux kill-server >/dev/null 2>&1 || true' EXIT
+tmux new-session -d -s existing 'sleep 10'
+
+export MDS_DATA_ROOT="$scratch/current data"
+DEPLOYMENT_MODE=production
+RUN_GUI_APP=false
+get_gcs_server_command() {
+    printf 'printf "%%s\\n" "$MDS_DATA_ROOT" > %q' "$scratch/pane-data-root"
+}
+start_services_in_tmux
+for ((attempt=0; attempt<30; attempt++)); do
+    if [[ -s "$scratch/pane-data-root" ]]; then
+        break
+    fi
+    sleep 0.1
+done
+pane_data_root="$(cat "$scratch/pane-data-root")"
+if [[ "$pane_data_root" != "$MDS_DATA_ROOT" ]]; then
+    printf 'GCS pane received %q, expected %q\n' "$pane_data_root" "$MDS_DATA_ROOT" >&2
+    exit 1
+fi
+test "$(tmux show-environment -t "$SESSION_NAME" MDS_DATA_ROOT)" = "MDS_DATA_ROOT=$MDS_DATA_ROOT"
+""",
+        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)},
+        text=True,
+        capture_output=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_dashboard_start_tmux_launch_waits_for_panes_before_sending_commands():

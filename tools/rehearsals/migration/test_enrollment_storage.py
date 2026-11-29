@@ -1,8 +1,10 @@
-"""Rehearse moving an offline station's runtime directory with native registry restarts."""
+"""Rehearse an offline move of the native GCS enrollment runtime directory."""
 
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -12,6 +14,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[3]
 PROBE = Path(__file__).with_name("enrollment_storage_probe.py").resolve()
+LAUNCHER_PROBE = Path(__file__).with_name("enrollment_launcher_probe.py").resolve()
 STATE = "fleet_candidates.json"
 EVENTS = "fleet_candidate_events.jsonl"
 OTHER_STATE = "other-owner/retained-state.bin"
@@ -25,11 +28,11 @@ def _stage_software(source, destination):
     return destination
 
 
-def _start_registry(bwrap, software, backing, action):
+def _start_registry(bwrap, software, backing, action, control_ip="203.0.113.18"):
     child = subprocess.run(
         [bwrap, "--unshare-user", "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev",
          "--bind", str(backing), str(software / "runtime_data"), "--",
-         sys.executable, "-I", "-B", str(PROBE), str(software), str(backing), action],
+         sys.executable, "-I", "-B", str(PROBE), str(software), str(backing), action, control_ip],
         capture_output=True, text=True, timeout=30,
     )
     assert child.returncode == 0, child.stderr
@@ -46,18 +49,19 @@ def _event_keys(event_bytes):
             for entry in map(json.loads, event_bytes.splitlines())]
 
 
-def _verify_enrolled(candidate):
+def _verify_enrolled(candidate, control_ip="203.0.113.18"):
     assert candidate["node_uuid"] == "rehearsal-node-18"
     assert candidate["hw_id"] == "18"
     assert candidate["runtime_mode"] == "real"
     assert candidate["registration_state"] == "accepted"
     assert candidate["resolution"] == "accepted_as_new"
     assert candidate["replacement_target_pos_id"] == "18"
-    assert candidate["primary_control_ip"] == "203.0.113.18"
+    assert candidate["primary_control_ip"] == control_ip
     assert candidate["ip_addresses"] == ["192.0.2.18", "198.51.100.18"]
 
 
-def test_enrollment_storage_upgrade_and_rollback(tmp_path):
+@pytest.fixture
+def bwrap():
     bwrap = shutil.which("bwrap")
     if bwrap is None:
         pytest.skip("Bubblewrap is required for the isolated runtime_data bind rehearsal")
@@ -72,8 +76,15 @@ def test_enrollment_storage_upgrade_and_rollback(tmp_path):
     )):
         pytest.skip(f"Host disallows the isolated bind rehearsal: {capability.stderr.strip()}")
     assert capability.returncode == 0, capability.stderr
+    return bwrap
 
-    previous_source = Path(os.environ.get("MDS_REHEARSAL_PREVIOUS_SOFTWARE", REPO)).resolve()
+
+@pytest.fixture
+def previous_source():
+    return Path(os.environ.get("MDS_REHEARSAL_PREVIOUS_SOFTWARE", REPO)).resolve()
+
+
+def test_enrollment_storage_upgrade_and_rollback(tmp_path, bwrap, previous_source):
     previous_app = _stage_software(previous_source, tmp_path / "software-before")
     upgraded_app = _stage_software(REPO, tmp_path / "software-after")
     legacy = previous_app / "runtime_data"
@@ -136,3 +147,119 @@ def test_enrollment_storage_upgrade_and_rollback(tmp_path):
     assert _files(external) == rollback_snapshot
     assert _files(legacy) == before
     assert list((upgraded_app / "runtime_data").iterdir()) == []
+
+
+def _stage_launcher(source, destination, control_ip):
+    software = _stage_software(source, destination)
+    for name in ("config", "deployment", "resources", "smart_swarm_src"):
+        shutil.copytree(source / name, software / name, ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("VERSION", "process_formation.py"):
+        shutil.copy2(source / name, software / name)
+    (software / "data").mkdir()
+    shutil.copy2(source / "data/origin.sitl.default.json", software / "data")
+    roster = [{"hw_id": 18, "pos_id": 18, "ip": control_ip, "mavlink_port": 14550}]
+    (software / "config.json").write_text(json.dumps({"version": 1, "drones": roster}))
+    (software / "swarm.json").write_text(json.dumps({"version": 1, "assignments": []}))
+    (software / "runtime_data").mkdir()
+    return software
+
+
+def _start_launcher(bwrap, software, backing, scratch, phase, payload=None):
+    env_file = scratch / "gcs.env"
+    local_env = scratch / "local.env"
+    local_env.touch()
+    settings = {
+        "MDS_MODE": "real",
+        "MDS_VENV_PATH": sys.prefix,
+        "MDS_LOCAL_ENV_FILE": local_env,
+        "MDS_LOG_DIR": scratch / "logs",
+        "MDS_GCS_COMMAND_STATE_DIR": scratch / "commands",
+        "MDS_GIT_AUTO_PUSH": "false",
+        "MDS_GCS_ACCESS_LOGS": "true",
+        "MDS_AUTH_ENABLED": "false",
+        "MDS_API_AUTH_ENABLED": "false",
+    }
+    env_file.write_text("".join(f"{key}={shlex.quote(str(value))}\n" for key, value in settings.items()))
+    child = subprocess.run(
+        [
+            bwrap, "--die-with-parent", "--unshare-user", "--unshare-pid", "--unshare-net",
+            "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/run",
+            "--bind", str(backing), str(software / "runtime_data"),
+            "--bind", str(scratch), str(scratch), "--chdir", str(software), "--",
+            sys.executable, "-I", "-B", str(LAUNCHER_PROBE), str(software), str(backing),
+            phase, str(scratch), os.readlink("/proc/self/ns/net"), json.dumps(payload),
+        ],
+        env={
+            "PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
+            "HOME": str(scratch),
+            "TMPDIR": str(scratch),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "MDS_GCS_SYSTEM_CONFIG": str(env_file),
+        },
+        capture_output=True, text=True, timeout=55,
+    )
+    log_file = scratch / f"{phase}.log"
+    assert child.returncode == 0, child.stderr + (log_file.read_text() if log_file.exists() else "")
+    receipt = json.loads(child.stdout)
+    (scratch / f"{phase}.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    return receipt
+
+
+def test_native_enrollment_launcher_upgrade_and_restart(tmp_path, bwrap, previous_source):
+    control_ip = "127.0.0.18"
+    previous = _stage_launcher(previous_source, tmp_path / "previous", control_ip)
+    upgraded = _stage_launcher(REPO, tmp_path / "upgraded", control_ip)
+    legacy = previous / "runtime_data"
+    _verify_enrolled(_start_registry(bwrap, previous, legacy, "seed", control_ip)[ENROLLED], control_ip)
+    (legacy / OTHER_STATE).parent.mkdir()
+    (legacy / OTHER_STATE).write_bytes(b"other station owner\x00\n")
+    scratch = tmp_path / "launcher-receipts"
+    scratch.mkdir()
+
+    before_launch = _files(legacy)
+    before = _start_launcher(bwrap, previous, legacy, scratch, "previous")
+    _verify_enrolled(before["candidates"][ENROLLED], control_ip)
+    assert (legacy / EVENTS).read_bytes() == before_launch[EVENTS]
+
+    external = tmp_path / "persistent" / "runtime_data"
+    external.parent.mkdir()
+    shutil.copytree(legacy, external, symlinks=True)
+    offline = _files(legacy)
+    assert _files(external) == offline
+    payload = {
+        "runtime_mode": "real", "node_uuid": "rehearsal-node-19", "hw_id": 19,
+        "primary_control_ip": "192.0.2.19", "hostname": "rehearsal-node-19",
+    }
+    cutover = _start_launcher(bwrap, upgraded, external, scratch, "cutover", payload)
+    assert set(cutover["candidates"]) == {ENROLLED}
+    _verify_enrolled(cutover["candidates"][ENROLLED], control_ip)
+    assert cutover["announced"]["candidate_id"] == NEW_NODE
+    after_events = (external / EVENTS).read_bytes()
+    assert after_events.startswith(offline[EVENTS])
+    assert _event_keys(after_events) == _event_keys(offline[EVENTS]) + [("candidate.announced", NEW_NODE)]
+    assert json.loads(after_events.splitlines()[-1])["payload"]["hostname"] == payload["hostname"]
+
+    for software, phase in ((upgraded, "restart"), (previous, "rollback")):
+        reopened = _start_launcher(bwrap, software, external, scratch, phase)
+        assert set(reopened["candidates"]) == {ENROLLED, NEW_NODE}
+        _verify_enrolled(reopened["candidates"][ENROLLED], control_ip)
+        assert reopened["candidates"][NEW_NODE]["primary_control_ip"] == payload["primary_control_ip"]
+        assert reopened["candidates"][NEW_NODE]["hostname"] == payload["hostname"]
+        assert reopened["candidates"][NEW_NODE]["registration_state"] == "pending_operator_review"
+        assert (external / EVENTS).read_bytes() == after_events
+
+    assert (external / OTHER_STATE).read_bytes() == offline[OTHER_STATE]
+    assert _files(legacy) == offline
+    assert not list((upgraded / "runtime_data").iterdir())
+    (scratch / "legacy-events.jsonl").write_bytes(offline[EVENTS])
+    (scratch / "persistent-events.jsonl").write_bytes(after_events)
+    storage_receipt = {
+        "offline_copy_sha256": {name: sha256(content).hexdigest() for name, content in offline.items()},
+        "final_event_history_sha256": sha256(after_events).hexdigest(),
+        "legacy_event_count": len(_event_keys(offline[EVENTS])),
+        "final_event_count": len(_event_keys(after_events)),
+        "sibling_file_preserved": True,
+        "legacy_snapshot_preserved": True,
+        "upgraded_checkout_mountpoint_empty": True,
+    }
+    (scratch / "storage.json").write_text(json.dumps(storage_receipt, indent=2) + "\n")

@@ -7,7 +7,7 @@ import sys
 
 
 def main():
-    software, backing, action = sys.argv[1:]
+    software, backing, action, control_ip = sys.argv[1:]
     software = Path(software)
     runtime = software / "runtime_data"
     assert os.statvfs(software).f_flag & os.ST_RDONLY
@@ -25,7 +25,7 @@ def main():
 
     # Exercise registry enrollment without bringing up the GCS, aircraft or a
     # separate fleet configuration writer. This fixture represents its roster.
-    fleet = [] if action == "seed" else [{"hw_id": 18, "pos_id": 18, "ip": "203.0.113.18"}]
+    fleet = [] if action == "seed" else [{"hw_id": 18, "pos_id": 18, "ip": control_ip}]
 
     def announce(hw_id, address):
         return registry.announce_candidate(
@@ -41,12 +41,12 @@ def main():
         announce(18, "198.51.100.18")
         registry.accept_candidate(
             node.candidate_id,
-            FleetCandidateAcceptRequest(pos_id=18, ip="203.0.113.18", mavlink_port=14550),
+            FleetCandidateAcceptRequest(pos_id=18, ip=control_ip, mavlink_port=14550),
             load_config=lambda: fleet,
             save_config=lambda updated: fleet.extend(updated),
             validate_and_process_config=lambda rows: {"updated_config": rows},
         )
-        assert fleet[0]["ip"] == "203.0.113.18"
+        assert fleet[0]["ip"] == control_ip
     elif action == "append":
         announce(19, "192.0.2.19")
     else:
