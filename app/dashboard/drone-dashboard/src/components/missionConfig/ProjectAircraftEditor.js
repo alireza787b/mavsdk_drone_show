@@ -6,6 +6,7 @@ import { catalogRehearsalEnabled } from '../../features/fleet-ops/ReconnectRehea
 import { ConfirmDialog } from '../ui';
 import SavedProjectReview from './SavedProjectReview';
 import ProjectBenchAssignment from './ProjectBenchAssignment';
+import StationFilesPreview from './StationFilesPreview';
 
 function readConfiguration(response, id) {
   const { data, headers } = response;
@@ -161,6 +162,7 @@ export default function ProjectAircraftEditor({ id, onClose }) {
                 onClick={() => perform('save')}><FaSave aria-hidden="true" />{busy === 'save' ? 'Saving…' : 'Save'}</button>}
             <button type="button" className={'operator-button ' + (dirty ? 'operator-button--ghost' : 'operator-button--primary')} disabled={!!busy || dirty} aria-label="Download project"
               onClick={() => perform('download')}><FaDownload aria-hidden="true" /> Download</button>
+            <StationFilesPreview projectId={id} projectName={project.name} disabled={dirty || !!busy || needsReview} />
           </div>
         </header>
         {message && <p className="project-feedback" role="status">{message}</p>}

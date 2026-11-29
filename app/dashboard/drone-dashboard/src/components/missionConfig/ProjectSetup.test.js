@@ -31,16 +31,42 @@ const response = (config = base, tag = '"rev-1"', revision = 1, hash = digest) =
     metadata: { project_id: id, desired_revision: revision, desired_digest: hash }, operational_adoption: false },
 });
 const failure = status => Object.assign(new Error('Request failed'), { response: { status } });
+const migrationPreviewFlag = process.env.REACT_APP_MIGRATION_PREVIEW;
+const migrationEndpoint = '/api/rehearsal/migration/preview';
+const previewResponse = (projectId = null) => {
+  const domain = (name, overrides) => ({
+    domain: name, sources: [], state: 'missing', count: null, detail: 'No station file found.',
+    comparison: projectId ? 'unavailable' : 'no_project', differences: [], difference_count: 0, ...overrides,
+  });
+  return { data: {
+    schema_version: 1, mode: 'sitl', project_id: projectId, saved_revision: projectId ? 4 : null,
+    domains: [
+      domain('fleet', {
+        sources: ['config_sitl.json'], state: 'ready', count: 3, detail: 'Read version 1 JSON.',
+        ...(projectId && { comparison: 'different', difference_count: 1,
+          differences: [{ hw_id: 2, fields: ['pos_id'], change: 'changed' }] }),
+      }),
+      domain('swarm', {}),
+      domain('origin', { sources: ['origin.json'], state: 'unsupported', detail: 'This origin format is unsupported.',
+        unsupported_fields: [{ field: 'Custom field 1', occurrences: 1 }] }),
+    ],
+  } };
+};
 const Editor = () => <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
   <ProjectSetup projectId={id} onProject={jest.fn()} onStation={jest.fn()} /></MemoryRouter>;
 const editor = () => render(<Editor />);
 beforeEach(() => {
   jest.resetAllMocks();
+  delete process.env.REACT_APP_MIGRATION_PREVIEW;
   mockCatalogEnabled = false;
   mockBench = { snapshot: { catalogEnabled: true, generation: 7, libraryId: 'test-library', mode: 'sitl', nodes: [{ id: 'H1', online: true },
     { id: 'H2', online: false, canCancel: true }, { id: 'H3', online: true }] }, act: jest.fn().mockResolvedValue(true) };
   reviewSavedProject.mockResolvedValue({ data: { project: { project_id: id, name: 'Test project' }, archived: false } });
   getSavedConfiguration.mockResolvedValue(response());
+});
+afterEach(() => {
+  if (migrationPreviewFlag === undefined) delete process.env.REACT_APP_MIGRATION_PREVIEW;
+  else process.env.REACT_APP_MIGRATION_PREVIEW = migrationPreviewFlag;
 });
 
 it('keeps the complete project and original revision when saving a callsign', async () => {
@@ -174,6 +200,7 @@ it('reopens the existing sample without importing again', async () => {
   const open = jest.fn();
   render(<ProjectSetup onProject={open} onStation={jest.fn()} />);
   await screen.findByText('Open your first project');
+  expect(screen.queryByRole('button', { name: 'Preview station files' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Open sample' }));
   await waitFor(() => expect(open).toHaveBeenCalledWith(getProjectImport.mock.calls[0][0]));
   expect(importProjectCopy).not.toHaveBeenCalled();
@@ -187,4 +214,63 @@ it('distinguishes failed library reads from an empty library and keeps station a
   expect(await screen.findByText('Open your first project')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Station setup' }));
   expect(station).toHaveBeenCalled();
+});
+
+it('reads station inventory on demand and distinguishes missing files from unsupported fields', async () => {
+  process.env.REACT_APP_MIGRATION_PREVIEW = 'true';
+  fetchGcsResource.mockResolvedValueOnce({ data: { projects: [] } }).mockResolvedValueOnce(previewResponse());
+  render(<ProjectSetup onProject={jest.fn()} onStation={jest.fn()} />);
+  const preview = await screen.findByRole('button', { name: 'Preview station files' });
+  expect(fetchGcsResource).toHaveBeenCalledTimes(1);
+  preview.focus();
+  fireEvent.click(preview);
+  const dialog = within(screen.getByRole('dialog', { name: 'Preview station files' }));
+  expect(dialog.getByRole('button', { name: 'Close', exact: true })).toHaveFocus();
+  expect(await dialog.findByText('3 aircraft')).toBeVisible();
+  expect(dialog.getByText('Station file inventory')).toBeVisible();
+  expect(dialog.getByText('Missing')).toBeVisible();
+  expect(dialog.getByText('Unsupported')).toBeVisible();
+  fireEvent.click(dialog.getByText('Unsupported fields (1)'));
+  expect(dialog.getByText('Custom field 1 · 1 occurrence')).toBeVisible();
+  expect(dialog.getAllByRole('button')).toHaveLength(2);
+  expect(fetchGcsResource).toHaveBeenLastCalledWith(migrationEndpoint, { signal: expect.any(AbortSignal), timeout: 8000 });
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(preview).toHaveFocus();
+});
+
+it('compares station files with the open saved project after draft edits are cleared', async () => {
+  process.env.REACT_APP_MIGRATION_PREVIEW = 'true';
+  fetchGcsResource.mockResolvedValue(previewResponse(id));
+  editor();
+  const preview = await screen.findByRole('button', { name: 'Preview station files' });
+  const callsign = screen.getByLabelText('Callsign for aircraft 1');
+  fireEvent.change(callsign, { target: { value: 'Draft' } });
+  expect(preview).toBeDisabled();
+  fireEvent.change(callsign, { target: { value: 'Alpha' } });
+  fireEvent.click(preview);
+  const dialog = within(screen.getByRole('dialog', { name: 'Preview station files' }));
+  const differences = await dialog.findByText('Review differences (1)');
+  expect(dialog.getByText('Test project')).toBeVisible();
+  expect(dialog.getByText('H2')).not.toBeVisible();
+  fireEvent.click(differences);
+  expect(dialog.getByText('H2')).toBeVisible();
+  expect(dialog.getByText('· Slot')).toBeVisible();
+  expect(fetchGcsResource).toHaveBeenCalledWith(migrationEndpoint, {
+    params: { project_id: id }, signal: expect.any(AbortSignal), timeout: 8000,
+  });
+  expect(saveProjectConfiguration).not.toHaveBeenCalled();
+});
+
+it('keeps a failed preview read separate from station file statuses and retries the read', async () => {
+  process.env.REACT_APP_MIGRATION_PREVIEW = 'true';
+  fetchGcsResource.mockResolvedValueOnce({ data: { projects: [] } })
+    .mockRejectedValueOnce(failure(503)).mockResolvedValueOnce(previewResponse());
+  render(<ProjectSetup onProject={jest.fn()} onStation={jest.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Preview station files' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Preview station files' }));
+  expect(await dialog.findByText('Station file preview is unavailable.')).toBeVisible();
+  expect(dialog.queryByText('Missing')).not.toBeInTheDocument();
+  fireEvent.click(dialog.getByRole('button', { name: 'Retry' }));
+  expect(await dialog.findByText('3 aircraft')).toBeVisible();
 });

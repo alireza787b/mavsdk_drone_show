@@ -5,6 +5,7 @@ import { fetchGcsResource, getProjectImport, GCS_ROUTE_KEYS, importProjectCopy }
 import ProjectImport from './ProjectImport';
 import SavedProjectReview from './SavedProjectReview';
 import ProjectAircraftEditor from './ProjectAircraftEditor';
+import StationFilesPreview from './StationFilesPreview';
 import '../../styles/ProjectSetup.css';
 
 // Stable import identity for this version of the bundled sample on each station.
@@ -94,6 +95,7 @@ function ProjectShelf({ onProject, onStation }) {
         <button className={'operator-button ' + (!rows?.length ? 'operator-button--primary' : 'operator-button--ghost')}
           type="button" disabled={sampleBusy} onClick={openSample}><TbDrone aria-hidden="true" />{sampleBusy ? 'Opening…' : 'Open sample'}</button>
       )} />}
+      {!archived && <StationFilesPreview />}
       <button type="button" className="project-icon project-actions__end" title={archived ? 'Saved projects' : 'Archived projects'}
         aria-label={archived ? 'Show saved projects' : 'Show archived projects'}
         onClick={() => { setMessage(''); setArchived(!archived); }}>{archived ? <FaArrowRight /> : <FaArchive />}</button>

@@ -464,7 +464,7 @@ export function ConfirmDialog({
             className="operator-confirm-dialog__close"
             onClick={onCancel}
             disabled={busy && !allowDismissWhileBusy}
-            aria-label="Close confirmation dialog"
+            aria-label={onConfirm ? 'Close confirmation dialog' : 'Close dialog'}
           >
             <FaTimes aria-hidden="true" />
           </button>
@@ -474,14 +474,14 @@ export function ConfirmDialog({
           <button type="button" data-dialog-cancel className="operator-button operator-button--ghost" onClick={onCancel} disabled={busy && !allowDismissWhileBusy}>
             {cancelLabel}
           </button>
-          <button
+          {onConfirm && <button
             type="button"
             className={`operator-button operator-button--${tone === 'danger' ? 'danger' : 'primary'}`}
             onClick={onConfirm}
             disabled={busy || confirmDisabled}
           >
             {busy ? 'Working...' : confirmLabel}
-          </button>
+          </button>}
         </footer>
       </section>
     </div>,
@@ -502,6 +502,6 @@ ConfirmDialog.propTypes = {
   appearance: PropTypes.oneOf(['default', 'console']),
   confirmDisabled: PropTypes.bool,
   initialFocusRef: PropTypes.shape({ current: PropTypes.any }),
-  onConfirm: PropTypes.func.isRequired,
+  onConfirm: PropTypes.func,
   onCancel: PropTypes.func.isRequired,
 };
