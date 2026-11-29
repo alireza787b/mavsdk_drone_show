@@ -12,11 +12,20 @@ Choose **Use station setup** to review the installed fleet, formation and origin
 
 1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, MAVLink port and serial settings. Enter a host name or an IP address. Under **Serial port**, select a device preset, choose **Custom device…** to enter a device such as `/dev/ttyUSB0` or `COM9`, or select **SITL / none** to clear the device. **Additional fields** holds your own values.
 2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.
-3. Use **Origin** to review latitude, longitude, altitude in metres MSL and custom origin fields. A manual coordinate change records manual provenance. Saving a custom field alone preserves the recorded coordinate source. To change the active GCS origin, open **Station settings** and review **Origin**. A station edit leaves the planned project origin available in the project and its backup.
+3. Open **Origin**. Choose **Coordinates** for a surveyed point or **Station show** to use a disarmed aircraft standing at its assigned launch mark. Review the position and choose **Save origin**. The project keeps the measuring aircraft, slot and sample time. Open **Station settings → Origin** to change the active GCS origin. [Origin sources and requirements](../features/origin-system.md#saving-a-portable-project-origin)
 
 To correct a planned hardware ID, use the pencil beside **Hardware ID**. Enter the ID reported by the intended aircraft and confirm the displayed old and new IDs. The full roster is checked, including offline aircraft. The saved formation uses the new ID and the show slot keeps its assignment. A recorded origin measurement keeps its original aircraft ID. Review the physical pairing separately in **Enrollment**.
 
 ![Expanded H2 with labeled groups](../assets/operator-workspaces/project-setup-saved.png)
+
+<details>
+<summary>Show origin and hardware ID screenshots</summary>
+
+![A grounded synthetic H2 supplies a position for show slot P2. The launch offsets are available under Station fix.](../assets/operator-workspaces/project-origin-station-show.png)
+
+![The ID confirmation shows H2 changing to H22. The aircraft keeps show slot P2 and the earlier origin measurement stays attributed to H2.](../assets/operator-workspaces/project-hardware-id-review.png)
+
+</details>
 
 If another editor saved first, **Review changes** keeps the draft available for comparison. Project revisions and their content hashes live in the mode-specific SQLite catalog. Referenced objects live in its asset store. Software updates continue to use Git.
 

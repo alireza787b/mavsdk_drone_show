@@ -6683,7 +6683,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "b4890d5f9653f17c01a16959c1af370e574ffc6572db6501553c4114bbcc7239",
+      "content_hash": "e639dcf1742e7b892ef371ea97d417e11d0a14b995093d2caf5e25fb01bcb2fe",
       "heading": "Define an aircraft",
       "id": "mds.project_setup:003-01-define-an-aircraft",
       "links": [],
@@ -6696,13 +6696,13 @@
         "project",
         "configuration"
       ],
-      "text": "## Define an aircraft\n\n1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, MAVLink port and serial settings. Enter a host name or an IP address. Under **Serial port**, select a device preset, choose **Custom device…** to enter a device such as `/dev/ttyUSB0` or `COM9`, or select **SITL / none** to clear the device. **Additional fields** holds your own values.\n2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.\n3. Use **Origin** to review latitude, longitude, altitude in metres MSL and custom origin fields. A manual coordinate change records manual provenance. Saving a custom field alone preserves the recorded coordinate source. To change the active GCS origin, open **Station settings** and review **Origin**. A station edit leaves the planned project origin available in the project and its backup.\n\nTo correct a planned hardware ID, use the pencil beside **Hardware ID**. Enter the ID reported by the intended aircraft and confirm the displayed old and new IDs. The full roster is checked, including offline aircraft. The saved formation uses the new ID and the show slot keeps its assignment. A recorded origin measurement keeps its original aircraft ID. Review the physical pairing separately in **Enrollment**.\n\n![Expanded H2 with labeled groups](../assets/operator-workspaces/project-setup-saved.png)\n\nIf another editor saved first, **Review changes** keeps the draft available for comparison. Project revisions and their content hashes live in the mode-specific SQLite catalog. Referenced objects live in its asset store. Software updates continue to use Git.",
+      "text": "## Define an aircraft\n\n1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, MAVLink port and serial settings. Enter a host name or an IP address. Under **Serial port**, select a device preset, choose **Custom device…** to enter a device such as `/dev/ttyUSB0` or `COM9`, or select **SITL / none** to clear the device. **Additional fields** holds your own values.\n2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.\n3. Open **Origin**. Choose **Coordinates** for a surveyed point or **Station show** to use a disarmed aircraft standing at its assigned launch mark. Review the position and choose **Save origin**. The project keeps the measuring aircraft, slot and sample time. Open **Station settings → Origin** to change the active GCS origin. [Origin sources and requirements](../features/origin-system.md#saving-a-portable-project-origin)\n\nTo correct a planned hardware ID, use the pencil beside **Hardware ID**. Enter the ID reported by the intended aircraft and confirm the displayed old and new IDs. The full roster is checked, including offline aircraft. The saved formation uses the new ID and the show slot keeps its assignment. A recorded origin measurement keeps its original aircraft ID. Review the physical pairing separately in **Enrollment**.\n\n![Expanded H2 with labeled groups](../assets/operator-workspaces/project-setup-saved.png)\n\n<details>\n<summary>Show origin and hardware ID screenshots</summary>\n\n![A grounded synthetic H2 supplies a position for show slot P2. The launch offsets are available under Station fix.](../assets/operator-workspaces/project-origin-station-show.png)\n\n![The ID confirmation shows H2 changing to H22. The aircraft keeps show slot P2 and the earlier origin measurement stays attributed to H2.](../assets/operator-workspaces/project-hardware-id-review.png)\n\n</details>",
       "title": "Mission Config"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "f8c3f17b8674fede525c5d01b2893e99fb5c67174b441fc7b1e8c4d8cbd07c73",
+      "content_hash": "aa066b54918426b2e37db0047ce8d88dcbf6b97427c67b6bea9a75179a220aea",
       "heading": "Define an aircraft",
       "id": "mds.project_setup:003-02-define-an-aircraft",
       "links": [],
@@ -6715,7 +6715,7 @@
         "project",
         "configuration"
       ],
-      "text": "The ground station address comes from companion bootstrap and installation settings. If an older definition contains a GCS address, expand **Legacy GCS address** to inspect it. Ordinary edits and project backups preserve the historical value. The destination station keeps its own connection settings when it restores a project.",
+      "text": "If another editor saved first, **Review changes** keeps the draft available for comparison. Project revisions and their content hashes live in the mode-specific SQLite catalog. Referenced objects live in its asset store. Software updates continue to use Git.\n\nThe ground station address comes from companion bootstrap and installation settings. If an older definition contains a GCS address, expand **Legacy GCS address** to inspect it. Ordinary edits and project backups preserve the historical value. The destination station keeps its own connection settings when it restores a project.",
       "title": "Mission Config"
     },
     {
@@ -11085,7 +11085,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.origin_system/markdown",
-      "content_hash": "e09f5ef6792cd4fa2a8f4a3417805c7307027ec18b473fd95d840e725b3d5d9b",
+      "content_hash": "cf176c42dc188753ad6508f0af74e89c788a81a6f3c7316bcd5df5ea169ab4f4",
       "heading": "Saving a portable project origin",
       "id": "mds.origin_system:002-01-saving-a-portable-project-origin",
       "links": [],
@@ -11101,7 +11101,7 @@
         "geometry",
         "static_doc"
       ],
-      "text": "## Saving a portable project origin\n\nOpen **Mission Config → Origin**. Use **Coordinates** for a surveyed point. To capture from the\nSkybrush show installed on this station, choose **Station show** and select the disarmed reference\naircraft at its assigned launch mark. The picker matches project show slots to usable first rows\nin the station’s processed show. A show contained only in a backup is not installed on the station.\n\nReview latitude, longitude and altitude, then choose **Save origin**. The first processed CSV row\nprovides the horizontal North/East offsets. The grounded aircraft’s global position supplies the\nlaunch-plane altitude in metres above mean sea level. The CSV’s vertical waypoint is not an\nabsolute elevation. Saving rechecks the station mode, aircraft assignment, launch offsets and\nfreshness. If the reviewed sample expired or the launch row changed, review the refreshed point.\n\nThe project database stores the reviewed coordinates, altitude source, hardware ID, show slot and\nsample timestamp. The active station origin has its own save workflow.",
+      "text": "## Saving a portable project origin\n\nOpen **Mission Config → Origin**. Use **Coordinates** for a surveyed point. To capture from the\nSkybrush show installed on this station, choose **Station show** and select the disarmed reference\naircraft at its assigned launch mark. The picker matches project show slots to usable first rows\nin the station’s processed show. A show contained only in a backup is not installed on the station.\n\nReview latitude, longitude and altitude, then choose **Save origin**. The first processed CSV row\nprovides the horizontal North/East offsets. The grounded aircraft’s global position supplies the\nlaunch-plane altitude in metres above mean sea level. The CSV’s vertical waypoint is not an\nabsolute elevation. Use surveyed coordinates if the show zero-height plane has a different elevation from the launch mark. Saving rechecks the station mode, aircraft assignment, launch offsets and\nfreshness. If the reviewed sample expired or the launch row changed, review the refreshed point.\n\nThe project database stores the reviewed coordinates, altitude source, hardware ID, show slot and\nsample timestamp. The active station origin has its own save workflow.",
       "title": "Origin System guide"
     },
     {
@@ -18020,7 +18020,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 6,
-      "content_hash": "be5efaa3571d13f0e98049a7a427a7259e85766a61505f1264255bb5f8390894",
+      "content_hash": "e52fd0c11d957f672c3f6a693573432408c7286694b10f2f47611d5fe67104b0",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -18124,7 +18124,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.origin_system/markdown",
       "chunk_count": 17,
-      "content_hash": "992064301ec9a19f95b6014d300770b5a8040e67982488f34d939a9bd1653d21",
+      "content_hash": "53191b02cfc3e236a67a30091445002a7055c328bc63553d621cf4b18c158d8a",
       "id": "mds.origin_system",
       "mime_type": "text/markdown",
       "path": "docs/features/origin-system.md",

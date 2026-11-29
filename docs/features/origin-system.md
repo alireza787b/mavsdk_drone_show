@@ -10,7 +10,7 @@ in the station’s processed show. A show contained only in a backup is not inst
 Review latitude, longitude and altitude, then choose **Save origin**. The first processed CSV row
 provides the horizontal North/East offsets. The grounded aircraft’s global position supplies the
 launch-plane altitude in metres above mean sea level. The CSV’s vertical waypoint is not an
-absolute elevation. Saving rechecks the station mode, aircraft assignment, launch offsets and
+absolute elevation. Use surveyed coordinates if the show zero-height plane has a different elevation from the launch mark. Saving rechecks the station mode, aircraft assignment, launch offsets and
 freshness. If the reviewed sample expired or the launch row changed, review the refreshed point.
 
 The project database stores the reviewed coordinates, altitude source, hardware ID, show slot and
