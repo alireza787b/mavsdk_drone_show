@@ -26,7 +26,7 @@ function GroupedConditions({ entries, label, renderEntry }) {
     </details></li>)}</ul>;
 }
 
-function AlertsDialog({ state, markSeen, onClose }) {
+function AlertsDialog({ state, bench, markSeen, onClose }) {
   const ref = useRef(null);
   const titleId = useId();
   const [now, setNow] = useState(Date.now);
@@ -57,6 +57,11 @@ function AlertsDialog({ state, markSeen, onClose }) {
     onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <header><h2 id={titleId}>Fleet alerts</h2><button type="button" onClick={onClose} aria-label="Close fleet alerts">×</button></header>
     <p className="fleet-alerts__scope">Session alerts · Seen does not clear a condition.</p>
+    {bench?.conditions.length > 0 && <section><h3>Reconnect rehearsal{bench.stale ? ' · last observed' : ''}</h3>
+      <ul>{bench.conditions.map(item => <li key={item.node} className="fleet-alerts__entry tone-warning">
+        <div><strong>{item.node}</strong><span>{item.issue}</span></div>
+        <Link to={'/fleet-ops?bench=' + encodeURIComponent(item.node)} onClick={onClose}>Inspect {item.node}</Link>
+      </li>)}</ul></section>}
     {!recentObservation && state.observedAtMs !== null && <p>Last observed {ageLabel(state.observedAtMs, now)} · not live.</p>}
     {state.sourceError && <p>{state.sourceRecovering ? 'Telemetry source recovering.' : recentObservation
       ? 'Telemetry source unavailable · aircraft updates paused.'
@@ -65,21 +70,22 @@ function AlertsDialog({ state, markSeen, onClose }) {
     {recentObservation && <FleetHeightReviews reviews={state.heightReviews} />}
     {current.length > 0 && <section><h3>Observed conditions</h3><GroupedConditions entries={current} label="Observed conditions" renderEntry={episode => entry(episode)} /></section>}
     {lastObserved.length > 0 && <section><h3>Last observed · not current</h3><GroupedConditions entries={lastObserved} label="Last-observed conditions" renderEntry={episode => entry(episode)} /></section>}
-    {!state.active.length && !state.heightReviews?.length && <p>{recentObservation && !state.sourceError ? 'No conditions reported in the latest Overview observation.' : 'No conditions recorded in this session.'}</p>}
+    {!bench?.conditions.length && !state.active.length && !state.heightReviews?.length && <p>{recentObservation && !state.sourceError ? 'No conditions reported in the latest Overview observation.' : 'No conditions recorded in this session.'}</p>}
     {state.recent.length > 0 && <details><summary>Recently cleared · {state.recent.length}</summary><ul aria-label="Recently cleared conditions">{state.recent.map((episode) => entry(episode, true))}</ul></details>}
   </dialog>;
 }
 
 export default function FleetAlertsPanel({ className = '' }) {
-  const { state, markSeen } = useFleetAlerts();
+  const { state, bench, markSeen } = useFleetAlerts();
   const [open, setOpen] = useState(false);
   // A GCS outage is one alert, never 100 derived aircraft-loss notifications.
-  const count = state.sourceError && !state.sourceRecovering ? state.active.filter((episode) => episode.aircraftId === null).length : state.active.length + (state.heightReviews?.length || 0);
+  const liveCount = state.sourceError && !state.sourceRecovering ? state.active.filter((episode) => episode.aircraftId === null).length : state.active.length + (state.heightReviews?.length || 0);
+  const count = liveCount + (bench?.conditions.length || 0);
   return <div className={`fleet-alerts ${className}`}>
-    <button type="button" className={`fleet-alerts__trigger ${count ? 'has-alerts' : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-      {count > 0 && <FaExclamationTriangle aria-hidden="true" />}<span>Alerts</span>{count > 0 && <span>{count}</span>}
+    <button type="button" className={`fleet-alerts__trigger ${count ? 'has-alerts' : ''}`} aria-label={bench ? `Fleet alerts (${count})` : undefined} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      {count > 0 && <FaExclamationTriangle aria-hidden="true" />}<span>{bench?.conditions.length ? 'Master caution' : 'Alerts'}</span>{count > 0 && <span>{count}</span>}
       {!state.monitoring && state.observedAtMs !== null && <small>Last observed</small>}
     </button>
-    {open && createPortal(<AlertsDialog state={state} markSeen={markSeen} onClose={() => setOpen(false)} />, document.body)}
+    {open && createPortal(<AlertsDialog state={state} bench={bench} markSeen={markSeen} onClose={() => setOpen(false)} />, document.body)}
   </div>;
 }

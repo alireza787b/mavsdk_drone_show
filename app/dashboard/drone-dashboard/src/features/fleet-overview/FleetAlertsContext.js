@@ -1,5 +1,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useReducer } from 'react';
 
+import { rehearsalEnabled, ReconnectRehearsalProvider, useReconnectRehearsal } from '../fleet-ops/ReconnectRehearsalContext';
+
 export const FLEET_ALERT_LIMITS = Object.freeze({ aircraft: 100, perAircraft: 5, recent: 50 });
 const MAX_ACTIVE = FLEET_ALERT_LIMITS.aircraft * FLEET_ALERT_LIMITS.perAircraft + 1;
 const GCS_CONDITION = 'gcs:outage';
@@ -107,7 +109,26 @@ export function FleetAlertsProvider({ children }) {
   const sourceUnavailable = useCallback(() => dispatch({ type: 'source-unavailable' }), []);
   const markSeen = useCallback((id) => dispatch({ type: 'seen', id }), []);
   const value = useMemo(() => ({ state, publishSnapshot, sourceUnavailable, markSeen }), [state, publishSnapshot, sourceUnavailable, markSeen]);
+  if (rehearsalEnabled) return <ReconnectRehearsalProvider><BenchAlerts value={value}>{children}</BenchAlerts></ReconnectRehearsalProvider>;
   return <FleetAlertsContext.Provider value={value}>{children}</FleetAlertsContext.Provider>;
+}
+
+function BenchAlerts({ value, children }) {
+  const { snapshot, sourceError } = useReconnectRehearsal();
+  const bench = useMemo(() => {
+    const conditions = [];
+    for (const node of snapshot?.nodes || []) {
+      const issue = {
+        address: 'Review the reported address',
+        identity: 'Inspect unknown identity',
+        failed: node.error || 'Retry failed verification',
+      }[node.state];
+      if (issue) conditions.push({ node: node.id, issue });
+    }
+    return { conditions, stale: Boolean(sourceError) };
+  }, [snapshot, sourceError]);
+  const combined = useMemo(() => ({ ...value, bench }), [value, bench]);
+  return <FleetAlertsContext.Provider value={combined}>{children}</FleetAlertsContext.Provider>;
 }
 
 export function useFleetAlerts() {

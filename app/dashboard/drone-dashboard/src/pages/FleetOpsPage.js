@@ -4,6 +4,8 @@ import { FaChevronRight, FaExclamationTriangle, FaSearch, FaTools } from 'react-
 import InfoHint from '../components/InfoHint';
 import { AircraftSilhouette } from '../components/SwarmAircraftSymbol';
 import { EmptyState, PageShell } from '../components/ui';
+import ReconnectRehearsal from '../features/fleet-ops/ReconnectRehearsal';
+import { rehearsalEnabled } from '../features/fleet-ops/ReconnectRehearsalContext';
 import AircraftDetail from '../features/fleet-ops/AircraftDetail';
 import FleetSyncProgress from '../features/fleet-ops/FleetSyncProgress';
 import useFleetSync, { activeOperation } from '../features/fleet-ops/useFleetSync';
@@ -54,6 +56,7 @@ export default function FleetOpsPage(props) {
     if (params.get('hw_id')) next.set('hw_id', params.get('hw_id'));
     return <Navigate replace to={'/maintenance?' + next.toString()} />;
   }
+  if (rehearsalEnabled) return <ReconnectRehearsal />;
   return <FleetConsole key={JSON.stringify([props.operatorId, props.runtimeMode])} {...props} search={search} />;
 }
 
