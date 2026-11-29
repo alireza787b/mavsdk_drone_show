@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 253
+candidate_count: 254
 candidates:
 - callable: false
   classification:
@@ -2094,6 +2094,54 @@ candidates:
     operation_id: get_fleet_candidate_api_v1_fleet_candidates__candidate_id__get
     path: /api/v1/fleet/candidates/{candidate_id}
     summary: Get Fleet Candidate
+    tags:
+    - Fleet Enrollment
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - operator verification of a private enrollment decision
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.candidates.by.candidate.id.decisions.by.request.id
+  parameters:
+  - description: ''
+    in: path
+    name: candidate_id
+    required: true
+    schema:
+      title: Candidate Id
+      type: string
+  - description: ''
+    in: path
+    name: request_id
+    required: true
+    schema:
+      format: uuid
+      title: Request Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/FleetCandidateDecisionReceipt'
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: read_decision_api_v1_fleet_candidates__candidate_id__decisions__request_id__get
+    path: /api/v1/fleet/candidates/{candidate_id}/decisions/{request_id}
+    summary: Read Decision
     tags:
     - Fleet Enrollment
 - callable: false
@@ -9973,7 +10021,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 07cd07532966895c2a197e10eb1b5d34fb9bee11da5972c12407120cedc1ccbe
+  openapi_sha256: 1d1d2335440d19a564bdcdf2eca089533ee301760fb8fc45b8b8614d3eaed934
   title: GCS Server API
   version: '5.5'
 summary:

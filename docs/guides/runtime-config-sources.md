@@ -72,7 +72,7 @@ To roll back to file-based software, stop the station and export its current con
 python tools/mds_station_data.py export --mode sitl --data-root /path/to/station-data --output /path/to/new-export
 ```
 
-Install the exported fleet and formation files and the optional `data/origin.json` in the stopped file-based release. If that file is absent from the export, archive any stale override in the destination so its absence is restored. Use separate older software directories if REAL and SITL have different overrides. Keep the existing physical registry and journal, select `files`, restart, and verify all three values. If export reports pending replacement delivery, resolve it with the SQLite-backed station running and stop it again before exporting.
+Install the exported fleet and formation files and the optional `data/origin.json` in the stopped file-based release. If that file is absent from the export, archive any stale override in the destination so its absence is restored. Use separate older software directories if REAL and SITL have different overrides. Keep the existing physical registry and journal, select `files`, restart, and verify all three values. If export reports pending enrollment decision delivery, resolve it with the SQLite-backed station running and stop it again before exporting.
 
 ### What a returning companion reads
 

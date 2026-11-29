@@ -39,6 +39,8 @@ Enrollment fills in a single reported address or a unique match to the saved add
 
 ![Choosing between the reported LAN and VPN addresses for one aircraft](../assets/operator-workspaces/enrollment-addresses.png)
 
+On a SQLite station, **Enroll aircraft** and **Recover node** save the fleet change and its decision receipt together. If the reply is interrupted, choose **Check save**. You can reload the same browser tab first. A recorded decision opens the aircraft for review. If the station has no receipt, **Retry save** repeats the original decision when the aircraft and reviewed settings still match. **Review aircraft** opens the current setup. Closing the tab ends browser-side recovery. An older or file-backed station requires checking the roster manually after an interrupted reply.
+
 The registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)
 
 ## Export or restore

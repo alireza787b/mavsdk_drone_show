@@ -1,5 +1,5 @@
 {
-  "chunk_count": 906,
+  "chunk_count": 907,
   "chunks": [
     {
       "audience": "developer",
@@ -6721,7 +6721,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "9656793bd18439c2eecbfd333cc882270753938f177305fd53f74ab96a52901b",
+      "content_hash": "cc5182aa1cd73ae7d2236a11a1d385991fda1cd079461db67bc9bd6672d5ab3b",
       "heading": "Connect detected hardware",
       "id": "mds.project_setup:004-01-connect-detected-hardware",
       "links": [],
@@ -6734,7 +6734,26 @@
         "project",
         "configuration"
       ],
-      "text": "## Connect detected hardware\n\nOpen **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.\n\nEnrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. For a new aircraft, the selected address becomes its project address. An existing aircraft keeps its planned project address. If this station needs a different address, Enrollment saves the local choice. To change the portable address too, edit the aircraft in Mission Config. Observed interfaces and physical bindings stay with the installation.\n\n![Choosing between the reported LAN and VPN addresses for one aircraft](../assets/operator-workspaces/enrollment-addresses.png)\n\nThe registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)",
+      "text": "## Connect detected hardware\n\nOpen **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.\n\nEnrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. For a new aircraft, the selected address becomes its project address. An existing aircraft keeps its planned project address. If this station needs a different address, Enrollment saves the local choice. To change the portable address too, edit the aircraft in Mission Config. Observed interfaces and physical bindings stay with the installation.\n\n![Choosing between the reported LAN and VPN addresses for one aircraft](../assets/operator-workspaces/enrollment-addresses.png)\n\nOn a SQLite station, **Enroll aircraft** and **Recover node** save the fleet change and its decision receipt together. If the reply is interrupted, choose **Check save**. You can reload the same browser tab first. A recorded decision opens the aircraft for review. If the station has no receipt, **Retry save** repeats the original decision when the aircraft and reviewed settings still match. **Review aircraft** opens the current setup. Closing the tab ends browser-side recovery. An older or file-backed station requires checking the roster manually after an interrupted reply.",
+      "title": "Mission Config"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
+      "content_hash": "eede5204de6e8fa4dddfc70c23c3a1431d1495af070de2550593b45b1f089ca5",
+      "heading": "Connect detected hardware",
+      "id": "mds.project_setup:004-02-connect-detected-hardware",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/project-setup.md",
+      "resource_id": "mds.project_setup",
+      "route_hint": "/mission-config",
+      "summary": "Edit a saved project, review concurrent changes and transfer a copy between ground stations.",
+      "tags": [
+        "project",
+        "configuration"
+      ],
+      "text": "The registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)",
       "title": "Mission Config"
     },
     {
@@ -10022,7 +10041,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "3344095c7aca16f351fea473bbfd8e7d8b6ef3ef5228ef3adf8deaafad77d7b6",
+      "content_hash": "121e09fecd213898b0c0af8232a32de21c879f173bf5738424595ac101f2b15e",
       "heading": "Fleet Enrollment Runtime Domains",
       "id": "mds.gcs_api:143-01-fleet-enrollment-runtime-domains",
       "links": [],
@@ -10035,7 +10054,7 @@
         "api",
         "gcs"
       ],
-      "text": "### Fleet Enrollment Runtime Domains\n\n`GET /api/v1/fleet/candidates` defaults to the current GCS runtime mode so SITL\nand REAL candidates do not appear in the same operator queue. Use\n`runtime_mode=real`, `runtime_mode=sitl`, or `runtime_mode=all` only when\nintentionally auditing another domain. Bootstrap announce payloads should include\n`runtime_mode`; `tools/mds_node_announce.sh` derives it from\n`/etc/mds/node_identity.json`.",
+      "text": "### Fleet Enrollment Runtime Domains\n\nOn an active SQLite station the queue advertises `decision_replay_supported`. The Accept and Recover POST bodies accept an optional UUID `request_id`. A matching retry returns the original decision. Reusing the UUID with another candidate, operation or payload returns HTTP 409. Look up a decision at `GET /api/v1/fleet/candidates/{candidate_id}/decisions/{request_id}`. A 200 identifies the recorded operation and its validation warnings. Only HTTP 404 with `detail.code = enrollment_decision_not_found` identifies a missing receipt for this candidate. Check the current candidate and project definition separately. Receipts cover the station decision, while project linking uses its own revision check. This workflow uses the existing single GCS registry writer per installation.\n\n`GET /api/v1/fleet/candidates` defaults to the current GCS runtime mode so SITL\nand REAL candidates do not appear in the same operator queue. Use\n`runtime_mode=real`, `runtime_mode=sitl`, or `runtime_mode=all` only when\nintentionally auditing another domain. Bootstrap announce payloads should include\n`runtime_mode`; `tools/mds_node_announce.sh` derives it from\n`/etc/mds/node_identity.json`.",
       "title": "GCS API server guide"
     },
     {
@@ -18019,8 +18038,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "chunk_count": 6,
-      "content_hash": "e52fd0c11d957f672c3f6a693573432408c7286694b10f2f47611d5fe67104b0",
+      "chunk_count": 7,
+      "content_hash": "b0b80183f9e993d873c2855903e77bce794f850c7f29bba60b82d72092b90985",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -18053,7 +18072,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 170,
-      "content_hash": "140082a29df9f77085f3384ea70371a533dbba25b05dd381abad91cc06fa60f9",
+      "content_hash": "ee4efc798b3e42ad9760203b34aff2795e56ca5877b96ad172a36fc95232e344",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",

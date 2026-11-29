@@ -264,7 +264,7 @@ def export_station(paths: ProjectPaths, output: Path) -> Path:
         store = ActiveStationStore(db_path, paths.mode, read_only=True)
         with store.snapshot():
             if store.pending_receipts():
-                raise ValueError("Finish pending replacement registry delivery before rollback export")
+                raise ValueError("Finish pending enrollment registry delivery before rollback export")
             fleet, swarm = store.read_pair()
             origin = store.read_origin()
     if os.path.lexists(target):

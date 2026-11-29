@@ -5,8 +5,9 @@ from __future__ import annotations
 import sqlite3
 import time
 from typing import Any
+from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, Path as PathParam, Query
+from fastapi import APIRouter, HTTPException, Request, Response, Path as PathParam, Query
 from starlette.concurrency import run_in_threadpool
 from src.settings.runtime import resolve_runtime_mode
 
@@ -18,6 +19,7 @@ from fleet_candidates import (
 )
 from schemas import (
     FleetCandidateAcceptRequest,
+    FleetCandidateDecisionReceipt,
     FleetCandidateActionRequest,
     FleetCandidateAnnounceRequest,
     FleetCandidateListResponse,
@@ -30,6 +32,7 @@ from schemas import (
 )
 from src.gcs_api_routes import (
     GCS_FLEET_CANDIDATE_ACCEPT_ROUTE_TEMPLATE,
+    GCS_FLEET_CANDIDATE_DECISION_ROUTE_TEMPLATE,
     GCS_FLEET_CANDIDATE_ANNOUNCE_ROUTE,
     GCS_FLEET_CANDIDATE_IGNORE_ROUTE_TEMPLATE,
     GCS_FLEET_CANDIDATE_RECOVER_ROUTE_TEMPLATE,
@@ -50,7 +53,7 @@ def _translate_candidate_error(exc: Exception) -> HTTPException:
     return HTTPException(status_code=500, detail=str(exc))
 
 
-def _build_list_response(candidates: list[FleetCandidateRecord], *, runtime_mode_filter: str) -> FleetCandidateListResponse:
+def _build_list_response(candidates: list[FleetCandidateRecord], *, runtime_mode_filter: str, decision_replay_supported: bool = False) -> FleetCandidateListResponse:
     state_counts: dict[str, int] = {}
     runtime_mode_counts: dict[str, int] = {}
     for candidate in candidates:
@@ -65,6 +68,7 @@ def _build_list_response(candidates: list[FleetCandidateRecord], *, runtime_mode
         runtime_mode_filter=runtime_mode_filter,
         runtime_mode_counts=runtime_mode_counts,
         timestamp=int(time.time() * 1000),
+        decision_replay_supported=decision_replay_supported,
     )
 
 
@@ -122,6 +126,17 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
             deps.log_system_error(f"Runtime fleet reconciliation failed: {exc}", "fleet_enrollment")
             warnings.append(f"Runtime fleet reconciliation warning: {exc}")
 
+    async def save_decision(candidate_id, payload, legacy_operation, review, actor):
+        if payload.request_id is None:
+            candidate, warnings = await run_in_threadpool(legacy_operation, candidate_id, payload)
+        else:
+            candidate, warnings, replayed = await run_in_threadpool(deps.submit_fleet_decision, candidate_id, payload)
+            if replayed:
+                return candidate, warnings
+        await finish_reviewed_link(candidate, review, actor, warnings)
+        await _reconcile_runtime_fleet(warnings)
+        return candidate, warnings
+
     @router.get(GCS_FLEET_CANDIDATES_ROUTE, response_model=FleetCandidateListResponse, tags=["Fleet Enrollment"])
     async def list_fleet_candidates(
         include_inactive: bool = Query(False, description="Include resolved candidates"),
@@ -136,7 +151,11 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
                 include_inactive=include_inactive,
                 runtime_mode=runtime_filter,
             )
-            return _build_list_response(candidates, runtime_mode_filter=runtime_label)
+            station_store = deps.active_station_store()
+            return _build_list_response(
+                candidates, runtime_mode_filter=runtime_label,
+                decision_replay_supported=station_store is not None,
+            )
         except HTTPException:
             raise
         except Exception as exc:
@@ -150,6 +169,21 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
             return deps.get_fleet_candidate(candidate_id)
         except Exception as exc:
             raise _translate_candidate_error(exc) from exc
+
+    @router.get(GCS_FLEET_CANDIDATE_DECISION_ROUTE_TEMPLATE, response_model=FleetCandidateDecisionReceipt,
+                tags=["Fleet Enrollment"])
+    def read_decision(candidate_id: str, request_id: UUID, response: Response):
+        headers = {"Cache-Control": "no-store"}
+        try:
+            result = deps.fleet_candidate_registry.get_decision_receipt(candidate_id, request_id)
+        except Exception as exc:
+            error = _translate_candidate_error(exc)
+            error.headers = headers
+            raise error from exc
+        if result is None:
+            raise HTTPException(404, detail={"code": "enrollment_decision_not_found"}, headers=headers)
+        response.headers.update(headers)
+        return result
 
     @router.post(GCS_FLEET_CANDIDATE_ANNOUNCE_ROUTE, response_model=FleetCandidateRecord, tags=["Fleet Enrollment"])
     async def announce_fleet_candidate(payload: FleetCandidateAnnounceRequest):
@@ -168,9 +202,7 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
         review = request.headers.get("x-project-review")
         actor = project_actor(request) if review is not None else None
         try:
-            candidate, warnings = deps.accept_fleet_candidate(candidate_id, payload)
-            await finish_reviewed_link(candidate, review, actor, warnings)
-            await _reconcile_runtime_fleet(warnings)
+            candidate, warnings = await save_decision(candidate_id, payload, deps.accept_fleet_candidate, review, actor)
             return _build_mutation_response(
                 message=f"Candidate {candidate.candidate_id} accepted as a new fleet member",
                 candidate=candidate,
@@ -210,9 +242,7 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
         review = request.headers.get("x-project-review")
         actor = project_actor(request) if review is not None else None
         try:
-            candidate, warnings = deps.recover_fleet_candidate(candidate_id, payload)
-            await finish_reviewed_link(candidate, review, actor, warnings)
-            await _reconcile_runtime_fleet(warnings)
+            candidate, warnings = await save_decision(candidate_id, payload, deps.recover_fleet_candidate, review, actor)
             return _build_mutation_response(
                 message=f"Candidate {candidate.candidate_id} recovered existing fleet member hw_id {candidate.hw_id}",
                 candidate=candidate,

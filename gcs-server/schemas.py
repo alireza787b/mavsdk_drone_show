@@ -11,6 +11,7 @@ Last Updated: 2025-11-22
 
 import os
 import sys
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 from src.enrollment_endpoints import EndpointReport, EndpointReview
@@ -337,6 +338,9 @@ class FleetCandidateListResponse(BaseModel):
     runtime_mode_filter: str = Field("current", description="Runtime domain filter used for the response")
     runtime_mode_counts: Dict[str, int] = Field(default_factory=dict, description="Returned candidate counts grouped by runtime_mode")
     timestamp: int = Field(..., ge=0, description="Response timestamp (Unix ms)")
+    decision_replay_supported: bool = Field(
+        False, description="Whether a request_id can safely retry Accept or Recover after a lost reply"
+    )
 
 
 class FleetCandidateAnnounceRequest(BaseModel):
@@ -401,6 +405,7 @@ class FleetCandidateAcceptRequest(BaseModel):
     baudrate: int = Field(0, ge=0, description="Serial baudrate")
     color: Optional[str] = Field(None, pattern=r'^#[0-9a-fA-F]{6}$', description="Optional UI color")
     notes: Optional[str] = Field(None, description="Operator notes to save into config")
+    request_id: UUID | None = Field(None, description="Stable UUID used to recover this exact decision after a lost reply")
 
 
 class FleetCandidateReplaceRequest(BaseModel):
@@ -426,6 +431,7 @@ class FleetCandidateRecoverRequest(BaseModel):
     serial_port: Optional[str] = Field(None, description="Override serial device path")
     baudrate: Optional[int] = Field(None, ge=0, description="Override serial baudrate")
     notes: Optional[str] = Field(None, description="Operator note describing the recovery")
+    request_id: UUID | None = Field(None, description="Stable UUID used to recover this exact decision after a lost reply")
 
 
 class FleetCandidatePostSyncPlan(BaseModel):
@@ -436,6 +442,13 @@ class FleetCandidatePostSyncPlan(BaseModel):
     target_pos_id: Optional[str] = Field(None, description="Slot identity affected by the enrollment action")
     summary: str = Field(..., description="Short operator-facing summary of the required next step")
     action_hint: str = Field(..., description="Concrete next action to take")
+
+
+class FleetCandidateDecisionReceipt(BaseModel):
+    request_id: UUID
+    candidate_id: str
+    action: Literal["accept", "recover"]
+    warnings: list[str] = Field(default_factory=list)
 
 
 class FleetCandidateMutationResponse(BaseModel):

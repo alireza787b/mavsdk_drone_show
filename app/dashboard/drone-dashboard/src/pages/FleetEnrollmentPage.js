@@ -1,10 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { toast } from 'react-toastify';
 import {
   FaArrowRight,
   FaBan,
-  FaCheckCircle,
   FaExclamationTriangle,
   FaPauseCircle,
   FaPlus,
@@ -12,6 +10,8 @@ import {
   FaSatelliteDish,
   FaSyncAlt,
 } from 'react-icons/fa';
+import { useAuth } from '../contexts/AuthContext';
+import { useEnrollmentDecisions } from '../hooks/useEnrollmentDecisions';
 import useFetch from '../hooks/useFetch';
 import { canonicalHost } from '../utilities/networkAddress';
 import {
@@ -23,7 +23,7 @@ import {
   rejectFleetCandidate,
   replaceFleetCandidate,
 } from '../services/fleetEnrollmentApiService';
-import { GCS_ROUTE_KEYS } from '../services/gcsApiService';
+import { buildGcsUrl, GCS_ROUTE_KEYS } from '../services/gcsApiService';
 import {
   compareMissionIds,
   formatDroneLabel,
@@ -36,7 +36,6 @@ import {
   ActionIconButton,
   ConfirmDialog,
   EmptyState,
-  MetricStrip,
   OperatorCard,
   OperatorNotice,
   PageActionBar,
@@ -116,7 +115,7 @@ function formatHeartbeatSummary(candidate) {
     return 'Unknown';
   }
   const label = candidate.heartbeat_status
-    ? formatCandidateStateLabel(candidate.heartbeat_status).replace(/^./, (value) => value.toUpperCase())
+    ? candidate.heartbeat_status.replace(/^./, (value) => value.toUpperCase())
     : 'Unknown';
   if (candidate.heartbeat_age_sec === null || candidate.heartbeat_age_sec === undefined) {
     return label;
@@ -161,17 +160,13 @@ function buildMutationNotice(responseData) {
 
   const warnings = Array.isArray(responseData.warnings) ? responseData.warnings : [];
   const postSync = responseData.post_sync || null;
-  const detailParts = [...warnings];
-  if (postSync?.summary) {
-    detailParts.push(postSync.summary);
-  }
-  if (postSync?.action_hint) {
-    detailParts.push(postSync.action_hint);
-  }
+  const candidate = responseData.candidate;
+  const title = candidate?.hw_id
+    ? formatDroneLabel(candidate.hw_id) + ' · ' + formatCandidateStateLabel(candidate.registration_state)
+    : responseData.message || 'Enrollment saved';
   return {
-    tone: responseData.status === 'warning' || warnings.length > 0 ? 'warning' : 'success',
-    title: responseData.message || 'Enrollment update completed',
-    detail: detailParts.join(' · '),
+    tone: warnings.length || responseData.status === 'warning' ? 'warning' : 'success',
+    title, warnings,
     postSync,
   };
 }
@@ -189,6 +184,10 @@ function EnrollmentNotice({ notice }) {
       className="fleet-enrollment-notice"
     >
       {notice.detail ? <span>{notice.detail}</span> : null}
+      {notice.warnings?.length > 0 && <details className="fleet-enrollment-details">
+        <summary>{notice.warnings.length === 1 ? '1 item to review' : notice.warnings.length + ' items to review'}</summary>
+        <ul>{notice.warnings.map((warning, i) => <li key={i}>{warning}</li>)}</ul>
+      </details>}
     </OperatorNotice>
   );
 }
@@ -205,6 +204,7 @@ function ActionDialog({
   isOpen,
   title,
   description,
+  error,
   busy,
   confirmDisabled = false,
   onClose,
@@ -226,6 +226,7 @@ function ActionDialog({
         <div className="fleet-enrollment-dialog-content">
           {description ? <p className="fleet-enrollment-dialog-content__description">{description}</p> : null}
           {children}
+          {error && <p role="alert">{error}</p>}
         </div>
       )}
       busy={busy}
@@ -239,6 +240,14 @@ function ActionDialog({
 }
 
 function FleetEnrollmentPage() {
+  const { user } = useAuth();
+  const scope = JSON.stringify([buildGcsUrl(GCS_ROUTE_KEYS.fleetCandidates), user?.username || user?.id || 'local']);
+  return <EnrollmentQueue key={scope} scope={scope} />;
+}
+
+function EnrollmentQueue({ scope }) {
+  const decisions = useEnrollmentDecisions(scope);
+  const inspector = useRef(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const [refreshTick, setRefreshTick] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
@@ -247,6 +256,7 @@ function FleetEnrollmentPage() {
   const [selectedCandidateId, setSelectedCandidateId] = useState(null);
   const [dialogMode, setDialogMode] = useState(null);
   const [dialogState, setDialogState] = useState({});
+  const [dialogError, setDialogError] = useState(null);
   const [mutationNotice, setMutationNotice] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -259,7 +269,7 @@ function FleetEnrollmentPage() {
     [refreshTick, runtimeFilter]
   );
   const { data: candidateResponse, loading: candidateLoading, error: candidateError } = useFetch(candidateEndpoint, 5000);
-  const { data: fleetConfigResponse } = useFetch(GCS_ROUTE_KEYS.fleetConfig, 10000);
+  const { data: fleetConfigResponse, error: fleetConfigError, loading: readingFleet, refresh: refreshFleet } = useFetch(GCS_ROUTE_KEYS.fleetConfig, 10000);
 
   const configData = useMemo(() => (
     Array.isArray(fleetConfigResponse) ? normalizeDroneConfigData(fleetConfigResponse) : []
@@ -402,6 +412,7 @@ function FleetEnrollmentPage() {
       setDialogState({ reason: '' });
     }
 
+    setDialogError(null);
     setDialogMode(mode);
   };
 
@@ -494,12 +505,54 @@ function FleetEnrollmentPage() {
     </details>
   ) : addressChoices;
 
+  const pendingHere = decisions.pending.find(attempt => attempt.candidateId === selectedCandidateId);
+  const stationRow = matchingConfiguredDrone || null;
+  const saveEnrollment = (action, id, payload, review) => {
+    if (candidateResponse?.decision_replay_supported) {
+      return decisions.start(action, selectedCandidate, payload, review, stationRow);
+    }
+    const submit = action === 'accept' ? acceptFleetCandidate : recoverFleetCandidate;
+    return submit(id, payload, review);
+  };
+
+  async function verifyAttempt(attempt, retry) {
+    if (busy) return;
+    setBusy(true);
+    setMutationNotice(null);
+    try {
+      if (retry) {
+        const result = await decisions.send(attempt);
+        if (result) setMutationNotice(buildMutationNotice(result.data));
+      } else {
+        const receipt = await decisions.check(attempt);
+        if (!receipt) {
+          refreshFleet?.();
+          return;
+        }
+        setMutationNotice({ tone: receipt.warnings?.length ? 'warning' : 'success', warnings: receipt.warnings,
+          title: formatDroneLabel(attempt.hw) + ' · Enrollment recorded' });
+        setStateFilter('all');
+        const next = new URLSearchParams(searchParams);
+        next.set('candidate', attempt.candidateId);
+        setSearchParams(next, { replace: true });
+      }
+    } catch (error) {
+      const detail = error.response?.data?.detail;
+      setMutationNotice({ tone: 'warning', title: 'Review enrollment',
+        detail: typeof detail === 'string' ? detail : error.message });
+    } finally {
+      setRefreshTick(value => value + 1);
+      setBusy(false);
+    }
+  }
+
   const handleMutation = async () => {
     if (!selectedCandidate || !dialogMode || addressInvalid || busy) {
       return;
     }
 
     setBusy(true);
+    setDialogError(null);
     setMutationNotice(null);
 
     try {
@@ -510,7 +563,7 @@ function FleetEnrollmentPage() {
       } : undefined;
 
       if (dialogMode === 'accept') {
-        response = await acceptFleetCandidate(
+        response = await saveEnrollment('accept',
           selectedCandidate.candidate_id,
           {
             pos_id: Number(dialogState.pos_id),
@@ -539,7 +592,7 @@ function FleetEnrollmentPage() {
           dialogState.projectReview,
         );
       } else if (dialogMode === 'recover') {
-        response = await recoverFleetCandidate(
+        response = await saveEnrollment('recover',
           selectedCandidate.candidate_id,
           {
             ip: resolved.address,
@@ -561,9 +614,18 @@ function FleetEnrollmentPage() {
         });
       }
 
+      if (!response) {
+        setDialogMode(null);
+        setRefreshTick(value => value + 1);
+        return;
+      }
+      if (!response) {
+        setDialogMode(null);
+        setRefreshTick(value => value + 1);
+        return;
+      }
       const responseData = response.data;
       setMutationNotice(buildMutationNotice(responseData));
-      if (responseData.warnings?.length) toast.warn('Enrollment needs review.');
       setRefreshTick((value) => value + 1);
       setDialogMode(null);
       setDialogState({});
@@ -579,13 +641,14 @@ function FleetEnrollmentPage() {
         setSearchParams(nextParams, { replace: true });
       }
     } catch (error) {
-      const detail = error?.response?.data?.detail || error?.message || 'Enrollment action failed.';
-      setMutationNotice({
-        tone: 'danger',
-        title: 'Enrollment action failed',
-        detail,
-      });
-      toast.error(detail);
+      const detail = error?.response?.data?.detail;
+      const uncertain = !error.response || error.response.status === 408 || error.response.status >= 500;
+      if (uncertain) {
+        setMutationNotice({ tone: 'warning', title: 'Save unconfirmed', detail: 'Refresh Enrollment to check the aircraft.' });
+        setDialogMode(null);
+      } else {
+        setDialogError(typeof detail === 'string' ? detail : 'Review the aircraft settings and try again.');
+      }
     } finally {
       setBusy(false);
     }
@@ -624,7 +687,7 @@ function FleetEnrollmentPage() {
       title="Fleet Enrollment"
       icon={<FaSatelliteDish />}
       docsRoute="/fleet-enrollment"
-      status={<StatusBadge tone={pageStatusTone}>{candidateCounts.active} active</StatusBadge>}
+      status={<StatusBadge tone={candidateError || !candidateResponse ? 'muted' : pageStatusTone}>{candidateError || !candidateResponse ? 'Queue unknown' : candidateCounts.active + ' active'}</StatusBadge>}
       actions={(
         <PageActionBar
           primary={(
@@ -647,36 +710,6 @@ function FleetEnrollmentPage() {
 
 
 
-      {!requestedAircraft && <MetricStrip
-        label="Enrollment queue summary"
-        items={[
-          {
-            key: 'active',
-            label: 'Active',
-            value: candidateCounts.active,
-            detail: 'needs review',
-            icon: <FaSatelliteDish />,
-            tone: candidateCounts.active > 0 ? 'info' : 'muted',
-          },
-          {
-            key: 'conflicts',
-            label: 'Conflicts',
-            value: candidateCounts.conflict,
-            detail: 'identity/IP',
-            icon: <FaExclamationTriangle />,
-            tone: candidateCounts.conflict > 0 ? 'warning' : 'muted',
-          },
-          {
-            key: 'accepted',
-            label: 'Accepted',
-            value: candidateCounts.accepted,
-            detail: 'resolved history',
-            icon: <FaCheckCircle />,
-            tone: candidateCounts.accepted > 0 ? 'success' : 'muted',
-          },
-        ]}
-      />}
-
       {requestedReplaceTarget && replacementTargetDrone ? (
         <OperatorNotice
           tone="info"
@@ -691,6 +724,31 @@ function FleetEnrollmentPage() {
       ) : null}
 
       <EnrollmentNotice notice={mutationNotice} />
+      {decisions.pending.filter(attempt => !(busy && dialogMode && attempt.candidateId === selectedCandidateId)).map(attempt => {
+        const id = attempt.payload.request_id;
+        const absent = decisions.missing === id;
+        const canRetry = absent && selectedCandidateId === attempt.candidateId && !candidateError
+          && Array.isArray(fleetConfigResponse) && !fleetConfigError && !readingFleet
+          && !candidateLoading && candidateResponse?.decision_replay_supported && !readingDefinition && (!attempt.review || !definitionError)
+          && selectedCandidate?.node_uuid === attempt.node && selectedCandidate?.hw_id === attempt.hw
+          && selectedCandidate?.runtime_mode === attempt.mode && ACTIVE_STATE_SET.has(selectedCandidate.registration_state)
+          && reviewed?.review === attempt.review && JSON.stringify(stationRow) === JSON.stringify(attempt.stationRow);
+        return <div className="fleet-enrollment-receipt" key={id} role="status">
+          <FaExclamationTriangle aria-hidden="true" />
+          <strong>{formatDroneLabel(attempt.hw)} · {absent ? 'Save not recorded' : 'Save unconfirmed'}</strong>
+          {canRetry && <button type="button" className="operator-button" disabled={busy}
+            onClick={() => verifyAttempt(attempt, true)}>Retry save</button>}
+          {absent ? <button type="button" className="operator-button" disabled={busy} onClick={() => {
+            decisions.forget(id);
+            const next = new URLSearchParams(searchParams);
+            next.set('candidate', attempt.candidateId);
+            setSearchParams(next, { replace: true });
+            setRefreshTick(value => value + 1);
+          }}>Review aircraft</button> : <button type="button" className="operator-button" disabled={busy}
+            onClick={() => verifyAttempt(attempt, false)}>Check save</button>}
+        </div>;
+      })}
+
 
       {!requestedAircraft && <section className="fleet-enrollment-toolbar" aria-label="Fleet enrollment filters">
         <label className="fleet-enrollment-toolbar__search">
@@ -699,7 +757,7 @@ function FleetEnrollmentPage() {
             type="search"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Search by H, hostname, IP, node UUID, or conflict"
+            placeholder="Find aircraft"
           />
         </label>
         <label className="fleet-enrollment-toolbar__filter">
@@ -728,23 +786,23 @@ function FleetEnrollmentPage() {
       <div className="fleet-enrollment-layout">
         <section className="fleet-enrollment-list" aria-label="Fleet candidates">
           {candidateLoading ? (
-            <EmptyState title="Loading candidates" detail="Refreshing discovered node state." />
+            <EmptyState title="Loading candidates" />
           ) : candidateError ? (
             <EmptyState
               title="Candidate state unavailable"
-              detail="Fleet candidate state could not be loaded."
+              detail="Refresh to check again."
               className="fleet-enrollment-empty-state--danger"
             />
           ) : filteredCandidates.length === 0 ? (
-            <EmptyState title={requestedAircraft ? "Waiting for " + formatDroneLabel(requestedAircraft) : "No matching aircraft"} detail={requestedAircraft ? "Enrollment opens here when this aircraft is detected." : "Detected aircraft will appear here."} />
+            <EmptyState title={requestedAircraft ? "Waiting for " + formatDroneLabel(requestedAircraft) : "No matching aircraft"} detail={requestedAircraft ? "Enrollment opens here when this aircraft is detected." : searchQuery || stateFilter !== 'active' ? "Change the search or filter." : "Detected aircraft appear here."} />
           ) : (
             filteredCandidates.map((candidate) => {
               const isSelected = candidate.candidate_id === selectedCandidateId;
               const slotHint = candidate.reported_pos_id
-                ? `${formatShowSlotLabel(candidate.reported_pos_id)} reported`
+                ? `${formatShowSlotLabel(candidate.reported_pos_id)}`
                 : candidate.detected_pos_id
-                  ? `${formatShowSlotLabel(candidate.detected_pos_id)} detected`
-                  : 'No slot hint';
+                  ? `${formatShowSlotLabel(candidate.detected_pos_id)}`
+                  : '';
 
               return (
                 <OperatorCard
@@ -757,6 +815,9 @@ function FleetEnrollmentPage() {
                   tone={candidate.registration_state === 'conflict' ? 'warning' : 'neutral'}
                   onClick={() => {
                     setSelectedCandidateId(candidate.candidate_id);
+                    if (window.matchMedia?.('(max-width: 1100px)').matches) {
+                      requestAnimationFrame(() => inspector.current?.focus());
+                    }
                     const nextParams = new URLSearchParams(searchParams);
                     nextParams.set('candidate', candidate.candidate_id);
                     setSearchParams(nextParams, { replace: true });
@@ -768,42 +829,70 @@ function FleetEnrollmentPage() {
                       <span>{candidate.hostname || candidate.candidate_id}</span>
                     </div>
                     <div className="fleet-enrollment-candidate-card__pills">
-                      <StatusBadge tone={candidate.runtime_mode === 'real' ? 'info' : candidate.runtime_mode === 'sitl' ? 'neutral' : 'muted'}>
-                        {formatRuntimeModeLabel(candidate.runtime_mode)}
-                      </StatusBadge>
+                      {runtimeFilter === 'all' && <StatusBadge tone="muted">{formatRuntimeModeLabel(candidate.runtime_mode)}</StatusBadge>}
                       <CandidateStatePill state={candidate.registration_state} />
                     </div>
                   </div>
                   <div className="fleet-enrollment-candidate-card__meta">
                     <span>{slotHint}</span>
-                    <span>{candidate.endpoint_observation_supported && ACTIVE_STATE_SET.has(candidate.registration_state)
-                      ? candidate.endpoint_report?.addresses?.length ? 'Network addresses available' : 'No current addresses'
-                      : candidate.primary_control_ip || candidate.ip_addresses?.[0] || 'IP pending'}</span>
                     <span>{formatHeartbeatSummary(candidate)}</span>
                   </div>
-                  {candidate.conflict_reasons?.length ? (
-                    <div className="fleet-enrollment-candidate-card__warnings">
-                      <FaExclamationTriangle />
-                      <span>{candidate.conflict_reasons.map(formatConflictReason).join(' · ')}</span>
-                    </div>
-                  ) : null}
                 </OperatorCard>
               );
             })
           )}
         </section>
 
-        {selectedCandidate && <aside className="fleet-enrollment-inspector" aria-label="Candidate review inspector">
+        {selectedCandidate && <aside ref={inspector} tabIndex={-1} className="fleet-enrollment-inspector" aria-label="Candidate review inspector">
           <>
               <div className="fleet-enrollment-inspector__identity">
                 <div>
-                  <span className="fleet-enrollment-page__kicker">Selected candidate</span>
                   <h2>{formatDroneLabel(selectedCandidate.hw_id || '—')}</h2>
                   <p>{selectedCandidate.hostname || selectedCandidate.candidate_id}</p>
                 </div>
                 <CandidateStatePill state={selectedCandidate.registration_state} />
               </div>
 
+
+                  {selectedCandidate.conflict_reasons?.length ? (
+                    <ul className="fleet-enrollment-conflict-list">
+                      {selectedCandidate.conflict_reasons.map((reason) => (
+                        <li key={reason}>{formatConflictReason(reason)}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+
+              <section className="fleet-enrollment-actions-panel">
+                {pendingHere ? null : accepted ? <div className="fleet-enrollment-actions-grid">
+                  {reviewed?.state === 'missing' && <button type="button" className="operator-button" disabled={busy} onClick={finishLink}>
+                    Save aircraft definition
+                  </button>}
+                  <Link className="operator-button" to={'/mission-config?drone=' + selectedCandidate.hw_id}>Mission Config</Link>
+                </div> : ACTIVE_STATE_SET.has(selectedCandidate.registration_state) && <>
+                {planned && <p className="fleet-enrollment-plan">Project aircraft · {planned.callsign || 'H' + planned.hw_id} · {formatShowSlotLabel(planned.pos_id)}</p>}
+                {definitionError && <p role="status">Project definition unavailable. Enrollment can still be saved on this station.</p>}
+                <div className="fleet-enrollment-controls">
+                  {canRecoverExisting ? <button type="button" className="operator-button operator-button--primary" onClick={() => openDialog('recover')}>
+                    <FaRedoAlt aria-hidden="true" /> Recover existing node
+                  </button> : <button type="button" className="operator-button operator-button--primary" disabled={!canAcceptAsNew || readingDefinition} onClick={() => openDialog('accept')}>
+                    <FaPlus aria-hidden="true" /> {planned ? 'Link aircraft' : 'Enroll aircraft'}
+                  </button>}
+                  <details className="fleet-enrollment-details" open={requestedReplaceTarget ? true : undefined}>
+                    <summary>More actions</summary>
+                    <div className="fleet-enrollment-secondary">
+                      {canReplaceExisting && <button type="button" className="operator-button" onClick={() => openDialog('replace')}>
+                        <FaArrowRight aria-hidden="true" /> Replace existing slot
+                      </button>}
+                      <button type="button" className="operator-button" onClick={() => openDialog('ignore')}>
+                        <FaPauseCircle aria-hidden="true" /> Ignore for now
+                      </button>
+                      <button type="button" className="operator-button" onClick={() => openDialog('reject')}>
+                        <FaBan aria-hidden="true" /> Reject candidate
+                      </button>
+                    </div>
+                  </details>
+                </div></>}
+              </section>
               <details className="fleet-enrollment-details">
                 <summary>Identification &amp; network</summary>
                 <div className="fleet-enrollment-inspector__grid">
@@ -837,45 +926,6 @@ function FleetEnrollmentPage() {
 
                 </div>
               </details>
-                  {selectedCandidate.conflict_reasons?.length ? (
-                    <ul className="fleet-enrollment-conflict-list">
-                      {selectedCandidate.conflict_reasons.map((reason) => (
-                        <li key={reason}>{formatConflictReason(reason)}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-
-              <section className="fleet-enrollment-actions-panel">
-                {accepted ? <div className="fleet-enrollment-actions-grid">
-                  {reviewed?.state === 'missing' && <button type="button" className="operator-button" disabled={busy} onClick={finishLink}>
-                    Save aircraft definition
-                  </button>}
-                  <Link className="operator-button" to={'/mission-config?drone=' + selectedCandidate.hw_id}>Mission Config</Link>
-                </div> : ACTIVE_STATE_SET.has(selectedCandidate.registration_state) && <>
-                {planned && <p className="fleet-enrollment-plan">Project aircraft · {planned.callsign || 'H' + planned.hw_id} · {formatShowSlotLabel(planned.pos_id)}</p>}
-                {definitionError && <p role="status">Project definition unavailable. Enrollment can still be saved on this station.</p>}
-                <div className="fleet-enrollment-controls">
-                  {canRecoverExisting ? <button type="button" className="operator-button operator-button--primary" onClick={() => openDialog('recover')}>
-                    <FaRedoAlt aria-hidden="true" /> Recover existing node
-                  </button> : <button type="button" className="operator-button operator-button--primary" disabled={!canAcceptAsNew || readingDefinition} onClick={() => openDialog('accept')}>
-                    <FaPlus aria-hidden="true" /> {planned ? 'Link aircraft' : 'Enroll aircraft'}
-                  </button>}
-                  <details className="fleet-enrollment-details" open={requestedReplaceTarget ? true : undefined}>
-                    <summary>More actions</summary>
-                    <div className="fleet-enrollment-secondary">
-                      {canReplaceExisting && <button type="button" className="operator-button" onClick={() => openDialog('replace')}>
-                        <FaArrowRight aria-hidden="true" /> Replace existing slot
-                      </button>}
-                      <button type="button" className="operator-button" onClick={() => openDialog('ignore')}>
-                        <FaPauseCircle aria-hidden="true" /> Ignore for now
-                      </button>
-                      <button type="button" className="operator-button" onClick={() => openDialog('reject')}>
-                        <FaBan aria-hidden="true" /> Reject candidate
-                      </button>
-                    </div>
-                  </details>
-                </div></>}
-              </section>
           </>
         </aside>}
       </div>
@@ -885,6 +935,7 @@ function FleetEnrollmentPage() {
         title={planned ? "Link project aircraft" : "Enroll detected aircraft"}
         busy={busy}
         onClose={closeDialog}
+        error={dialogError}
         onSubmit={handleMutation}
         confirmDisabled={addressInvalid}
         submitLabel={planned ? "Link aircraft" : "Enroll aircraft"}
@@ -926,9 +977,10 @@ function FleetEnrollmentPage() {
       <ActionDialog
         isOpen={dialogMode === 'replace'}
         title="Replace existing slot"
-        description="Preserve the chosen slot and swap this candidate into service."
+        description={formatDroneLabel(selectedCandidate?.hw_id) + " will take the selected slot."}
         busy={busy}
         onClose={closeDialog}
+        error={dialogError}
         onSubmit={handleMutation}
         confirmDisabled={addressInvalid}
         submitLabel="Replace slot"
@@ -950,8 +1002,10 @@ function FleetEnrollmentPage() {
             ))}
           </select>
         </label>
-        <div className="fleet-enrollment-form-grid">
-          {addressField}
+        {addressField}
+        <details className="fleet-enrollment-details">
+          <summary>Connection &amp; notes</summary>
+          <div className="fleet-enrollment-form-grid">
           <label>
             <span>MAVLink port override</span>
             <input type="number" min="1" value={dialogState.mavlink_port ?? ''} onChange={(event) => updateDialogState('mavlink_port', event.target.value)} placeholder="Keep target value" />
@@ -969,14 +1023,16 @@ function FleetEnrollmentPage() {
           <span>Notes</span>
           <textarea rows="3" value={dialogState.notes ?? ''} onChange={(event) => updateDialogState('notes', event.target.value)} />
         </label>
+        </details>
       </ActionDialog>
 
       <ActionDialog
         isOpen={dialogMode === 'recover'}
         title="Recover existing node"
-        description="Use this only when the same physical drone is returning with a rebuilt companion or fresh image."
+        description="Same aircraft, rebuilt companion."
         busy={busy}
         onClose={closeDialog}
+        error={dialogError}
         onSubmit={handleMutation}
         confirmDisabled={addressInvalid}
         submitLabel="Recover node"
@@ -985,11 +1041,12 @@ function FleetEnrollmentPage() {
           <FaRedoAlt />
           <div>
             <strong>Recovering {matchingConfiguredDrone ? `${formatShowSlotLabel(matchingConfiguredDrone.pos_id)} · ${formatDroneLabel(matchingConfiguredDrone.hw_id)}` : formatDroneLabel(selectedCandidate?.hw_id)}</strong>
-            <span>The fleet slot stays the same. Only companion/network transport details are updated.</span>
           </div>
         </div>
-        <div className="fleet-enrollment-form-grid">
-          {addressField}
+        {addressField}
+        <details className="fleet-enrollment-details">
+          <summary>Connection &amp; notes</summary>
+          <div className="fleet-enrollment-form-grid">
           <label>
             <span>MAVLink port</span>
             <input type="number" min="1" value={dialogState.mavlink_port ?? ''} onChange={(event) => updateDialogState('mavlink_port', event.target.value)} />
@@ -1007,6 +1064,7 @@ function FleetEnrollmentPage() {
           <span>Notes</span>
           <textarea rows="3" value={dialogState.notes ?? ''} onChange={(event) => updateDialogState('notes', event.target.value)} />
         </label>
+        </details>
       </ActionDialog>
 
       <ActionDialog
@@ -1015,6 +1073,7 @@ function FleetEnrollmentPage() {
         description="Keep the candidate in history without changing fleet config."
         busy={busy}
         onClose={closeDialog}
+        error={dialogError}
         onSubmit={handleMutation}
         submitLabel="Ignore candidate"
       >
@@ -1030,6 +1089,7 @@ function FleetEnrollmentPage() {
         description="Use this when the node is invalid, duplicated, or outside the managed fleet."
         busy={busy}
         onClose={closeDialog}
+        error={dialogError}
         onSubmit={handleMutation}
         submitLabel="Reject candidate"
         tone="danger"

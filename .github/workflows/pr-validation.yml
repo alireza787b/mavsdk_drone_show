@@ -76,6 +76,7 @@ jobs:
             tests/test_origin_defaults.py \
             tests/test_gcs_origin_routes.py \
             tests/test_enrollment_replace_sqlite.py \
+            tests/test_enrollment_decision_sqlite.py \
             tests/test_gcs_dashboard_service_script.py \
             tests/test_generate_release_notes.py \
             tests/test_gcs_simurgh_assistant.py \

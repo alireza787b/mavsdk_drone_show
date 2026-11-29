@@ -1,43 +1,14 @@
 @import './DesignTokens.css';
 
 .fleet-enrollment-page {
-  min-height: 100vh;
   display: grid;
+  align-content: start;
+  grid-auto-rows: max-content;
   gap: var(--spacing-base);
   color: var(--color-text-primary);
   background:
     radial-gradient(circle at top right, rgba(var(--color-primary-rgb), 0.08), transparent 28%),
     linear-gradient(180deg, var(--color-bg-secondary) 0%, var(--color-bg-canvas) 100%);
-}
-
-.fleet-enrollment-page__kicker {
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.fleet-enrollment-link-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--button-height-base);
-  padding: 0 var(--spacing-base);
-  border: var(--operator-control-border);
-  border-radius: var(--border-radius-full);
-  background: var(--operator-control-background);
-  color: var(--color-text-primary);
-  text-decoration: none;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
-}
-
-.fleet-enrollment-link-action:hover,
-.fleet-enrollment-link-action:focus-visible {
-  border-color: var(--color-primary-border);
-  background: var(--operator-control-background-hover);
-  color: var(--color-primary);
 }
 
 .fleet-enrollment-panel,
@@ -46,13 +17,12 @@
 .fleet-enrollment-toolbar,
 .fleet-enrollment-notice {
   border: 1px solid var(--color-border-primary);
-  border-radius: var(--border-radius-md);
+  border-radius: 2px;
   background: var(--color-surface-raised);
-  box-shadow: var(--shadow-sm);
 }
 
 .fleet-enrollment-toolbar {
-  padding: var(--spacing-base);
+  padding: var(--spacing-sm) var(--spacing-base);
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(160px, 0.6fr));
   gap: var(--spacing-base);
@@ -109,7 +79,8 @@
 
 .fleet-enrollment-list {
   display: grid;
-  gap: var(--spacing-sm);
+  padding: 0;
+  gap: 0;
 }
 
 .fleet-enrollment-candidate-card {
@@ -118,9 +89,11 @@
   display: grid;
   gap: 0.65rem;
   padding: 0.9rem 1rem;
-  border-radius: var(--border-radius-base);
-  border: 1px solid var(--color-border-secondary);
-  background: var(--color-bg-primary);
+  border-radius: 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-border-primary);
+  border-inline-start: 3px solid transparent;
+  background: transparent;
   color: inherit;
   cursor: pointer;
   transition: var(--transition-base);
@@ -128,9 +101,10 @@
 
 .fleet-enrollment-candidate-card:hover,
 .fleet-enrollment-candidate-card.active {
-  border-color: rgba(var(--color-primary-rgb), 0.35);
-  box-shadow: var(--shadow-sm);
-  transform: translateY(-1px);
+  border-inline-start-color: var(--color-primary);
+  background: var(--operator-control-background-hover);
+  box-shadow: none;
+  transform: none;
 }
 
 .fleet-enrollment-candidate-card__header {
@@ -170,6 +144,9 @@
   gap: 0.5rem;
   align-items: flex-start;
 }
+
+.fleet-enrollment-page .operator-button,
+.fleet-enrollment-page .operator-action-icon-button { border-radius: 2px; }
 
 .fleet-enrollment-inspector {
   display: grid;
@@ -399,3 +376,14 @@
 .fleet-enrollment-form-grid .fleet-address-choice label code { font-variant-numeric: tabular-nums; }
 .fleet-enrollment-form-grid .fleet-address-choice input:focus-visible,
 .fleet-enrollment-route > summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+.fleet-enrollment-receipt {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+  padding: .65rem .85rem;
+  border-inline-start: 3px solid var(--color-warning);
+  background: var(--color-surface-raised);
+}
+.fleet-enrollment-receipt > strong { margin-inline-end: auto; }

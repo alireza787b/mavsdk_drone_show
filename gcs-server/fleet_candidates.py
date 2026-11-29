@@ -180,18 +180,18 @@ class FleetCandidateRegistry:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.events_path.parent.mkdir(parents=True, exist_ok=True)
         self._station_store = station_store
-        self._replacement_pending = station_store is not None
+        self._delivery_pending = station_store is not None
         self._lock = threading.RLock()
         self._candidates: dict[str, dict[str, Any]] = {}
         self._endpoint_reports: dict[str, tuple[EndpointReport, int]] = {}
         if not self.state_path.exists():
-            if station_store is not None and (self.events_path.exists() or station_store.has_replacement_history()):
+            if station_store is not None and (self.events_path.exists() or station_store.has_decision_history()):
                 raise FileNotFoundError("Fleet candidate registry is missing. Restore the installation registry.")
             self._persist_state_locked()
         saved_at = self._load_state()
-        self._deliver_replacements_locked()
+        self._deliver_receipts_locked()
         # Older registries stored node time. A contact later than the station's
-        # save time is impossible. Reconcile exact replacement receipts first.
+        # save time is impossible. Reconcile enrollment receipts first.
         corrected = False
         if isinstance(saved_at, int) and saved_at > 0:
             for record in self._candidates.values():
@@ -254,7 +254,7 @@ class FleetCandidateRegistry:
         finally:
             os.close(fd)
 
-    def _replacement_event_position(self) -> tuple[int, bool]:
+    def _event_position(self) -> tuple[int, bool]:
         try:
             with self.events_path.open("rb") as stream:
                 os.fsync(stream.fileno())
@@ -276,36 +276,102 @@ class FleetCandidateRegistry:
             line = b"\n" + line
         with self.events_path.open("a+b") as stream:
             if stream.seek(0, os.SEEK_END) < offset:
-                raise OSError("Fleet enrollment event history is shorter than the replacement receipt")
+                raise OSError("Fleet enrollment event history is shorter than the enrollment receipt")
             stream.seek(offset)
             written = stream.read(len(line))
             if not line.startswith(written):
-                raise OSError("Fleet enrollment event history diverged from the replacement receipt")
+                raise OSError("Fleet enrollment event history diverged from the enrollment receipt")
             stream.write(line[len(written):])
             stream.flush()
             os.fsync(stream.fileno())
         self._sync_directory(self.events_path.resolve().parent)
 
-    def _deliver_replacements_locked(self) -> None:
+    def _deliver_receipts_locked(self) -> None:
         store = self._station_store
-        if not self._replacement_pending:
+        if not self._delivery_pending:
             return
         for receipt_id, receipt in store.pending_receipts().items():
             candidate = FleetCandidateRecord.model_validate(receipt["event"]["payload"])
             current = self._candidates.get(candidate.candidate_id)
             resolved = candidate.model_dump(mode="json", exclude=_LIVE_ENDPOINT_FIELDS)
             if current != resolved and current != receipt["previous_candidate"]:
-                raise FleetCandidateConflictError("Fleet candidate changed before replacement history was saved")
+                raise FleetCandidateConflictError("Fleet candidate changed before enrollment history was saved")
             self._store_candidate_locked(candidate)
             self._persist_state_locked()
             self._deliver_event_locked(receipt)
             store.finish_receipt(receipt_id)
-        self._replacement_pending = False
+        self._delivery_pending = False
+
+    def _decision_subject_locked(self, candidate_id):
+        record = self._require_candidate_locked(candidate_id)
+        if self._station_store is None or record.get("runtime_mode") != self._station_store.mode:
+            raise FleetCandidateConflictError("Decision history requires the active SQLite station and mode")
+        return record
+
+    def get_decision_receipt(self, candidate_id: str, request_id: uuid.UUID):
+        with self._reconciled():
+            self._decision_subject_locked(candidate_id)
+            receipt = self._station_store.read_receipt(f"decision:{request_id}")
+            if receipt is None:
+                return None
+            if receipt["candidate_id"] != candidate_id:
+                raise FleetCandidateConflictError("This decision belongs to another aircraft")
+            return {"request_id": request_id, "candidate_id": candidate_id, "action": receipt["operation"],
+                    "warnings": receipt["warnings"]}
+
+    def submit_decision(self, candidate_id: str, request: FleetCandidateAcceptRequest | FleetCandidateRecoverRequest,
+                        *, load_config, save_config, validate_and_process_config):
+        accepting = isinstance(request, FleetCandidateAcceptRequest)
+        action, event_type = ("accept", "candidate.accepted") if accepting else ("recover", "candidate.recovered")
+        plan = self._plan_accept_locked if accepting else self._plan_recover_locked
+        with self._reconciled():
+            store = self._station_store
+            with store.transaction() if store is not None else nullcontext():
+                if request.request_id is not None:
+                    previous = self._decision_subject_locked(candidate_id)
+                    receipt_id = f"decision:{request.request_id}"
+                    receipt = store.read_receipt(receipt_id)
+                    if receipt is not None:
+                        if (receipt["operation"] != action or receipt["candidate_id"] != candidate_id
+                                or receipt["request"] != request.model_dump(mode="json")):
+                            raise FleetCandidateConflictError("Request ID already belongs to another enrollment decision")
+                        return FleetCandidateRecord.model_validate(receipt["event"]["payload"]), receipt["warnings"], True
+                else:
+                    previous = self._require_candidate_locked(candidate_id)
+                    receipt_id = f"{action}:{uuid.uuid4()}"
+                if store is not None and previous.get("runtime_mode") != store.mode:
+                    raise FleetCandidateConflictError("Select an aircraft from the active station mode")
+                if previous.get("registration_state") == FleetCandidateState.SUPERSEDED.value:
+                    raise FleetCandidateConflictError("This candidate was superseded. Review the current aircraft.")
+                fleet = store.read("fleet") if store is not None else list(load_config())
+                candidate, warnings, fleet = plan(dict(previous), request, fleet, validate_and_process_config)
+                if store is None:
+                    save_config(fleet)
+                    self._store_candidate_locked(candidate)
+                    self._persist_state_locked()
+                    self._append_event_locked(event_type, candidate_id, candidate.model_dump(mode="json"))
+                else:
+                    store.write("fleet", fleet)
+                    self._stage_decision_locked(receipt_id, event_type, previous, candidate, request, warnings,
+                                                operation=action, candidate_id=candidate_id)
+            self._deliver_receipts_locked()
+            return candidate, warnings, False
+
+    def _stage_decision_locked(self, receipt_id, event_type, previous, candidate, request, warnings, **metadata):
+        offset, separator = self._event_position()
+        # An exception at COMMIT may hide the outcome. Recheck the outbox before the next registry operation.
+        self._delivery_pending = True
+        self._station_store.record_receipt(receipt_id, {
+            **metadata, "request": request.model_dump(mode="json"), "warnings": warnings,
+            "previous_candidate": previous, "event_offset": offset, "separator": separator,
+            "event": {"timestamp": _now_ms(), "candidate_id": candidate.candidate_id, "event_type": event_type,
+                      "payload": candidate.model_dump(mode="json")},
+        })
 
     @contextmanager
     def _reconciled(self):
         with self._lock:
-            self._deliver_replacements_locked()
+            self._deliver_receipts_locked()
             yield
 
     def _append_event_locked(self, event_type: str, candidate_id: str, payload: dict[str, Any]) -> None:
@@ -315,9 +381,13 @@ class FleetCandidateRegistry:
             "candidate_id": candidate_id,
             "payload": payload,
         }
-        with self.events_path.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(event, sort_keys=True))
-            stream.write("\n")
+        with self.events_path.open("a+b") as stream:
+            # Preserve an older journal ending without a newline.
+            if stream.seek(0, os.SEEK_END):
+                stream.seek(-1, os.SEEK_END)
+                if stream.read(1) != b"\n":
+                    stream.write(b"\n")
+            stream.write((json.dumps(event, sort_keys=True) + "\n").encode("utf-8"))
 
     def _candidate_key_seed(self, *, runtime_mode: Optional[str], node_uuid: Optional[str], hw_id: Optional[str]) -> str:
         base_id = node_uuid or (f"hw-{hw_id}" if hw_id else None) or f"candidate-{uuid.uuid4().hex[:8]}"
@@ -764,66 +834,61 @@ class FleetCandidateRegistry:
         save_config,
         validate_and_process_config,
     ) -> tuple[FleetCandidateRecord, list[str]]:
-        with self._reconciled():
-            # Commit the fleet before publishing its physical enrollment record.
-            store = self._station_store
-            with store.transaction() if store is not None else nullcontext():
-                record = self._require_candidate_locked(candidate_id)
-                candidate_hw_id = _normalize_hw_id_int(record.get("hw_id"))
-                config_entries = list(load_config())
+        candidate, warnings, _ = self.submit_decision(
+            candidate_id, request, load_config=load_config, save_config=save_config,
+            validate_and_process_config=validate_and_process_config,
+        )
+        return candidate, warnings
 
-                if any(_normalize_string(entry.get("hw_id")) == str(candidate_hw_id) for entry in config_entries):
-                    raise FleetCandidateConflictError(f"hw_id {candidate_hw_id} is already enrolled in fleet config")
+    def _plan_accept_locked(self, record, request, config_entries, validate_and_process_config):
+        candidate_hw_id = _normalize_hw_id_int(record.get("hw_id"))
 
-                candidate_ip = self._resolve_candidate_address_locked(record, request.ip, request.endpoint_review, config_entries)
-                if not candidate_ip:
-                    raise FleetCandidateValidationError("Accepted candidate requires a control-plane IP")
+        if any(_normalize_string(entry.get("hw_id")) == str(candidate_hw_id) for entry in config_entries):
+            raise FleetCandidateConflictError(f"hw_id {candidate_hw_id} is already enrolled in fleet config")
 
-                new_entry = {
-                    "hw_id": candidate_hw_id,
-                    "pos_id": int(request.pos_id),
-                    "ip": candidate_ip,
-                    "mavlink_port": int(request.mavlink_port),
-                    "serial_port": request.serial_port,
-                    "baudrate": int(request.baudrate),
-                }
-                if request.color:
-                    new_entry["color"] = request.color
-                if request.notes:
-                    new_entry["notes"] = request.notes
+        candidate_ip = self._resolve_candidate_address_locked(record, request.ip, request.endpoint_review, config_entries)
+        if not candidate_ip:
+            raise FleetCandidateValidationError("Accepted candidate requires a control-plane IP")
 
-                report = validate_and_process_config([*config_entries, new_entry])
-                summary = report.get("summary", {})
-                if int(summary.get("duplicate_hw_ids_count", 0) or 0) > 0:
-                    raise FleetCandidateConflictError("Candidate acceptance would create duplicate hw_id entries")
-                if int(summary.get("duplicates_count", 0) or 0) > 0:
-                    raise FleetCandidateConflictError("Candidate acceptance would create duplicate pos_id assignments")
+        new_entry = {
+            "hw_id": candidate_hw_id,
+            "pos_id": int(request.pos_id),
+            "ip": candidate_ip,
+            "mavlink_port": int(request.mavlink_port),
+            "serial_port": request.serial_port,
+            "baudrate": int(request.baudrate),
+        }
+        if request.color:
+            new_entry["color"] = request.color
+        if request.notes:
+            new_entry["notes"] = request.notes
 
-                save_config(report["updated_config"])
+        report = validate_and_process_config([*config_entries, new_entry])
+        summary = report.get("summary", {})
+        if int(summary.get("duplicate_hw_ids_count", 0) or 0) > 0:
+            raise FleetCandidateConflictError("Candidate acceptance would create duplicate hw_id entries")
+        if int(summary.get("duplicates_count", 0) or 0) > 0:
+            raise FleetCandidateConflictError("Candidate acceptance would create duplicate pos_id assignments")
 
-            record["registration_state"] = FleetCandidateState.ACCEPTED.value
-            record["resolution"] = "accepted_as_new"
-            record["replacement_target_hw_id"] = None
-            record["replacement_target_pos_id"] = str(request.pos_id)
-            record["primary_control_ip"] = candidate_ip
-            record["conflict_reasons"] = []
-            if request.notes:
-                record["notes"] = request.notes
-
-            refreshed = self._refresh_candidate_state_locked(record, config_entries=report["updated_config"], now_ms=_now_ms())
-            self._store_candidate_locked(refreshed)
-            self._persist_state_locked()
-            self._append_event_locked("candidate.accepted", refreshed.candidate_id, refreshed.model_dump(mode="json"))
-
-            warnings = []
-            missing_trajectories = summary.get("missing_trajectories_count", 0) or 0
-            role_swaps = summary.get("role_swaps_count", 0) or 0
-            if missing_trajectories:
-                warnings.append(f"{missing_trajectories} trajectory file warning(s) remain after acceptance")
-            if role_swaps:
-                warnings.append(f"{role_swaps} role-swap warning(s) remain after acceptance")
-
-            return refreshed, warnings
+        record["registration_state"] = FleetCandidateState.ACCEPTED.value
+        record["resolution"] = "accepted_as_new"
+        record["replacement_target_hw_id"] = None
+        record["replacement_target_pos_id"] = str(request.pos_id)
+        record["primary_control_ip"] = candidate_ip
+        record["conflict_reasons"] = []
+        if request.notes:
+            record["notes"] = request.notes
+        refreshed = self._refresh_candidate_state_locked(
+            record, config_entries=report["updated_config"], now_ms=_now_ms(),
+        )
+        warnings = []
+        missing_trajectories = summary.get("missing_trajectories_count", 0) or 0
+        role_swaps = summary.get("role_swaps_count", 0) or 0
+        if missing_trajectories:
+            warnings.append(f"{missing_trajectories} trajectory file warning(s) remain after acceptance")
+        if role_swaps:
+            warnings.append(f"{role_swaps} role-swap warning(s) remain after acceptance")
+        return refreshed, warnings, report["updated_config"]
 
     def replace_candidate(
         self,
@@ -862,22 +927,13 @@ class FleetCandidateRegistry:
                     self._persist_state_locked()
                     self._append_event_locked("candidate.replaced", candidate.candidate_id, payload)
                 else:
-                    offset, separator = self._replacement_event_position()
-                    # Mark before the first write. An exception on either side of
-                    # COMMIT requires a fresh outbox check on the next request.
-                    self._replacement_pending = True
                     store.write("fleet", fleet)
                     store.write("swarm", swarm)
-                    store.record_receipt(receipt_id, {
-                        "request": request.model_dump(mode="json"), "warnings": warnings,
-                        "previous_candidate": previous, "event_offset": offset, "separator": separator,
-                        "event": {"timestamp": _now_ms(), "candidate_id": candidate.candidate_id,
-                                  "event_type": "candidate.replaced", "payload": payload},
-                    })
+                    self._stage_decision_locked(receipt_id, "candidate.replaced", previous, candidate, request, warnings)
             if store is not None:
                 from formation_watch import notify_formation_saved
                 notify_formation_saved()
-                self._deliver_replacements_locked()
+                self._deliver_receipts_locked()
             return candidate, warnings
 
     def _plan_replacement_locked(self, record, request, config_entries, load_swarm, validate_and_process_config):
@@ -971,77 +1027,69 @@ class FleetCandidateRegistry:
         save_config,
         validate_and_process_config,
     ) -> tuple[FleetCandidateRecord, list[str]]:
-        with self._reconciled():
-            # Commit the fleet before publishing its physical enrollment record.
-            store = self._station_store
-            with store.transaction() if store is not None else nullcontext():
-                record = self._require_candidate_locked(candidate_id)
-                candidate_hw_id = _normalize_hw_id_int(record.get("hw_id"))
-                config_entries = list(load_config())
+        candidate, warnings, _ = self.submit_decision(
+            candidate_id, request, load_config=load_config, save_config=save_config,
+            validate_and_process_config=validate_and_process_config,
+        )
+        return candidate, warnings
 
-                target_index = next(
-                    (idx for idx, entry in enumerate(config_entries) if _normalize_string(entry.get("hw_id")) == str(candidate_hw_id)),
-                    None,
-                )
-                if target_index is None:
-                    raise FleetCandidateNotFoundError(
-                        f"Fleet member hw_id {candidate_hw_id} not found for recovery"
-                    )
+    def _plan_recover_locked(self, record, request, config_entries, validate_and_process_config):
+        candidate_hw_id = _normalize_hw_id_int(record.get("hw_id"))
 
-                target_entry = dict(config_entries[target_index])
-                updated_entry = dict(target_entry)
-                resolved_ip = self._resolve_candidate_address_locked(
-                    record, request.ip, request.endpoint_review, config_entries, existing_hw_id=candidate_hw_id,
-                )
-                if resolved_ip:
-                    updated_entry["ip"] = resolved_ip
-                if request.mavlink_port is not None:
-                    updated_entry["mavlink_port"] = int(request.mavlink_port)
-                if request.serial_port is not None:
-                    updated_entry["serial_port"] = request.serial_port
-                if request.baudrate is not None:
-                    updated_entry["baudrate"] = int(request.baudrate)
-                if request.notes is not None:
-                    updated_entry["notes"] = request.notes
-
-                proposed_config = list(config_entries)
-                proposed_config[target_index] = updated_entry
-                report = validate_and_process_config(proposed_config)
-                summary = report.get("summary", {})
-                if int(summary.get("duplicate_hw_ids_count", 0) or 0) > 0:
-                    raise FleetCandidateConflictError("Recovery would create duplicate hw_id entries")
-                if int(summary.get("duplicates_count", 0) or 0) > 0:
-                    raise FleetCandidateConflictError("Recovery would create duplicate pos_id assignments")
-
-                save_config(report["updated_config"])
-
-            record["registration_state"] = FleetCandidateState.ACCEPTED.value
-            record["resolution"] = "recovered_existing"
-            record["replacement_target_hw_id"] = str(candidate_hw_id)
-            record["replacement_target_pos_id"] = _normalize_string(target_entry.get("pos_id"))
-            record["primary_control_ip"] = _normalize_ip(updated_entry.get("ip")) or record.get("primary_control_ip")
-            record["conflict_reasons"] = []
-            if request.notes:
-                record["notes"] = request.notes
-
-            refreshed = self._refresh_candidate_state_locked(
-                record,
-                config_entries=report["updated_config"],
-                now_ms=_now_ms(),
+        target_index = next(
+            (idx for idx, entry in enumerate(config_entries) if _normalize_string(entry.get("hw_id")) == str(candidate_hw_id)),
+            None,
+        )
+        if target_index is None:
+            raise FleetCandidateNotFoundError(
+                f"Fleet member hw_id {candidate_hw_id} not found for recovery"
             )
-            self._store_candidate_locked(refreshed)
-            self._persist_state_locked()
-            self._append_event_locked("candidate.recovered", refreshed.candidate_id, refreshed.model_dump(mode="json"))
 
-            warnings = []
-            missing_trajectories = summary.get("missing_trajectories_count", 0) or 0
-            role_swaps = summary.get("role_swaps_count", 0) or 0
-            if missing_trajectories:
-                warnings.append(f"{missing_trajectories} trajectory file warning(s) remain after recovery")
-            if role_swaps:
-                warnings.append(f"{role_swaps} role-swap warning(s) remain after recovery")
+        target_entry = dict(config_entries[target_index])
+        updated_entry = dict(target_entry)
+        resolved_ip = self._resolve_candidate_address_locked(
+            record, request.ip, request.endpoint_review, config_entries, existing_hw_id=candidate_hw_id,
+        )
+        if resolved_ip:
+            updated_entry["ip"] = resolved_ip
+        if request.mavlink_port is not None:
+            updated_entry["mavlink_port"] = int(request.mavlink_port)
+        if request.serial_port is not None:
+            updated_entry["serial_port"] = request.serial_port
+        if request.baudrate is not None:
+            updated_entry["baudrate"] = int(request.baudrate)
+        if request.notes is not None:
+            updated_entry["notes"] = request.notes
 
-            return refreshed, warnings
+        proposed_config = list(config_entries)
+        proposed_config[target_index] = updated_entry
+        report = validate_and_process_config(proposed_config)
+        summary = report.get("summary", {})
+        if int(summary.get("duplicate_hw_ids_count", 0) or 0) > 0:
+            raise FleetCandidateConflictError("Recovery would create duplicate hw_id entries")
+        if int(summary.get("duplicates_count", 0) or 0) > 0:
+            raise FleetCandidateConflictError("Recovery would create duplicate pos_id assignments")
+
+        record["registration_state"] = FleetCandidateState.ACCEPTED.value
+        record["resolution"] = "recovered_existing"
+        record["replacement_target_hw_id"] = str(candidate_hw_id)
+        record["replacement_target_pos_id"] = _normalize_string(target_entry.get("pos_id"))
+        record["primary_control_ip"] = _normalize_ip(updated_entry.get("ip")) or record.get("primary_control_ip")
+        record["conflict_reasons"] = []
+        if request.notes:
+            record["notes"] = request.notes
+
+        refreshed = self._refresh_candidate_state_locked(
+            record, config_entries=report["updated_config"], now_ms=_now_ms(),
+        )
+        warnings = []
+        missing_trajectories = summary.get("missing_trajectories_count", 0) or 0
+        role_swaps = summary.get("role_swaps_count", 0) or 0
+        if missing_trajectories:
+            warnings.append(f"{missing_trajectories} trajectory file warning(s) remain after recovery")
+        if role_swaps:
+            warnings.append(f"{role_swaps} role-swap warning(s) remain after recovery")
+        return refreshed, warnings, report["updated_config"]
 
     def update_candidate_state(
         self,

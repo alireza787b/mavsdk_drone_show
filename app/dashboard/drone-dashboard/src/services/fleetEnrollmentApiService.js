@@ -30,6 +30,10 @@ export async function getFleetCandidate(candidateId) {
   return fetchGcsResource(buildFleetCandidateUrl(candidateId));
 }
 
+export function getEnrollmentDecision(candidateId, requestId) {
+  return fetchGcsResource(buildFleetCandidateUrl(candidateId, '/decisions/' + encodeURIComponent(requestId)));
+}
+
 export async function announceFleetCandidate(payload) {
   return postGcsResource(buildFleetCandidateUrl('', '/announce'), payload);
 }

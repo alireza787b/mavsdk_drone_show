@@ -54,6 +54,7 @@ def _candidate_record(**overrides):
 
 def _make_deps():
     return SimpleNamespace(
+        active_station_store=lambda: None,
         Params=SimpleNamespace(GIT_AUTO_PUSH=False),
         BASE_DIR="/tmp/mds",
         git_operations=lambda *args, **kwargs: {"status": "skipped"},
@@ -259,3 +260,47 @@ def test_fleet_candidates_router_saves_even_with_old_git_flag():
     assert body["status"] == "success"
     assert body["git_result"] is None
     assert body["post_sync"]["mode"] == "verify_aircraft"
+
+
+def test_check_decision_uses_an_uncached_typed_missing_response():
+    from uuid import uuid4
+    from fleet_candidates import FleetCandidateNotFoundError
+    deps = _make_deps()
+    lookup = Mock(return_value=None)
+    deps.fleet_candidate_registry = SimpleNamespace(get_decision_receipt=lookup)
+    app = FastAPI()
+    app.include_router(create_fleet_candidates_router(deps))
+    key = uuid4()
+    url = f"/api/v1/fleet/candidates/node-101/decisions/{key}"
+    with TestClient(app) as client:
+        missing = client.get(url)
+        assert missing.status_code == 404 and missing.headers["cache-control"] == "no-store"
+        assert missing.json()["detail"] == {"code": "enrollment_decision_not_found"}
+        lookup.return_value = {"request_id": key, "candidate_id": "node-101", "action": "recover"}
+        saved = client.get(url)
+        assert saved.status_code == 200 and saved.headers["cache-control"] == "no-store"
+        assert saved.json()["request_id"] == str(key) and saved.json()["action"] == "recover"
+        lookup.side_effect = FleetCandidateNotFoundError("candidate unavailable")
+        unknown = client.get(url)
+        assert unknown.status_code == 404 and isinstance(unknown.json()["detail"], str)
+
+
+def test_replayed_decision_does_not_reapply_project_or_runtime_changes(monkeypatch):
+    from uuid import uuid4
+    from api_routes import fleet_candidates as routes
+    deps = _make_deps()
+    candidate = _candidate_record(registration_state=FleetCandidateState.ACCEPTED)
+    deps.submit_fleet_decision = Mock(side_effect=[(candidate, [], False), (candidate, [], True)])
+    project = Mock()
+    monkeypatch.setattr(routes, "project_actor", lambda request: "operator")
+    monkeypatch.setattr(routes, "save_enrolled_definition", project)
+    app = FastAPI()
+    app.include_router(create_fleet_candidates_router(deps))
+    with TestClient(app) as client:
+        key = str(uuid4())
+        for _ in range(2):
+            response = client.post("/api/v1/fleet/candidates/hw-101/recover",
+                                   json={"request_id": key}, headers={"X-Project-Review": "reviewed"})
+            assert response.status_code == 200
+    project.assert_called_once()
+    deps.reconcile_background_services.assert_awaited_once()

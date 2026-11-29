@@ -223,23 +223,29 @@ class ActiveStationStore:
 
     def record_receipt(self, receipt_id: str, payload: dict) -> None:
         if not isinstance(receipt_id, str) or not receipt_id or not isinstance(payload, dict):
-            raise ValueError("Expected a replacement receipt ID and JSON object")
+            raise ValueError("Expected a decision receipt ID and JSON object")
         encoded = canonical_bytes(payload).decode("utf-8")
         with self._scope(write=True) as db:
             previous = db.execute("SELECT payload FROM replacement_receipts WHERE id=?", (receipt_id,)).fetchone()
             if previous is None:
                 db.execute("INSERT INTO replacement_receipts VALUES (?,?,1)", (receipt_id, encoded))
             elif previous != (encoded,):
-                raise ValueError("Replacement receipt ID already identifies a different operation")
+                raise ValueError("Enrollment receipt ID already identifies a different operation")
 
     def read_receipt(self, receipt_id: str) -> dict | None:
         with self._scope(write=False) as db:
             row = db.execute("SELECT payload FROM replacement_receipts WHERE id=?", (receipt_id,)).fetchone()
             return None if row is None else decode_json(row[0])
 
-    def has_replacement_history(self) -> bool:
+    def has_decision_history(self) -> bool:
         with self._scope(write=False) as db:
             return db.execute("SELECT 1 FROM replacement_receipts LIMIT 1").fetchone() is not None
+
+    # Kept for older station bootstrap callers. The table now stores every
+    # durable enrollment decision, while its original name remains part of the
+    # on-disk schema and therefore cannot be renamed during a live upgrade.
+    def has_replacement_history(self) -> bool:
+        return self.has_decision_history()
 
     def pending_receipts(self) -> dict[str, dict]:
         with self._scope(write=False) as db:

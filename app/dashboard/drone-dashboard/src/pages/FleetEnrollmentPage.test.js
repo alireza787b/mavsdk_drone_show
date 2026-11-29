@@ -5,6 +5,7 @@ import FleetEnrollmentPage from './FleetEnrollmentPage';
 import useFetch from '../hooks/useFetch';
 import {
   acceptFleetCandidate,
+  getEnrollmentDecision,
   ignoreFleetCandidate,
   recoverFleetCandidate,
   rejectFleetCandidate,
@@ -12,10 +13,13 @@ import {
 } from '../services/fleetEnrollmentApiService';
 
 jest.mock('../hooks/useFetch');
+jest.mock('../utilities/browserUuid', () => ({ browserUuid: () => 'dec15100-6666-4000-8888-000000000101' }));
+jest.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { username: 'practice' } }) }));
 jest.mock('../services/fleetEnrollmentApiService', () => ({
   acceptFleetCandidate: jest.fn(),
   enrollmentDefinitionPath: id => '/api/v1/fleet/candidates/'+id+'/project-definition',
   finishEnrollmentDefinition: jest.fn(),
+  getEnrollmentDecision: jest.fn(),
   ignoreFleetCandidate: jest.fn(),
   recoverFleetCandidate: jest.fn(),
   rejectFleetCandidate: jest.fn(),
@@ -52,16 +56,17 @@ const interfaceCandidate = {
 describe('FleetEnrollmentPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    sessionStorage.clear();
   });
 
-  function mockFetch({ candidates, config, project }) {
+  function mockFetch({ candidates, config, project, replay = false }) {
     useFetch.mockImplementation((endpoint) => {
       if (String(endpoint).includes('/project-definition')) {
         return { data: project || {state:'no_project'}, loading:false, error:null };
       }
       if (String(endpoint).startsWith('fleetCandidates')) {
         return {
-          data: { candidates },
+          data: { candidates, decision_replay_supported: replay },
           loading: false,
           error: null,
         };
@@ -76,6 +81,46 @@ describe('FleetEnrollmentPage', () => {
       return { data: null, loading: false, error: null };
     });
   }
+
+  test.each(['saved', 'missing', 'unknown'])('interrupted decision survives reload (%s)', async outcome => {
+    const candidate = {...interfaceCandidate, endpoint_report: undefined, endpoint_observation_supported: false,
+      primary_control_ip: '192.0.2.101'};
+    mockFetch({ candidates: [candidate], config: [], replay: true });
+    acceptFleetCandidate.mockRejectedValueOnce(new Error('Lost reply'));
+    const first = renderPage();
+    fireEvent.click(screen.getByRole('button', {name: 'Enroll aircraft'}));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Enroll aircraft'}));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(acceptFleetCandidate).toHaveBeenCalledTimes(1);
+    const [candidateId, payload, review] = acceptFleetCandidate.mock.calls[0];
+    expect(payload.request_id).toMatch(/^[0-9a-f-]{36}$/);
+    first.unmount();
+    renderPage();
+    const check = await screen.findByRole('button', {name:'Check save'});
+    expect(acceptFleetCandidate).toHaveBeenCalledTimes(1);
+    if (outcome === 'saved') {
+      getEnrollmentDecision.mockResolvedValueOnce({data: {request_id:payload.request_id, candidate_id:candidateId, action:'accept', warnings:['Slot 12 has no trajectory.']}});
+    } else {
+      getEnrollmentDecision.mockRejectedValueOnce({response:{status:404, data:{
+        detail: outcome === 'missing' ? {code:'enrollment_decision_not_found'} : 'Candidate unavailable',
+      }}});
+    }
+    fireEvent.click(check);
+    expect(getEnrollmentDecision).toHaveBeenCalledWith(candidateId, payload.request_id);
+    if (outcome === 'missing') {
+      const retry = await screen.findByRole('button', {name:'Retry save'});
+      expect(acceptFleetCandidate).toHaveBeenCalledTimes(1);
+      acceptFleetCandidate.mockResolvedValueOnce({data:{warnings:[],message:'Saved'}});
+      fireEvent.click(retry);
+      await waitFor(() => expect(retry).not.toBeInTheDocument());
+      expect(acceptFleetCandidate).toHaveBeenNthCalledWith(2, candidateId, payload, review);
+    } else {
+      await screen.findByText(outcome === 'saved' ? /Enrollment recorded/ : 'Candidate unavailable');
+      if (outcome === 'saved') expect(screen.getByText('1 item to review')).toBeVisible();
+      expect(screen.queryByRole('button', {name:'Retry save'})).not.toBeInTheDocument();
+      expect(acceptFleetCandidate).toHaveBeenCalledTimes(1);
+    }
+  });
 
   test('shows recovery guidance when candidate hw_id already exists in fleet config', () => {
     mockFetch({

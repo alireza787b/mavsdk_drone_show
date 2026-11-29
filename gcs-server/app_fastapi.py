@@ -508,6 +508,13 @@ def announce_fleet_candidate(payload: FleetCandidateAnnounceRequest):
     return fleet_candidate_registry.announce_candidate(payload, load_config=load_config)
 
 
+def submit_fleet_decision(candidate_id, payload):
+    return fleet_candidate_registry.submit_decision(
+        candidate_id, payload, load_config=load_config, save_config=save_config,
+        validate_and_process_config=validate_and_process_config,
+    )
+
+
 def accept_fleet_candidate(candidate_id: str, payload: FleetCandidateAcceptRequest):
     """Accept a candidate as a new fleet member."""
     return fleet_candidate_registry.accept_candidate(
