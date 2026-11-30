@@ -57,10 +57,39 @@ The registry retains the station’s physical identity decision. If the project 
 
 ![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)
 
-This ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. Use maintenance transfer for larger projects. Authored swarm trajectories and parameter profiles still use their existing storage. Recover station credentials and history separately. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)
+This ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. For a larger ZIP or expanded project, follow [Transfer a large project](#transfer-a-large-project). Authored swarm trajectories and parameter profiles still use their existing storage. Recover station credentials and history separately. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)
 
 ![Mission Config restore review with the show filename and slot count](../assets/operator-workspaces/project-show-restore-review.png)
 
+
+### Transfer a large project
+
+Use the station terminal when Mission Config reports the 256 MiB browser limit. The project format accepts up to 1 GiB of referenced objects in total, with a maximum of 256 MiB per object and a 1 MiB manifest. Allow space for the ZIP on the source and for the ZIP and its imported objects on the destination.
+
+Run these commands in the installed MDS checkout with the GCS service account and its Python environment. Use the station's configured `MDS_DATA_ROOT`, or pass `--data-root /absolute/path` for its external data directory. Choose the correct mode on each station. This example uses REAL.
+
+1. **Export on the source station.** Choose a new ZIP filename. The command exports the current project, checks the objects as it writes and prints the snapshot digest.
+
+   ```bash
+   python tools/mds_station_data.py project-export --mode real --output team-project.zip
+   ```
+
+2. **Copy and review on the destination station.** Transfer the ZIP through your usual file-transfer channel. On the destination, write a review receipt and open it before restoring. Check the backup name, aircraft count, `current_project`, mode and `source_snapshot_digest`. The digest should match the source station's export. To verify a file on its own, omit `--mode`.
+
+   ```bash
+   python tools/mds_station_data.py project-verify --mode real --bundle team-project.zip --json > team-review.json
+   cat team-review.json
+   ```
+
+3. **Restore the reviewed copy.** Use the receipt from step 2. Mission Config opens the restored design. The previous project remains available under **Backup → Restore previous setup**. Physical enrollment and installed aircraft packages are managed separately.
+
+   ```bash
+   python tools/mds_station_data.py project-restore --mode real --bundle team-project.zip --review team-review.json
+   ```
+
+If the reply was lost, rerun step 3 with the same ZIP and receipt. If the ZIP or destination changed, inspect the current project and repeat the review before deciding to restore. For an empty replacement host, the installer accepts the project directly. [First station project](gcs-setup.md#first-station-project)
+
+### Active station edits
 
 **Save station changes** in the station tools at `/mission-config?station=1` updates the active GCS fleet. Design Swarm’s **Apply plan** updates the active formation. On a station prepared for SQLite both saves go to its external station database. Existing file-based installations use their configured station files. [Station storage and rollback](runtime-config-sources.md#active-fleet-and-formation) · [Station file format](config-json-format.md)
 

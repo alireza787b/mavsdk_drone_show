@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Initialize, migrate or export a stopped station's local project data."""
+"""Maintain station configuration and transfer portable project backups."""
 from __future__ import annotations
 
 import argparse
@@ -32,6 +32,7 @@ from src.project_data.station_sources import _csv_rows, _directory, _identity, _
 from src.project_data.service import ProjectService
 from src.project_data.workspace import choose_workspace, read_workspace
 from src.smart_swarm_contract import SwarmMember
+from tools.mds_project_transfer import COMMANDS as PROJECT_COMMANDS, add_project_commands, run_project_command
 
 _DOMAINS = {"fleet": ("config", "drones"), "swarm": ("swarm", "assignments")}
 _ORIGIN = "data/origin.json"
@@ -394,6 +395,7 @@ def main(argv=None):
     for sub in (initialize, prepare, upgrade, export):
         sub.add_argument("--mode", choices=("sitl", "real"), required=True)
         sub.add_argument("--data-root", type=Path, help="override MDS_DATA_ROOT with an absolute external path")
+    add_project_commands(commands)
     args = parser.parse_args(argv)
     try:
         if args.command == "verify-config":
@@ -409,6 +411,12 @@ def main(argv=None):
         env = dict(os.environ)
         if args.data_root is not None:
             env["MDS_DATA_ROOT"] = str(args.data_root)
+        if args.command in PROJECT_COMMANDS:
+            if args.mode is None and args.data_root is not None:
+                parser.error("--data-root requires --mode")
+            paths = ProjectPaths.resolve(code_root=CODE_ROOT, mode=args.mode, environ=env) if args.mode else None
+            run_project_command(args, paths)
+            return 0
         paths = ProjectPaths.resolve(code_root=CODE_ROOT, mode=args.mode, environ=env)
         if args.command == "initialize":
             report = initialize_station(paths, restore_bundle=args.restore_bundle)
@@ -425,7 +433,7 @@ def main(argv=None):
         else:
             action = prepare_station if args.command == "prepare" else upgrade_station
             path = action(args.station_root, paths)
-    except (OSError, ValueError, sqlite3.Error, csv.Error, RuntimeError) as exc:
+    except (OSError, ValueError, sqlite3.Error, csv.Error, RuntimeError, LookupError) as exc:
         parser.exit(1, f"Station maintenance failed: {exc}\n")
     print(path)
     return 0

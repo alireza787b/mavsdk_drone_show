@@ -1,10 +1,31 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FaFileImport, FaUndo } from 'react-icons/fa';
-import { getCurrentProject, importProjectCopy, previewProjectBackup, PROJECT_TRANSFER_LIMIT_MIB } from '../../services/gcsApiService';
+import { FaDownload, FaFileImport, FaUndo } from 'react-icons/fa';
+import { downloadProjectBundle, getCurrentProject, importProjectCopy, previewProjectBackup, PROJECT_TRANSFER_LIMIT_MIB } from '../../services/gcsApiService';
 import { browserUuid } from '../../utilities/browserUuid';
 import { ConfirmDialog } from '../ui';
 
 const maxBytes = PROJECT_TRANSFER_LIMIT_MIB * 1024 * 1024;
+
+const browserSizeLimit = Symbol('browserSizeLimit');
+
+function saveZip(blob, name) {
+  if (blob?.type !== 'application/zip' || !blob.size) throw new Error('Invalid project download');
+  const slug = name
+    .replace(/[^\p{L}\p{N}_.-]+/gu, '-')
+    .replace(/^[.-]+|[.-]+$/g, '')
+    .slice(0, 64);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  try {
+    link.href = url;
+    link.download = 'mds-' + (slug || 'project') + '.zip';
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
 
 export default function ProjectImport({
   workspace,
@@ -12,15 +33,13 @@ export default function ProjectImport({
   onSelected,
   onClose,
   onWorkspaceChanged,
-  exportControl,
-  exportMessage,
   onCompare,
 }) {
   const [station, setStation] = useState(null);
   const [file, setFile] = useState(null);
   const [review, setReview] = useState(null);
   const [previous, setPrevious] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [attempt, setAttempt] = useState(0);
   const picker = useRef(null);
@@ -41,19 +60,41 @@ export default function ProjectImport({
     return () => request.abort();
   }, [mode, workspace.project?.project_id, attempt]);
 
+  async function download() {
+    if (!station?.project || busy) return;
+    const signal = controller.current.signal;
+    setBusy('Exporting backup…');
+    setMessage('');
+    try {
+      const { data } = await downloadProjectBundle(station.project.project_id, signal);
+      if (signal.aborted) return;
+      saveZip(data, station.project.name);
+      setMessage('Download started');
+    } catch (error) {
+      if (!signal.aborted)
+        setMessage(error.response?.status === 413 ? browserSizeLimit : 'Download failed. Try again.');
+    } finally {
+      if (!signal.aborted) setBusy('');
+    }
+  }
+
   async function inspect(event) {
     const selection = event.target.files?.[0];
     event.target.value = '';
-    if (!selection) return;
+    if (!selection || busy) return;
     setMessage('');
     setFile(null);
     setReview(null);
-    if (!/\.zip$/i.test(selection.name) || !selection.size || selection.size > maxBytes) {
-      setMessage(`Choose an MDS project ZIP up to ${PROJECT_TRANSFER_LIMIT_MIB} MiB.`);
+    if (!/\.zip$/i.test(selection.name) || !selection.size) {
+      setMessage('Choose a nonempty MDS project ZIP.');
+      return;
+    }
+    if (selection.size > maxBytes) {
+      setMessage(browserSizeLimit);
       return;
     }
     const signal = controller.current.signal;
-    setBusy(true);
+    setBusy('Checking backup…');
     try {
       const { data } = await previewProjectBackup(selection, signal);
       if (signal.aborted) return;
@@ -71,16 +112,16 @@ export default function ProjectImport({
       if (!signal.aborted)
         setMessage(
           error.response?.status === 413
-            ? `Backup exceeds the ${PROJECT_TRANSFER_LIMIT_MIB} MiB transfer limit.`
+            ? browserSizeLimit
             : 'Could not read this backup. Choose an exported MDS project ZIP.'
         );
     } finally {
-      if (!signal.aborted) setBusy(false);
+      if (!signal.aborted) setBusy('');
     }
   }
   async function confirm() {
     if (!station || busy) return;
-    setBusy(true);
+    setBusy('Restoring setup…');
     setMessage('');
     try {
       if (previous) {
@@ -104,7 +145,7 @@ export default function ProjectImport({
     } catch {
       setMessage('Could not prepare the restore. Reopen Backup and try again.');
     } finally {
-      if (!controller.current.signal.aborted) setBusy(false);
+      if (!controller.current.signal.aborted) setBusy('');
     }
   }
   const reviewing = Boolean(review || previous);
@@ -121,7 +162,8 @@ export default function ProjectImport({
               ? 'Backup'
               : 'Restore backup'
       }
-      busy={busy}
+      busy={Boolean(busy)}
+      allowDismissWhileBusy={!reviewing}
       cancelLabel={reviewing ? 'Cancel' : 'Close'}
       confirmLabel="Restore"
       onCancel={onClose}
@@ -166,7 +208,11 @@ export default function ProjectImport({
             </>
           ) : (
             <div className="project-backup-actions">
-              {exportControl}
+              {workspace.project && (
+                <button type="button" className="project-backup-action" disabled={!station || busy} onClick={download}>
+                  <FaDownload aria-hidden="true" /> Export backup
+                </button>
+              )}
               <button
                 type="button"
                 className="project-backup-action"
@@ -176,19 +222,28 @@ export default function ProjectImport({
                 <FaFileImport aria-hidden="true" /> Choose backup ZIP
               </button>
               {station?.previous && (
-                <button type="button" className="project-backup-action" onClick={() => setPrevious(true)}>
+                <button type="button" className="project-backup-action" disabled={busy} onClick={() => { setMessage(''); setPrevious(true); }}>
                   <FaUndo aria-hidden="true" /> Restore previous setup
                 </button>
               )}
               {onCompare && (
-                <button type="button" className="project-action" onClick={onCompare}>
+                <button type="button" className="project-action" disabled={busy} onClick={onCompare}>
                   Compare station files
                 </button>
               )}
             </div>
           )}
-          {busy && <p role="status">Working…</p>}
-          {(message || exportMessage) && <p role="status">{message || exportMessage}</p>}
+          {busy && <p role="status">{busy}</p>}
+          {message === browserSizeLimit ? (
+            <>
+              <p role="status">Backup exceeds the {PROJECT_TRANSFER_LIMIT_MIB} MiB browser limit.</p>
+              <details className="project-transfer-help">
+                <summary>Transfer on the station</summary>
+                <p>Open the installed MDS guide <code>docs/guides/project-setup.md</code> at “Transfer a large project”.</p>
+                <p>Use <code>project-export</code> on the source station, then <code>project-verify</code> and <code>project-restore</code> on the destination.</p>
+              </details>
+            </>
+          ) : message && <p role="status">{message}</p>}
           {!station && message && (
             <button
               type="button"

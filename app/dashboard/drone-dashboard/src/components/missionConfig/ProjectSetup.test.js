@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import ProjectSetup from './ProjectSetup';
 import {
-  computeOriginResponse, fetchBlobGcsResource, fetchGcsResource, getCurrentProject, getProjectImport, getSavedConfiguration, importProjectCopy,
+  computeOriginResponse, downloadProjectBundle, fetchBlobGcsResource, fetchGcsResource, getCurrentProject, getProjectImport, getSavedConfiguration, importProjectCopy,
   previewProjectBackup, selectCurrentProject,
   saveProjectConfiguration,
 } from '../../services/gcsApiService';
@@ -13,7 +13,7 @@ jest.mock('../../services/gcsApiService', () => ({
   GCS_ROUTE_KEYS: { projectLibrary: 'projectLibrary', originShowSlots: 'originShowSlots' },
   buildGcsUrl: path => 'http://station.local' + path,
   fetchBlobGcsResource: jest.fn(), getCurrentProject:jest.fn(), selectCurrentProject:jest.fn(), previewProjectBackup:jest.fn(),
-  computeOriginResponse: jest.fn(), fetchGcsResource: jest.fn(), getProjectImport: jest.fn(), importProjectCopy: jest.fn(),
+  computeOriginResponse: jest.fn(), downloadProjectBundle: jest.fn(), fetchGcsResource: jest.fn(), getProjectImport: jest.fn(), importProjectCopy: jest.fn(),
   getSavedConfiguration: jest.fn(), saveProjectConfiguration: jest.fn(),
 }));
 jest.mock('../../utilities/browserUuid', () => ({ browserUuid: () => '5f74e382-87b0-479e-bffe-1479aee304c5' }));
@@ -393,6 +393,49 @@ it('saves a new project member independently of enrollment',async()=>{
   await waitFor(()=>expect(saveProjectConfiguration).toHaveBeenCalledWith(id,{...base,fleet:[...base.fleet,
     {hw_id:3,pos_id:1,ip:'192.0.2.3',mavlink_port:14553}]},'"rev-1"'));
   expect(await screen.findByRole('button',{name:'Details for aircraft 3'})).toHaveAttribute('aria-expanded','true');
+});
+
+it('gives station-transfer instructions for an oversized ZIP before uploading it', async () => {
+  editor();
+  fireEvent.click(await screen.findByRole('button', { name: 'Backup' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Backup' }));
+  const input = dialog.getByLabelText('Project backup ZIP');
+  const file = new File(['fixture'], 'large.zip');
+  Object.defineProperty(file, 'size', { value: 256 * 1024 * 1024 + 1 });
+  fireEvent.change(input, { target: { files: [file] } });
+  expect(dialog.getByText(/256 MiB browser limit/)).toBeVisible();
+  fireEvent.click(dialog.getByText('Transfer on the station'));
+  expect(dialog.getByText('docs/guides/project-setup.md')).toBeVisible();
+  expect(previewProjectBackup).not.toHaveBeenCalled();
+
+  previewProjectBackup.mockRejectedValueOnce(failure(422));
+  fireEvent.change(input, { target: { files: [new File(['fixture'], 'malformed.zip')] } });
+  expect(await dialog.findByText(/Could not read this backup/)).toBeVisible();
+  expect(dialog.queryByText('Transfer on the station')).toBeNull();
+  expect(importProjectCopy).not.toHaveBeenCalled();
+});
+
+it('handles a server size limit on export and on expanded import in the same dialog', async () => {
+  let rejectExport;
+  downloadProjectBundle.mockImplementation(() => new Promise((resolve, reject) => { rejectExport = reject; }));
+  previewProjectBackup.mockRejectedValueOnce(failure(413));
+  editor();
+  fireEvent.click(await screen.findByRole('button', { name: 'Backup' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Backup' }));
+  const download = dialog.getByRole('button', { name: 'Export backup' });
+  await waitFor(() => expect(download).toBeEnabled());
+  fireEvent.click(download);
+  expect(dialog.getByText('Exporting backup…')).toBeVisible();
+  expect(dialog.getByRole('button', { name: 'Choose backup ZIP' })).toBeDisabled();
+  rejectExport(failure(413));
+  expect(await dialog.findByText(/256 MiB browser limit/)).toBeVisible();
+  expect(downloadProjectBundle).toHaveBeenCalledWith(id, expect.any(AbortSignal));
+
+  const file = new File(['fixture'], 'compressed.zip');
+  fireEvent.change(dialog.getByLabelText('Project backup ZIP'), { target: { files: [file] } });
+  expect(previewProjectBackup).toHaveBeenCalledWith(file, expect.any(AbortSignal));
+  expect(await dialog.findByText('Transfer on the station')).toBeVisible();
+  expect(selectCurrentProject).not.toHaveBeenCalled();
 });
 
 it('previews a backup without writing, and restores using the reviewed file and station version',async()=>{

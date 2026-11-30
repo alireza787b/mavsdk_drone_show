@@ -46,6 +46,20 @@ Project-library edits create revisions here. Downloading an exported project and
 station creates an independent copy there. The operational station setup is separate.
 Changing the storage path requires restarting the GCS with the intended catalog and assets in place.
 
+### What moves to another GCS
+
+| What the operator changes | What a project ZIP carries |
+| --- | --- |
+| Mission Config aircraft definitions, formation, origin and additional fields | The saved plan and its referenced assets. The destination retains its own active station setup. |
+| Skybrush and Custom Show in Design / Setup | The saved sources, measurements and preview assets, including processed trajectories for the Skybrush show. The Operate tab reads the locally installed package. |
+| A named planner route, Swarm Trajectory layout or generated package | These have separate browser and station storage. Use the workspace's available exports and retain its station files. |
+| Parameters, Environment, Wi-Fi and MAVLink | Use the settings workflow's supported export and the installation backup for its host-specific configuration. These settings are outside the current project ZIP. |
+| Physical enrollment, host identity, credentials, histories and ULogs | These belong to the installation. Keep their recovery copies with the station owner. |
+
+The project ZIP can be restored during first install or from Mission Config. Large backups have a verified station-to-station CLI path. [Export or restore](project-setup.md#export-or-restore)
+
+Project save, station apply and aircraft readback are separate operations. Check the device's effective state before reporting that an aircraft is current. MDS ships stock samples and software defaults. User edits to saved project resources live in the external store.
+
 ## Active fleet and formation
 
 Fresh GCS bootstrap selects `MDS_ACTIVE_CONFIG_BACKEND=sqlite` in the host environment. The legacy default when the key is absent is `files`. Existing file-backed stations can migrate explicitly using the procedure below. The GCS then reads and writes `<MDS_DATA_ROOT>/<real|sitl>/station/active.sqlite3`. The database owns the active fleet, formation and explicit station origin for the selected mode. The project plan has its own revision history. The enrollment registry and event journal stay with the installation.

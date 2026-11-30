@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { FaArchive, FaCheck, FaDownload, FaPen, FaPlus, FaSave, FaSearch } from 'react-icons/fa';
+import { FaArchive, FaCheck, FaPen, FaPlus, FaSave, FaSearch } from 'react-icons/fa';
 import {
-  downloadProjectBundle,
   getCurrentProject,
   getSavedConfiguration,
   saveProjectConfiguration,
@@ -21,25 +20,6 @@ import {
   unchangedAircraftInput,
   validateAircraftEdits,
 } from './projectAircraftFields';
-
-function saveZip(blob, name) {
-  if (blob?.type !== 'application/zip' || !blob.size) throw new Error('Invalid project download');
-  const slug = name
-    .replace(/[^\p{L}\p{N}_.-]+/gu, '-')
-    .replace(/^[.-]+|[.-]+$/g, '')
-    .slice(0, 64);
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  try {
-    link.href = url;
-    link.download = 'mds-' + (slug || 'project') + '.zip';
-    document.body.appendChild(link);
-    link.click();
-  } finally {
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-}
 
 export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onSelected, onWorkspaceChanged }) {
   const project = workspace.project;
@@ -118,13 +98,7 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
     setMessage('');
     const signal = controller.current.signal;
     try {
-      if (action === 'download') {
-        const { data } = await downloadProjectBundle(id, signal);
-        if (!signal.aborted) {
-          saveZip(data, project.name);
-          setMessage('Download started');
-        }
-      } else if (action === 'review') {
+      if (action === 'review') {
         const current = await getCurrentProject(signal);
         if (signal.aborted) return;
         if (current.data.project?.project_id !== id) {
@@ -184,15 +158,11 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
         );
       } else {
         setMessage(
-          action === 'download'
-            ? status === 413
-              ? 'Project exceeds the browser download limit.'
-              : 'Download failed. Try again.'
-            : action === 'review'
-              ? 'Could not check the saved copy. Try again.'
-              : status === 413
-                ? 'This project exceeds the storage size limit.'
-                : 'Some setup fields were rejected. Check the values and additional field names.'
+          action === 'review'
+            ? 'Could not check the saved copy. Try again.'
+            : status === 413
+              ? 'This project exceeds the storage size limit.'
+              : 'Some setup fields were rejected. Check the values and additional field names.'
         );
       }
       return false;
@@ -438,17 +408,6 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
           onSelected={onSelected}
           onWorkspaceChanged={onWorkspaceChanged}
           onClose={() => setBackup(false)}
-          exportControl={
-            <button
-              type="button"
-              className="project-backup-action"
-              disabled={!!busy}
-              onClick={() => perform('download')}
-            >
-              <FaDownload aria-hidden="true" /> Export backup
-            </button>
-          }
-          exportMessage={message}
           onCompare={() => {
             setBackup(false);
             setCompare(true);

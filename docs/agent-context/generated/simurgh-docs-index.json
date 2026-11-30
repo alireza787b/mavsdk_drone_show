@@ -1,5 +1,5 @@
 {
-  "chunk_count": 913,
+  "chunk_count": 914,
   "chunks": [
     {
       "audience": "developer",
@@ -6779,7 +6779,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "e421423710870ef22e68789833b5e0f9b1e07407c4c702fbd801e0accd68e121",
+      "content_hash": "ef9f93b8d43b5a203b4f5175b38d0f7299146e19b5f10affd1bd589291ec4bb8",
       "heading": "Export or restore",
       "id": "mds.project_setup:005-01-export-or-restore",
       "links": [],
@@ -6792,15 +6792,15 @@
         "project",
         "configuration"
       ],
-      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThis ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. Use maintenance transfer for larger projects. Authored swarm trajectories and parameter profiles still use their existing storage. Recover station credentials and history separately. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)\n\n![Mission Config restore review with the show filename and slot count](../assets/operator-workspaces/project-show-restore-review.png)\n\n**Save station changes** in the station tools at `/mission-config?station=1` updates the active GCS fleet. Design Swarm’s **Apply plan** updates the active formation. On a station prepared for SQLite both saves go to its external station database. Existing file-based installations use their configured station files. [Station storage and rollback](runtime-config-sources.md#active-fleet-and-formation) · [Station file format](config-json-format.md)",
+      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThis ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. For a larger ZIP or expanded project, follow [Transfer a large project](#transfer-a-large-project). Authored swarm trajectories and parameter profiles still use their existing storage. Recover station credentials and history separately. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)\n\n![Mission Config restore review with the show filename and slot count](../assets/operator-workspaces/project-show-restore-review.png)",
       "title": "Mission Config"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "6b8b2e1bba336f46308b9faa49e089305f96077be5b152107993e74639e07a17",
-      "heading": "Export or restore",
-      "id": "mds.project_setup:005-02-export-or-restore",
+      "content_hash": "e69a1392904f87deac59db678bbdd2f03bbea3195ac576db455eb64adaa05469",
+      "heading": "Transfer a large project",
+      "id": "mds.project_setup:006-01-transfer-a-large-project",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -6811,7 +6811,26 @@
         "project",
         "configuration"
       ],
-      "text": "The station editor keeps your aircraft edits during background refreshes. If two editors change the same field, review the latest fleet before saving. For API clients, `GET /api/v1/config/fleet` returns the fleet’s ETag. Send that tag in `If-Match` on the fleet PUT to detect a conflicting save. HTTP 412 means the active fleet changed since the reviewed read.",
+      "text": "### Transfer a large project\n\nUse the station terminal when Mission Config reports the 256 MiB browser limit. The project format accepts up to 1 GiB of referenced objects in total, with a maximum of 256 MiB per object and a 1 MiB manifest. Allow space for the ZIP on the source and for the ZIP and its imported objects on the destination.\n\nRun these commands in the installed MDS checkout with the GCS service account and its Python environment. Use the station's configured `MDS_DATA_ROOT`, or pass `--data-root /absolute/path` for its external data directory. Choose the correct mode on each station. This example uses REAL.\n\n1. **Export on the source station.** Choose a new ZIP filename. The command exports the current project, checks the objects as it writes and prints the snapshot digest.\n\n ```bash\n python tools/mds_station_data.py project-export --mode real --output team-project.zip\n ```\n\n2. **Copy and review on the destination station.** Transfer the ZIP through your usual file-transfer channel. On the destination, write a review receipt and open it before restoring. Check the backup name, aircraft count, `current_project`, mode and `source_snapshot_digest`. The digest should match the source station's export. To verify a file on its own, omit `--mode`.\n\n ```bash\n python tools/mds_station_data.py project-verify --mode real --bundle team-project.zip --json > team-review.json\n cat team-review.json\n ```\n\n3. **Restore the reviewed copy.** Use the receipt from step 2. Mission Config opens the restored design. The previous project remains available under **Backup → Restore previous setup**. Physical enrollment and installed aircraft packages are managed separately.\n\n ```bash\n python tools/mds_station_data.py project-restore --mode real --bundle team-project.zip --review team-review.json\n ```\n\nIf the reply was lost, rerun step 3 with the same ZIP and receipt. If the ZIP or destination changed, inspect the current project and repeat the review before deciding to restore. For an empty replacement host, the installer accepts the project directly. [First station project](gcs-setup.md#first-station-project)",
+      "title": "Mission Config"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
+      "content_hash": "05d62d7b885205cd90683af8b1e0a5f8303b185770111aa0da415abf3dd40161",
+      "heading": "Active station edits",
+      "id": "mds.project_setup:007-01-active-station-edits",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/project-setup.md",
+      "resource_id": "mds.project_setup",
+      "route_hint": "/mission-config",
+      "summary": "Edit a saved project, review concurrent changes and transfer a copy between ground stations.",
+      "tags": [
+        "project",
+        "configuration"
+      ],
+      "text": "### Active station edits\n\n**Save station changes** in the station tools at `/mission-config?station=1` updates the active GCS fleet. Design Swarm’s **Apply plan** updates the active formation. On a station prepared for SQLite both saves go to its external station database. Existing file-based installations use their configured station files. [Station storage and rollback](runtime-config-sources.md#active-fleet-and-formation) · [Station file format](config-json-format.md)\n\nThe station editor keeps your aircraft edits during background refreshes. If two editors change the same field, review the latest fleet before saving. For API clients, `GET /api/v1/config/fleet` returns the fleet’s ETag. Send that tag in `If-Match` on the fleet PUT to detect a conflicting save. HTTP 412 means the active fleet changed since the reviewed read.",
       "title": "Mission Config"
     },
     {
@@ -18156,8 +18175,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "chunk_count": 8,
-      "content_hash": "c0930d5145551ef0e9e89bd8225b07ce2270e447b3537de60d34f7c95b2261a8",
+      "chunk_count": 9,
+      "content_hash": "994df2c67af9895a8c939aa12c4295e65cd3ef4e7f01cbb29da4026870de1580",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",

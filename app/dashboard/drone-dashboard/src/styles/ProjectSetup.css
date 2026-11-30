@@ -72,6 +72,8 @@
 .project-backup-action { border:0; border-bottom:1px solid var(--color-border-light); background:none; color:var(--color-text-primary); display:flex; align-items:center; text-align:left; gap:.7rem; padding:.75rem .4rem; font:inherit; cursor:pointer; min-height:44px; }
 .project-backup-action:hover { background:var(--color-bg-secondary); }
 .project-backup-action svg { color:var(--color-primary); }
+.project-transfer-help summary { cursor: pointer; color: var(--color-primary); }
+.project-transfer-help code { overflow-wrap: anywhere; }
 .project-restore-review { display:grid; grid-template-columns:auto 1fr; gap:.6rem 1rem; }
 .project-restore-review dd { margin:0; overflow-wrap:anywhere; }
 .project-restore-review dt, .project-empty-message { color:var(--color-text-secondary); }
