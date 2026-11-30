@@ -2309,10 +2309,13 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "76ea6d2b1d2062fe18cc30f7e41e98a10514971831b1af86a10a0c06490e892a",
+      "content_hash": "de88ba3cb501e14835263d729ec617eb1b1577b0f7191523d8a76683fed3ac7c",
       "heading": "Inspect a follower’s link",
       "id": "mds.smart_swarm_operator_workflow:011-01-inspect-a-follower-s-link",
-      "links": [],
+      "links": [
+        "https://docs.px4.io/v1.17/en/flight_modes_mc/return",
+        "https://docs.px4.io/v1.17/en/msg_docs/VehicleLocalPosition"
+      ],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
       "resource_id": "mds.smart_swarm_operator_workflow",
@@ -2324,7 +2327,7 @@
         "formation",
         "capture"
       ],
-      "text": "## Inspect a follower’s link\n\nIn **Operate**, the mark beside the leader ID shows the follower’s last reported\nupdate state. A clock means delayed, a broken link means missing, and a question\nmark means the observation is unavailable or expired. Select the follower to\nsee the sampled position and heading ages, longest update gap, and transport.\nUse **Session counts** for accepted, rejected, duplicate and fallback totals.\nSelecting a row only opens its details. The target selection stays in **To**.\n\n![Example follower reporting delayed updates in the aircraft inspector](../assets/smart-swarm/follower-link-details.png)",
+      "text": "## Inspect a follower’s link\n\n**Waiting for leader data** means the follower has yet to accept a motion update\nfrom its assigned leader. PX4 can already show Offboard at this point. Smart Swarm\nuses the leader’s live position and motion plus the follower’s own navigation origin\nto express global coordinates in the follower’s local frame. Each aircraft keeps\nits own PX4 home for Return. [PX4 local-position reference](https://docs.px4.io/v1.17/en/msg_docs/VehicleLocalPosition) · [PX4 multicopter Return](https://docs.px4.io/v1.17/en/flight_modes_mc/return)\n\nIn **Operate**, the mark beside the leader ID shows the follower’s last reported\nupdate state. A clock means delayed, a broken link means missing, and a question\nmark means the observation is unavailable or expired. Select the follower to\nsee the sampled position and heading ages, longest update gap, and transport.\nUse **Session counts** for accepted, rejected, duplicate and fallback totals.\nSelecting a row only opens its details. The target selection stays in **To**.\n\n![Example follower reporting delayed updates in the aircraft inspector](../assets/smart-swarm/follower-link-details.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -3314,7 +3317,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "e9a26aee1fd355f9b82aec8aabc95add82bdda255c86f7d450c0d05d69adc805",
+      "content_hash": "bff5874ad9668ad732f4a2609afa0a96b079686f8c158bd6d470f380c5dd39d7",
       "heading": "Synced",
       "id": "mds.fleet_ops:005-01-synced",
       "links": [],
@@ -3327,7 +3330,7 @@
         "fleet",
         "operations"
       ],
-      "text": "### Synced\n\nThe node reports the same revision as the GCS, a clean worktree and zero commits ahead or behind. Aircraft presence and flight readiness have their own indicators.\n\nAfter a confirmed apply, Fleet Ops waits for the exact target branch and\ncommit, a clean worktree, and zero ahead/behind drift. The bounded verification\nwindow defaults to 150 seconds through\n`MDS_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC`. That budget covers the node's startup\njitter, fetch/reset, post-sync validation, runtime reconcile, deferred restart,\nand final status polling. Nodes are checked concurrently, so the deadline is\nnot multiplied by fleet size. Override it only for a measured deployment path;\naccepted values are 30 through 900 seconds, and invalid or out-of-range values\nfall back to 150 seconds. Changing it requires a GCS restart.\n\nFleet Ops also surfaces the latest node-local git-sync runtime summary. If\n`service_reload_status=warning` and a deferred action ends in\n`manual_unit_update_required`, the repository sync succeeded but the node could\nnot install an updated systemd unit file with its current controlled sudoers.\nRerun the node installer or refresh sudoers before expecting service unit\nchanges to apply automatically.\n\nFor SITL containers, `service_reload_status=skipped` is expected. SITL does not\nown real-node systemd units inside the git-sync path, so Fleet Ops treats that\nstate as healthy/not applicable rather than drift.\n\nThe **Review software** filter covers more than commit mismatch. It includes repository\ndrift, node-local git-sync runtime warnings, and sidecar desired/applied hash\ndrift so a synced commit cannot hide an unapplied service or profile update.",
+      "text": "### Synced\n\nThe node reports the same revision as the GCS, a clean worktree and zero commits ahead or behind. Aircraft presence and flight readiness have their own indicators.\n\nAfter a confirmed apply, Fleet Ops waits for the exact target branch and\ncommit, a clean worktree, and zero ahead/behind drift. The bounded verification\nwindow defaults to 150 seconds through\n`MDS_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC`. That budget covers the node's startup\njitter, fetch/reset, post-sync validation, runtime reconcile, deferred restart,\nand final status polling. Nodes are checked concurrently, so the deadline is\nnot multiplied by fleet size. Override it only for a measured deployment path;\naccepted values are 30 through 900 seconds, and invalid or out-of-range values\nfall back to 150 seconds. Changing it requires a GCS restart.\n\nFleet Ops also surfaces the latest node-local git-sync runtime summary. If\n`service_reload_status=warning` and a deferred action ends in\n`manual_unit_update_required`, the repository sync succeeded but the node could\nnot install an updated systemd unit file with its current controlled sudoers.\nRerun the node installer or refresh sudoers before expecting service unit\nchanges to apply automatically.\n\nFor SITL containers, `service_reload_status=skipped` is expected. SITL does not\nown real-node systemd units inside the git-sync path, so Fleet Ops treats that\nstate as healthy/not applicable rather than drift.\n\nThe **Review software** filter shows confirmed repository differences. The\n**Attention** filter includes unconfirmed revisions, node-local git-sync\nruntime warnings, and managed sidecar configuration issues.",
       "title": "Fleet Ops guide"
     },
     {
@@ -3352,7 +3355,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "0979235d4b7f7e46af83d8cf0f4bf882a20e76b1181d3ed9d2a11c5f19c83cfb",
+      "content_hash": "b6e92e1a5942e30b68783b47819d3d50a37fe33bdbd30c82ded18d640c7fa3e0",
       "heading": "MAVLink",
       "id": "mds.fleet_ops:007-01-mavlink",
       "links": [],
@@ -3365,7 +3368,7 @@
         "fleet",
         "operations"
       ],
-      "text": "### MAVLink\n\nFor real nodes, this reports managed `mavlink-anywhere` posture when the node\nprovides it. For SITL, managed `mavlink-anywhere` is not expected because SITL\ncontainers use embedded `mavlink-routerd`.\n\nFleet Ops treats `config_hash_match=false` as sidecar drift even when the\nrouter service is active. That means the service may be running, but the last\nrecorded reconcile does not match the current desired sidecar ownership inputs.\nThe node also reports normalized sidecar contract fields when available:\n`tool`, `mode`, `service_state`, `installed_ref`, `desired_hash`,\n`applied_hash`, `local_hash`, `drift_state`, `profile_summary`, and\n`last_apply_result`. Detail dialogs show sanitized MAVLink input sources and\nfleet endpoints when the node has synced a release that reports them. These are\nsafe status fields; they do not contain Wi-Fi passwords, tokens, private keys,\nsecret-file paths, or raw profile bodies.",
+      "text": "### MAVLink\n\nFor real nodes, this reports managed `mavlink-anywhere` posture when the node\nprovides it. For SITL, managed `mavlink-anywhere` is not expected because SITL\ncontainers use embedded `mavlink-routerd`.\n\nFor fleet-managed MAVLink configurations, `config_hash_match=false` indicates\nsidecar drift even when the router service is active. It means the last\nrecorded reconcile differs from the current desired configuration.\nFor locally owned configurations, Fleet Ops shows **Locally managed** and\nreports router and dashboard service problems separately from the hash comparison.\nThe node also reports normalized sidecar contract fields when available:\n`tool`, `mode`, `service_state`, `installed_ref`, `desired_hash`,\n`applied_hash`, `local_hash`, `drift_state`, `profile_summary`, and\n`last_apply_result`. Detail dialogs show sanitized MAVLink input sources and\nfleet endpoints when the node has synced a release that reports them. These are\nsafe status fields; they do not contain Wi-Fi passwords, tokens, private keys,\nsecret-file paths, or raw profile bodies.",
       "title": "Fleet Ops guide"
     },
     {
@@ -17707,7 +17710,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "chunk_count": 16,
-      "content_hash": "a3e63bf7524540e18f76ce5eba388a0e038b99312d0ac528bab519bae6466660",
+      "content_hash": "a151e1863f0a45e69bc4ce1910f67b37bf9353da5ded2dac55851cbd6a7dca0d",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -17742,7 +17745,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "chunk_count": 12,
-      "content_hash": "569a541d059144b56ccbf67df3fb4b0382b01ba606749c6d093650ccc9dd4394",
+      "content_hash": "2b5fd4e1bc80116bf176dba6d21d0d2029ff1effc9f92219858c5ba25ebb70c8",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",

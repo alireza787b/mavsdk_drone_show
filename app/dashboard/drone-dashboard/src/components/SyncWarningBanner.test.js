@@ -54,6 +54,8 @@ describe('SyncWarningBanner', () => {
     getUnifiedGitStatusResponse.mockResolvedValue({ data: { needs_sync_count: 0, maintenance_count: 1, attention_count: 1 } });
     render(<MemoryRouter><SyncWarningBanner /></MemoryRouter>);
     expect(await screen.findByText('Review maintenance')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review aircraft status' }))
+      .toHaveAttribute('href', '/fleet-ops?tab=sync&filter=attention');
   });
 
   test('unconfirmed revision is not reported as a proven software difference', async () => {
@@ -62,6 +64,23 @@ describe('SyncWarningBanner', () => {
     expect(await screen.findByText('Version unavailable')).toBeInTheDocument();
     expect(screen.queryByText('Review software')).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveClass('is-unconfirmed');
+    expect(screen.getByRole('link', { name: 'Review aircraft status' }))
+      .toHaveAttribute('href', '/fleet-ops?tab=sync&filter=attention');
+  });
+
+  test('matching revisions on three locally managed aircraft stay quiet', async () => {
+    const git_status = Object.fromEntries(['1', '2', '3'].map(hwId => [hwId, {
+      in_sync_with_gcs: true,
+      reviewable: true,
+      maintenance_drift: false,
+      mavlink_runtime: { management_mode: 'local', drift_state: 'unmanaged', config_hash_match: false },
+    }]));
+    getUnifiedGitStatusResponse.mockResolvedValue({
+      data: { git_status, synced_count: 3, needs_sync_count: 0, branch_only_count: 3, maintenance_count: 0, attention_count: 0 },
+    });
+    render(<MemoryRouter><SyncWarningBanner /></MemoryRouter>);
+    await act(async () => {});
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   test('brief refresh failure retains the same notice; aged evidence becomes unconfirmed', async () => {

@@ -440,6 +440,19 @@ export function classifyMavlinkRuntime(runtime, runtimeMode = 'unknown') {
 
   const routerStatus = runtime.router_service_status || 'unknown';
   const dashboardStatus = runtime.dashboard_service_status || 'unknown';
+  if (managementMode === 'local') {
+    const routerTone = routerStatus === 'unknown' ? 'muted' : classifyTone(routerStatus);
+    const dashboardTone = runtime.dashboard_enabled && dashboardStatus !== 'unknown'
+      ? classifyTone(dashboardStatus) : 'muted';
+    const tone = worstTone(routerTone, dashboardTone);
+    return {
+      state: 'local',
+      label: 'Locally managed',
+      tone: isAttentionTone(tone) ? tone : 'muted',
+      detail: `Router ${routerStatus}; dashboard ${runtime.dashboard_enabled ? dashboardStatus : 'disabled'}. Configuration is owned by the aircraft.`,
+    };
+  }
+
   const hashDrift = runtime.config_hash_match === false;
   const healthy = routerStatus === 'active' && (!runtime.dashboard_enabled || dashboardStatus === 'active') && !hashDrift;
 
@@ -515,12 +528,11 @@ function rowNeedsAttention(row) {
     || isAttentionTone(row.connectivity.tone);
 }
 
-function rowHasComplianceDrift(row) {
+function rowHasMaintenanceDrift(row) {
   if (typeof row.gitStatus?.maintenance_drift === 'boolean') {
-    return row.sync.state !== 'synced' || row.gitStatus.maintenance_drift;
+    return row.gitStatus.maintenance_drift;
   }
-  return row.sync.state !== 'synced'
-    || row.nodeSyncRuntime.state === 'attention'
+  return row.nodeSyncRuntime.state === 'attention'
     || row.mavlink.state === 'drifted'
     || row.connectivity.state === 'drifted';
 }
@@ -567,10 +579,11 @@ function makeRow(gitKey, gitStatus, heartbeat, bootStatus, gcsStatus, payloadTim
     gitStatus: gitStatus || null,
   };
 
+  const hasMaintenanceDrift = rowHasMaintenanceDrift(row);
   return {
     ...row,
-    needsAttention: rowNeedsAttention(row),
-    hasDrift: rowHasComplianceDrift(row),
+    hasMaintenanceDrift,
+    needsAttention: rowNeedsAttention(row) || hasMaintenanceDrift,
   };
 }
 
