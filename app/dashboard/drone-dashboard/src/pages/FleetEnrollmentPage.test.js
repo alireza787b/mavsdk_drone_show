@@ -122,6 +122,18 @@ describe('FleetEnrollmentPage', () => {
     }
   });
 
+  test('filter choices stay visible in the collapsed summary and distinguish a filtered miss', () => {
+    mockFetch({candidates: [interfaceCandidate], config: []});
+    renderPage();
+    const filters = screen.getByText('Filters');
+    fireEvent.click(filters);
+    fireEvent.change(screen.getByLabelText('Filter'), {target:{value:'accepted'}});
+    expect(screen.getByText('No matching aircraft')).toBeVisible();
+    fireEvent.click(filters);
+    expect(filters).toHaveTextContent('Filters · Accepted');
+    expect(filters.closest('details')).not.toHaveAttribute('open');
+  });
+
   test('shows recovery guidance when candidate hw_id already exists in fleet config', () => {
     mockFetch({
       candidates: [

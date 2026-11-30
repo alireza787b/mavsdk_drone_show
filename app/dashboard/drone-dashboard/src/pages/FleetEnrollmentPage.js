@@ -120,7 +120,9 @@ function formatHeartbeatSummary(candidate) {
   if (candidate.heartbeat_age_sec === null || candidate.heartbeat_age_sec === undefined) {
     return label;
   }
-  return `${label} · ${candidate.heartbeat_age_sec}s`;
+  const seconds = candidate.heartbeat_age_sec;
+  const age = seconds < 60 ? seconds + 's' : seconds < 3600 ? Math.floor(seconds / 60) + 'm' : Math.floor(seconds / 3600) + 'h';
+  return label + ' · ' + age;
 }
 
 function buildCandidateSearchBlob(candidate) {
@@ -751,36 +753,35 @@ function EnrollmentQueue({ scope }) {
 
 
       {!requestedAircraft && <section className="fleet-enrollment-toolbar" aria-label="Fleet enrollment filters">
-        <label className="fleet-enrollment-toolbar__search">
-          <span>Search candidates</span>
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Find aircraft"
-          />
-        </label>
-        <label className="fleet-enrollment-toolbar__filter">
-          <span>Filter</span>
-          <select value={stateFilter} onChange={(event) => setStateFilter(event.target.value)}>
-            <option value="active">Active review queue</option>
-            <option value="pending_operator_review">Pending only</option>
-            <option value="conflict">Conflicts only</option>
-            <option value="accepted">Accepted only</option>
-            <option value="ignored">Ignored only</option>
-            <option value="rejected">Rejected only</option>
-            <option value="all">All candidates</option>
-          </select>
-        </label>
-        <label className="fleet-enrollment-toolbar__filter">
-          <span>Runtime</span>
-          <select value={runtimeFilter} onChange={(event) => setRuntimeFilter(event.target.value)}>
-            <option value="current">Current mode</option>
-            <option value="real">REAL only</option>
-            <option value="sitl">SITL only</option>
-            <option value="all">All modes</option>
-          </select>
-        </label>
+        <input type="search" aria-label="Search aircraft" value={searchQuery}
+          onChange={event => setSearchQuery(event.target.value)} placeholder="Find aircraft" />
+        <details className="fleet-enrollment-filters">
+          <summary>Filters{stateFilter !== 'active' && ' · ' + (stateFilter === 'all' ? 'All aircraft' : formatCandidateStateLabel(stateFilter))}
+            {runtimeFilter !== 'current' && ' · ' + (runtimeFilter === 'all' ? 'All modes' : formatRuntimeModeLabel(runtimeFilter))}</summary>
+          <div className="fleet-enrollment-filter-fields">
+            <label className="fleet-enrollment-toolbar__filter">
+              <span>Filter</span>
+              <select value={stateFilter} onChange={(event) => setStateFilter(event.target.value)}>
+                <option value="active">Active review queue</option>
+                <option value="pending_operator_review">Pending only</option>
+                <option value="conflict">Conflicts only</option>
+                <option value="accepted">Accepted only</option>
+                <option value="ignored">Ignored only</option>
+                <option value="rejected">Rejected only</option>
+                <option value="all">All candidates</option>
+              </select>
+            </label>
+            <label className="fleet-enrollment-toolbar__filter">
+              <span>Runtime</span>
+              <select value={runtimeFilter} onChange={(event) => setRuntimeFilter(event.target.value)}>
+                <option value="current">Current mode</option>
+                <option value="real">REAL only</option>
+                <option value="sitl">SITL only</option>
+                <option value="all">All modes</option>
+              </select>
+            </label>
+          </div>
+        </details>
       </section>}
 
       <div className="fleet-enrollment-layout">
@@ -794,7 +795,7 @@ function EnrollmentQueue({ scope }) {
               className="fleet-enrollment-empty-state--danger"
             />
           ) : filteredCandidates.length === 0 ? (
-            <EmptyState title={requestedAircraft ? "Waiting for " + formatDroneLabel(requestedAircraft) : "No matching aircraft"} detail={requestedAircraft ? "Enrollment opens here when this aircraft is detected." : searchQuery || stateFilter !== 'active' ? "Change the search or filter." : "Detected aircraft appear here."} />
+            <EmptyState title={requestedAircraft ? "Waiting for " + formatDroneLabel(requestedAircraft) : (searchQuery || stateFilter !== 'active') ? "No matching aircraft" : "No aircraft awaiting review"} detail={requestedAircraft ? "Enrollment opens here when this aircraft is detected." : searchQuery || stateFilter !== 'active' ? "Change the search or filter." : "Detected aircraft appear here."} />
           ) : (
             filteredCandidates.map((candidate) => {
               const isSelected = candidate.candidate_id === selectedCandidateId;

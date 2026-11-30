@@ -24,9 +24,24 @@
 .fleet-enrollment-toolbar {
   padding: var(--spacing-sm) var(--spacing-base);
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(160px, 0.6fr));
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   gap: var(--spacing-base);
 }
+
+.fleet-enrollment-filters > summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: .65rem .5rem;
+  color: var(--color-text-primary);
+}
+.fleet-enrollment-filter-fields {
+  display: flex;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+  padding-bottom: var(--spacing-sm);
+}
+.fleet-enrollment-toolbar > input { min-height: 44px; }
 
 .fleet-enrollment-toolbar label,
 .fleet-enrollment-form-grid > label,
@@ -337,8 +352,8 @@
 }
 
 @media (max-width: 720px) {
-  .fleet-enrollment-inspector__identity,
-  .fleet-enrollment-toolbar {
+  .fleet-enrollment-toolbar:has(details[open]) { grid-template-columns: minmax(0, 1fr); }
+  .fleet-enrollment-inspector__identity {
     grid-template-columns: 1fr;
     flex-direction: column;
   }
