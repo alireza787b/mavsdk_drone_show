@@ -196,27 +196,27 @@ verify_backend() {
         return 0
     fi
 
-    # Test FastAPI app import
-    local test_result
-    test_result=$("${venv_path}/bin/python" -c "
-import sys
-sys.path.insert(0, '${install_dir}/gcs-server')
-try:
-    from app_fastapi import app
-    print('OK')
-except Exception as e:
-    print(f'ERROR: {e}')
-" 2>&1)
-
-    if [[ "$test_result" == "OK" ]]; then
-        echo -e "    FastAPI: ${GREEN}Import successful${NC}"
-        log_success "Backend verified"
-        return 0
-    else
-        echo -e "    FastAPI: ${YELLOW}${test_result}${NC}"
-        log_warn "Backend import had issues (may still work)"
+    local owner
+    owner=$(get_existing_gcs_env_value MDS_GCS_RUNTIME_USER "$GCS_CONFIG_FILE" || true)
+    local -a as_user=()
+    if [[ -n "$owner" && "$owner" != "$(id -un)" ]]; then
+        as_user=(runuser -u "$owner" --)
+    fi
+    if "${as_user[@]}" bash -eu -c '
+        if [[ -f "$1" ]]; then
+            set -a
+            source "$1"
+            set +a
+        fi
+        cd -- "$2"
+        export PYTHONPATH="$PWD:$PWD/gcs-server:$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
+        exec "$3/bin/python" -c "from app_fastapi import app"
+    ' -- "$GCS_CONFIG_FILE" "$install_dir" "$venv_path"; then
+        log_success "Configured FastAPI backend imported successfully"
         return 0
     fi
+    log_error "Backend import failed under the configured GCS environment"
+    return 1
 }
 
 # Verify firewall rules
@@ -404,7 +404,10 @@ run_verify_phase() {
     verify_repository || ((errors++))
     verify_python_env || ((errors++))
     verify_nodejs_env || ((errors++))
-    verify_backend || ((errors++))
+    if ! verify_backend; then
+        gcs_state_set_value "verified" "false"
+        return 1
+    fi
     verify_firewall || ((errors++))
     verify_git_sync_service || ((errors++))
 

@@ -58,6 +58,7 @@ jobs:
             tests/test_agent_turn_intent.py \
             tests/test_api_route_inventory.py \
             tests/test_bootstrap_installers.py \
+            tests/test_station_first_install.py \
             tests/test_node_identity_env.py \
             tests/test_node_bootstrap_contract.py \
             tests/test_mds_node_announce_script.py \

@@ -1,0 +1,199 @@
+"""Fresh station initialization and recovery through its public CLI and installer phase."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+from src.project_data.active_station import ActiveStationStore
+from src.project_data.assets import AssetStore
+from src.project_data.catalog import ProjectCatalog
+from src.project_data.paths import ProjectPaths
+from src.project_data.service import ProjectService
+from tools import mds_station_data as maintenance
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = ROOT / "app/dashboard/drone-dashboard/public/project-sample.zip"
+
+
+def test_modes_and_retry_after_edit(tmp_path):
+    real, sim = [ProjectPaths(tmp_path / "external", mode) for mode in ("real", "sitl")]
+    fresh = maintenance.initialize_station(real)
+    assert fresh["planned_aircraft"] == fresh["station_aircraft"] == 0
+    assert ActiveStationStore(real.active_station, "real").read_origin() is None
+    demo = maintenance.initialize_station(sim)
+    assert demo["planned_aircraft"] == demo["station_aircraft"] == 5
+    with closing(ProjectCatalog(sim.catalog)) as catalog:
+        service = ProjectService(catalog, AssetStore(sim.assets))
+        saved = service.get_resource(demo["project_id"], "fleet-plan")
+        plan = saved["payload"]["data"]
+        plan["fleet"][0]["callsign"] = "Changed"
+        service.save_configuration(demo["project_id"], **plan, expected_revision=saved["revision"], actor="test")
+    assert maintenance.initialize_station(sim) == {**demo, "result": "existing"}
+    with closing(ProjectCatalog(sim.catalog, read_only=True)) as catalog:
+        assert catalog.get_current(demo["project_id"], "fleet-plan")["payload"]["data"]["fleet"][0]["callsign"] == "Changed"
+
+
+def test_restored_project_and_attachments_are_verified_without_enrolling_aircraft(tmp_path):
+    paths = ProjectPaths(tmp_path / "external", "real")
+    result = maintenance.initialize_station(paths, restore_bundle=SAMPLE)
+    assert result["planned_aircraft"] == 5 and result["station_aircraft"] == 0
+    assert ActiveStationStore(paths.active_station, "real").read_origin() is None
+    assert maintenance.initialize_station(paths, restore_bundle=SAMPLE) == {**result, "result": "existing"}
+    with closing(ProjectCatalog(paths.catalog)) as catalog:
+        service = ProjectService(catalog, AssetStore(paths.assets))
+        revision = service.get_resource(result["project_id"], "fleet-plan")
+        assert len(revision["assets"]) == 1
+        service.save_configuration(result["project_id"], [], [], None, expected_revision=1, actor="test")
+    with pytest.raises(ValueError, match="Mission Config"):
+        maintenance.initialize_station(paths, restore_bundle=SAMPLE)
+
+
+def test_process_exit_before_publication_can_resume(tmp_path):
+    paths = ProjectPaths(tmp_path / "external", "sitl")
+    script = """
+import os
+import sys
+from pathlib import Path
+from tools import mds_station_data as maintenance
+maintenance._publish_directory = lambda *args: os._exit(81)
+maintenance.initialize_station(maintenance.ProjectPaths(Path(sys.argv[1]), "sitl"))
+"""
+    stopped = subprocess.run([sys.executable, "-c", script, str(paths.root)], cwd=ROOT)
+    assert stopped.returncode == 81
+    assert not paths.mode_root.exists()
+    assert maintenance.initialize_station(paths)["station_aircraft"] == 5
+
+
+def test_concurrent_initializers_publish_once(tmp_path):
+    paths = ProjectPaths(tmp_path / "external", "sitl")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda _: maintenance.initialize_station(paths), range(4)))
+    assert sum(result["result"] == "initialized" for result in results) == 1
+    assert len({result["project_id"] for result in results}) == 1
+
+
+def test_bad_backup_and_partial_install(tmp_path):
+    paths = ProjectPaths(tmp_path / "external", "real")
+    broken = tmp_path / "bad.zip"
+    broken.write_bytes(b"truncated")
+    with pytest.raises(ValueError):
+        maintenance.initialize_station(paths, restore_bundle=broken)
+    assert not paths.mode_root.exists()
+    paths.mode_root.mkdir(parents=True)
+    marker = paths.mode_root / "operator.txt"
+    marker.write_text("keep")
+    with pytest.raises(ValueError, match="Incomplete station"):
+        maintenance.initialize_station(paths)
+    assert list(paths.mode_root.iterdir()) == [marker]
+
+
+def test_install_phase_persists_usable_root_and_preserves_it_on_reconfigure(tmp_path):
+    install = tmp_path / "software checkout"
+    install.mkdir()
+    (install / "tools").symlink_to(ROOT / "tools", target_is_directory=True)
+    (install / "venv").symlink_to(Path(sys.executable).parent.parent, target_is_directory=True)
+    data = tmp_path / 'station $data'
+    env_file = tmp_path / "gcs.env"
+    env = {**os.environ, "REHEARSAL_ROOT": str(ROOT), "GCS_CONFIG_FILE": str(env_file),
+           "GCS_INSTALL_DIR": str(install), "MDS_DATA_ROOT": str(data), "GCS_RESTORE_BUNDLE": str(SAMPLE)}
+    script = """
+set -eu
+for part in common services env_config station_data; do
+    source "$REHEARSAL_ROOT/tools/mds_gcs_init_lib/gcs_$part.sh"
+done
+log_step() { :; }
+log_success() { :; }
+log_info() { :; }
+log_error() { echo "$*" >&2; }
+print_section() { :; }
+print_phase_header() { :; }
+configure_dashboard_env() { :; }
+cleanup_dashboard_env() { :; }
+gcs_state_get_value() { echo "$2"; }
+backup_file() { :; }
+NON_INTERACTIVE=true
+run_env_config_phase
+grep -Fqx 'MDS_GIT_AUTO_PUSH=false' "$GCS_CONFIG_FILE"
+unset GCS_RESTORE_BUNDLE
+printf 'MDS_GCS_COMMAND_STATE_DIR=/srv/journal\n' >> "$GCS_CONFIG_FILE"
+chmod 600 "$GCS_CONFIG_FILE"
+mv "$GCS_CONFIG_FILE" "$GCS_CONFIG_FILE.target"
+ln -s "$GCS_CONFIG_FILE.target" "$GCS_CONFIG_FILE"
+sed -i 's/^MDS_DATA_ROOT/  MDS_DATA_ROOT/; s/^MDS_ACTIVE_CONFIG_BACKEND/  export MDS_ACTIVE_CONFIG_BACKEND/' "$GCS_CONFIG_FILE.target"
+sed -i 's/^MDS_MODE=.*/MDS_MODE=sitl/; s/^MDS_DASHBOARD_PORT=.*/MDS_DASHBOARD_PORT=1/' "$GCS_CONFIG_FILE.target"
+run_env_config_phase
+bash -eu -c '
+    source "$1"
+    test "$MDS_ACTIVE_CONFIG_BACKEND" = sqlite
+    test "$MDS_MODE" = sitl
+    test "$MDS_GCS_COMMAND_STATE_DIR" = /srv/journal
+    test -L "$1"
+    test "$(stat -Lc %a "$1")" = 600
+    test -f "$MDS_DATA_ROOT/$MDS_MODE/station/active.sqlite3"
+' -- "$GCS_CONFIG_FILE"
+"""
+    subprocess.run(["bash", "-c", script], env=env, check=True)
+    real = ProjectPaths(data, "real")
+    report = maintenance.initialize_station(real, restore_bundle=SAMPLE)
+    assert report["planned_aircraft"] == 5 and report["station_aircraft"] == 0
+    check = subprocess.run([sys.executable, str(ROOT / "tools/mds_station_data.py"), "initialize",
+                            "--mode", "sitl", "--data-root", str(data), "--json"], check=True, capture_output=True)
+    assert json.loads(check.stdout)["station_aircraft"] == 5
+
+
+def test_resume_restores_requested_options_before_and_after_env_publication(tmp_path):
+    script = """
+set -eu
+source "$REHEARSAL_ROOT/tools/mds_gcs_init_lib/gcs_station_data.sh"
+gcs_git_sync_service_user() { id -un; }
+log_error() { echo "$*" >&2; }
+GCS_INITIAL_MODE=sitl
+GCS_RESTORE_BUNDLE=$ZIP
+SKIP_ENV_CONFIG=false
+gcs_first_install_options
+for published in false true; do
+    if [[ "$published" == true ]]; then touch "$GCS_CONFIG_FILE"; fi
+    unset GCS_INITIAL_MODE GCS_RESTORE_BUNDLE MDS_GCS_RUNTIME_USER MDS_DATA_ROOT
+    gcs_first_install_options
+    test "$GCS_INITIAL_MODE" = sitl
+    test "$GCS_RESTORE_BUNDLE" = "$ZIP"
+    test "$MDS_DATA_ROOT" = "$DATA"
+done
+GCS_INITIAL_MODE=real
+if gcs_first_install_options; then exit 1; fi
+"""
+    data = str(tmp_path / "data")
+    subprocess.run(["bash", "-c", script], check=True, env={**os.environ,
+        "REHEARSAL_ROOT": str(ROOT), "MDS_DATA_ROOT": data, "DATA": data, "ZIP": str(SAMPLE),
+        "GCS_CONFIG_FILE": str(tmp_path / "gcs.env"), "GCS_INSTALL_DIR": str(ROOT),
+        "GCS_STATE_FILE": str(tmp_path / "state")})
+
+def test_verification_failure_is_reported_even_if_python_prints_ok(tmp_path):
+    script = """
+set -eu
+source "$REHEARSAL_ROOT/tools/mds_gcs_init_lib/gcs_env_config.sh"
+source "$REHEARSAL_ROOT/tools/mds_gcs_init_lib/gcs_verify.sh"
+log_step() { :; }; log_error() { :; }; log_success() { :; }
+print_phase_header() { :; }; print_section() { :; }
+is_dry_run() { return 1; }
+get_venv_path() { echo "$GCS_INSTALL_DIR/venv"; }
+verify_repository() { :; }; verify_python_env() { :; }; verify_nodejs_env() { :; }
+gcs_state_set_value() { echo "$1=$2" > "$GCS_INSTALL_DIR/state"; }
+if run_verify_phase; then exit 1; fi
+grep -Fxq verified=false "$GCS_INSTALL_DIR/state"
+"""
+    bin_dir = tmp_path / "venv/bin"
+    bin_dir.mkdir(parents=True)
+    python = bin_dir / "python"
+    python.write_text("#!/bin/sh\ntest \"$MDS_MODE\" = sitl || exit 2\necho OK\nexit 1\n")
+    python.chmod(0o755)
+    env_path = tmp_path / "gcs.env"
+    env_path.write_text("MDS_MODE=sitl\n")
+    subprocess.run(["bash", "-c", script], check=True, env={**os.environ,
+        "REHEARSAL_ROOT": str(ROOT), "GCS_INSTALL_DIR": str(tmp_path), "GCS_CONFIG_FILE": str(env_path)})

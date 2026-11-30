@@ -1,5 +1,5 @@
 {
-  "chunk_count": 907,
+  "chunk_count": 908,
   "chunks": [
     {
       "audience": "developer",
@@ -2494,7 +2494,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "0c882e68c894eae7fb1b6c3cbb91c1c2c550a445573cb2400e051b9558520566",
+      "content_hash": "7c242ad34cc6577a420ab647269f3923cc33074d9c64e50a7d64990927abf1fd",
       "heading": "Commission a new board without changing a working fleet",
       "id": "mds.init_setup:007-01-commission-a-new-board-without-changing-a-working-fleet",
       "links": [],
@@ -2508,7 +2508,27 @@
         "companion",
         "bootstrap"
       ],
-      "text": "### Commission a new board without changing a working fleet\n\nUse this order for a first board or an additional aircraft:\n\n1. **Access:** record the human/admin SSH login, reachable LAN/VPN address and\n sudo access. A VPN device name is not necessarily its Linux login. Confirm\n the board model, OS, architecture, free storage and stable power before install.\n2. **Identity:** reserve a unique hardware ID on GCS. A hostname, callsign,\n position slot and leader/follower role are different settings. Do not copy\n another aircraft's `node_identity.json`, credentials or complete SD image.\n3. **Install:** use the public wrapper below; supply the intended GCS address\n and repo/branch. Keep an already-working VPN with `--skip-netbird`. Private\n repositories need a separately authorized **read-only** node credential,\n never the GCS write key. Preview an existing checkout with `--dry-run` before\n resuming or changing it; do not treat wrapper bootstrap as a no-write preview.\n4. **Enroll the aircraft.** Open the detected entry in **Enrollment**.\n **Link aircraft** reuses its Mission Config definition. **Enroll aircraft**\n creates a definition for a new entry when the station has a current project.\n Check the roster in **Mission Config** and the node’s reported state in **Fleet Ops**.\n5. **Connect the flight controller:** MDS runs on the Linux companion; PX4\n normally runs on the separate flight controller. A companion with no FC can\n be provisioned, but cannot pass aircraft readiness. Confirm the actual\n carrier-board wiring, serial device and baud rate rather than copying\n settings from a different board. Missing FC telemetry is not a reason to\n relax preflight checks or install PX4 SITL on real hardware.\n6. **Verify:** confirm services, current repo commit, native telemetry, home and\n RC/failsafe state. Review the complete formation while all aircraft are\n landed/disarmed; confirm offsets and frame, then verify all affected nodes\n received the same saved plan. Check unattended sync once more after a\n planned restart before field testing. Do not arm from this installation guide.",
+      "text": "### Commission a new board without changing a working fleet\n\nThe GCS installer creates the station databases. Each companion bootstrap creates its own identity and announces it to the GCS. A project restored on another station can already contain this board’s planned hardware ID. Open **Enrollment** to match the physical board to that definition. Automatic project delivery to returning devices is a separate migration milestone. [First station project](gcs-setup.md#first-station-project)\n\nUse this order for a first board or an additional aircraft:",
+      "title": "MDS init setup"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
+      "content_hash": "983b1024aee3a6be5d235be2dd1c7abec2711a2289b55747a80c4a2e4ca5af37",
+      "heading": "Commission a new board without changing a working fleet",
+      "id": "mds.init_setup:007-02-commission-a-new-board-without-changing-a-working-fleet",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/mds-init-setup.md",
+      "resource_id": "mds.init_setup",
+      "route_hint": "/fleet-enrollment",
+      "summary": "Setup workflow for MDS nodes and companion computers.",
+      "tags": [
+        "setup",
+        "companion",
+        "bootstrap"
+      ],
+      "text": "1. **Access:** record the human/admin SSH login, reachable LAN/VPN address and\n sudo access. A VPN device name is not necessarily its Linux login. Confirm\n the board model, OS, architecture, free storage and stable power before install.\n2. **Identity:** reserve a unique hardware ID on GCS. A hostname, callsign,\n position slot and leader/follower role are different settings. Do not copy\n another aircraft's `node_identity.json`, credentials or complete SD image.\n3. **Install:** use the public wrapper below; supply the intended GCS address\n and repo/branch. Keep an already-working VPN with `--skip-netbird`. Private\n repositories need a separately authorized **read-only** node credential,\n never the GCS write key. Preview an existing checkout with `--dry-run` before\n resuming or changing it; do not treat wrapper bootstrap as a no-write preview.\n4. **Enroll the aircraft.** Open the detected entry in **Enrollment**.\n **Link aircraft** reuses its Mission Config definition. **Enroll aircraft**\n creates a definition for a new entry when the station has a current project.\n Check the roster in **Mission Config** and the node’s reported state in **Fleet Ops**.\n5. **Connect the flight controller:** MDS runs on the Linux companion; PX4\n normally runs on the separate flight controller. A companion with no FC can\n be provisioned, but cannot pass aircraft readiness. Confirm the actual\n carrier-board wiring, serial device and baud rate rather than copying\n settings from a different board. Missing FC telemetry is not a reason to\n relax preflight checks or install PX4 SITL on real hardware.\n6. **Verify:** confirm services, current repo commit, native telemetry, home and\n RC/failsafe state. Review the complete formation while all aircraft are\n landed/disarmed; confirm offsets and frame, then verify all affected nodes\n received the same saved plan. Check unattended sync once more after a\n planned restart before field testing. Do not arm from this installation guide.",
       "title": "MDS init setup"
     },
     {
@@ -2516,7 +2536,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "0bfe86045ab57a39d2c5ad3fbaf453ac9f0d911337ca54028f16e73bbf055b6a",
       "heading": "Commission a new board without changing a working fleet",
-      "id": "mds.init_setup:007-02-commission-a-new-board-without-changing-a-working-fleet",
+      "id": "mds.init_setup:007-03-commission-a-new-board-without-changing-a-working-fleet",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -6664,7 +6684,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "f3eb61b31042351e655dcd1bf39b9d839ab93a903181b5cf34bf78cc0741e7ab",
+      "content_hash": "759ff11f7ee63f9da838cb90a1899f86720b8b7a50de7f9b18f706d4ee6c24da",
       "heading": "First use",
       "id": "mds.project_setup:002-01-first-use",
       "links": [],
@@ -6677,7 +6697,7 @@
         "project",
         "configuration"
       ],
-      "text": "## First use\n\nChoose **Use station setup** to review the installed fleet, formation and origin. If the station has additional fields, inspect their names and include them. Confirm **Use station setup**. A station can also start from a compatible project ZIP using **Restore backup**. If an older installation contains several saved setups, select the one that belongs to this station once. The earlier records remain recoverable.",
+      "text": "## First use\n\nA freshly initialized REAL station opens an empty saved roster. Choose **Add aircraft** or open **Backup → Choose backup ZIP**. A fresh SITL station opens **Public Demo** with five definitions. The installer can also restore a project before the dashboard starts. [First station project](gcs-setup.md#first-station-project)\n\n![First opening of Mission Config on a REAL station with an empty roster and the Add aircraft and Backup controls](../assets/operator-workspaces/project-fresh-real.png)\n\nOn an existing installation without a current project, choose **Use station setup** to review the installed fleet, formation and origin. If the station has additional fields, inspect their names and include them. Confirm **Use station setup**. A station can also start from a compatible project ZIP using **Restore backup**. If an older installation contains several saved setups, select the one that belongs to this station once. The earlier records remain recoverable.",
       "title": "Mission Config"
     },
     {
@@ -17956,8 +17976,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "chunk_count": 43,
-      "content_hash": "092dda3807f6a8522d510b9929ea49a21127c50b693b912fbdb12c756a68a8b1",
+      "chunk_count": 44,
+      "content_hash": "f8b36a589d64f4406cc1ddf704f842009d37c77bbff6b06b37a28da8244dac0c",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -18039,7 +18059,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 7,
-      "content_hash": "27b1a25f7edf69bc2aa59807232e78baf7f45abe4b78bf5e901284e806b1c0a6",
+      "content_hash": "6d87c1d003810a5dc75737c68943699e5def1e1a6f3a8c36f61888e686aa67e9",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",

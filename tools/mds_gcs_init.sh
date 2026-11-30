@@ -74,6 +74,8 @@ AUTH_SECURE_COOKIES="${MDS_AUTH_SECURE_COOKIES:-false}"
 
 # Installation options
 GCS_INSTALL_DIR=""
+GCS_INITIAL_MODE=""
+GCS_RESTORE_BUNDLE=""
 
 # Skip flags
 SKIP_PREREQS="false"
@@ -152,6 +154,8 @@ REPOSITORY OPTIONS:
 
 INSTALLATION OPTIONS:
     --install-dir PATH  Installation directory (default: current directory)
+    --station-mode MODE First dashboard mode on a fresh station (real or sitl, default real)
+    --restore-bundle ZIP  Start the selected mode with this project backup
 
 SKIP FLAGS:
     --skip-prereqs      Skip prerequisites check
@@ -224,7 +228,8 @@ parse_arguments() {
     PARSED_ARGS=$(getopt -o r:b:yvh \
         --long configure,run \
         --long repo-url:,branch:,https,git-auth-token-file:,git-ssh-key-file: \
-        --long install-dir: \
+        --long install-dir:,station-mode:,restore-bundle: \
+        --long auth,no-auth,api-auth,no-api-auth,auth-admin-user:,auth-admin-password-file:,auth-session-ttl-hours:,auth-secure-cookies \
         --long skip-prereqs,skip-python,skip-nodejs,skip-repo,skip-firewall \
         --long skip-python-env,skip-nodejs-env,skip-env-config,skip-services \
         --long yes,dry-run,resume,force,verbose,debug,help \
@@ -306,6 +311,14 @@ parse_arguments() {
                 ;;
 
             # Installation options
+            --station-mode)
+                case "$2" in real|sitl) GCS_INITIAL_MODE="$2" ;; *) echo "Expected real or sitl" >&2; exit 2 ;; esac
+                shift 2
+                ;;
+            --restore-bundle)
+                GCS_RESTORE_BUNDLE="$(realpath -s -- "$2")" || exit 2
+                shift 2
+                ;;
             --install-dir)
                 GCS_INSTALL_DIR="$2"
                 shift 2
@@ -395,6 +408,13 @@ parse_arguments() {
     [[ -z "$BRANCH" ]] && BRANCH="$GCS_DEFAULT_BRANCH"
     [[ -z "$GCS_INSTALL_DIR" ]] && GCS_INSTALL_DIR="$(pwd)"
 
+    if [[ -n "$GCS_INITIAL_MODE$GCS_RESTORE_BUNDLE" ]]; then
+        if [[ "$MODE" == "run" || "$SKIP_ENV_CONFIG" == "true" ]]; then
+            echo "First-install options require a new GCS configuration. Use Mission Config → Backup on an existing station." >&2
+            exit 2
+        fi
+    fi
+
     # Export updated values
     export MODE REPO_URL BRANCH USE_HTTPS GIT_AUTH_TOKEN_FILE GIT_SSH_KEY_FILE
     export AUTH_ENABLED API_AUTH_ENABLED AUTH_ADMIN_USER AUTH_ADMIN_PASSWORD_FILE AUTH_SESSION_TTL_HOURS AUTH_SECURE_COOKIES
@@ -417,7 +437,10 @@ run_phase() {
     if [[ "$RESUME" == "true" ]]; then
         local status
         status=$(gcs_state_get_phase "$phase")
-        if [[ "$status" == "completed" ]]; then
+        if [[ "$status" == "completed" && ( "$phase" != env_config || -f "$GCS_CONFIG_FILE" ) ]]; then
+            if [[ "$phase" == env_config ]]; then
+                verify_first_station_config || { log_error "Saved station configuration could not be verified."; return 1; }
+            fi
             log_info "Skipping ${phase} (already completed)"
             return 0
         fi
@@ -487,7 +510,7 @@ run_all_phases() {
 
             # Critical phases stop execution
             case "$phase" in
-                prereqs|python|nodejs|repository)
+                prereqs|python|nodejs|repository|env_config)
                     log_error "Critical phase failed. Cannot continue."
                     return 1
                     ;;
@@ -563,6 +586,11 @@ run_mode() {
 
     if [[ "${NON_INTERACTIVE}" != "true" ]]; then
         if confirm "Start GCS now with tmux?" "y"; then
+            local runtime_user
+            runtime_user=$(get_existing_gcs_env_value MDS_GCS_RUNTIME_USER "$GCS_CONFIG_FILE" || true)
+            if [[ -n "$runtime_user" && "$runtime_user" != "$(id -un)" ]]; then
+                exec runuser -u "$runtime_user" -- "$startup_script"
+            fi
             exec "$startup_script"
         fi
     fi
@@ -656,6 +684,14 @@ main() {
         fi
     fi
 
+    # Serialize first-install publication and checkpoint updates across invocations.
+    if [[ "$DRY_RUN" != true ]]; then
+        mkdir -p -- "$(dirname "$GCS_STATE_FILE")"
+        exec {gcs_install_lock}>>"${GCS_STATE_FILE}.lock"
+        flock -n "$gcs_install_lock" || { log_error "Another GCS installation is running."; exit 1; }
+        gcs_first_install_options || exit 1
+    fi
+
     # Initialize state
     gcs_state_init
 
@@ -677,6 +713,9 @@ main() {
 
     # Run all phases
     if run_all_phases; then
+        if [[ "${GCS_FIRST_INSTALL:-false}" == true ]]; then
+            rm -f -- "${GCS_STATE_FILE}.first-install"
+        fi
         _GCS_COMPLETED="true"
         exit 0
     else

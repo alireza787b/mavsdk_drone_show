@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Prepare, upgrade or export a stopped station's fleet, formation and origin override."""
+"""Initialize, migrate or export a stopped station's local project data."""
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import csv
 import ctypes
 from decimal import Decimal, InvalidOperation
@@ -22,17 +22,22 @@ if str(CODE_ROOT) not in sys.path:
     sys.path.insert(0, str(CODE_ROOT))
 
 from src.project_data.active_station import ActiveStationStore, build_staged_database, decode_json
-from src.project_data.catalog import require_rollback_journal_header
+from src.project_data.assets import AssetStore
+from src.project_data.bundles import backup_selection_tag, import_project, verify_project_bundle
+from src.project_data.catalog import ProjectCatalog, require_rollback_journal_header
 from src.project_data.contracts import MAX_PAYLOAD_BYTES, canonical_bytes
 from src.project_data.paths import ProjectPaths
 from src.project_data.resources import FleetEntry, validate_resource
 from src.project_data.station_sources import _csv_rows, _directory, _identity, _read, normalize_legacy_fleet_transport
+from src.project_data.service import ProjectService
+from src.project_data.workspace import choose_workspace, read_workspace
 from src.smart_swarm_contract import SwarmMember
 
 _DOMAINS = {"fleet": ("config", "drones"), "swarm": ("swarm", "assignments")}
 _ORIGIN = "data/origin.json"
 _MAINTENANCE_LOCK = threading.Lock()
 _ALIASES = {"body_coord": "frame", "offset_n": "offset_x", "offset_e": "offset_y", "offset_alt": "offset_z"}
+_DEFAULT_SITL_BUNDLE = CODE_ROOT / "app" / "dashboard" / "drone-dashboard" / "public" / "project-sample.zip"
 
 
 def _filename(domain, mode):
@@ -202,8 +207,8 @@ def _publish_directory(stage, target):
         raise OSError("Atomic exclusive directory publication requires renameat2") from exc
     rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
     rename.restype = ctypes.c_int
-    with _directory(target.parent) as directory:
-        if rename(directory, os.fsencode(stage.name), directory, os.fsencode(target.name), 1):
+    with _directory(stage.parent) as source, _directory(target.parent) as directory:
+        if rename(source, os.fsencode(stage.name), directory, os.fsencode(target.name), 1):
             code = ctypes.get_errno()
             raise OSError(code, os.strerror(code), str(target))
         os.fsync(directory)
@@ -292,30 +297,135 @@ def export_station(paths: ProjectPaths, output: Path) -> Path:
     return target
 
 
+def _station_report(paths, *, expected_backup=None):
+    """Read back what the normal station and project readers can open."""
+    station = ActiveStationStore(paths.active_station, paths.mode, read_only=True)
+    with closing(ProjectCatalog(paths.catalog, read_only=True)) as catalog:
+        project = read_workspace(catalog)["project"]
+        if project is None:
+            raise ValueError("Existing station has no current project. Open Mission Config to review it.")
+        service = ProjectService(catalog, AssetStore(paths.assets, create=False))
+        snapshot = service.snapshot(project["project_id"])
+        if expected_backup is not None:
+            tag = backup_selection_tag(project["name"], snapshot["resources"], snapshot["heads"])
+            if (snapshot["source_snapshot_digest"] != expected_backup["source_snapshot_digest"]
+                    or tag != expected_backup["candidate_etag"]):
+                raise ValueError("A different project is in use. Restore it from Mission Config → Backup.")
+        plan = catalog.get_current(project["project_id"], "fleet-plan")
+        if plan is None:
+            raise ValueError("Current project has no default fleet plan")
+        fleet = plan["payload"]["data"]["fleet"]
+    return {"mode": paths.mode, "data_root": str(paths.root), "project": project["name"],
+            "project_id": project["project_id"], "planned_aircraft": len(fleet),
+            "station_aircraft": len(station.read("fleet"))}
+
+
+def initialize_station(paths: ProjectPaths, *, restore_bundle: Path | None = None) -> dict:
+    """Build the project, objects and active database privately, then publish the mode once."""
+    _check_path(paths.mode_root)
+    _check_separate(CODE_ROOT, paths.root)
+    preview = None
+    if restore_bundle is not None:
+        preview = verify_project_bundle(restore_bundle, workspace_preview=True)
+    if paths.mode_root.exists():
+        if not paths.active_station.is_file() or not paths.catalog.is_file():
+            raise ValueError(f"Incomplete station data in {paths.mode_root}. Inspect it before starting a fresh install.")
+        return {"result": "existing", **_station_report(paths, expected_backup=preview)}
+
+    source = restore_bundle
+    if source is None and paths.mode == "sitl":
+        source = _DEFAULT_SITL_BUNDLE
+        preview = verify_project_bundle(source, workspace_preview=True)
+
+    paths.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=paths.root, prefix=".station-init-") as tmp:
+        staged = ProjectPaths(Path(tmp), paths.mode)
+        staged.initialize()
+        with closing(ProjectCatalog(staged.catalog)) as catalog:
+            service = ProjectService(catalog, AssetStore(staged.assets))
+            empty = {"fleet": [], "swarm": [], "origin": None}
+            if source is None:
+                saved = service.import_snapshot("Starter Project", [{
+                    "domain": "fleet-plan", "payload": {"schema_version": 1, "data": empty}, "assets": [],
+                }], actor="bootstrap")
+            else:
+                saved = import_project(service, source, actor="bootstrap",
+                                       expected_snapshot_digest=preview["source_snapshot_digest"])
+            project_id = saved["project"]["project_id"]
+            choose_workspace(service, project_id, expected_tag=read_workspace(catalog)["etag"],
+                             candidate_etag=preview["candidate_etag"] if preview else None, actor="bootstrap")
+
+            # Only the built-in simulation has a known local roster. A portable
+            # backup supplies desired definitions, never physical enrollments.
+            active = empty
+            if source is not None and restore_bundle is None:
+                active = service.get_resource(project_id, "fleet-plan")["payload"]["data"]
+            staged.active_station.parent.mkdir(mode=0o700)
+            staged.active_station.touch(mode=0o600, exist_ok=False)
+            build_staged_database(staged.active_station, paths.mode, **active)
+        _station_report(staged, expected_backup=preview)
+        for directory in (staged.active_station.parent, staged.catalog.parent, staged.mode_root):
+            _sync_directory(directory)
+        try:
+            _publish_directory(staged.mode_root, paths.mode_root)
+        except FileExistsError:
+            return {"result": "existing", **_station_report(paths, expected_backup=preview)}
+    return {"result": "initialized", **_station_report(paths, expected_backup=preview)}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("verify-config", help="read back the station selected by the GCS launch environment")
+    initialize = commands.add_parser(
+        "initialize",
+        help="create a fresh external SQLite station and select a starter project",
+    )
+    initialize.add_argument("--restore-bundle", type=Path,
+                            help="verify and import a portable project backup instead of a starter")
+    initialize.add_argument("--json", action="store_true", dest="as_json",
+                            help="print the completed initialization report as JSON")
     prepare = commands.add_parser("prepare", help="prepare an external SQLite database from station files")
     upgrade = commands.add_parser("upgrade", help="upgrade a prepared station and adopt its origin override")
     for sub in (prepare, upgrade):
         sub.add_argument("--station-root", type=Path, required=True)
     export = commands.add_parser("export", help="stage native rollback JSON in a new directory")
     export.add_argument("--output", type=Path, required=True)
-    for sub in (prepare, upgrade, export):
+    for sub in (initialize, prepare, upgrade, export):
         sub.add_argument("--mode", choices=("sitl", "real"), required=True)
         sub.add_argument("--data-root", type=Path, help="override MDS_DATA_ROOT with an absolute external path")
     args = parser.parse_args(argv)
     try:
+        if args.command == "verify-config":
+            sys.path.extend([str(CODE_ROOT / "gcs-server"), str(CODE_ROOT / "src")])
+            from config import active_station_store
+            station = active_station_store()
+            if station is None:
+                raise ValueError("The configured GCS is using the file backend")
+            paths = ProjectPaths.resolve(code_root=CODE_ROOT, mode=station.mode)
+            report = _station_report(paths)
+            print(f"{station.mode.upper()} storage verified: {report['project']}")
+            return 0
         env = dict(os.environ)
         if args.data_root is not None:
             env["MDS_DATA_ROOT"] = str(args.data_root)
         paths = ProjectPaths.resolve(code_root=CODE_ROOT, mode=args.mode, environ=env)
+        if args.command == "initialize":
+            report = initialize_station(paths, restore_bundle=args.restore_bundle)
+            if args.as_json:
+                print(json.dumps(report, indent=2, sort_keys=True))
+            else:
+                print(f"{report['mode'].upper()} station ({report['result']})")
+                print(f"Project: {report['project']}")
+                print(f"Aircraft in project: {report['planned_aircraft']}, on station: {report['station_aircraft']}")
+                print(f"Data root: {report['data_root']}")
+            return 0
         if args.command == "export":
             path = export_station(paths, args.output)
         else:
             action = prepare_station if args.command == "prepare" else upgrade_station
             path = action(args.station_root, paths)
-    except (OSError, ValueError, sqlite3.Error, csv.Error, RecursionError) as exc:
+    except (OSError, ValueError, sqlite3.Error, csv.Error, RuntimeError) as exc:
         parser.exit(1, f"Station maintenance failed: {exc}\n")
     print(path)
     return 0

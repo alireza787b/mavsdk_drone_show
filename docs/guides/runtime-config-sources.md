@@ -17,8 +17,7 @@ handled separately from normal desired state, see
 
 | Concern | Real source of truth | Notes |
 |--------|-----------------------|-------|
-| Real fleet membership | `config.json` | GCS-side repo file |
-| Real swarm topology | `swarm.json` | GCS-side repo file |
+| REAL active fleet and formation | REAL station database | Older file-backed GCS installations use `config.json` and `swarm.json`. |
 | Repo-owned deployment defaults | `deployment/defaults.env` | Git-tracked repo/branch/GCS-address fallback layer |
 | Runtime mode | `MDS_MODE=real|sitl` | Canonical mode selector for both GCS and nodes |
 | GCS API port | `MDS_GCS_API_PORT` | Defaults to `5030` from `deployment/defaults.env` |
@@ -26,8 +25,7 @@ handled separately from normal desired state, see
 | Python virtualenv | `MDS_VENV_PATH` | Written by GCS bootstrap; do not use retired `VENV_PATH` |
 | Drone API port | `MDS_DRONE_API_PORT` | Defaults to `7070` |
 | SITL Docker image | `MDS_DOCKER_IMAGE` or `MDS_DEFAULT_DOCKER_IMAGE` | Host override first; otherwise git-tracked deployment default |
-| SITL fleet membership | `config_sitl.json` | Selected when `MDS_MODE=sitl` |
-| SITL swarm topology | `swarm_sitl.json` | Selected when `MDS_MODE=sitl` |
+| SITL active fleet and formation | SITL station database | Older file-backed GCS installations use `config_sitl.json` and `swarm_sitl.json`. |
 | GCS host runtime overrides | `/etc/mds/gcs.env` | Repo/branch/auth/launcher behavior for the GCS host |
 | GCS command lifecycle state | `MDS_GCS_COMMAND_STATE_DIR` | Host-local SQLite/WAL journal and callback key; persistent and never git-tracked |
 | GCS dashboard/API auth | `/etc/mds/gcs.env` + `/etc/mds/auth/*` | Config flags in env; user/token/session secrets in root-owned local files |
@@ -48,7 +46,7 @@ Changing the storage path requires restarting the GCS with the intended catalog 
 
 ## Active fleet and formation
 
-Existing installations use `MDS_ACTIVE_CONFIG_BACKEND=files`. A prepared station can select `sqlite` in its host-local GCS environment. The GCS then reads and writes `<MDS_DATA_ROOT>/<real|sitl>/station/active.sqlite3`. The database owns the active fleet, formation and explicit station origin for the selected mode. The project plan has its own revision history. The enrollment registry and event journal stay with the installation.
+Fresh GCS bootstrap selects `MDS_ACTIVE_CONFIG_BACKEND=sqlite` in the host environment. The legacy default when the key is absent is `files`. Existing file-backed stations can migrate explicitly using the procedure below. The GCS then reads and writes `<MDS_DATA_ROOT>/<real|sitl>/station/active.sqlite3`. The database owns the active fleet, formation and explicit station origin for the selected mode. The project plan has its own revision history. The enrollment registry and event journal stay with the installation.
 
 Perform a local cutover with the GCS stopped and a backup of its station files and installation state. Use the same data root and mode as the service. For example, with the installation’s Python environment active:
 

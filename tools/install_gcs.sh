@@ -498,6 +498,8 @@ OPTIONS:
     --auth-admin-password-file PATH
                         File containing first dashboard admin password for headless setup
     --install-dir PATH  Installation directory (default: ${INSTALL_DIR})
+    --station-mode MODE  Start in real or sitl mode (fresh GCS)
+    --restore-bundle ZIP Start from an exported project (fresh GCS)
     -h, --help          Show this help message
 
     All other options are passed to mds_gcs_init.sh
@@ -591,6 +593,12 @@ main() {
                 WRAPPER_NON_INTERACTIVE="true"
                 passthrough_args+=("$1")
                 shift
+                ;;
+            --restore-bundle)
+                local backup
+                backup=$(realpath -s -- "$2") || exit 2
+                passthrough_args+=("--restore-bundle" "$backup")
+                shift 2
                 ;;
             --install-dir)
                 INSTALL_DIR="$2"

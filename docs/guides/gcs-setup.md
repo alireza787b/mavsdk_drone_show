@@ -7,6 +7,7 @@
 ## Table of Contents
 
 - [Quick Start](#quick-start)
+- [First station project](#first-station-project)
 - [Repository Options](#repository-options)
 - [Manual Setup](#manual-setup)
 - [CLI Reference](#cli-reference)
@@ -57,73 +58,39 @@ If you run this installer over non-interactive SSH, it now detects the missing T
 
 ---
 
+## First station project
+
+On this modernization branch, the fresh GCS installer creates a project catalog, asset directory and active station database **before** writing the host configuration. It prepares independent REAL and SITL stores so you can switch modes later. An existing host with a GCS configuration keeps its selected storage. For an older station with operational fleet files, follow the migration procedure before selecting SQLite. [Storage and rollback](runtime-config-sources.md#active-fleet-and-formation)
+
+| First use | What to do | What opens in Mission Config |
+| --- | --- | --- |
+| Set up actual aircraft | Run the installer, then open **Mission Config** | **Aircraft 0**. Choose **Add aircraft** to define the first one. Enrollment pairs it with a physical board. |
+| Explore the software | Start a new installation with `--station-mode sitl` | **Public Demo** with five planned and five station aircraft. Simulator startup is a separate step. |
+| Recover a saved project | After setup choose **Mission Config → Backup → Choose backup ZIP → Restore** | Review the aircraft count and destination before confirming. **Restore previous setup** returns to the preceding project. |
+
+To restore during an unattended first install, run the installer from the software version that supports portable projects. Give it a compatible MDS project ZIP readable by the GCS runtime account.
+
+```bash
+sudo ./tools/mds_gcs_init.sh --yes --https --station-mode real --restore-bundle "/backups/team project.zip"
+```
+
+The installer verifies the complete bundle, including its attachments. Its receipt distinguishes planned aircraft from the active station roster. A recovered project starts with zero station aircraft on a fresh host. Restore paired-device identities, network access and login separately. Standard and custom show packages, trajectories and parameter presets still use their existing storage. The stock SITL checkout includes show examples and plots. Their current files do not travel in this project ZIP. [Project backup contents and screenshots](project-setup.md#export-or-restore)
+
+The data directory defaults to `~/.local/share/mds` under the dashboard account. A default root or `sudo` installation uses the existing root service account. `sudo ./tools/mds_gcs_init.sh --run` launches the dashboard as the recorded account. For a service installation, set `MDS_GCS_RUNTIME_USER` to its service user and optionally set `MDS_DATA_ROOT` to a dedicated absolute directory writable by that account. Launch the dashboard as the same account. Both modes store their data outside the checkout.
+
+If interrupted, rerun the installer with `--resume`. The installer remembers the selected mode, backup path, data directory and account until setup finishes. Keep the original backup available during recovery. A complete matching store is reused. An incomplete destination or a conflicting backup produces an error identifying the station data to review. Before a host configuration exists, `--force` can start a new installer attempt with different choices. After setup finishes, use Mission Config for subsequent restores.
+
 ## Repository Options
 
-During installation, you'll choose between two repository options:
+Use the official repository for standard MDS software. A team that maintains its own code can specify a fork or private repository and branch. Either software source can open the station's external project data.
 
-### Option 1: Default Repository (Testing/SITL)
+| Software source | Installer option | Access needed for updates |
+| --- | --- | --- |
+| Public MDS | `--https` | Public HTTPS read access |
+| Private repository over HTTPS | `--repo-url URL --git-auth-token-file PATH` | A token with repository read access |
+| Private repository over SSH | `--repo-url URL --git-ssh-key-file PATH` | A key authorized to read that repository |
 
-Use the official MDS repository for testing and simulation:
-
-```
-github.com/alireza787b/mavsdk_drone_show
-```
-
-**Limitations:**
-- Read-only access (unless you're a collaborator)
-- Pulling updates still works, but write-backed custom git sync workflows are not enabled by default
-- Suitable for SITL and testing only
-
-The installer now also writes `MDS_GIT_AUTO_PUSH=false` for this HTTPS/read-only path, so show imports and config saves do not attempt a git push the repo cannot perform.
-
-### Option 2: Your Own Repo Or Customer Org Repo (Production)
-
-For production or customer-specific deployments, use a repo you control:
-
-1. Either fork [mavsdk_drone_show](https://github.com/alireza787b/mavsdk_drone_show) or create/use an org-owned private repo.
-   For confidentiality-sensitive customers, prefer an org-owned private repo instead of assuming a normal GitHub fork will be private.
-
-2. Use the repo during installation:
-   ```bash
-   curl -fsSL ... | sudo bash -s -- --fork yourusername
-   ```
-
-   Customer org/private repo example:
-   ```bash
-   curl -fsSL ... | sudo bash -s -- --fork yourorg/customer-mds --branch customer-demo
-   ```
-
-   Or select option 2 during interactive setup.
-
-3. **Benefits:**
-   - Full write access
-   - Git sync features enabled
-   - Drones can pull updates from your GCS
-   - Push configuration changes
-
-### SSH Deploy Keys
-
-For GCS write access (fork or collaborator), either let the installer manage the default key or point it at an existing write-capable SSH key:
-
-1. Default managed mode: the installer generates a key at `~/.ssh/mds_gcs_deploy_key`
-2. Existing-key mode: pass `--git-ssh-key-file /path/to/key` and the installer will reuse that key instead of generating a new one
-2. Add the public key to your GitHub repository:
-   - Go to Repository → Settings → Deploy keys → Add deploy key
-   - **Enable "Allow write access"**
-3. The installer verifies the connection before proceeding
-   It now tests and pins the intended deploy key explicitly, so pre-existing `~/.ssh/config` GitHub identities do not silently hijack the repo connection.
-   For a first-time private SSH bootstrap, non-interactive `-y` only works if that deploy key is already authorized on GitHub.
-   After you authorize the deploy key, rerunning `mds_gcs_init.sh` with the same repo/branch updates `/etc/mds/gcs.env` to match, so the launcher and backend stay on the same source of truth.
-
-Do not reuse this write-capable GCS key inside disposable SITL containers. Private SITL containers should use a separate read-only token/key as documented in [Custom SITL Auth Guide](custom-sitl-auth.md).
-
-### Access Modes
-
-| Mode | Write Access | Git Sync | Use Case |
-|------|--------------|----------|----------|
-| HTTPS (default repo) | No | Pull only, auto-push disabled | Testing, SITL |
-| HTTPS (custom repo) | Manual push | Manual | Simple deployments, deploy-key-disabled private demos |
-| SSH (custom repo) | Yes | Yes | Production shows |
+A first-time non-interactive SSH installation needs an authorized key before cloning. The interactive installer can generate a deploy key. Grant write access only to an account that actually publishes software. A newly initialized station disables automatic Git publication for both SSH and HTTPS. Mission Config saves create local database revisions.
 
 For a full customer repo decision tree, see [Custom Repo Workflow](custom-repo-workflow.md).
 For a private GitHub repo over HTTPS, use `--git-auth-token-file /path/to/read_only_token`; plain HTTPS alone is not sufficient. For private GitHub repo access over SSH, use `--git-ssh-key-file /path/to/private_key` when you want to reuse an existing repo-scoped or machine-user key. For SITL/private image auth, use [Custom SITL Auth Guide](custom-sitl-auth.md).
@@ -186,6 +153,8 @@ sudo ./tools/mds_gcs_init.sh \
 | Option | Description |
 |--------|-------------|
 | `--configure` | Full setup mode (default) |
+| `--station-mode real\|sitl` | Choose the first runtime mode on a fresh installation. Default REAL. |
+| `--restore-bundle ZIP` | Initialize the chosen mode from an MDS project ZIP. |
 | `--run` | Start services only (skip setup) |
 
 ### Common Options
@@ -197,7 +166,7 @@ sudo ./tools/mds_gcs_init.sh \
 | `--dry-run` | Preview changes without executing |
 | `--resume` | Continue interrupted setup from last checkpoint |
 | `--https` | Use HTTPS for repository (no SSH key needed) |
-| `--force` | Force reinstallation, overwrite existing setup |
+| `--force` | Rerun installer phases. Existing project data keeps its revisions. |
 | `-v, --verbose` | Show detailed output |
 | `--debug` | Show debug-level logging |
 
@@ -283,10 +252,15 @@ sudo ./tools/mds_gcs_init.sh \
 # MDS GCS Configuration
 MDS_GCS_API_PORT=5030
 
-# Repository Settings
-MDS_REPO_URL=git@github.com:yourorg/customer-mds.git
-MDS_BRANCH=customer-demo
-MDS_GIT_AUTO_PUSH=true
+# Station storage (example service account)
+MDS_MODE=real
+MDS_ACTIVE_CONFIG_BACKEND=sqlite
+MDS_DATA_ROOT=/home/mds/.local/share/mds
+
+# Software checkout
+MDS_REPO_URL=https://github.com/alireza787b/mavsdk_drone_show.git
+MDS_BRANCH=main
+MDS_GIT_AUTO_PUSH=false
 MDS_INSTALL_DIR=~/mavsdk_drone_show
 
 # Dashboard Settings
@@ -403,7 +377,7 @@ ls ~/mavsdk_drone_show/app/dashboard/drone-dashboard/node_modules | head -5
 grep '^MDS_GIT_AUTO_PUSH=' /etc/mds/gcs.env
 ```
 
-Expect `MDS_GIT_AUTO_PUSH=false` on read-only HTTPS demo setups and `true` only when authenticated write access is already verified.
+A fresh SQLite installation sets `MDS_GIT_AUTO_PUSH=false`. Look for `MDS_ACTIVE_CONFIG_BACKEND=sqlite` and the intended `MDS_DATA_ROOT` in the same file.
 
 ### Run Diagnostic Check
 

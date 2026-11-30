@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Fresh GCS setup creates external SQLite stores for REAL and SITL, opens a five-aircraft simulation example and supports restoring a project ZIP during installation. Existing installations retain their selected backend.
+
 - Fleet Enrollment now records SQLite station Enroll and Recover decisions with the fleet edit. After a lost reply, the operator can reload the tab and check the saved decision before retrying. The queue shows the aircraft, slot and contact status, with network details available on selection.
 
 - Mission Config can set a project origin from a grounded aircraft at its assigned station-show launch position. Aircraft definitions offer serial port presets and custom devices. A confirmed hardware ID correction preserves the show slot and updates the current plan’s formation links.

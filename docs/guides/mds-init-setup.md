@@ -37,6 +37,8 @@ The `mds_node_init.sh` script is an enterprise-grade bootstrap system that confi
 
 ### Commission a new board without changing a working fleet
 
+The GCS installer creates the station databases. Each companion bootstrap creates its own identity and announces it to the GCS. A project restored on another station can already contain this board’s planned hardware ID. Open **Enrollment** to match the physical board to that definition. Automatic project delivery to returning devices is a separate migration milestone. [First station project](gcs-setup.md#first-station-project)
+
 Use this order for a first board or an additional aircraft:
 
 1. **Access:** record the human/admin SSH login, reachable LAN/VPN address and
