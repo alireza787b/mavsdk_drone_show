@@ -401,9 +401,10 @@ def test_origin_native_save_restart_and_legacy_export(tmp_path, bwrap, previous_
     old_file = json.dumps({"version": 2, "lat": 77, "lon": 76, "alt": 75, "alt_source": "manual"})
     checkout.write_text(old_file)
 
-    def start(tree, phase, backend, status=200, edit=None):
+    def start(tree, phase, backend, status=200, edit=None, *, review_origin=True):
         return _start_launcher(
-            bwrap, tree, tree / "runtime_data", scratch, phase, {"expected_status": status},
+            bwrap, tree, tree / "runtime_data", scratch, phase,
+            {"expected_status": status, "review_origin": review_origin},
             settings_override=dict(environment, MDS_ACTIVE_CONFIG_BACKEND=backend),
             probe=PROBE.with_name("origin_launcher_probe.py"), station_edit=edit,
         )
@@ -420,10 +421,14 @@ def test_origin_native_save_restart_and_legacy_export(tmp_path, bwrap, previous_
     assert reopened["origin"] == reopened["before"] == update["origin"]
     assert checkout.read_text() == old_file
     exported = export_station(paths, tmp_path / "legacy-export")
+    shutil.copytree(exported, software, dirs_exist_ok=True)
+    file_review = start(software, "files-review", "files")
+    assert file_review["origin"] == update["origin"]
+    assert file_review["review_source"] == ["data/origin.json"]
     shutil.copytree(exported, previous, dirs_exist_ok=True)
-    rolled_back = start(previous, "files-rollback", "files")
+    # The legacy API is available before Mission Config station preview.
+    rolled_back = start(previous, "files-rollback", "files", review_origin=False)
     assert rolled_back["origin"] == update["origin"]
-    assert rolled_back["review_source"] == ["data/origin.json"]
     journal = scratch / "commands/commands.sqlite3"
     with sqlite3.connect(f"{journal.as_uri()}?mode=ro", uri=True) as db:
         assert db.execute("SELECT count(*) FROM commands").fetchone() == (0,)

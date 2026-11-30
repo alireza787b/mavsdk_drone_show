@@ -1,0 +1,151 @@
+name: MDS quality gates
+description: Validate backend contracts, native station compatibility, and the dashboard.
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+        cache: pip
+        cache-dependency-path: requirements.txt
+
+    - name: Install Python dependencies
+      shell: bash
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install -r requirements.txt
+        python -m pip install pytest pytest-asyncio pytest-cov pytest-mock pytest-timeout hypothesis
+
+    - name: Validate generated contracts
+      shell: bash
+      run: |
+        python3 tools/generate_mds_env_reference.py --check
+        python3 tools/generate_mission_identity_catalog.py --check
+        python3 tools/generate_simurgh_tool_candidates.py --check
+        python3 tools/generate_simurgh_docs_index.py --check
+        python3 tools/audit_mds_env_registry.py
+
+    - name: Prepare native rehearsal isolation
+      shell: bash
+      run: |
+        if ! command -v bwrap >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap
+        fi
+        probe=(bwrap --unshare-user --unshare-pid --unshare-net --ro-bind / / --dev /dev --proc /proc --tmpfs /run)
+        if ! "${probe[@]}" -- /bin/true; then
+          profile=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+          if [ ! -f "$profile" ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends apparmor-profiles
+          fi
+          sudo apparmor_parser -r "$profile"
+        fi
+        "${probe[@]}" -- python -c 'import socket; assert [name for _, name in socket.if_nameindex()] == ["lo"]'
+
+    - name: Rehearse station migration and returning aircraft
+      shell: bash
+      run: bash tools/rehearsals/run_compatibility.sh
+
+    - name: Run Simurgh and validation safety tests
+      shell: bash
+      run: |
+        pytest \
+          tests/test_agent_action_intent.py \
+          tests/test_agent_action_preconditions.py \
+          tests/test_agent_assistant_evals.py \
+          tests/test_agent_assistant_runtime.py \
+          tests/test_agent_action_planner.py \
+          tests/test_agent_policy_roles.py \
+          tests/test_agent_provider_smoke.py \
+          tests/test_agent_query_adaptation.py \
+          tests/test_agent_query_understanding.py \
+          tests/test_agent_registry_planner_coverage.py \
+          tests/test_agent_runtime_foundation.py \
+          tests/test_agent_session_store_structured_state.py \
+          tests/test_agent_sitl_lifecycle.py \
+          tests/test_agent_turn_intent.py \
+          tests/test_api_route_inventory.py \
+          tests/test_bootstrap_installers.py \
+          tests/test_station_first_install.py \
+          tests/test_node_identity_env.py \
+          tests/test_node_bootstrap_contract.py \
+          tests/test_mds_node_announce_script.py \
+          tests/test_git_sync_script_static.py \
+          tests/test_git_sync_sdk_guard.py \
+          tests/test_fleet_candidate_registry.py \
+          tests/test_drone_config_components.py \
+          tests/test_gcs_fleet_candidates_routes.py \
+          tests/test_heartbeat_sender.py \
+          tests/test_drone_api_http.py \
+          tests/test_env_registry.py \
+          tests/test_gcs_core_routes.py \
+          tests/test_gcs_project_routes.py \
+          tests/test_gcs_show_management_routes.py \
+          tests/test_custom_show_previews.py \
+          tests/test_project_*.py \
+          tests/test_active_station.py \
+          tests/test_origin_defaults.py \
+          tests/test_gcs_origin_routes.py \
+          tests/test_enrollment_replace_sqlite.py \
+          tests/test_enrollment_decision_sqlite.py \
+          tests/test_gcs_dashboard_service_script.py \
+          tests/test_generate_release_notes.py \
+          tests/test_gcs_simurgh_assistant.py \
+          tests/test_gcs_simurgh_mcp.py \
+          tests/test_gcs_simurgh_routes.py \
+          tests/test_gcs_sitl_control_routes.py \
+          tests/test_mds_auth.py \
+          tests/test_mds_logging/test_log_routes_drone.py \
+          tests/test_mds_logging/test_log_routes_gcs.py \
+          tests/test_mds_logging/test_log_proxy.py \
+          tests/test_mds_logging/test_schema.py \
+          tests/test_mds_logging/test_ulog_analysis.py \
+          tests/test_mds_logging/test_ulog_copies.py \
+          tests/test_mds_logging/test_ulog_download_request_routes.py \
+          tests/test_node_boot_status_routes.py \
+          tests/test_managed_runtime_status.py \
+          tests/test_local_mavlink_controller.py \
+          tests/test_command_processing.py \
+          tests/test_presence.py \
+          tests/test_run_sitl_validation_suite.py \
+          tests/test_runtime_validation_support.py \
+          tests/test_simurgh_dashboard_prompt_evals.py \
+          tests/test_simurgh_action_runs.py \
+          tests/test_simurgh_docs_index_generator.py \
+          tests/test_simurgh_mcp_smoke_client.py \
+          tests/test_simurgh_retrieval_quality.py \
+          tests/test_simurgh_tool_candidate_generator.py \
+          tests/test_sitl_control_service.py \
+          tests/test_sitl_control_client.py \
+          tests/test_smart_swarm_active_routes.py \
+          tests/test_smart_swarm_failover.py \
+          tests/test_smart_swarm_follower_controller.py \
+          tests/test_smart_swarm_formation_guard.py \
+          tests/test_smart_swarm_motion_limits.py \
+          tests/test_smart_swarm_motion_state_validity.py \
+          tests/test_smart_swarm_runtime_boundaries.py \
+          tests/test_smart_swarm_runtime_math.py \
+          tests/test_smart_swarm_target_switch.py \
+          tests/test_smart_swarm_velocity_command_shaper.py \
+          tests/test_swarm_trajectory_mission.py \
+          tests/test_ulog_job_handles.py \
+          tests/test_ulog_service.py
+        python3 tools/run_simurgh_dashboard_prompt_evals.py
+        python3 tools/run_simurgh_provider_smoke.py --expected-runtime-mode sitl --json
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v6
+      with:
+        node-version: '20'
+        cache: npm
+        cache-dependency-path: app/dashboard/drone-dashboard/package-lock.json
+
+    - name: Validate dashboard
+      working-directory: app/dashboard/drone-dashboard
+      shell: bash
+      run: |
+        npm ci
+        CI=true npm test -- --runInBand --watchAll=false
+        npm run build:release

@@ -599,6 +599,9 @@ def test_release_workflow_retains_exact_dashboard_build_artifact():
     workflow_text = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(
         encoding="utf-8"
     )
+    quality_gates = (REPO_ROOT / ".github" / "actions" / "quality-gates" / "action.yml").read_text(
+        encoding="utf-8"
+    )
 
     assert "uses: actions/upload-artifact@v7" in workflow_text
     assert "uses: actions/download-artifact@v8" in workflow_text
@@ -631,7 +634,8 @@ def test_release_workflow_retains_exact_dashboard_build_artifact():
     assert "DASHBOARD_BUILD_MAPBOX_ACCESS_TOKEN: ''" in workflow_text
     assert "DASHBOARD_BUILD_MAPBOX_TOKEN: ''" in workflow_text
     assert "DASHBOARD_BUILD_MAP_TOKEN: ''" in workflow_text
-    assert workflow_text.index("npm run build:release") < workflow_text.index(
+    assert "npm run build:release" in quality_gates
+    assert workflow_text.index("uses: ./.github/actions/quality-gates") < workflow_text.index(
         "Package dashboard deployment artifact"
     )
 

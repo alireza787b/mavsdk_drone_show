@@ -31,6 +31,8 @@ The dashboard launcher's `--prod -u` mode retains repository and dashboard envir
 
 The default run uses the current source in both software snapshots. Set `MDS_REHEARSAL_PREVIOUS_SOFTWARE` to an unpacked earlier application tree to exercise version compatibility as well as the storage layout. The tests copy the application files they need into temporary directories and create their own enrollment and runtime files there.
 
+PR and release validation run `bash tools/rehearsals/run_compatibility.sh` on Ubuntu 24.04. The script downloads the public official software revision pinned in the script and runs the migration and reconnect suites. It fails if a required case is skipped. To reproduce the gate locally, run the same command with the repository's Python dependencies installed and an unprivileged Bubblewrap that can create a loopback-only network namespace.
+
 The active-station rehearsal uses the same isolated launcher with a temporary admin credential. It verifies that anonymous requests to Enrollment receive HTTP 401. The upgraded worker saves a fleet callsign and formation extension, then processes the same synthetic replacement request twice. The restarted worker reopens the SQLite state. The previous software reads both exported JSON files and the existing physical registry. Both releases must agree on the roster, applied formation and revision, with a single replacement event in the journal. Receipts for the four phases are under the test’s temporary `station-receipts` directory. The API receipts and launcher logs can be shared separately from the temporary credentials.
 
 ## Returning companion readback
@@ -41,6 +43,6 @@ A second launch reads the same station after an explicit, stopped export and ins
 
 ## Active station origin
 
-The origin rehearsal starts an isolated production GCS in each mode. It places a stale override in the software tree after SQLite preparation, checks the initial REAL unset or SITL packaged-default response, saves a synthetic origin through the API, and reopens it after restart. It also checks which source Mission Config reviews. Finally it installs the stopped export in a previous file-backed software snapshot and compares its API readback with the original SQLite response, including the timestamp. The phase receipts are under the test's temporary `origin-receipts` directory.
+The origin rehearsal starts an isolated production GCS in each mode. It places a stale override in the software tree after SQLite preparation, checks the initial REAL unset or SITL packaged-default response, saves a synthetic origin through the API, and reopens it after restart. It checks which source Mission Config reviews in SQLite and file modes. Finally it installs the stopped export in a previous file-backed software snapshot and compares the canonical origin API readback with the original SQLite response, including the timestamp. The phase receipts are under the test's temporary `origin-receipts` directory.
 
 Standalone tests exercise the RTK roster loader, the trajectory demo's read-only origin parser, the companion recovery file inventory and the historical configuration validator's storage check. The tests use temporary inputs and stub external services. [Station data ownership and rollback procedure](../../../docs/guides/runtime-config-sources.md#active-fleet-and-formation)
