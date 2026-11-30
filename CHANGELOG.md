@@ -9,6 +9,10 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Standard Skybrush shows can be saved in a portable project with their original ZIP, slot mapping, processed trajectories and previews. Design / Setup opens the saved show after a project restore. The fresh SITL project includes the stock five-slot design. Browser project backup and restore now support 256 MiB.
+
+- Drone Show and Custom Show display planned time, height, distance, speed and the applicable aircraft or path count together above the plot. Open a reading for its reference or closest pair, and open a preview at full resolution.
+
 - Fresh GCS setup creates external SQLite stores for REAL and SITL, opens a five-aircraft simulation example and supports restoring a project ZIP during installation. Existing installations retain their selected backend.
 
 - Fleet Enrollment now records SQLite station Enroll and Recover decisions with the fleet edit. After a lost reply, the operator can reload the tab and check the saved decision before retrying. The queue shows the aircraft, slot and contact status, with network details available on selection.

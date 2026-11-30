@@ -90,6 +90,7 @@ GCS_EXPECTED_HTTP = {
         "/api/v1/shows/skybrush/metrics/snapshot",
         "/api/v1/shows/skybrush/safety-report",
         "/api/v1/shows/skybrush/validation",
+        "/api/v1/shows/skybrush/archives/source",
         "/api/v1/shows/skybrush/archives/raw",
         "/api/v1/shows/skybrush/archives/processed",
         "/api/v1/shows/skybrush/plots",

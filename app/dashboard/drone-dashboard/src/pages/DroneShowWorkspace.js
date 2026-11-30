@@ -1,15 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { MdFlightTakeoff, MdHome, MdPauseCircleOutline, MdStop } from 'react-icons/md';
-import ImportSection from '../components/ImportSection';
-import VisualizationSection from '../components/VisualizationSection';
+import ShowMetrics from '../components/ShowMetrics';
+import ShowDesignSetup from '../components/ShowDesignSetup';
 import ShowPlotImage from '../components/ShowPlotImage';
 import ShowAnalysisDetails from '../components/ShowAnalysisDetails';
-import ExportSection from '../components/ExportSection';
 import SequentialReturnControl from '../components/SequentialReturnControl';
 import DeviationView from '../components/DeviationView';
 import DronePositionMap from '../components/DronePositionMap';
-import { ConfirmDialog, MetricStrip, OperatorCard, OperatorNotice, PageShell, StatusBadge } from '../components/ui';
+import { ConfirmDialog, OperatorCard, OperatorNotice, PageShell, StatusBadge } from '../components/ui';
 import useGcsResourcePolling from '../hooks/useGcsResourcePolling';
 import useShowAircraftSelection from '../hooks/useShowAircraftSelection';
 import useCommandDispatch from '../hooks/useCommandDispatch';
@@ -24,10 +23,6 @@ import '../styles/DroneShowWorkspace.css';
 
 const ACTIONS = { launch: 'Launch show', hold: 'Hold', land: 'Land here', rtl: 'Immediate RTL', cancel: 'Cancel show' };
 
-function duration(ms) {
-  const seconds = Math.round(Number(ms || 0) / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
 function ReadinessRow({ label, ready, detail, caution = false, action = null, status = null }) {
   const tone = ready && !caution ? 'success' : 'warning';
   return <div className="drone-show-workspace__readiness-row">
@@ -118,38 +113,24 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
     if (await dispatch.submit(review.action, review.command)) setReview(null);
   };
 
-  return <PageShell className="drone-show-workspace" title="Drone Show" docsRoute="/drone-show"
-    status={<StatusBadge tone={ready ? 'success' : 'info'}>{active ? PHASES[phase] || 'Active' : ready ? 'Ready' : 'Review'}</StatusBadge>}>
-    <div className="drone-show-workspace__workflow" aria-label="Drone Show workflow">
-      {['Setup', 'Review', 'Launch', 'Monitor'].map((step, index) => {
-        const current = tab === 'setup' ? index === 0 : index === 3;
-        return <span key={step} className={current ? 'is-current' : ''}>
-          <b>{index + 1}</b><span>{step}</span>
-        </span>;
-      })}
-    </div>
+  return <PageShell className="drone-show-workspace" title="Drone Show"
+    status={tab === 'operate' && <StatusBadge tone={ready ? 'success' : 'info'}>{active ? PHASES[phase] || 'Active' : ready ? 'Ready' : 'Review'}</StatusBadge>}>
     <div className="drone-show-workspace__tabs" role="tablist" aria-label="Drone Show workspace">
       {['operate', 'setup'].map((key) => <button type="button" role="tab" key={key}
         id={`show-tab-${key}`} aria-controls={`show-panel-${key}`} aria-selected={tab === key}
         className={tab === key ? 'is-active' : ''} onClick={() => setParams({ tab: key })}>
         {key === 'operate' ? 'Operate' : 'Design / Setup'}</button>)}
     </div>
-    {(workspaceState.error || operationState.error) && <OperatorNotice tone="warning" title="Connection unavailable">Launch disabled. Last flight outcome may be unconfirmed.</OperatorNotice>}
+    {tab === 'operate' && (workspaceState.error || operationState.error) && <OperatorNotice tone="warning" title="Connection unavailable">Launch disabled. Last flight outcome may be unconfirmed.</OperatorNotice>}
     {error && <OperatorNotice tone="warning" title="Check command status">{error}</OperatorNotice>}
     <ShowReceiptRecovery dispatch={dispatch} />
-    <div className="drone-show-workspace__summary">
+    {tab === 'operate' && <div className="drone-show-workspace__summary">
       <div className="drone-show-workspace__summary-heading">
-        <div><span className="drone-show-workspace__eyebrow">Mission package</span><strong>{packageInfo.name || 'No show loaded'}</strong></div>
+        <div><span className="drone-show-workspace__eyebrow">Station show</span><strong>{packageInfo.available ? (metrics.show_info?.filename || packageInfo.name || 'Installed show') : 'No show loaded'}</strong></div>
         <span className="drone-show-workspace__summary-state">{packageInfo.available ? 'Loaded' : 'Awaiting import'}</span>
       </div>
-      <MetricStrip label="Show summary" items={[
-      { label: 'Aircraft', value: packageInfo.drone_count || '—' },
-      { label: 'Duration', value: packageInfo.duration_ms ? duration(packageInfo.duration_ms) : '—' },
-      { label: 'Max altitude', value: packageInfo.max_altitude != null ? `${packageInfo.max_altitude} m` : '—' },
-      { label: 'Max speed', value: metrics.performance_metrics?.max_velocity_ms != null ? `${metrics.performance_metrics.max_velocity_ms} m/s` : '—' },
-      { label: 'Min separation', value: metrics.safety_metrics?.min_inter_drone_distance_m != null ? `${metrics.safety_metrics.min_inter_drone_distance_m} m` : packageInfo.drone_count === 1 ? 'N/A' : '—', detail: metrics.safety_metrics?.min_distance_details ? `P${metrics.safety_metrics.min_distance_details.drone_1} ↔ P${metrics.safety_metrics.min_distance_details.drone_2} · ${metrics.safety_metrics.min_distance_details.time_s}s` : packageInfo.drone_count === 1 ? 'Single aircraft' : 'pair/time unavailable' },
-      ]} />
-    </div>
+      <ShowMetrics workspace={workspace} />
+    </div>}
     <section id={`show-panel-${tab}`} role="tabpanel" aria-labelledby={`show-tab-${tab}`}>
       {tab === 'operate' ? <div className="drone-show-workspace__operate">
         <div className="drone-show-workspace__operation-rail" role="status">
@@ -210,7 +191,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
           </div>
           <ShowAnalysisDetails validation={workspace?.validation} metrics={metrics} />
         </details>
-        {workspace?.plots?.filenames?.includes('combined_drone_paths.jpg') && <figure className="drone-show-workspace__preview-wrap"><figcaption>Trajectory preview</figcaption><ShowPlotImage className="drone-show-workspace__preview" filename="combined_drone_paths.jpg" plots={workspace.plots} alt="Loaded show trajectory preview" /></figure>}
+        {workspace?.plots?.filenames?.includes('combined_drone_paths.jpg') && <figure className="drone-show-workspace__preview-wrap"><figcaption>Trajectory preview</figcaption><ShowPlotImage expandable className="drone-show-workspace__preview" filename="combined_drone_paths.jpg" plots={workspace.plots} alt="Loaded show trajectory preview" /></figure>}
         <OperatorCard className="drone-show-workspace__fleet-status"><h2>Aircraft · {fleet.filter(d => d.telemetry_fresh).length}/{fleet.length} live</h2>
           <div className="drone-show-workspace__selection"><strong>{targetIds.length} selected · {targetIds.filter(id => !visibleFleet.some(d => String(d.hw_id) === id)).length} hidden</strong>
             <button className="operator-button" type="button" onClick={() => setTargetIds(fleet.map(d => String(d.hw_id)))}>Select all</button>
@@ -224,12 +205,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
           </tbody></table></div>
         </OperatorCard>
       </div> : <div className="drone-show-workspace__setup">
-        <div className="drone-show-workspace__setup-intro"><div><span className="drone-show-workspace__eyebrow">Design / Setup</span><h2>Prepare the show package</h2><p>Import, review, then hand off to Operate.</p></div><Link className="drone-show-workspace__setup-next" to="/drone-show#launch-geometry" onClick={() => setLayoutOpen(true)}>Next: launch layout</Link></div>
-        <ImportSection setUploadCount={setRevision} />
-        <VisualizationSection uploadCount={revision} />
-        <Link to="/mission-config?station=1">Edit aircraft, slots & origin</Link>
-        <ExportSection />
-        <details className="drone-show-workspace__advanced"><summary>Advanced · Custom CSV</summary><Link to="/custom-show">Open Custom CSV</Link></details>
+        <ShowDesignSetup revision={revision} onRefresh={() => setRevision(value => value + 1)} />
       </div>}
     </section>
     <ConfirmDialog appearance="console" open={Boolean(review)} title={ACTIONS[review?.action] || 'Review command'}

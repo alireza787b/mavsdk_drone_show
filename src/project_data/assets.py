@@ -192,6 +192,14 @@ class AssetStore:
         with self.open(digest) as handle:
             return AssetInfo(sha256=digest, size_bytes=os.fstat(handle.fileno()).st_size)
 
+    def size(self, digest: str) -> int:
+        """Inspect object size for preflight; use open or verify to trust its bytes."""
+        _validate_digest(digest)
+        with self._root() as root_fd, _directory(root_fd, "objects", private=True) as objects_fd:
+            with _directory(objects_fd, digest[:2], private=True) as shard_fd:
+                with self._open_object(shard_fd, digest) as handle:
+                    return os.fstat(handle.fileno()).st_size
+
     def put(self, source: BinaryIO | bytes, *, max_bytes: int = DEFAULT_MAX_BYTES) -> AssetInfo:
         """Stream, sync and atomically publish bytes without replacing an inode.
 

@@ -1598,6 +1598,10 @@ class ShowImportResponse(BaseModel):
     warnings: List[str] = Field(default_factory=list, description="Non-fatal warnings raised during import")
     next_steps: List[str] = Field(default_factory=list, description="Operator follow-up actions after import")
     git_info: Optional[Dict[str, Any]] = Field(None, description="Legacy field. Show imports return null.")
+    project_id: Optional[str] = None
+    show_revision: Optional[int] = None
+    workspace_generation: Optional[int] = None
+    operational_adoption: Optional[bool] = None
 
 
 class ShowDeploymentRequest(BaseModel):
@@ -1622,14 +1626,22 @@ class ShowDeploymentResponse(BaseModel):
     git_info: Optional[Dict[str, Any]] = Field(None, description="Git commit/push result")
 
 
-class CustomShowInfoResponse(BaseModel):
+class CustomShowPathMetrics(BaseModel):
+    path_count: Optional[Literal[1]] = Field(None, description="One shared trajectory in the CSV")
+    elapsed_duration_sec: Optional[float] = Field(None, ge=0, description="Time from first to last sample in seconds")
+    max_height_above_start_m: Optional[float] = Field(None, ge=0, description="Peak rise above the first sample in meters")
+    max_distance_from_start_m: Optional[float] = Field(None, ge=0, description="Peak three-dimensional displacement from the first sample in meters")
+    max_speed_m_s: Optional[float] = Field(None, ge=0, description="Peak magnitude of the provided velocity vectors in meters per second")
+
+
+class CustomShowInfoResponse(CustomShowPathMetrics):
     """Response for GET /api/v1/shows/custom"""
     exists: bool = Field(..., description="Whether an active custom CSV exists")
     filename: str = Field(..., description="Active custom CSV filename")
     sha256: Optional[str] = Field(None, description="GCS CSV review fingerprint; not drone-side execution binding")
     row_count: int = Field(..., ge=0, description="Number of trajectory rows")
-    duration_sec: float = Field(..., ge=0, description="Total trajectory duration in seconds")
-    max_altitude: float = Field(..., ge=0, description="Maximum altitude above launch frame in meters")
+    duration_sec: float = Field(..., ge=0, description="Legacy final CSV timestamp in seconds")
+    max_altitude: float = Field(..., ge=0, description="Legacy peak height above the CSV frame origin in meters")
     preview_exists: bool = Field(..., description="Whether a preview image has been generated")
     preview_themes: Dict[str, bool] = Field(default_factory=dict, description="Available light/dark preview variants")
     execution_mode: str = Field(..., description="Execution mode summary")
@@ -1643,15 +1655,15 @@ class CustomShowPreviewResponse(BaseModel):
     preview_themes: Dict[str, bool]
 
 
-class CustomShowImportResponse(BaseModel):
+class CustomShowImportResponse(CustomShowPathMetrics):
     """Response for POST /api/v1/shows/custom/import"""
     success: bool = Field(..., description="Import success status")
     message: str = Field(..., description="Status message")
     filename: str = Field(..., description="Uploaded source filename")
     stored_as: str = Field(..., description="Stored active filename on disk")
     row_count: int = Field(..., ge=0, description="Number of validated trajectory rows")
-    duration_sec: float = Field(..., ge=0, description="Total trajectory duration in seconds")
-    max_altitude: float = Field(..., ge=0, description="Maximum altitude above launch frame in meters")
+    duration_sec: float = Field(..., ge=0, description="Legacy final CSV timestamp in seconds")
+    max_altitude: float = Field(..., ge=0, description="Legacy peak height above the CSV frame origin in meters")
     preview_generated: bool = Field(..., description="Whether the preview image was regenerated")
     warnings: List[str] = Field(default_factory=list, description="Non-fatal warnings raised during import")
     next_steps: List[str] = Field(default_factory=list, description="Operator follow-up actions after import")

@@ -656,6 +656,7 @@ def test_simurgh_mcp_lists_and_calls_policy_allowed_read_only_tools(monkeypatch)
     assert "/api/v1/shows/skybrush/metrics" not in exposed_route_paths
     assert "/api/v1/shows/skybrush/import" not in exposed_route_paths
     assert "/api/v1/shows/skybrush/deployments" not in exposed_route_paths
+    assert "/api/v1/shows/skybrush/archives/source" not in exposed_route_paths
     assert "/api/v1/shows/skybrush/archives/raw" not in exposed_route_paths
     assert "/api/v1/shows/skybrush/archives/processed" not in exposed_route_paths
     assert "/api/v1/shows/skybrush/plots" not in exposed_route_paths

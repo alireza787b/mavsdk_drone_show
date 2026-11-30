@@ -4,6 +4,7 @@ import { MdFlightTakeoff, MdHome, MdPauseCircleOutline, MdStop } from 'react-ico
 import SequentialReturnControl from './SequentialReturnControl';
 import ShowScheduleFields from './ShowScheduleFields';
 import ShowReceiptRecovery from './ShowReceiptRecovery';
+import ShowMetrics from './ShowMetrics';
 import useShowOperation from '../hooks/useShowOperation';
 import useShowAircraftSelection from '../hooks/useShowAircraftSelection';
 import useCommandDispatch from '../hooks/useCommandDispatch';
@@ -56,6 +57,7 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
   const progress = <><strong>{fresh ? SHOW_OPERATION_PHASES[operation?.phase] || 'Active' : 'Outcome unconfirmed'}</strong>
     <span>{operation?.command?.executions?.succeeded || 0}/{operation?.command?.target_drones?.length || 0} complete</span>{startStatus && <span>{startStatus}</span>}</>;
   return <section className="custom-show-operate" aria-label="Custom CSV operations">
+    {infoState.data?.exists && <ShowMetrics custom={infoState.data} selectedCount={fresh ? ids.length : null} />}
     {active && <section className="custom-show-operate__progress" aria-label="Custom CSV progress">{progress}</section>}
     {(!fresh || (!metadataFresh && infoState.data?.exists)) && <OperatorNotice tone="warning" title="Live review unavailable">Launch waits for current aircraft and CSV information.</OperatorNotice>}
     <ShowReceiptRecovery dispatch={dispatch} />

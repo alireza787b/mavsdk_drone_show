@@ -1,5 +1,5 @@
 {
-  "chunk_count": 908,
+  "chunk_count": 910,
   "chunks": [
     {
       "audience": "developer",
@@ -6684,7 +6684,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "759ff11f7ee63f9da838cb90a1899f86720b8b7a50de7f9b18f706d4ee6c24da",
+      "content_hash": "4dcda330fba77c7a43a5c075d7153ca5f3e5d56f2bff54f78f2b4d7e5df11764",
       "heading": "First use",
       "id": "mds.project_setup:002-01-first-use",
       "links": [],
@@ -6697,7 +6697,7 @@
         "project",
         "configuration"
       ],
-      "text": "## First use\n\nA freshly initialized REAL station opens an empty saved roster. Choose **Add aircraft** or open **Backup → Choose backup ZIP**. A fresh SITL station opens **Public Demo** with five definitions. The installer can also restore a project before the dashboard starts. [First station project](gcs-setup.md#first-station-project)\n\n![First opening of Mission Config on a REAL station with an empty roster and the Add aircraft and Backup controls](../assets/operator-workspaces/project-fresh-real.png)\n\nOn an existing installation without a current project, choose **Use station setup** to review the installed fleet, formation and origin. If the station has additional fields, inspect their names and include them. Confirm **Use station setup**. A station can also start from a compatible project ZIP using **Restore backup**. If an older installation contains several saved setups, select the one that belongs to this station once. The earlier records remain recoverable.",
+      "text": "## First use\n\nA freshly initialized REAL station opens an empty saved roster. Choose **Add aircraft** or open **Backup → Choose backup ZIP**. A fresh SITL station opens **Public Demo** with five definitions and a standard show ready to preview. The installer can also restore a project before the dashboard starts. [First station project](gcs-setup.md#first-station-project)\n\n![First opening of Mission Config on a REAL station with an empty roster and the Add aircraft and Backup controls](../assets/operator-workspaces/project-fresh-real.png)\n\nOn an existing installation without a current project, choose **Use station setup** to review the installed fleet, formation and origin. If the station has additional fields, inspect their names and include them. Confirm **Use station setup**. A station can also start from a compatible project ZIP using **Restore backup**. If an older installation contains several saved setups, select the one that belongs to this station once. The earlier records remain recoverable.",
       "title": "Mission Config"
     },
     {
@@ -6779,7 +6779,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "21ddc77af9888d96e78f671b714eef1ce14bffa13a8a3e3f5b47cdde4dd4efc7",
+      "content_hash": "f211c062f179ebcc546050ef357a802c7921d9d9ce9b01456a063d96db61ec37",
       "heading": "Export or restore",
       "id": "mds.project_setup:005-01-export-or-restore",
       "links": [],
@@ -6792,7 +6792,7 @@
         "project",
         "configuration"
       ],
-      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThis ZIP covers the saved aircraft, formation, origin, additional fleet and origin fields, and referenced attachments. The browser transfer limit is 16 MiB compressed and expanded. Standard and custom show packages, trajectories, parameter profiles, credentials and station history are separate migration work.\n\n**Save station changes** in the station tools at `/mission-config?station=1` updates the active GCS fleet. Design Swarm’s **Apply plan** updates the active formation. On a station prepared for SQLite both saves go to its external station database. Existing file-based installations use their configured station files. [Station storage and rollback](runtime-config-sources.md#active-fleet-and-formation) · [Station file format](config-json-format.md)\n\nThe station editor keeps your aircraft edits during background refreshes. If two editors change the same field, review the latest fleet before saving. For API clients, `GET /api/v1/config/fleet` returns the fleet’s ETag. Send that tag in `If-Match` on the fleet PUT to detect a conflicting save. HTTP 412 means the active fleet changed since the reviewed read.",
+      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThis ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and the saved standard Skybrush show. The restore review names the show and its slot count. The browser accepts up to 256 MiB for both the archive and its expanded objects. Use maintenance transfer for larger projects. Custom shows, authored swarm trajectories, parameter profiles, credentials and station history are separate migration work. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)\n\n![Mission Config restore review with the show filename and slot count](../assets/operator-workspaces/project-show-restore-review.png)\n\n\n**Save station changes** in the station tools at `/mission-config?station=1` updates the active GCS fleet. Design Swarm’s **Apply plan** updates the active formation. On a station prepared for SQLite both saves go to its external station database. Existing file-based installations use their configured station files. [Station storage and rollback](runtime-config-sources.md#active-fleet-and-formation) · [Station file format](config-json-format.md)\n\nThe station editor keeps your aircraft edits during background refreshes. If two editors change the same field, review the latest fleet before saving. For API clients, `GET /api/v1/config/fleet` returns the fleet’s ETag. Send that tag in `If-Match` on the fleet PUT to detect a conflicting save. HTTP 412 means the active fleet changed since the reviewed read.",
       "title": "Mission Config"
     },
     {
@@ -8294,7 +8294,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "e17f54fef2e898eca136e23d27928af2b55075be40f46410459bfbff85f8e982",
+      "content_hash": "ed6dd606040960fa47a0b01c45a65b914c75801452ca876602472493b1415810",
       "heading": "Show Management",
       "id": "mds.gcs_api:060-01-show-management",
       "links": [],
@@ -8307,7 +8307,7 @@
         "api",
         "gcs"
       ],
-      "text": "### Show Management\n\nThe show domain now exposes canonical v1 routes grouped by workflow:\n\n- standard SkyBrush ZIP import / processing under `/api/v1/shows/skybrush/*`\n- custom per-drone local replay CSV import under `/api/v1/shows/custom/*`\n\nThe older verb-style show-management aliases were retired on 2026-04-03. Use the canonical routes below.\n\nThe dashboard's canonical operator surface is `/drone-show`. The legacy\n`/drone-show-design` and `/manage-drone-show` browser paths are compatibility\naliases only; they do not represent separate show state.",
+      "text": "### Show Management\n\nThe show domain now exposes canonical v1 routes grouped by workflow:\n\n- standard SkyBrush ZIP import / processing under `/api/v1/shows/skybrush/*`\n- custom per-drone local replay CSV import under `/api/v1/shows/custom/*`\n\nThe older verb-style show-management aliases were retired on 2026-04-03. Use the canonical routes below.\n\nThe dashboard's canonical operator surface is `/drone-show`. The legacy\n`/drone-show-design` and `/manage-drone-show` browser paths are compatibility\naliases only; they do not represent separate show state.\n\nOn a SQLite station, request `GET /api/v1/shows/skybrush/workspace?view=design` to review the current project show. Project review uses the existing project administrator authorization. The response identifies the project, workspace generation and show revision. To save, post the selected file as multipart data with `project_id`, `expected_workspace_generation` and `expected_revision` (use 0 for a first show). A missing precondition returns 428. A changed project or show returns 409. A successful receipt includes `operational_adoption=false`.\n\nTo download an artifact from the reviewed revision, request `archives/source`, `archives/raw`, `archives/processed` or `plots/{filename}` under `/api/v1/shows/skybrush/` with `view=design`, `project_id` and `show_revision`. The source archive preserves the original ZIP bytes. The workspace without a view parameter reads the station package used by Operate. On a file-backed station the design workspace identifies its source as `station`. [Operator workflow](../features/drone-show.md#save-or-restore-a-standard-project-show)",
       "title": "GCS API server guide"
     },
     {
@@ -8427,7 +8427,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "f937edd30917c8a137488ad56221b14560bcfd48a3df0977390885aec77d5dbc",
+      "content_hash": "248c45429bac38ee2beda35b7b2e8aaae099907b3c67990c83526d84b915ebbe",
       "heading": "`GET /api/v1/shows/custom`",
       "id": "mds.gcs_api:067-01-get-api-v1-shows-custom",
       "links": [],
@@ -8440,7 +8440,7 @@
         "api",
         "gcs"
       ],
-      "text": "#### `GET /api/v1/shows/custom`\nGet metadata for the active custom replay CSV.\n\n`sha256` is the current GCS CSV fingerprint for operator review. It is not a\ndrone-side package receipt or a binding that guarantees the installed file on\nevery aircraft. The field is absent/null when no active file is available.\n\n**Response:**\n```json\n{\n \"exists\": true,\n \"filename\": \"active.csv\",\n \"row_count\": 240,\n \"duration_sec\": 120.0,\n \"max_altitude\": 35.0,\n \"preview_exists\": true,\n \"preview_themes\": {\"light\": true, \"dark\": true},\n \"execution_mode\": \"local per-drone replay\",\n \"required_columns\": [\"t\", \"px\", \"py\", \"pz\", \"vx\", \"vy\", \"vz\", \"ax\", \"ay\", \"az\", \"yaw\", \"mode\"]\n}\n```",
+      "text": "#### `GET /api/v1/shows/custom`\nGet metadata for the active custom replay CSV. A valid CSV supplies `path_count` (one). The dashboard uses `elapsed_duration_sec`, `max_height_above_start_m`, `max_distance_from_start_m` (three-dimensional displacement) and `max_speed_m_s` (provided velocity vector magnitude). The first sample is the time and position reference. Fields without a reliable value may be null. A single path cannot supply the fleet size or minimum pair separation. Existing `duration_sec` and `max_altitude` retain their older time and coordinate references.\n\n`sha256` is the current GCS CSV fingerprint for operator review. It is not a\ndrone-side package receipt or a binding that guarantees the installed file on\nevery aircraft. The field is absent/null when no active file is available.\n\n**Response:**\n```json\n{\n \"exists\": true,\n \"filename\": \"active.csv\",\n \"row_count\": 240,\n \"duration_sec\": 120.0,\n \"max_altitude\": 35.0,\n \"preview_exists\": true,\n \"preview_themes\": {\"light\": true, \"dark\": true},\n \"execution_mode\": \"local per-drone replay\",\n \"required_columns\": [\"t\", \"px\", \"py\", \"pz\", \"vx\", \"vy\", \"vz\", \"ax\", \"ay\", \"az\", \"yaw\", \"mode\"]\n}\n```",
       "title": "GCS API server guide"
     },
     {
@@ -10740,9 +10740,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
-      "content_hash": "bd3a73a266eba021f84eb259d65f78123e992b1bf7aba80e81908b568a63a97d",
-      "heading": "Standard Operator Flow",
-      "id": "mds.drone_show:003-01-standard-operator-flow",
+      "content_hash": "1f37650009d7a5ca8bc178bf1143feb7ac13fd9ce84672c584e01d23635ff565",
+      "heading": "Save or restore a standard project show",
+      "id": "mds.drone_show:003-01-save-or-restore-a-standard-project-show",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -10754,15 +10754,15 @@
         "skybrush",
         "mission"
       ],
-      "text": "## Standard Operator Flow\n\n1. Open `Drone Show`.\n2. In **Design / Setup**, import a SkyBrush ZIP archive.\n3. Review the generated plots, metrics, trajectory validation, and safety result.\n4. Review the live launch layout in Drone Show. Open `Mission Config` only to edit aircraft assignments or origin.\n5. Select the launch mode in Design / Setup; **Global · auto correction** is the normal outdoor choice.\n6. Return to **Operate** and wait for the package, validation, safety, and fleet rows to be ready.\n7. Select the exact aircraft in **Operate**. Filtering only changes visibility;\n it never changes the checked aircraft. Every selected show slot must exist in\n the package and have a unique configured hardware assignment.\n8. Use the default **When ready**, or choose **After delay** / **At time**, then review and confirm\n **Launch show**. The review freezes the target IDs and requested timing;\n changing the package, assignment, reference or selection requires a new review.\n Absolute input uses the browser's local timezone; the review shows UTC and\n scheduling uses the GCS clock. Existing native synchronized-launch admission\n still applies, including rejection when the safe timing window is missed.\n **When ready** requests synchronized startup after aircraft checks; it does\n not mean immediate flight on acceptance. The coordinator records the actual\n shared trigger after preparation, and the operation view counts down from\n that tracked time. Explicit delayed/absolute times are not silently extended.\n9. Monitor the operation rail and fleet rows from the same page.\n10. Use **Hold**, **Managed return**, **Land here**, or **Cancel show** only when needed. Recovery controls act on the recorded show targets, not a newly edited launch selection.",
+      "text": "## Save or restore a standard project show\n\n1. Open **Drone Show → Design / Setup**. On a SQLite station, **Project show** identifies the saved design for this operating mode. Choose **Choose show ZIP**, select a Skybrush archive, then choose **Save show**. If the project already has a show, **Replace show** saves a new revision.\n2. Open **Show slots** to see the planned aircraft for each position. **Unassigned** means the project has no aircraft with that slot. **Plots and analysis** opens the combined and individual previews and the available analysis. **Downloads** offers the original ZIP, source CSVs and processed CSVs.\n3. To move the show and its assignments together, open **Mission Config → Backup**. On the receiving station choose the exported ZIP. Check the show filename and slot count before **Restore**, then reopen **Design / Setup**. [Project backup workflow](../guides/project-setup.md#export-or-restore)\n\n![The restored two-slot project show with its six planned measurements and trajectory preview](../assets/operator-workspaces/project-show-restored.png)\n\nA project restore changes the design that the dashboard opens. **Operate**, live launch geometry and the station-origin tool still use the package installed on the station. Applying a saved design to aircraft is a separate deployment step under development. An older file-backed station labels its editor **Station show** and its existing import still updates the station show folders.",
       "title": "Drone Show guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
-      "content_hash": "d677e4f8fc66be544eb5c7b41677ff66531a441ebe9bf370c437fd458f0bce85",
-      "heading": "Standard Operator Flow",
-      "id": "mds.drone_show:003-02-standard-operator-flow",
+      "content_hash": "49f169409a121b0c9e0979932129d111fd82952d120cf4422dec6a9ff7ee4682",
+      "heading": "Read the show metrics",
+      "id": "mds.drone_show:004-01-read-the-show-metrics",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -10774,15 +10774,55 @@
         "skybrush",
         "mission"
       ],
-      "text": "An unconfirmed submission is saved in this browser session before sending.\n**Check receipt** performs a read-only lookup of the original request identity;\nit does not replay the command or issue a new launch after reload. A lookup miss\nremains uncertain. Inspect aircraft and command history before any further action.\nAccepted submissions join the shared command lifecycle and remain visible after\nnavigation. A completed command receipt is not independent proof of landing.\n\nThe old `/drone-show-design` and `/manage-drone-show` paths remain bookmark-compatible aliases to this same workspace. They are not separate implementations. `Custom Show` remains an advanced CSV-only path and is intentionally kept behind the Setup disclosure.",
+      "text": "## Read the show metrics\n\nIn **Design / Setup** and **Operate**, the six instruments summarize the reviewed path or show. Select a reading for its definition. For a standard show, **Aircraft** counts the slots in the package. **Show time** is the planned timeline, **Peak height** uses the show origin, **Max distance** is the farthest three-dimensional displacement from an aircraft's first position, and **Max speed** uses the planned velocity vector. **Min separation** shows the closest planned pair when the package has a pair measurement. Select it to see the two slots and time. Select the plot to open the full-resolution image.\n\nOn **Custom Show**, choose **Design / Setup → Choose CSV → Validate & load**. The CSV is stored on this station. **Paths** shows the one shared path. **Show time**, **Peak height** and **Max distance** use the first sample as their reference. **Operate** shows the current aircraft selection. Pair spacing depends on actual launch positions, so the separation reading displays a dash. **CSV format** contains the required columns and sample count.\n\n![Custom Show with a shared path, its measured values and the trajectory and height preview](../assets/operator-workspaces/custom-show-metrics.png)",
       "title": "Drone Show guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
-      "content_hash": "963fef15ea9483163a95f027ebc597f3b11ea04e6984f7f0d57a635a713c8798",
+      "content_hash": "a1eb1243742dcb2c42e63a63d1a5f98bdf45694d73e34a74f5d34c4c243a7a06",
+      "heading": "Operate a station show",
+      "id": "mds.drone_show:005-01-operate-a-station-show",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/features/drone-show.md",
+      "resource_id": "mds.drone_show",
+      "route_hint": "/drone-show",
+      "summary": "SkyBrush ZIP import, show processing, readiness, and launch workflow.",
+      "tags": [
+        "show",
+        "skybrush",
+        "mission"
+      ],
+      "text": "## Operate a station show\n\nUse this workflow with the package already installed on the station.\n\n1. Open `Drone Show`.\n2. In **Operate**, check the station package name and aircraft count. A file-backed station can import its station package in **Design / Setup**.\n3. Review the generated plots, metrics, trajectory validation, and safety result.\n4. Review the live launch layout in Drone Show. Open `Mission Config` only to edit aircraft assignments or origin.\n5. Select the launch mode in **Operate**; **Global · auto correction** is the normal outdoor choice.\n6. Return to **Operate** and wait for the package, validation, safety, and fleet rows to be ready.\n7. Select the exact aircraft in **Operate**. Filtering only changes visibility;\n it never changes the checked aircraft. Every selected show slot must exist in\n the package and have a unique configured hardware assignment.\n8. Use the default **When ready**, or choose **After delay** / **At time**, then review and confirm\n **Launch show**. The review freezes the target IDs and requested timing;\n changing the package, assignment, reference or selection requires a new review.\n Absolute input uses the browser's local timezone; the review shows UTC and\n scheduling uses the GCS clock. Existing native synchronized-launch admission\n still applies, including rejection when the safe timing window is missed.\n **When ready** requests synchronized startup after aircraft checks; it does\n not mean immediate flight on acceptance. The coordinator records the actual\n shared trigger after preparation, and the operation view counts down from\n that tracked time. Explicit delayed/absolute times are not silently extended.\n9. Monitor the operation rail and fleet rows from the same page.\n10. Use **Hold**, **Managed return**, **Land here**, or **Cancel show** only when needed. Recovery controls act on the recorded show targets, not a newly edited launch selection.",
+      "title": "Drone Show guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
+      "content_hash": "42233754021ef86118dd2b2ed33cae576dbcefac53601a8e036d8d47f76c55fb",
+      "heading": "Operate a station show",
+      "id": "mds.drone_show:005-02-operate-a-station-show",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/features/drone-show.md",
+      "resource_id": "mds.drone_show",
+      "route_hint": "/drone-show",
+      "summary": "SkyBrush ZIP import, show processing, readiness, and launch workflow.",
+      "tags": [
+        "show",
+        "skybrush",
+        "mission"
+      ],
+      "text": "An unconfirmed submission is saved in this browser session before sending.\n**Check receipt** performs a read-only lookup of the original request identity;\nit does not replay the command or issue a new launch after reload. A lookup miss\nremains uncertain. Inspect aircraft and command history before any further action.\nAccepted submissions join the shared command lifecycle and remain visible after\nnavigation. A completed command receipt is not independent proof of landing.\n\nThe old `/drone-show-design` and `/manage-drone-show` paths remain bookmark-compatible aliases to this same workspace. They are not separate implementations. `Custom Show` remains an advanced CSV-only path and is available from **Design / Setup → Custom CSV**.",
+      "title": "Drone Show guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
+      "content_hash": "dbabf1f39a7b055ec20b62a1402ee830d1acfd7f005f7cc886a6f07e3d4342f3",
       "heading": "Import Pipeline",
-      "id": "mds.drone_show:004-01-import-pipeline",
+      "id": "mds.drone_show:006-01-import-pipeline",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -10794,7 +10834,7 @@
         "skybrush",
         "mission"
       ],
-      "text": "## Import Pipeline\n\n`POST /api/v1/shows/skybrush/import` now stages the incoming ZIP before replacing the live show folders. That means:\n\n- nested ZIP layouts are accepted\n- duplicate drone CSV basenames are rejected\n- processed files are only swapped into the live directories after the full conversion succeeds\n- the operator gets a truthful summary: raw CSV count, processed drone count, generated plots, warnings, and next steps\n\nThe workspace is the single operator surface:\n\n- **Operate** contains readiness, live progress, fleet status, and recovery controls.\n- **Design / Setup** contains import, preview/validation, launch mode, geometry link, export, and the advanced Custom CSV link.\n- `Mission Config` remains the shared geometry/origin editor rather than a second show launcher.",
+      "text": "## Import Pipeline\n\nThe importer accepts a Skybrush ZIP with one `Drone <slot>.csv` per position, including nested folders. Duplicate slot filenames are rejected. Source CSVs are converted and plotted in temporary storage. A SQLite station publishes the project revision after verifying its original ZIP, processed trajectories, images and available analysis. A failed import preserves the previous design. A file-backed station publishes the converted show to its existing directories.",
       "title": "Drone Show guide"
     },
     {
@@ -10802,7 +10842,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "deec286c82624b113954026d5762def49f3da178dad99c9ccdea624e4580e9e5",
       "heading": "Origin Behavior in Stock SITL",
-      "id": "mds.drone_show:005-01-origin-behavior-in-stock-sitl",
+      "id": "mds.drone_show:007-01-origin-behavior-in-stock-sitl",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -10822,7 +10862,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "6406c0bdbbb8064ffdef06dad2646bc59e2df5c8304c807a8379ed9fa42642b7",
       "heading": "Control Modes",
-      "id": "mds.drone_show:006-01-control-modes",
+      "id": "mds.drone_show:008-01-control-modes",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -10842,7 +10882,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "02c5d351f71d3994c1c62810de66d9490cde35279b75203507c7f6b9564d4b84",
       "heading": "1. GLOBAL mode with Auto Global Launch Corrector",
-      "id": "mds.drone_show:007-01-1-global-mode-with-auto-global-launch-corrector",
+      "id": "mds.drone_show:009-01-1-global-mode-with-auto-global-launch-corrector",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -10862,7 +10902,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "71827d3e6a67d3bf27b792831c05fa83ee580b933a8fcdbc002241ba9b723a5f",
       "heading": "2. GLOBAL mode with manual placement",
-      "id": "mds.drone_show:008-01-2-global-mode-with-manual-placement",
+      "id": "mds.drone_show:010-01-2-global-mode-with-manual-placement",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -10882,7 +10922,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "4f72f83a80a07f1e828825442b60c613969d3ea7c4e1c752390667fa26ff6e74",
       "heading": "3. LOCAL mode",
-      "id": "mds.drone_show:009-01-3-local-mode",
+      "id": "mds.drone_show:011-01-3-local-mode",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -10902,7 +10942,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "64c405273ba883e772f4f5fe90ad89d8aeb9051ba0c995d4e3b18b411d2d7d37",
       "heading": "4. Custom CSV mode",
-      "id": "mds.drone_show:010-01-4-custom-csv-mode",
+      "id": "mds.drone_show:012-01-4-custom-csv-mode",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -10922,7 +10962,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "27ab3ef552efc3d51d79ca2a7c1bedd2dcb9f8bfc07bcd24869a6f4687b2fbd9",
       "heading": "Trigger Timing and Synchronization",
-      "id": "mds.drone_show:011-01-trigger-timing-and-synchronization",
+      "id": "mds.drone_show:013-01-trigger-timing-and-synchronization",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -10942,7 +10982,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "2a660d6c026bbec6f7f5b8cd92b58fa4221ac403af46507f1fe01d1d29cd3345",
       "heading": "Trigger Timing and Synchronization",
-      "id": "mds.drone_show:011-02-trigger-timing-and-synchronization",
+      "id": "mds.drone_show:013-02-trigger-timing-and-synchronization",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -10962,7 +11002,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "daa6380408f2330e8aa2f21ce34f1abb8589152adcdf7d5db8e8e8ca92ad4cca",
       "heading": "Launch Readiness",
-      "id": "mds.drone_show:012-01-launch-readiness",
+      "id": "mds.drone_show:014-01-launch-readiness",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -10982,7 +11022,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "cad5c12e745693efa145a84e3b212144adcd09d7beb6dead938c6ecaeecc5fba",
       "heading": "Launch Readiness",
-      "id": "mds.drone_show:012-02-launch-readiness",
+      "id": "mds.drone_show:014-02-launch-readiness",
       "links": [
         "https://docs.skybrush.io/public/skybrush-studio-for-blender/latest/panels/safety_and_export/safety_check.html"
       ],
@@ -11004,7 +11044,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "5d81054f6f8705827e765ab59ae0e6c840206d386f7d685313b14516c17c9230",
       "heading": "Launch Readiness",
-      "id": "mds.drone_show:012-03-launch-readiness",
+      "id": "mds.drone_show:014-03-launch-readiness",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -11024,7 +11064,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "a56ee235f7c6a4af9b64bd8037c18e80a5817df68840d6ce47f61be80c835d26",
       "heading": "Overrides and Safety Actions",
-      "id": "mds.drone_show:013-01-overrides-and-safety-actions",
+      "id": "mds.drone_show:015-01-overrides-and-safety-actions",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -11044,7 +11084,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "78344fcda6cb0480d63eaa16cf0d34679affc5caff30b2e497ebef3c12549a8a",
       "heading": "Where imports are saved",
-      "id": "mds.drone_show:014-01-where-imports-are-saved",
+      "id": "mds.drone_show:016-01-where-imports-are-saved",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -11064,7 +11104,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "e70e89d0053a1cd06b754974d479fc423239cd276116d3cd8d384bd915811358",
       "heading": "Custom CSV Operational Note",
-      "id": "mds.drone_show:015-01-custom-csv-operational-note",
+      "id": "mds.drone_show:017-01-custom-csv-operational-note",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -11084,7 +11124,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "content_hash": "0da76605100ff2f6a15d9e9a099769b3c8989b851b98f0dd05d216b4a6c44960",
       "heading": "Custom CSV Operational Note",
-      "id": "mds.drone_show:015-02-custom-csv-operational-note",
+      "id": "mds.drone_show:017-02-custom-csv-operational-note",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -18059,7 +18099,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 7,
-      "content_hash": "6d87c1d003810a5dc75737c68943699e5def1e1a6f3a8c36f61888e686aa67e9",
+      "content_hash": "5087d10e93a86f3044dd6de0dca768ed2afc787d6af5b747824239032aa550c9",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -18092,7 +18132,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 170,
-      "content_hash": "ee4efc798b3e42ad9760203b34aff2795e56ca5877b96ad172a36fc95232e344",
+      "content_hash": "560d16ac5334519081f4fcccc64f4ea003a16b8c2de03e69fae8b7e5f78db3dc",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",
@@ -18145,8 +18185,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
-      "chunk_count": 20,
-      "content_hash": "cb0beefcc669122d3a8fc1286f7ffe578e56b082e23ba1531a23923c355e3d20",
+      "chunk_count": 22,
+      "content_hash": "0f8e40061af68cbba68bf137a6db401b0c02e33d06c797c3e0c74847d7d68b09",
       "id": "mds.drone_show",
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",

@@ -9,6 +9,7 @@ import {
 } from '../../services/gcsApiService';
 
 jest.mock('../../services/gcsApiService', () => ({
+  PROJECT_TRANSFER_LIMIT_MIB: jest.requireActual('../../services/gcsApiService').PROJECT_TRANSFER_LIMIT_MIB,
   GCS_ROUTE_KEYS: { projectLibrary: 'projectLibrary', originShowSlots: 'originShowSlots' },
   buildGcsUrl: path => 'http://station.local' + path,
   fetchBlobGcsResource: jest.fn(), getCurrentProject:jest.fn(), selectCurrentProject:jest.fn(), previewProjectBackup:jest.fn(),
@@ -399,10 +400,11 @@ it('previews a backup without writing, and restores using the reviewed file and 
   fireEvent.click(await screen.findByRole('button',{name:'Backup'}));
   let dialog=within(screen.getByRole('dialog',{name:'Backup'}));
   const file=new File(['private backup'],'campus.zip',{type:'application/zip'});
-  previewProjectBackup.mockResolvedValue({data:{name:'Campus',aircraft_count:2,source_snapshot_digest:stationDigest,candidate_etag:backupTag}});
+  previewProjectBackup.mockResolvedValue({data:{name:'Campus',aircraft_count:2,standard_show:{filename:'Evening.zip',slot_count:3},source_snapshot_digest:stationDigest,candidate_etag:backupTag}});
   fireEvent.change(dialog.getByLabelText('Project backup ZIP'),{target:{files:[file]}});
   dialog=within(await screen.findByRole('dialog',{name:'Restore this backup?'}));
   expect(dialog.getByText('campus.zip')).toBeVisible();
+  expect(dialog.getByText('Evening.zip · 3 slots')).toBeVisible();
   expect(importProjectCopy).not.toHaveBeenCalled();
   importProjectCopy.mockImplementation(ref=>Promise.resolve({data:{project:{project_id:ref},operational_adoption:false}}));
   selectCurrentProject.mockImplementation(ref=>Promise.resolve({data:{...workspace,project:{project_id:ref,name:'Campus'}}}));

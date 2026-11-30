@@ -1087,6 +1087,10 @@ The dashboard's canonical operator surface is `/drone-show`. The legacy
 `/drone-show-design` and `/manage-drone-show` browser paths are compatibility
 aliases only; they do not represent separate show state.
 
+On a SQLite station, request `GET /api/v1/shows/skybrush/workspace?view=design` to review the current project show. Project review uses the existing project administrator authorization. The response identifies the project, workspace generation and show revision. To save, post the selected file as multipart data with `project_id`, `expected_workspace_generation` and `expected_revision` (use 0 for a first show). A missing precondition returns 428. A changed project or show returns 409. A successful receipt includes `operational_adoption=false`.
+
+To download an artifact from the reviewed revision, request `archives/source`, `archives/raw`, `archives/processed` or `plots/{filename}` under `/api/v1/shows/skybrush/` with `view=design`, `project_id` and `show_revision`. The source archive preserves the original ZIP bytes. The workspace without a view parameter reads the station package used by Operate. On a file-backed station the design workspace identifies its source as `station`. [Operator workflow](../features/drone-show.md#save-or-restore-a-standard-project-show)
+
 #### `POST /api/v1/shows/skybrush/import`
 Import and process drone show files (multipart file upload).
 
@@ -1171,7 +1175,7 @@ Download processed show files as ZIP.
 **Response:** ZIP file download
 
 #### `GET /api/v1/shows/custom`
-Get metadata for the active custom replay CSV.
+Get metadata for the active custom replay CSV. A valid CSV supplies `path_count` (one). The dashboard uses `elapsed_duration_sec`, `max_height_above_start_m`, `max_distance_from_start_m` (three-dimensional displacement) and `max_speed_m_s` (provided velocity vector magnitude). The first sample is the time and position reference. Fields without a reliable value may be null. A single path cannot supply the fleet size or minimum pair separation. Existing `duration_sec` and `max_altitude` retain their older time and coordinate references.
 
 `sha256` is the current GCS CSV fingerprint for operator review. It is not a
 drone-side package receipt or a binding that guarantees the installed file on

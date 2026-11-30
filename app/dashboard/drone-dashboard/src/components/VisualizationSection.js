@@ -1,6 +1,6 @@
 // src/components/VisualizationSection.js
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import ShowPlotImage from './ShowPlotImage';
 import {
   Alert,
@@ -19,7 +19,6 @@ import {
   Collapse,
   Modal,
   Tooltip,
-  CircularProgress
 } from '@mui/material';
 import {
   MdAccessTime,
@@ -37,13 +36,6 @@ import {
   MdTheaters,
   MdTimeline,
 } from 'react-icons/md';
-import { extractApiErrorMessage } from '../services/apiError';
-import {
-  getComprehensiveMetricsResponse,
-  getShowInfoResponse,
-  getShowPlotsResponse,
-} from '../services/gcsApiService';
-
 const VIS_TOKENS = {
   border: 'var(--color-border-primary)',
   borderSecondary: 'var(--color-border-secondary)',
@@ -88,103 +80,24 @@ const plotImageStyle = {
   boxShadow: 'var(--shadow-sm)',
 };
 
-const VisualizationSection = ({ uploadCount }) => {
-  const [plots, setPlots] = useState([]);
-  const [plotManifest, setPlotManifest] = useState({});
+const VisualizationSection = ({ workspace }) => {
+  const plotManifest = workspace.plots || {};
+  const plots = plotManifest.filenames || [];
   const [plotSearch, setPlotSearch] = useState('');
   const [plotLimit, setPlotLimit] = useState(12);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  const [showDetails, setShowDetails] = useState({
-    droneCount: 0,
-    duration: null,
-    maxAltitude: null,
-  });
-  const [comprehensiveMetrics, setComprehensiveMetrics] = useState(null);
+  const info = workspace.package;
+  const seconds = Math.round(info.duration_ms / 1000);
+  const showDetails = {
+    droneCount: info.drone_count,
+    duration: Number.isFinite(seconds) ? { minutes: Math.floor(seconds / 60), seconds: seconds % 60 } : null,
+    maxAltitude: info.max_altitude,
+  };
+  const comprehensiveMetrics = workspace.metrics?.metrics;
   const [showAdvancedMetrics, setShowAdvancedMetrics] = useState(false);
   const [showPerDroneData, setShowPerDroneData] = useState(false);
-
-  useEffect(() => {
-    let isActive = true;
-
-    const fetchShowData = async () => {
-      setLoading(true);
-      setError('');
-      try {
-        const [plotsResponse, showInfoResponse] = await Promise.all([
-          getShowPlotsResponse(),
-          getShowInfoResponse(),
-        ]);
-
-        const plotsData = plotsResponse.data || {};
-        const showInfoData = showInfoResponse.data || {};
-        const filenames = plotsData.filenames || [];
-
-        if (!isActive) {
-          return;
-        }
-
-        setPlots(filenames);
-        setPlotManifest(plotsData);
-
-        if (Number(showInfoData?.drone_count || 0) > 0) {
-          setShowDetails({
-            droneCount: showInfoData.drone_count,
-            duration: {
-              ms: showInfoData.duration_ms,
-              minutes: parseInt(showInfoData.duration_minutes),
-              seconds: parseInt(showInfoData.duration_seconds),
-            },
-            maxAltitude: showInfoData.max_altitude,
-          });
-        } else {
-          setShowDetails({
-            droneCount: 0,
-            duration: null,
-            maxAltitude: null,
-          });
-          setComprehensiveMetrics(null);
-        }
-
-        try {
-          if (Number(showInfoData?.drone_count || 0) > 0) {
-            const metricsResponse = await getComprehensiveMetricsResponse();
-            const metricsData = metricsResponse.data || null;
-            if (!isActive) {
-              return;
-            }
-            setComprehensiveMetrics(metricsData);
-          } else if (isActive) {
-            setComprehensiveMetrics(null);
-          }
-        } catch {
-          if (isActive) {
-            setComprehensiveMetrics(null);
-          }
-        }
-      } catch (err) {
-        if (!isActive) {
-          return;
-        }
-        const message = await extractApiErrorMessage(err, 'Failed to fetch show visualization data');
-        setError(message);
-        setPlots([]);
-        setComprehensiveMetrics(null);
-      } finally {
-        if (isActive) {
-          setLoading(false);
-        }
-      }
-    };
-
-    fetchShowData();
-    return () => {
-      isActive = false;
-    };
-  }, [uploadCount]);
 
   // Format duration with no decimal seconds
   const formatDuration = () => {
@@ -574,7 +487,7 @@ const VisualizationSection = ({ uploadCount }) => {
         Drone Show Visualization
       </Typography>
 
-      {!loading && !hasImportedShow && !error && (
+      {!hasImportedShow && (
         <Alert severity="info" sx={{ mb: 3 }}>
           No processed Drone Show is active yet. Upload a SkyBrush ZIP above to populate plots,
           metrics, and launch-ready trajectory data.
@@ -779,20 +692,6 @@ const VisualizationSection = ({ uploadCount }) => {
         </Grid>
       )}
 
-      {loading && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2, p: 2, bgcolor: VIS_TOKENS.surface, borderRadius: 1 }}>
-          <CircularProgress size={20} color="primary" />
-          <Typography variant="body2" color="primary" sx={{ fontWeight: 'medium' }}>
-            Loading drone show analysis...
-          </Typography>
-        </Box>
-      )}
-      {error && (
-        <Typography variant="body1" color="error" sx={{ mb: 2 }}>
-          {error}
-        </Typography>
-      )}
-
       {/* Combined Plot - All Drones Together */}
       {plots.some(name => name === 'combined_drone_paths.jpg') && (
         <Box sx={{ mb: 3 }}>
@@ -810,7 +709,7 @@ const VisualizationSection = ({ uploadCount }) => {
                 '&:hover': { transform: 'scale(1.02)' }
               }}
             >
-              <ShowPlotImage
+              <ShowPlotImage workspace={workspace}
                 filename="combined_drone_paths.jpg" plots={plotManifest}
                 alt="All Drones Combined Trajectory" 
                 style={{
@@ -862,7 +761,7 @@ const VisualizationSection = ({ uploadCount }) => {
                         '&:hover': { transform: 'scale(1.05)' }
                       }}
                     >
-                      <ShowPlotImage
+                      <ShowPlotImage workspace={workspace}
                         filename={plot} plots={plotManifest}
                         alt={`Drone ${droneId} Trajectory`} 
                         style={{ 
@@ -983,7 +882,7 @@ const VisualizationSection = ({ uploadCount }) => {
           }}>
             {plots.length > 0 && (
               <>
-                <ShowPlotImage
+                <ShowPlotImage workspace={workspace}
                   filename={plots[currentIndex] || ''} plots={plotManifest}
                   alt={`Drone Trajectory Plot ${currentIndex + 1}`}
                   style={{

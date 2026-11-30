@@ -301,6 +301,7 @@ def test_generated_candidate_artifact_is_review_only_and_current():
     assert by_path["/api/v1/shows/skybrush/validation"]["classification"]["eligible_read_only_mcp_candidate"] is True
     assert by_path["/api/v1/shows/skybrush/metrics"]["classification"]["eligible_read_only_mcp_candidate"] is False
     assert "read-through cache refresh can write state" in by_path["/api/v1/shows/skybrush/metrics"]["classification"]["review_reasons"]
+    assert by_path["/api/v1/shows/skybrush/archives/source"]["classification"]["eligible_read_only_mcp_candidate"] is False
     assert by_path["/api/v1/shows/skybrush/archives/raw"]["classification"]["eligible_read_only_mcp_candidate"] is False
     assert by_path["/api/v1/shows/skybrush/archives/processed"]["classification"]["eligible_read_only_mcp_candidate"] is False
     assert by_path["/api/v1/shows/skybrush/plots"]["classification"]["eligible_read_only_mcp_candidate"] is False

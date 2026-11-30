@@ -3,9 +3,11 @@
 import asyncio
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 
+from project_show import import_project_show, project_show_actor, project_show_artifact, uses_project_shows
 from schemas import (
     CustomShowImportResponse,
     CustomShowInfoResponse,
@@ -28,14 +30,36 @@ from show_management import (
     resolve_show_plot_path,
 )
 from show_workspace import build_operation_snapshot, build_workspace_snapshot
+from src.project_data.contracts import MAX_REVISION
+
+
+ShowView = Literal["station", "design"]
 
 
 def create_show_management_router(deps: Any) -> APIRouter:
     router = APIRouter()
 
-    @router.post("/api/v1/shows/skybrush/import", response_model=ShowImportResponse, tags=["Show Management"])
-    async def import_show(file: UploadFile = File(...)):
+    @router.post("/api/v1/shows/skybrush/import", response_model=ShowImportResponse,
+                 response_model_exclude_unset=True, tags=["Show Management"])
+    async def import_show(
+        request: Request,
+        file: UploadFile = File(...),
+        project_id: str | None = Form(None, max_length=80),
+        expected_workspace_generation: int | None = Form(None, ge=1, le=MAX_REVISION),
+        expected_revision: int | None = Form(None, ge=0, le=MAX_REVISION),
+    ):
         """Import and process drone show files from a SkyBrush ZIP package."""
+        if uses_project_shows(deps):
+            actor = project_show_actor(request)
+            if not project_id or expected_workspace_generation is None or expected_revision is None:
+                raise HTTPException(428, "Review the current project show before importing.")
+            payload = await run_in_threadpool(
+                import_project_show, deps, file, project_id=project_id, expected_generation=expected_workspace_generation,
+                expected_revision=expected_revision, actor=actor,
+            )
+            return ShowImportResponse(**payload, git_info=None)
+        if any(value is not None for value in (project_id, expected_workspace_generation, expected_revision)):
+            raise HTTPException(409, "This station no longer has a current project show. Review the show workspace.")
         try:
             content = await file.read()
             loop = asyncio.get_running_loop()
@@ -57,16 +81,46 @@ def create_show_management_router(deps: Any) -> APIRouter:
                     log_warning=deps.log_system_warning,
                 ),
             )
-            return ShowImportResponse(**payload)
+            return ShowImportResponse(**payload, git_info=None)
         except HTTPException:
             raise
         except Exception as exc:
             deps.log_system_error(f"Error importing show: {exc}", "show")
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
+    def use_design_artifact(view, project_id, show_revision):
+        if view == "design" and uses_project_shows(deps):
+            return True
+        if project_id is not None or show_revision is not None:
+            raise HTTPException(409, "Project show files are unavailable on this view. Review the show workspace.")
+        return False
+
+    async def design_artifact(request, project_id, show_revision, kind, name=None):
+        project_show_actor(request)
+        return await asyncio.to_thread(
+            project_show_artifact, deps, project_id=project_id, show_revision=show_revision, kind=kind, name=name,
+        )
+
+    @router.get("/api/v1/shows/skybrush/archives/source", response_class=Response, responses={
+        200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}},
+    }, tags=["Show Management"])
+    async def download_source_show(
+        request: Request, view: ShowView = "station", project_id: str | None = Query(None, max_length=80),
+        show_revision: int | None = Query(None, ge=1, le=MAX_REVISION),
+    ):
+        """Download the exact uploaded ZIP from a reviewed project show."""
+        if use_design_artifact(view, project_id, show_revision):
+            return await design_artifact(request, project_id, show_revision, "source")
+        raise HTTPException(404, "No original ZIP is saved for this station show.")
+
     @router.get("/api/v1/shows/skybrush/archives/raw", tags=["Show Management"])
-    async def download_raw_show():
+    async def download_raw_show(
+        request: Request, view: ShowView = "station", project_id: str | None = Query(None, max_length=80),
+        show_revision: int | None = Query(None, ge=1, le=MAX_REVISION),
+    ):
         """Download raw imported SkyBrush files as a ZIP archive."""
+        if use_design_artifact(view, project_id, show_revision):
+            return await design_artifact(request, project_id, show_revision, "raw")
         try:
             zip_file = deps.zip_directory(deps.skybrush_dir, f"{deps.BASE_DIR}/temp/raw_show")
             return FileResponse(zip_file, filename="raw_show.zip", media_type="application/zip")
@@ -74,8 +128,13 @@ def create_show_management_router(deps: Any) -> APIRouter:
             raise HTTPException(status_code=500, detail=f"Error creating raw show zip: {exc}") from exc
 
     @router.get("/api/v1/shows/skybrush/archives/processed", tags=["Show Management"])
-    async def download_processed_show():
+    async def download_processed_show(
+        request: Request, view: ShowView = "station", project_id: str | None = Query(None, max_length=80),
+        show_revision: int | None = Query(None, ge=1, le=MAX_REVISION),
+    ):
         """Download processed show trajectories as a ZIP archive."""
+        if use_design_artifact(view, project_id, show_revision):
+            return await design_artifact(request, project_id, show_revision, "processed")
         try:
             zip_file = deps.zip_directory(deps.processed_dir, f"{deps.BASE_DIR}/temp/processed_show")
             return FileResponse(zip_file, filename="processed_show.zip", media_type="application/zip")
@@ -93,9 +152,13 @@ def create_show_management_router(deps: Any) -> APIRouter:
             raise HTTPException(status_code=500, detail=f"Error reading show info: {exc}") from exc
 
     @router.get("/api/v1/shows/skybrush/workspace", tags=["Show Management"])
-    async def get_show_workspace():
+    async def get_show_workspace(request: Request, view: ShowView = "station"):
         """Return the read-only aggregate consumed by the Drone Show workspace."""
-        return await asyncio.to_thread(build_workspace_snapshot, deps)
+        project_design = view == "design" and uses_project_shows(deps)
+        if project_design:
+            project_show_actor(request)
+        snapshot = await asyncio.to_thread(build_workspace_snapshot, deps, project_design=project_design)
+        return JSONResponse(content=snapshot, headers={"Cache-Control": "no-store"})
 
     @router.get("/api/v1/shows/operation/status", tags=["Show Management"])
     async def get_show_operation_status(mission_type: Optional[int] = None):
@@ -108,7 +171,8 @@ def create_show_management_router(deps: Any) -> APIRouter:
     async def get_custom_show_info():
         """Get metadata for the active custom CSV workflow."""
         try:
-            return JSONResponse(content=build_custom_show_info_payload(deps.shapes_dir))
+            payload = await asyncio.to_thread(build_custom_show_info_payload, deps.shapes_dir)
+            return JSONResponse(content=payload)
         except HTTPException:
             raise
         except Exception as exc:
@@ -197,8 +261,13 @@ def create_show_management_router(deps: Any) -> APIRouter:
         raise HTTPException(410, "Repository deployment has been retired. Import stores the show on this station.")
 
     @router.get("/api/v1/shows/skybrush/plots/{filename}", tags=["Show Management"])
-    async def get_show_plot_image(filename: str):
+    async def get_show_plot_image(
+        filename: str, request: Request, view: ShowView = "station", project_id: str | None = Query(None, max_length=80),
+        show_revision: int | None = Query(None, ge=1, le=MAX_REVISION),
+    ):
         """Get a specific generated show plot image."""
+        if use_design_artifact(view, project_id, show_revision):
+            return await design_artifact(request, project_id, show_revision, "plot", filename)
         try:
             file_path = resolve_show_plot_path(deps.plots_directory, filename)
             if not file_path.exists() or not file_path.is_file():

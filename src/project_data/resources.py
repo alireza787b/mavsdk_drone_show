@@ -20,6 +20,7 @@ from src.network_address import host_address as _address
 
 from .contracts import canonical_bytes
 from .extension_fields import validate_fields
+from .show_package_schema import SHOW_DOMAIN, validate_show_payload
 
 
 _SERIAL_COMPONENT = re.compile(r"[A-Za-z0-9_.+-]+\Z")
@@ -261,6 +262,7 @@ _VALIDATORS = MappingProxyType({
     ("fleet", 1): _fleet, ("swarm", 1): _swarm, ("origin", 1): _origin,
     ("fleet", 2): lambda data: _fleet(data, FleetEntryV2),
     ("origin", 2): lambda data: _origin(data, FormationOriginV2),
+    (SHOW_DOMAIN, 1): validate_show_payload,
 })
 RESOURCE_DOMAINS = frozenset(domain for domain, _version in _VALIDATORS)
 

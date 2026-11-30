@@ -17,13 +17,33 @@ MDS has two distinct CSV-based show workflows:
 
 Do not mix these mentally. The standard Drone Show path is the normal operator workflow. Custom CSV is a specialist test/research workflow.
 
-## Standard Operator Flow
+## Save or restore a standard project show
+
+1. Open **Drone Show → Design / Setup**. On a SQLite station, **Project show** identifies the saved design for this operating mode. Choose **Choose show ZIP**, select a Skybrush archive, then choose **Save show**. If the project already has a show, **Replace show** saves a new revision.
+2. Open **Show slots** to see the planned aircraft for each position. **Unassigned** means the project has no aircraft with that slot. **Plots and analysis** opens the combined and individual previews and the available analysis. **Downloads** offers the original ZIP, source CSVs and processed CSVs.
+3. To move the show and its assignments together, open **Mission Config → Backup**. On the receiving station choose the exported ZIP. Check the show filename and slot count before **Restore**, then reopen **Design / Setup**. [Project backup workflow](../guides/project-setup.md#export-or-restore)
+
+![The restored two-slot project show with its six planned measurements and trajectory preview](../assets/operator-workspaces/project-show-restored.png)
+
+A project restore changes the design that the dashboard opens. **Operate**, live launch geometry and the station-origin tool still use the package installed on the station. Applying a saved design to aircraft is a separate deployment step under development. An older file-backed station labels its editor **Station show** and its existing import still updates the station show folders.
+
+## Read the show metrics
+
+In **Design / Setup** and **Operate**, the six instruments summarize the reviewed path or show. Select a reading for its definition. For a standard show, **Aircraft** counts the slots in the package. **Show time** is the planned timeline, **Peak height** uses the show origin, **Max distance** is the farthest three-dimensional displacement from an aircraft's first position, and **Max speed** uses the planned velocity vector. **Min separation** shows the closest planned pair when the package has a pair measurement. Select it to see the two slots and time. Select the plot to open the full-resolution image.
+
+On **Custom Show**, choose **Design / Setup → Choose CSV → Validate & load**. The CSV is stored on this station. **Paths** shows the one shared path. **Show time**, **Peak height** and **Max distance** use the first sample as their reference. **Operate** shows the current aircraft selection. Pair spacing depends on actual launch positions, so the separation reading displays a dash. **CSV format** contains the required columns and sample count.
+
+![Custom Show with a shared path, its measured values and the trajectory and height preview](../assets/operator-workspaces/custom-show-metrics.png)
+
+## Operate a station show
+
+Use this workflow with the package already installed on the station.
 
 1. Open `Drone Show`.
-2. In **Design / Setup**, import a SkyBrush ZIP archive.
+2. In **Operate**, check the station package name and aircraft count. A file-backed station can import its station package in **Design / Setup**.
 3. Review the generated plots, metrics, trajectory validation, and safety result.
 4. Review the live launch layout in Drone Show. Open `Mission Config` only to edit aircraft assignments or origin.
-5. Select the launch mode in Design / Setup; **Global · auto correction** is the normal outdoor choice.
+5. Select the launch mode in **Operate**; **Global · auto correction** is the normal outdoor choice.
 6. Return to **Operate** and wait for the package, validation, safety, and fleet rows to be ready.
 7. Select the exact aircraft in **Operate**. Filtering only changes visibility;
    it never changes the checked aircraft. Every selected show slot must exist in
@@ -48,22 +68,11 @@ remains uncertain. Inspect aircraft and command history before any further actio
 Accepted submissions join the shared command lifecycle and remain visible after
 navigation. A completed command receipt is not independent proof of landing.
 
-The old `/drone-show-design` and `/manage-drone-show` paths remain bookmark-compatible aliases to this same workspace. They are not separate implementations. `Custom Show` remains an advanced CSV-only path and is intentionally kept behind the Setup disclosure.
+The old `/drone-show-design` and `/manage-drone-show` paths remain bookmark-compatible aliases to this same workspace. They are not separate implementations. `Custom Show` remains an advanced CSV-only path and is available from **Design / Setup → Custom CSV**.
 
 ## Import Pipeline
 
-`POST /api/v1/shows/skybrush/import` now stages the incoming ZIP before replacing the live show folders. That means:
-
-- nested ZIP layouts are accepted
-- duplicate drone CSV basenames are rejected
-- processed files are only swapped into the live directories after the full conversion succeeds
-- the operator gets a truthful summary: raw CSV count, processed drone count, generated plots, warnings, and next steps
-
-The workspace is the single operator surface:
-
-- **Operate** contains readiness, live progress, fleet status, and recovery controls.
-- **Design / Setup** contains import, preview/validation, launch mode, geometry link, export, and the advanced Custom CSV link.
-- `Mission Config` remains the shared geometry/origin editor rather than a second show launcher.
+The importer accepts a Skybrush ZIP with one `Drone <slot>.csv` per position, including nested folders. Duplicate slot filenames are rejected. Source CSVs are converted and plotted in temporary storage. A SQLite station publishes the project revision after verifying its original ZIP, processed trajectories, images and available analysis. A failed import preserves the previous design. A file-backed station publishes the converted show to its existing directories.
 
 ## Origin Behavior in Stock SITL
 

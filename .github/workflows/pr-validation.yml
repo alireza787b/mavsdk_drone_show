@@ -72,6 +72,8 @@ jobs:
             tests/test_env_registry.py \
             tests/test_gcs_core_routes.py \
             tests/test_gcs_project_routes.py \
+            tests/test_gcs_show_management_routes.py \
+            tests/test_custom_show_previews.py \
             tests/test_project_*.py \
             tests/test_active_station.py \
             tests/test_origin_defaults.py \

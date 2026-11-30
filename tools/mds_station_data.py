@@ -37,7 +37,7 @@ _DOMAINS = {"fleet": ("config", "drones"), "swarm": ("swarm", "assignments")}
 _ORIGIN = "data/origin.json"
 _MAINTENANCE_LOCK = threading.Lock()
 _ALIASES = {"body_coord": "frame", "offset_n": "offset_x", "offset_e": "offset_y", "offset_alt": "offset_z"}
-_DEFAULT_SITL_BUNDLE = CODE_ROOT / "app" / "dashboard" / "drone-dashboard" / "public" / "project-sample.zip"
+_DEFAULT_SITL_BUNDLE = CODE_ROOT / "assets" / "starter" / "sitl-project.zip"
 
 
 def _filename(domain, mode):

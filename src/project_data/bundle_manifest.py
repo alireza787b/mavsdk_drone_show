@@ -12,6 +12,10 @@ class BundleError(ValueError):
     """Malformed, unsupported or inconsistent portable project data."""
 
 
+class BundleSizeLimit(BundleError):
+    """The bundle does not fit a caller's transfer limit."""
+
+
 def _exact(value, keys):
     if not isinstance(value, dict) or set(value) != keys:
         raise BundleError("Unsupported bundle manifest fields")
@@ -107,8 +111,14 @@ def validate_manifest(service, manifest, *, max_resources, max_objects, max_asse
             raise BundleError("Bundle object exceeds its size limit")
         total += size
         if total > max_total_asset_bytes:
-            raise BundleError("Bundle aggregate object size exceeds its limit")
+            raise BundleSizeLimit("Bundle aggregate object size exceeds its limit")
         sizes[checksum] = size
     if set(sizes) != referenced_assets:
         raise BundleError("Bundle objects must exactly match reachable revision references")
+    for resource in prepared:
+        try:
+            service.validate_resource_assets(resource["domain"], resource["payload"]["data"], resource["assets"],
+                                             resource_id=resource["resource_id"], sizes=sizes)
+        except ValueError as exc:
+            raise BundleError("Invalid typed bundle asset inventory") from exc
     return prepared, heads, sizes

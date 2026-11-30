@@ -10,9 +10,11 @@ import hmac
 
 from .assets import AssetStore
 from .catalog import ProjectCatalog
-from .contracts import canonical_bytes, content_digest
+from .contracts import RevisionConflict, canonical_bytes, content_digest
 from .resources import (RESOURCE_DOMAINS, configuration_envelope, validate_configuration,
                         validate_resource)
+from .show_artifacts import open_verified_asset, verify_show_artifacts
+from .show_package_schema import SHOW_DOMAIN, ShowPackageError, show_asset_sizes
 
 
 class ProjectService:
@@ -34,6 +36,25 @@ class ProjectService:
         if not isinstance(references, (tuple, list)) or references:
             raise ValueError("This typed resource domain does not support resource references")
 
+    @staticmethod
+    def validate_resource_assets(domain: str, data: dict | list, assets: tuple | list, *,
+                                 resource_id: str = "default", sizes: dict | None = None) -> None:
+        if domain != SHOW_DOMAIN:
+            return
+        expected = show_asset_sizes(data)
+        if resource_id != "default" or len(assets) != len(expected) or set(assets) != set(expected):
+            raise ShowPackageError("A project's standard show must pin exactly its saved artifacts")
+        if sizes is not None and any(sizes.get(checksum) != size for checksum, size in expected.items()):
+            raise ShowPackageError("SkyBrush asset sizes differ from the object inventory")
+
+    def _verify_resource_assets(self, domain, data, asset_digests):
+        # No GC is enabled; future GC must share the pin/reservation owner.
+        if domain == SHOW_DOMAIN:
+            verify_show_artifacts(data, lambda asset: open_verified_asset(self.assets, asset))
+        else:
+            for asset in asset_digests:
+                self.assets.verify(asset)
+
     def save_resource(self, project_id: str, domain: str, payload: dict | list, *,
                       schema_version: int = 1, expected_revision: int | None,
                       actor: str, asset_digests: tuple[str, ...] = (),
@@ -41,10 +62,10 @@ class ProjectService:
                       expected_workspace_generation: int | None = None) -> dict:
         normalized = self.validate_resource_payload(domain, payload, schema_version)
         self.validate_resource_references(domain, references)
-        # Existing immutable objects are verified before the database can name
-        # them. No GC is enabled; later GC must share the pin/reservation owner.
-        for asset in asset_digests:
-            self.assets.verify(asset)
+        self.validate_resource_assets(domain, normalized, asset_digests, resource_id=resource_id)
+        if domain == SHOW_DOMAIN and (type(expected_workspace_generation) is not int or expected_workspace_generation <= 0):
+            raise RevisionConflict("Choose the station project before importing a show")
+        self._verify_resource_assets(domain, normalized, asset_digests)
         return self.catalog.save_revision(
             project_id, domain, {"schema_version": schema_version, "data": normalized},
             expected_revision=expected_revision, actor=actor, asset_digests=asset_digests,
@@ -87,7 +108,7 @@ class ProjectService:
         record = self.catalog.get_revision(project_id, domain, revision, resource_id=resource_id)
         return self.validate_record(record) if record is not None else None
 
-    def validate_record(self, record: dict) -> dict:
+    def validate_record(self, record: dict, *, verify_assets: bool = True) -> dict:
         """Verify a pinned immutable row without resolving a newer current head."""
         domain = record["domain"]
         references = record["references"]
@@ -101,15 +122,15 @@ class ProjectService:
         normalized = self.validate_resource_payload(domain, envelope["data"], envelope["schema_version"])
         if canonical_bytes(normalized) != canonical_bytes(envelope["data"]):
             raise ValueError("Stored resource is not in canonical typed form")
-        for asset in record["assets"]:
-            self.assets.verify(asset)
+        sizes = {asset: self.assets.verify(asset).size_bytes for asset in record["assets"]} if verify_assets else None
+        self.validate_resource_assets(domain, normalized, record["assets"], resource_id=record["resource_id"], sizes=sizes)
         return record
 
-    def snapshot(self, project_id: str) -> dict:
+    def snapshot(self, project_id: str, *, verify_assets: bool = True) -> dict:
         """Consistent project-scoped heads, not installation authority or jobs."""
         snapshot = self.catalog.graph_snapshot(project_id)
         for record in snapshot["resources"]:
-            self.validate_record(record)
+            self.validate_record(record, verify_assets=verify_assets)
         return snapshot
 
     def import_snapshot(self, name: str, resources: list[dict], *, actor: str,
@@ -125,8 +146,8 @@ class ProjectService:
             if not isinstance(envelope, dict) or set(envelope) != {"schema_version", "data"}:
                 raise ValueError("Invalid imported resource envelope")
             normalized = self.validate_resource_payload(resource["domain"], envelope["data"], envelope["schema_version"])
-            for asset in resource["assets"]:
-                self.assets.verify(asset)
+            self.validate_resource_assets(resource["domain"], normalized, resource["assets"])
+            self._verify_resource_assets(resource["domain"], normalized, resource["assets"])
             prepared.append({
                 "domain": resource["domain"],
                 "payload": {"schema_version": envelope["schema_version"], "data": normalized},
@@ -155,8 +176,8 @@ class ProjectService:
                 raise ValueError("Invalid imported resource envelope")
             self.validate_resource_references(resource["domain"], resource["references"])
             normalized = self.validate_resource_payload(resource["domain"], envelope["data"], envelope["schema_version"])
-            for asset in resource["assets"]:
-                self.assets.verify(asset)
+            self.validate_resource_assets(resource["domain"], normalized, resource["assets"], resource_id=resource["resource_id"])
+            self._verify_resource_assets(resource["domain"], normalized, resource["assets"])
             prepared.append({
                 **resource, "payload": {"schema_version": envelope["schema_version"], "data": normalized},
             })

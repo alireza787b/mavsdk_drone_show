@@ -65,7 +65,7 @@ On this modernization branch, the fresh GCS installer creates a project catalog,
 | First use | What to do | What opens in Mission Config |
 | --- | --- | --- |
 | Set up actual aircraft | Run the installer, then open **Mission Config** | **Aircraft 0**. Choose **Add aircraft** to define the first one. Enrollment pairs it with a physical board. |
-| Explore the software | Start a new installation with `--station-mode sitl` | **Public Demo** with five planned and five station aircraft. Simulator startup is a separate step. |
+| Explore the software | Start a new installation with `--station-mode sitl` | **Public Demo** with five planned and five station aircraft plus a project show ready for preview. Simulator startup is a separate step. |
 | Recover a saved project | After setup choose **Mission Config → Backup → Choose backup ZIP → Restore** | Review the aircraft count and destination before confirming. **Restore previous setup** returns to the preceding project. |
 
 To restore during an unattended first install, run the installer from the software version that supports portable projects. Give it a compatible MDS project ZIP readable by the GCS runtime account.
@@ -74,11 +74,13 @@ To restore during an unattended first install, run the installer from the softwa
 sudo ./tools/mds_gcs_init.sh --yes --https --station-mode real --restore-bundle "/backups/team project.zip"
 ```
 
-The installer verifies the complete bundle, including its attachments. Its receipt distinguishes planned aircraft from the active station roster. A recovered project starts with zero station aircraft on a fresh host. Restore paired-device identities, network access and login separately. Standard and custom show packages, trajectories and parameter presets still use their existing storage. The stock SITL checkout includes show examples and plots. Their current files do not travel in this project ZIP. [Project backup contents and screenshots](project-setup.md#export-or-restore)
+The installer verifies the complete bundle, including its attachments. Its receipt distinguishes planned aircraft from the active station roster. A recovered project starts with zero station aircraft on a fresh host. Restore paired-device identities, network access and login separately. A saved standard show travels with its source ZIP, processed paths, plots and available analysis. The SITL starter includes a versioned five-slot show. Custom shows, authored swarm trajectories and parameter presets still use their existing storage. [Project backup contents and screenshots](project-setup.md#export-or-restore)
 
 The data directory defaults to `~/.local/share/mds` under the dashboard account. A default root or `sudo` installation uses the existing root service account. `sudo ./tools/mds_gcs_init.sh --run` launches the dashboard as the recorded account. For a service installation, set `MDS_GCS_RUNTIME_USER` to its service user and optionally set `MDS_DATA_ROOT` to a dedicated absolute directory writable by that account. Launch the dashboard as the same account. Both modes store their data outside the checkout.
 
 If interrupted, rerun the installer with `--resume`. The installer remembers the selected mode, backup path, data directory and account until setup finishes. Keep the original backup available during recovery. A complete matching store is reused. An incomplete destination or a conflicting backup produces an error identifying the station data to review. Before a host configuration exists, `--force` can start a new installer attempt with different choices. After setup finishes, use Mission Config for subsequent restores.
+
+For release maintainers, the versioned SITL starter is `assets/starter/sitl-project.zip`. To reproduce it after updating the shipped example, run `python tools/build_sitl_project.py /tmp/new-sitl-project.zip` with an unused output filename. The packaging tool reads the public fleet example and stock show. New installations read the verified bundle directly. Existing projects keep their saved revisions.
 
 ## Repository Options
 

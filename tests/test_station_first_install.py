@@ -28,6 +28,10 @@ def test_modes_and_retry_after_edit(tmp_path):
     assert ActiveStationStore(real.active_station, "real").read_origin() is None
     demo = maintenance.initialize_station(sim)
     assert demo["planned_aircraft"] == demo["station_aircraft"] == 5
+    with closing(ProjectCatalog(sim.catalog, read_only=True)) as catalog:
+        record = catalog.get_current(demo["project_id"], "skybrush-show")
+        assert [slot["pos_id"] for slot in record["payload"]["data"]["slots"]] == [1, 2, 3, 4, 5]
+        assert record["payload"]["data"]["plot_metadata"]["variants"]["combined_drone_paths.jpg"]
     with closing(ProjectCatalog(sim.catalog)) as catalog:
         service = ProjectService(catalog, AssetStore(sim.assets))
         saved = service.get_resource(demo["project_id"], "fleet-plan")

@@ -5,16 +5,17 @@ from tempfile import TemporaryDirectory
 from uuid import UUID
 
 from anyio import CapacityLimiter, WouldBlock, fail_after, open_file
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import FileResponse
 
-from src.project_data.bundles import BundleSizeLimit, export_project, import_project, verify_project_bundle
+from src.project_data.bundles import MAX_ASSET_BYTES, BundleSizeLimit, export_project, import_project, verify_project_bundle
 from src.project_data.contracts import identifier
 
 
 # Browser upload is deliberately smaller than the offline maintenance path.
-BROWSER_BUNDLE_BYTES = 16 * 1024 * 1024
-UPLOAD_TIMEOUT_SECONDS = 90
+BROWSER_BUNDLE_BYTES = MAX_ASSET_BYTES
+UPLOAD_IDLE_SECONDS = 90
 _READ_FAILURES = (OSError, RuntimeError, sqlite3.Error)
 _NO_STORE = {"Cache-Control": "no-store"}
 
@@ -60,48 +61,39 @@ async def _upload(request: Request, path: Path) -> None:
             raise HTTPException(status_code=413, detail="Project file is too large.")
     size = 0
     try:
-        with fail_after(UPLOAD_TIMEOUT_SECONDS):
-            async with await open_file(path, "xb") as output:
-                async for chunk in request.stream():
-                    size += len(chunk)
-                    if size > BROWSER_BUNDLE_BYTES:
-                        raise HTTPException(status_code=413, detail="Project file is too large.")
-                    await output.write(chunk)
+        async with await open_file(path, "xb") as output:
+            incoming = request.stream()
+            while True:
+                with fail_after(UPLOAD_IDLE_SECONDS):
+                    chunk = await anext(incoming, None)
+                if chunk is None:
+                    break
+                size += len(chunk)
+                if size > BROWSER_BUNDLE_BYTES:
+                    raise HTTPException(status_code=413, detail="Project file is too large.")
+                await output.write(chunk)
     except TimeoutError:
         raise HTTPException(status_code=408, detail="Project upload timed out.") from None
     if not size:
         raise HTTPException(status_code=422, detail="Choose an exported MDS project ZIP.")
 
 
-def _export(service, project_id: str) -> Response:
+def _export(service, project_id: str, output: Path) -> None:
     try:
-        with TemporaryDirectory(prefix="mds-bundle-download-") as staging:
-            output = Path(staging) / "project.zip"
-            export_project(service, project_id, output, max_archive_bytes=BROWSER_BUNDLE_BYTES)
-            with output.open("rb") as stream:
-                contents = stream.read(BROWSER_BUNDLE_BYTES + 1)
-            if len(contents) > BROWSER_BUNDLE_BYTES:
-                raise BundleSizeLimit("Project exceeds the archive size limit")
+        export_project(service, project_id, output, max_archive_bytes=BROWSER_BUNDLE_BYTES)
     except BundleSizeLimit:
         raise HTTPException(status_code=413, detail="Use maintenance export for larger projects.") from None
     except LookupError:
         raise HTTPException(status_code=404, detail="Saved project not found.") from None
     except _READ_FAILURES + (ValueError,):
         raise HTTPException(status_code=503, detail="Could not download this saved project.") from None
-    return Response(contents, media_type="application/zip",
-                    headers={**_NO_STORE, "Content-Disposition": 'attachment; filename="mds-project.zip"'})
 
 
 def add_bundle_transfer_routes(router: APIRouter, *, actor, service) -> None:
-    # Limit private staging space and verification work, rather than queuing
-    # extra requests with upload bodies in memory.
     uploads = CapacityLimiter(2)
     downloads = CapacityLimiter(2)
 
-    @router.get("/{project_id}/bundle", response_class=Response, responses={
-        200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}},
-    })
-    async def download_bundle(project_id: str, request: Request):
+    async def download_file(project_id: str, request: Request):
         actor(request)
         try:
             identifier(project_id)
@@ -115,9 +107,19 @@ def add_bundle_transfer_routes(router: APIRouter, *, actor, service) -> None:
             current = await run_in_threadpool(service)
             if current is None:
                 raise HTTPException(status_code=404, detail="Saved project not found.")
-            return await run_in_threadpool(_export, current, project_id)
+            with TemporaryDirectory(prefix="mds-bundle-download-") as staging:
+                output = Path(staging) / "project.zip"
+                await run_in_threadpool(_export, current, project_id, output)
+                yield output
         finally:
             downloads.release()
+
+    @router.get("/{project_id}/bundle", response_class=Response, responses={
+        200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}},
+    })
+    async def download_bundle(output: Path = Depends(download_file, scope="request")):
+        # Keep the verified archive and its capacity slot until transmission ends.
+        return FileResponse(output, media_type="application/zip", filename="mds-project.zip", headers=_NO_STORE)
 
     @router.post("/import-preview", openapi_extra={"requestBody": {"required": True, "content": {
         "application/zip": {"schema": {"type": "string", "format": "binary"}},
@@ -136,6 +138,8 @@ def add_bundle_transfer_routes(router: APIRouter, *, actor, service) -> None:
                                                  workspace_preview=True)
             response.headers.update(_NO_STORE)
             return result
+        except BundleSizeLimit:
+            raise HTTPException(413, "Expanded backup exceeds the browser transfer limit.") from None
         except ValueError:
             raise HTTPException(422, "Choose a valid MDS project backup with a fleet plan.") from None
         except _READ_FAILURES:
@@ -179,6 +183,8 @@ def add_bundle_transfer_routes(router: APIRouter, *, actor, service) -> None:
                     verified = await run_in_threadpool(
                         verify_project_bundle, source, max_total_asset_bytes=BROWSER_BUNDLE_BYTES,
                     )
+                except BundleSizeLimit:
+                    raise HTTPException(413, "Expanded backup exceeds the browser transfer limit.") from None
                 except ValueError:
                     raise HTTPException(status_code=422, detail="Choose a valid MDS project export.") from None
                 _check_bundle_tag(request, verified["source_snapshot_digest"])

@@ -12,17 +12,21 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import stat
 import struct
+import tempfile
 import uuid
 import zipfile
 import zlib
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-from .bundle_manifest import BundleError, validate_manifest
+from .bundle_manifest import BundleError, BundleSizeLimit, validate_manifest
 from .contracts import canonical_bytes, content_digest, digest, label
 from .revision_graph import reference_key
+from .show_artifacts import verify_show_artifacts
+from .show_package_schema import SHOW_DOMAIN, ShowPackageError
 
 
 MAX_MANIFEST_BYTES = 1024 * 1024
@@ -35,10 +39,6 @@ _CHUNK_BYTES = 1024 * 1024
 
 class BundleSnapshotMismatch(BundleError):
     """A valid expected digest identifies a different manifest."""
-
-
-class BundleSizeLimit(BundleError):
-    """The bundle does not fit a caller's transfer limit."""
 
 
 @contextmanager
@@ -132,12 +132,12 @@ def export_project(service, project_id: str, destination: Path, *, max_archive_b
     An fsync failure after publication may leave a complete archive without a
     success receipt. No existing destination is ever replaced or rolled back.
     """
-    snapshot = service.snapshot(project_id)
+    snapshot = service.snapshot(project_id, verify_assets=False)
     resources = [{
         key: row[key] for key in ("domain", "resource_id", "revision", "digest", "payload", "assets", "references")
     } for row in snapshot["resources"]]
     references = sorted({value for row in resources for value in row["assets"]})
-    assets = [{"sha256": checksum, "size_bytes": service.assets.verify(checksum).size_bytes} for checksum in references]
+    assets = [{"sha256": checksum, "size_bytes": service.assets.size(checksum)} for checksum in references]
     manifest = _export_manifest(snapshot["project"], resources, snapshot["heads"], assets)
     prepared, heads, sizes = _validate_manifest(service, manifest)
     raw = _manifest_bytes(manifest)
@@ -192,10 +192,11 @@ def export_project(service, project_id: str, destination: Path, *, max_archive_b
             "destination": str(destination)}
 
 
-def _check_container(handle):
+def _check_container(handle, *, size_bytes=None, max_entries=None):
     """Bound central-directory allocation before ZipFile parses any entries."""
-    size = os.fstat(handle.fileno()).st_size
-    max_central = (MAX_OBJECTS + 1) * 1024
+    size = os.fstat(handle.fileno()).st_size if size_bytes is None else size_bytes
+    max_entries = MAX_OBJECTS + 1 if max_entries is None else max_entries
+    max_central = max_entries * 1024
     if size > MAX_TOTAL_ASSET_BYTES + MAX_MANIFEST_BYTES + max_central + 1024 * 1024:
         raise BundleError("Bundle archive exceeds its size limit")
     handle.seek(0)
@@ -209,7 +210,7 @@ def _check_container(handle):
     _, disk, directory_disk, disk_count, count, directory_size, directory_offset, comment = struct.unpack(
         "<4s4H2LH", tail[offset:offset + 22],
     )
-    if (disk or directory_disk or disk_count != count or not 1 <= count <= MAX_OBJECTS + 1
+    if (disk or directory_disk or disk_count != count or not 1 <= count <= max_entries
             or directory_size > max_central or directory_offset + directory_size != size - len(tail) + offset
             or len(tail) - offset != 22 + comment):
         raise BundleError("Unsupported or excessive ZIP directory")
@@ -225,7 +226,7 @@ def _check_container(handle):
         entry_size = 46 + name_size + extra_size + comment_size
         consumed += entry_size
         actual_count += 1
-        if consumed > directory_size or actual_count > MAX_OBJECTS + 1:
+        if consumed > directory_size or actual_count > max_entries:
             raise BundleError("ZIP directory exceeds its declared bounds")
         handle.seek(entry_size - 46, os.SEEK_CUR)
     if actual_count != count:
@@ -291,7 +292,33 @@ def _members(archive):
     return found
 
 
-def _read_bundle(validator, source, consume_object, *, expected_snapshot_digest, max_total_asset_bytes=None):
+def _verify_show_objects(archive, members, resources):
+    for resource in resources:
+        if resource["domain"] != SHOW_DOMAIN:
+            continue
+        data = resource["payload"]["data"]
+
+        @contextmanager
+        def open_asset(asset):
+            with archive.open(members[f"objects/{asset['sha256']}"]) as stream:
+                if asset is data["source"]:
+                    # The embedded archive requires random access. Spooling
+                    # avoids repeatedly decompressing the enclosing ZIP member.
+                    with tempfile.SpooledTemporaryFile(max_size=8 * _CHUNK_BYTES) as staged:
+                        shutil.copyfileobj(stream, staged, length=_CHUNK_BYTES)
+                        staged.seek(0)
+                        yield staged
+                else:
+                    yield stream
+
+        try:
+            verify_show_artifacts(data, open_asset)
+        except ShowPackageError as exc:
+            raise BundleError("Invalid standard SkyBrush show artifacts") from exc
+
+
+def _read_bundle(validator, source, consume_object, *, expected_snapshot_digest, max_total_asset_bytes=None,
+                 verify_show_objects=False):
     if expected_snapshot_digest is not None:
         digest(expected_snapshot_digest)
     with _parent(source) as (parent_fd, filename):
@@ -326,6 +353,8 @@ def _read_bundle(validator, source, consume_object, *, expected_snapshot_digest,
                     for checksum, expected_size in sizes.items():
                         with archive.open(members[f"objects/{checksum}"]) as stream:
                             consume_object(stream, checksum, expected_size)
+                    if verify_show_objects:
+                        _verify_show_objects(archive, members, prepared)
                 after = os.fstat(handle.fileno())
                 if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
                     after.st_size, after.st_mtime_ns, after.st_ctime_ns,
@@ -356,7 +385,7 @@ def verify_project_bundle(source: Path, *, expected_snapshot_digest: str | None 
 
     manifest, prepared, heads, sizes, snapshot_digest = _read_bundle(
         ProjectService, source, _verify_object, expected_snapshot_digest=expected_snapshot_digest,
-        max_total_asset_bytes=max_total_asset_bytes,
+        max_total_asset_bytes=max_total_asset_bytes, verify_show_objects=True,
     )
     details = {}
     if workspace_preview:
@@ -369,6 +398,11 @@ def verify_project_bundle(source: Path, *, expected_snapshot_digest: str | None 
                    "candidate_etag": backup_selection_tag(manifest["project"]["name"], prepared, heads),
                    "aircraft_count": len(plan["fleet"]),
                    "swarm_count": len(plan["swarm"])}
+        show_head = next((row for row in heads if row["domain"] == SHOW_DOMAIN), None)
+        if show_head is not None:
+            show = next(row["payload"]["data"] for row in prepared
+                        if all(row[key] == value for key, value in show_head.items()))
+            details["standard_show"] = {"filename": show["filename"], "slot_count": len(show["slots"])}
     return {**details, "format_version": manifest["format_version"], "head_count": len(heads),
             "resource_count": len(prepared), "asset_count": len(sizes),
             "asset_bytes": sum(sizes.values()), "source_snapshot_digest": snapshot_digest,
@@ -390,9 +424,12 @@ def import_project(service, source: Path, *, actor: str, name: str | None = None
     manifest, prepared, heads, _, snapshot_digest = _read_bundle(
         service, source, store_object, expected_snapshot_digest=expected_snapshot_digest,
     )
-    return service.import_graph_snapshot(
-        name if name is not None else manifest["project"]["name"], prepared, heads, actor=actor,
-        source_project_id=manifest["project"]["project_id"],
-        source_snapshot_digest=snapshot_digest,
-        new_project_id=new_project_id,
-    )
+    try:
+        return service.import_graph_snapshot(
+            name if name is not None else manifest["project"]["name"], prepared, heads, actor=actor,
+            source_project_id=manifest["project"]["project_id"],
+            source_snapshot_digest=snapshot_digest,
+            new_project_id=new_project_id,
+        )
+    except ShowPackageError as exc:
+        raise BundleError("Invalid standard SkyBrush show artifacts") from exc

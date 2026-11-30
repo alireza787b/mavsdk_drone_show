@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -10,6 +11,7 @@ import threading
 import time
 import zipfile
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -66,86 +68,76 @@ def custom_show_preview_path(shapes_dir: str, theme: str = "light") -> str:
     return os.path.join(shapes_dir, "trajectory_plot_dark.png" if theme == "dark" else "trajectory_plot.png")
 
 
+_CUSTOM_SHOW_PATH_METRICS = (
+    "path_count", "elapsed_duration_sec", "max_height_above_start_m", "max_distance_from_start_m", "max_speed_m_s",
+)
+
+
+def _inspect_custom_show_stream(csv_file, *, include_points: bool) -> Dict[str, Any]:
+    reader = csv.DictReader(csv_file)
+    fieldnames = reader.fieldnames or []
+    missing_columns = [column for column in CUSTOM_SHOW_REQUIRED_COLUMNS if column not in fieldnames]
+    if missing_columns:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Custom CSV is missing required protocol columns: {', '.join(missing_columns)}",
+        )
+
+    row_count = 0
+    duration_sec = max_altitude = max_height = max_distance = max_speed = 0.0
+    start = None
+    points: List[Dict[str, float]] = []
+
+    for line_no, row in enumerate(reader, start=2):
+        if None in row:
+            raise HTTPException(status_code=400, detail=f"Invalid custom CSV row {line_no}: unexpected columns")
+        if not any((value or "").strip() for value in row.values()):
+            continue
+
+        try:
+            point = {key: float(row[key]) for key in CUSTOM_SHOW_REQUIRED_COLUMNS if key != "mode"}
+            if not all(math.isfinite(value) for value in point.values()):
+                raise ValueError("trajectory values must be finite")
+            point["mode"] = int(row["mode"])
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid custom CSV row {line_no}: {exc}") from exc
+
+        t = point["t"]
+        if t < 0:
+            raise HTTPException(status_code=400, detail=f"Invalid custom CSV row {line_no}: time must be non-negative")
+        if t < duration_sec:
+            raise HTTPException(status_code=400, detail=f"Invalid custom CSV row {line_no}: time values must be non-decreasing")
+
+        if start is None:
+            start = point
+        north, east, down = (point[axis] - start[axis] for axis in ("px", "py", "pz"))
+        row_count += 1
+        duration_sec = t
+        max_altitude = max(max_altitude, -point["pz"])
+        max_height = max(max_height, -down)
+        max_distance = max(max_distance, math.hypot(north, east, down))
+        max_speed = max(max_speed, math.hypot(point["vx"], point["vy"], point["vz"]))
+        if include_points:
+            points.append(point)
+
+    if start is None:
+        raise HTTPException(status_code=400, detail="Custom CSV contains no executable trajectory rows")
+
+    summary = {
+        "row_count": row_count, "duration_sec": round(duration_sec, 2), "max_altitude": round(max_altitude, 2),
+        "path_count": 1, "elapsed_duration_sec": round(duration_sec - start["t"], 2),
+        "max_height_above_start_m": round(max_height, 2) if math.isfinite(max_height) else None,
+        "max_distance_from_start_m": round(max_distance, 2) if math.isfinite(max_distance) else None,
+        "max_speed_m_s": round(max_speed, 2) if math.isfinite(max_speed) else None,
+    }
+    if include_points:
+        summary["points"] = points
+    return summary
+
+
 def inspect_custom_show_csv(csv_path: str) -> Dict[str, Any]:
     with open(csv_path, "r", encoding="utf-8-sig", newline="") as csv_file:
-        reader = csv.DictReader(csv_file)
-        fieldnames = reader.fieldnames or []
-        missing_columns = [column for column in CUSTOM_SHOW_REQUIRED_COLUMNS if column not in fieldnames]
-        if missing_columns:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "Custom CSV is missing required protocol columns: "
-                    f"{', '.join(missing_columns)}"
-                ),
-            )
-
-        row_count = 0
-        duration_sec = 0.0
-        max_altitude = 0.0
-        previous_t = None
-        points: List[Dict[str, float]] = []
-
-        for line_no, row in enumerate(reader, start=2):
-            if not any((value or "").strip() for value in row.values()):
-                continue
-
-            try:
-                t_val = float(row["t"])
-                px_val = float(row["px"])
-                py_val = float(row["py"])
-                pz_val = float(row["pz"])
-                vx_val = float(row["vx"])
-                vy_val = float(row["vy"])
-                vz_val = float(row["vz"])
-                ax_val = float(row["ax"])
-                ay_val = float(row["ay"])
-                az_val = float(row["az"])
-                yaw_val = float(row["yaw"])
-                mode_val = int(row["mode"])
-            except (TypeError, ValueError) as exc:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid custom CSV row {line_no}: {exc}",
-                ) from exc
-
-            if t_val < 0:
-                raise HTTPException(status_code=400, detail=f"Invalid custom CSV row {line_no}: time must be non-negative")
-
-            if previous_t is not None and t_val < previous_t:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid custom CSV row {line_no}: time values must be non-decreasing",
-                )
-
-            previous_t = t_val
-            row_count += 1
-            duration_sec = max(duration_sec, t_val)
-            max_altitude = max(max_altitude, -pz_val)
-            points.append({
-                "t": t_val,
-                "px": px_val,
-                "py": py_val,
-                "pz": pz_val,
-                "vx": vx_val,
-                "vy": vy_val,
-                "vz": vz_val,
-                "ax": ax_val,
-                "ay": ay_val,
-                "az": az_val,
-                "yaw": yaw_val,
-                "mode": mode_val,
-            })
-
-        if row_count == 0:
-            raise HTTPException(status_code=400, detail="Custom CSV contains no executable trajectory rows")
-
-        return {
-            "row_count": row_count,
-            "duration_sec": round(duration_sec, 2),
-            "max_altitude": round(max_altitude, 2),
-            "points": points,
-        }
+        return _inspect_custom_show_stream(csv_file, include_points=True)
 
 
 def generate_custom_show_preview(points: List[Dict[str, float]], preview_path: str) -> None:
@@ -154,10 +146,11 @@ def generate_custom_show_preview(points: List[Dict[str, float]], preview_path: s
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    times = [point["t"] for point in points]
-    north_values = [point["px"] for point in points]
-    east_values = [point["py"] for point in points]
-    altitude_values = [-point["pz"] for point in points]
+    start = points[0]
+    times = [point["t"] - start["t"] for point in points]
+    north_values = [point["px"] - start["px"] for point in points]
+    east_values = [point["py"] - start["py"] for point in points]
+    altitude_values = [start["pz"] - point["pz"] for point in points]
 
     fig, (path_ax, altitude_ax) = plt.subplots(1, 2, figsize=(13, 5.5), constrained_layout=True)
 
@@ -174,8 +167,8 @@ def generate_custom_show_preview(points: List[Dict[str, float]], preview_path: s
     altitude_ax.plot(times, altitude_values, color="#7c3aed", linewidth=2.2)
     altitude_ax.fill_between(times, altitude_values, color="#c4b5fd", alpha=0.25)
     altitude_ax.set_title("Altitude Profile")
-    altitude_ax.set_xlabel("Time (s)")
-    altitude_ax.set_ylabel("Altitude above launch (m)")
+    altitude_ax.set_xlabel("Elapsed time (s)")
+    altitude_ax.set_ylabel("Height relative to start (m)")
     altitude_ax.grid(alpha=0.25)
 
     fig.suptitle("Custom CSV Preview", fontsize=14, fontweight="bold")
@@ -409,32 +402,47 @@ def build_show_info_payload(skybrush_dir: str) -> Dict[str, Any]:
     }
 
 
+def _custom_csv_identity(metadata):
+    return (metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns)
+
+
+@lru_cache(maxsize=8)
+def _read_custom_csv_summary(csv_path, identity):
+    """Inspect and fingerprint the same file handle once per file identity."""
+    try:
+        with open(csv_path, "r", encoding="utf-8-sig", newline="") as csv_file:
+            if _custom_csv_identity(os.fstat(csv_file.fileno())) != identity:
+                raise HTTPException(status_code=409, detail="Custom CSV changed during inspection; refresh before review")
+            summary = _inspect_custom_show_stream(csv_file, include_points=False)
+            digest = hashlib.sha256()
+            csv_file.buffer.seek(0)
+            for chunk in iter(lambda: csv_file.buffer.read(65536), b""):
+                digest.update(chunk)
+            unchanged = _custom_csv_identity(os.fstat(csv_file.fileno())) == identity
+        unchanged = unchanged and _custom_csv_identity(os.stat(csv_path)) == identity
+    except FileNotFoundError:
+        unchanged = False
+    if not unchanged:
+        raise HTTPException(status_code=409, detail="Custom CSV changed during inspection; refresh before review")
+    # Review identity only: the legacy type-3 command does not bind file bytes.
+    return dict(summary, sha256=digest.hexdigest())
+
+
 def build_custom_show_info_payload(shapes_dir: str) -> Dict[str, Any]:
     csv_path = custom_show_csv_path(shapes_dir)
-    preview_path = custom_show_preview_path(shapes_dir)
-
-    if not os.path.exists(csv_path):
-        raise HTTPException(status_code=404, detail="Custom CSV not found")
-
-    before = os.stat(csv_path)
-    inspected = inspect_custom_show_csv(csv_path)
-    digest = hashlib.sha256()
-    with open(csv_path, "rb") as csv_file:
-        for chunk in iter(lambda: csv_file.read(65536), b""):
-            digest.update(chunk)
-    after = os.stat(csv_path)
-    if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
-        raise HTTPException(status_code=409, detail="Custom CSV changed during inspection; refresh before review")
+    with _CUSTOM_SHOW_PUBLISH_LOCK:
+        try:
+            identity = _custom_csv_identity(os.stat(csv_path))
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail="Custom CSV not found") from None
+        summary = _read_custom_csv_summary(csv_path, identity)
+        previews = {theme: os.path.exists(custom_show_preview_path(shapes_dir, theme)) for theme in ("light", "dark")}
     return {
         "exists": True,
         "filename": "active.csv",
-        # Review identity only: the legacy type-3 command does not bind file bytes.
-        "sha256": digest.hexdigest(),
-        "row_count": inspected["row_count"],
-        "duration_sec": inspected["duration_sec"],
-        "max_altitude": inspected["max_altitude"],
-        "preview_exists": os.path.exists(preview_path),
-        "preview_themes": {theme: os.path.exists(custom_show_preview_path(shapes_dir, theme)) for theme in ("light", "dark")},
+        **summary,
+        "preview_exists": previews["light"],
+        "preview_themes": previews,
         "execution_mode": "local per-drone replay",
         "required_columns": list(CUSTOM_SHOW_REQUIRED_COLUMNS),
     }
@@ -490,6 +498,7 @@ def import_custom_show_csv(
         "row_count": inspected["row_count"],
         "duration_sec": inspected["duration_sec"],
         "max_altitude": inspected["max_altitude"],
+        **{key: inspected.get(key) for key in _CUSTOM_SHOW_PATH_METRICS},
         "preview_generated": True,
         "warnings": warnings,
         "next_steps": [

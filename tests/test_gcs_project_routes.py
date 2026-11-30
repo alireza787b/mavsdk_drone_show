@@ -2,6 +2,7 @@
 from contextlib import closing
 from copy import deepcopy
 from io import BytesIO
+from pathlib import Path
 import json
 import sqlite3
 import threading
@@ -375,7 +376,7 @@ def test_same_import_reference_rejects_different_zip_and_preserves_copy(storage,
     ("valid", b"invalid", _ZIP, 422),
     ("valid", b"", _ZIP, 422),
     ("valid", b"wrong data", {"Content-Type": "text/plain"}, 415),
-    ("valid", b"big payload", _ZIP | {"Content-Length": "99999999"}, 413),
+    ("valid", b"big payload", _ZIP | {"Content-Length": str(project_bundle_transfer.BROWSER_BUNDLE_BYTES + 1)}, 413),
 ])
 def test_project_zip_import_bad_requests_do_not_initialize_store(suffix, content, headers, expected):
     getter = Mock(return_value=None)
@@ -393,6 +394,19 @@ def test_project_zip_import_rejects_over_budget_without_trusting_content_length(
     response = client.post(f"{_BASE}/imports/{uuid4()}", content=b"over budget",
                            headers=_ZIP | {"Content-Length": "5"})
     assert response.status_code == 413, response.text
+    getter.assert_not_called()
+
+
+def test_browser_rejects_oversized_expanded_show_before_creating_project(monkeypatch):
+    source = Path(__file__).resolve().parents[1] / "assets/starter/sitl-project.zip"
+    archive = source.read_bytes()
+    monkeypatch.setattr(project_bundle_transfer, "BROWSER_BUNDLE_BYTES", len(archive) + 1)
+    getter = Mock(return_value=None)
+    client = _client(SimpleNamespace(get_project_service=getter, project_mode="real"))
+    for endpoint in ("import-preview", f"imports/{uuid4()}"):
+        response = client.post(f"{_BASE}/{endpoint}", content=archive, headers=_ZIP)
+        assert response.status_code == 413
+        assert "Expanded" in response.json()["detail"]
     getter.assert_not_called()
 
 

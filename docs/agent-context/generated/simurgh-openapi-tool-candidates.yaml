@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 254
+candidate_count: 255
 candidates:
 - callable: false
   classification:
@@ -3466,7 +3466,39 @@ candidates:
     - keyword:download
   has_request_body: false
   id: candidate.gcs.get.api.v1.shows.skybrush.archives.processed
-  parameters: []
+  parameters:
+  - description: ''
+    in: query
+    name: view
+    required: false
+    schema:
+      default: station
+      enum:
+      - station
+      - design
+      title: View
+      type: string
+  - description: ''
+    in: query
+    name: project_id
+    required: false
+    schema:
+      anyOf:
+      - maxLength: 80
+        type: string
+      - type: 'null'
+      title: Project Id
+  - description: ''
+    in: query
+    name: show_revision
+    required: false
+    schema:
+      anyOf:
+      - maximum: 9223372036854775807
+        minimum: 1
+        type: integer
+      - type: 'null'
+      title: Show Revision
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -3498,7 +3530,39 @@ candidates:
     - keyword:download
   has_request_body: false
   id: candidate.gcs.get.api.v1.shows.skybrush.archives.raw
-  parameters: []
+  parameters:
+  - description: ''
+    in: query
+    name: view
+    required: false
+    schema:
+      default: station
+      enum:
+      - station
+      - design
+      title: View
+      type: string
+  - description: ''
+    in: query
+    name: project_id
+    required: false
+    schema:
+      anyOf:
+      - maxLength: 80
+        type: string
+      - type: 'null'
+      title: Project Id
+  - description: ''
+    in: query
+    name: show_revision
+    required: false
+    schema:
+      anyOf:
+      - maximum: 9223372036854775807
+        minimum: 1
+        type: integer
+      - type: 'null'
+      title: Show Revision
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -3516,6 +3580,70 @@ candidates:
     operation_id: download_raw_show_api_v1_shows_skybrush_archives_raw_get
     path: /api/v1/shows/skybrush/archives/raw
     summary: Download Raw Show
+    tags:
+    - Show Management
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - mission_state
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - keyword:download
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.shows.skybrush.archives.source
+  parameters:
+  - description: ''
+    in: query
+    name: view
+    required: false
+    schema:
+      default: station
+      enum:
+      - station
+      - design
+      title: View
+      type: string
+  - description: ''
+    in: query
+    name: project_id
+    required: false
+    schema:
+      anyOf:
+      - maxLength: 80
+        type: string
+      - type: 'null'
+      title: Project Id
+  - description: ''
+    in: query
+    name: show_revision
+    required: false
+    schema:
+      anyOf:
+      - maximum: 9223372036854775807
+        minimum: 1
+        type: integer
+      - type: 'null'
+      title: Show Revision
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: download_source_show_api_v1_shows_skybrush_archives_source_get
+    path: /api/v1/shows/skybrush/archives/source
+    summary: Download Source Show
     tags:
     - Show Management
 - callable: false
@@ -3634,6 +3762,38 @@ candidates:
     schema:
       title: Filename
       type: string
+  - description: ''
+    in: query
+    name: view
+    required: false
+    schema:
+      default: station
+      enum:
+      - station
+      - design
+      title: View
+      type: string
+  - description: ''
+    in: query
+    name: project_id
+    required: false
+    schema:
+      anyOf:
+      - maxLength: 80
+        type: string
+      - type: 'null'
+      title: Project Id
+  - description: ''
+    in: query
+    name: show_revision
+    required: false
+    schema:
+      anyOf:
+      - maximum: 9223372036854775807
+        minimum: 1
+        type: integer
+      - type: 'null'
+      title: Show Revision
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -3729,7 +3889,18 @@ candidates:
     - manual_review_required_before_registry_promotion
   has_request_body: false
   id: candidate.gcs.get.api.v1.shows.skybrush.workspace
-  parameters: []
+  parameters:
+  - description: ''
+    in: query
+    name: view
+    required: false
+    schema:
+      default: station
+      enum:
+      - station
+      - design
+      title: View
+      type: string
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -10021,7 +10192,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 1d1d2335440d19a564bdcdf2eca089533ee301760fb8fc45b8b8614d3eaed934
+  openapi_sha256: 59bdbddd37678b0b4077d04fe80a5b213bb894557d3cc219831fe641ead1dd6e
   title: GCS Server API
   version: '5.5'
 summary:

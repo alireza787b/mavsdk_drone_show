@@ -1,14 +1,24 @@
 import time
 import hashlib
 from datetime import datetime
+from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from api_routes.show_management import create_show_management_router
+from functions.drone_show_metrics import DroneShowMetrics
+from process_formation import run_formation_process
 from show_management import resolve_show_plot_path
+from src.project_data.assets import AssetStore
+from src.project_data.catalog import ProjectCatalog
+from src.project_data.service import ProjectService
+from src.project_data.workspace import choose_workspace, read_workspace
+from src.params import Params
 
 
 class _DummyMetricsEngine:
@@ -79,6 +89,7 @@ def test_show_management_router_registers_expected_routes():
     routes = {route.path for route in app.routes}
 
     assert "/api/v1/shows/skybrush/import" in routes
+    assert "/api/v1/shows/skybrush/archives/source" in routes
     assert "/api/v1/shows/skybrush/archives/raw" in routes
     assert "/api/v1/shows/skybrush/archives/processed" in routes
     assert "/api/v1/shows/skybrush" in routes
@@ -107,6 +118,8 @@ def test_show_management_router_registers_expected_routes():
     assert "/get-show-plots" not in routes
     assert "/get-show-plots/{filename}" not in routes
     assert "/get-custom-show-image" not in routes
+    source = app.openapi()["paths"]["/api/v1/shows/skybrush/archives/source"]["get"]
+    assert source["responses"]["200"]["content"]["application/zip"]["schema"]["format"] == "binary"
 
 
 def test_show_management_router_metrics_snapshot_does_not_refresh():
@@ -299,3 +312,144 @@ def test_resolve_show_plot_path_rejects_path_traversal(tmp_path):
 
     assert exc_info.value.status_code == 404
     assert exc_info.value.detail == "Plot image not found"
+
+
+_SKYBRUSH = "/api/v1/shows/skybrush"
+_SOURCE_CSV = (
+    "Time [msec],x [m],y [m],z [m],Red,Green,Blue\n"
+    "0,0,0,0,255,0,0\n600,0,0,1,255,0,0\n"
+    "1200,1,1,1,255,0,0\n1800,1,1,0,255,0,0\n"
+)
+
+
+@pytest.fixture
+def project_show_client(tmp_path):
+    deps = _make_deps()
+    deps.BASE_DIR = str(tmp_path / "legacy")
+    deps.shapes_dir = str(tmp_path / "legacy" / "shapes")
+    deps.skybrush_dir = str(tmp_path / "legacy" / "skybrush")
+    deps.processed_dir = str(tmp_path / "legacy" / "processed")
+    deps.plots_directory = str(tmp_path / "legacy" / "plots")
+    deps.run_formation_process = run_formation_process
+    deps.DroneShowMetrics = DroneShowMetrics
+    deps.Params = Params
+    deps.active_station_store = object
+    catalog = ProjectCatalog(tmp_path / "data" / "projects.sqlite3")
+    service = ProjectService(catalog, AssetStore(tmp_path / "data" / "assets"))
+    deps.get_project_service = lambda: service
+
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def fixture_auth(request, call_next):
+        request.state.mds_auth_context = {"role": request.headers.get("x-test-role", "admin"), "username": "test-admin"}
+        return await call_next(request)
+
+    app.include_router(create_show_management_router(deps))
+    try:
+        with TestClient(app) as client:
+            yield client, deps, service
+    finally:
+        catalog.close()
+
+
+def _select_show_project(service, name, pos_id=2):
+    fleet = [{"hw_id": 7, "pos_id": pos_id, "ip": "192.0.2.7", "mavlink_port": 14557, "callsign": "Lead"}]
+    configuration = {"schema_version": 1, "data": {"fleet": fleet, "swarm": [], "origin": None}}
+    imported = service.import_snapshot(name, [{"domain": "fleet-plan", "payload": configuration, "assets": []}],
+                                       actor="test-admin")
+    project = imported["project"]
+    state = choose_workspace(service, project["project_id"], expected_tag=read_workspace(service.catalog)["etag"],
+                             candidate_etag=None, actor="test-admin")
+    return {"project_id": project["project_id"], "expected_workspace_generation": state["generation"],
+            "expected_revision": 0}
+
+
+def test_project_show_routes_stage_preview_and_download_without_station_files(project_show_client, tmp_path):
+    client, deps, service = project_show_client
+    empty = client.get(f"{_SKYBRUSH}/workspace?view=design").json()
+    assert empty["source"] == "project"
+    assert empty["project_id"] is None and empty["show_revision"] is None
+    assert empty["package"]["available"] is False
+
+    cas = _select_show_project(service, "Day show")
+    ready = client.get(f"{_SKYBRUSH}/workspace?view=design").json()
+    assert ready["project_id"] == cas["project_id"]
+    assert ready["workspace_generation"] == cas["expected_workspace_generation"]
+    assert ready["show_revision"] is None
+
+    archive = BytesIO()
+    with ZipFile(archive, "w") as source:
+        source.writestr("nested/Drone 2.csv", _SOURCE_CSV)
+    files = {"file": ("Day show.zip", archive.getvalue(), "application/zip")}
+    assert client.post(f"{_SKYBRUSH}/import", files=files).status_code == 428
+    imported = client.post(f"{_SKYBRUSH}/import?view=design", files=files, data=cas)
+    assert imported.status_code == 200, imported.text
+    receipt = imported.json()
+    assert receipt["files_processed"] == 1
+    assert receipt["drones_configured"] == 0
+    assert receipt["operational_adoption"] is False
+    assert receipt["show_revision"] == 1
+    assert not (tmp_path / "legacy").exists()
+
+    design = client.get(f"{_SKYBRUSH}/workspace?view=design").json()
+    assert design["package"]["filename"] == "Day show.zip"
+    assert design["package"]["position_ids"] == ["2"]
+    assert design["package"]["slots"] == [{"pos_id": 2, "hw_id": 7, "callsign": "Lead"}]
+    assert design["metrics"]["available"] is True
+    assert design["metrics"]["metrics"]["safety_metrics"]["min_distance_details"] is None
+    params = {"view": "design", "project_id": cas["project_id"], "show_revision": receipt["show_revision"]}
+    downloadable = client.get(f"{_SKYBRUSH}/archives/source", params=params)
+    assert downloadable.content == archive.getvalue()
+    assert downloadable.headers["content-type"] == "application/zip"
+    denied = client.get(f"{_SKYBRUSH}/archives/source", params=params, headers={"x-test-role": "viewer"})
+    assert denied.status_code == 403
+    raw = client.get(f"{_SKYBRUSH}/archives/raw", params=params)
+    with ZipFile(BytesIO(raw.content)) as result:
+        assert result.namelist() == ["Drone 2.csv"]
+        assert result.read("Drone 2.csv").decode() == _SOURCE_CSV
+    processed = client.get(f"{_SKYBRUSH}/archives/processed", params=params)
+    with ZipFile(BytesIO(processed.content)) as result:
+        assert result.read("Drone 2.csv").startswith(b"idx,t,px,py,pz,")
+    for filename in design["plots"]["variants"]["combined_drone_paths.jpg"].values():
+        plot = client.get(f"{_SKYBRUSH}/plots/{filename}", params=params)
+        assert plot.status_code == 200
+        assert plot.content.startswith(b"\xff\xd8")
+    assert client.get(f"{_SKYBRUSH}/plots/unknown.jpg", params=params).status_code == 404
+    assert client.get(f"{_SKYBRUSH}/archives/source?view=design").status_code == 428
+
+    bad = client.post(f"{_SKYBRUSH}/import", data={**cas, "expected_revision": 1},
+                      files={"file": ("bad.zip", b"bad", "application/zip")})
+    assert bad.status_code == 400
+    assert client.get(f"{_SKYBRUSH}/archives/source", params=params).content == archive.getvalue()
+    assert client.post(f"{_SKYBRUSH}/import", files=files, data=cas).status_code == 409
+
+    station = client.get(f"{_SKYBRUSH}/workspace").json()
+    assert station["source"] == "station"
+    assert station["package"]["available"] is False
+    assert station["plots"]["filenames"] == []
+    assert client.get(f"{_SKYBRUSH}/workspace?view=design", headers={"x-test-role": "operator"}).status_code == 403
+
+    for directory in (Path(deps.skybrush_dir), Path(deps.processed_dir)):
+        directory.mkdir(parents=True)
+        (directory / "Drone 23.csv").write_text(_SOURCE_CSV, encoding="utf-8")
+    assert client.get(f"{_SKYBRUSH}/workspace").json()["package"]["position_ids"] == ["23"]
+    assert client.get(f"{_SKYBRUSH}/workspace?view=design").json()["package"]["position_ids"] == ["2"]
+
+    def select_other_project_during_processing(*_args, **_kwargs):
+        _select_show_project(service, "Other show")
+        return {"success": True}
+
+    deps.run_formation_process = select_other_project_during_processing
+    deps.METRICS_AVAILABLE = False
+    superseded = client.post(f"{_SKYBRUSH}/import", files=files, data={**cas, "expected_revision": 1})
+    assert superseded.status_code == 409
+    assert "during processing" in superseded.json()["detail"]
+    assert client.get(f"{_SKYBRUSH}/archives/source", params=params).status_code == 409
+    assert client.post(f"{_SKYBRUSH}/import", files=files, data={**cas, "expected_revision": 1}).status_code == 409
+
+    deps.active_station_store = lambda: None
+    assert client.get(f"{_SKYBRUSH}/workspace?view=design").json()["source"] == "station"
+    assert client.get(f"{_SKYBRUSH}/archives/raw", params=params).status_code == 409
+    assert client.post(f"{_SKYBRUSH}/import", files=files, data=cas).status_code == 409
+    assert client.get(f"{_SKYBRUSH}/workspace").json()["package"]["position_ids"] == ["23"]

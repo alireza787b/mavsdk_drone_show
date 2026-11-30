@@ -80,6 +80,7 @@ export const GCS_ROUTE_KEYS = Object.freeze({
   importShow: 'importShow',
   importCustomShow: 'importCustomShow',
   showPlots: 'showPlots',
+  sourceShowDownload: 'sourceShowDownload',
   rawShowDownload: 'rawShowDownload',
   processedShowDownload: 'processedShowDownload',
   customShowImage: 'customShowImage',
@@ -184,6 +185,7 @@ export const GCS_ROUTES = Object.freeze({
   [GCS_ROUTE_KEYS.importShow]: '/api/v1/shows/skybrush/import',
   [GCS_ROUTE_KEYS.importCustomShow]: '/api/v1/shows/custom/import',
   [GCS_ROUTE_KEYS.showPlots]: '/api/v1/shows/skybrush/plots',
+  [GCS_ROUTE_KEYS.sourceShowDownload]: '/api/v1/shows/skybrush/archives/source',
   [GCS_ROUTE_KEYS.rawShowDownload]: '/api/v1/shows/skybrush/archives/raw',
   [GCS_ROUTE_KEYS.processedShowDownload]: '/api/v1/shows/skybrush/archives/processed',
   [GCS_ROUTE_KEYS.customShowImage]: '/api/v1/shows/custom/preview',
@@ -290,6 +292,7 @@ const ROUTE_KEY_BY_PATH = Object.freeze({
   '/api/v1/shows/skybrush/import': GCS_ROUTE_KEYS.importShow,
   '/api/v1/shows/custom/import': GCS_ROUTE_KEYS.importCustomShow,
   '/api/v1/shows/skybrush/plots': GCS_ROUTE_KEYS.showPlots,
+  '/api/v1/shows/skybrush/archives/source': GCS_ROUTE_KEYS.sourceShowDownload,
   '/api/v1/shows/skybrush/archives/raw': GCS_ROUTE_KEYS.rawShowDownload,
   '/api/v1/shows/skybrush/archives/processed': GCS_ROUTE_KEYS.processedShowDownload,
   '/api/v1/shows/custom/preview': GCS_ROUTE_KEYS.customShowImage,
@@ -444,20 +447,24 @@ export function buildSarUrl(suffix = '') {
   return buildGcsUrl(`${GCS_ROUTES[GCS_ROUTE_KEYS.sarBase]}${suffix}`);
 }
 
-export function buildShowPlotUrl(filename = '') {
-  if (!filename) {
-    return buildGcsUrl(GCS_ROUTE_KEYS.showPlots);
-  }
-
-  return buildGcsUrl(`${GCS_ROUTES[GCS_ROUTE_KEYS.showPlots]}/${encodeURIComponent(filename)}`);
+function showArtifactUrl(path, workspace) {
+  const url = buildGcsUrl(path);
+  if (workspace?.source !== 'project') return url;
+  const query = new URLSearchParams({
+    view: 'design', project_id: workspace.project_id, show_revision: workspace.show_revision,
+  });
+  return `${url}?${query}`;
 }
 
-export function buildShowDownloadUrl(type = 'raw') {
-  return buildGcsUrl(
-    type === 'processed'
-      ? GCS_ROUTE_KEYS.processedShowDownload
-      : GCS_ROUTE_KEYS.rawShowDownload
-  );
+export function buildShowPlotUrl(filename = '', workspace) {
+  const base = GCS_ROUTES[GCS_ROUTE_KEYS.showPlots];
+  return showArtifactUrl(filename ? `${base}/${encodeURIComponent(filename)}` : base, workspace);
+}
+
+export function buildShowDownloadUrl(type = 'raw', workspace) {
+  const routes = { source: GCS_ROUTE_KEYS.sourceShowDownload, raw: GCS_ROUTE_KEYS.rawShowDownload,
+    processed: GCS_ROUTE_KEYS.processedShowDownload };
+  return showArtifactUrl(routes[type] || routes.raw, workspace);
 }
 
 export function buildStaticPlotUrl(filename) {
@@ -500,9 +507,11 @@ function projectImportPath(id) {
   return `${GCS_ROUTES[GCS_ROUTE_KEYS.projectLibrary]}/imports/${encodeURIComponent(id)}`;
 }
 
+export const PROJECT_TRANSFER_LIMIT_MIB = 256;
+
 export function importProjectCopy(id, file, reviewedDigest) {
   return postGcsResource(projectImportPath(id), file, {
-    headers: { 'Content-Type': 'application/zip', ...(reviewedDigest && { 'If-Match': `"bundle:${reviewedDigest}"` }) }, timeout: 120000,
+    headers: { 'Content-Type': 'application/zip', ...(reviewedDigest && { 'If-Match': `"bundle:${reviewedDigest}"` }) }, timeout: 0,
   });
 }
 
@@ -520,7 +529,7 @@ export function selectCurrentProject(projectId, tag, candidateTag, signal) {
 
 export function previewProjectBackup(file, signal) {
   return postGcsResource(GCS_ROUTES[GCS_ROUTE_KEYS.projectLibrary] + '/import-preview', file, {
-    signal, headers: { 'Content-Type': 'application/zip' }, timeout: 120000,
+    signal, headers: { 'Content-Type': 'application/zip' }, timeout: 0,
   });
 }
 
@@ -530,7 +539,7 @@ export function getProjectImport(id, reviewedDigest) {
 
 export function downloadProjectBundle(id, signal) {
   const path = `${GCS_ROUTES[GCS_ROUTE_KEYS.projectLibrary]}/${encodeURIComponent(id)}/bundle`;
-  return fetchBlobGcsResource(path, { signal, timeout: 120000 });
+  return fetchBlobGcsResource(path, { signal, timeout: 0 });
 }
 
 function savedProjectPath(id, action) {

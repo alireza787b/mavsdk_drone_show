@@ -3,6 +3,7 @@ import { FaFileImport, FaSatelliteDish } from 'react-icons/fa';
 import {
   buildGcsUrl,
   getCurrentProject,
+  PROJECT_TRANSFER_LIMIT_MIB,
   getProjectImport,
   getSavedConfiguration,
   selectCurrentProject,
@@ -148,7 +149,7 @@ export default function ProjectSetup({ mode, aircraftId, onStation }) {
       if ([404, 409, 412, 422, 413, 415, 428].includes(status)) {
         remember(null);
         let reason = 'This setup could not be restored.';
-        if (status === 413) reason = 'Backup exceeds the 16 MiB transfer limit.';
+        if (status === 413) reason = `Backup exceeds the ${PROJECT_TRANSFER_LIMIT_MIB} MiB transfer limit.`;
         if (status === 404) reason = 'The pending setup was not saved. Choose the source again.';
         if ([409, 412, 428].includes(status))
           reason = 'Station data changed. Review the current setup and try again.';

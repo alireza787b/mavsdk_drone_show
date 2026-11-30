@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from project_show import build_project_show_review
 from show_management import (
     build_metrics_snapshot_payload, build_show_info_payload,
     list_show_plots_payload, validation_from_metrics,
@@ -15,8 +16,11 @@ from src.enums import Mission
 SHOW_MISSIONS = {Mission.DRONE_SHOW_FROM_CSV.value, Mission.CUSTOM_CSV_DRONE_SHOW.value}
 
 
-def build_workspace_snapshot(deps):
+def build_workspace_snapshot(deps, *, project_design=False):
     """Use the import-produced cache, never recalculate trajectories while polling."""
+    if project_design:
+        return _with_analysis(build_project_show_review(deps))
+
     try:
         package = {**build_show_info_payload(deps.skybrush_dir), "available": True}
     except (HTTPException, FileNotFoundError):
@@ -33,14 +37,19 @@ def build_workspace_snapshot(deps):
         )
     except HTTPException:
         metrics = {"available": False}
-    cached = metrics.get("metrics") if metrics.get("available") else None
-    return {
-        "package": package, "metrics": metrics,
-        "safety": {"safety_analysis": cached.get("safety_metrics", {})} if cached else None,
-        "validation": validation_from_metrics(cached) if cached else None,
+    return _with_analysis({
+        "source": "station", "package": package, "metrics": metrics,
         "plots": list_show_plots_payload(deps.plots_directory),
-        "timestamp": int(time.time() * 1000),
-    }
+    })
+
+
+def _with_analysis(snapshot):
+    metrics = snapshot["metrics"]
+    cached = metrics.get("metrics") if metrics.get("available") else None
+    return dict(snapshot,
+                safety={"safety_analysis": cached.get("safety_metrics", {})} if cached else None,
+                validation=validation_from_metrics(cached) if cached else None,
+                timestamp=int(time.time() * 1000))
 
 
 async def build_operation_snapshot(deps, mission_type=None):

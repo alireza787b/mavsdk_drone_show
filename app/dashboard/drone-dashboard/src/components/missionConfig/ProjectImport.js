@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FaFileImport, FaUndo } from 'react-icons/fa';
-import { getCurrentProject, importProjectCopy, previewProjectBackup } from '../../services/gcsApiService';
+import { getCurrentProject, importProjectCopy, previewProjectBackup, PROJECT_TRANSFER_LIMIT_MIB } from '../../services/gcsApiService';
 import { browserUuid } from '../../utilities/browserUuid';
 import { ConfirmDialog } from '../ui';
 
-const maxBytes = 16 * 1024 * 1024;
+const maxBytes = PROJECT_TRANSFER_LIMIT_MIB * 1024 * 1024;
 
 export default function ProjectImport({
   workspace,
@@ -49,7 +49,7 @@ export default function ProjectImport({
     setFile(null);
     setReview(null);
     if (!/\.zip$/i.test(selection.name) || !selection.size || selection.size > maxBytes) {
-      setMessage('Choose an MDS project ZIP up to 16 MiB.');
+      setMessage(`Choose an MDS project ZIP up to ${PROJECT_TRANSFER_LIMIT_MIB} MiB.`);
       return;
     }
     const signal = controller.current.signal;
@@ -71,7 +71,7 @@ export default function ProjectImport({
       if (!signal.aborted)
         setMessage(
           error.response?.status === 413
-            ? 'Backup exceeds the 16 MiB transfer limit.'
+            ? `Backup exceeds the ${PROJECT_TRANSFER_LIMIT_MIB} MiB transfer limit.`
             : 'Could not read this backup. Choose an exported MDS project ZIP.'
         );
     } finally {
@@ -145,6 +145,10 @@ export default function ProjectImport({
                   <>
                     <dt>Aircraft</dt>
                     <dd>{review.aircraft_count}</dd>
+                    {review.standard_show && <>
+                      <dt>Show</dt>
+                      <dd>{review.standard_show.filename} · {review.standard_show.slot_count} slots</dd>
+                    </>}
                   </>
                 )}
                 {station.project && (
