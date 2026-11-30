@@ -2,6 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   FaArrowRight,
+  FaArrowLeft,
+  FaChevronRight,
+  FaSearch,
+  FaSlidersH,
   FaBan,
   FaExclamationTriangle,
   FaPauseCircle,
@@ -12,6 +16,7 @@ import {
 } from 'react-icons/fa';
 import { useAuth } from '../contexts/AuthContext';
 import { useEnrollmentDecisions } from '../hooks/useEnrollmentDecisions';
+import { EnrollmentAircraftMark, EnrollmentPairing } from '../components/enrollment/EnrollmentAircraft';
 import useFetch from '../hooks/useFetch';
 import { canonicalHost } from '../utilities/networkAddress';
 import {
@@ -36,7 +41,6 @@ import {
   ActionIconButton,
   ConfirmDialog,
   EmptyState,
-  OperatorCard,
   OperatorNotice,
   PageActionBar,
   PageShell,
@@ -250,6 +254,7 @@ function FleetEnrollmentPage() {
 function EnrollmentQueue({ scope }) {
   const decisions = useEnrollmentDecisions(scope);
   const inspector = useRef(null);
+  const queue = useRef(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const [refreshTick, setRefreshTick] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
@@ -709,18 +714,14 @@ function EnrollmentQueue({ scope }) {
         />
       )}
     >
-
-
-
       {requestedReplaceTarget && replacementTargetDrone ? (
         <OperatorNotice
           tone="info"
-          title={`Replacement workflow armed for ${formatDroneLabel(replacementTargetDrone.hw_id)}`}
+          title={`Replace ${formatDroneLabel(replacementTargetDrone.hw_id)}`}
           icon={<FaArrowRight />}
         >
           <span>
-            Select a pending spare candidate, then use <strong>Replace existing slot</strong> to preserve
-            {` ${formatShowSlotLabel(replacementTargetDrone.pos_id)}`}.
+            Select the replacement aircraft for {formatShowSlotLabel(replacementTargetDrone.pos_id)}.
           </span>
         </OperatorNotice>
       ) : null}
@@ -752,11 +753,14 @@ function EnrollmentQueue({ scope }) {
       })}
 
 
+      <div className={'fleet-enrollment-layout' + (selectedCandidate && (requestedCandidateId || requestedAircraft) ? ' has-open-review' : '')}>
+        <section className="fleet-enrollment-list" ref={queue} aria-label="Fleet candidates">
+          <header className="enrollment-list-title"><FaSatelliteDish aria-hidden="true" /><h2>Detected aircraft</h2></header>
       {!requestedAircraft && <section className="fleet-enrollment-toolbar" aria-label="Fleet enrollment filters">
-        <input type="search" aria-label="Search aircraft" value={searchQuery}
-          onChange={event => setSearchQuery(event.target.value)} placeholder="Find aircraft" />
+        <label className="enrollment-search"><FaSearch aria-hidden="true" /><input type="search" aria-label="Search aircraft" value={searchQuery}
+          onChange={event => setSearchQuery(event.target.value)} placeholder="Find aircraft" /></label>
         <details className="fleet-enrollment-filters">
-          <summary>Filters{stateFilter !== 'active' && ' · ' + (stateFilter === 'all' ? 'All aircraft' : formatCandidateStateLabel(stateFilter))}
+          <summary><FaSlidersH aria-hidden="true" /> Filters{stateFilter !== 'active' && ' · ' + (stateFilter === 'all' ? 'All aircraft' : formatCandidateStateLabel(stateFilter))}
             {runtimeFilter !== 'current' && ' · ' + (runtimeFilter === 'all' ? 'All modes' : formatRuntimeModeLabel(runtimeFilter))}</summary>
           <div className="fleet-enrollment-filter-fields">
             <label className="fleet-enrollment-toolbar__filter">
@@ -783,9 +787,6 @@ function EnrollmentQueue({ scope }) {
           </div>
         </details>
       </section>}
-
-      <div className="fleet-enrollment-layout">
-        <section className="fleet-enrollment-list" aria-label="Fleet candidates">
           {candidateLoading ? (
             <EmptyState title="Loading candidates" />
           ) : candidateError ? (
@@ -806,39 +807,28 @@ function EnrollmentQueue({ scope }) {
                   : '';
 
               return (
-                <OperatorCard
-                  as="button"
-                  key={candidate.candidate_id}
-                  type="button"
-                  className={`fleet-enrollment-candidate-card ${isSelected ? 'active' : ''}`}
-                  compact
-                  selected={isSelected}
-                  tone={candidate.registration_state === 'conflict' ? 'warning' : 'neutral'}
+                <button key={candidate.candidate_id} type="button" aria-pressed={isSelected}
+                  className={'enrollment-row' + (isSelected ? ' is-selected' : '')}
                   onClick={() => {
                     setSelectedCandidateId(candidate.candidate_id);
-                    if (window.matchMedia?.('(max-width: 1100px)').matches) {
+                    const next = new URLSearchParams(searchParams);
+                    next.set('candidate', candidate.candidate_id);
+                    setSearchParams(next);
+                    if (window.matchMedia?.('(max-width: 760px)').matches) {
                       requestAnimationFrame(() => inspector.current?.focus());
                     }
-                    const nextParams = new URLSearchParams(searchParams);
-                    nextParams.set('candidate', candidate.candidate_id);
-                    setSearchParams(nextParams, { replace: true });
-                  }}
-                >
-                  <div className="fleet-enrollment-candidate-card__header">
-                    <div>
-                      <strong>{formatDroneLabel(candidate.hw_id || '—')}</strong>
-                      <span>{candidate.hostname || candidate.candidate_id}</span>
-                    </div>
-                    <div className="fleet-enrollment-candidate-card__pills">
-                      {runtimeFilter === 'all' && <StatusBadge tone="muted">{formatRuntimeModeLabel(candidate.runtime_mode)}</StatusBadge>}
-                      <CandidateStatePill state={candidate.registration_state} />
-                    </div>
-                  </div>
-                  <div className="fleet-enrollment-candidate-card__meta">
-                    <span>{slotHint}</span>
-                    <span>{formatHeartbeatSummary(candidate)}</span>
-                  </div>
-                </OperatorCard>
+                  }}>
+                  <EnrollmentAircraftMark />
+                  <span className="enrollment-row__identity">
+                    <strong>{formatDroneLabel(candidate.hw_id || '—')}</strong>
+                    <small>{candidate.hostname || candidate.candidate_id}</small>
+                  </span>
+                  <span className="enrollment-row__state">
+                    <CandidateStatePill state={candidate.registration_state} />
+                    <small>{[runtimeFilter === 'all' && formatRuntimeModeLabel(candidate.runtime_mode), slotHint].filter(Boolean).join(' · ')}</small>
+                  </span>
+                  <FaChevronRight className="enrollment-row__arrow" aria-hidden="true" />
+                </button>
               );
             })
           )}
@@ -846,16 +836,16 @@ function EnrollmentQueue({ scope }) {
 
         {selectedCandidate && <aside ref={inspector} tabIndex={-1} className="fleet-enrollment-inspector" aria-label="Candidate review inspector">
           <>
-              <div className="fleet-enrollment-inspector__identity">
-                <div>
-                  <h2>{formatDroneLabel(selectedCandidate.hw_id || '—')}</h2>
-                  <p>{selectedCandidate.hostname || selectedCandidate.candidate_id}</p>
-                </div>
-                <CandidateStatePill state={selectedCandidate.registration_state} />
-              </div>
-
-
-                  {selectedCandidate.conflict_reasons?.length ? (
+              {!requestedAircraft && <button type="button" className="enrollment-back operator-button" onClick={() => {
+                const next = new URLSearchParams(searchParams);
+                next.delete('candidate');
+                setSearchParams(next, { replace: true });
+                requestAnimationFrame(() => queue.current?.querySelector('[aria-pressed="true"]')?.focus());
+              }}><FaArrowLeft aria-hidden="true" /> Aircraft list</button>}
+              <EnrollmentPairing candidate={selectedCandidate} definition={planned} stationRow={matchingConfiguredDrone}
+                status={<CandidateStatePill state={selectedCandidate.registration_state} />}
+                contact={formatHeartbeatSummary(selectedCandidate)} />
+                  {selectedCandidate.registration_state === 'conflict' && selectedCandidate.conflict_reasons?.length ? (
                     <ul className="fleet-enrollment-conflict-list">
                       {selectedCandidate.conflict_reasons.map((reason) => (
                         <li key={reason}>{formatConflictReason(reason)}</li>
@@ -865,16 +855,15 @@ function EnrollmentQueue({ scope }) {
 
               <section className="fleet-enrollment-actions-panel">
                 {pendingHere ? null : accepted ? <div className="fleet-enrollment-actions-grid">
-                  {reviewed?.state === 'missing' && <button type="button" className="operator-button" disabled={busy} onClick={finishLink}>
+                  {reviewed?.state === 'missing' && <button type="button" className="operator-button operator-button--primary" disabled={busy} onClick={finishLink}>
                     Save aircraft definition
                   </button>}
                   <Link className="operator-button" to={'/mission-config?drone=' + selectedCandidate.hw_id}>Mission Config</Link>
                 </div> : ACTIVE_STATE_SET.has(selectedCandidate.registration_state) && <>
-                {planned && <p className="fleet-enrollment-plan">Project aircraft · {planned.callsign || 'H' + planned.hw_id} · {formatShowSlotLabel(planned.pos_id)}</p>}
                 {definitionError && <p role="status">Project definition unavailable. Enrollment can still be saved on this station.</p>}
                 <div className="fleet-enrollment-controls">
                   {canRecoverExisting ? <button type="button" className="operator-button operator-button--primary" onClick={() => openDialog('recover')}>
-                    <FaRedoAlt aria-hidden="true" /> Recover existing node
+                    <FaRedoAlt aria-hidden="true" /> Recover aircraft
                   </button> : <button type="button" className="operator-button operator-button--primary" disabled={!canAcceptAsNew || readingDefinition} onClick={() => openDialog('accept')}>
                     <FaPlus aria-hidden="true" /> {planned ? 'Link aircraft' : 'Enroll aircraft'}
                   </button>}
@@ -933,7 +922,7 @@ function EnrollmentQueue({ scope }) {
 
       <ActionDialog
         isOpen={dialogMode === 'accept'}
-        title={planned ? "Link project aircraft" : "Enroll detected aircraft"}
+        title={(planned ? "Link " : "Enroll ") + formatDroneLabel(selectedCandidate?.hw_id)}
         busy={busy}
         onClose={closeDialog}
         error={dialogError}
@@ -1029,14 +1018,14 @@ function EnrollmentQueue({ scope }) {
 
       <ActionDialog
         isOpen={dialogMode === 'recover'}
-        title="Recover existing node"
+        title={"Recover " + formatDroneLabel(selectedCandidate?.hw_id)}
         description="Same aircraft, rebuilt companion."
         busy={busy}
         onClose={closeDialog}
         error={dialogError}
         onSubmit={handleMutation}
         confirmDisabled={addressInvalid}
-        submitLabel="Recover node"
+        submitLabel="Recover aircraft"
       >
         <div className="fleet-enrollment-guidance fleet-enrollment-guidance--subtle">
           <FaRedoAlt />

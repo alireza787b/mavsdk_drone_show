@@ -158,7 +158,7 @@ describe('FleetEnrollmentPage', () => {
 
     renderPage();
 
-    expect(screen.getByRole('button', { name: /recover existing node/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /recover aircraft/i })).toBeEnabled();
     expect(screen.queryByRole('button', { name: /^enroll aircraft$/i })).toBeNull();
   });
 
@@ -186,7 +186,7 @@ describe('FleetEnrollmentPage', () => {
 
     renderPage('/fleet-enrollment?replace=12');
 
-    expect(screen.getByText(/replacement workflow armed for Drone 12/i)).toBeInTheDocument();
+    expect(screen.getByText(/Replace Drone 12/i)).toBeInTheDocument();
   });
 
   test.each([
@@ -199,8 +199,8 @@ describe('FleetEnrollmentPage', () => {
       primary_control_ip: '192.0.2.112' }], config });
     recoverFleetCandidate.mockResolvedValue({ data: { message: 'Recovery saved' } });
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: /recover existing node/i }));
-    const submit = screen.getByRole('button', { name: 'Recover node' });
+    fireEvent.click(screen.getByRole('button', { name: /recover aircraft/i }));
+    const submit = within(screen.getByRole('dialog')).getByRole('button', { name: 'Recover aircraft' });
     expect(submit).toBeDisabled();
     fireEvent.click(screen.getByRole('radio', { name: 'Custom address' }));
     const custom = screen.getByRole('textbox', { name: 'Custom control address' });
@@ -304,14 +304,14 @@ describe('FleetEnrollmentPage', () => {
       config: [{ hw_id: 101, pos_id: 12, ip: '192.168.1.101' }] });
     recoverFleetCandidate.mockResolvedValue({ data: { message: 'Recovery saved' } });
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: /recover existing node/i }));
+    fireEvent.click(screen.getByRole('button', { name: /recover aircraft/i }));
     const dialog = within(screen.getByRole('dialog'));
     const change = dialog.getByText('Control address · Change').closest('summary');
     expect(change).toHaveTextContent('192.168.1.101');
     fireEvent.click(change);
     expect(dialog.getByRole('radio', { name: 'LAN · eth0 192.168.1.101' })).toBeChecked();
     fireEvent.click(dialog.getByRole('radio', { name: 'VPN · wt0 100.97.0.101' }));
-    fireEvent.click(dialog.getByRole('button', { name: 'Recover node' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Recover aircraft' }));
     await waitFor(() => expect(recoverFleetCandidate).toHaveBeenCalledWith(interfaceCandidate.candidate_id,
       expect.objectContaining({ ip: '100.97.0.101', endpoint_review: expect.objectContaining({ interface: 'wt0' }) }),
       undefined));
