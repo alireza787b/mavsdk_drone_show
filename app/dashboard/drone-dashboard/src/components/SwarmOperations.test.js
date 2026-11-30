@@ -337,3 +337,23 @@ test('immediate RTL retains reviewed targets when the formation preview is unava
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledWith(
     expect.objectContaining({ mission_type: 104, target_drone_ids: ['1', '2'] }), expect.anything()));
 });
+
+test.each([
+  ['Waiting for fresh leader position', 'Waiting for leader data', '1/2 engaged'],
+  ['Leader data delayed; slowing smoothly', 'Data delayed', '2/2 engaged'],
+])('reports acquisition and later delay independently of cached link counters', async (detail, label, count) => {
+  const now = Date.now();
+  const cluster = preview.clusters[0];
+  const [leader, follower] = cluster.members;
+  const link = { hw_id: '2', leader_hw_id: '1', session_id: 'run', state: 'missing', accepted: 0, valid_until_ms: now + 8000 };
+  const node = (phase, reason) => ({ command_id: 'run', has_session: true, report: { phase, detail: reason, received_at_ms: now } });
+  fetchGcsResource.mockResolvedValue({ data: {
+    ...preview, observed_at_ms: now, runtime_nodes: { '1': node('active'), '2': node('tracking_degraded', detail) },
+    clusters: [{ ...cluster, members: [leader, { ...follower, link_observation: link }] }],
+  } });
+  await mounted();
+  const row = screen.getByRole('button', { name: 'Drone 2' });
+  expect(row).toHaveTextContent(label);
+  expect(row).toHaveAccessibleDescription(expect.stringContaining(label));
+  expect(screen.getByText(count)).toBeVisible();
+});

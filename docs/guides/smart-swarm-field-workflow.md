@@ -247,6 +247,12 @@ remain authoritative. See [PX4 estimator documentation](https://docs.px4.io/main
 
 ## Inspect a follower’s link
 
+**Waiting for leader data** means the follower has yet to accept a motion update
+from its assigned leader. PX4 can already show Offboard at this point. Smart Swarm
+uses the leader’s live position and motion plus the follower’s own navigation origin
+to express global coordinates in the follower’s local frame. Each aircraft keeps
+its own PX4 home for Return. [PX4 local-position reference](https://docs.px4.io/v1.17/en/msg_docs/VehicleLocalPosition) · [PX4 multicopter Return](https://docs.px4.io/v1.17/en/flight_modes_mc/return)
+
 In **Operate**, the mark beside the leader ID shows the follower’s last reported
 update state. A clock means delayed, a broken link means missing, and a question
 mark means the observation is unavailable or expired. Select the follower to
