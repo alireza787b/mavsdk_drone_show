@@ -3,6 +3,7 @@
 import hashlib
 import json
 import stat
+import struct
 import zipfile
 
 import pytest
@@ -12,6 +13,10 @@ from src.project_data.assets import AssetCorruptionError, AssetStore
 from src.project_data.bundles import BundleError, export_project, import_project, verify_project_bundle
 from src.project_data.catalog import ProjectCatalog
 from src.project_data.contracts import RevisionConflict, content_digest
+from src.project_data.custom_show_resources import (
+    CUSTOM_SHOW_DOMAIN, CustomShowError, CustomShowTooLarge, inspect_custom_show_path, open_custom_show_artifact,
+    read_current_custom_show_workspace, read_custom_show, save_custom_show,
+)
 from src.project_data.service import ProjectService
 from src.project_data.show_resources import (
     SHOW_DOMAIN, ShowPackageError, ShowPackageTooLarge, open_show_artifact, read_current_show_workspace,
@@ -22,6 +27,12 @@ from src.project_data.workspace import choose_workspace, read_workspace
 
 _RAW_HEADER = "Time [msec],x [m],y [m],z [m],Red,Green,Blue\n"
 _PROCESSED_HEADER = "idx,t,px,py,pz,vx,vy,vz,ax,ay,az,yaw,mode,ledr,ledg,ledb\n"
+_CUSTOM_CSV = (
+    b"t,px,py,pz,vx,vy,vz,ax,ay,az,yaw,mode\n"
+    b"4,11,-7,5,0,0,0,0,0,0,0,70\n"
+    b"5,11,-7,1,3,4,12,0,0,0,0,70\n"
+    b"6.5,14,-3,2,3,0,0,0,0,0,0,70\n"
+)
 
 
 @pytest.fixture
@@ -235,3 +246,155 @@ def test_bundle_with_rehashed_wrong_artifact_is_rejected_by_preview_and_import(s
         import_project(target_service, forged, actor="operator", new_project_id="invalid")
     with pytest.raises(LookupError):
         read_show_package(target_service, "invalid")
+
+
+def staged_custom_show(tmp_path, name):
+    directory = tmp_path / name
+    directory.mkdir()
+    source = directory / "upload.csv"
+    source.write_bytes(_CUSTOM_CSV)
+    previews = {}
+    for theme, color in (("light", "white"), ("dark", "navy")):
+        preview = directory / f"{theme}.png"
+        Image.new("RGB", (12, 12), color).save(preview)
+        previews[theme] = preview
+    return {"filename": f"{name}.csv", "csv_path": source, "previews": previews}
+
+
+def save_custom(service, package, generation, expected_revision=None):
+    return save_custom_show(service, "shows", **package, expected_revision=expected_revision,
+                            expected_workspace_generation=generation, actor="operator")
+
+
+def test_custom_and_standard_show_heads_restore_independently(services, tmp_path):
+    source = services("source")
+    generation = selected_project(source)
+    standard = save(source, staged_package(tmp_path, "Standard", slots=(2,)), generation)
+    earlier = save_custom(source, staged_custom_show(tmp_path, "Earlier custom"), generation)
+    package = staged_custom_show(tmp_path, "Custom path")
+    current = save_custom(source, package, generation, earlier["revision"])
+    assert read_show_package(source, "shows") == standard
+    assert read_custom_show(source, "shows", revision=1) == earlier
+    assert current["payload"]["data"]["summary"] == {
+        "row_count": 3, "duration_sec": 6.5, "max_altitude": 0.0, "path_count": 1, "elapsed_duration_sec": 2.5,
+        "max_height_above_start_m": 4.0, "max_distance_from_start_m": 5.83, "max_speed_m_s": 13.0,
+    }
+
+    backup = tmp_path / "backup.zip"
+    export_project(source, "shows", backup)
+    preview = verify_project_bundle(backup, workspace_preview=True)
+    assert preview["standard_show"] == {"filename": "Standard.zip", "slot_count": 1}
+    assert preview["custom_show"] == {"filename": "Custom path.csv", "path_count": 1, "row_count": 3}
+    target = services("target")
+    receipt = import_project(target, backup, actor="restore", new_project_id="restored")
+    assert {head["domain"] for head in receipt["heads"]} == {"fleet-plan", SHOW_DOMAIN, CUSTOM_SHOW_DOMAIN}
+    assert read_current_custom_show_workspace(target) == (None, 0, None)
+    restored = read_custom_show(target, "restored")
+    assert restored["digest"] == current["digest"]
+    assert read_show_package(target, "restored")["digest"] == standard["digest"]
+    for kind, path in {"source": package["csv_path"], **package["previews"]}.items():
+        with open_custom_show_artifact(target, restored, kind=kind) as stream:
+            assert stream.read() == path.read_bytes()
+    selection = choose_workspace(target, "restored", expected_tag=read_workspace(target.catalog)["etag"],
+                                 actor="restore", candidate_etag=preview["candidate_etag"])
+    assert read_current_custom_show_workspace(services("target")) == ("restored", selection["generation"], restored)
+
+
+@pytest.mark.parametrize("failure", ["source", "dark", "png-checksum", "stale"])
+def test_invalid_or_stale_custom_show_does_not_replace_current(services, tmp_path, failure):
+    service = services("station")
+    generation = selected_project(service)
+    current = save_custom(service, staged_custom_show(tmp_path, "Original"), generation)
+    replacement = staged_custom_show(tmp_path, "New path")
+    if failure == "source":
+        replacement["csv_path"].write_bytes(_CUSTOM_CSV.replace(b"4,11,-7,5", b"4,nan,-7,5"))
+    if failure == "dark":
+        replacement["previews"]["dark"].write_bytes(b"not a PNG")
+    if failure == "png-checksum":
+        path = replacement["previews"]["dark"]
+        data = bytearray(path.read_bytes())
+        chunk_type = data.index(b"IDAT")
+        length = struct.unpack_from(">I", data, chunk_type - 4)[0]
+        data[chunk_type + 4 + length] ^= 1
+        path.write_bytes(data)
+    expected_error = RevisionConflict if failure == "stale" else CustomShowError
+    with pytest.raises(expected_error):
+        save_custom(service, replacement, generation, None if failure == "stale" else current["revision"])
+    assert read_custom_show(service, "shows") == current
+
+
+def test_custom_source_row_limit_applies_before_building_preview(tmp_path, monkeypatch):
+    monkeypatch.setattr("src.project_data.custom_show_schema.MAX_CUSTOM_SHOW_ROWS", 2)
+    package = staged_custom_show(tmp_path, "Many rows")
+    with pytest.raises(CustomShowTooLarge, match="up to 2 samples"):
+        inspect_custom_show_path(package["csv_path"])
+
+
+def test_custom_parser_keeps_preview_columns_and_accepts_extra_named_fields(tmp_path):
+    package = staged_custom_show(tmp_path, "Optional CSV columns")
+    header, *rows = _CUSTOM_CSV.splitlines()
+    extra = [header + b",note", *(row + b',"export, sample"' for row in rows)]
+    package["csv_path"].write_bytes(b"\n".join(extra) + b"\n")
+    inspected = inspect_custom_show_path(package["csv_path"])
+    assert inspected["points"][-1] == {"t": 6.5, "px": 14.0, "py": -3.0, "pz": 2.0}
+    assert inspected["max_speed_m_s"] == 13.0
+
+
+@pytest.mark.parametrize("failure, message", [
+    ("duplicate", "duplicate protocol column"), ("missing", "Invalid custom CSV row"),
+    ("overflow", "position relative to start is too large"),
+])
+def test_custom_parser_rejects_ambiguous_or_unrenderable_input(tmp_path, failure, message):
+    source = tmp_path / "source.csv"
+    header, *rows = _CUSTOM_CSV.splitlines()
+    if failure == "duplicate":
+        header += b",t"
+    elif failure == "missing":
+        rows[-1] = rows[-1].rsplit(b",", 1)[0]
+    else:
+        rows[0] = rows[0].replace(b"4,11", b"4,-1.5e308")
+        rows[-1] = rows[-1].replace(b"6.5,14", b"6.5,1.5e308")
+    source.write_bytes(b"\n".join([header, *rows]) + b"\n")
+    with pytest.raises(CustomShowError, match=message):
+        inspect_custom_show_path(source)
+
+
+def test_custom_parser_bounds_multiline_csv_records(tmp_path):
+    source = tmp_path / "source.csv"
+    header, first, *_ = _CUSTOM_CSV.splitlines()
+    note = b'"' + b'x' * 40_000 + b'\n' + b'y' * 40_000 + b'"'
+    source.write_bytes(header + b",note\n" + first + b"," + note + b"\n")
+    with pytest.raises(CustomShowTooLarge, match="CSV record exceeds"):
+        inspect_custom_show_path(source)
+
+
+def test_custom_parser_can_report_unrepresentable_speed_without_a_nonfinite_value(tmp_path):
+    source = tmp_path / "source.csv"
+    source.write_bytes(_CUSTOM_CSV.replace(b",3,4,12,", b",1.5e308,1.5e308,1.5e308,"))
+    info = inspect_custom_show_path(source)
+    assert info["max_speed_m_s"] is None
+    assert info["max_distance_from_start_m"] == 5.83
+
+
+def test_rehashed_wrong_custom_show_summary_is_rejected_by_preview_and_import(services, tmp_path):
+    source = services("source")
+    save_custom(source, staged_custom_show(tmp_path, "Original"), selected_project(source))
+    backup = tmp_path / "backup.zip"
+    export_project(source, "shows", backup)
+    forged = tmp_path / "forged.zip"
+    with zipfile.ZipFile(backup) as archive, zipfile.ZipFile(forged, "w") as target:
+        manifest = json.loads(archive.read("manifest.json"))
+        row = next(record for record in manifest["resources"] if record["domain"] == CUSTOM_SHOW_DOMAIN)
+        row["payload"]["data"]["summary"]["elapsed_duration_sec"] = 1.5
+        row["digest"] = content_digest(row["payload"], tuple(row["assets"]))
+        target.writestr("manifest.json", json.dumps(manifest))
+        for item in manifest["assets"]:
+            name = f"objects/{item['sha256']}"
+            target.writestr(name, archive.read(name))
+    with pytest.raises(BundleError, match="Custom Show artifacts"):
+        verify_project_bundle(forged, workspace_preview=True)
+    target_service = services("target")
+    with pytest.raises(BundleError, match="Custom Show artifacts"):
+        import_project(target_service, forged, actor="restore", new_project_id="forged")
+    with pytest.raises(LookupError):
+        read_custom_show(target_service, "forged")

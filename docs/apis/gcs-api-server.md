@@ -1089,6 +1089,8 @@ aliases only; they do not represent separate show state.
 
 On a SQLite station, request `GET /api/v1/shows/skybrush/workspace?view=design` to review the current project show. Project review uses the existing project administrator authorization. The response identifies the project, workspace generation and show revision. To save, post the selected file as multipart data with `project_id`, `expected_workspace_generation` and `expected_revision` (use 0 for a first show). A missing precondition returns 428. A changed project or show returns 409. A successful receipt includes `operational_adoption=false`.
 
+Both project show import routes check project access before accepting a multipart file. Each GCS worker accepts one of these uploads at a time. A second upload returns 429 and a stalled upload returns 408 after 90 seconds without a body chunk. An oversized request returns 413.
+
 To download an artifact from the reviewed revision, request `archives/source`, `archives/raw`, `archives/processed` or `plots/{filename}` under `/api/v1/shows/skybrush/` with `view=design`, `project_id` and `show_revision`. The source archive preserves the original ZIP bytes. The workspace without a view parameter reads the station package used by Operate. On a file-backed station the design workspace identifies its source as `station`. [Operator workflow](../features/drone-show.md#save-or-restore-a-standard-project-show)
 
 #### `POST /api/v1/shows/skybrush/import`
@@ -1196,8 +1198,17 @@ every aircraft. The field is absent/null when no active file is available.
 }
 ```
 
+Add `?view=design` to read the Custom Show in the selected project on a SQLite station. This view returns `source`, `project_id`, `workspace_generation` and `show_revision`. An empty project path returns `exists=false` and a null revision. Project design and artifact reads use the same administrator authorization as standard shows. On a file-backed station the design view returns `source=station`.
+
+#### `GET /api/v1/shows/custom/source`
+
+Download the original project CSV using `view=design`, `project_id` and `show_revision` from the review. The attachment preserves the original filename and bytes. A changed revision returns 409. The source is available when a project CSV has been saved.
+
 #### `POST /api/v1/shows/custom/import`
-Upload, validate, and activate a custom replay CSV.
+
+On a SQLite station, use `?view=design` and provide the multipart `file`, `project_id`, `expected_workspace_generation` and `expected_revision` (0 for a first save). The server parses the CSV, renders both previews and saves the reviewed revision. The receipt identifies the project, generation, new revision, source SHA-256 and `operational_adoption=false`. Missing review fields return 428, and concurrent project or path changes return 409. The portable format accepts up to 250,000 samples, 65,536 characters per CSV record and 16 MiB per artifact. Rendering large paths can take several seconds. When another show import or preview is processing in the server worker, HTTP 429 lets the editor keep its selected file and retry.
+
+On a file-backed station the existing upload validates the CSV and replaces the installed station file. Its request and response are shown below.
 
 **Request:**
 - Content-Type: `multipart/form-data`
@@ -1256,8 +1267,7 @@ The server now rejects path traversal attempts and only serves files inside the 
 
 #### `GET /api/v1/shows/custom/preview`
 Get the custom drone show trajectory plot image. Optional `theme=light|dark`
-defaults to `light` for existing clients. Missing variants return 404; GET never
-generates files. Invalid themes return 422.
+defaults to `light` for existing clients. For a saved project preview, also pass `view=design`, `project_id` and `show_revision` from its design review. An outdated project selection returns 409. Missing station variants return 404. Invalid themes return 422.
 
 **Response:** PNG image file
 
@@ -1266,7 +1276,7 @@ Explicitly regenerate both theme variants from the active CSV. This image-only
 maintenance write does not import, sync or modify the CSV, issue an aircraft
 command, or change its SHA-256 identity. No request body is required. It uses
 the normal authenticated write boundary; it is not a callable Simurgh tool.
-Returns 404 if no active CSV exists, or a validation error for invalid CSV data.
+Returns 404 if no active CSV exists, or a validation error for invalid CSV data. Project previews are created with the project revision. A project-scoped regeneration request returns 409.
 
 ```json
 {"success": true, "preview_generated": true, "preview_themes": {"light": true, "dark": true}}

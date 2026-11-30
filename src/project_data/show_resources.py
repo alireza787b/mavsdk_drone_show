@@ -29,16 +29,16 @@ def _put_file(assets, stream, name, size, size_limit):
     return {"name": name, "sha256": asset.sha256, "size_bytes": asset.size_bytes}
 
 
-def _save_preflight(catalog, project_id, generation, revision):
+def check_show_save_base(catalog, project_id, generation, revision, *, domain):
     if type(generation) is not int or generation <= 0:
         raise RevisionConflict("Choose the station project before importing a show")
     if revision is not None:
         revision_number(revision)
     with catalog._transaction(write=False):
         workspace.check_edit(catalog, project_id, generation)
-        current = catalog.get_current(project_id, SHOW_DOMAIN)
+        current = catalog.get_current(project_id, domain)
         if (current["revision"] if current else None) != revision:
-            raise RevisionConflict("The project's standard show changed since review")
+            raise RevisionConflict("The project show changed since review")
 
 
 def save_show_package(service, project_id: str, *, filename: str, archive_path: Path,
@@ -46,7 +46,7 @@ def save_show_package(service, project_id: str, *, filename: str, archive_path: 
                       expected_revision: int | None, expected_workspace_generation: int,
                       actor: str, metrics_path: Path | None = None) -> dict:
     """Publish one typed revision after validating the artifacts of a staged import."""
-    _save_preflight(service.catalog, project_id, expected_workspace_generation, expected_revision)
+    check_show_save_base(service.catalog, project_id, expected_workspace_generation, expected_revision, domain=SHOW_DOMAIN)
     filename = source_filename(filename)
     raw_paths = sorted(Path(raw_dir).iterdir())
     processed_paths = sorted(Path(processed_dir).iterdir())

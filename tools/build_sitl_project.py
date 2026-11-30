@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the portable simulation starter from the shipped public fleet and stock show."""
+"""Build the portable simulation starter from the shipped public fleet and stock shows."""
 from argparse import ArgumentParser
 from contextlib import closing
 import json
@@ -12,7 +12,10 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'gcs-server'))
 
+from show_management import generate_custom_show_preview
+from src.project_data.custom_show_resources import inspect_custom_show_path, save_custom_show
 from src.project_data.assets import AssetStore
 from src.project_data.bundles import export_project, import_project, verify_project_bundle
 from src.project_data.catalog import ProjectCatalog
@@ -52,6 +55,13 @@ def build(output):
                               plots_dir=stock / 'plots', metrics_path=stock / 'comprehensive_metrics.json',
                               expected_revision=None, expected_workspace_generation=read_workspace(catalog)['generation'],
                               actor='packaging')
+            custom_csv = ROOT / 'shapes_sitl/active.csv'
+            previews = {theme: work / filename for theme, filename in (
+                ('light', 'trajectory_plot.png'), ('dark', 'trajectory_plot_dark.png'))}
+            generate_custom_show_preview(inspect_custom_show_path(custom_csv)['points'], str(previews['light']))
+            save_custom_show(service, project_id, filename='Stock custom path.csv', csv_path=custom_csv,
+                             previews=previews, expected_revision=None,
+                             expected_workspace_generation=read_workspace(catalog)['generation'], actor='packaging')
             export_project(service, project_id, work / 'project.zip')
         packed = work / 'starter.zip'
         with ZipFile(work / 'project.zip') as archive, ZipFile(packed, 'x') as compressed:

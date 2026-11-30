@@ -1648,6 +1648,20 @@ class CustomShowInfoResponse(CustomShowPathMetrics):
     required_columns: List[str] = Field(default_factory=list, description="Required CSV protocol columns")
 
 
+class CustomShowProjectFields(BaseModel):
+    source: Optional[Literal["station", "project"]] = None
+    project_id: Optional[str] = None
+    workspace_generation: Optional[int] = None
+    show_revision: Optional[int] = None
+    operational_adoption: Optional[Literal[False]] = None
+
+
+class CustomShowDesignInfoResponse(CustomShowInfoResponse, CustomShowProjectFields):
+    """Current Custom Show design, including an empty project review."""
+    source: Literal["station", "project"]
+    filename: Optional[str] = Field(None, description="Saved CSV filename when a show exists")
+
+
 class CustomShowPreviewResponse(BaseModel):
     """Image-only regeneration result; no change to flight CSV identity."""
     success: bool
@@ -1655,12 +1669,13 @@ class CustomShowPreviewResponse(BaseModel):
     preview_themes: Dict[str, bool]
 
 
-class CustomShowImportResponse(CustomShowPathMetrics):
+class CustomShowImportResponse(CustomShowPathMetrics, CustomShowProjectFields):
     """Response for POST /api/v1/shows/custom/import"""
     success: bool = Field(..., description="Import success status")
     message: str = Field(..., description="Status message")
     filename: str = Field(..., description="Uploaded source filename")
-    stored_as: str = Field(..., description="Stored active filename on disk")
+    stored_as: Optional[str] = Field(None, description="Active filename for a station-file import")
+    sha256: Optional[str] = Field(None, description="Original CSV fingerprint for a project show")
     row_count: int = Field(..., ge=0, description="Number of validated trajectory rows")
     duration_sec: float = Field(..., ge=0, description="Legacy final CSV timestamp in seconds")
     max_altitude: float = Field(..., ge=0, description="Legacy peak height above the CSV frame origin in meters")

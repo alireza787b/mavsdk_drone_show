@@ -1,26 +1,37 @@
 import React, { useRef, useState } from 'react';
 import { MdFileUpload, MdFolderOpen } from 'react-icons/md';
-import { importShowResponse } from '../services/gcsApiService';
+import { importCustomShowResponse, importShowResponse } from '../services/gcsApiService';
 import { extractApiErrorMessage } from '../services/apiError';
 
-export default function ImportSection({ workspace, onRefresh }) {
+const formats = {
+  skybrush: { accept: '.zip,application/zip', suffix: '.zip', input: 'Skybrush show ZIP',
+    choose: 'Choose show ZIP', invalid: 'Choose a Skybrush ZIP containing show CSV files.',
+    item: 'show', fileType: 'ZIP', stationSave: 'Import show', submit: importShowResponse },
+  custom: { accept: '.csv,text/csv', suffix: '.csv', input: 'CSV file',
+    choose: 'Choose CSV', invalid: 'Choose a CSV file.',
+    item: 'path', fileType: 'CSV', stationSave: 'Validate & load', submit: importCustomShowResponse },
+};
+
+export default function ImportSection({ workspace, format = 'skybrush', onRefresh, children }) {
   const picker = useRef(null);
   const [selection, setSelection] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const spec = formats[format];
   const project = workspace.source === 'project';
+  const loaded = format === 'custom' ? workspace.exists : workspace.package.available;
   const revision = workspace.show_revision ?? 0;
   const target = JSON.stringify([workspace.source, workspace.project_id, workspace.workspace_generation,
-    revision, workspace.source === 'station' ? workspace.plots?.revision : null]);
+    revision, project ? null : workspace.sha256 || workspace.plots?.revision]);
   const changed = selection && selection.target !== target;
 
   function choose(event) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    const valid = /\.zip$/i.test(file.name) && file.size > 0;
+    const valid = file.name.toLowerCase().endsWith(spec.suffix) && file.size > 0;
     setSelection(valid ? { file, target } : null);
-    setMessage(valid ? '' : 'Choose a Skybrush ZIP containing show CSV files.');
+    setMessage(valid ? '' : spec.invalid);
   }
 
   async function save() {
@@ -35,40 +46,44 @@ export default function ImportSection({ workspace, onRefresh }) {
     setBusy(true);
     setMessage('');
     try {
-      const response = await importShowResponse(body, { params: { view: 'design' }, timeout: 0 });
-      const saved = response.data;
-      if (saved?.success !== true || (project && (saved.project_id !== workspace.project_id ||
-          saved.workspace_generation !== workspace.workspace_generation || !Number.isSafeInteger(saved.show_revision) || saved.show_revision <= revision ||
-          saved.operational_adoption !== false))) throw new Error('Could not confirm the saved show.');
+      const { data } = await spec.submit(body, { params: { view: 'design' }, timeout: 0 });
+      if (data?.success !== true || (project && (data.project_id !== workspace.project_id ||
+          data.workspace_generation !== workspace.workspace_generation || !Number.isSafeInteger(data.show_revision) ||
+          data.show_revision <= revision || data.operational_adoption !== false))) {
+        throw new Error('Unconfirmed save');
+      }
       setSelection(null);
-      setMessage([project ? 'Saved to project.' : 'Imported to station.', ...(response.data.warnings || [])].join(' '));
+      setMessage([project ? 'Saved to project.' : 'Imported to station.', ...(data.warnings || [])].join(' '));
       onRefresh();
     } catch (error) {
-      if (!error.response || [409, 503].includes(error.response.status)) {
+      const status = error.response?.status;
+      if (!status || status >= 500 || [409, 428].includes(status)) {
         setSelection(null);
-        setMessage(error.response?.status === 409 ? 'The show or project changed. Review it before choosing the ZIP again.'
-          : 'Save unconfirmed. Check the show before choosing the ZIP again.');
+        setMessage(status === 409 || status === 428 ? `The current ${spec.item} changed. Choose the ${spec.fileType} again.`
+          : `Save unconfirmed. Check the ${spec.item} before choosing the ${spec.fileType} again.`);
         onRefresh();
       } else {
-        setMessage(await extractApiErrorMessage(error, 'Could not import this show.'));
+        setMessage(await extractApiErrorMessage(error, `Could not import this ${spec.item}.`));
       }
     } finally {
       setBusy(false);
     }
   }
 
+  const saveLabel = loaded && (project || format === 'skybrush') ? `Replace ${spec.item}`
+    : project ? `Save ${spec.item}` : spec.stationSave;
   return <div className="show-design__import">
-    <input ref={picker} type="file" accept=".zip,application/zip" aria-label="Skybrush show ZIP" hidden onChange={choose} />
+    <input ref={picker} type="file" accept={spec.accept} aria-label={spec.input} hidden onChange={choose} />
     <div className="show-design__actions">
-      <button type="button" className={selection || workspace.package.available ? 'operator-button' : 'operator-button operator-button--primary'}
-        disabled={busy} onClick={() => picker.current?.click()}><MdFolderOpen aria-hidden="true" /> Choose show ZIP</button>
-      {selection && <>
+      <button type="button" className={selection || loaded ? 'operator-button' : 'operator-button operator-button--primary'}
+        disabled={busy} onClick={() => picker.current?.click()}><MdFolderOpen aria-hidden="true" />{spec.choose}</button>
+      {selection ? <>
         <span className="show-design__filename">{selection.file.name}</span>
         <button type="button" className="operator-button operator-button--primary" disabled={busy || changed} onClick={save}>
-          <MdFileUpload aria-hidden="true" />{busy ? 'Processing…' : workspace.package.available ? 'Replace show' : project ? 'Save show' : 'Import show'}
+          <MdFileUpload aria-hidden="true" />{busy ? 'Processing…' : saveLabel}
         </button>
-      </>}
+      </> : children}
     </div>
-    {(message || changed) && <p role="status">{changed ? 'The current show changed. Choose the ZIP again.' : message}</p>}
+    {(message || changed) && <p role="status">{changed ? `The current ${spec.item} changed. Choose the ${spec.fileType} again.` : message}</p>}
   </div>;
 }

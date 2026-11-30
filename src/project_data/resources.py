@@ -19,6 +19,7 @@ from src.smart_swarm_contract import SwarmMember, normalize_topology
 from src.network_address import host_address as _address
 
 from .contracts import canonical_bytes
+from .custom_show_schema import CUSTOM_SHOW_DOMAIN, validate_custom_show_payload
 from .extension_fields import validate_fields
 from .show_package_schema import SHOW_DOMAIN, validate_show_payload
 
@@ -263,6 +264,7 @@ _VALIDATORS = MappingProxyType({
     ("fleet", 2): lambda data: _fleet(data, FleetEntryV2),
     ("origin", 2): lambda data: _origin(data, FormationOriginV2),
     (SHOW_DOMAIN, 1): validate_show_payload,
+    (CUSTOM_SHOW_DOMAIN, 1): validate_custom_show_payload,
 })
 RESOURCE_DOMAINS = frozenset(domain for domain, _version in _VALIDATORS)
 

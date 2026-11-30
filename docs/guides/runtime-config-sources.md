@@ -19,6 +19,7 @@ handled separately from normal desired state, see
 |--------|-----------------------|-------|
 | REAL active fleet and formation | REAL station database | Older file-backed GCS installations use `config.json` and `swarm.json`. |
 | Standard show design on SQLite GCS | Current project's `skybrush-show` revision and its external asset objects | Design / Setup and Mission Config backup use this revision. Standalone aircraft and the Operate tab continue to use the installed show package. |
+| Custom Show design on SQLite GCS | Current project's `custom-show` revision with original CSV and two preview objects | Design / Setup and Backup use the saved path. Operate reads the installed station CSV. |
 | Repo-owned deployment defaults | `deployment/defaults.env` | Git-tracked repo/branch/GCS-address fallback layer |
 | Runtime mode | `MDS_MODE=real|sitl` | Canonical mode selector for both GCS and nodes |
 | GCS API port | `MDS_GCS_API_PORT` | Defaults to `5030` from `deployment/defaults.env` |

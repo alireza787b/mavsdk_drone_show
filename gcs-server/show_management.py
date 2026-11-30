@@ -1,30 +1,41 @@
 """Shared helpers for GCS drone-show management routes."""
 
-import csv
 import hashlib
 import json
-import math
 import os
 import shutil
 import tempfile
 import threading
 import time
 import zipfile
+from contextlib import contextmanager
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, BinaryIO, Callable, Dict, List, Optional
 
 from fastapi import HTTPException
 
+from src.project_data.custom_show_csv import (
+    CUSTOM_SHOW_PATH_METRICS,
+    CUSTOM_SHOW_REQUIRED_COLUMNS,
+    CustomShowError,
+    inspect_custom_show_stream,
+)
+
+_SHOW_PROCESSING_LOCK = threading.Lock()
 _CUSTOM_SHOW_PUBLISH_LOCK = threading.RLock()
 
-CUSTOM_SHOW_REQUIRED_COLUMNS = (
-    "t", "px", "py", "pz",
-    "vx", "vy", "vz",
-    "ax", "ay", "az",
-    "yaw", "mode",
-)
+
+@contextmanager
+def show_processing():
+    """Admit one show processor before it allocates trajectories or uses pyplot."""
+    if not _SHOW_PROCESSING_LOCK.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Show processing is busy. Try again shortly.")
+    try:
+        yield
+    finally:
+        _SHOW_PROCESSING_LOCK.release()
 
 
 def copy_directory_contents(src_dir: str, dst_dir: str) -> None:
@@ -68,71 +79,11 @@ def custom_show_preview_path(shapes_dir: str, theme: str = "light") -> str:
     return os.path.join(shapes_dir, "trajectory_plot_dark.png" if theme == "dark" else "trajectory_plot.png")
 
 
-_CUSTOM_SHOW_PATH_METRICS = (
-    "path_count", "elapsed_duration_sec", "max_height_above_start_m", "max_distance_from_start_m", "max_speed_m_s",
-)
-
-
 def _inspect_custom_show_stream(csv_file, *, include_points: bool) -> Dict[str, Any]:
-    reader = csv.DictReader(csv_file)
-    fieldnames = reader.fieldnames or []
-    missing_columns = [column for column in CUSTOM_SHOW_REQUIRED_COLUMNS if column not in fieldnames]
-    if missing_columns:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Custom CSV is missing required protocol columns: {', '.join(missing_columns)}",
-        )
-
-    row_count = 0
-    duration_sec = max_altitude = max_height = max_distance = max_speed = 0.0
-    start = None
-    points: List[Dict[str, float]] = []
-
-    for line_no, row in enumerate(reader, start=2):
-        if None in row:
-            raise HTTPException(status_code=400, detail=f"Invalid custom CSV row {line_no}: unexpected columns")
-        if not any((value or "").strip() for value in row.values()):
-            continue
-
-        try:
-            point = {key: float(row[key]) for key in CUSTOM_SHOW_REQUIRED_COLUMNS if key != "mode"}
-            if not all(math.isfinite(value) for value in point.values()):
-                raise ValueError("trajectory values must be finite")
-            point["mode"] = int(row["mode"])
-        except (TypeError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid custom CSV row {line_no}: {exc}") from exc
-
-        t = point["t"]
-        if t < 0:
-            raise HTTPException(status_code=400, detail=f"Invalid custom CSV row {line_no}: time must be non-negative")
-        if t < duration_sec:
-            raise HTTPException(status_code=400, detail=f"Invalid custom CSV row {line_no}: time values must be non-decreasing")
-
-        if start is None:
-            start = point
-        north, east, down = (point[axis] - start[axis] for axis in ("px", "py", "pz"))
-        row_count += 1
-        duration_sec = t
-        max_altitude = max(max_altitude, -point["pz"])
-        max_height = max(max_height, -down)
-        max_distance = max(max_distance, math.hypot(north, east, down))
-        max_speed = max(max_speed, math.hypot(point["vx"], point["vy"], point["vz"]))
-        if include_points:
-            points.append(point)
-
-    if start is None:
-        raise HTTPException(status_code=400, detail="Custom CSV contains no executable trajectory rows")
-
-    summary = {
-        "row_count": row_count, "duration_sec": round(duration_sec, 2), "max_altitude": round(max_altitude, 2),
-        "path_count": 1, "elapsed_duration_sec": round(duration_sec - start["t"], 2),
-        "max_height_above_start_m": round(max_height, 2) if math.isfinite(max_height) else None,
-        "max_distance_from_start_m": round(max_distance, 2) if math.isfinite(max_distance) else None,
-        "max_speed_m_s": round(max_speed, 2) if math.isfinite(max_speed) else None,
-    }
-    if include_points:
-        summary["points"] = points
-    return summary
+    try:
+        return inspect_custom_show_stream(csv_file, include_points=include_points)
+    except CustomShowError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def inspect_custom_show_csv(csv_path: str) -> Dict[str, Any]:
@@ -141,10 +92,8 @@ def inspect_custom_show_csv(csv_path: str) -> Dict[str, Any]:
 
 
 def generate_custom_show_preview(points: List[Dict[str, float]], preview_path: str) -> None:
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
 
     start = points[0]
     times = [point["t"] - start["t"] for point in points]
@@ -152,31 +101,32 @@ def generate_custom_show_preview(points: List[Dict[str, float]], preview_path: s
     east_values = [point["py"] - start["py"] for point in points]
     altitude_values = [start["pz"] - point["pz"] for point in points]
 
-    fig, (path_ax, altitude_ax) = plt.subplots(1, 2, figsize=(13, 5.5), constrained_layout=True)
-
-    path_ax.plot(east_values, north_values, color="#2563eb", linewidth=2.4)
-    path_ax.scatter(east_values[0], north_values[0], color="#16a34a", s=60, label="Start", zorder=3)
-    path_ax.scatter(east_values[-1], north_values[-1], color="#dc2626", s=60, label="End", zorder=3)
-    path_ax.set_title("Launch-Frame XY Path")
-    path_ax.set_xlabel("East (m)")
-    path_ax.set_ylabel("North (m)")
-    path_ax.grid(alpha=0.25)
-    path_ax.legend(loc="best")
-    path_ax.set_aspect("equal", adjustable="datalim")
-
-    altitude_ax.plot(times, altitude_values, color="#7c3aed", linewidth=2.2)
-    altitude_ax.fill_between(times, altitude_values, color="#c4b5fd", alpha=0.25)
-    altitude_ax.set_title("Altitude Profile")
-    altitude_ax.set_xlabel("Elapsed time (s)")
-    altitude_ax.set_ylabel("Height relative to start (m)")
-    altitude_ax.grid(alpha=0.25)
-
-    fig.suptitle("Custom CSV Preview", fontsize=14, fontweight="bold")
-    from functions.plot_drone_paths import save_plot_variants
+    fig = Figure(figsize=(13, 5.5), layout="constrained")
+    FigureCanvasAgg(fig)
     try:
+        path_ax, altitude_ax = fig.subplots(1, 2)
+        path_ax.plot(east_values, north_values, color="#2563eb", linewidth=2.4)
+        path_ax.scatter(east_values[0], north_values[0], color="#16a34a", s=60, label="Start", zorder=3)
+        path_ax.scatter(east_values[-1], north_values[-1], color="#dc2626", s=60, label="End", zorder=3)
+        path_ax.set_title("Launch-Frame XY Path")
+        path_ax.set_xlabel("East (m)")
+        path_ax.set_ylabel("North (m)")
+        path_ax.grid(alpha=0.25)
+        path_ax.legend(loc="best")
+        path_ax.set_aspect("equal", adjustable="datalim")
+
+        altitude_ax.plot(times, altitude_values, color="#7c3aed", linewidth=2.2)
+        altitude_ax.fill_between(times, altitude_values, color="#c4b5fd", alpha=0.25)
+        altitude_ax.set_title("Altitude Profile")
+        altitude_ax.set_xlabel("Elapsed time (s)")
+        altitude_ax.set_ylabel("Height relative to start (m)")
+        altitude_ax.grid(alpha=0.25)
+
+        fig.suptitle("Custom CSV Preview", fontsize=14, fontweight="bold")
+        from functions.plot_drone_paths import save_plot_variants
         save_plot_variants(fig, preview_path, dpi=150, bbox_inches="tight")
     finally:
-        plt.close(fig)
+        fig.clear()
 
 
 def load_saved_metrics_if_current(
@@ -237,7 +187,7 @@ def import_show_archive(
     *,
     base_dir: str,
     filename: str,
-    content: bytes,
+    content: bytes | BinaryIO,
     allowed_file_func: Callable[[str], bool],
     run_formation_process_func: Callable[..., Dict[str, Any]],
     clear_show_directories_func: Callable[[str], None],
@@ -261,7 +211,7 @@ def import_show_archive(
     temp_root = os.path.join(base_dir, "temp")
     os.makedirs(temp_root, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="show-import-", dir=temp_root) as staging_root:
+    with show_processing(), tempfile.TemporaryDirectory(prefix="show-import-", dir=temp_root) as staging_root:
         zip_path = os.path.join(staging_root, "uploaded.zip")
         extract_dir = os.path.join(staging_root, "extracted")
         staging_skybrush_dir = os.path.join(staging_root, "skybrush")
@@ -274,7 +224,10 @@ def import_show_archive(
         os.makedirs(staging_plots_dir, exist_ok=True)
 
         with open(zip_path, "wb") as file_obj:
-            file_obj.write(content)
+            if isinstance(content, bytes):
+                file_obj.write(content)
+            else:
+                shutil.copyfileobj(content, file_obj)
 
         if not zipfile.is_zipfile(zip_path):
             raise HTTPException(status_code=400, detail="Uploaded file is not a valid ZIP archive")
@@ -452,7 +405,7 @@ def import_custom_show_csv(
     *,
     shapes_dir: str,
     filename: str,
-    content: bytes,
+    content: bytes | BinaryIO,
     inspect_custom_show_csv_func: Callable[[str], Dict[str, Any]],
     generate_custom_show_preview_func: Callable[[List[Dict[str, float]], str], None],
 ) -> Dict[str, Any]:
@@ -464,15 +417,18 @@ def import_custom_show_csv(
     warnings: List[str] = []
     os.makedirs(shapes_dir, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix=".custom-show-import-", dir=shapes_dir) as staging_root:
+    with show_processing(), tempfile.TemporaryDirectory(prefix=".custom-show-import-", dir=shapes_dir) as staging_root:
         staged_csv_path = os.path.join(staging_root, "active.csv")
         staged_preview_path = os.path.join(staging_root, "trajectory_plot.png")
 
         with open(staged_csv_path, "wb") as staged_csv:
-            staged_csv.write(content)
+            if isinstance(content, bytes):
+                staged_csv.write(content)
+            else:
+                shutil.copyfileobj(content, staged_csv)
 
-        inspected = inspect_custom_show_csv_func(staged_csv_path)
-        generate_custom_show_preview_func(inspected["points"], staged_preview_path)
+        inspected = dict(inspect_custom_show_csv_func(staged_csv_path))
+        generate_custom_show_preview_func(inspected.pop("points"), staged_preview_path)
 
         active_csv_path = custom_show_csv_path(shapes_dir)
         preview_path = custom_show_preview_path(shapes_dir)
@@ -498,7 +454,7 @@ def import_custom_show_csv(
         "row_count": inspected["row_count"],
         "duration_sec": inspected["duration_sec"],
         "max_altitude": inspected["max_altitude"],
-        **{key: inspected.get(key) for key in _CUSTOM_SHOW_PATH_METRICS},
+        **{key: inspected.get(key) for key in CUSTOM_SHOW_PATH_METRICS},
         "preview_generated": True,
         "warnings": warnings,
         "next_steps": [
@@ -700,14 +656,15 @@ def list_show_plots_payload(plots_directory: str) -> Dict[str, Any]:
 
 def refresh_custom_show_preview(shapes_dir: str) -> Dict[str, Any]:
     """Explicit image-only regeneration; never reimport or modify the flight CSV."""
-    with _CUSTOM_SHOW_PUBLISH_LOCK:
+    with show_processing(), _CUSTOM_SHOW_PUBLISH_LOCK:
         csv_path = custom_show_csv_path(shapes_dir)
         if not os.path.isfile(csv_path):
             raise HTTPException(status_code=404, detail="Custom CSV not found")
         # Stage beside the destination so publication is atomic on the same device.
         with tempfile.TemporaryDirectory(prefix=".custom-preview-", dir=shapes_dir) as staging:
-            inspected = inspect_custom_show_csv(csv_path)
-            generate_custom_show_preview(inspected["points"], custom_show_preview_path(staging))
+            points = inspect_custom_show_csv(csv_path)["points"]
+            generate_custom_show_preview(points, custom_show_preview_path(staging))
+            del points
             for theme in ("light", "dark"):
                 os.replace(custom_show_preview_path(staging, theme), custom_show_preview_path(shapes_dir, theme))
     return {"success": True, "preview_generated": True, "preview_themes": {"light": True, "dark": True}}

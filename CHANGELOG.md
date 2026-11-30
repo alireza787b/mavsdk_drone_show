@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Custom Show saves its original CSV, path metrics and both preview images in the current project. Download the original from Design / Setup, or move it alongside the Skybrush show through Mission Config backup. The fresh SITL project includes a stock custom path.
+
 - Standard Skybrush shows can be saved in a portable project with their original ZIP, slot mapping, processed trajectories and previews. Design / Setup opens the saved show after a project restore. The fresh SITL project includes the stock five-slot design. Browser project backup and restore now support 256 MiB.
 
 - Drone Show and Custom Show display planned time, height, distance, speed and the applicable aircraft or path count together above the plot. Open a reading for its reference or closest pair, and open a preview at full resolution.

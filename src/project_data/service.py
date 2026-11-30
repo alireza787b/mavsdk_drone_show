@@ -11,10 +11,18 @@ import hmac
 from .assets import AssetStore
 from .catalog import ProjectCatalog
 from .contracts import RevisionConflict, canonical_bytes, content_digest
+from .custom_show_csv import CustomShowError
+from .custom_show_schema import CUSTOM_SHOW_DOMAIN, custom_show_asset_sizes, verify_custom_show_artifacts
 from .resources import (RESOURCE_DOMAINS, configuration_envelope, validate_configuration,
                         validate_resource)
 from .show_artifacts import open_verified_asset, verify_show_artifacts
 from .show_package_schema import SHOW_DOMAIN, ShowPackageError, show_asset_sizes
+
+
+_SHOW_ARTIFACTS = {
+    SHOW_DOMAIN: (show_asset_sizes, verify_show_artifacts, ShowPackageError),
+    CUSTOM_SHOW_DOMAIN: (custom_show_asset_sizes, verify_custom_show_artifacts, CustomShowError),
+}
 
 
 class ProjectService:
@@ -39,18 +47,22 @@ class ProjectService:
     @staticmethod
     def validate_resource_assets(domain: str, data: dict | list, assets: tuple | list, *,
                                  resource_id: str = "default", sizes: dict | None = None) -> None:
-        if domain != SHOW_DOMAIN:
+        schema = _SHOW_ARTIFACTS.get(domain)
+        if schema is None:
             return
-        expected = show_asset_sizes(data)
+        asset_sizes, _, error = schema
+        expected = asset_sizes(data)
         if resource_id != "default" or len(assets) != len(expected) or set(assets) != set(expected):
-            raise ShowPackageError("A project's standard show must pin exactly its saved artifacts")
+            raise error("A project show must pin exactly its saved artifacts")
         if sizes is not None and any(sizes.get(checksum) != size for checksum, size in expected.items()):
-            raise ShowPackageError("SkyBrush asset sizes differ from the object inventory")
+            raise error("Show asset sizes differ from the object inventory")
 
     def _verify_resource_assets(self, domain, data, asset_digests):
         # No GC is enabled; future GC must share the pin/reservation owner.
-        if domain == SHOW_DOMAIN:
-            verify_show_artifacts(data, lambda asset: open_verified_asset(self.assets, asset))
+        schema = _SHOW_ARTIFACTS.get(domain)
+        if schema is not None:
+            _, verify_artifacts, _ = schema
+            verify_artifacts(data, lambda asset: open_verified_asset(self.assets, asset))
         else:
             for asset in asset_digests:
                 self.assets.verify(asset)
@@ -63,7 +75,7 @@ class ProjectService:
         normalized = self.validate_resource_payload(domain, payload, schema_version)
         self.validate_resource_references(domain, references)
         self.validate_resource_assets(domain, normalized, asset_digests, resource_id=resource_id)
-        if domain == SHOW_DOMAIN and (type(expected_workspace_generation) is not int or expected_workspace_generation <= 0):
+        if domain in _SHOW_ARTIFACTS and (type(expected_workspace_generation) is not int or expected_workspace_generation <= 0):
             raise RevisionConflict("Choose the station project before importing a show")
         self._verify_resource_assets(domain, normalized, asset_digests)
         return self.catalog.save_revision(

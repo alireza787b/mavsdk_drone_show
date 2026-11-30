@@ -62,7 +62,7 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
     {(!fresh || (!metadataFresh && infoState.data?.exists)) && <OperatorNotice tone="warning" title="Live review unavailable">Launch waits for current aircraft and CSV information.</OperatorNotice>}
     <ShowReceiptRecovery dispatch={dispatch} />
     {reviewError && <OperatorNotice tone="warning" title="Review timing">{reviewError}</OperatorNotice>}
-    {!infoState.data?.exists && <div className="custom-show-operate__empty"><strong>Load a flight path</strong>{onSetup && <button type="button" className="operator-button operator-button--primary" onClick={onSetup}>Load CSV →</button>}</div>}
+    {(infoState.data?.exists === false || infoState.error?.response?.status === 404) && <div className="custom-show-operate__empty"><strong>No CSV installed on this station</strong>{onSetup && <button type="button" className="operator-button operator-button--primary" onClick={onSetup}>Design / Setup →</button>}</div>}
     <div className="drone-show-workspace__operate-grid">
       <OperatorCard className="drone-show-workspace__controls"><h2>Flight controls</h2>
         <ShowScheduleFields value={schedule} onChange={setSchedule} referenceNowMs={referenceNowMs} disabled={dispatch.busy} />
@@ -78,7 +78,7 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
         </details>
       </OperatorCard>
       <OperatorCard className="drone-show-workspace__readiness"><h2>Preflight</h2>
-        <div className="custom-show-operate__check"><span>CSV path</span><StatusBadge tone={metadataFresh && identity ? 'success' : 'warning'}>{metadataFresh && identity ? 'Loaded' : 'Check'}</StatusBadge></div>
+        <div className="custom-show-operate__check"><span>Station CSV</span><StatusBadge tone={metadataFresh && identity ? 'success' : 'warning'}>{metadataFresh && identity ? 'Loaded' : 'Check'}</StatusBadge></div>
         <div className="custom-show-operate__check"><span>Selected aircraft</span><StatusBadge tone={fresh && selected.length > 0 && selected.every(d => d?.telemetry_fresh && (d.ready_to_arm || d.armed === true)) ? 'success' : 'warning'}>{fresh ? selected.filter(d => d?.telemetry_fresh && (d.ready_to_arm || d.armed === true)).length : 0}/{ids.length} ready</StatusBadge></div>
         <p className="custom-show-page__frame-note">Same path from each aircraft’s launch point.</p>
         <details><summary>CSV identity</summary><code>{identity || 'Unavailable'}</code><p>GCS fingerprint, not proof of the file installed on each aircraft.</p></details>

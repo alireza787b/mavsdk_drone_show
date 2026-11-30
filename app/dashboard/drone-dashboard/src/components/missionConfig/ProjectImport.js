@@ -146,8 +146,12 @@ export default function ProjectImport({
                     <dt>Aircraft</dt>
                     <dd>{review.aircraft_count}</dd>
                     {review.standard_show && <>
-                      <dt>Show</dt>
-                      <dd>{review.standard_show.filename} · {review.standard_show.slot_count} slots</dd>
+                      <dt>Skybrush show</dt>
+                      <dd>{review.standard_show.filename} · {review.standard_show.slot_count} {review.standard_show.slot_count === 1 ? 'slot' : 'slots'}</dd>
+                    </>}
+                    {review.custom_show && <>
+                      <dt>Custom path</dt>
+                      <dd>{review.custom_show.filename} · {review.custom_show.row_count} samples</dd>
                     </>}
                   </>
                 )}

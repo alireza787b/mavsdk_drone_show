@@ -6,7 +6,7 @@ Open **Mission Config** in the sidebar. It opens the station’s current aircraf
 
 ## First use
 
-A freshly initialized REAL station opens an empty saved roster. Choose **Add aircraft** or open **Backup → Choose backup ZIP**. A fresh SITL station opens **Public Demo** with five definitions and a standard show ready to preview. The installer can also restore a project before the dashboard starts. [First station project](gcs-setup.md#first-station-project)
+A freshly initialized REAL station opens an empty saved roster. Choose **Add aircraft** or open **Backup → Choose backup ZIP**. A fresh SITL station opens **Public Demo** with five definitions, a five-slot Skybrush show and one shared Custom Show path ready to preview. The installer can also restore a project before the dashboard starts. [First station project](gcs-setup.md#first-station-project)
 
 ![First opening of Mission Config on a REAL station with an empty roster and the Add aircraft and Backup controls](../assets/operator-workspaces/project-fresh-real.png)
 
@@ -57,7 +57,7 @@ The registry retains the station’s physical identity decision. If the project 
 
 ![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)
 
-This ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and the saved standard Skybrush show. The restore review names the show and its slot count. The browser accepts up to 256 MiB for both the archive and its expanded objects. Use maintenance transfer for larger projects. Custom shows, authored swarm trajectories, parameter profiles, credentials and station history are separate migration work. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)
+This ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. Use maintenance transfer for larger projects. Authored swarm trajectories and parameter profiles still use their existing storage. Recover station credentials and history separately. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)
 
 ![Mission Config restore review with the show filename and slot count](../assets/operator-workspaces/project-show-restore-review.png)
 

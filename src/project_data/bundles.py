@@ -24,6 +24,8 @@ from pathlib import Path
 
 from .bundle_manifest import BundleError, BundleSizeLimit, validate_manifest
 from .contracts import canonical_bytes, content_digest, digest, label
+from .custom_show_csv import CustomShowError
+from .custom_show_schema import CUSTOM_SHOW_DOMAIN, verify_custom_show_artifacts
 from .revision_graph import reference_key
 from .show_artifacts import verify_show_artifacts
 from .show_package_schema import SHOW_DOMAIN, ShowPackageError
@@ -294,14 +296,15 @@ def _members(archive):
 
 def _verify_show_objects(archive, members, resources):
     for resource in resources:
-        if resource["domain"] != SHOW_DOMAIN:
+        standard = resource["domain"] == SHOW_DOMAIN
+        if not standard and resource["domain"] != CUSTOM_SHOW_DOMAIN:
             continue
         data = resource["payload"]["data"]
 
         @contextmanager
         def open_asset(asset):
             with archive.open(members[f"objects/{asset['sha256']}"]) as stream:
-                if asset is data["source"]:
+                if standard and asset is data["source"]:
                     # The embedded archive requires random access. Spooling
                     # avoids repeatedly decompressing the enclosing ZIP member.
                     with tempfile.SpooledTemporaryFile(max_size=8 * _CHUNK_BYTES) as staged:
@@ -312,9 +315,14 @@ def _verify_show_objects(archive, members, resources):
                     yield stream
 
         try:
-            verify_show_artifacts(data, open_asset)
+            if standard:
+                verify_show_artifacts(data, open_asset)
+            else:
+                verify_custom_show_artifacts(data, open_asset)
         except ShowPackageError as exc:
             raise BundleError("Invalid standard SkyBrush show artifacts") from exc
+        except CustomShowError as exc:
+            raise BundleError("Invalid Custom Show artifacts") from exc
 
 
 def _read_bundle(validator, source, consume_object, *, expected_snapshot_digest, max_total_asset_bytes=None,
@@ -403,6 +411,12 @@ def verify_project_bundle(source: Path, *, expected_snapshot_digest: str | None 
             show = next(row["payload"]["data"] for row in prepared
                         if all(row[key] == value for key, value in show_head.items()))
             details["standard_show"] = {"filename": show["filename"], "slot_count": len(show["slots"])}
+        custom_head = next((row for row in heads if row["domain"] == CUSTOM_SHOW_DOMAIN), None)
+        if custom_head is not None:
+            custom = next(row["payload"]["data"] for row in prepared
+                          if all(row[key] == value for key, value in custom_head.items()))
+            details["custom_show"] = {"filename": custom["filename"], "path_count": custom["summary"]["path_count"],
+                                      "row_count": custom["summary"]["row_count"]}
     return {**details, "format_version": manifest["format_version"], "head_count": len(heads),
             "resource_count": len(prepared), "asset_count": len(sizes),
             "asset_bytes": sum(sizes.values()), "source_snapshot_digest": snapshot_digest,
@@ -433,3 +447,5 @@ def import_project(service, source: Path, *, actor: str, name: str | None = None
         )
     except ShowPackageError as exc:
         raise BundleError("Invalid standard SkyBrush show artifacts") from exc
+    except CustomShowError as exc:
+        raise BundleError("Invalid Custom Show artifacts") from exc

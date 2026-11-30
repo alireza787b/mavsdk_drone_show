@@ -2985,6 +2985,7 @@ class TestAPIV1Aliases:
             "/api/v1/git/status",
             "/api/v1/shows/skybrush",
             "/api/v1/shows/custom",
+            "/api/v1/shows/custom/source",
             "/api/v1/shows/skybrush/import",
             "/api/v1/shows/custom/import",
             "/api/v1/shows/skybrush/metrics",

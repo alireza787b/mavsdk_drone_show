@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
+import hashlib
 import json
 import os
 import subprocess
@@ -26,12 +27,18 @@ def test_modes_and_retry_after_edit(tmp_path):
     fresh = maintenance.initialize_station(real)
     assert fresh["planned_aircraft"] == fresh["station_aircraft"] == 0
     assert ActiveStationStore(real.active_station, "real").read_origin() is None
+    with closing(ProjectCatalog(real.catalog, read_only=True)) as catalog:
+        assert catalog.get_current(fresh["project_id"], "custom-show") is None
     demo = maintenance.initialize_station(sim)
     assert demo["planned_aircraft"] == demo["station_aircraft"] == 5
     with closing(ProjectCatalog(sim.catalog, read_only=True)) as catalog:
         record = catalog.get_current(demo["project_id"], "skybrush-show")
         assert [slot["pos_id"] for slot in record["payload"]["data"]["slots"]] == [1, 2, 3, 4, 5]
         assert record["payload"]["data"]["plot_metadata"]["variants"]["combined_drone_paths.jpg"]
+        custom = catalog.get_current(demo["project_id"], "custom-show")["payload"]["data"]
+        assert custom["source"]["sha256"] == hashlib.sha256((ROOT / "shapes_sitl/active.csv").read_bytes()).hexdigest()
+        assert set(custom["previews"]) == {"light", "dark"}
+        assert custom["summary"]["path_count"] == 1
     with closing(ProjectCatalog(sim.catalog)) as catalog:
         service = ProjectService(catalog, AssetStore(sim.assets))
         saved = service.get_resource(demo["project_id"], "fleet-plan")

@@ -56,7 +56,7 @@ export default function ShowDesignSetup({ revision, onRefresh }) {
     </>}
     <nav className="show-design__links" aria-label="Related show tools">
       <Link to={project ? '/mission-config' : '/mission-config?station=1'}><MdFolderOpen aria-hidden="true" />Mission Config</Link>
-      <Link to="/custom-show">Custom CSV</Link>
+      <Link to="/custom-show?tab=setup">Custom CSV</Link>
     </nav>
   </section>;
 }

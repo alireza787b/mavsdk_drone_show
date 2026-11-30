@@ -662,6 +662,7 @@ def test_simurgh_mcp_lists_and_calls_policy_allowed_read_only_tools(monkeypatch)
     assert "/api/v1/shows/skybrush/plots" not in exposed_route_paths
     assert "/api/v1/shows/skybrush/plots/{filename}" not in exposed_route_paths
     assert "/api/v1/shows/custom/preview" not in exposed_route_paths
+    assert "/api/v1/shows/custom/source" not in exposed_route_paths
     health_tool = next(tool for tool in tools if tool["name"] == "mds.system.health.read")
     assert health_tool["inputSchema"] == {"type": "object", "additionalProperties": False}
     assert health_tool["annotations"]["readOnlyHint"] is True

@@ -4,7 +4,6 @@ import json
 import shutil
 import sqlite3
 import tempfile
-import threading
 import zipfile
 from pathlib import Path
 from urllib.parse import quote
@@ -14,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
 from auth_runtime import require_admin_request
-from show_management import build_metrics_snapshot_payload, refresh_saved_show_metrics
+from show_management import build_metrics_snapshot_payload, refresh_saved_show_metrics, show_processing
 from src.project_data.contracts import RevisionConflict
 from src.project_data.show_package_schema import source_filename
 from src.project_data.show_resources import (
@@ -28,7 +27,6 @@ from src.project_data.show_resources import (
 )
 
 
-_PROJECT_SHOW_PROCESS_LOCK = threading.Lock()
 _STORE_FAILURE = (LookupError, OSError, RuntimeError, sqlite3.Error, ValueError)
 _NO_STORE = {"Cache-Control": "no-store"}
 
@@ -77,7 +75,7 @@ def import_project_show(deps, upload, *, project_id, expected_generation, expect
     warnings = []
     deps.log_system_event(f"Project show import requested: {filename}", "INFO", "show")
     try:
-        with tempfile.TemporaryDirectory(prefix="mds-project-show-") as temporary:
+        with show_processing(), tempfile.TemporaryDirectory(prefix="mds-project-show-") as temporary:
             staging = Path(temporary)
             archive_path = staging / "source.zip"
             with archive_path.open("xb") as output:
@@ -89,11 +87,9 @@ def import_project_show(deps, upload, *, project_id, expected_generation, expect
             if nested_count:
                 warnings.append(f"Flattened {nested_count} CSV file(s) from nested archive folders.")
 
-            # The plotting engine uses process-wide Matplotlib state.
-            with _PROJECT_SHOW_PROCESS_LOCK:
-                result = deps.run_formation_process(
-                    str(staging), skybrush_dir=str(raw), processed_dir=str(processed), plots_dir=str(plots),
-                )
+            result = deps.run_formation_process(
+                str(staging), skybrush_dir=str(raw), processed_dir=str(processed), plots_dir=str(plots),
+            )
             if not result.get("success"):
                 raise HTTPException(400, result.get("message", "Show processing failed"))
 
@@ -209,12 +205,12 @@ def project_show_artifact(deps, *, project_id, show_revision, kind, name=None):
     try:
         if kind == "plot":
             stream = open_show_artifact(service, record, kind="plot", name=name)
-            return _file_response(stream, "image/jpeg")
+            return show_file_response(stream, "image/jpeg")
         if kind == "source":
             stream = open_show_artifact(service, record, kind="source")
-            return _file_response(stream, "application/zip", data["filename"])
+            return show_file_response(stream, "application/zip", data["filename"])
         stream = _build_archive(service, record, kind)
-        return _file_response(stream, "application/zip", f"{kind}_show.zip")
+        return show_file_response(stream, "application/zip", f"{kind}_show.zip")
     except (LookupError, FileNotFoundError):
         raise HTTPException(404, "Project show file not found.") from None
     except _STORE_FAILURE:
@@ -237,7 +233,7 @@ def _build_archive(service, record, kind):
         raise
 
 
-def _file_response(stream, content_type, filename=None):
+def show_file_response(stream, content_type, filename=None):
     headers = dict(_NO_STORE)
     if filename is not None:
         headers["Content-Disposition"] = f"attachment; filename*=utf-8''{quote(filename, safe='')}"

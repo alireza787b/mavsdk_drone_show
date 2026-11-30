@@ -307,3 +307,4 @@ def test_generated_candidate_artifact_is_review_only_and_current():
     assert by_path["/api/v1/shows/skybrush/plots"]["classification"]["eligible_read_only_mcp_candidate"] is False
     assert by_path["/api/v1/shows/skybrush/plots/{filename}"]["classification"]["eligible_read_only_mcp_candidate"] is False
     assert by_path["/api/v1/shows/custom/preview"]["classification"]["eligible_read_only_mcp_candidate"] is False
+    assert by_path["/api/v1/shows/custom/source"]["classification"]["eligible_read_only_mcp_candidate"] is False

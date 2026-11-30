@@ -27,13 +27,24 @@ Do not mix these mentally. The standard Drone Show path is the normal operator w
 
 A project restore changes the design that the dashboard opens. **Operate**, live launch geometry and the station-origin tool still use the package installed on the station. Applying a saved design to aircraft is a separate deployment step under development. An older file-backed station labels its editor **Station show** and its existing import still updates the station show folders.
 
+## Save or transfer a custom path
+
+1. Open **Custom Show → Design / Setup**. On a SQLite station the header reads **Project CSV**. Choose **Choose CSV**, select a file, then **Save path**. When replacing a saved design, the button reads **Replace path**.
+2. Check the filename, measurements and plot. Select a measurement for its reference or the plot to zoom. **Download CSV** returns the original file, including extra columns. Open **CSV format** for required columns. A project path can contain up to 250,000 samples and its CSV may be up to 16 MiB.
+3. To move the entire setup, export through **Mission Config → Backup**. On the receiving GCS choose the ZIP. Check **Custom path** and its sample count before selecting **Restore**. Open **Custom Show → Design / Setup** to see the restored design. The backup can contain a Skybrush show as well.
+4. To undo a project restore, choose **Backup → Restore previous setup**. A restored design is available for review and export. **Operate** shows the station’s installed path.
+
+![Backup review showing the custom path filename and sample count](../assets/operator-workspaces/project-custom-restore-review.png)
+
+Older file-backed stations label the editor **Station CSV**. **Validate & load** updates the installed path on those stations.
+
 ## Read the show metrics
 
 In **Design / Setup** and **Operate**, the six instruments summarize the reviewed path or show. Select a reading for its definition. For a standard show, **Aircraft** counts the slots in the package. **Show time** is the planned timeline, **Peak height** uses the show origin, **Max distance** is the farthest three-dimensional displacement from an aircraft's first position, and **Max speed** uses the planned velocity vector. **Min separation** shows the closest planned pair when the package has a pair measurement. Select it to see the two slots and time. Select the plot to open the full-resolution image.
 
-On **Custom Show**, choose **Design / Setup → Choose CSV → Validate & load**. The CSV is stored on this station. **Paths** shows the one shared path. **Show time**, **Peak height** and **Max distance** use the first sample as their reference. **Operate** shows the current aircraft selection. Pair spacing depends on actual launch positions, so the separation reading displays a dash. **CSV format** contains the required columns and sample count.
+On **Custom Show**, **Paths** shows the one shared path. **Show time**, **Peak height** and **Max distance** use the first sample as their reference. **Operate** shows the current aircraft selection. Pair spacing depends on actual launch positions, so the separation reading displays a dash. **CSV format** contains the required columns and sample count.
 
-![Custom Show with a shared path, its measured values and the trajectory and height preview](../assets/operator-workspaces/custom-show-metrics.png)
+![Custom Show with a shared path, its measured values and the restored trajectory and height preview](../assets/operator-workspaces/custom-show-metrics.png)
 
 ## Operate a station show
 
@@ -304,7 +315,7 @@ Operational dashboard note:
 
 ## Where imports are saved
 
-A SkyBrush import stores the source, processed outputs and plots in the station’s show directory. A Custom CSV import stores the validated CSV and its previews in the station’s custom-show directory. Each import reports its local result. Hardware readback and transfer are separate workflows. These show packages still need their own migration into portable project backups.
+On a SQLite station, **Design / Setup** saves the current project revision in the mode-specific external catalog. Its referenced objects contain the source and previews for each show, plus processed trajectories for Skybrush. Both designs travel in the project backup. A file-backed station saves to its configured show directories. The **Operate** tabs read the packages installed for that station.
 
 ## Custom CSV Operational Note
 
@@ -314,7 +325,7 @@ Custom CSV now has its own dedicated dashboard surface at `Custom Show`.
 ([printable PDF](../assets/operator-workspaces/operator-workspace-guide.pdf)).
 The illustrations use synthetic demonstration aircraft, not flight clearance.
 
-Use **Design / Setup** to import and preview `active.csv`, then **Operate** to
+Use **Design / Setup** to review the saved design. For the installed CSV, open **Operate** to
 select exact hardware IDs and use When ready, After delay or At time. The confirmation
 always uses native mission type 3 with LOCAL setpoints and no global-origin
 correction. Every selected aircraft replays the same CSV in its own launch frame;
@@ -336,7 +347,7 @@ receipts use the same session-persisted, read-only lookup described above.
 
 Design / Setup validates and loads a CSV without starting a flight. The path
 preview uses generated light/dark images, preserving path and start/end colors.
-For an older light-only preview, **Refresh preview** creates both images without
+For an older light-only station preview, **Refresh preview** creates both images without
 changing `active.csv`, its fingerprint or aircraft files. Switching tabs retains
 the selected aircraft, timing and uncertain-receipt state. Completed runs sit in
 the collapsed **Last run** section rather than occupying the flight controls.

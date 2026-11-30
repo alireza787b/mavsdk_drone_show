@@ -7,8 +7,13 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Upload
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from project_custom_show import (
+    build_project_custom_show_review, empty_custom_show_info, import_project_custom_show, project_custom_show_artifact,
+)
 from project_show import import_project_show, project_show_actor, project_show_artifact, uses_project_shows
+from project_show_upload import project_show_upload_route
 from schemas import (
+    CustomShowDesignInfoResponse,
     CustomShowImportResponse,
     CustomShowInfoResponse,
     CustomShowPreviewResponse,
@@ -31,6 +36,8 @@ from show_management import (
 )
 from show_workspace import build_operation_snapshot, build_workspace_snapshot
 from src.project_data.contracts import MAX_REVISION
+from src.project_data.custom_show_resources import MAX_CUSTOM_SHOW_BYTES
+from src.project_data.show_resources import MAX_SHOW_ASSET_BYTES
 
 
 ShowView = Literal["station", "design"]
@@ -39,8 +46,6 @@ ShowView = Literal["station", "design"]
 def create_show_management_router(deps: Any) -> APIRouter:
     router = APIRouter()
 
-    @router.post("/api/v1/shows/skybrush/import", response_model=ShowImportResponse,
-                 response_model_exclude_unset=True, tags=["Show Management"])
     async def import_show(
         request: Request,
         file: UploadFile = File(...),
@@ -61,25 +66,21 @@ def create_show_management_router(deps: Any) -> APIRouter:
         if any(value is not None for value in (project_id, expected_workspace_generation, expected_revision)):
             raise HTTPException(409, "This station no longer has a current project show. Review the show workspace.")
         try:
-            content = await file.read()
-            loop = asyncio.get_running_loop()
-            payload = await loop.run_in_executor(
-                None,
-                lambda: import_show_archive(
-                    base_dir=deps.BASE_DIR,
-                    filename=file.filename or "",
-                    content=content,
-                    allowed_file_func=deps.allowed_file,
-                    run_formation_process_func=deps.run_formation_process,
-                    clear_show_directories_func=deps.clear_show_directories,
-                    skybrush_dir=deps.skybrush_dir,
-                    processed_dir=deps.processed_dir,
-                    plots_directory=deps.plots_directory,
-                    metrics_available=bool(deps.METRICS_AVAILABLE),
-                    refresh_saved_show_metrics_func=lambda **kwargs: deps._refresh_saved_show_metrics(**kwargs),
-                    log_event=deps.log_system_event,
-                    log_warning=deps.log_system_warning,
-                ),
+            payload = await run_in_threadpool(
+                import_show_archive,
+                base_dir=deps.BASE_DIR,
+                filename=file.filename or "",
+                content=file.file,
+                allowed_file_func=deps.allowed_file,
+                run_formation_process_func=deps.run_formation_process,
+                clear_show_directories_func=deps.clear_show_directories,
+                skybrush_dir=deps.skybrush_dir,
+                processed_dir=deps.processed_dir,
+                plots_directory=deps.plots_directory,
+                metrics_available=bool(deps.METRICS_AVAILABLE),
+                refresh_saved_show_metrics_func=lambda **kwargs: deps._refresh_saved_show_metrics(**kwargs),
+                log_event=deps.log_system_event,
+                log_warning=deps.log_system_warning,
             )
             return ShowImportResponse(**payload, git_info=None)
         except HTTPException:
@@ -87,6 +88,12 @@ def create_show_management_router(deps: Any) -> APIRouter:
         except Exception as exc:
             deps.log_system_error(f"Error importing show: {exc}", "show")
             raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    router.add_api_route(
+        "/api/v1/shows/skybrush/import", import_show, methods=["POST"], response_model=ShowImportResponse,
+        response_model_exclude_unset=True, tags=["Show Management"],
+        route_class_override=project_show_upload_route(deps, max_file_bytes=MAX_SHOW_ASSET_BYTES),
+    )
 
     def use_design_artifact(view, project_id, show_revision):
         if view == "design" and uses_project_shows(deps):
@@ -167,39 +174,65 @@ def create_show_management_router(deps: Any) -> APIRouter:
             raise HTTPException(status_code=422, detail="Show mission_type must be 1 or 3")
         return await build_operation_snapshot(deps, mission_type=mission_type)
 
-    @router.get("/api/v1/shows/custom", response_model=CustomShowInfoResponse, tags=["Show Management"])
-    async def get_custom_show_info():
-        """Get metadata for the active custom CSV workflow."""
+    @router.get("/api/v1/shows/custom", response_model=CustomShowDesignInfoResponse | CustomShowInfoResponse,
+                tags=["Show Management"])
+    async def get_custom_show_info(request: Request, view: ShowView = "station"):
+        """Get metadata for the active station CSV or the reviewed project CSV."""
+        headers = {"Cache-Control": "no-store"}
+        if view == "design" and uses_project_shows(deps):
+            project_show_actor(request)
+            payload = await run_in_threadpool(build_project_custom_show_review, deps)
+            return JSONResponse(content=payload, headers=headers)
         try:
             payload = await asyncio.to_thread(build_custom_show_info_payload, deps.shapes_dir)
-            return JSONResponse(content=payload)
-        except HTTPException:
-            raise
+        except HTTPException as exc:
+            if view != "design" or exc.status_code != 404:
+                raise
+            payload = empty_custom_show_info()
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Error reading custom show info: {exc}") from exc
+        if view == "design":
+            payload["source"] = "station"
+        return JSONResponse(content=payload, headers=headers)
 
-    @router.post("/api/v1/shows/custom/import", response_model=CustomShowImportResponse, tags=["Show Management"])
-    async def import_custom_show(file: UploadFile = File(...)):
-        """Upload, validate, and activate a custom per-drone replay CSV."""
-        try:
-            content = await file.read()
-            loop = asyncio.get_running_loop()
-            payload = await loop.run_in_executor(
-                None,
-                lambda: import_custom_show_csv(
-                    shapes_dir=deps.shapes_dir,
-                    filename=file.filename or "",
-                    content=content,
-                    inspect_custom_show_csv_func=deps._inspect_custom_show_csv,
-                    generate_custom_show_preview_func=deps._generate_custom_show_preview,
-                ),
+    async def import_custom_show(
+        request: Request,
+        file: UploadFile = File(...),
+        view: ShowView = "station",
+        project_id: str | None = Form(None, max_length=80),
+        expected_workspace_generation: int | None = Form(None, ge=1, le=MAX_REVISION),
+        expected_revision: int | None = Form(None, ge=0, le=MAX_REVISION),
+    ):
+        """Validate a custom per-drone replay CSV and save it to the selected workspace."""
+        if uses_project_shows(deps):
+            actor = project_show_actor(request)
+            if view != "design" or not project_id or expected_workspace_generation is None or expected_revision is None:
+                raise HTTPException(428, "Review the current project Custom Show before importing.")
+            payload = await run_in_threadpool(
+                import_project_custom_show, deps, file, project_id=project_id, expected_generation=expected_workspace_generation,
+                expected_revision=expected_revision, actor=actor,
             )
-            return CustomShowImportResponse(**payload)
+            return CustomShowImportResponse(**payload, git_info=None)
+        if any(value is not None for value in (project_id, expected_workspace_generation, expected_revision)):
+            raise HTTPException(409, "This station no longer has a current project show. Review the Custom Show workspace.")
+        try:
+            payload = await run_in_threadpool(
+                import_custom_show_csv, shapes_dir=deps.shapes_dir, filename=file.filename or "", content=file.file,
+                inspect_custom_show_csv_func=deps._inspect_custom_show_csv,
+                generate_custom_show_preview_func=deps._generate_custom_show_preview,
+            )
+            return CustomShowImportResponse(**payload, git_info=None)
         except HTTPException:
             raise
         except Exception as exc:
             deps.log_system_error(f"Error importing custom show: {exc}", "show")
             raise HTTPException(status_code=500, detail=f"Error importing custom CSV: {exc}") from exc
+
+    router.add_api_route(
+        "/api/v1/shows/custom/import", import_custom_show, methods=["POST"], response_model=CustomShowImportResponse,
+        response_model_exclude_unset=True, tags=["Show Management"],
+        route_class_override=project_show_upload_route(deps, max_file_bytes=MAX_CUSTOM_SHOW_BYTES, require_design_view=True),
+    )
 
     @router.get("/api/v1/shows/skybrush/metrics", tags=["Show Management"])
     async def get_comprehensive_metrics():
@@ -286,9 +319,34 @@ def create_show_management_router(deps: Any) -> APIRouter:
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Failed to list directory: {exc}") from exc
 
-    @router.get("/api/v1/shows/custom/preview", tags=["Show Management"])
-    async def get_custom_show_image(theme: Literal["light", "dark"] = "light"):
-        """Get the preview image for the active custom CSV show."""
+    async def custom_design_artifact(request, project_id, show_revision, kind):
+        project_show_actor(request)
+        return await run_in_threadpool(
+            project_custom_show_artifact, deps, project_id=project_id, show_revision=show_revision, kind=kind,
+        )
+
+    @router.get("/api/v1/shows/custom/source", response_class=Response, responses={
+        200: {"content": {"text/csv": {"schema": {"type": "string", "format": "binary"}}}},
+    }, tags=["Show Management"])
+    async def download_custom_show_source(
+        request: Request, view: ShowView = "station", project_id: str | None = Query(None, max_length=80),
+        show_revision: int | None = Query(None, ge=1, le=MAX_REVISION),
+    ):
+        """Download the original CSV from a reviewed project Custom Show."""
+        if use_design_artifact(view, project_id, show_revision):
+            return await custom_design_artifact(request, project_id, show_revision, "source")
+        raise HTTPException(404, "No original CSV is saved for this station show.")
+
+    @router.get("/api/v1/shows/custom/preview", response_class=Response, responses={
+        200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}},
+    }, tags=["Show Management"])
+    async def get_custom_show_image(
+        request: Request, theme: Literal["light", "dark"] = "light", view: ShowView = "station",
+        project_id: str | None = Query(None, max_length=80), show_revision: int | None = Query(None, ge=1, le=MAX_REVISION),
+    ):
+        """Get the preview image for the active station CSV or the reviewed project CSV."""
+        if use_design_artifact(view, project_id, show_revision):
+            return await custom_design_artifact(request, project_id, show_revision, theme)
         try:
             image_path = resolve_custom_show_image_path(deps.shapes_dir, theme)
             return FileResponse(image_path, media_type="image/png")
@@ -298,10 +356,14 @@ def create_show_management_router(deps: Any) -> APIRouter:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @router.post("/api/v1/shows/custom/preview", response_model=CustomShowPreviewResponse, tags=["Show Management"])
-    async def regenerate_custom_show_image():
+    async def regenerate_custom_show_image(
+        request: Request, view: ShowView = "station", project_id: str | None = Query(None, max_length=80),
+        show_revision: int | None = Query(None, ge=1, le=MAX_REVISION),
+    ):
         """Regenerate light/dark preview images without changing the active CSV."""
-        return await asyncio.get_running_loop().run_in_executor(
-            None, lambda: refresh_custom_show_preview(deps.shapes_dir)
-        )
+        if use_design_artifact(view, project_id, show_revision):
+            project_show_actor(request)
+            raise HTTPException(409, "Project previews are saved with the Custom Show. Review the project show.")
+        return await run_in_threadpool(refresh_custom_show_preview, deps.shapes_dir)
 
     return router

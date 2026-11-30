@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 255
+candidate_count: 256
 candidates:
 - callable: false
   classification:
@@ -3317,7 +3317,18 @@ candidates:
     - manual_review_required_before_registry_promotion
   has_request_body: false
   id: candidate.gcs.get.api.v1.shows.custom
-  parameters: []
+  parameters:
+  - description: ''
+    in: query
+    name: view
+    required: false
+    schema:
+      default: station
+      enum:
+      - station
+      - design
+      title: View
+      type: string
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -3329,7 +3340,10 @@ candidates:
     default_exposure: exclude
     reviewed_registry_entry_required: true
   response_schema:
-    $ref: '#/components/schemas/CustomShowInfoResponse'
+    anyOf:
+    - $ref: '#/components/schemas/CustomShowDesignInfoResponse'
+    - $ref: '#/components/schemas/CustomShowInfoResponse'
+    title: Response Get Custom Show Info Api V1 Shows Custom Get
   review_status: needs_review
   source:
     method: GET
@@ -3362,6 +3376,38 @@ candidates:
       - dark
       title: Theme
       type: string
+  - description: ''
+    in: query
+    name: view
+    required: false
+    schema:
+      default: station
+      enum:
+      - station
+      - design
+      title: View
+      type: string
+  - description: ''
+    in: query
+    name: project_id
+    required: false
+    schema:
+      anyOf:
+      - maxLength: 80
+        type: string
+      - type: 'null'
+      title: Project Id
+  - description: ''
+    in: query
+    name: show_revision
+    required: false
+    schema:
+      anyOf:
+      - maximum: 9223372036854775807
+        minimum: 1
+        type: integer
+      - type: 'null'
+      title: Show Revision
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -3379,6 +3425,70 @@ candidates:
     operation_id: get_custom_show_image_api_v1_shows_custom_preview_get
     path: /api/v1/shows/custom/preview
     summary: Get Custom Show Image
+    tags:
+    - Show Management
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - mission_state
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - keyword:download
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.shows.custom.source
+  parameters:
+  - description: ''
+    in: query
+    name: view
+    required: false
+    schema:
+      default: station
+      enum:
+      - station
+      - design
+      title: View
+      type: string
+  - description: ''
+    in: query
+    name: project_id
+    required: false
+    schema:
+      anyOf:
+      - maxLength: 80
+        type: string
+      - type: 'null'
+      title: Project Id
+  - description: ''
+    in: query
+    name: show_revision
+    required: false
+    schema:
+      anyOf:
+      - maximum: 9223372036854775807
+        minimum: 1
+        type: integer
+      - type: 'null'
+      title: Show Revision
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: download_custom_show_source_api_v1_shows_custom_source_get
+    path: /api/v1/shows/custom/source
+    summary: Download Custom Show Source
     tags:
     - Show Management
 - callable: false
@@ -8539,7 +8649,18 @@ candidates:
     - request_body_present
   has_request_body: true
   id: candidate.gcs.post.api.v1.shows.custom.import
-  parameters: []
+  parameters:
+  - description: ''
+    in: query
+    name: view
+    required: false
+    schema:
+      default: station
+      enum:
+      - station
+      - design
+      title: View
+      type: string
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -8573,7 +8694,39 @@ candidates:
     - non_get_method
   has_request_body: false
   id: candidate.gcs.post.api.v1.shows.custom.preview
-  parameters: []
+  parameters:
+  - description: ''
+    in: query
+    name: view
+    required: false
+    schema:
+      default: station
+      enum:
+      - station
+      - design
+      title: View
+      type: string
+  - description: ''
+    in: query
+    name: project_id
+    required: false
+    schema:
+      anyOf:
+      - maxLength: 80
+        type: string
+      - type: 'null'
+      title: Project Id
+  - description: ''
+    in: query
+    name: show_revision
+    required: false
+    schema:
+      anyOf:
+      - maximum: 9223372036854775807
+        minimum: 1
+        type: integer
+      - type: 'null'
+      title: Show Revision
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -10192,7 +10345,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 59bdbddd37678b0b4077d04fe80a5b213bb894557d3cc219831fe641ead1dd6e
+  openapi_sha256: 7285aaceffb86bb2b1727789dc51cfc585510b5dcef4c1031ba12a061ac81836
   title: GCS Server API
   version: '5.5'
 summary:

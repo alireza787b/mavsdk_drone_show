@@ -15,7 +15,7 @@ def _origin(**changes):
 
 
 def test_domain_allowlist_is_small_explicit_and_immutable():
-    assert RESOURCE_DOMAINS == frozenset({"fleet", "swarm", "origin", "skybrush-show"})
+    assert RESOURCE_DOMAINS == frozenset({"fleet", "swarm", "origin", "skybrush-show", "custom-show"})
     assert isinstance(RESOURCE_DOMAINS, frozenset)
 
 

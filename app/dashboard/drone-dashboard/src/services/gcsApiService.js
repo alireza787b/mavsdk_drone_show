@@ -84,6 +84,7 @@ export const GCS_ROUTE_KEYS = Object.freeze({
   rawShowDownload: 'rawShowDownload',
   processedShowDownload: 'processedShowDownload',
   customShowImage: 'customShowImage',
+  customShowSource: 'customShowSource',
   staticPlotsBase: 'staticPlotsBase',
   swarmTrajectoryBase: 'swarmTrajectoryBase',
   swarmTrajectoryStatus: 'swarmTrajectoryStatus',
@@ -189,6 +190,7 @@ export const GCS_ROUTES = Object.freeze({
   [GCS_ROUTE_KEYS.rawShowDownload]: '/api/v1/shows/skybrush/archives/raw',
   [GCS_ROUTE_KEYS.processedShowDownload]: '/api/v1/shows/skybrush/archives/processed',
   [GCS_ROUTE_KEYS.customShowImage]: '/api/v1/shows/custom/preview',
+  [GCS_ROUTE_KEYS.customShowSource]: '/api/v1/shows/custom/source',
   [GCS_ROUTE_KEYS.staticPlotsBase]: '/api/v1/swarm-trajectories/plots',
   [GCS_ROUTE_KEYS.swarmTrajectoryBase]: '/api/v1/swarm-trajectories',
   [GCS_ROUTE_KEYS.swarmTrajectoryStatus]: '/api/v1/swarm-trajectories/status',
@@ -296,6 +298,7 @@ const ROUTE_KEY_BY_PATH = Object.freeze({
   '/api/v1/shows/skybrush/archives/raw': GCS_ROUTE_KEYS.rawShowDownload,
   '/api/v1/shows/skybrush/archives/processed': GCS_ROUTE_KEYS.processedShowDownload,
   '/api/v1/shows/custom/preview': GCS_ROUTE_KEYS.customShowImage,
+  '/api/v1/shows/custom/source': GCS_ROUTE_KEYS.customShowSource,
   '/api/v1/swarm-trajectories/plots': GCS_ROUTE_KEYS.staticPlotsBase,
   '/api/v1/swarm-trajectories': GCS_ROUTE_KEYS.swarmTrajectoryBase,
   '/api/v1/swarm-trajectories/status': GCS_ROUTE_KEYS.swarmTrajectoryStatus,
@@ -447,13 +450,25 @@ export function buildSarUrl(suffix = '') {
   return buildGcsUrl(`${GCS_ROUTES[GCS_ROUTE_KEYS.sarBase]}${suffix}`);
 }
 
-function showArtifactUrl(path, workspace) {
+function showArtifactUrl(path, workspace, params = {}) {
+  const query = new URLSearchParams(params);
+  if (workspace?.source === 'project') {
+    query.set('view', 'design');
+    query.set('project_id', workspace.project_id);
+    query.set('show_revision', workspace.show_revision);
+  }
   const url = buildGcsUrl(path);
-  if (workspace?.source !== 'project') return url;
-  const query = new URLSearchParams({
-    view: 'design', project_id: workspace.project_id, show_revision: workspace.show_revision,
-  });
-  return `${url}?${query}`;
+  return query.toString() ? `${url}?${query}` : url;
+}
+
+export function buildCustomShowPreviewUrl(info, theme, refresh) {
+  const params = info.source === 'project' ? { theme }
+    : { theme, revision: info.sha256 || '', refresh };
+  return showArtifactUrl(GCS_ROUTE_KEYS.customShowImage, info, params);
+}
+
+export function buildCustomShowSourceUrl(info) {
+  return showArtifactUrl(GCS_ROUTE_KEYS.customShowSource, info);
 }
 
 export function buildShowPlotUrl(filename = '', workspace) {

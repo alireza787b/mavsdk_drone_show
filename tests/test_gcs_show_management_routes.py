@@ -1,8 +1,10 @@
 import time
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from zipfile import ZipFile
 
@@ -13,7 +15,7 @@ from fastapi.testclient import TestClient
 from api_routes.show_management import create_show_management_router
 from functions.drone_show_metrics import DroneShowMetrics
 from process_formation import run_formation_process
-from show_management import resolve_show_plot_path
+from show_management import generate_custom_show_preview, inspect_custom_show_csv, resolve_show_plot_path
 from src.project_data.assets import AssetStore
 from src.project_data.catalog import ProjectCatalog
 from src.project_data.service import ProjectService
@@ -97,6 +99,7 @@ def test_show_management_router_registers_expected_routes():
     assert "/api/v1/shows/operation/status" in routes
     assert "/api/v1/shows/custom" in routes
     assert "/api/v1/shows/custom/import" in routes
+    assert "/api/v1/shows/custom/source" in routes
     assert "/api/v1/shows/skybrush/metrics" in routes
     assert "/api/v1/shows/skybrush/metrics/snapshot" in routes
     assert "/api/v1/shows/skybrush/safety-report" in routes
@@ -120,6 +123,8 @@ def test_show_management_router_registers_expected_routes():
     assert "/get-custom-show-image" not in routes
     source = app.openapi()["paths"]["/api/v1/shows/skybrush/archives/source"]["get"]
     assert source["responses"]["200"]["content"]["application/zip"]["schema"]["format"] == "binary"
+    custom_source = app.openapi()["paths"]["/api/v1/shows/custom/source"]["get"]
+    assert custom_source["responses"]["200"]["content"]["text/csv"]["schema"]["format"] == "binary"
 
 
 def test_show_management_router_metrics_snapshot_does_not_refresh():
@@ -332,6 +337,8 @@ def project_show_client(tmp_path):
     deps.plots_directory = str(tmp_path / "legacy" / "plots")
     deps.run_formation_process = run_formation_process
     deps.DroneShowMetrics = DroneShowMetrics
+    deps._inspect_custom_show_csv = inspect_custom_show_csv
+    deps._generate_custom_show_preview = generate_custom_show_preview
     deps.Params = Params
     deps.active_station_store = object
     catalog = ProjectCatalog(tmp_path / "data" / "projects.sqlite3")
@@ -453,3 +460,147 @@ def test_project_show_routes_stage_preview_and_download_without_station_files(pr
     assert client.get(f"{_SKYBRUSH}/archives/raw", params=params).status_code == 409
     assert client.post(f"{_SKYBRUSH}/import", files=files, data=cas).status_code == 409
     assert client.get(f"{_SKYBRUSH}/workspace").json()["package"]["position_ids"] == ["23"]
+
+
+_CUSTOM_SHOW = "/api/v1/shows/custom"
+_CUSTOM_CSV = (
+    b"\xef\xbb\xbft,px,py,pz,vx,vy,vz,ax,ay,az,yaw,mode\r\n"
+    b"10,3,4,-5,0,0,0,0,0,0,0,70\r\n"
+    b"12,6,8,-5,3,4,0,0,0,0,0,70\r\n"
+    b"14,3,4,-11,0,0,-2,0,0,0,0,70\r\n"
+)
+
+
+def test_custom_project_show_routes_guard_station_csv_and_serve_pinned_artifacts(project_show_client):
+    client, deps, service = project_show_client
+    design_url = f"{_CUSTOM_SHOW}?view=design"
+    import_url = f"{_CUSTOM_SHOW}/import?view=design"
+    empty = client.get(design_url).json()
+    assert empty["source"] == "project" and empty["exists"] is False
+    assert empty["project_id"] is None and empty["show_revision"] is None and empty["workspace_generation"] == 0
+    assert client.get(_CUSTOM_SHOW).status_code == 404
+
+    cas = _select_show_project(service, "Custom planning project")
+    selected = client.get(design_url).json()
+    assert selected["project_id"] == cas["project_id"] and selected["exists"] is False
+    assert selected["workspace_generation"] == cas["expected_workspace_generation"]
+
+    station_dir = Path(deps.shapes_dir)
+    station_dir.mkdir(parents=True)
+    active_csv = station_dir / "active.csv"
+    active_csv.write_bytes(_CUSTOM_CSV.replace(b"14,3,4,-11", b"18,3,4,-15"))
+    station_preview = station_dir / "trajectory_plot.png"
+    station_preview.write_bytes(b"station preview")
+    active_snapshot = {path.name: path.read_bytes() for path in station_dir.iterdir()}
+    station_info = client.get(_CUSTOM_SHOW).json()
+    assert station_info["filename"] == "active.csv" and station_info["duration_sec"] == 18
+
+    files = {"file": ("Custom rehearsal path.csv", _CUSTOM_CSV, "text/csv")}
+    assert client.post(f"{_CUSTOM_SHOW}/import", files=files, data=cas).status_code == 428
+    assert client.post(import_url, files=files).status_code == 428
+    assert client.post(import_url, files=files, data=cas, headers={"x-test-role": "operator"}).status_code == 403
+    saved = client.post(import_url, files=files, data=cas)
+    assert saved.status_code == 200, saved.text
+    receipt = saved.json()
+    assert receipt["source"] == "project" and receipt["show_revision"] == 1
+    assert receipt["operational_adoption"] is False and "stored_as" not in receipt
+
+    planned = client.get(design_url).json()
+    assert planned["exists"] is True and planned["filename"] == "Custom rehearsal path.csv"
+    assert planned["sha256"] == receipt["sha256"] == hashlib.sha256(_CUSTOM_CSV).hexdigest()
+    assert planned["preview_themes"] == {"light": True, "dark": True}
+    assert planned["path_count"] == 1 and planned["row_count"] == 3
+    assert planned["elapsed_duration_sec"] == 4 and planned["duration_sec"] == 14
+    assert planned["max_height_above_start_m"] == planned["max_distance_from_start_m"] == 6
+    assert planned["max_speed_m_s"] == 5
+
+    pins = {"view": "design", "project_id": cas["project_id"], "show_revision": 1}
+    assert client.get(f"{_CUSTOM_SHOW}/source", params={"view": "design"}).status_code == 428
+    assert client.get(f"{_CUSTOM_SHOW}/source", params=pins, headers={"x-test-role": "viewer"}).status_code == 403
+    source = client.get(f"{_CUSTOM_SHOW}/source", params=pins)
+    assert source.status_code == 200 and source.content == _CUSTOM_CSV
+    assert source.headers["content-type"].startswith("text/csv")
+    pictures = []
+    for theme in ("light", "dark"):
+        response = client.get(f"{_CUSTOM_SHOW}/preview", params={**pins, "theme": theme})
+        assert response.status_code == 200 and response.headers["content-type"] == "image/png"
+        assert response.content.startswith(b"\x89PNG\r\n\x1a\n")
+        pictures.append(response.content)
+    assert pictures[0] != pictures[1]
+    assert client.post(f"{_CUSTOM_SHOW}/preview", params=pins).status_code == 409
+    assert client.get(f"{_CUSTOM_SHOW}/preview").content == active_snapshot[station_preview.name]
+    assert client.get(_CUSTOM_SHOW).json() == station_info
+    assert {path.name: path.read_bytes() for path in station_dir.iterdir()} == active_snapshot
+
+    bad = client.post(import_url, data={**cas, "expected_revision": 1},
+                      files={"file": ("bad.csv", b"invalid\n", "text/csv")})
+    assert bad.status_code == 400
+    assert client.get(f"{_CUSTOM_SHOW}/source", params=pins).content == _CUSTOM_CSV
+    assert client.post(import_url, files=files, data=cas).status_code == 409
+
+    def select_other_project_during_render(points, preview_path):
+        generate_custom_show_preview(points, preview_path)
+        _select_show_project(service, "Other Custom Show project")
+
+    deps._generate_custom_show_preview = select_other_project_during_render
+    superseded = client.post(import_url, files=files, data={**cas, "expected_revision": 1})
+    assert superseded.status_code == 409 and "during processing" in superseded.json()["detail"]
+    assert client.get(f"{_CUSTOM_SHOW}/preview", params=pins).status_code == 409
+    assert client.get(f"{_CUSTOM_SHOW}/source", params=pins).status_code == 409
+    deps.active_station_store = lambda: None
+    file_design = client.get(design_url).json()
+    assert file_design["source"] == "station" and file_design["filename"] == "active.csv"
+    assert client.get(f"{_CUSTOM_SHOW}/preview", params=pins).status_code == 409
+    assert client.get(f"{_CUSTOM_SHOW}/source", params=pins).status_code == 409
+    assert client.post(import_url, files=files, data=cas).status_code == 409
+    assert client.get(f"{_CUSTOM_SHOW}/preview?view=design").content == active_snapshot[station_preview.name]
+    assert {path.name: path.read_bytes() for path in station_dir.iterdir()} == active_snapshot
+
+
+def test_custom_show_design_on_empty_file_station_returns_importable_state(project_show_client):
+    client, deps, _ = project_show_client
+    deps.active_station_store = lambda: None
+    result = client.get(f"{_CUSTOM_SHOW}?view=design")
+    assert result.status_code == 200
+    assert result.json()["source"] == "station" and result.json()["exists"] is False
+    assert client.get(_CUSTOM_SHOW).status_code == 404
+    assert not Path(deps.shapes_dir).exists()
+
+    response = client.post(f"{_CUSTOM_SHOW}/import?view=design",
+                           files={"file": ("Local path.csv", _CUSTOM_CSV, "text/csv")})
+    assert response.status_code == 200, response.text
+    assert response.json()["stored_as"] == "active.csv"
+    assert (Path(deps.shapes_dir) / "active.csv").read_bytes() == _CUSTOM_CSV
+
+
+def test_show_processing_rejects_concurrent_requests_before_waypoint_parsing(project_show_client, monkeypatch):
+    from project_custom_show import inspect_custom_show_path
+
+    client, _, service = project_show_client
+    cas = _select_show_project(service, "Custom concurrency project")
+    import_url = f"{_CUSTOM_SHOW}/import?view=design"
+    upload = {"file": ("Local path.csv", _CUSTOM_CSV, "text/csv")}
+    entered, resume = Event(), Event()
+
+    def paused_parser(*args, **kwargs):
+        assert not entered.is_set(), "A concurrent import reached waypoint parsing"
+        entered.set()
+        assert resume.wait(10)
+        return inspect_custom_show_path(*args, **kwargs)
+
+    monkeypatch.setattr("project_custom_show.inspect_custom_show_path", paused_parser)
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        in_flight = worker.submit(client.post, import_url, files=upload, data=cas)
+        try:
+            assert entered.wait(10)
+            assert client.post(import_url, files=upload, data=cas).status_code == 429
+            assert client.post(f"{_CUSTOM_SHOW}/preview").status_code == 429
+            assert client.post(f"{_SKYBRUSH}/import", data=cas,
+                               files={"file": ("other show.zip", b"zip", "application/zip")}).status_code == 429
+            assert client.get(f"{_CUSTOM_SHOW}?view=design").json()["exists"] is False
+        finally:
+            resume.set()
+        saved = in_flight.result(timeout=20)
+
+    assert saved.status_code == 200, saved.text
+    assert client.post(f"{_CUSTOM_SHOW}/preview").status_code == 404
