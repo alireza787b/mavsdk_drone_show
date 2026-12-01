@@ -153,6 +153,7 @@ describe('gcsApiService', () => {
     expect(resolveGcsRouteKey('/api/v1/system/runtime-update')).toBe(GCS_ROUTE_KEYS.systemRuntimeUpdate);
     expect(resolveGcsRouteKey('/api/v1/swarm-trajectories/leaders')).toBe(GCS_ROUTE_KEYS.swarmLeaders);
     expect(resolveGcsRouteKey('/api/v1/swarm-trajectories')).toBe(GCS_ROUTE_KEYS.swarmTrajectoryBase);
+    expect(resolveGcsRouteKey('/api/v1/swarm-trajectories/project')).toBe(GCS_ROUTE_KEYS.swarmTrajectoryProject);
     expect(resolveGcsRouteKey('/api/v1/swarm-trajectories/status')).toBe(GCS_ROUTE_KEYS.swarmTrajectoryStatus);
     expect(resolveGcsRouteKey('/api/v1/swarm-trajectories/validate')).toBe(GCS_ROUTE_KEYS.swarmTrajectoryValidation);
     expect(resolveGcsRouteKey('/api/v1/swarm-trajectories/preview')).toBe(GCS_ROUTE_KEYS.swarmTrajectoryPreview);

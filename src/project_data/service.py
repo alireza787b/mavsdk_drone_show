@@ -25,13 +25,9 @@ from .swarm_trajectory_schema import (
 )
 
 
-_SHOW_ARTIFACTS = {
+_RESOURCE_ARTIFACTS = {
     SHOW_DOMAIN: (show_asset_sizes, verify_show_artifacts, ShowPackageError),
     CUSTOM_SHOW_DOMAIN: (custom_show_asset_sizes, verify_custom_show_artifacts, CustomShowError),
-}
-
-_RESOURCE_ARTIFACTS = {
-    **_SHOW_ARTIFACTS,
     SWARM_TRAJECTORY_DOMAIN: (trajectory_asset_sizes, verify_swarm_trajectory_artifacts, SwarmTrajectoryError),
 }
 
@@ -64,9 +60,9 @@ class ProjectService:
         asset_sizes, _, error = schema
         expected = asset_sizes(data)
         if resource_id != "default" or len(assets) != len(expected) or set(assets) != set(expected):
-            raise error("A project show must pin exactly its saved artifacts")
+            raise error("A project resource must pin exactly its saved artifacts")
         if sizes is not None and any(sizes.get(checksum) != size for checksum, size in expected.items()):
-            raise error("Show asset sizes differ from the object inventory")
+            raise error("Saved asset sizes differ from the object inventory")
 
     def _verify_resource_assets(self, domain, data, asset_digests):
         # No GC is enabled; future GC must share the pin/reservation owner.
@@ -86,8 +82,8 @@ class ProjectService:
         normalized = self.validate_resource_payload(domain, payload, schema_version)
         self.validate_resource_references(domain, references)
         self.validate_resource_assets(domain, normalized, asset_digests, resource_id=resource_id)
-        if domain in _SHOW_ARTIFACTS and (type(expected_workspace_generation) is not int or expected_workspace_generation <= 0):
-            raise RevisionConflict("Choose the station project before importing a show")
+        if domain in _RESOURCE_ARTIFACTS and (type(expected_workspace_generation) is not int or expected_workspace_generation <= 0):
+            raise RevisionConflict("Review the current station project before saving")
         self._verify_resource_assets(domain, normalized, asset_digests)
         return self.catalog.save_revision(
             project_id, domain, {"schema_version": schema_version, "data": normalized},

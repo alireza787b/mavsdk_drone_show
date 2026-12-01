@@ -4,6 +4,7 @@ import pytest
 
 from src.project_data.assets import AssetStore
 from src.project_data.catalog import ProjectCatalog
+from src.project_data.contracts import RevisionConflict
 from src.project_data.service import ProjectService
 from src.project_data.swarm_trajectory_resources import save_swarm_trajectory
 from src.project_data.swarm_trajectory_schema import validate_swarm_trajectory_payload
@@ -59,6 +60,9 @@ def test_route_contract_accepts_legacy_time_alias_without_losing_route_fields():
 @pytest.mark.parametrize("route", [
     {"format": "planner-v1", "waypoints": []},
     {"format": "planner-v1", "waypoints": [
+        {"latitude": 0, "longitude": 0, "altitude": 10**400, "timeFromStart": 0},
+    ]},
+    {"format": "planner-v1", "waypoints": [
         {"latitude": 0, "longitude": 0, "altitude": 10, "timeFromStart": 2},
         {"latitude": 0, "longitude": 0, "altitude": 10, "timeFromStart": 1},
     ]},
@@ -90,3 +94,10 @@ def test_project_service_round_trips_source_and_generated_artifacts(storage):
     assert saved["domain"] == "swarm-trajectory"
     assert service.get_resource("project-a", "swarm-trajectory")["payload"]["data"] == validate_swarm_trajectory_payload(payload)
     assert catalog.audit("project-a")[0]["domain"] == "swarm-trajectory"
+
+
+def test_direct_save_requires_reviewed_project_generation(storage):
+    _, _, service = storage
+    with pytest.raises(RevisionConflict):
+        service.save_resource("project-a", "swarm-trajectory", _payload(), expected_revision=None, actor="operator")
+    assert service.get_resource("project-a", "swarm-trajectory") is None

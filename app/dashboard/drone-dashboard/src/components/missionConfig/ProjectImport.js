@@ -195,6 +195,10 @@ export default function ProjectImport({
                       <dt>Custom path</dt>
                       <dd>{review.custom_show.filename} · {review.custom_show.row_count} samples</dd>
                     </>}
+                    {review.swarm_trajectory && <>
+                      <dt>Swarm Trajectory</dt>
+                      <dd>{review.swarm_trajectory.name} · {review.swarm_trajectory.waypoint_count} {review.swarm_trajectory.waypoint_count === 1 ? 'waypoint' : 'waypoints'}</dd>
+                    </>}
                   </>
                 )}
                 {station.project && (

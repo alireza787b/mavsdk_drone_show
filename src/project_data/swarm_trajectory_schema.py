@@ -33,9 +33,14 @@ class SwarmTrajectoryError(ValueError):
 
 def _finite(value: Any, field: str, *, minimum: float | None = None,
             maximum: float | None = None) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise SwarmTrajectoryError(f"Trajectory {field} must be a finite number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise SwarmTrajectoryError(f"Trajectory {field} must be a finite number") from None
+    if not math.isfinite(number):
+        raise SwarmTrajectoryError(f"Trajectory {field} must be a finite number")
     if minimum is not None and number < minimum:
         raise SwarmTrajectoryError(f"Trajectory {field} is below its minimum")
     if maximum is not None and number > maximum:
@@ -159,8 +164,25 @@ def validate_swarm_trajectory_payload(payload: dict | list) -> dict:
     return normalized
 
 
+def prepare_trajectory_edit(proposed: dict, previous: dict | None) -> dict:
+    """Edit authored inputs. Only the import path may introduce artifact references."""
+    data = validate_swarm_trajectory_payload(proposed)
+    empty_outputs = {"processed": [], "plots": [], "session": None}
+    original = previous["source"] if previous else None
+    reviewed_outputs = previous["outputs"] if previous else empty_outputs
+    if data["source"] != original or data["outputs"] != reviewed_outputs:
+        raise SwarmTrajectoryError("File references must match the reviewed route.")
+    if previous and all(canonical_bytes(data[key]) == canonical_bytes(previous[key])
+                        for key in ("route", "layout")):
+        data["summary"] = previous["summary"]
+    else:
+        data["outputs"] = empty_outputs
+        data["summary"] = {"waypoint_count": len(data["route"]["waypoints"])}
+    return data
+
+
 def verify_swarm_trajectory_artifacts(data: dict, open_asset) -> None:
     """Read every pinned object through the verified asset store."""
-    for asset in trajectory_asset_refs(data):
-        with open_asset(asset) as stream:
-            stream.read(1)
+    for checksum, size in trajectory_asset_sizes(data).items():
+        with open_asset({"sha256": checksum, "size_bytes": size}):
+            pass

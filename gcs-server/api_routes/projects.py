@@ -1,7 +1,6 @@
 """Admin-only desired-project library; never selects or activates a runtime."""
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 from pathlib import Path
@@ -15,9 +14,10 @@ from auth_runtime import require_admin_request
 from api_routes.project_bundle_transfer import add_bundle_transfer_routes
 from api_routes.project_library_review import add_library_review_routes
 from api_routes.project_station_snapshot import station_snapshot_router
+from api_routes.project_request_body import read_project_body
 from api_routes.project_workspace import add_workspace_routes
 from src.project_data.workspace import selection_generation
-from src.project_data.contracts import MAX_PAYLOAD_BYTES, RevisionConflict, identifier
+from src.project_data.contracts import RevisionConflict, identifier
 from src.project_data.resources import ExtensionReviewRequired, configuration_envelope
 from src.project_data.library_review import list_saved_projects
 
@@ -61,19 +61,6 @@ _CREATE_SCHEMA["properties"]["configuration"] = _CONFIGURATION_SCHEMA
 _CREATE_SCHEMA.pop("$defs", None)
 
 
-def _unique_json_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("Duplicate JSON object keys are not permitted")
-        result[key] = value
-    return result
-
-
-def _reject_json_constant(_value):
-    raise ValueError("Non-finite JSON constants are not permitted")
-
-
 def _actor(request: Request) -> str:
     context = require_admin_request(request, detail=_ADMIN_DETAIL)
     for key in ("username", "token_id"):
@@ -97,20 +84,7 @@ def _invalid(exc: ValueError | None = None) -> HTTPException:
 
 
 async def _body(request: Request, model):
-    content_type = request.headers.get("content-type")
-    if content_type is not None and content_type.split(";", 1)[0].strip().lower() != "application/json":
-        raise HTTPException(status_code=415, detail="Project requests require application/json.")
-    try:
-        body = bytearray()
-        async for chunk in request.stream():
-            if len(body) + len(chunk) > MAX_PAYLOAD_BYTES:
-                raise HTTPException(status_code=413, detail="Project request exceeds the storage payload limit.")
-            body.extend(chunk)
-        return model.model_validate(json.loads(
-            body, object_pairs_hook=_unique_json_object, parse_constant=_reject_json_constant,
-        ))
-    except (ValueError, UnicodeError, RecursionError) as exc:
-        raise _invalid(exc) from None
+    return await read_project_body(request, model, _invalid)
 
 
 def _service(deps, *, create: bool = False):

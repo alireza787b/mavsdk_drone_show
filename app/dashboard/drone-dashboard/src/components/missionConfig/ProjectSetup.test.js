@@ -443,11 +443,14 @@ it('previews a backup without writing, and restores using the reviewed file and 
   fireEvent.click(await screen.findByRole('button',{name:'Backup'}));
   let dialog=within(screen.getByRole('dialog',{name:'Backup'}));
   const file=new File(['private backup'],'campus.zip',{type:'application/zip'});
-  previewProjectBackup.mockResolvedValue({data:{name:'Campus',aircraft_count:2,standard_show:{filename:'Evening.zip',slot_count:3},source_snapshot_digest:stationDigest,candidate_etag:backupTag}});
+  previewProjectBackup.mockResolvedValue({data:{name:'Campus',aircraft_count:2,
+    standard_show:{filename:'Evening.zip',slot_count:3},swarm_trajectory:{name:'Evening route',waypoint_count:2},
+    source_snapshot_digest:stationDigest,candidate_etag:backupTag}});
   fireEvent.change(dialog.getByLabelText('Project backup ZIP'),{target:{files:[file]}});
   dialog=within(await screen.findByRole('dialog',{name:'Restore this backup?'}));
   expect(dialog.getByText('campus.zip')).toBeVisible();
   expect(dialog.getByText('Evening.zip · 3 slots')).toBeVisible();
+  expect(dialog.getByText('Evening route · 2 waypoints')).toBeVisible();
   expect(importProjectCopy).not.toHaveBeenCalled();
   importProjectCopy.mockImplementation(ref=>Promise.resolve({data:{project:{project_id:ref},operational_adoption:false}}));
   selectCurrentProject.mockImplementation(ref=>Promise.resolve({data:{...workspace,project:{project_id:ref,name:'Campus'}}}));
@@ -469,6 +472,7 @@ it('recovers a staged backup after reload using the same digest and original sta
   await waitFor(()=>expect(dialog.getByRole('button',{name:'Choose backup ZIP'})).toBeEnabled());
   fireEvent.change(dialog.getByLabelText('Project backup ZIP'),{target:{files:[file]}});
   dialog=within(await screen.findByRole('dialog',{name:'Restore this backup?'}));
+  expect(dialog.queryByText('Swarm Trajectory')).not.toBeInTheDocument();
   fireEvent.click(dialog.getByRole('button',{name:'Restore'}));
   await screen.findByRole('dialog',{name:'Pending setup'});
   first.unmount();

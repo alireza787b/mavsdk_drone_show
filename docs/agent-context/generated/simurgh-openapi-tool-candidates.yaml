@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 256
+candidate_count: 258
 candidates:
 - callable: false
   classification:
@@ -5304,6 +5304,38 @@ candidates:
 - callable: false
   classification:
     default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - mission_state
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private authored project route managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.swarm.trajectories.project
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: get_project_trajectory_api_v1_swarm_trajectories_project_get
+    path: /api/v1/swarm-trajectories/project
+    summary: Get Project Trajectory
+    tags:
+    - Swarm Trajectories
+- callable: false
+  classification:
+    default_registry_exposure: exclude
     eligible_read_only_mcp_candidate: true
     inferred_risk_class: sensitive_observe
     inferred_sensitivity:
@@ -10155,6 +10187,40 @@ candidates:
   classification:
     default_registry_exposure: exclude
     eligible_read_only_mcp_candidate: false
+    inferred_risk_class: admin
+    inferred_sensitivity:
+    - mission_state
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - private authored project route managed from the dashboard
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.put.api.v1.swarm.trajectories.project
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: PUT
+    operation_id: save_project_trajectory_api_v1_swarm_trajectories_project_put
+    path: /api/v1/swarm-trajectories/project
+    summary: Save Project Trajectory
+    tags:
+    - Swarm Trajectories
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
     inferred_risk_class: operate
     inferred_sensitivity:
     - fleet_identity
@@ -10345,7 +10411,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 7285aaceffb86bb2b1727789dc51cfc585510b5dcef4c1031ba12a061ac81836
+  openapi_sha256: 6e70fbe5d75da0e74bf45a94795bc675b33b85215a76703209a922c57b2a7420
   title: GCS Server API
   version: '5.5'
 summary:

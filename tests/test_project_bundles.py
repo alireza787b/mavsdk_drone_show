@@ -11,7 +11,7 @@ import zipfile
 
 import pytest
 
-from src.project_data import bundles
+from src.project_data import bundles, workspace
 from src.project_data.assets import AssetStore
 from src.project_data.catalog import ProjectCatalog
 from src.project_data.contracts import content_digest
@@ -110,7 +110,35 @@ def test_inline_bundle_preserves_byte_export_when_requesting_a_review_tag(tmp_pa
         "source-project", "Portable demo", "fleet-plan", payload, with_review_tag=True,
     )
     assert reviewed == archive.read_bytes()
-    assert tag == bundles.verify_project_bundle(archive, workspace_preview=True)["candidate_etag"]
+    preview = bundles.verify_project_bundle(archive, workspace_preview=True)
+    assert tag == preview["candidate_etag"]
+    assert "swarm_trajectory" not in preview
+
+
+def test_workspace_preview_counts_waypoints_from_the_saved_route(tmp_path, service_factory):
+    service = service_factory("source")
+    project_id = "source-project"
+    service.catalog.create_project("Portable demo", project_id=project_id)
+    plan = {"fleet": FLEET, "swarm": [{"hw_id": "1", "follow": "0"}], "origin": ORIGIN}
+    service.save_resource(project_id, "fleet-plan", plan, expected_revision=None, actor="author")
+    selected = workspace.choose_workspace(
+        service, project_id, expected_tag=workspace.read_workspace(service.catalog)["etag"],
+        candidate_etag=None, actor="author",
+    )
+    route = {"format": "test", "waypoints": [
+        {"latitude": 0.0, "longitude": 0.0, "altitude": 30.0, "timeFromStart": 0.0},
+        {"latitude": 0.0, "longitude": 0.001, "altitude": 30.0, "timeFromStart": 5.0},
+    ]}
+    service.save_resource(project_id, "swarm-trajectory", {
+        "name": "Evening route", "route": route, "layout": None, "source": None,
+        "outputs": {"processed": [], "plots": [], "session": None},
+        "summary": {"waypoint_count": 999},
+    }, expected_revision=None, expected_workspace_generation=selected["generation"], actor="author")
+    archive = tmp_path / "portable.zip"
+    bundles.export_project(service, project_id, archive)
+
+    preview = bundles.verify_project_bundle(archive, workspace_preview=True)
+    assert preview["swarm_trajectory"] == {"name": "Evening route", "waypoint_count": 2}
 
 
 def test_scoped_roundtrip_transports_current_artifacts_not_other_projects_or_history(

@@ -29,6 +29,7 @@ from .custom_show_schema import CUSTOM_SHOW_DOMAIN, verify_custom_show_artifacts
 from .revision_graph import reference_key
 from .show_artifacts import verify_show_artifacts
 from .show_package_schema import SHOW_DOMAIN, ShowPackageError
+from .swarm_trajectory_schema import SWARM_TRAJECTORY_DOMAIN
 
 
 MAX_MANIFEST_BYTES = 1024 * 1024
@@ -417,6 +418,13 @@ def verify_project_bundle(source: Path, *, expected_snapshot_digest: str | None 
                           if all(row[key] == value for key, value in custom_head.items()))
             details["custom_show"] = {"filename": custom["filename"], "path_count": custom["summary"]["path_count"],
                                       "row_count": custom["summary"]["row_count"]}
+        trajectory_head = next((row for row in heads if row["domain"] == SWARM_TRAJECTORY_DOMAIN
+                                and row["resource_id"] == "default"), None)
+        if trajectory_head is not None:
+            trajectory = next(row["payload"]["data"] for row in prepared
+                              if all(row[key] == value for key, value in trajectory_head.items()))
+            details["swarm_trajectory"] = {"name": trajectory["name"],
+                                           "waypoint_count": len(trajectory["route"]["waypoints"])}
     return {**details, "format_version": manifest["format_version"], "head_count": len(heads),
             "resource_count": len(prepared), "asset_count": len(sizes),
             "asset_bytes": sum(sizes.values()), "source_snapshot_digest": snapshot_digest,

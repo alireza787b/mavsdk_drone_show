@@ -57,9 +57,9 @@ The registry retains the station’s physical identity decision. If the project 
 
 ![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)
 
-This ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. For a larger ZIP or expanded project, follow [Transfer a large project](#transfer-a-large-project). Authored swarm trajectories and parameter profiles still use their existing storage. Recover station credentials and history separately. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)
+This ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. For a larger ZIP or expanded project, follow [Transfer a large project](#transfer-a-large-project). If a project contains a saved Swarm Trajectory, the review shows its name and waypoint count. The ZIP carries the saved route, layout and referenced files. Routes kept only in the planner browser and parameter profiles still use their existing storage. Recover station credentials and history separately. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)
 
-![Mission Config restore review with the show filename and slot count](../assets/operator-workspaces/project-show-restore-review.png)
+![Mission Config restore review with both shows and the saved Swarm Trajectory name and waypoint count](../assets/operator-workspaces/project-show-restore-review.png)
 
 
 ### Transfer a large project
