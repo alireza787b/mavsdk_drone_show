@@ -5,9 +5,11 @@ from functools import partial
 from typing import Any
 
 from fastapi import APIRouter, Body, File, HTTPException, Path as PathParam, Query, Request, UploadFile
+from pydantic import BaseModel, ConfigDict, Field
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from api_errors import DEFAULT_ERROR_RESPONSES, build_error_payload
+from auth_runtime import require_admin_request
 from schemas import (
     TrajectoryFormationRequest,
     TrajectoryFormationResponse,
@@ -31,6 +33,29 @@ from schemas import (
     SwarmTrajectoryUploadResponse,
     SwarmTrajectoryValidationResponse,
 )
+from src.project_data.contracts import MAX_REVISION, RevisionConflict
+from src.project_data.swarm_trajectory_resources import (
+    read_current_swarm_trajectory_workspace,
+    save_swarm_trajectory,
+)
+from src.project_data.swarm_trajectory_schema import trajectory_asset_refs, validate_swarm_trajectory_payload
+
+
+class ProjectSwarmTrajectoryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    project_id: str = Field(min_length=1, max_length=80)
+    workspace_generation: int = Field(ge=1, le=MAX_REVISION)
+    expected_revision: int = Field(ge=0, le=MAX_REVISION)
+    trajectory: dict
+
+
+def _project_actor(request: Request) -> str:
+    auth = require_admin_request(request, detail="Admin role required to save a project route.")
+    for key in ("username", "token_id"):
+        value = auth.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    raise HTTPException(403, "Admin role required to save a project route.")
 
 
 def _swarm_error_response(request: Request, exc: Exception) -> JSONResponse:
@@ -102,6 +127,71 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
             raise HTTPException(503, 'Mission state unavailable; package edits were not applied') from exc
         if any(int(command.get('mission_type', -1)) == 4 for command in active):
             raise HTTPException(409, 'Trajectory mission is active. Hold or return before changing its package.')
+
+    def project_service():
+        try:
+            return deps.get_project_service(create=False)
+        except TypeError:
+            return deps.get_project_service()
+
+    def project_payload(project_id, generation, record):
+        return {
+            "source": "project",
+            "project_id": project_id,
+            "workspace_generation": generation,
+            "trajectory_revision": record["revision"] if record else None,
+            "trajectory": record["payload"]["data"] if record else None,
+            "operational_adoption": False,
+        }
+
+    @router.get("/api/v1/swarm-trajectories/project", tags=["Swarm Trajectories"])
+    async def get_project_trajectory(request: Request):
+        """Read the current project's authored route without reading station files."""
+        _project_actor(request)
+        try:
+            service = await asyncio.to_thread(project_service)
+            if service is None:
+                return project_payload(None, 0, None)
+            project_id, generation, record = await asyncio.to_thread(
+                read_current_swarm_trajectory_workspace, service,
+            )
+            return project_payload(project_id, generation, record)
+        except (OSError, RuntimeError, ValueError, LookupError):
+            raise HTTPException(503, "Project route could not be read.") from None
+
+    @router.put("/api/v1/swarm-trajectories/project", tags=["Swarm Trajectories"])
+    async def save_project_trajectory(request: Request, payload: ProjectSwarmTrajectoryRequest):
+        """Save one authored route revision in the current project."""
+        actor = _project_actor(request)
+        service = await asyncio.to_thread(project_service)
+        if service is None:
+            raise HTTPException(404, "Create or restore a project before saving a route.")
+        try:
+            current_id, generation, record = await asyncio.to_thread(
+                read_current_swarm_trajectory_workspace, service,
+            )
+        except (OSError, RuntimeError, ValueError, LookupError):
+            raise HTTPException(503, "Project route could not be read.") from None
+        current_revision = record["revision"] if record else 0
+        if (current_id != payload.project_id or generation != payload.workspace_generation
+                or current_revision != payload.expected_revision):
+            raise HTTPException(409, "The project or route changed. Review it again before saving.")
+        try:
+            normalized = validate_swarm_trajectory_payload(payload.trajectory)
+            assets = tuple(item["sha256"] for item in trajectory_asset_refs(normalized))
+            saved = await asyncio.to_thread(
+                save_swarm_trajectory, service, payload.project_id, normalized,
+                expected_revision=payload.expected_revision or None,
+                expected_workspace_generation=payload.workspace_generation,
+                actor=actor, asset_digests=assets,
+            )
+        except RevisionConflict:
+            raise HTTPException(409, "The project or route changed. Review it again before saving.") from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        except (OSError, RuntimeError, LookupError):
+            raise HTTPException(503, "Project route could not be saved.") from None
+        return project_payload(payload.project_id, payload.workspace_generation, saved)
 
     @router.get('/api/v1/swarm-trajectories/workspace', response_model=SwarmTrajectoryWorkspaceResponse,
                 tags=['Swarm Trajectories'])

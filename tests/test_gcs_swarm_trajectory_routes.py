@@ -6,6 +6,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api_routes.swarm_trajectory import create_swarm_trajectory_router
+from src.project_data.assets import AssetStore
+from src.project_data.catalog import ProjectCatalog
+from src.project_data.service import ProjectService
+from src.project_data.workspace import _select
 
 
 class _DummySwarmTrajectoryError(Exception):
@@ -422,6 +426,7 @@ def test_swarm_trajectory_router_registers_expected_routes(tmp_path):
     assert "/api/v1/swarm-trajectories/preview" in routes
     assert "/api/v1/swarm-trajectories/elevation/batch" in routes
     assert "/api/v1/swarm-trajectories/policy" in routes
+    assert "/api/v1/swarm-trajectories/project" in routes
     assert "/api/v1/swarm-trajectories/clear-processed" in routes
     assert "/api/v1/swarm-trajectories/clear" in routes
     assert "/api/v1/swarm-trajectories/clear-leader/{leader_id}" in routes
@@ -431,6 +436,51 @@ def test_swarm_trajectory_router_registers_expected_routes(tmp_path):
     assert "/api/v1/swarm-trajectories/download-cluster-kml/{leader_id}" in routes
     assert "/api/v1/swarm-trajectories/clear-drone/{drone_id}" in routes
     assert "/api/v1/swarm-trajectories/commit" in routes
+
+
+def test_project_trajectory_route_round_trips_the_reviewed_catalog_revision(tmp_path, monkeypatch):
+    deps = _make_deps(tmp_path)
+    catalog = ProjectCatalog(tmp_path / "project.sqlite3")
+    assets = AssetStore(tmp_path / "project-assets")
+    catalog.create_project("Route project", project_id="project-a")
+    with catalog._transaction():
+        _select(catalog._db, "project-a", "test")
+    service = ProjectService(catalog, assets)
+    deps.get_project_service = lambda create=False: service
+    monkeypatch.setattr(
+        "api_routes.swarm_trajectory.require_admin_request",
+        lambda request, detail: {"username": "operator"},
+    )
+    app = FastAPI()
+    app.include_router(create_swarm_trajectory_router(deps))
+    trajectory = {
+        "name": "Training route",
+        "route": {"format": "planner-v1", "waypoints": [
+            {"latitude": 35.0, "longitude": 51.0, "altitude": 100.0, "timeFromStart": 0.0},
+        ]},
+        "layout": None,
+        "source": None,
+        "outputs": {"processed": [], "plots": [], "session": None},
+        "summary": {"waypoint_count": 1},
+    }
+    with TestClient(app) as client:
+        initial = client.get("/api/v1/swarm-trajectories/project")
+        saved = client.put("/api/v1/swarm-trajectories/project", json={
+            "project_id": "project-a", "workspace_generation": 1,
+            "expected_revision": 0, "trajectory": trajectory,
+        })
+        current = client.get("/api/v1/swarm-trajectories/project")
+        stale = client.put("/api/v1/swarm-trajectories/project", json={
+            "project_id": "project-a", "workspace_generation": 1,
+            "expected_revision": 0, "trajectory": trajectory,
+        })
+    catalog.close()
+    assert initial.status_code == 200
+    assert initial.json()["trajectory"] is None
+    assert saved.status_code == 200
+    assert saved.json()["trajectory_revision"] == 1
+    assert current.json()["trajectory"]["name"] == "Training route"
+    assert stale.status_code == 409
 
 
 def test_swarm_trajectory_router_policy_uses_live_params_after_router_creation(tmp_path):
