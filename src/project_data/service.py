@@ -17,11 +17,22 @@ from .resources import (RESOURCE_DOMAINS, configuration_envelope, validate_confi
                         validate_resource)
 from .show_artifacts import open_verified_asset, verify_show_artifacts
 from .show_package_schema import SHOW_DOMAIN, ShowPackageError, show_asset_sizes
+from .swarm_trajectory_schema import (
+    SWARM_TRAJECTORY_DOMAIN,
+    SwarmTrajectoryError,
+    trajectory_asset_sizes,
+    verify_swarm_trajectory_artifacts,
+)
 
 
 _SHOW_ARTIFACTS = {
     SHOW_DOMAIN: (show_asset_sizes, verify_show_artifacts, ShowPackageError),
     CUSTOM_SHOW_DOMAIN: (custom_show_asset_sizes, verify_custom_show_artifacts, CustomShowError),
+}
+
+_RESOURCE_ARTIFACTS = {
+    **_SHOW_ARTIFACTS,
+    SWARM_TRAJECTORY_DOMAIN: (trajectory_asset_sizes, verify_swarm_trajectory_artifacts, SwarmTrajectoryError),
 }
 
 
@@ -47,7 +58,7 @@ class ProjectService:
     @staticmethod
     def validate_resource_assets(domain: str, data: dict | list, assets: tuple | list, *,
                                  resource_id: str = "default", sizes: dict | None = None) -> None:
-        schema = _SHOW_ARTIFACTS.get(domain)
+        schema = _RESOURCE_ARTIFACTS.get(domain)
         if schema is None:
             return
         asset_sizes, _, error = schema
@@ -59,7 +70,7 @@ class ProjectService:
 
     def _verify_resource_assets(self, domain, data, asset_digests):
         # No GC is enabled; future GC must share the pin/reservation owner.
-        schema = _SHOW_ARTIFACTS.get(domain)
+        schema = _RESOURCE_ARTIFACTS.get(domain)
         if schema is not None:
             _, verify_artifacts, _ = schema
             verify_artifacts(data, lambda asset: open_verified_asset(self.assets, asset))
