@@ -28,6 +28,7 @@ import {
 } from '../utilities/SpeedCalculator';
 import { TrajectoryStateManager, ACTION_TYPES } from '../utilities/TrajectoryStateManager';
 import { TrajectoryStorage } from '../utilities/TrajectoryStorage';
+import useTrajectoryLibrary from '../hooks/useTrajectoryLibrary';
 import {
   getSwarmClusterStatus,
   getSwarmTrajectoryPolicy,
@@ -213,11 +214,8 @@ const TrajectoryPlanning = ({
   const [historyStatus, setHistoryStatus] = useState({ canUndo: false, canRedo: false });
   const [saveStatus, setSaveStatus] = useState({ dirty: false, autoSaveTime: null, persistedAt: null });
   const [trajectoryName, setTrajectoryName] = useState('');
-  const [showSaveDialog, setShowSaveDialog] = useState(false);
-  const [showLoadDialog, setShowLoadDialog] = useState(false);
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showSwarmTransferDialog, setShowSwarmTransferDialog] = useState(false);
-  const [availableTrajectories, setAvailableTrajectories] = useState([]);
   const [plannerNotice, setPlannerNotice] = useState(null);
   const [, setPolicyRevision] = useState(0);
   const [swarmTransferState, setSwarmTransferState] = useState({
@@ -297,20 +295,15 @@ const TrajectoryPlanning = ({
     });
   }, []);
 
-  const loadAvailableTrajectories = useCallback(() => {
-    const trajectories = storageRef.current.getAllTrajectories();
-    setAvailableTrajectories(trajectories);
-  }, []);
-
   const buildPlannerSignature = useCallback((name, nextWaypoints) => {
     return storageRef.current.buildPersistenceSignature(name, nextWaypoints);
   }, []);
 
-  const markPersistedPlannerState = useCallback((name, nextWaypoints, persistedAt = Date.now()) => {
+  const markPersistedPlannerState = useCallback((name, nextWaypoints, persistedAt = Date.now(), currentWaypoints = nextWaypoints) => {
     persistedSignatureRef.current = buildPlannerSignature(name, nextWaypoints);
     autoSaveSignatureRef.current = '';
     setSaveStatus({
-      dirty: false,
+      dirty: currentWaypoints !== nextWaypoints && buildPlannerSignature(name, currentWaypoints) !== persistedSignatureRef.current,
       autoSaveTime: null,
       persistedAt,
     });
@@ -464,6 +457,7 @@ const TrajectoryPlanning = ({
     if (options.announce !== false) {
       setOperationNotice(notice.message, notice.tone);
     }
+    return waypointsWithCorrectSpeeds;
   }, [
     buildTrajectorySourceNotice,
     clearOperationNotice,
@@ -864,47 +858,19 @@ const TrajectoryPlanning = ({
     }
   }, [clearOperationNotice]);
 
-  // Save trajectory functionality
-  const handleSave = useCallback(async (name) => {
-    if (!name.trim()) {
-      setOperationNotice('Enter a trajectory name before saving.', 'warning');
-      return;
-    }
-
-    const result = await storageRef.current.saveTrajectory(name, waypoints, {
-      createdWith: 'MDS Swarm Trajectory',
-      stats: trajectoryStats
-    });
-
-    if (result.success) {
+  const library = useTrajectoryLibrary({
+    storage: storageRef.current, waypoints, stats: trajectoryStats, leaderId: scoped ? scopedLeaderId : null,
+    applyRoute: applyTrajectoryToPlanner,
+    onSaved: (name, message) => {
       setTrajectoryName(name);
-      markPersistedPlannerState(name, waypoints, Date.now());
-      setShowSaveDialog(false);
-      loadAvailableTrajectories();
-      setOperationNotice(result.message, 'success');
-    } else {
-      setOperationNotice(`Save failed: ${result.error}`, 'error');
-    }
-  }, [loadAvailableTrajectories, markPersistedPlannerState, setOperationNotice, trajectoryStats, waypoints]);
-
-  const handleLoad = useCallback(async (identifier) => {
-    const result = await storageRef.current.loadTrajectory(identifier);
-    
-    if (result.success) {
-      const terrainSummary = await resolveImportedTrajectoryTerrainContext(result.trajectory.waypoints || []);
-      const trajectory = { ...result.trajectory, waypoints: terrainSummary.waypoints };
-      applyTrajectoryToPlanner(
-        trajectory,
-        'Loaded'
-      );
-      if (terrainSummary.unavailableCount > 0) {
-        setOperationNotice('Terrain is unavailable for part of this route. Resolve AGL waypoints or use MSL before assigning.', 'warning');
-      }
-      setShowLoadDialog(false);
-    } else {
-      setOperationNotice(`Load failed: ${result.error}`, 'error');
-    }
-  }, [applyTrajectoryToPlanner, setOperationNotice]);
+      markPersistedPlannerState(name, waypoints, Date.now(), waypointsRef.current);
+      setOperationNotice(message, 'success');
+    },
+    onTerrainWarning: () => setOperationNotice(
+      'Terrain is unavailable for part of this route. Resolve AGL waypoints or use MSL before assigning.', 'warning'
+    ),
+  });
+  const { beginImport, rememberDraft } = library;
 
   const handleImportRequest = useCallback(() => {
     importInputRef.current?.click();
@@ -918,15 +884,19 @@ const TrajectoryPlanning = ({
       return;
     }
 
+    const signal = beginImport();
     const result = await storageRef.current.importTrajectory(file);
+    if (signal.aborted) return;
 
     if (result.success) {
       const terrainSummary = await resolveImportedTrajectoryTerrainContext(result.trajectory.waypoints || []);
+      if (signal.aborted) return;
       const importedTrajectory = {
         ...result.trajectory,
         waypoints: terrainSummary.waypoints,
       };
 
+      rememberDraft(importedTrajectory);
       applyTrajectoryToPlanner(
         importedTrajectory,
         'Imported',
@@ -948,20 +918,16 @@ const TrajectoryPlanning = ({
         importNotes.push(`${terrainSummary.estimatedCount} waypoint${terrainSummary.estimatedCount === 1 ? '' : 's'} have unresolved terrain. Resolve AGL waypoints or use MSL before assigning.`);
       }
 
-      if (result.nameConflict) {
-        importNotes.push('A saved trajectory with the same name already exists. Save when ready to update it, or rename it first.');
-      } else {
-        importNotes.push('Save when ready to add this draft to the local trajectory library.');
-      }
+      importNotes.push('Choose Save draft to keep a named copy.');
 
       setOperationNotice(
         importNotes.join(' '),
-        terrainSummary.estimatedCount > 0 || result.nameConflict ? 'warning' : 'success'
+        terrainSummary.estimatedCount > 0 ? 'warning' : 'success'
       );
     } else {
       setOperationNotice(`Import failed: ${result.error}`, 'error');
     }
-  }, [applyTrajectoryToPlanner, setOperationNotice]);
+  }, [applyTrajectoryToPlanner, beginImport, rememberDraft, setOperationNotice]);
 
   // Auto-save functionality
   const autoSave = useCallback(async () => {
@@ -980,8 +946,7 @@ const TrajectoryPlanning = ({
   // Initialize services on component mount
   useEffect(() => {
     initializeServices();
-    loadAvailableTrajectories();
-  }, [initializeServices, loadAvailableTrajectories]);
+  }, [initializeServices]);
 
   useEffect(() => {
     if (scoped) return undefined;
@@ -1454,26 +1419,15 @@ const TrajectoryPlanning = ({
     />
   );
 
-  const saveDialog = (
+  const libraryDialog = library.dialogProps && (
     <TrajectoryLibraryDialog
-      mode="save"
-      isOpen={showSaveDialog}
-      onClose={() => setShowSaveDialog(false)}
-      onSave={handleSave}
+      {...library.dialogProps}
+      onClose={library.close}
+      onSave={library.save}
+      onLoad={library.load}
       initialName={trajectoryName}
-      trajectories={availableTrajectories}
-      currentStats={trajectoryStats}
+      trajectories={library.dialogProps.source === 'browser' ? storageRef.current.getAllTrajectories() : []}
       currentWaypointCount={waypoints.length}
-    />
-  );
-
-  const loadDialog = (
-    <TrajectoryLibraryDialog
-      mode="load"
-      isOpen={showLoadDialog}
-      onClose={() => setShowLoadDialog(false)}
-      onLoad={handleLoad}
-      trajectories={availableTrajectories}
     />
   );
 
@@ -1491,6 +1445,7 @@ const TrajectoryPlanning = ({
         <input
           ref={importInputRef}
           type="file"
+          aria-label="Import trajectory file"
           accept=".csv,.json,text/csv,application/json"
           hidden
           onChange={handleImportFileChange}
@@ -1514,8 +1469,8 @@ const TrajectoryPlanning = ({
               canRedo={historyStatus.canRedo}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              onSave={() => setShowSaveDialog(true)}
-              onLoad={() => setShowLoadDialog(true)}
+              onSave={() => library.open('save')}
+              onLoad={() => library.open('load')}
               onImport={handleImportRequest}
               onSendToSwarm={openSwarmTransferDialog}
               canSendToSwarm={waypoints.length > 0}
@@ -1612,8 +1567,7 @@ const TrajectoryPlanning = ({
           mapRef={mapRef}
         />
 
-        {saveDialog}
-        {loadDialog}
+        {libraryDialog}
         {exportDialog}
         {swarmTransferDialog}
       </div>
@@ -1625,6 +1579,7 @@ const TrajectoryPlanning = ({
       <input
         ref={importInputRef}
         type="file"
+        aria-label="Import trajectory file"
         accept=".csv,.json,text/csv,application/json"
         hidden
         onChange={handleImportFileChange}
@@ -1650,8 +1605,8 @@ const TrajectoryPlanning = ({
             redoDescription={historyStatus.redoDescription}
             onUndo={handleUndo}
             onRedo={handleRedo}
-            onSave={() => setShowSaveDialog(true)}
-            onLoad={() => setShowLoadDialog(true)}
+            onSave={() => library.open('save')}
+            onLoad={() => library.open('load')}
             onImport={handleImportRequest}
             onSendToSwarm={openSwarmTransferDialog}
             canSendToSwarm={waypoints.length > 0}
@@ -1821,8 +1776,7 @@ const TrajectoryPlanning = ({
         waypointIndex={waypoints.length + 1}
       />
 
-      {saveDialog}
-      {loadDialog}
+      {libraryDialog}
       {exportDialog}
       {swarmTransferDialog}
     </div>

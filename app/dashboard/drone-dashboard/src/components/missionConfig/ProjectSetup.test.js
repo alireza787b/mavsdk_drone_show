@@ -438,6 +438,20 @@ it('handles a server size limit on export and on expanded import in the same dia
   expect(selectCurrentProject).not.toHaveBeenCalled();
 });
 
+it('shows how many named routes a backup will restore', async () => {
+  editor();
+  fireEvent.click(await screen.findByRole('button', { name: 'Backup' }));
+  const file = new File(['practice'], 'routes.zip', { type: 'application/zip' });
+  previewProjectBackup.mockResolvedValue({ data: {
+    name: 'Campus', aircraft_count: 2, swarm_trajectory_count: 3,
+    source_snapshot_digest: stationDigest, candidate_etag: backupTag,
+  } });
+  fireEvent.change(screen.getByLabelText('Project backup ZIP'), { target: { files: [file] } });
+  const review = within(await screen.findByRole('dialog', { name: 'Restore this backup?' }));
+  expect(review.getByText('3 routes')).toBeVisible();
+  expect(importProjectCopy).not.toHaveBeenCalled();
+});
+
 it('previews a backup without writing, and restores using the reviewed file and station version',async()=>{
   editor();
   fireEvent.click(await screen.findByRole('button',{name:'Backup'}));
@@ -466,7 +480,7 @@ it('recovers a staged backup after reload using the same digest and original sta
   importProjectCopy.mockRejectedValue(new Error('Lost response after commit'));
   getProjectImport.mockResolvedValue({data:{project:{project_id:importId},operational_adoption:false}});
   selectCurrentProject.mockResolvedValue({data:{...workspace,project:{project_id:importId,name:'Source'}}});
-  const first=editor();
+  const {unmount}=editor();
   fireEvent.click(await screen.findByRole('button',{name:'Backup'}));
   let dialog=within(await screen.findByRole('dialog',{name:'Backup'}));
   await waitFor(()=>expect(dialog.getByRole('button',{name:'Choose backup ZIP'})).toBeEnabled());
@@ -475,7 +489,7 @@ it('recovers a staged backup after reload using the same digest and original sta
   expect(dialog.queryByText('Swarm Trajectory')).not.toBeInTheDocument();
   fireEvent.click(dialog.getByRole('button',{name:'Restore'}));
   await screen.findByRole('dialog',{name:'Pending setup'});
-  first.unmount();
+  unmount();
   editor();
   dialog=within(await screen.findByRole('dialog',{name:'Pending setup'}));
   fireEvent.click(dialog.getByRole('button',{name:'Check saved setup'}));

@@ -112,10 +112,12 @@ def test_inline_bundle_preserves_byte_export_when_requesting_a_review_tag(tmp_pa
     assert reviewed == archive.read_bytes()
     preview = bundles.verify_project_bundle(archive, workspace_preview=True)
     assert tag == preview["candidate_etag"]
+    assert preview["swarm_trajectory_count"] == 0
     assert "swarm_trajectory" not in preview
 
 
-def test_workspace_preview_counts_waypoints_from_the_saved_route(tmp_path, service_factory):
+@pytest.mark.parametrize("route_id", ["default", "8595a6bf-e50e-41f0-81de-95df65d6ecdf"])
+def test_workspace_preview_counts_waypoints_from_the_saved_route(tmp_path, service_factory, route_id):
     service = service_factory("source")
     project_id = "source-project"
     service.catalog.create_project("Portable demo", project_id=project_id)
@@ -133,12 +135,18 @@ def test_workspace_preview_counts_waypoints_from_the_saved_route(tmp_path, servi
         "name": "Evening route", "route": route, "layout": None, "source": None,
         "outputs": {"processed": [], "plots": [], "session": None},
         "summary": {"waypoint_count": 999},
-    }, expected_revision=None, expected_workspace_generation=selected["generation"], actor="author")
+    }, expected_revision=None, expected_workspace_generation=selected["generation"], actor="author", resource_id=route_id)
     archive = tmp_path / "portable.zip"
     bundles.export_project(service, project_id, archive)
 
     preview = bundles.verify_project_bundle(archive, workspace_preview=True)
+    assert preview["swarm_trajectory_count"] == 1
     assert preview["swarm_trajectory"] == {"name": "Evening route", "waypoint_count": 2}
+    restored_service = service_factory("target")
+    restored = bundles.import_project(restored_service, archive, actor="editor")
+    reopened = restored_service.get_resource(restored["project"]["project_id"], "swarm-trajectory", resource_id=route_id)
+    assert reopened["payload"]["data"]["route"] == route
+
 
 
 def test_scoped_roundtrip_transports_current_artifacts_not_other_projects_or_history(

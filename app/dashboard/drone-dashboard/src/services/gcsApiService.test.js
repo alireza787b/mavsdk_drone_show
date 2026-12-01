@@ -41,6 +41,9 @@ import {
   getCommandStatusResponse,
   getPrecisionMovePolicyResponse,
   getTrajectoryFirstRowResponse,
+  listProjectTrajectoriesResponse,
+  getProjectTrajectoryResponse,
+  saveProjectTrajectoryResponse,
   getFleetTelemetryResponse,
   getRecentCommandsResponse,
   getRuntimeStatusResponse,
@@ -125,6 +128,21 @@ describe('gcsApiService', () => {
 
   it('preserves absolute websocket URLs instead of rebuilding them', () => {
     expect(buildGcsWebSocketUrl('wss://stream.example.test/ws/telemetry')).toBe('wss://stream.example.test/ws/telemetry');
+  });
+
+  it('lists project routes, reads a selected route, and saves its reviewed revision', async () => {
+    const path = '/api/v1/swarm-trajectories/project';
+    const url = `http://gcs.test:5030${path}`;
+    const id = 'a885ab02-7d56-4bcf-b4f3-aada011c8ae7';
+    const signal = new AbortController().signal;
+    expect(resolveGcsRouteKey(`${path}/routes`)).toBe(GCS_ROUTE_KEYS.swarmTrajectoryProjectRoutes);
+    await listProjectTrajectoriesResponse({ signal });
+    expect(axios.get).toHaveBeenCalledWith(`${url}/routes`, authConfig({ timeout: 8000, signal }));
+    await getProjectTrajectoryResponse(id, { signal });
+    expect(axios.get).toHaveBeenCalledWith(url, authConfig({ timeout: 12000, signal, params: { resource_id: id } }));
+    const reviewed = { resource_id: id, project_id: 'p', workspace_generation: 2, expected_revision: 3 };
+    await saveProjectTrajectoryResponse(reviewed, { signal });
+    expect(axios.put).toHaveBeenCalledWith(url, reviewed, authConfig({ timeout: 30000, signal }));
   });
 
   it('maps active canonical and retained compatibility paths back to route keys', () => {

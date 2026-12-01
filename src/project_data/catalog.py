@@ -6,7 +6,7 @@ yet been established. All database work is bounded and local to this store.
 """
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -428,7 +428,8 @@ class ProjectCatalog:
     def save_revision(self, project_id: str, domain: str, payload: dict | list, *,
                       expected_revision: int | None, actor: str,
                       asset_digests: tuple[str, ...] = (), resource_id: str = "default",
-                      references=(), expected_workspace_generation: int | None = None) -> dict:
+                      references=(), expected_workspace_generation: int | None = None,
+                      check_saved_revision: Callable[[dict], None] | None = None) -> dict:
         identifier(project_id)
         if expected_revision is not None:
             revision_number(expected_revision)
@@ -436,7 +437,10 @@ class ProjectCatalog:
                                      resource_id=resource_id, references=references)
         with self._transaction():
             workspace.check_edit(self, project_id, expected_workspace_generation)
-            return self._insert_revision(project_id, prepared, expected_revision)
+            saved = self._insert_revision(project_id, prepared, expected_revision)
+            if check_saved_revision is not None:
+                check_saved_revision(saved)
+            return saved
 
     def _insert_revision(self, project_id: str, prepared: _PreparedRevision,
                          expected_revision: int | None) -> dict:

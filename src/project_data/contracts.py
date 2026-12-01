@@ -20,6 +20,10 @@ _DOMAIN = re.compile(r"[a-z][a-z0-9_.-]{0,63}\Z")
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 
 
+class PayloadTooLarge(ValueError):
+    """The canonical JSON representation exceeds project storage capacity."""
+
+
 class RevisionConflict(ValueError):
     """The reviewed base no longer matches the current resource revision."""
 
@@ -115,7 +119,7 @@ def canonical_bytes(value: Any) -> bytes:
     except (ValueError, TypeError, UnicodeError) as exc:
         raise ValueError("Invalid JSON payload") from exc
     if len(encoded) > MAX_PAYLOAD_BYTES:
-        raise ValueError("Project payload exceeds the storage limit")
+        raise PayloadTooLarge("Project payload exceeds the storage limit")
     return encoded
 
 

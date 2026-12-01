@@ -283,6 +283,7 @@ def test_generated_candidate_artifact_is_review_only_and_current():
         if path.startswith("/api/v1/system/projects/") or path in {
             "/api/v1/fleet/candidates/{candidate_id}/project-definition",
             "/api/v1/swarm-trajectories/project",
+            "/api/v1/swarm-trajectories/project/routes",
         }:
             assert candidate["classification"]["eligible_read_only_mcp_candidate"] is False
     for path in ("/api/v1/px4-params/reviews/{review_id}",

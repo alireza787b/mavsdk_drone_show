@@ -195,9 +195,12 @@ export default function ProjectImport({
                       <dt>Custom path</dt>
                       <dd>{review.custom_show.filename} · {review.custom_show.row_count} samples</dd>
                     </>}
-                    {review.swarm_trajectory && <>
+                    {(review.swarm_trajectory || review.swarm_trajectory_count > 1) && <>
                       <dt>Swarm Trajectory</dt>
-                      <dd>{review.swarm_trajectory.name} · {review.swarm_trajectory.waypoint_count} {review.swarm_trajectory.waypoint_count === 1 ? 'waypoint' : 'waypoints'}</dd>
+                      <dd>{review.swarm_trajectory_count > 1
+                        ? `${review.swarm_trajectory_count} routes`
+                        : `${review.swarm_trajectory.name} · ${review.swarm_trajectory.waypoint_count} ${review.swarm_trajectory.waypoint_count === 1 ? 'waypoint' : 'waypoints'}`}
+                      </dd>
                     </>}
                   </>
                 )}

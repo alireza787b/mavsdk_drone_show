@@ -41,6 +41,25 @@ const renderToolbar = (overrides = {}) => {
 };
 
 describe('TrajectoryToolbar', () => {
+  it('keeps every compact toolbar control named when its visible label is hidden', () => {
+    renderToolbar({
+      missionReadiness: { posture: { transferLabel: 'Assign for Review' } },
+    });
+    // jsdom does not apply the toolbar's responsive media queries.
+    const compactStyles = document.createElement('style');
+    compactStyles.textContent = '.trajectory-toolbar .btn-text, .trajectory-toolbar .view-mode-label { display: none; }';
+    document.head.appendChild(compactStyles);
+    try {
+      ['Add Waypoint', 'Undo', 'Redo', 'Save draft', 'Library', 'Import', 'Export',
+        'Assign for Review', 'Clear', 'Terrain', 'Show planner shortcuts'].forEach(name => {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument();
+      });
+      expect(screen.getByRole('combobox', { name: 'View' })).toBeInTheDocument();
+    } finally {
+      compactStyles.remove();
+    }
+  });
+
   it('shows disabled cluster-assignment action when no mission handoff is allowed', () => {
     renderToolbar({ canSendToSwarm: false });
 
@@ -103,10 +122,8 @@ describe('TrajectoryToolbar', () => {
     });
 
     expect(screen.getByText(/draft auto-saved/i)).toBeInTheDocument();
-    expect(screen.getByText(/draft auto-saved/i).closest('.status-unsaved')).toHaveAttribute(
-      'data-help',
-      expect.stringMatching(/working draft auto-saved/i)
-    );
+    const draftStatus = screen.getByText((_, node) => node.dataset.help?.startsWith('Working draft auto-saved at'));
+    expect(draftStatus).toHaveClass('status-unsaved');
   });
 
 });

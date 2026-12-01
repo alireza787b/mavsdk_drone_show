@@ -151,6 +151,7 @@ GCS_EXPECTED_HTTP = {
         "/api/v1/swarm-trajectories/leaders",
         "/api/v1/swarm-trajectories/formation",
         "/api/v1/swarm-trajectories/project",
+        "/api/v1/swarm-trajectories/project/routes",
         "/api/v1/swarm-trajectories/operation",
         "/api/v1/swarm-trajectories/workspace",
         "/api/v1/swarm-trajectories/recommendation",

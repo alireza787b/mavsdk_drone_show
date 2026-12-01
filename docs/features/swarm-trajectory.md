@@ -60,10 +60,17 @@ compact waypoint summary shows its delay or hold without expanding Details.
 Use the assignment control and confirm its leader. After acknowledgement the
 workspace opens **Generate**. Repeat for other leaders when needed.
 
-**Save draft / Library** use the browser route library, not aircraft or repository
-sync. Import/Export are available here; **Uploads** is the alternate raw-CSV path.
-
 ![Leader-scoped route editor, undo, library and assignment controls](../assets/swarm-trajectory/02-route.png)
+
+### Save and reopen a route
+
+In the route editor, choose **Save draft**, enter a name and save. On a project-backed station, **Library** opens the routes saved in the current project. Open one to edit it. Keep its name to update it, or use a new name to save a separate route. Other saved routes keep their revisions.
+
+**This browser** holds older named routes and autosaves. Open one and save it to **Current project** to make it available from another browser. The original browser copy stays available. When the station has no current project, the planner opens the browser library.
+
+Use **Import** for a planner JSON or CSV. **Export** downloads the open route as JSON, CSV or KML. JSON preserves the planner’s editing fields. To move all saved project routes together, use **Mission Config → Backup**. Assigning a draft and generating station files are separate actions in the workspace.
+
+![Current project library with two independently saved routes](../assets/swarm-trajectory/project-route-library.png)
 
 ### 3. Generate the formation paths
 
@@ -89,7 +96,7 @@ mission**, hidden by default. They are not counted as followers or selected for
 launch. Inspect them explicitly if needed; review does not
 silently delete retained files or assign new aircraft.
 
-Path generation stores the package and session on this station. Review the saved outputs here or download CSV/KML. The browser route library saves editable route drafts separately. Full portable project backup of trajectory sources and outputs is planned.
+Path generation stores the package and session on this station. Review the saved outputs here or download CSV/KML. A project backup carries its saved route revisions and any files already attached to them. The generator still writes its new outputs to the station workspace.
 
 ### 5. Review and start
 
@@ -289,6 +296,8 @@ The canonical API namespace is `/api/v1/swarm-trajectories/*`. The old versionle
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
+| `GET` | `/api/v1/swarm-trajectories/project/routes` | List saved route names, identities, revisions and waypoint counts in the current project. |
+| `GET` / `PUT` | `/api/v1/swarm-trajectories/project` | Read or save an authored route. A save is bound to the reviewed project, workspace generation and route revision. Omitting the resource ID addresses the original default route. |
 | `GET` | `/api/v1/swarm-trajectories/leaders` | Read top leaders, follower hierarchy, and upload status. |
 | `GET` | `/api/v1/swarm-trajectories/workspace` | Read package review, preview, mission layout and launch identity. |
 | `GET` | `/api/v1/swarm-trajectories/operation` | Read tracked execution/recovery and fresh per-aircraft reports. |

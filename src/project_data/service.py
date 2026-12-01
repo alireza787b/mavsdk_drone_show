@@ -7,16 +7,18 @@ flight operations. A saved revision is not an applied revision.
 from __future__ import annotations
 
 import hmac
+from functools import partial
 
 from .assets import AssetStore
 from .catalog import ProjectCatalog
-from .contracts import RevisionConflict, canonical_bytes, content_digest
+from .contracts import RevisionConflict, canonical_bytes, content_digest, resource_identifier
 from .custom_show_csv import CustomShowError
 from .custom_show_schema import CUSTOM_SHOW_DOMAIN, custom_show_asset_sizes, verify_custom_show_artifacts
 from .resources import (RESOURCE_DOMAINS, configuration_envelope, validate_configuration,
                         validate_resource)
 from .show_artifacts import open_verified_asset, verify_show_artifacts
 from .show_package_schema import SHOW_DOMAIN, ShowPackageError, show_asset_sizes
+from .swarm_trajectory_resources import check_trajectory_save
 from .swarm_trajectory_schema import (
     SWARM_TRAJECTORY_DOMAIN,
     SwarmTrajectoryError,
@@ -59,7 +61,11 @@ class ProjectService:
             return
         asset_sizes, _, error = schema
         expected = asset_sizes(data)
-        if resource_id != "default" or len(assets) != len(expected) or set(assets) != set(expected):
+        if domain == SWARM_TRAJECTORY_DOMAIN:
+            resource_identifier(resource_id)
+        elif resource_id != "default":
+            raise error("This project resource requires the default identity")
+        if len(assets) != len(expected) or set(assets) != set(expected):
             raise error("A project resource must pin exactly its saved artifacts")
         if sizes is not None and any(sizes.get(checksum) != size for checksum, size in expected.items()):
             raise error("Saved asset sizes differ from the object inventory")
@@ -89,6 +95,8 @@ class ProjectService:
             project_id, domain, {"schema_version": schema_version, "data": normalized},
             expected_revision=expected_revision, actor=actor, asset_digests=asset_digests,
             resource_id=resource_id, references=references, expected_workspace_generation=expected_workspace_generation,
+            check_saved_revision=(partial(check_trajectory_save, self, expected_revision)
+                                  if domain == SWARM_TRAJECTORY_DOMAIN else None),
         )
 
     def save_configuration(self, project_id: str, fleet: list, swarm: list,

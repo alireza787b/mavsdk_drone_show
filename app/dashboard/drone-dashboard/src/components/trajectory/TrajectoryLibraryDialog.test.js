@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import TrajectoryLibraryDialog from './TrajectoryLibraryDialog';
 
@@ -7,7 +7,7 @@ describe('TrajectoryLibraryDialog', () => {
   it('saves the current planner trajectory with the edited name', () => {
     const onSave = jest.fn();
 
-    render(
+    const { container } = render(
       <TrajectoryLibraryDialog
         mode="save"
         isOpen
@@ -15,21 +15,12 @@ describe('TrajectoryLibraryDialog', () => {
         onSave={onSave}
         initialName="ridge-pass"
         currentWaypointCount={4}
-        currentStats={{
-          totalDistance: 1250,
-          totalTime: 92,
-          routeMotionTime: 80,
-          maxSpeed: 8.6,
-        }}
       />
     );
 
-    expect(screen.getByRole('dialog').closest('.trajectory-dialog-host').parentElement).toBe(document.body);
-    expect(screen.getByText('Mission clock')).toBeInTheDocument();
-    expect(screen.getByText('Route motion')).toBeInTheDocument();
-    expect(screen.getByText('1.25 km')).toBeInTheDocument();
-    expect(screen.getByText('1m 32s')).toBeInTheDocument();
-    expect(screen.getByText('1m 20s')).toBeInTheDocument();
+    expect(document.body).toContainElement(screen.getByRole('dialog'));
+    expect(container).not.toContainElement(screen.getByRole('dialog'));
+    expect(screen.getByText(/4 waypoints/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByPlaceholderText(/enter trajectory name/i), {
       target: { value: 'coastal-search-alpha' },
@@ -50,17 +41,10 @@ describe('TrajectoryLibraryDialog', () => {
         onSave={onSave}
         initialName="   "
         currentWaypointCount={2}
-        currentStats={{
-          totalDistance: 400,
-          totalTime: 40,
-          routeMotionTime: 32,
-          maxSpeed: 6.2,
-        }}
       />
     );
 
     expect(screen.getByRole('button', { name: /save trajectory/i })).toBeDisabled();
-    expect(screen.getByText(/enter a trajectory name before saving this leader route/i)).toBeInTheDocument();
 
     fireEvent.change(screen.getByPlaceholderText(/enter trajectory name/i), {
       target: { value: '  coastal-guard-alpha  ' },
@@ -113,20 +97,28 @@ describe('TrajectoryLibraryDialog', () => {
       />
     );
 
-    const items = screen
-      .getAllByRole('button', { name: /^load$/i })
-      .map((button) => button.closest('.trajectory-library-dialog__item'));
-    expect(within(items[0]).getByText('coastal-sweep')).toBeInTheDocument();
-    expect(within(items[0]).getByText(/Mission 3m 6s • Motion 2m 54s/i)).toBeInTheDocument();
-    expect(within(items[0]).getByText('1.43 km', { exact: false })).toBeInTheDocument();
-    expect(within(items[0]).getByText(/max 14\.6 m\/s/i)).toBeInTheDocument();
-
+    expect(screen.getByText('coastal-sweep')).toBeInTheDocument();
+    expect(screen.getByText(/Mission 3m 6s • Motion 2m 54s/i)).toBeInTheDocument();
+    expect(screen.getByText('1.43 km', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(/max 14\.6 m\/s/i)).toBeInTheDocument();
     expect(screen.getByText('Autosave')).toBeInTheDocument();
 
-    fireEvent.click(within(items[0]).getByRole('button', { name: /load/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^load$/i })[0]);
 
     expect(onLoad).toHaveBeenCalledWith('manual-1');
   });
+  it('distinguishes existing same-name project routes and opens the selected identity', () => {
+    const onLoad = jest.fn();
+    const ids = ['7789997b-af07-4d19-ba91-9c5206acde33', '482cf109-f6ae-4805-afe2-6b2072bc5346'];
+    render(<TrajectoryLibraryDialog mode="load" isOpen source="project" onClose={jest.fn()} onLoad={onLoad}
+      showSourceChoice projectId="example-project-id" projectRoutes={ids.map(resource_id => ({ name: 'Survey', revision: 1, waypoint_count: 2, resource_id }))} />);
+    expect(screen.getByRole('option', { name: 'Current project' })).toBeInTheDocument();
+    expect(screen.getByText('Route ID · 7789997b')).toBeInTheDocument();
+    expect(screen.getByText('Route ID · 482cf109')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Load' })[1]);
+    expect(onLoad).toHaveBeenCalledWith(ids[1]);
+  });
+
   it('warns when saving would update an existing named trajectory', () => {
     render(
       <TrajectoryLibraryDialog
@@ -146,12 +138,6 @@ describe('TrajectoryLibraryDialog', () => {
           },
         ]}
         currentWaypointCount={2}
-        currentStats={{
-          totalDistance: 400,
-          totalTime: 40,
-          routeMotionTime: 32,
-          maxSpeed: 6.2,
-        }}
       />
     );
 

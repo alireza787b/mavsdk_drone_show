@@ -77,6 +77,7 @@ const TrajectoryToolbar = ({
       <div className="toolbar-group toolbar-primary">
         <button 
           className={`toolbar-btn ${isAddingWaypoint ? 'active' : ''}`}
+          aria-label="Add Waypoint"
           onClick={onToggleAddWaypoint}
           data-help="Add Waypoint Mode (A)"
         >
@@ -88,6 +89,7 @@ const TrajectoryToolbar = ({
         
         <button 
           className={`toolbar-btn undo-btn ${!canUndo ? 'disabled' : ''}`}
+          aria-label="Undo"
           onClick={onUndo}
           disabled={!canUndo}
           data-help={canUndo ? `Undo: ${undoDescription} (Ctrl+Z)` : 'Nothing to undo'}
@@ -98,6 +100,7 @@ const TrajectoryToolbar = ({
         
         <button 
           className={`toolbar-btn redo-btn ${!canRedo ? 'disabled' : ''}`}
+          aria-label="Redo"
           onClick={onRedo}
           disabled={!canRedo}
           data-help={canRedo ? `Redo: ${redoDescription} (Ctrl+Y)` : 'Nothing to redo'}
@@ -110,6 +113,7 @@ const TrajectoryToolbar = ({
       <div className="toolbar-group toolbar-file">
         <button 
           className="toolbar-btn save-btn"
+          aria-label="Save draft"
           onClick={onSave}
           data-help="Save Trajectory (Ctrl+S)"
         >
@@ -120,6 +124,7 @@ const TrajectoryToolbar = ({
         
         <button 
           className="toolbar-btn load-btn"
+          aria-label="Library"
           onClick={onLoad}
           data-help="Load Trajectory (Ctrl+O)"
         >
@@ -129,6 +134,7 @@ const TrajectoryToolbar = ({
 
         <button
           className="toolbar-btn import-btn"
+          aria-label="Import"
           onClick={onImport}
           data-help="Import a leader-route CSV or planner JSON"
         >
@@ -138,6 +144,7 @@ const TrajectoryToolbar = ({
         
         <button 
           className={`toolbar-btn export-btn ${waypointCount === 0 ? 'disabled' : ''}`}
+          aria-label="Export"
           onClick={onExportTrajectory} 
           disabled={waypointCount === 0}
           data-help="Export the current leader route"
@@ -148,6 +155,7 @@ const TrajectoryToolbar = ({
 
         <button
           className={`toolbar-btn primary-btn ${!canSendToSwarm ? 'disabled' : ''}`}
+          aria-label={handoffActionLabel}
           onClick={onSendToSwarm}
           disabled={!canSendToSwarm}
           data-help={canSendToSwarm ? `${handoffActionLabel}. ${handoffSummary}` : 'Add at least one waypoint before assigning a leader path to a cluster'}
@@ -158,6 +166,7 @@ const TrajectoryToolbar = ({
         
         <button 
           className={`toolbar-btn clear-btn danger ${waypointCount === 0 ? 'disabled' : ''}`}
+          aria-label="Clear"
           onClick={onClearTrajectory} 
           disabled={waypointCount === 0}
           data-help="Clear All Waypoints"
@@ -172,6 +181,7 @@ const TrajectoryToolbar = ({
           <>
             <button
               className={`toolbar-btn terrain-btn ${showTerrain ? 'active' : ''}`}
+              aria-label="Terrain"
               onClick={onToggleTerrain}
               data-help="Toggle 3D Terrain"
             >
@@ -184,6 +194,7 @@ const TrajectoryToolbar = ({
               <select
                 value={sceneMode}
                 onChange={(e) => onSceneModeChange(e.target.value)}
+                aria-label="View"
                 className="view-mode-select"
                 data-help="Change View Mode"
               >

@@ -23,7 +23,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from .bundle_manifest import BundleError, BundleSizeLimit, validate_manifest
-from .contracts import canonical_bytes, content_digest, digest, label
+from .contracts import PayloadTooLarge, canonical_bytes, content_digest, digest, label
 from .custom_show_csv import CustomShowError
 from .custom_show_schema import CUSTOM_SHOW_DOMAIN, verify_custom_show_artifacts
 from .revision_graph import reference_key
@@ -65,7 +65,10 @@ def _parent(path: Path):
 
 
 def _manifest_bytes(manifest):
-    raw = canonical_bytes(manifest)
+    try:
+        raw = canonical_bytes(manifest)
+    except PayloadTooLarge:
+        raise BundleError("Bundle manifest exceeds its size limit") from None
     if len(raw) > MAX_MANIFEST_BYTES:
         raise BundleError("Bundle manifest exceeds its size limit")
     return raw
@@ -129,6 +132,10 @@ def inline_resource_bundle(project_id: str, name: str, domain: str, payload: dic
         return contents
 
 
+def _object_inventory(checksums, size):
+    return [{"sha256": checksum, "size_bytes": size(checksum)} for checksum in sorted(checksums)]
+
+
 def export_project(service, project_id: str, destination: Path, *, max_archive_bytes: int | None = None) -> dict:
     """Publish a new, durable no-clobber archive of one current snapshot.
 
@@ -140,7 +147,7 @@ def export_project(service, project_id: str, destination: Path, *, max_archive_b
         key: row[key] for key in ("domain", "resource_id", "revision", "digest", "payload", "assets", "references")
     } for row in snapshot["resources"]]
     references = sorted({value for row in resources for value in row["assets"]})
-    assets = [{"sha256": checksum, "size_bytes": service.assets.size(checksum)} for checksum in references]
+    assets = _object_inventory(references, service.assets.size)
     manifest = _export_manifest(snapshot["project"], resources, snapshot["heads"], assets)
     prepared, heads, sizes = _validate_manifest(service, manifest)
     raw = _manifest_bytes(manifest)
@@ -418,8 +425,10 @@ def verify_project_bundle(source: Path, *, expected_snapshot_digest: str | None 
                           if all(row[key] == value for key, value in custom_head.items()))
             details["custom_show"] = {"filename": custom["filename"], "path_count": custom["summary"]["path_count"],
                                       "row_count": custom["summary"]["row_count"]}
-        trajectory_head = next((row for row in heads if row["domain"] == SWARM_TRAJECTORY_DOMAIN
-                                and row["resource_id"] == "default"), None)
+        trajectory_heads = [row for row in heads if row["domain"] == SWARM_TRAJECTORY_DOMAIN]
+        details["swarm_trajectory_count"] = len(trajectory_heads)
+        trajectory_head = (trajectory_heads[0] if len(trajectory_heads) == 1 else
+                           next((row for row in trajectory_heads if row["resource_id"] == "default"), None))
         if trajectory_head is not None:
             trajectory = next(row["payload"]["data"] for row in prepared
                               if all(row[key] == value for key, value in trajectory_head.items()))

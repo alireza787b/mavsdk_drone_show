@@ -31,7 +31,7 @@ _ZIP = {"Content-Type": "application/zip"}
 
 
 @contextmanager
-def _station(paths):
+def _station(paths, *, role="admin"):
     provider = ProjectServiceProvider(
         code_root=Path(__file__).resolve().parents[1], mode=paths.mode,
         environ={"MDS_DATA_ROOT": str(paths.root)},
@@ -41,7 +41,7 @@ def _station(paths):
 
     @app.middleware("http")
     async def fixture_auth(request, call_next):
-        request.state.mds_auth_context = dict(_ADMIN)
+        request.state.mds_auth_context = {**_ADMIN, "role": role}
         return await call_next(request)
 
     app.include_router(create_project_router(deps))
@@ -154,6 +154,25 @@ def test_project_trajectory_backup_reopens_on_second_station(tmp_path):
         assert saved["trajectory_revision"] == 2 and saved["trajectory"] == renamed
         assert saved["operational_adoption"] is False
         assert _status(client.get(_TRAJECTORY)).json() == saved
+        named_id = str(uuid4())
+        named = {**seeded, "name": "Second route", "source": None,
+                 "outputs": {"processed": [], "plots": [], "session": None}, "summary": {"waypoint_count": 2}}
+        create = {"resource_id": named_id, "project_id": source_id, "workspace_generation": generation,
+                  "expected_revision": 0, "trajectory": named}
+        named_saved = _status(client.put(_TRAJECTORY, json=create)).json()
+        assert named_saved["trajectory_revision"] == 1 and named_saved["resource_id"] == named_id
+        _status(client.put(_TRAJECTORY, json=create), 409)
+        duplicate = _status(client.put(_TRAJECTORY, json=create | {"resource_id": str(uuid4())}), 409)
+        assert "already has this name" in duplicate.json()["detail"]
+        listing = _status(client.get(f"{_TRAJECTORY}/routes"))
+        assert listing.headers["cache-control"] == "no-store"
+        assert listing.json() == {
+            "project_id": source_id, "workspace_generation": generation,
+            "routes": [
+                {"resource_id": named_id, "name": named["name"], "revision": 1, "waypoint_count": 2},
+                {"resource_id": "default", "name": renamed["name"], "revision": 2, "waypoint_count": 2},
+            ],
+        }
         backup = _status(client.get(f"{_PROJECTS}/{source_id}/bundle")).content
 
     with ZipFile(BytesIO(backup)) as archive:
@@ -177,6 +196,7 @@ def test_project_trajectory_backup_reopens_on_second_station(tmp_path):
         assert preview["aircraft_count"] == 5
         assert preview["standard_show"]["slot_count"] == 5
         assert preview["custom_show"]["path_count"] == 1
+        assert preview["swarm_trajectory_count"] == 2
         assert preview["swarm_trajectory"] == {"name": renamed["name"], "waypoint_count": 2}
         import_headers = _ZIP | {"If-Match": f'"bundle:{preview["source_snapshot_digest"]}"'}
         staged = _status(client.post(
@@ -196,6 +216,11 @@ def test_project_trajectory_backup_reopens_on_second_station(tmp_path):
         assert reopened["workspace_generation"] == selected.json()["generation"]
         assert reopened["operational_adoption"] is False
         assert canonical_bytes(reopened["trajectory"]) == canonical_bytes(renamed)
+        assert _status(client.get(f"{_TRAJECTORY}/routes")).json()["routes"] == listing.json()["routes"]
+        selected_route = _status(client.get(_TRAJECTORY, params={"resource_id": named_id})).json()
+        assert selected_route == named_saved | {"project_id": imported_id,
+                                                "workspace_generation": selected.json()["generation"]}
+        _status(client.put(_TRAJECTORY, json=create | {"expected_revision": 1}), 409)
         _assert_objects(service, objects)
         exported_again = _status(client.get(f"{_PROJECTS}/{imported_id}/bundle")).content
         reopened_preview = _status(client.post(
@@ -222,6 +247,12 @@ def test_project_trajectory_backup_reopens_on_second_station(tmp_path):
         assert _status(client.get(_TRAJECTORY)).json() == (
             prior_trajectory | {"workspace_generation": restored.json()["generation"]}
         )
+        assert _status(client.get(f"{_TRAJECTORY}/routes")).json()["routes"] == []
+        assert _status(client.get(_TRAJECTORY, params={"resource_id": named_id})).json()["trajectory"] is None
+        _status(client.put(_TRAJECTORY, json={
+            **create, "project_id": imported_id, "expected_revision": 1,
+            "workspace_generation": selected.json()["generation"],
+        }), 409)
         assert _status(client.get(previous_config_url)).json() == previous_config
         assert target.active_station.read_bytes() == station_before
 
@@ -274,3 +305,32 @@ def test_invalid_trajectory_edit_bodies_leave_catalog_untouched(tmp_path):
             _status(client.put(_TRAJECTORY, content=content, headers={"Content-Type": content_type}), status)
         _status(client.put(_TRAJECTORY, json={**body, "trajectory": {"name": "partial"}}), 422)
         assert _status(client.get(_TRAJECTORY)).json() == original
+
+
+def test_empty_route_catalog_and_admin_access_before_storage(tmp_path):
+    paths = ProjectPaths(tmp_path / "empty", "real")
+    route_id = str(uuid4())
+    body = {"project_id": "missing", "resource_id": route_id, "workspace_generation": 1,
+            "expected_revision": 0, "trajectory": {}}
+    with _station(paths, role="viewer") as (client, _):
+        _status(client.get(f"{_TRAJECTORY}/routes"), 403)
+        _status(client.get(_TRAJECTORY, params={"resource_id": route_id}), 403)
+        _status(client.put(_TRAJECTORY, json=body), 403)
+
+    with _station(paths) as (empty_client, _):
+        assert _status(empty_client.get(f"{_TRAJECTORY}/routes")).json() == {
+            "project_id": None, "workspace_generation": 0, "routes": [],
+        }
+        assert _status(empty_client.get(_TRAJECTORY, params={"resource_id": route_id})).json() == {
+            "project_id": None, "workspace_generation": 0, "resource_id": route_id,
+            "trajectory_revision": None, "trajectory": None, "source": "project", "operational_adoption": False,
+        }
+        _status(empty_client.put(_TRAJECTORY, json=body), 404)
+        _status(empty_client.get(_TRAJECTORY, params={"resource_id": "invalid"}), 422)
+        _status(empty_client.put(_TRAJECTORY, json=body | {"resource_id": "invalid"}), 422)
+    assert not paths.catalog.exists()
+
+    with _station(paths) as (client, _):
+        paths.initialize()
+        paths.catalog.write_bytes(b"invalid catalog")
+        _status(client.get(f"{_TRAJECTORY}/routes"), 503)

@@ -88,6 +88,7 @@ export const GCS_ROUTE_KEYS = Object.freeze({
   staticPlotsBase: 'staticPlotsBase',
   swarmTrajectoryBase: 'swarmTrajectoryBase',
   swarmTrajectoryProject: 'swarmTrajectoryProject',
+  swarmTrajectoryProjectRoutes: 'swarmTrajectoryProjectRoutes',
   swarmTrajectoryStatus: 'swarmTrajectoryStatus',
   swarmTrajectoryValidation: 'swarmTrajectoryValidation',
   swarmTrajectoryPreview: 'swarmTrajectoryPreview',
@@ -195,6 +196,7 @@ export const GCS_ROUTES = Object.freeze({
   [GCS_ROUTE_KEYS.staticPlotsBase]: '/api/v1/swarm-trajectories/plots',
   [GCS_ROUTE_KEYS.swarmTrajectoryBase]: '/api/v1/swarm-trajectories',
   [GCS_ROUTE_KEYS.swarmTrajectoryProject]: '/api/v1/swarm-trajectories/project',
+  [GCS_ROUTE_KEYS.swarmTrajectoryProjectRoutes]: '/api/v1/swarm-trajectories/project/routes',
   [GCS_ROUTE_KEYS.swarmTrajectoryStatus]: '/api/v1/swarm-trajectories/status',
   [GCS_ROUTE_KEYS.swarmTrajectoryValidation]: '/api/v1/swarm-trajectories/validate',
   [GCS_ROUTE_KEYS.swarmTrajectoryPreview]: '/api/v1/swarm-trajectories/preview',
@@ -304,6 +306,7 @@ const ROUTE_KEY_BY_PATH = Object.freeze({
   '/api/v1/swarm-trajectories/plots': GCS_ROUTE_KEYS.staticPlotsBase,
   '/api/v1/swarm-trajectories': GCS_ROUTE_KEYS.swarmTrajectoryBase,
   '/api/v1/swarm-trajectories/project': GCS_ROUTE_KEYS.swarmTrajectoryProject,
+  '/api/v1/swarm-trajectories/project/routes': GCS_ROUTE_KEYS.swarmTrajectoryProjectRoutes,
   '/api/v1/swarm-trajectories/status': GCS_ROUTE_KEYS.swarmTrajectoryStatus,
   '/api/v1/swarm-trajectories/validate': GCS_ROUTE_KEYS.swarmTrajectoryValidation,
   '/api/v1/swarm-trajectories/preview': GCS_ROUTE_KEYS.swarmTrajectoryPreview,
@@ -1224,6 +1227,22 @@ export async function getTrajectoryFirstRowResponse(posId, config = {}) {
     `${GCS_ROUTES[GCS_ROUTE_KEYS.trajectoryFirstRow]}/${encodeURIComponent(posId)}`,
     config,
   );
+}
+
+export function listProjectTrajectoriesResponse(config = {}) {
+  return fetchGcsResource(GCS_ROUTE_KEYS.swarmTrajectoryProjectRoutes, { timeout: 8000, ...config });
+}
+
+export function getProjectTrajectoryResponse(resourceId, config = {}) {
+  return fetchGcsResource(GCS_ROUTE_KEYS.swarmTrajectoryProject, {
+    timeout: 12000,
+    ...config,
+    params: { ...config.params, resource_id: resourceId },
+  });
+}
+
+export function saveProjectTrajectoryResponse(payload, config = {}) {
+  return putGcsResource(GCS_ROUTE_KEYS.swarmTrajectoryProject, payload, { timeout: 30000, ...config });
 }
 
 export async function getSwarmTrajectoryStatusResponse(config = {}) {

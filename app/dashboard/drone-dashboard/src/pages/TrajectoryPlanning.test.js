@@ -11,12 +11,14 @@ import {
 } from '../services/droneApiService';
 import { suggestOptimalTime } from '../utilities/SpeedCalculator';
 import { TrajectoryStorage } from '../utilities/TrajectoryStorage';
-import { getOriginResponse } from '../services/gcsApiService';
+import { getOriginResponse, listProjectTrajectoriesResponse, getProjectTrajectoryResponse,
+  saveProjectTrajectoryResponse } from '../services/gcsApiService';
 import {
   resetTrajectoryMissionPolicy,
   TRAJECTORY_SPEED_POLICY,
 } from '../constants/trajectoryMissionPolicy';
 
+jest.mock('../utilities/browserUuid', () => ({ browserUuid: () => require('crypto').randomUUID() }));
 let mockMapClickIndex = 0;
 const originalMapboxToken = process.env.REACT_APP_MAPBOX_ACCESS_TOKEN;
 
@@ -60,7 +62,7 @@ jest.mock('react-map-gl', () => {
 jest.mock('../contexts/MapContext', () => ({
   useMapContext: () => ({ provider: 'mapbox', isMapboxAvailable: true }),
 }));
-jest.mock('../services/gcsApiService', () => ({ getOriginResponse: jest.fn().mockResolvedValue({ data: { lat: null, lon: null } }) }));
+jest.mock('../services/gcsApiService', () => ({ getOriginResponse: jest.fn(), listProjectTrajectoriesResponse: jest.fn(), getProjectTrajectoryResponse: jest.fn(), saveProjectTrajectoryResponse: jest.fn() }));
 
 jest.mock('../components/map/MapProviderToggle', () => () => <div data-testid="map-provider-toggle" />);
 jest.mock('../components/map/MapFallbackBanner', () => () => null);
@@ -96,6 +98,7 @@ jest.mock('../components/trajectory/TrajectoryToolbar', () => (props) => (
     <button type="button" onClick={props.onUndo} disabled={!props.canUndo}>Undo</button>
     <button type="button" onClick={props.onRedo} disabled={!props.canRedo}>Redo</button>
     <button type="button" onClick={props.onLoad}>Open library</button>
+    <button type="button" onClick={props.onSave}>Save draft</button>
     <span data-testid="toolbar-waypoint-count">{props.waypointCount}</span>
   </div>
 ));
@@ -207,12 +210,6 @@ jest.mock('../components/trajectory/SwarmTrajectoryTransferDialog', () => (props
   );
 });
 jest.mock('../components/trajectory/TrajectoryExportDialog', () => () => null);
-jest.mock('../components/trajectory/TrajectoryLibraryDialog', () => (props) => (
-  props.isOpen && props.mode === 'load'
-    ? <button type="button" onClick={() => props.onLoad('legacy-route')}>Load legacy route</button>
-    : null
-));
-
 jest.mock('../services/droneApiService', () => ({
   getSwarmClusterStatus: jest.fn().mockResolvedValue({ clusters: [] }),
   getSwarmTrajectoryPolicy: jest.fn().mockResolvedValue({ success: true, policy: {} }),
@@ -225,6 +222,9 @@ describe('TrajectoryPlanning', () => {
     mockMapClickIndex = 0;
     process.env.REACT_APP_MAPBOX_ACCESS_TOKEN = 'test-mapbox-token';
     window.localStorage.clear();
+    listProjectTrajectoriesResponse.mockReset().mockResolvedValue({ data: { project_id: null, workspace_generation: 0, routes: [] } });
+    getProjectTrajectoryResponse.mockReset();
+    saveProjectTrajectoryResponse.mockReset();
     resetTrajectoryMissionPolicy();
     getOriginResponse.mockResolvedValue({ data: { lat: null, lon: null } });
     getSwarmTrajectoryElevationBatch.mockImplementation(async (points) => ({
@@ -429,6 +429,222 @@ describe('TrajectoryPlanning', () => {
     </MemoryRouter>
   );
 
+  const project = { project_id: 'p1', workspace_generation: 6 };
+  const existing = {
+    name: 'Survey',
+    route: { format: 'planner-v1', note: 'reviewed', waypoints: draft.map(point => ({ ...point, extension: true })) },
+    layout: null, source: { name: 'original.csv' }, outputs: { processed: [], plots: [{ name: 'preview.jpg' }], session: null },
+    summary: { waypoint_count: 3 },
+  };
+  const indexRow = { resource_id: 'default', name: 'Survey', revision: 3, waypoint_count: 3 };
+  function projectLibrary(rows = [indexRow]) {
+    listProjectTrajectoriesResponse.mockResolvedValue({ data: { ...project, routes: rows } });
+    getProjectTrajectoryResponse.mockResolvedValue({ data: { ...project, resource_id: 'default',
+      trajectory_revision: 3, trajectory: existing } });
+    saveProjectTrajectoryResponse.mockImplementation(async body => ({ data: { ...project,
+      resource_id: body.resource_id, trajectory: body.trajectory, trajectory_revision: body.expected_revision + 1 } }));
+  }
+  async function editorDialog(button) {
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    await waitFor(() => expect(screen.queryByText('Opening project library…')).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  }
+  async function openOnlyProjectRoute() {
+    await editorDialog('Open library');
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  }
+
+  it('saves a named scoped draft in the project while keeping another route intact', async () => {
+    projectLibrary();
+    renderEditor({ embedded: true, scopedLeaderId: 7, initialWaypoints: draft });
+    await editorDialog('Save draft');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ridge' } });
+    fireEvent.keyDown(screen.getByLabelText('Name'), { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(saveProjectTrajectoryResponse).toHaveBeenCalledWith({
+      ...project, resource_id: expect.stringMatching(/^[0-9a-f-]{36}$/), expected_revision: 0,
+      trajectory: expect.objectContaining({ name: 'Ridge', route: expect.objectContaining({
+        leader_id: 7, format: 'planner-v1', waypoints: expect.arrayContaining([expect.objectContaining(draft[0])]),
+      }) }),
+    }, expect.anything());
+    expect(new TrajectoryStorage().getAllTrajectories()).toEqual([]);
+  });
+
+  it('opens the legacy singleton, preserves its complete original payload on save and keeps edited waypoint extensions', async () => {
+    projectLibrary();
+    renderEditor({});
+    await openOnlyProjectRoute();
+    await editorDialog('Save draft');
+    fireEvent.click(screen.getByRole('button', { name: 'Update Trajectory' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(saveProjectTrajectoryResponse.mock.calls[0][0]).toEqual({
+      ...project, resource_id: 'default', expected_revision: 3, trajectory: existing,
+    });
+
+    listProjectTrajectoriesResponse.mockResolvedValue({ data: { ...project, routes: [{ ...indexRow, revision: 4 }] } });
+    fireEvent.click(screen.getByText('Move waypoint 2 up'));
+    await editorDialog('Save draft');
+    fireEvent.click(screen.getByRole('button', { name: 'Update Trajectory' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const edit = saveProjectTrajectoryResponse.mock.calls[1][0];
+    expect(edit.expected_revision).toBe(4);
+    expect(edit.trajectory.route).toMatchObject({ note: 'reviewed', waypoints: [{ id: 'b', extension: true }, { id: 'a', extension: true }, { id: 'c', extension: true }] });
+    expect(edit.trajectory.outputs).toEqual(existing.outputs);
+  });
+
+  it('detaches an imported file from the open project route and keeps its metadata in the new resource', async () => {
+    projectLibrary();
+    renderEditor({});
+    await openOnlyProjectRoute();
+    const file = new File([JSON.stringify({ name: 'Survey', metadata: { originNote: 'from file' },
+      waypoints: draft.map(point => ({ ...point, external: 'kept' })) })], 'route.json', { type: 'application/json' });
+    fireEvent.change(screen.getByLabelText('Import trajectory file'), { target: { files: [file] } });
+    expect(await screen.findByText(/Imported Survey as a planner draft/)).toBeInTheDocument();
+    await editorDialog('Save draft');
+    expect(screen.getByRole('button', { name: 'Save Trajectory' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'File copy' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Trajectory' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const copy = saveProjectTrajectoryResponse.mock.calls[0][0];
+    expect(copy).toMatchObject({ expected_revision: 0, trajectory: { source: null, route: {
+      metadata: { originNote: 'from file' }, waypoints: expect.arrayContaining([expect.objectContaining({ external: 'kept' })]),
+    }, outputs: { processed: [], plots: [], session: null } } });
+    expect(copy.resource_id).not.toBe('default');
+  });
+
+  it('saves a new name as a separate project route without inheriting generated file references', async () => {
+    projectLibrary();
+    renderEditor({});
+    await openOnlyProjectRoute();
+    await editorDialog('Save draft');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Survey copy' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Trajectory' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const copy = saveProjectTrajectoryResponse.mock.calls[0][0];
+    expect(copy).toMatchObject({ expected_revision: 0, trajectory: { name: 'Survey copy', source: null,
+      route: existing.route, outputs: { processed: [], plots: [], session: null } } });
+    expect(copy.resource_id).not.toBe('default');
+  });
+
+  it('checks a lost save receipt by its named resource and updates only the reopened route', async () => {
+    projectLibrary([]);
+    renderEditor({ initialWaypoints: draft });
+    saveProjectTrajectoryResponse.mockRejectedValueOnce(new Error('Connection interrupted'));
+    await editorDialog('Save draft');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ridge' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Trajectory' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Save could not be confirmed');
+    const sent = saveProjectTrajectoryResponse.mock.calls[0][0];
+    fireEvent.click(screen.getByText('Cancel'));
+
+    // The catalog read can finish before the original write commits.
+    await editorDialog('Save draft');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ridge' } });
+    saveProjectTrajectoryResponse.mockRejectedValueOnce({ response: { status: 409 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Trajectory' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('project or route changed');
+    expect(saveProjectTrajectoryResponse.mock.calls[1][0]).toEqual(sent);
+    fireEvent.click(screen.getByText('Cancel'));
+
+    listProjectTrajectoriesResponse.mockResolvedValue({ data: { ...project, routes: [
+      { ...indexRow, resource_id: sent.resource_id, name: 'Ridge', revision: 1 },
+    ] } });
+    getProjectTrajectoryResponse.mockResolvedValue({ data: { ...project, resource_id: sent.resource_id,
+      trajectory_revision: 1, trajectory: sent.trajectory } });
+    await openOnlyProjectRoute();
+    expect(getProjectTrajectoryResponse).toHaveBeenCalledWith(sent.resource_id, expect.anything());
+    await editorDialog('Save draft');
+    fireEvent.click(screen.getByRole('button', { name: 'Update Trajectory' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(saveProjectTrajectoryResponse.mock.calls[2][0]).toMatchObject({ resource_id: sent.resource_id, expected_revision: 1 });
+  });
+
+  it('lets the operator rename a draft when another editor claims its name during save', async () => {
+    projectLibrary([]);
+    renderEditor({ initialWaypoints: draft });
+    await editorDialog('Save draft');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ridge' } });
+    saveProjectTrajectoryResponse.mockRejectedValueOnce({ response: { status: 409,
+      data: { detail: 'A saved route already has this name. Choose another name.' } } });
+    listProjectTrajectoriesResponse.mockResolvedValue({ data: { ...project, routes: [{ ...indexRow, name: 'Ridge' }] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Trajectory' }));
+    expect(await screen.findByText(/already uses this name/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Trajectory' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ridge west' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Trajectory' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(saveProjectTrajectoryResponse.mock.calls[1][0]).toMatchObject({
+      expected_revision: 0, trajectory: { name: 'Ridge west' },
+    });
+  });
+
+  it('keeps an in-flight save pinned to the reviewed destination and retains edits on a switched-workspace rejection', async () => {
+    projectLibrary([]);
+    renderEditor({ initialWaypoints: draft });
+    let reject;
+    saveProjectTrajectoryResponse.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    await editorDialog('Save draft');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ridge' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Trajectory' }));
+    expect(screen.getByLabelText('Library')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(saveProjectTrajectoryResponse.mock.calls[0][0]).toMatchObject(project);
+    await act(async () => reject({ response: { status: 409 } }));
+    expect(screen.getByRole('alert')).toHaveTextContent('project or route changed');
+    expect(screen.getByLabelText('Name')).toHaveValue('Ridge');
+    expect(new TrajectoryStorage().getAllTrajectories()).toEqual([]);
+  });
+
+  it('keeps the editor draft and reports a conflicting save or a changed workspace', async () => {
+    projectLibrary();
+    renderEditor({});
+    await openOnlyProjectRoute();
+    saveProjectTrajectoryResponse.mockRejectedValue({ response: { status: 409 } });
+    await editorDialog('Save draft');
+    fireEvent.click(screen.getByRole('button', { name: 'Update Trajectory' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/project or route changed/i);
+    expect(screen.getByRole('button', { name: 'Update Trajectory' })).toBeDisabled();
+    fireEvent.click(screen.getByText('Cancel'));
+    listProjectTrajectoriesResponse.mockResolvedValue({ data: { ...project, workspace_generation: 8, routes: [indexRow] } });
+    await editorDialog('Save draft');
+    expect(screen.getByRole('button', { name: 'Update Trajectory' })).toBeDisabled();
+    expect(saveProjectTrajectoryResponse).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('toolbar-waypoint-count')).toHaveTextContent('3');
+    expect(new TrajectoryStorage().getAllTrajectories()).toEqual([]);
+  });
+
+  it('shows a catalog error and opens a same-name browser route only when that location is chosen', async () => {
+    await new TrajectoryStorage().saveTrajectory('Survey', draft);
+    listProjectTrajectoriesResponse.mockRejectedValue({ response: { status: 403 } });
+    renderEditor({});
+    await editorDialog('Open library');
+    expect(screen.getByRole('alert')).toHaveTextContent('administrator access');
+    expect(screen.queryByText('Survey')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Library'), { target: { value: 'browser' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    projectLibrary();
+    await editorDialog('Save draft');
+    expect(screen.getByText(/already uses this name/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Trajectory' })).toBeDisabled();
+    expect(saveProjectTrajectoryResponse).not.toHaveBeenCalled();
+  });
+
+  it('ignores a pending project read when the operator changes the library location', async () => {
+    projectLibrary();
+    let resolve;
+    getProjectTrajectoryResponse.mockImplementation(() => new Promise(done => { resolve = done; }));
+    renderEditor({});
+    await editorDialog('Open library');
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    fireEvent.change(screen.getByLabelText('Library'), { target: { value: 'browser' } });
+    await act(async () => resolve({ data: { ...project, resource_id: 'default', trajectory_revision: 3, trajectory: existing } }));
+    expect(screen.getByTestId('toolbar-waypoint-count')).toHaveTextContent('0');
+    expect(screen.getByText('No saved trajectories found.')).toBeInTheDocument();
+  });
+
   it('hydrates the scoped draft once, preserves zero coordinates, and reports edits without resetting history', async () => {
     const onWaypointsChange = jest.fn();
     const { rerender } = renderEditor({ embedded: true, scopedLeaderId: 1, initialWaypoints: draft, onWaypointsChange });
@@ -574,7 +790,7 @@ describe('TrajectoryPlanning', () => {
     getSwarmTrajectoryElevationBatch.mockResolvedValue({ success: true, results: [] });
     renderEditor({ embedded: true, scopedLeaderId: 1, onWaypointsChange });
     fireEvent.click(screen.getByText('Open library'));
-    fireEvent.click(await screen.findByText('Load legacy route'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Load' }));
     await waitFor(() => expect(screen.getByTestId('toolbar-waypoint-count')).toHaveTextContent('3'));
     expect(onWaypointsChange.mock.calls.at(-1)[0]).toEqual(expect.arrayContaining([
       expect.objectContaining({ altitude: 100, altitudeReference: 'agl', terrainAccurate: false, terrainError: 'Terrain elevation unavailable.' }),

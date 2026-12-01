@@ -3,30 +3,6 @@
   min-height: auto !important;
 }
 
-.trajectory-library-dialog__summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: var(--spacing-base);
-  margin-bottom: var(--spacing-lg);
-  padding: var(--spacing-base);
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--border-radius-md);
-  background: var(--color-bg-secondary);
-}
-
-.trajectory-library-dialog__summary > div {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-
-.trajectory-library-dialog__summary-label {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
 .trajectory-library-dialog__field {
   display: flex;
   flex-direction: column;

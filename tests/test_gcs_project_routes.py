@@ -563,8 +563,11 @@ def test_app_browser_project_session_csrf_and_revision_headers(storage, tmp_path
     monkeypatch.setattr(gcs, "get_project_service", storage.deps.get_project_service)
     browser = TestClient(gcs.app)
     origin = {"Origin": "http://localhost:3030"}
+    routes = "/api/v1/swarm-trajectories/project/routes"
+    assert browser.get(routes).status_code == 401
     assert browser.get(_BASE).status_code == 401
     browser.post("/api/v1/auth/login", json={"username": "reader", "password": "test-password"}).raise_for_status()
+    assert browser.get(routes).status_code == 403
     assert browser.get(_BASE).status_code == 403
     login = browser.post("/api/v1/auth/login", json={"username": "pilot", "password": "test-password"})
     csrf = {"X-MDS-CSRF-Token": login.json()["csrf_token"]}
@@ -582,6 +585,28 @@ def test_app_browser_project_session_csrf_and_revision_headers(storage, tmp_path
     assert preflight.status_code == 200
     saved = browser.put(route, json=_configuration(), headers=origin | csrf | {"If-Match": original.headers["etag"]})
     assert saved.status_code == 200 and saved.headers["etag"] != original.headers["etag"]
+
+    project_id = project.json()["project"]["project_id"]
+    selection = browser.get(f"{_BASE}/current", headers=origin)
+    selected = browser.put(f"{_BASE}/current", json={"project_id": project_id},
+                           headers=origin | csrf | {"If-Match": selection.headers["etag"]})
+    selected.raise_for_status()
+    route_id = str(uuid4())
+    packet = {
+        "project_id": project_id, "workspace_generation": selected.json()["generation"],
+        "expected_revision": 0, "resource_id": route_id,
+        "trajectory": {"name": "Courtyard", "route": {"format": "planner-v1", "waypoints": [
+            {"latitude": 1, "longitude": 2, "altitude": 3, "timeFromStart": 0},
+        ]}, "layout": None, "source": None, "outputs": {"processed": [], "plots": [], "session": None},
+                       "summary": {}},
+    }
+    write_path = "/api/v1/swarm-trajectories/project"
+    assert browser.put(write_path, json=packet, headers=origin).status_code == 403
+    assert browser.get(routes, headers=origin).json()["routes"] == []
+    browser.put(write_path, json=packet, headers=origin | csrf).raise_for_status()
+    library = browser.get(routes, headers=origin)
+    assert library.headers["cache-control"] == "no-store"
+    assert [row["resource_id"] for row in library.json()["routes"]] == [route_id]
 
 
 def test_missing_if_match_is_428_without_mutation(storage):
