@@ -6779,7 +6779,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "ef9f93b8d43b5a203b4f5175b38d0f7299146e19b5f10affd1bd589291ec4bb8",
+      "content_hash": "4891924dd6bcdfbd9283786745490c13a1b0b938cacc75e11ddf6452389a29bf",
       "heading": "Export or restore",
       "id": "mds.project_setup:005-01-export-or-restore",
       "links": [],
@@ -6792,7 +6792,7 @@
         "project",
         "configuration"
       ],
-      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThis ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. For a larger ZIP or expanded project, follow [Transfer a large project](#transfer-a-large-project). Authored swarm trajectories and parameter profiles still use their existing storage. Recover station credentials and history separately. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)\n\n![Mission Config restore review with the show filename and slot count](../assets/operator-workspaces/project-show-restore-review.png)",
+      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThis ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. For a larger ZIP or expanded project, follow [Transfer a large project](#transfer-a-large-project). If a project contains a saved Swarm Trajectory, the review shows its name and waypoint count. The ZIP carries the saved route, layout and referenced files. Routes kept only in the planner browser and parameter profiles still use their existing storage. Recover station credentials and history separately. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)\n\n![Mission Config restore review with both shows and the saved Swarm Trajectory name and waypoint count](../assets/operator-workspaces/project-show-restore-review.png)",
       "title": "Mission Config"
     },
     {
@@ -18176,7 +18176,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 9,
-      "content_hash": "994df2c67af9895a8c939aa12c4295e65cd3ef4e7f01cbb29da4026870de1580",
+      "content_hash": "e291a5996f63fd70b544ef49a138379f8f75259f7813873f1830ca27753c786b",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
