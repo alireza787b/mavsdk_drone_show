@@ -5950,7 +5950,18 @@ candidates:
     - private project configuration and backups managed from the dashboard
   has_request_body: false
   id: candidate.gcs.get.api.v1.system.projects.current.settings.preset
-  parameters: []
+  parameters:
+  - description: ''
+    in: query
+    name: scope
+    required: false
+    schema:
+      default: node
+      enum:
+      - node
+      - gcs
+      title: Scope
+      type: string
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -10630,7 +10641,18 @@ candidates:
     - request_body_present
   has_request_body: true
   id: candidate.gcs.put.api.v1.system.projects.current.settings.preset
-  parameters: []
+  parameters:
+  - description: ''
+    in: query
+    name: scope
+    required: false
+    schema:
+      default: node
+      enum:
+      - node
+      - gcs
+      title: Scope
+      type: string
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -10661,7 +10683,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 53e963d75dfee1a0e5e0369b583043c464fdf12dfc30ef214daf6f66d2b0177c
+  openapi_sha256: 19143f767cd6faa04a684778622b45436fbb277a482c6088544c50a880413cc4
   title: GCS Server API
   version: '5.5'
 summary:

@@ -3724,12 +3724,14 @@
     {
       "name": "MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS",
       "params_attribute": "PX4_PARAMETER_METADATA_CACHE_TTL_DAYS",
-      "title": "PX4 metadata cache TTL days",
+      "title": "Description cache age (days)",
       "scope": "node",
       "domain": "px4",
       "source_of_truth": "/etc/mds/local.env",
       "value_type": "float",
       "default": 14,
+      "minimum": 0.041666666666666664,
+      "project_portable": true,
       "secret": false,
       "editable": true,
       "ui_visibility": "advanced",
@@ -3741,9 +3743,10 @@
       "replacement": null,
       "docs": "docs/px4-parameters.md",
       "consumers": [
-        "src/params.py"
+        "src/params.py",
+        "src/px4_params/catalog.py"
       ],
-      "notes": "Reference metadata cache TTL.",
+      "notes": "Minimum one hour. Older description files are refreshed on the next lookup.",
       "owner": "px4"
     },
     {
@@ -3773,12 +3776,14 @@
     {
       "name": "MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES",
       "params_attribute": "PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES",
-      "title": "PX4 metadata cache max entries",
+      "title": "Cached description files",
       "scope": "node",
       "domain": "px4",
       "source_of_truth": "/etc/mds/local.env",
       "value_type": "integer",
       "default": 4,
+      "minimum": 1,
+      "project_portable": true,
       "secret": false,
       "editable": true,
       "ui_visibility": "advanced",
@@ -3790,9 +3795,10 @@
       "replacement": null,
       "docs": "docs/px4-parameters.md",
       "consumers": [
-        "src/params.py"
+        "src/params.py",
+        "src/px4_params/catalog.py"
       ],
-      "notes": "Prevents stale/unused metadata cache growth.",
+      "notes": "Maximum number of reference files kept after a successful refresh.",
       "owner": "px4"
     },
     {

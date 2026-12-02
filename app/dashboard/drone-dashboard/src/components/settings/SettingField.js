@@ -1,6 +1,13 @@
 import React, { useId } from 'react';
 import { inheritedLabel, isNumericSetting, normalizeSettingValue } from '../../utilities/environmentSettings';
 
+function boundLabel(value) {
+  const denominator = 1 / value;
+  const fraction = `1/${denominator}`;
+  const decimal = String(value);
+  return value > 0 && Number.isSafeInteger(denominator) && 1 / denominator === value && fraction.length < decimal.length ? fraction : decimal;
+}
+
 export default function SettingField({ entry, label = entry.title, value, onChange, inherit = false, disabled = false, autoFocus = false }) {
   const id = useId();
   if (entry.value_type === 'boolean') {
@@ -38,8 +45,9 @@ export default function SettingField({ entry, label = entry.title, value, onChan
   const numeric = isNumericSetting(entry);
   const inherited = inherit && value == null;
   const range = [
-    entry.exclusive_minimum != null && `Greater than ${entry.exclusive_minimum}`,
-    entry.maximum != null && `At most ${entry.maximum}`,
+    entry.minimum != null && `At least ${boundLabel(entry.minimum)}`,
+    entry.exclusive_minimum != null && `Greater than ${boundLabel(entry.exclusive_minimum)}`,
+    entry.maximum != null && `At most ${boundLabel(entry.maximum)}`,
   ].filter(Boolean).join(' · ');
   return (
     <div className="environments-page__field">
@@ -52,6 +60,7 @@ export default function SettingField({ entry, label = entry.title, value, onChan
       <input id={id} type={numeric ? 'number' : 'text'} step={numeric ? (entry.value_type === 'float' ? 'any' : '1') : undefined}
         value={inherited ? entry.default ?? '' : value ?? ''} disabled={disabled || inherited}
         required={inherit && numeric && !inherited} autoFocus={autoFocus}
+        min={numeric ? entry.minimum ?? undefined : undefined}
         max={numeric ? entry.maximum ?? undefined : undefined}
         aria-describedby={range ? `${id}-range` : undefined}
         placeholder={entry.default != null ? `Default: ${entry.default}` : 'Set value'}

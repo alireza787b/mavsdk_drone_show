@@ -1,6 +1,9 @@
 """Reviewed native settings using isolated processes' identity inputs and local ASGI requests."""
 
 import json
+import os
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -76,6 +79,57 @@ def test_native_review_partial_save_keeps_baseline_secret_and_default_distinct(c
     assert path.read_bytes() == original + b"\nMDS_LOG_MAX_SIZE_MB=100\n"
     noop = client.patch(DRONE_ENV_ROUTE, json=review(client, **{SIZE: 100})).json()
     assert noop["changes"] == [] and not noop["restart_required"]
+
+
+def test_reviewed_docs_cache_preferences_read_back_on_next_start(companion):
+    client, path, _, _ = companion
+    ttl = "MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS"
+    maximum = "MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES"
+    original = "# existing node settings\n"
+    path.write_text(original)
+
+    # Import Params in a new process; the running process already imported it.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("MDS_")}
+    env.update(MDS_LOCAL_ENV_FILE=str(path), MDS_MODE="sitl", MDS_LOG_DIR=str(path.parent / "logs"),
+               MDS_DEPLOYMENT_PROFILE_FILE=str(path.parent / "deployment.json"))
+    script = (
+        "import json; from src.params import Params; "
+        "print(json.dumps([Params.PX4_PARAMETER_METADATA_CACHE_TTL_DAYS, "
+        "Params.PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES]))"
+    )
+
+    def next_start():
+        result = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True,
+                                text=True, check=True, timeout=20)
+        return json.loads(result.stdout)
+
+    assert next_start() == [14.0, 4]
+    req = review(client, **{ttl: 0.5, maximum: 2})
+    for invalid in ({ttl: 0.01, maximum: 2}, {ttl: 0.5, maximum: 0}, {ttl: 0.5, maximum: 1.5}):
+        for dry_run in (True, False):
+            assert client.patch(DRONE_ENV_ROUTE, json=dict(req, updates=invalid, dry_run=dry_run)).status_code == 422
+            assert path.read_text() == original
+
+    preview = client.patch(DRONE_ENV_ROUTE, json=dict(req, dry_run=True))
+    assert preview.status_code == 200 and path.read_text() == original
+    assert preview.json()["changes"] == [
+        dict(name=ttl, before=None, before_present=False, after="0.5"),
+        dict(name=maximum, before=None, before_present=False, after="2"),
+    ]
+    assert preview.json()["apply_actions"] == ["restart_node_service"]
+    assert preview.json()["restart_required"]
+
+    saved = client.patch(DRONE_ENV_ROUTE, json=req)
+    assert saved.status_code == 200
+    assert saved.json()["changed_keys"] == [ttl, maximum]
+    assert saved.json()["revision"] != req["expected_revision"]
+    assert saved.json()["restart_required"]
+    assert path.read_text().startswith(original)
+    snapshot = client.get(DRONE_ENV_ROUTE).json()
+    assert snapshot["revision"] == saved.json()["revision"]
+    entries = {item["name"]: item for item in snapshot["values"]}
+    assert [entries[key]["value"] for key in (ttl, maximum)] == ["0.5", "2"]
+    assert next_start() == [0.5, 2]
 
 
 def test_retired_logging_key_is_preserved_and_excluded_from_reviewed_writes(companion):

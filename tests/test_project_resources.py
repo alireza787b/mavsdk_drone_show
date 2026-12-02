@@ -297,7 +297,7 @@ def test_preset_adds_declared_numeric_fields_without_key_specific_parsing(tmp_pa
         {**template, "name": "RATIO", "domain": "system", "value_type": "float", "default": 0.5,
          "exclusive_minimum": 0, "allowed_values": []},
         {**template, "name": "HOURS", "domain": "runtime", "value_type": "duration_hours",
-         "default": 1, "allowed_values": []},
+         "default": 1, "minimum": 1, "allowed_values": []},
     ]
     path = tmp_path / "registry.json"
     path.write_text(json.dumps({"version": 1, "groups": {"demo_count": "Demo group", "system": "System", "runtime": "Another group"},
@@ -306,14 +306,15 @@ def test_preset_adds_declared_numeric_fields_without_key_specific_parsing(tmp_pa
     metadata = {row["name"]: row for row in settings_preset.preset_settings()}
     assert metadata["COUNT"]["exclusive_minimum"] == -1 and metadata["COUNT"]["default"] == "0"
     assert metadata["COUNT"]["group_label"] == "Demo group" and metadata["HOURS"]["group_label"] == "Another group"
+    assert metadata["HOURS"]["minimum"] == 1
     assert metadata["HOURS"]["value_type"] == "duration_hours" and metadata["RATIO"]["domain"] == "system"
 
     def validated(entries):
         return validate_resource("settings-preset", {**settings_preset.empty_settings_preset(), "entries": entries})
 
-    assert validated({"COUNT": 0, "RATIO": 1.5, "HOURS": "02"})["entries"] == {
-        "COUNT": "0", "RATIO": "1.5", "HOURS": "2",
+    assert validated({"COUNT": 0, "RATIO": 1.5, "HOURS": "01"})["entries"] == {
+        "COUNT": "0", "RATIO": "1.5", "HOURS": "1",
     }
-    for bad in ({"COUNT": -1}, {"COUNT": True}, {"HOURS": 0.5}, {"RATIO": "inf"}, {"RATIO": 0}, {"RATIO": None}):
+    for bad in ({"COUNT": -1}, {"COUNT": True}, {"HOURS": 0}, {"HOURS": 0.5}, {"RATIO": "inf"}, {"RATIO": 0}, {"RATIO": None}):
         with pytest.raises(ValueError):
             validated(bad)

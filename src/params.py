@@ -6,6 +6,7 @@ from pathlib import Path
 
 from mds_logging import get_logger
 from src.settings.deployment_profile import load_deployment_profile
+from src.settings.env_registry import shipped_setting
 from src.settings.runtime import preload_local_env, resolve_runtime_mode
 from src.mission_timing import resolve_show_preparation_seconds
 from src.drone_api_routes import (
@@ -52,6 +53,11 @@ def _safe_float(value: str, default: float) -> float:
     except (ValueError, TypeError):
         logger.warning(f"Invalid float value '{value}', using default {default}")
         return default
+
+
+def _registered_env_number(name, parse):
+    default = shipped_setting(name).default
+    return parse(os.environ.get(name, default), default)
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -435,9 +441,9 @@ class Params:
     PX4_PARAMETER_METADATA_CATALOG_PATHS = os.environ.get("MDS_PX4_PARAMETER_METADATA_CATALOG_PATHS", "")
     PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED = _env_flag("MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED", True)
     PX4_PARAMETER_METADATA_CACHE_DIR = os.environ.get("MDS_PX4_PARAMETER_METADATA_CACHE_DIR", "~/.cache/mds/px4-param-docs")
-    PX4_PARAMETER_METADATA_CACHE_TTL_DAYS = _safe_float(os.environ.get("MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS", "14"), 14.0)
+    PX4_PARAMETER_METADATA_CACHE_TTL_DAYS = _registered_env_number("MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS", _safe_float)
     PX4_PARAMETER_METADATA_FETCH_TIMEOUT_SEC = _safe_float(os.environ.get("MDS_PX4_PARAMETER_METADATA_FETCH_TIMEOUT_SEC", "2.5"), 2.5)
-    PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES = _safe_int(os.environ.get("MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES", "4"), 4)
+    PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES = _registered_env_number("MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES", _safe_int)
     PX4_PARAMETER_PROFILE_DIR = os.environ.get("MDS_PX4_PARAMETER_PROFILE_DIR", "resources/px4_param_profiles")
     PX4_PARAMETER_STATE_MAX_BYTES = _safe_int(os.environ.get("MDS_PX4_PARAMETER_STATE_MAX_BYTES", "67108864"), 67108864)
     PX4_PARAMETER_REVIEW_MAX_AGE_SEC = _safe_float(os.environ.get("MDS_PX4_PARAMETER_REVIEW_MAX_AGE_SEC", "300"), 300.0)

@@ -1899,6 +1899,7 @@ class EnvRegistryEntryResponse(BaseModel):
     apply_action: str = Field(..., description="Concrete apply action for automation")
     project_portable: bool = Field(False, description="Eligible for explicit inclusion in a project settings preset")
     params_attribute: Optional[str] = Field(None, description="Documented attribute name on the MDS Params class")
+    minimum: Optional[float] = Field(None, description="Smallest allowed numeric value")
     exclusive_minimum: Optional[float] = Field(None, description="Value must exceed this numeric bound when supplied")
     maximum: Optional[float] = Field(None, description="Largest allowed numeric value")
     allowed_values: List[Any] = Field(default_factory=list, description="Allowed values when constrained")
@@ -1924,6 +1925,7 @@ class RuntimeEnvEntryResponse(BaseModel):
     """Saved env value paired with registry metadata."""
 
     params_attribute: Optional[str] = Field(None, description="Documented attribute name on the MDS Params class")
+    minimum: Optional[float] = Field(None, description="Smallest allowed numeric value")
     exclusive_minimum: Optional[float] = Field(None, description="Value must exceed this numeric bound when supplied")
     maximum: Optional[float] = Field(None, description="Largest allowed numeric value")
     name: str = Field(..., description="Canonical env key")

@@ -22,7 +22,7 @@ def preset_settings(scope="node"):
         {"name": entry.name, "title": entry.title, "domain": entry.domain, "value_type": entry.value_type,
          "group_label": registry.group_label(entry.domain), "default": coerce_value(entry, entry.default, canonical_choices=True),
          "allowed_values": [coerce_value(entry, choice, canonical_choices=True) for choice in entry.allowed_values],
-         "exclusive_minimum": entry.exclusive_minimum, "maximum": entry.maximum, "params_attribute": entry.params_attribute}
+         "minimum": entry.minimum, "exclusive_minimum": entry.exclusive_minimum, "maximum": entry.maximum, "params_attribute": entry.params_attribute}
         for entry in registry.list_entries(scope=scope) if entry.project_portable
     ]
 

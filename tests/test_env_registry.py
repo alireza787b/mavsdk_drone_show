@@ -184,3 +184,26 @@ def test_portability_is_opt_in_and_checked_against_native_registry_rules():
             EnvRegistryEntry.from_dict({**template, **override})
     del template["project_portable"]
     assert not EnvRegistryEntry.from_dict(template).project_portable
+
+
+def test_numeric_minimum_is_inclusive_and_validates_registry_metadata():
+    from src.settings.env_registry import EnvRegistryEntry
+    from src.settings.env_status import build_env_value_payload
+
+    template = load_env_registry().require("MDS_LOG_LEVEL").to_public_dict()
+    numeric = {**template, "value_type": "float", "allowed_values": [], "default": 0.5, "minimum": 0.5}
+    entry = EnvRegistryEntry.from_dict(numeric)
+    assert coerce_value(entry, 0.5) == "0.5"
+    assert entry.to_public_dict()["minimum"] == 0.5
+    assert build_env_value_payload(entry, {})["minimum"] == 0.5
+    assert coerce_value(EnvRegistryEntry.from_dict({**numeric, "maximum": 0.5}), 0.5) == "0.5"
+    for value in (0.49, None, "", False, float("inf")):
+        with pytest.raises(EnvRegistryError):
+            coerce_value(entry, value)
+    for override in (
+        {"minimum": "0.5"}, {"minimum": False}, {"minimum": float("nan")},
+        {"minimum": 1}, {"maximum": 0}, {"exclusive_minimum": 0},
+        {"value_type": "string"}, {"value_type": "boolean"},
+    ):
+        with pytest.raises(EnvRegistryError):
+            EnvRegistryEntry.from_dict({**numeric, **override})

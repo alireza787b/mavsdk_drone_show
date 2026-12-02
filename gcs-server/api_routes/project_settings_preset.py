@@ -23,6 +23,7 @@ class PortableSettingInfo(BaseModel):
     default: str
     value_type: str
     allowed_values: list[str]
+    minimum: float | None = None
     exclusive_minimum: float | None = None
     maximum: float | None = None
     params_attribute: str | None = None

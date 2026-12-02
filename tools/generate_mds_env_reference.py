@@ -66,6 +66,8 @@ def _entry_detail_lines(entry: EnvRegistryEntry) -> list[str]:
         lines.append("- May be included in a portable project settings preset.")
     if entry.params_attribute:
         lines.append(f"- MDS Params attribute: `Params.{entry.params_attribute}`")
+    if entry.minimum is not None:
+        lines.append(f"- Values must be at least `{entry.minimum}`.")
     if entry.exclusive_minimum is not None:
         lines.append(f"- Values must be greater than `{entry.exclusive_minimum}`.")
     if entry.maximum is not None:

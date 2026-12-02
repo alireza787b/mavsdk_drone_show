@@ -1,10 +1,14 @@
 import os
 import time
 from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
 
 from src.px4_param_models import Px4ParamMetadataSource
 from src.settings.env_registry import load_env_registry
 from src.px4_params.catalog import (
+    Px4ParamCatalogEntry,
     _coerce_int,
     _coerce_number,
     _docs_cache_path,
@@ -128,6 +132,48 @@ def test_catalog_paths_accept_documented_commas_and_legacy_path_separator(tmp_pa
         value = f" {first}{separator} {second} "
         assert _normalize_configured_paths(value) == [str(first), str(second)]
         assert resolve_px4_param_catalog_path(SimpleNamespace(PX4_PARAMETER_METADATA_CATALOG_PATHS=value)) == second
+
+
+@pytest.mark.parametrize(("ttl_days", "fresh_for"), [
+    (1 / 24, 3600), (0.01, 3600), (-1, 3600), (0, 14 * 86400), (1.5, 36 * 3600),
+])
+def test_docs_cache_reuses_through_expiry_then_refreshes(monkeypatch, tmp_path, ttl_days, fresh_for):
+    now = int(time.time())
+    monkeypatch.setattr(time, "time", lambda: now)
+    entries = {"EXAMPLE": Px4ParamCatalogEntry(name="EXAMPLE", short_description="Updated")}
+    fetch = Mock(return_value=entries)
+    monkeypatch.setattr("src.px4_params.catalog._fetch_and_parse_docs_reference", fetch)
+    params = SimpleNamespace(PX4_PARAMETER_METADATA_CACHE_DIR=str(tmp_path), PX4_PARAMETER_METADATA_CACHE_TTL_DAYS=ttl_days)
+    load_px4_docs_reference_catalog_index(params)
+    fetch.reset_mock()
+    path, = tmp_path.glob("parameter_reference_*.json")
+    os.utime(path, (now - fresh_for, now - fresh_for))
+    assert load_px4_docs_reference_catalog_index(params)["EXAMPLE"].short_description == "Updated"
+    fetch.assert_not_called()
+    now += 1
+    assert load_px4_docs_reference_catalog_index(params) == entries
+    fetch.assert_called_once()
+
+
+@pytest.mark.parametrize(("capacity", "kept"), [(2, 2), (0, 4), (-2, 1), (10**310, 5)])
+def test_docs_cache_prunes_by_effective_capacity_after_refresh(monkeypatch, tmp_path, capacity, kept):
+    now = int(time.time())
+    old_files = []
+    for index in range(4):
+        path = tmp_path / f"parameter_reference_{index}.json"
+        path.write_text("{}")
+        os.utime(path, (now - index - 1, now - index - 1))
+        old_files.append(path)
+    unrelated = tmp_path / "settings.json"
+    unrelated.write_text("{}")
+    monkeypatch.setattr("src.px4_params.catalog._fetch_and_parse_docs_reference",
+                        Mock(return_value={"EXAMPLE": Px4ParamCatalogEntry(name="EXAMPLE")}))
+    params = SimpleNamespace(PX4_PARAMETER_METADATA_CACHE_DIR=str(tmp_path), PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES=capacity,
+                             PX4_PARAMETER_METADATA_CACHE_TTL_DAYS=1e308)
+    assert "EXAMPLE" in load_px4_docs_reference_catalog_index(params)
+    assert [path for path in old_files if path.exists()] == old_files[:kept - 1]
+    assert len(list(tmp_path.glob("parameter_reference_*.json"))) == kept
+    assert unrelated.is_file()
 
 
 def test_reference_numeric_metadata_never_contains_nonfinite_or_truncated_integers():

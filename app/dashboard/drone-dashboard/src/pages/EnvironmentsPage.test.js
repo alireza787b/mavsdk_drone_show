@@ -527,7 +527,7 @@ describe('EnvironmentsPage', () => {
 
     test('renders a new registry group and numeric setting, including explicit zero and numeric receipt formatting', async () => {
       const reading = { name: 'MDS_SAMPLE_OFFSET', title: 'Reading offset', domain: 'weather', group_label: 'Weather station',
-        value_type: 'float', default: '1.0', exclusive_minimum: -1, allowed_values: [] };
+        value_type: 'float', default: '1.0', minimum: 0, allowed_values: [] };
       const weather = { ...baseline, settings: [reading] };
       mockGetProjectSettingsPreset.mockResolvedValueOnce({ data: weather });
       mockSaveProjectSettingsPreset.mockResolvedValueOnce({ data: {
@@ -537,6 +537,8 @@ describe('EnvironmentsPage', () => {
       const group = within(await screen.findByRole('region', { name: 'Weather station' }));
       const input = group.getByRole('spinbutton', { name: 'Reading offset' });
       expect(input).toBeDisabled();
+      expect(input).toHaveAttribute('min', '0');
+      expect(group.getByText('At least 0')).toBeVisible();
       fireEvent.click(group.getByRole('checkbox', { name: 'Inherit Reading offset' }));
       fireEvent.change(input, { target: { value: '-1' } });
       fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));

@@ -54,6 +54,7 @@ class DroneEnvEntryResponse(BaseModel):
     restart_required: str
     apply_action: str
     params_attribute: Optional[str] = None
+    minimum: Optional[float] = None
     exclusive_minimum: Optional[float] = None
     maximum: Optional[float] = None
     allowed_values: List[Any] = Field(default_factory=list)

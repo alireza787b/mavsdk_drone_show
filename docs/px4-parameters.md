@@ -189,10 +189,13 @@ Configuration:
   when no local catalog is found; default `true`
 - `MDS_PX4_PARAMETER_METADATA_CACHE_DIR`: local cache directory; default
   `~/.cache/mds/px4-param-docs`
-- `MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS`: fresh-cache window; default `14`
+- `MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS` sets how long a reference file stays fresh. The default is 14 days and the minimum is one hour (1/24 day).
 - `MDS_PX4_PARAMETER_METADATA_FETCH_TIMEOUT_SEC`: fetch timeout; default `2.5`
-- `MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES`: maximum retained docs-cache
-  files; default `4`
+- `MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES` limits the reference files retained after a successful refresh. The default is 4 and the minimum is 1.
+
+To transfer either preference, open **Fleet → Settings → Project preset → Aircraft preferences → PX4**. Export the reviewed choices or include them in a project backup. On an installed companion, review the exported profile under **Fleet nodes** and restart the companion service to use the new values. The cache directory and downloaded reference files stay on that host.
+
+For older installation files, zero uses the shipped default. A positive freshness window shorter than an hour, or a negative age or file count, uses the corresponding minimum. New saves enforce these limits during review.
 
 ### Caching Guidance
 

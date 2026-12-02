@@ -52,6 +52,7 @@ class EnvRegistryEntry:
     consumers: tuple[str, ...] = ()
     notes: str = ""
     owner: str = "platform"
+    minimum: float | None = None
     exclusive_minimum: float | None = None
     maximum: float | None = None
     params_attribute: str | None = None
@@ -94,6 +95,7 @@ class EnvRegistryEntry:
             source_of_truth=str(payload["source_of_truth"]),
             value_type=str(payload["value_type"]),
             default=payload.get("default"),
+            minimum=payload.get("minimum"),
             exclusive_minimum=payload.get("exclusive_minimum"),
             maximum=payload.get("maximum"),
             params_attribute=payload.get("params_attribute"),
@@ -128,6 +130,12 @@ class EnvRegistryEntry:
             not isinstance(self.params_attribute, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", self.params_attribute)
         ):
             raise EnvRegistryError(f"{self.name}: params_attribute must be a public attribute name")
+        if self.minimum is not None:
+            if (self.value_type not in {"integer", "duration_hours", "float"}
+                    or type(self.minimum) not in (int, float) or not math.isfinite(self.minimum)):
+                raise EnvRegistryError(f"{self.name}: minimum requires a finite numeric bound")
+            if self.exclusive_minimum is not None:
+                raise EnvRegistryError(f"{self.name}: minimum and exclusive minimum cannot both be set")
         if self.exclusive_minimum is not None:
             if (self.value_type not in {"integer", "duration_hours", "float"}
                     or type(self.exclusive_minimum) not in (int, float)
@@ -136,6 +144,7 @@ class EnvRegistryEntry:
         if self.maximum is not None:
             if (self.value_type not in {"integer", "duration_hours", "float"}
                     or type(self.maximum) not in (int, float) or not math.isfinite(self.maximum)
+                    or (self.minimum is not None and self.maximum < self.minimum)
                     or (self.exclusive_minimum is not None and self.maximum <= self.exclusive_minimum)):
                 raise EnvRegistryError(f"{self.name}: invalid numeric maximum")
         if self.ui_visibility not in VALID_UI_VISIBILITIES:
@@ -176,6 +185,7 @@ class EnvRegistryEntry:
             "value_type": self.value_type,
             "default": redact_value(self, self.default),
             **({"params_attribute": self.params_attribute} if self.params_attribute is not None else {}),
+            **({"minimum": self.minimum} if self.minimum is not None else {}),
             **({"exclusive_minimum": self.exclusive_minimum} if self.exclusive_minimum is not None else {}),
             **({"maximum": self.maximum} if self.maximum is not None else {}),
             "secret": self.secret,
@@ -277,7 +287,7 @@ def coerce_value(entry: EnvRegistryEntry, value: Any, *, canonical_choices: bool
     if entry.secret:
         raise EnvRegistryError(f"{entry.name} is a raw secret and cannot be written through env APIs")
 
-    if value is None and entry.exclusive_minimum is None and entry.maximum is None:
+    if value is None and entry.minimum is None and entry.exclusive_minimum is None and entry.maximum is None:
         return ""
     if not isinstance(value, (str, bool, int, float)):
         raise EnvRegistryError(f"{entry.name} requires a single value")
@@ -312,8 +322,10 @@ def coerce_value(entry: EnvRegistryEntry, value: Any, *, canonical_choices: bool
     else:
         coerced = str(value).strip()
 
-    if entry.exclusive_minimum is not None or entry.maximum is not None:
+    if entry.minimum is not None or entry.exclusive_minimum is not None or entry.maximum is not None:
         number = float(coerced) if entry.value_type == "float" else int(coerced)
+        if entry.minimum is not None and number < entry.minimum:
+            raise EnvRegistryError(f"{entry.name} must be at least {entry.minimum}")
         if entry.exclusive_minimum is not None and number <= entry.exclusive_minimum:
             raise EnvRegistryError(f"{entry.name} must be greater than {entry.exclusive_minimum}")
         if entry.maximum is not None and number > entry.maximum:
@@ -404,3 +416,8 @@ def load_env_registry(path: str | Path | None = None) -> EnvRegistry:
 
 def reset_env_registry_cache() -> None:
     _load_env_registry_cached.cache_clear()
+
+
+def shipped_setting(name: str) -> EnvRegistryEntry:
+    """Read the release definition independently of any host registry override."""
+    return load_env_registry(DEFAULT_ENV_REGISTRY_PATH).require(name)

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from src.px4_param_models import Px4ParamMetadataSource
+from src.settings.env_registry import shipped_setting
 
 
 @dataclass(frozen=True)
@@ -72,16 +73,17 @@ def load_px4_docs_reference_catalog_index(params: Any) -> dict[str, Px4ParamCata
     cache_dir = _safe_cache_dir(
         getattr(params, "PX4_PARAMETER_METADATA_CACHE_DIR", "~/.cache/mds/px4-param-docs")
     )
-    ttl_days = _coerce_number(getattr(params, "PX4_PARAMETER_METADATA_CACHE_TTL_DAYS", 14)) or 14
+    age = shipped_setting("MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS")
+    capacity = shipped_setting("MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES")
+    # Older local.env files can contain zero (inherit) or values below the supported floor.
+    ttl_days = max(age.minimum, _coerce_number(getattr(params, age.params_attribute, None)) or age.default)
     timeout_raw = _coerce_number(getattr(params, "PX4_PARAMETER_METADATA_FETCH_TIMEOUT_SEC", 2.5)) or 2.5
-    max_entries_raw = _coerce_int(getattr(params, "PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES", 4)) or 4
-    ttl_sec = max(3600, int(float(ttl_days) * 86400))
     timeout_sec = max(0.5, float(timeout_raw))
-    max_entries = max(1, int(max_entries_raw))
+    max_entries = max(capacity.minimum, _coerce_int(getattr(params, capacity.params_attribute, None)) or capacity.default)
     cache_path = _docs_cache_path(cache_dir, version, url)
 
     cached = _load_docs_cache_file(cache_path)
-    if cached and time.time() - cache_path.stat().st_mtime <= ttl_sec:
+    if cached and (time.time() - cache_path.stat().st_mtime) / 86400 <= ttl_days:
         return cached
 
     if _online_fetch_backoff_active():
@@ -98,7 +100,7 @@ def load_px4_docs_reference_catalog_index(params: Any) -> dict[str, Px4ParamCata
         return cached or {}
 
     _write_docs_cache_file(cache_path, url=url, version=version, entries=entries)
-    _prune_docs_cache(cache_dir, max_entries=max_entries, ttl_sec=ttl_sec)
+    _prune_docs_cache(cache_dir, max_entries=max_entries, ttl_days=ttl_days)
     return entries
 
 
@@ -408,7 +410,7 @@ def _write_docs_cache_file(
     tmp_path.replace(path)
 
 
-def _prune_docs_cache(cache_dir: Path, *, max_entries: int, ttl_sec: int) -> None:
+def _prune_docs_cache(cache_dir: Path, *, max_entries: int, ttl_days: float) -> None:
     try:
         candidates = sorted(
             cache_dir.glob("parameter_reference_*.json"),
@@ -422,7 +424,8 @@ def _prune_docs_cache(cache_dir: Path, *, max_entries: int, ttl_sec: int) -> Non
     for index, path in enumerate(candidates):
         try:
             too_many = index >= max_entries
-            too_old = now - path.stat().st_mtime > ttl_sec * 2
+            age_days = (now - path.stat().st_mtime) / 86400
+            too_old = age_days > 2 * ttl_days
             if too_many or too_old:
                 path.unlink(missing_ok=True)
         except OSError:
@@ -460,6 +463,8 @@ def _strip_invisible_text(value: str) -> str:
 
 
 def _coerce_int(raw_value: Any) -> int | None:
+    if type(raw_value) is int:
+        return raw_value
     if raw_value is None or raw_value == "":
         return None
     try:

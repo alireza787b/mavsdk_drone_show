@@ -59,6 +59,7 @@ export function normalizeSettingValue(entry, value) {
     if (!syntax.test(text) || isUnsafeSettingInteger(entry, value)) return null;
     const number = integer ? BigInt(text) : Number(text);
     if (!integer && !Number.isFinite(number)) return null;
+    if (entry.minimum != null && number < entry.minimum) return null;
     if (entry.exclusive_minimum != null && number <= entry.exclusive_minimum) return null;
     if (entry.maximum != null && number > entry.maximum) return null;
     text = String(number);

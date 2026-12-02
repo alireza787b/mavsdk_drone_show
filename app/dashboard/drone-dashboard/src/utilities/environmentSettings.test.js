@@ -32,3 +32,12 @@ test.each(['constructor', 'toString', '__proto__'])('treats a new group identifi
   expect(groupLabel(entry)).toBe(domain);
   expect(groupLabel({ ...entry, group_label: 'Weather station' })).toBe('Weather station');
 });
+
+test('inclusive minimum accepts equal values and rejects values below the bound', () => {
+  const count = { value_type: 'integer', minimum: 1 };
+  expect(normalizeSettingValue(count, '1')).toBe('1');
+  expect(normalizeSettingValue(count, '0')).toBeNull();
+  const ratio = { value_type: 'float', minimum: 1 / 24 };
+  expect(normalizeSettingValue(ratio, String(1 / 24))).toBe(String(1 / 24));
+  expect(normalizeSettingValue(ratio, '0.04')).toBeNull();
+});

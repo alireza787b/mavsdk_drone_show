@@ -50,3 +50,11 @@ test('a numeric choice dropdown selects the registry spelling of the current val
   userEvent.selectOptions(field, '1.0');
   expect(onChange).toHaveBeenCalledWith('1.0');
 });
+
+test('a fractional day limit is readable and retains its exact native input bound', () => {
+  const entry = { title: 'Description cache age (days)', value_type: 'float', minimum: 1 / 24 };
+  render(<SettingField entry={entry} value="1" onChange={jest.fn()} />);
+  const field = screen.getByRole('spinbutton', { name: entry.title });
+  expect(field).toHaveAttribute('min', String(1 / 24));
+  expect(field).toHaveAccessibleDescription('At least 1/24');
+});
