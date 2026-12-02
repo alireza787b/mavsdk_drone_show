@@ -514,11 +514,16 @@ def test_management_router_env_registry_and_gcs_env(monkeypatch, tmp_path):
 
     assert registry_response.status_code == 200
     registry_data = registry_response.json()
+    registry_entries = {entry["name"]: entry for entry in registry_data["entries"]}
+    assert registry_entries["MDS_ULOG_DOWNLOAD_MAX_JOBS"]["params_attribute"] == "ULOG_DOWNLOAD_MAX_JOBS"
     assert registry_data["version"] >= 1
     assert any(entry["name"] == "MDS_AUTH_ENABLED" for entry in registry_data["entries"])
 
     assert env_response.status_code == 200
     env_data = env_response.json()
+    port = next(entry for entry in env_data["values"] if entry["name"] == "MDS_GCS_API_PORT")
+    assert port["params_attribute"] == "gcs_api_port"
+    assert port.get("effective_value") is None
     assert env_data["config_path"] == str(gcs_env)
     assert "MDS_GCS_API_TOKEN" in env_data["unknown_keys"]
     assert "GCS_PORT" in env_data["deprecated_keys"]

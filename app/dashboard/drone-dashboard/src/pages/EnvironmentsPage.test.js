@@ -2,6 +2,11 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
+const mockConfigObservation = jest.fn();
+jest.mock('../contexts/ObservationContext', () => ({
+  useObservationResource: (name) => name === 'config' ? mockConfigObservation() : { response: null },
+}));
+
 const mockGetEnvRegistryResponse = jest.fn();
 const mockGetGcsEnvResponse = jest.fn();
 const mockGetUnifiedGitStatusResponse = jest.fn();
@@ -263,6 +268,7 @@ function renderPage() {
 describe('EnvironmentsPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockConfigObservation.mockReturnValue({ response: null });
     URL.createObjectURL = jest.fn(() => 'blob:env-profile');
     URL.revokeObjectURL = jest.fn();
     HTMLAnchorElement.prototype.click = jest.fn();
@@ -337,6 +343,45 @@ describe('EnvironmentsPage', () => {
     expect(screen.getByText('Dashboard auth')).toBeInTheDocument();
     expect(screen.queryByText('Auth users file')).not.toBeInTheDocument();
     expect(screen.getByText(/unregistered keys/i)).toBeInTheDocument();
+  });
+
+  test('finds advanced titles and verified Params names only in the selected target with Advanced off', async () => {
+    const port = { ...timeoutEntry, name: 'MDS_GCS_API_PORT', params_attribute: 'gcs_api_port', title: 'GCS API port', ui_visibility: 'operator' };
+    const jobs = { ...nodeLog, name: 'MDS_ULOG_DOWNLOAD_MAX_JOBS', params_attribute: 'ULOG_DOWNLOAD_MAX_JOBS', title: 'Raw ULog staged-job limit', ui_visibility: 'advanced' };
+    mockGetGcsEnvResponse.mockResolvedValueOnce({ data: { ...envPayload, values: [...envPayload.values, port] } });
+    mockGetFleetNodeEnvResponse.mockResolvedValueOnce({ data: { ...nodeEnvPayload, values: [
+      ...nodeEnvPayload.values, nodeLog, jobs,
+      { ...jobs, name: 'MDS_OLD_JOBS', title: 'Retired ULog jobs', params_attribute: 'OLD_JOBS', deprecated: true },
+      { ...jobs, name: 'MDS_HIDDEN_JOBS', title: 'Internal ULog jobs', params_attribute: 'HIDDEN_JOBS', ui_visibility: 'hidden' },
+      { ...jobs, name: 'MDS_PRIVATE_JOBS', title: 'Private ULog credential', params_attribute: 'PRIVATE_JOBS', secret: true },
+      { ...jobs, name: 'MDS_DIAGNOSTIC_JOBS', title: 'Diagnostic ULog samples', ui_visibility: 'diagnostic' },
+    ] } });
+    renderPage();
+    await screen.findByText('Runtime mode');
+    const search = (value) => fireEvent.change(screen.getByRole('textbox', { name: 'Search' }), { target: { value } });
+    search('Params.GCS_API_PORT');
+    expect(screen.getByRole('button', { name: 'Edit MDS_GCS_API_PORT' })).toBeVisible();
+    search('Params.ULOG_DOWNLOAD_MAX_JOBS');
+    expect(screen.queryByText(jobs.title)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fleet nodes' }));
+    expect(await screen.findByRole('button', { name: 'Edit MDS_ULOG_DOWNLOAD_MAX_JOBS' })).toBeVisible();
+    search('');
+    expect(screen.queryByText(jobs.title)).not.toBeInTheDocument();
+    for (const key of ['ULOG_DOWNLOAD_MAX_JOBS', 'MDS_ULOG_DOWNLOAD_MAX_JOBS', 'params.ulog_download_max_jobs', 'staged-job', 'ULog']) {
+      search(key);
+      expect(screen.getByRole('button', { name: 'Edit MDS_ULOG_DOWNLOAD_MAX_JOBS' })).toBeVisible();
+    }
+    expect(screen.queryByText('Retired ULog jobs')).not.toBeInTheDocument();
+    expect(screen.queryByText('Internal ULog jobs')).not.toBeInTheDocument();
+    expect(screen.queryByText('Private ULog credential')).not.toBeInTheDocument();
+    expect(screen.queryByText('Diagnostic ULog samples')).not.toBeInTheDocument();
+    for (const query of ['ULOG_DOWNLOAD_MAX', 'Params.ulog_download_max', 'Params.LOG_LEVEL', 'Params.gcs_api_port', 'Params.OLD_JOBS', 'MDS_HIDDEN_JOBS', 'Params.PRIVATE_JOBS', 'DIAGNOSTIC_JOBS']) {
+      search(query);
+      expect(screen.getByText('No matching settings')).toBeVisible();
+    }
+    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'false');
+    expect(mockGetFleetNodeEnvResponse.mock.calls).toEqual([['1', { params: { include_hidden: false } }]]);
+    expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
   });
 
   test('keeps target, group, saved value, and row action accessible when filtering', async () => {
@@ -508,12 +553,51 @@ describe('EnvironmentsPage', () => {
     expect(mockUpdateGcsEnvResponse).not.toHaveBeenCalled();
   });
 
+  test('uses the configured operator name across picker, review and receipt, anchored to hardware', async () => {
+    mockGetUnifiedGitStatusResponse.mockResolvedValueOnce({ data: { git_status: {
+      11: { ...fleetPayload.git_status[1], hw_id: '11', pos_id: 1 },
+      12: { ...fleetPayload.git_status[1], hw_id: '12', pos_id: 2 },
+      13: { ...fleetPayload.git_status[1], hw_id: '13', pos_id: 3 },
+      14: { ...fleetPayload.git_status[1], hw_id: '14', pos_id: 4 },
+      15: { pos_id: 15 },
+    } } });
+    mockConfigObservation.mockReturnValue({ response: { data: [
+      { hw_id: 1, pos_id: 11, callsign: 'Different aircraft' },
+      { hw_id: 12, pos_id: 2, callsign: 'Scout' },
+      { hw_id: 13, pos_id: 3, display_name: 'SCOUT' },
+      { hw_id: 14, pos_id: 4, callsign: 'Kestrel' },
+    ] } });
+    await openNodes();
+    const picker = screen.getByRole('combobox', { name: 'Aircraft' });
+    expect(within(picker).getByRole('option', { name: 'Aircraft 11' })).toHaveValue('11');
+    expect(within(picker).getByRole('option', { name: 'Scout · H12' })).toHaveValue('12');
+    expect(within(picker).getByRole('option', { name: 'SCOUT · H13' })).toHaveValue('13');
+    expect(within(picker).getByRole('option', { name: 'Kestrel' })).toHaveValue('14');
+    expect(within(picker).queryByRole('option', { name: /Different aircraft|Drone 1|Aircraft 15/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings information' }));
+    const information = screen.getByRole('dialog', { name: 'Settings information' });
+    expect(within(information).getByText('Hardware ID')).toBeVisible();
+    expect(within(information).getByText('Show slot')).toBeVisible();
+    expect(within(information).getByText('11')).toBeVisible();
+    expect(within(information).getByText('1')).toBeVisible();
+    fireEvent.click(within(information).getByRole('button', { name: 'Close' }));
+    pickNode('12');
+    await screen.findByText('Log level');
+    importNodeProfile({ MDS_LOG_LEVEL: 'DEBUG' });
+    const dialog = await screen.findByRole('dialog', { name: 'Review settings for Scout · H12' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save selected changes' }));
+    expect(await screen.findByText('Settings saved for Scout · H12. Apply pending.')).toBeVisible();
+    expect(mockPatchFleetNodeEnvResponse).toHaveBeenLastCalledWith('12', {
+      expected_hw_id: '12', expected_revision: 'node-12-v1', updates: { MDS_LOG_LEVEL: 'DEBUG' },
+    });
+  });
+
   test('reviews direct node changes before saving to the original hardware ID and revision', async () => {
     await openNodes();
     fireEvent.click(screen.getByRole('button', { name: 'Edit MDS_CONNECTIVITY_BACKEND' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Value' }), { target: { value: 'none' } });
     fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Review settings for HW 1' });
+    const dialog = await screen.findByRole('dialog', { name: 'Review settings for Aircraft 1' });
     const guarded = { expected_hw_id: '1', expected_revision: 'node-1-v1', updates: { MDS_CONNECTIVITY_BACKEND: 'none' } };
     expect(mockPatchFleetNodeEnvResponse.mock.calls).toEqual([['1', { ...guarded, dry_run: true }]]);
     expect(within(dialog).getByText('smart-wifi-manager')).toBeVisible();
@@ -531,7 +615,7 @@ describe('EnvironmentsPage', () => {
     await screen.findByRole('button', { name: 'Edit MDS_LOG_LEVEL' });
     const updates = { MDS_LOG_LEVEL: 'DEBUG', MDS_CONNECTIVITY_BACKEND: 'none' };
     importNodeProfile(updates);
-    const dialog = await screen.findByRole('dialog', { name: 'Review settings for HW 2' });
+    const dialog = await screen.findByRole('dialog', { name: 'Review settings for Aircraft 2' });
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Include MDS_CONNECTIVITY_BACKEND' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save selected changes' }));
     expect(await screen.findByText(/apply pending/i)).toBeInTheDocument();
@@ -565,7 +649,7 @@ describe('EnvironmentsPage', () => {
     mockGetFleetNodeEnvResponse.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: /fleet nodes/i }));
-    await screen.findByText('Loading settings for HW 1');
+    await screen.findByText('Loading settings for Aircraft 1');
     pickNode('2');
     await screen.findByText('Log level');
     await act(async () => finish({ data: { ...nodeEnvPayload,
@@ -616,10 +700,10 @@ describe('EnvironmentsPage', () => {
     pickNode('2');
     await screen.findByText('Log level');
     importNodeProfile({ MDS_LOG_LEVEL: 'DEBUG' });
-    const dialog = await screen.findByRole('dialog', { name: 'Review settings for HW 2' });
+    const dialog = await screen.findByRole('dialog', { name: 'Review settings for Aircraft 2' });
     mockPatchFleetNodeEnvResponse.mockRejectedValueOnce({ response: { status: 409 } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save selected changes' }));
-    await screen.findByText('Settings changed for HW 2');
+    await screen.findByText('Settings changed for Aircraft 2');
     expect(mockGetFleetNodeEnvResponse.mock.calls.map(([id]) => id)).toEqual(['1', '2', '2']);
     expect(mockPatchFleetNodeEnvResponse).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

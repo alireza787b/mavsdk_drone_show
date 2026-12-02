@@ -38,6 +38,20 @@ def review(client, **updates):
     return dict(expected_hw_id=snapshot["hw_id"], expected_revision=snapshot["revision"], updates=updates)
 
 
+def test_operator_view_get_includes_searchable_advanced_settings_for_this_node(companion):
+    client, _, _, _ = companion
+    response = client.get(DRONE_ENV_ROUTE, params={"include_hidden": "false"})
+    assert response.status_code == 200
+    entries = {item["name"]: item for item in response.json()["values"]}
+    assert entries["MDS_ULOG_DOWNLOAD_MAX_JOBS"]["ui_visibility"] == "advanced"
+    assert entries["MDS_ULOG_DOWNLOAD_MAX_JOBS"]["params_attribute"] == "ULOG_DOWNLOAD_MAX_JOBS"
+    assert entries["MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS"]["params_attribute"] == "PX4_PARAMETER_METADATA_CACHE_TTL_DAYS"
+    assert entries["MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES"]["params_attribute"] == "PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES"
+    assert entries["MDS_LOG_LEVEL"].get("params_attribute") is None
+    assert all(item["scope"] == "node" and item["ui_visibility"] != "hidden" for item in entries.values())
+    assert "MDS_GCS_API_PORT" not in entries
+
+
 def test_native_review_partial_save_keeps_baseline_secret_and_default_distinct(companion):
     client, path, _, _ = companion
     path.write_text(f"# mirror\nMDS_PRIVATE_TEST=test-secret\n{LEVEL}=INFO\nexport {LEVEL}=DEBUG # effective\n")

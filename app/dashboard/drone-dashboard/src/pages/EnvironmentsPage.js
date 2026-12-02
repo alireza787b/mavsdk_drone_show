@@ -33,6 +33,9 @@ import {
   patchFleetNodeEnvResponse,
   updateGcsEnvResponse,
 } from '../services/gcsApiService';
+import { useObservationResource } from '../contexts/ObservationContext';
+import { getDroneOperatorAlias } from '../utilities/dronePresentation';
+import { buildAircraftLabels } from '../utilities/swarmDesignPresentation';
 import '../styles/EnvironmentsPage.css';
 
 const DOMAIN_LABELS = {
@@ -73,6 +76,23 @@ function displayValue(entry) {
     return entry.default === null || entry.default === undefined || entry.default === '' ? 'Unset' : `Default: ${boolLabel(entry.default)}`;
   }
   return entry.value_type === 'boolean' ? boolLabel(entry.value) : String(entry.value);
+}
+
+function filterSettings(entries, query, showAdvanced, domain = 'all') {
+  const text = query.trim().toLowerCase();
+  const qualified = text.startsWith('params.');
+  const attribute = text.slice('params.'.length);
+  return entries.filter((entry) => {
+    if (domain !== 'all' && entry.domain !== domain) return false;
+    const searchableKey = !entry.secret && !entry.deprecated && ['operator', 'advanced'].includes(entry.ui_visibility);
+    if (qualified) return searchableKey && Boolean(attribute) && entry.params_attribute?.toLowerCase() === attribute;
+    const name = entry.name.toLowerCase();
+    if (searchableKey && text && (text === name || `mds_${text}` === name || entry.title?.toLowerCase().includes(text))) return true;
+    if (!showAdvanced && ['advanced', 'diagnostic', 'hidden'].includes(entry.ui_visibility)) return false;
+    if (!text) return true;
+    return [entry.name, entry.title, entry.domain, entry.value_type, entry.notes, entry.docs, displayValue(entry)]
+      .join(' ').toLowerCase().includes(text);
+  });
 }
 
 function valueTone(entry) {
@@ -407,7 +427,7 @@ function NodeEnvPlanner({
   const allowedValues = Array.isArray(selectedEntry?.allowed_values) ? selectedEntry.allowed_values : [];
   const targetRows = targetMode === 'visible' ? rows : [];
   const targetHwIds = targetRows
-    .map((row) => row.hw_id || row.key)
+    .map((row) => row.hw_id)
     .filter((value) => value !== undefined && value !== null && String(value).trim());
   const targetLabel = targetMode === 'visible'
     ? `${targetHwIds.length} visible/reporting node(s)`
@@ -508,7 +528,7 @@ function SettingsReview({ plan, busy, onConfirm, onClose }) {
     <ConfirmDialog
       open
       appearance="console"
-      title={plan.nodeKey ? `Review settings for HW ${plan.nodeKey}` : 'Review ground station settings'}
+      title={plan.nodeKey ? `Review settings for ${plan.aircraftLabel}` : 'Review ground station settings'}
       confirmLabel="Save selected changes"
       busy={busy}
       confirmDisabled={!selected.length}
@@ -561,6 +581,7 @@ export default function EnvironmentsPage() {
   const [query, setQuery] = useState('');
   const [domain, setDomain] = useState('all');
   const [scope, setScope] = useState('gcs');
+  const { response: fleetConfig } = useObservationResource(scope === 'nodes' ? 'config' : null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [nodeWorkflow, setNodeWorkflow] = useState('single');
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -647,7 +668,7 @@ export default function EnvironmentsPage() {
       setSelectedNodeEnv(null);
       setNotice({
         tone: 'danger',
-        title: `Drone ${hwId} env unavailable`,
+        nodeKey: hwId, title: 'Settings unavailable',
         detail: normalizeError(error, 'Could not reach the selected drone env API.'),
       });
     } finally {
@@ -657,13 +678,19 @@ export default function EnvironmentsPage() {
 
   const values = useMemo(() => Array.isArray(gcsEnv?.values) ? gcsEnv.values : [], [gcsEnv]);
   const nodeRows = useMemo(() => {
-    const statusById = fleetStatus?.git_status || {};
-    return Object.entries(statusById).map(([key, value]) => ({
-      key,
-      ...value,
-      env_runtime: value?.env_runtime || null,
-    })).sort((a, b) => Number(a.pos_id || a.key) - Number(b.pos_id || b.key));
-  }, [fleetStatus]);
+    const configured = new Map((Array.isArray(fleetConfig?.data) ? fleetConfig.data : [])
+      .map((row) => [String(row.hw_id), row]));
+    const rows = Object.values(fleetStatus?.git_status || {})
+      .filter((row) => row?.hw_id != null && String(row.hw_id).trim())
+      .map((row) => {
+        const hwId = String(row.hw_id);
+        const alias = getDroneOperatorAlias(configured.get(hwId)) || getDroneOperatorAlias(row);
+        return { ...row, hw_id: hwId, callsign: alias?.value || `Aircraft ${hwId}` };
+      });
+    const labels = buildAircraftLabels(rows);
+    return rows.map((row) => ({ ...row, label: labels[row.hw_id] }))
+      .sort((a, b) => Number(a.pos_id || a.hw_id) - Number(b.pos_id || b.hw_id));
+  }, [fleetStatus, fleetConfig]);
   const domains = useMemo(() => {
     const domainSet = new Set(values.map((entry) => entry.domain).filter(Boolean));
     return ['all', ...Array.from(domainSet).sort()];
@@ -678,29 +705,8 @@ export default function EnvironmentsPage() {
       });
   }, [registry]);
 
-  const filteredValues = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return values.filter((entry) => {
-      if (!showAdvanced && ['advanced', 'diagnostic', 'hidden'].includes(entry.ui_visibility)) {
-        return false;
-      }
-      if (domain !== 'all' && entry.domain !== domain) {
-        return false;
-      }
-      if (!normalizedQuery) {
-        return true;
-      }
-      return [
-        entry.name,
-        entry.title,
-        entry.domain,
-        entry.value_type,
-        entry.notes,
-        entry.docs,
-        displayValue(entry),
-      ].join(' ').toLowerCase().includes(normalizedQuery);
-    });
-  }, [domain, query, showAdvanced, values]);
+  const filteredValues = useMemo(() => filterSettings(values, query, showAdvanced, domain),
+    [values, query, showAdvanced, domain]);
 
   const filteredNodeRows = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -708,6 +714,7 @@ export default function EnvironmentsPage() {
       return nodeRows;
     }
     const matches = nodeRows.filter((row) => [
+      row.label,
       row.pos_id,
       row.hw_id,
       row.ip,
@@ -724,7 +731,7 @@ export default function EnvironmentsPage() {
 
   useEffect(() => {
     if (scope !== 'nodes' || nodeWorkflow !== 'single') return;
-    const available = nodeRows.map((row) => String(row.hw_id || row.key));
+    const available = nodeRows.map((row) => row.hw_id);
     if (selectedNodeKey && !available.includes(selectedNodeKey)) {
       selectNode('');
     } else if (!initiallySelectedNode.current && available.length) {
@@ -733,7 +740,7 @@ export default function EnvironmentsPage() {
     }
   }, [nodeRows, nodeWorkflow, scope, selectNode, selectedNodeKey]);
 
-  const selectedNode = nodeRows.find((row) => String(row.hw_id || row.key) === selectedNodeKey);
+  const selectedNode = nodeRows.find((row) => row.hw_id === selectedNodeKey);
   useEffect(() => {
     if (scope === 'nodes' && nodeWorkflow === 'single' && selectedNodeKey) {
       loadNodeEnv(selectedNodeKey);
@@ -759,26 +766,8 @@ export default function EnvironmentsPage() {
   const verifiedNode = Boolean(selectedNode && String(selectedNodeEnv?.hw_id) === selectedNodeKey &&
     typeof selectedNodeEnv?.revision === 'string' && selectedNodeEnv.revision.length);
 
-  const filteredSelectedNodeValues = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return selectedNodeValues.filter((entry) => {
-      if (!showAdvanced && ['advanced', 'diagnostic', 'hidden'].includes(entry.ui_visibility)) {
-        return false;
-      }
-      if (!normalizedQuery) {
-        return true;
-      }
-      return [
-        entry.name,
-        entry.title,
-        entry.domain,
-        entry.value_type,
-        entry.notes,
-        entry.docs,
-        displayValue(entry),
-      ].join(' ').toLowerCase().includes(normalizedQuery);
-    });
-  }, [query, selectedNodeValues, showAdvanced]);
+  const filteredSelectedNodeValues = useMemo(() => filterSettings(selectedNodeValues, query, showAdvanced),
+    [selectedNodeValues, query, showAdvanced]);
 
   const groupedSelectedNodeValues = useMemo(() => filteredSelectedNodeValues.reduce((groups, entry) => {
     const key = entry.domain || 'system';
@@ -795,6 +784,7 @@ export default function EnvironmentsPage() {
   const getTarget = (targetScope) => ({
     epoch: targetEpoch.current,
     nodeKey: targetScope === 'node' ? selectedNodeKey : null,
+    aircraftLabel: targetScope === 'node' ? selectedNode?.label : null,
     revision: targetScope === 'node' ? selectedNodeEnv?.revision : gcsEnv?.revision,
     path: targetScope === 'node' ? selectedNodeEnv?.config_path : configPath,
   });
@@ -808,10 +798,10 @@ export default function EnvironmentsPage() {
     setEditingEntry(null);
     setReview(null);
     if (error?.response?.status === 409) {
-      setNotice({ tone: 'warning', title: target.nodeKey ? `Settings changed for HW ${target.nodeKey}` : 'Ground station settings changed', detail: 'Review the latest saved values before saving again.' });
+      setNotice({ tone: 'warning', title: target.nodeKey ? `Settings changed for ${target.aircraftLabel}` : 'Ground station settings changed', detail: 'Review the latest saved values before saving again.' });
       await reloadTarget(target);
     } else {
-      setNotice({ tone: 'danger', title, detail: normalizeError(error, 'Could not verify the settings.') });
+      setNotice({ tone: 'danger', title: target.aircraftLabel ? `${title} for ${target.aircraftLabel}` : title, detail: normalizeError(error, 'Could not verify the settings.') });
     }
   };
 
@@ -853,14 +843,17 @@ export default function EnvironmentsPage() {
       setReview({ ...target, changes, path: data.config_path || target.path, warnings: data.warnings });
       setNotice(null);
     } else {
-      setNotice({ tone: 'info', title: 'No changes to save', detail: 'The proposed values already match the saved settings.' });
+      setNotice({ tone: 'info', title: 'No changes to save', detail: target.aircraftLabel
+        ? `The proposed values already match the saved settings for ${target.aircraftLabel}.`
+        : 'The proposed values already match the saved settings.' });
     }
   };
 
-  const reportSaved = (data) => {
+  const reportSaved = (data, aircraftLabel) => {
+    const savedTitle = aircraftLabel ? `Settings saved for ${aircraftLabel}` : 'Saved';
     setNotice({
       tone: data.restart_required ? 'warning' : 'success',
-      title: data.restart_required ? 'Saved. Apply pending.' : 'Environment saved',
+      title: data.restart_required ? `${savedTitle}. Apply pending.` : (aircraftLabel ? savedTitle : 'Environment saved'),
       detail: data.changed_keys?.length
         ? `${data.changed_keys.join(', ')} updated in ${data.config_path}.`
         : 'No file change was required.',
@@ -879,7 +872,7 @@ export default function EnvironmentsPage() {
         throw new Error('Save could not be confirmed. Reload the selected aircraft settings.');
       }
       setReview(null);
-      reportSaved(data);
+      reportSaved(data, review.aircraftLabel);
       await reloadTarget(review);
     } catch (error) {
       await handleReviewError(error, 'Settings save failed', review);
@@ -942,7 +935,7 @@ export default function EnvironmentsPage() {
     downloadJson(`mds-node-${selectedNodeKey}-env-profile.json`, profile);
     setNotice({
       tone: 'success',
-      title: `Drone ${selectedNodeKey} env profile exported`,
+      title: `Profile exported for ${selectedNode.label}`,
       detail: `${Object.keys(profile.entries).length} editable non-secret value(s) exported.`,
     });
   };
@@ -1025,7 +1018,9 @@ export default function EnvironmentsPage() {
                 <div><dt>Station registry</dt><dd>v{registry?.version || gcsEnv?.registry_version || '?'} · {compactHash(registryHash)}</dd></div>
                 {scope === 'nodes' && nodeWorkflow === 'single' && selectedNode && (
                   <>
-                    <div><dt>Aircraft</dt><dd>Drone {selectedNode.pos_id || selectedNode.key} · HW {selectedNodeKey}</dd></div>
+                    <div><dt>Aircraft</dt><dd>{selectedNode.label}</dd></div>
+                    <div><dt>Hardware ID</dt><dd>{selectedNodeKey}</dd></div>
+                    {selectedNode.pos_id != null && <div><dt>Show slot</dt><dd>{selectedNode.pos_id}</dd></div>}
                     <div><dt>Host</dt><dd>{resolveNodeHost(selectedNode) || 'Unknown'}</dd></div>
                     <div><dt>Settings file</dt><dd>{selectedNodeEnv?.config_path || selectedNode.env_runtime?.local_env_path || 'Unknown'}</dd></div>
                     <div><dt>Node registry</dt><dd>{compactHash(selectedNodeEnv?.registry_hash || selectedNode.env_runtime?.registry_hash)}</dd></div>
@@ -1060,7 +1055,7 @@ export default function EnvironmentsPage() {
         aria-label="Import selected drone env profile file"
       />
       {notice ? (
-        <OperatorNotice tone={notice.tone} title={notice.title} icon={notice.tone === 'danger' ? <FaExclamationTriangle /> : <FaCheckCircle />}>
+        <OperatorNotice tone={notice.tone} title={notice.nodeKey && selectedNode ? `${notice.title} for ${selectedNode.label}` : notice.title} icon={notice.tone === 'danger' ? <FaExclamationTriangle /> : <FaCheckCircle />}>
           {notice.detail}
         </OperatorNotice>
       ) : null}
@@ -1091,10 +1086,7 @@ export default function EnvironmentsPage() {
         {scope === 'nodes' && nodeWorkflow === 'single' && (
           <select aria-label="Aircraft" value={selectedNodeKey} onChange={(event) => selectNode(event.target.value)}>
             <option value="">Select an aircraft</option>
-            {nodeRows.map((row) => {
-              const hwId = String(row.hw_id || row.key);
-              return <option key={hwId} value={hwId}>Drone {row.pos_id || row.key} · HW {hwId}</option>;
-            })}
+            {nodeRows.map((row) => <option key={row.hw_id} value={row.hw_id}>{row.label}</option>)}
           </select>
         )}
         <label className="environments-page__search">
@@ -1162,10 +1154,10 @@ export default function EnvironmentsPage() {
 
       {scope === 'nodes' && nodeWorkflow === 'single' && selectedNode && (
         <section className="environments-page__groups" aria-label="Fleet node environment editor">
-          {nodeEnvLoading && <EmptyState icon={<FaSlidersH />} title={`Loading settings for HW ${selectedNodeKey}`} />}
+          {nodeEnvLoading && <EmptyState icon={<FaSlidersH />} title={`Loading settings for ${selectedNode.label}`} />}
           {!nodeEnvLoading && !selectedNodeEnv && (
             <button type="button" className="operator-button operator-button--ghost" onClick={() => loadNodeEnv(selectedNodeKey)}>
-              Reload settings for HW {selectedNodeKey}
+              Reload settings for {selectedNode.label}
             </button>
           )}
           {!nodeEnvLoading && selectedNodeEnv && (

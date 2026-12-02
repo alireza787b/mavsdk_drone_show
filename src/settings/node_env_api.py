@@ -52,6 +52,7 @@ class DroneEnvEntryResponse(BaseModel):
     ui_visibility: str
     restart_required: str
     apply_action: str
+    params_attribute: Optional[str] = None
     exclusive_minimum: Optional[float] = None
     allowed_values: List[Any] = Field(default_factory=list)
     docs: str

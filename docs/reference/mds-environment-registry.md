@@ -88,11 +88,17 @@ The dashboard exposes the same GCS-local control surface at:
 
 Open **Fleet → Settings** and select **Ground station** or **Fleet nodes**. Select a row to inspect or edit it. The information button shows the registry version, source and guides. On **Fleet nodes**, choose one aircraft for a local edit or preview a proposed change across the selected group.
 
+### Find an MDS software parameter
+
+On **Fleet nodes**, choose the aircraft by its fleet name. An unnamed aircraft with hardware ID 11 appears as **Aircraft 11**. Open the information button for its hardware ID and assigned show slot.
+
+For example, search for **staged-job** and open **Raw ULog staged-job limit**. The names `Params.ULOG_DOWNLOAD_MAX_JOBS` and `MDS_ULOG_DOWNLOAD_MAX_JOBS` find the same row. A search by title or exact technical name includes matching advanced settings on the selected target. Turn on **Advanced** to browse the full list. Python-name lookup requires a binding reported by that software version. Firmware parameters are under **Fleet → PX4 Params**.
+
 ### Review a ground station profile
 
 1. Open **Settings**, select **Ground station**, then **Import**. Choose a JSON file exported as an `mds-env-profile` (version 1, scope `gcs`). A partial profile needs only the entries you want to review.
 2. In **Review ground station settings**, compare **Saved** with **Proposed**. Clear any row you want to keep. An absent override can be set explicitly, even when its value matches the default.
-3. Choose **Save selected changes**. Reopen the setting to read the saved value. For the **ULog proxy timeout seconds** setting, enable **Advanced** and search for `MDS_ULOG_PROXY_TIMEOUT_SEC`. Its details also show the timeout used by the running GCS and where that value came from. After a restart, reopen it to check the applied value.
+3. Choose **Save selected changes**. Reopen the setting to read the saved value. For the **ULog proxy timeout seconds** setting, search for `MDS_ULOG_PROXY_TIMEOUT_SEC`. Its details also show the timeout used by the running GCS and where that value came from. After a restart, reopen it to check the applied value.
 4. If another editor saved first, the page asks for a fresh review. Reopen the profile against the latest values.
 
 ![Ground station review comparing the saved, proposed and running ULog timeout](../assets/operator-workspaces/gcs-settings-review.png)
@@ -101,7 +107,7 @@ A single ground station edit uses the same review. The dashboard saves only the 
 
 ### Review an aircraft settings profile
 
-1. Open **Fleet → Settings → Fleet nodes** and select the aircraft by hardware ID. Choose **Import** and open a version 1 `mds-env-profile` with scope `node`, or open a single setting to edit it.
+1. Open **Fleet → Settings → Fleet nodes** and select the aircraft by its fleet name. If two names match, the selector adds the hardware ID. Choose **Import** and open a version 1 `mds-env-profile` with scope `node`, or open a single setting to edit it.
 2. Compare the saved and proposed values. Leave checked only the changes you want on this aircraft. The source aircraft ID in an exported profile identifies where it came from. The selected receiver appears in the review.
 3. Choose **Save selected changes**. Reopen the aircraft settings to verify what its local service configuration contains. Any required service restart is a separate step. An aircraft that cannot supply a verified revision can still be inspected.
 

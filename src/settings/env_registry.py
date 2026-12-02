@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -64,6 +65,7 @@ class EnvRegistryEntry:
     notes: str = ""
     owner: str = "platform"
     exclusive_minimum: float | None = None
+    params_attribute: str | None = None
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "EnvRegistryEntry":
@@ -94,6 +96,7 @@ class EnvRegistryEntry:
             value_type=str(payload["value_type"]),
             default=payload.get("default"),
             exclusive_minimum=payload.get("exclusive_minimum"),
+            params_attribute=payload.get("params_attribute"),
             secret=bool(payload["secret"]),
             editable=bool(payload["editable"]),
             ui_visibility=str(payload["ui_visibility"]),
@@ -120,6 +123,10 @@ class EnvRegistryEntry:
             raise EnvRegistryError(f"{self.name}: invalid domain {self.domain!r}")
         if self.value_type not in VALID_VALUE_TYPES:
             raise EnvRegistryError(f"{self.name}: invalid value_type {self.value_type!r}")
+        if self.params_attribute is not None and (
+            not isinstance(self.params_attribute, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", self.params_attribute)
+        ):
+            raise EnvRegistryError(f"{self.name}: params_attribute must be a public attribute name")
         if self.exclusive_minimum is not None:
             if (self.value_type not in {"integer", "duration_hours", "float"}
                     or type(self.exclusive_minimum) not in (int, float)
@@ -147,6 +154,7 @@ class EnvRegistryEntry:
             "source_of_truth": self.source_of_truth,
             "value_type": self.value_type,
             "default": redact_value(self, self.default),
+            **({"params_attribute": self.params_attribute} if self.params_attribute is not None else {}),
             **({"exclusive_minimum": self.exclusive_minimum} if self.exclusive_minimum is not None else {}),
             "secret": self.secret,
             "editable": self.editable,

@@ -133,6 +133,8 @@ Every active `MDS_*` key that appears in `deployment/defaults.env` or
 domain, default, editability, restart requirement, docs path, and secret
 handling policy.
 
+Some Python consumers load a registered setting through `src/params.py` at process startup. For example, the companion's staged ULog job limit reads `MDS_ULOG_DOWNLOAD_MAX_JOBS` as `Params.ULOG_DOWNLOAD_MAX_JOBS`. Both names open the same row in Fleet → Settings on a companion that reports this binding. The companion saves the override in its installation settings. A fresh process reads the saved value unless a higher-priority process setting overrides it. Other class attributes include software defaults, derived values and constants. [Find an MDS software parameter](../reference/mds-environment-registry.md#find-an-mds-software-parameter)
+
 Deprecated aliases such as `GCS_PORT`, `DASHBOARD_PORT`, `GCS_BACKEND`, and
 `VENV_PATH` are not active operator settings. Use `MDS_GCS_API_PORT`,
 `MDS_DASHBOARD_PORT`, and `MDS_VENV_PATH`.

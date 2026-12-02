@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Settings uses the aircraft’s fleet name or hardware ID. Its information panel identifies the show slot separately. Searching an exact registered setting key or a supported `Params` name opens the matching row on the selected target, including advanced settings.
+
 - Fleet node Settings now compares edits and partial imports against the selected companion’s saved values. The receiving companion verifies its hardware ID and settings revision before saving the checked changes. Older companions remain available for inspection.
 
 - Logging settings now describe the total session storage budget in MiB. The unused historical log backup count is retained in existing files and excluded from editable profiles.

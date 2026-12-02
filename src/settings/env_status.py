@@ -80,6 +80,7 @@ def build_env_value_payload(entry: EnvRegistryEntry, values: dict[str, str]) -> 
         "ui_visibility": entry.ui_visibility,
         "restart_required": entry.restart_required,
         "apply_action": entry.apply_action,
+        "params_attribute": entry.params_attribute,
         "exclusive_minimum": entry.exclusive_minimum,
         "allowed_values": list(entry.allowed_values),
         "docs": entry.docs,

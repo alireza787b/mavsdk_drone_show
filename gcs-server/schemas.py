@@ -1896,6 +1896,7 @@ class EnvRegistryEntryResponse(BaseModel):
     ui_visibility: str = Field(..., description="Suggested UI visibility tier")
     restart_required: str = Field(..., description="Required runtime action after change")
     apply_action: str = Field(..., description="Concrete apply action for automation")
+    params_attribute: Optional[str] = Field(None, description="Documented attribute name on the MDS Params class")
     exclusive_minimum: Optional[float] = Field(None, description="Value must exceed this numeric bound when supplied")
     allowed_values: List[Any] = Field(default_factory=list, description="Allowed values when constrained")
     aliases: List[str] = Field(default_factory=list, description="Historical aliases, diagnostics only")
@@ -1919,6 +1920,7 @@ class EnvRegistryResponse(BaseModel):
 class RuntimeEnvEntryResponse(BaseModel):
     """Saved env value paired with registry metadata."""
 
+    params_attribute: Optional[str] = Field(None, description="Documented attribute name on the MDS Params class")
     exclusive_minimum: Optional[float] = Field(None, description="Value must exceed this numeric bound when supplied")
     name: str = Field(..., description="Canonical env key")
     title: str = Field(..., description="Short label")

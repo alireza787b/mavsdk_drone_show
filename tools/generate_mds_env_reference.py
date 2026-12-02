@@ -62,6 +62,8 @@ def _entry_detail_lines(entry: EnvRegistryEntry) -> list[str]:
         f"- Apply action: `{_escape_cell(entry.apply_action)}`",
         f"- Docs: {_docs_link(entry)}",
     ]
+    if entry.params_attribute:
+        lines.append(f"- MDS Params attribute: `Params.{entry.params_attribute}`")
     if entry.exclusive_minimum is not None:
         lines.append(f"- Values must be greater than `{entry.exclusive_minimum}`.")
     if entry.allowed_values:

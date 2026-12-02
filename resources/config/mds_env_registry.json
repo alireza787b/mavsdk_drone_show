@@ -1455,6 +1455,7 @@
     },
     {
       "name": "MDS_GCS_API_PORT",
+      "params_attribute": "gcs_api_port",
       "title": "GCS API port",
       "scope": "gcs",
       "domain": "runtime",
@@ -3412,6 +3413,7 @@
     },
     {
       "name": "MDS_ULOG_DOWNLOAD_MAX_JOBS",
+      "params_attribute": "ULOG_DOWNLOAD_MAX_JOBS",
       "title": "Raw ULog staged-job limit",
       "scope": "node",
       "domain": "logging",
@@ -3683,6 +3685,7 @@
     },
     {
       "name": "MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS",
+      "params_attribute": "PX4_PARAMETER_METADATA_CACHE_TTL_DAYS",
       "title": "PX4 metadata cache TTL days",
       "scope": "node",
       "domain": "px4",
@@ -3731,6 +3734,7 @@
     },
     {
       "name": "MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES",
+      "params_attribute": "PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES",
       "title": "PX4 metadata cache max entries",
       "scope": "node",
       "domain": "px4",

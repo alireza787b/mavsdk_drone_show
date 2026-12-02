@@ -121,6 +121,7 @@ def _build_gcs_env_entry_response(entry: EnvRegistryEntry, values: dict[str, str
     return GCSRuntimeEnvEntryResponse(
         effective_value=effective_value,
         effective_source=effective_source,
+        params_attribute=entry.params_attribute,
         exclusive_minimum=entry.exclusive_minimum,
         name=entry.name,
         title=entry.title,

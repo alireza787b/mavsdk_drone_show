@@ -1,3 +1,4 @@
+import ast
 import re
 from pathlib import Path
 
@@ -23,6 +24,22 @@ def test_env_registry_loads_without_raw_secret_entries():
     assert registry.content_hash
     assert registry.require("MDS_AUTH_ENABLED").domain == "auth"
     assert not [entry.name for entry in registry.entries.values() if entry.secret]
+
+
+def test_documented_params_bindings_point_to_real_assignments_using_each_env_key():
+    registry = load_env_registry()
+    bindings = {key: entry.params_attribute for key, entry in registry.entries.items() if entry.params_attribute}
+    assert bindings["MDS_GCS_API_PORT"] == "gcs_api_port"
+    assert bindings["MDS_ULOG_DOWNLOAD_MAX_JOBS"] == "ULOG_DOWNLOAD_MAX_JOBS"
+    lookup_names = {(registry.require(key).scope, attr.casefold()) for key, attr in bindings.items()}
+    assert len(lookup_names) == len(bindings), "Each Params name needs one settings row per target"
+    module = ast.parse((REPO_ROOT / "src/params.py").read_text())
+    params = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "Params")
+    assignments = {target.id: node.value for node in params.body if isinstance(node, ast.Assign)
+                   for target in node.targets if isinstance(target, ast.Name)}
+    for key, attr in bindings.items():
+        assert any(isinstance(node, ast.Constant) and node.value == key for node in ast.walk(assignments[attr]))
+    assert "params_attribute" not in registry.require("MDS_LOG_LEVEL").to_public_dict()
 
 
 def test_show_preparation_is_visible_and_requires_coordinated_deployment_restart():
