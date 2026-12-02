@@ -318,30 +318,21 @@ class Params:
         os.environ.get('MDS_DRONE_API_PORT', str(_deployment_profile.drone_api_port)),
         _deployment_profile.drone_api_port,
     )
-    polling_interval = 1                    # Polling interval in seconds (legacy, used by standalone git_status.py)
+    polling_interval = 1                    # Default companion telemetry subscription interval in seconds
     telem_poll_interval = 1                 # GCS telemetry polling interval in seconds
     GCS_TELEMETRY_REQUEST_TIMEOUT_SEC = 2.0 # Per-request timeout for GCS -> drone telemetry pulls
     GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC = 5.0  # Per-request timeout for GCS -> drone git-status pulls
     get_drone_state_URI = DRONE_STATE_ROUTE.lstrip('/')  # Canonical drone state route
     send_drone_command_URI = DRONE_COMMANDS_ROUTE.lstrip('/')  # Canonical drone command route
 
-    # Professional Logging & Status Reporting Configuration (Ultra-Quiet Mode)
-    TELEMETRY_REPORT_INTERVAL = 120         # Report telemetry summary every 2 minutes (was 30s)
-    GIT_STATUS_REPORT_INTERVAL = 300        # Report git status summary every 5 minutes (was 60s)
-    STATUS_DASHBOARD_INTERVAL = 30          # Update status dashboard every 30 seconds (was 10s)
+    # GCS telemetry polling logs
     POLLING_QUIET_MODE = True               # Suppress routine polling success messages
-    ERROR_REPORT_THROTTLE = 20              # Report recurring errors every N occurrences (was 10)
-    HEALTH_CHECK_INTERVAL = 600             # Overall system health check every 10 minutes (was 5m)
+    ERROR_REPORT_THROTTLE = 20              # Report recurring errors every N occurrences
 
     # Ultra-Quiet Mode Settings
     ULTRA_QUIET_MODE = True                 # Enable ultra-quiet mode for production
     SUPPRESS_RECOVERY_MESSAGES = True       # Don't log every recovery event
     MIN_ERROR_THRESHOLD = 5                 # Minimum errors before logging starts
-
-    # API Request Logging Optimization
-    LOG_ROUTINE_API_CALLS = False           # Don't log routine API calls (telemetry, ping)
-    API_ERROR_LOG_THRESHOLD = 400           # Only log API responses >= this status code
-    LOG_SUCCESSFUL_COMMANDS = True          # Still log successful command completions
 
     get_drone_home_URI = DRONE_NAVIGATION_HOME_ROUTE.lstrip('/')  # Canonical drone home route
     get_drone_gps_origin_URI = DRONE_NAVIGATION_GLOBAL_ORIGIN_ROUTE.lstrip('/')  # Canonical drone origin route

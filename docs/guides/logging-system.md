@@ -109,6 +109,15 @@ Launcher defaults:
 | `DRONE_LOG_LEVEL` | `MDS_LOG_LEVEL` |
 | `DRONE_LOG_FILE` | `MDS_LOG_DIR` |
 
+### Older Python logging settings
+
+The GCS classifies HTTP request logs by route and response status in [request_logging.py](../../gcs-server/request_logging.py). Telemetry polling has its own [error and recovery logging](../../gcs-server/telemetry.py). Console verbosity is controlled by `MDS_LOG_LEVEL`.
+
+The following legacy `Params` attributes had no reader in either repository. They have been removed from the modernization branch. An external script that reads one of these names directly needs updating. Existing environment files and exported settings profiles require no conversion for these names.
+
+- The unused interval names were `TELEMETRY_REPORT_INTERVAL`, `GIT_STATUS_REPORT_INTERVAL`, `STATUS_DASHBOARD_INTERVAL` and `HEALTH_CHECK_INTERVAL`.
+- The unused request-log options were `LOG_ROUTINE_API_CALLS`, `API_ERROR_LOG_THRESHOLD` and `LOG_SUCCESSFUL_COMMANDS`.
+
 ## CLI Flags
 
 Add to any argparse-based script:
