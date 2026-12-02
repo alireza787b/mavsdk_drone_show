@@ -121,3 +121,11 @@ def test_env_registry_coerces_and_validates_values():
 
     with pytest.raises(KeyError):
         registry.require("MDS_GCS_API_TOKEN")
+
+
+@pytest.mark.parametrize("value", [0, -0.5, "nan", "inf", "1e9999", False, {}, None])
+def test_ulog_timeout_rejects_values_the_proxy_cannot_use(value):
+    timeout = load_env_registry().require("MDS_ULOG_PROXY_TIMEOUT_SEC")
+    assert coerce_value(timeout, 0.25) == "0.25"
+    with pytest.raises(EnvRegistryError):
+        coerce_value(timeout, value)

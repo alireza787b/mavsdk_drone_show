@@ -211,6 +211,7 @@ def test_launcher_reads_bound_file_and_uses_same_verified_build_in_dev_and_prod(
         commands = """
         source "$1"
         load_gcs_system_config
+        [[ "$MDS_GCS_SYSTEM_CONFIG" == "$PWD/gcs.env" ]] || exit 4
         DEPLOYMENT_MODE="$2"
         if [[ "$2" == production ]]; then REQUIRE_PREBUILT_DASHBOARD=true; fi
         update_repository
@@ -218,9 +219,17 @@ def test_launcher_reads_bound_file_and_uses_same_verified_build_in_dev_and_prod(
         prepare_react_runtime
         get_react_command
         """
-        env = dict(os.environ, MDS_GCS_SYSTEM_CONFIG=str(system_env))
+        env = dict(os.environ, MDS_GCS_ENV_FILE=system_env.name)
+        env.pop("MDS_GCS_SYSTEM_CONFIG", None)
         result = subprocess.run(["bash", "-c", commands, "launcher-test", launcher, mode],
-                                env=env, text=True, capture_output=True, check=True)
+                                env=env, cwd=tmp_path, text=True, capture_output=True, check=True)
         assert f"--directory {build} --port 3333" in result.stdout
         assert not (app / ".env").exists()
         assert config.read_text() == f"{URL}=\n"
+
+    env["MDS_GCS_ENV_FILE"] = "first boot.env"
+    subprocess.run(
+        ["bash", "-c", 'source "$1"; load_gcs_system_config && exit 1; '
+         '[[ "$MDS_GCS_SYSTEM_CONFIG" == "$PWD/first boot.env" ]]', "first-boot", launcher],
+        cwd=tmp_path, env=env, check=True,
+    )

@@ -210,7 +210,7 @@ const SidebarMenu = ({
         { to: '/fleet-ops', icon: FaNetworkWired, label: 'Fleet Ops' },
         { to: '/fleet-enrollment', icon: FaUserCheck, label: 'Enrollment' },
         { to: '/px4-parameters', icon: FaSlidersH, label: 'PX4 Params' },
-        { to: '/environments', icon: FaKey, label: 'Environment' },
+        { to: '/environments', icon: FaCog, label: 'Settings' },
       ],
     },
     {

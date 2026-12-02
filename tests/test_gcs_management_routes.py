@@ -719,3 +719,103 @@ def test_management_router_get_network_info_uses_live_dependency_after_router_cr
     assert response.status_code == 200
     replacement.assert_called_once()
     assert response.json()[0]["hw_id"] == "9"
+
+
+def test_gcs_settings_review_distinguishes_saved_default_effective_and_partial_save(monkeypatch, tmp_path):
+    url = "/api/v1/system/env/gcs"
+    key = "MDS_ULOG_PROXY_TIMEOUT_SEC"
+    file = tmp_path / "station.env"
+    file.write_text("MDS_MODE=real\nMDS_PRIVATE_EXTRA=private-sentinel\n")
+    monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(file))
+    monkeypatch.setenv(key, "45")
+    app = FastAPI()
+    app.include_router(create_management_router(_make_deps()))
+    with TestClient(app) as client:
+        baseline = client.get(url).json()
+        entry = next(item for item in baseline["values"] if item["name"] == key)
+        assert not entry["value_present"]
+        assert entry["effective_value"] == "45.0" and entry["effective_source"] == "process"
+        assert entry["default"] == 30 and entry["exclusive_minimum"] == 0
+        assert next(item for item in baseline["values"] if item["name"] == "MDS_MODE")["effective_source"] is None
+        updates = {key: 30, "MDS_MODE": "real", "MDS_AUTH_ENABLED": True}
+        plan = client.put(url, json=dict(updates=updates, dry_run=True, expected_revision=baseline["revision"])).json()
+        assert plan["revision"] == baseline["revision"]
+        assert plan["changes"] == [
+            dict(name=key, before=None, before_present=False, after="30.0"),
+            dict(name="MDS_AUTH_ENABLED", before=None, before_present=False, after="true"),
+        ]
+        saved = client.put(url, json=dict(updates={key: "30.0"}, expected_revision=plan["revision"])).json()
+        assert saved["changes"] == plan["changes"][:1] and saved["changed_keys"] == [key]
+        current = client.get(url).json()
+        assert current["revision"] == saved["revision"] != plan["revision"]
+        entry = next(item for item in current["values"] if item["name"] == key)
+        assert entry["effective_value"] == "45.0" and entry["value"] == "30.0"
+        assert "MDS_AUTH_ENABLED" not in file.read_text()
+        assert "private-sentinel" not in str([baseline, plan, saved, current])
+        noop = client.put(url, json=dict(updates={key: 30}, dry_run=True, expected_revision=saved["revision"])).json()
+        assert noop["changes"] == [] and not noop["restart_required"]
+
+
+def test_stale_station_reviews_never_write_across_file_mode_or_station_changes(monkeypatch, tmp_path):
+    url = "/api/v1/system/env/gcs"
+    first = tmp_path / "one.env"
+    second = tmp_path / "two.env"
+    alias = tmp_path / "gcs.env"
+    original = "# station\nMDS_MODE=real\n"
+    first.write_text(original)
+    second.write_text(original)
+    alias.symlink_to(first)
+    monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(alias))
+    monkeypatch.setenv("MDS_MODE", "real")
+    app = FastAPI()
+    app.include_router(create_management_router(_make_deps()))
+    with TestClient(app) as client:
+        def review():
+            return dict(updates={"MDS_MODE": "sitl"}, expected_revision=client.get(url).json()["revision"])
+
+        request = review()
+        first.write_text(original + "# external edit\n")
+        for dry_run in (True, False):
+            assert client.put(url, json={**request, "dry_run": dry_run}).status_code == 409
+        assert first.read_text() == original + "# external edit\n"
+
+        request = review()
+        second.write_bytes(first.read_bytes())
+        alias.unlink()
+        alias.symlink_to(second)
+        assert client.put(url, json=request).status_code == 409
+        request = review()
+        monkeypatch.setenv("MDS_MODE", "sitl")
+        assert client.put(url, json=request).status_code == 409
+        assert first.read_bytes() == second.read_bytes()
+        request = review()
+        second.unlink()
+        assert client.put(url, json=request).status_code == 409
+        assert alias.is_symlink() and not second.exists()
+        missing = tmp_path / "missing-dir" / "gcs.env"
+        monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(missing))
+        assert client.put(url, json=request).status_code == 409
+        assert not missing.parent.exists()
+
+
+def test_gcs_review_allows_only_one_concurrent_save_from_baseline(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    url = "/api/v1/system/env/gcs"
+    file = tmp_path / "station.env"
+    monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(file))
+    app = FastAPI()
+    app.include_router(create_management_router(_make_deps()))
+    with TestClient(app) as client:
+        rev = client.get(url).json()["revision"]
+        assert not file.exists()
+
+    def save(value):
+        with TestClient(app) as client:
+            return client.put(url, json=dict(updates={"MDS_ULOG_PROXY_TIMEOUT_SEC": value}, expected_revision=rev))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(save, (31, 32)))
+    assert sorted(result.status_code for result in results) == [200, 409]
+    winner = next(result.json() for result in results if result.status_code == 200)
+    assert f"MDS_ULOG_PROXY_TIMEOUT_SEC={winner['changes'][0]['after']}\n" in file.read_text()

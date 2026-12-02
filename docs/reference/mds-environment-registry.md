@@ -72,6 +72,10 @@ registry and returns a per-node dry-run plan. Bulk node mutation remains blocked
 for hundreds of drones, promote stable desired state into the repo/bootstrap
 source of truth and use sync/reconcile rather than ad hoc browser fanout.
 
+### Review a GCS change through the API
+
+Read `GET /api/v1/system/env/gcs` and keep its `revision`. Send the proposed keys to the existing PUT route with `dry_run: true` and `expected_revision` set to the revision you read. The response lists the saved and proposed value for each change. A missing saved override has `before_present: false`. Save the selected keys with that same revision. A stale revision returns HTTP 409. Fetch the latest values and review the proposal again. A successful save updates the station environment. Applying restart-sensitive settings is a separate operator action.
+
 ## Dashboard
 
 The dashboard exposes the same GCS-local control surface at:
@@ -80,21 +84,23 @@ The dashboard exposes the same GCS-local control surface at:
 /environments
 ```
 
-Use this page for host-local, registry-approved GCS variables and reachable
-single-node field repair. The GCS Host tab shows the loaded registry hash, env
-file path, unknown or retired keys, and restart-sensitive values. The Fleet
-Nodes tab has two modes:
+Open **Fleet → Settings** and select **Ground station** or **Fleet nodes**. Select a row to inspect or edit it. The information button shows the registry version, source and guides. On **Fleet nodes**, choose one aircraft for a local edit or preview a proposed change across the selected group.
 
-- **Single:** choose one reported drone, inspect its current local env values,
-  and edit non-secret, registry-approved node keys through a dialog.
-- **Batch:** dry-run one planned node override against all or filtered reported
-  nodes. Batch writes stay blocked until the identity-safe mutation plane is
-  explicitly enabled.
+### Review a ground station profile
+
+1. Open **Settings**, select **Ground station**, then **Import**. Choose a JSON file exported as an `mds-env-profile` (version 1, scope `gcs`). A partial profile needs only the entries you want to review.
+2. In **Review ground station settings**, compare **Saved** with **Proposed**. Clear any row you want to keep. An absent override can be set explicitly, even when its value matches the default.
+3. Choose **Save selected changes**. Reopen the setting to read the saved value. For the **ULog proxy timeout seconds** setting, enable **Advanced** and search for `MDS_ULOG_PROXY_TIMEOUT_SEC`. Its details also show the timeout used by the running GCS and where that value came from. After a restart, reopen it to check the applied value.
+4. If another editor saved first, the page asks for a fresh review. Reopen the profile against the latest values.
+
+![Ground station review comparing the saved, proposed and running ULog timeout](../assets/operator-workspaces/gcs-settings-review.png)
+
+A single ground station edit uses the same review. The dashboard saves only the selected keys to the installation's GCS environment. Preserve the environment file in the installation backup. The service account needs permission to replace it atomically at its configured destination.
 
 Operator rules:
 
 - Use `GCS Runtime` for mode switching and controlled runtime updates.
-- Use `Environments` for typed GCS env inspection and small approved edits.
+- Use **Settings** for typed station and aircraft environment settings.
 - Use `Fleet Ops` for drone-node sync, git posture, and sidecar posture.
 - Use single-node env edits for repair/staging. Use repo/bootstrap profiles for
   fleet-wide desired-state changes.

@@ -3,15 +3,23 @@ import time
 from types import SimpleNamespace
 
 from src.px4_param_models import Px4ParamMetadataSource
+from src.settings.env_registry import load_env_registry
 from src.px4_params.catalog import (
     _coerce_int,
     _coerce_number,
     _docs_cache_path,
     _normalize_configured_paths,
+    _safe_cache_dir,
     load_px4_docs_reference_catalog_index,
     parse_px4_parameter_reference_html,
     resolve_px4_param_catalog_path,
 )
+
+
+def test_displayed_cache_directory_default_matches_consumer(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    default = load_env_registry().require("MDS_PX4_PARAMETER_METADATA_CACHE_DIR").default
+    assert _safe_cache_dir(default) == _safe_cache_dir(None) == tmp_path / ".cache/mds/px4-param-docs"
 
 
 def test_parse_px4_parameter_reference_html_extracts_reference_metadata():

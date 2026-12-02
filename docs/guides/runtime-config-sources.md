@@ -69,7 +69,8 @@ An existing station without `MDS_GCS_RUNTIME_DIR` continues to use its original 
 | --- | --- |
 | Mission Config aircraft definitions, formation, origin and additional fields | The saved plan and its referenced assets. The destination retains its own active station setup. |
 | Skybrush and Custom Show in Design / Setup | The saved sources, measurements and preview assets, including processed trajectories for the Skybrush show. The Operate tab reads the locally installed package. |
-| A named planner route, Swarm Trajectory layout or generated package | These have separate browser and station storage. Use the workspace's available exports and retain its station files. |
+| Named routes saved in the planner | The project backup carries the saved routes. Unsaved browser drafts stay in the originating browser. |
+| Swarm Trajectory inputs and generated outputs | The backup includes saved waypoints and saved original files. Keep generated CSVs, plots and sessions in station recovery. |
 | Parameters, Environment, Wi-Fi and MAVLink | Use the settings workflow's supported export and the installation backup for its host-specific configuration. These settings are outside the current project ZIP. |
 | Physical enrollment, host identity, credentials, histories and ULogs | These belong to the installation. Keep their recovery copies with the station owner. |
 
@@ -145,9 +146,8 @@ Dashboard control:
 
 - `GCS Runtime` is for host runtime mode, controlled GCS update, and restart
   actions.
-- `Environments` is for registry-backed env inspection and approved GCS-local
-  edits.
-- `Environments > Fleet Nodes` shows each node's registry hash, local env
+- **Settings → Ground station** compares an edit or partial profile with the station’s saved configuration. After saving, reopen the setting for readback. The ULog proxy timeout also reports the running value. [Setting review](../reference/mds-environment-registry.md#review-a-ground-station-profile)
+- **Settings → Fleet nodes** shows each node's registry hash, local env
   presence, identity presence, runtime mode, and drift counts. Selecting one
   reachable node opens a PX4-parameter-style env inspector/editor through the
   GCS proxy.
@@ -258,7 +258,7 @@ Overview receives its heartbeat display windows in the fleet telemetry response'
 Available-view retention reuses the effective canonical `MDS_PRESENCE_STALE_SEC`
 threshold (default 60 seconds, normalized by the existing presence policy).
 The display resolver requires finite positive values and caps the stale cue at
-retention. Edit the advanced GCS setting in `/etc/mds/gcs.env` or Environments,
+retention. Edit the advanced GCS setting in `/etc/mds/gcs.env` or **Settings**,
 then restart GCS; no dashboard rebuild is needed. This is display-only heartbeat
 retention, not evidence of fresh telemetry, native armability or flight readiness,
 and does not change command admission or the global presence policy.

@@ -58,6 +58,7 @@
             "enum": ["boolean", "csv", "duration_hours", "float", "integer", "path", "string", "url"]
           },
           "default": {},
+          "exclusive_minimum": { "type": "number" },
           "secret": { "type": "boolean" },
           "editable": { "type": "boolean" },
           "ui_visibility": {

@@ -62,6 +62,8 @@ def _entry_detail_lines(entry: EnvRegistryEntry) -> list[str]:
         f"- Apply action: `{_escape_cell(entry.apply_action)}`",
         f"- Docs: {_docs_link(entry)}",
     ]
+    if entry.exclusive_minimum is not None:
+        lines.append(f"- Values must be greater than `{entry.exclusive_minimum}`.")
     if entry.allowed_values:
         lines.append(f"- Allowed values: `{_escape_cell(', '.join(map(str, entry.allowed_values)))}`")
     if entry.notes:

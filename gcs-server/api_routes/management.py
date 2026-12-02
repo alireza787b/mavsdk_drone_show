@@ -1,11 +1,14 @@
 """GCS management and network helper routes."""
 
 import asyncio
+import hashlib
+import json
 import os
 import shlex
 import subprocess
 import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +32,7 @@ from schemas import (
     GCSRuntimeEnvEntryResponse,
     GCSRuntimeEnvResponse,
     GCSRuntimeEnvUpdateRequest,
+    RuntimeEnvUpdateRequest,
     GCSRuntimeEnvUpdateResponse,
     RuntimeConnectivityRuntimeResponse,
     RuntimeDocsResponse,
@@ -39,7 +43,10 @@ from schemas import (
     RuntimeStatusResponse,
 )
 from src.drone_api_routes import DRONE_ENV_ROUTE
-from src.settings.env_files import persist_env_updates, read_env_assignments
+from src.settings.env_files import (
+    EnvFileBindingError, env_assignments, locked_env_target, persist_env_updates, publish_env_text, read_env_assignments,
+    read_env_text, render_env_updates, resolve_env_target,
+)
 from src.settings.env_registry import EnvRegistryEntry, EnvRegistryError, coerce_value, load_env_registry, redact_value
 from src.managed_runtime_status import (
     as_bool,
@@ -49,6 +56,7 @@ from src.managed_runtime_status import (
 from src.settings.deployment_profile import load_deployment_profile
 from src.settings.runtime import resolve_runtime_mode
 from src.sitl_control_service import SitlControlService
+from src.ulog_proxy_policy import drone_ulog_proxy_timeout_readback
 
 _PROCESS_START_MONOTONIC = time.monotonic()
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -106,7 +114,14 @@ def _build_gcs_env_entry_response(entry: EnvRegistryEntry, values: dict[str, str
     raw_value = values.get(entry.name)
     secret_configured = bool(entry.secret and raw_value)
     value = redact_value(entry, raw_value) if value_present else None
+    effective_value = effective_source = None
+    if entry.name == "MDS_ULOG_PROXY_TIMEOUT_SEC" and not entry.secret:
+        timeout, effective_source = drone_ulog_proxy_timeout_readback()
+        effective_value = str(timeout)
     return GCSRuntimeEnvEntryResponse(
+        effective_value=effective_value,
+        effective_source=effective_source,
+        exclusive_minimum=entry.exclusive_minimum,
         name=entry.name,
         title=entry.title,
         scope=entry.scope,
@@ -130,10 +145,24 @@ def _build_gcs_env_entry_response(entry: EnvRegistryEntry, values: dict[str, str
     )
 
 
+def _gcs_env_revision(path: Path, target: Path, text: str | None, registry_hash: str, mode: str) -> str:
+    fields = [str(path.absolute()), str(target), registry_hash, mode, text]
+    return hashlib.sha256(json.dumps(fields, ensure_ascii=True).encode()).hexdigest()
+
+
+def _checked_revision(config_path, target, original, registry_hash, mode, expected):
+    revision = _gcs_env_revision(config_path, target, original, registry_hash, mode)
+    if expected is not None and revision != expected:
+        raise HTTPException(status_code=409, detail="Station settings changed. Reload and review your changes again.")
+    return revision
+
+
 def _build_gcs_env_response() -> GCSRuntimeEnvResponse:
     registry = load_env_registry()
     config_path = _get_gcs_config_path()
-    values = read_env_assignments(config_path)
+    target = resolve_env_target(config_path)
+    text = read_env_text(target)
+    values = env_assignments(text)
     classified = registry.classify_keys(values)
     gcs_entries = [
         entry
@@ -150,7 +179,8 @@ def _build_gcs_env_response() -> GCSRuntimeEnvResponse:
 
     return GCSRuntimeEnvResponse(
         config_path=str(config_path),
-        config_present=config_path.is_file(),
+        revision=_gcs_env_revision(config_path, target, text, registry.content_hash, resolve_runtime_mode().mode),
+        config_present=text is not None,
         registry_version=registry.version,
         registry_hash=registry.content_hash,
         values=[_build_gcs_env_entry_response(entry, values) for entry in gcs_entries],
@@ -160,8 +190,8 @@ def _build_gcs_env_response() -> GCSRuntimeEnvResponse:
     )
 
 
-def _validate_gcs_env_updates(updates: dict[str, Any]) -> tuple[dict[str, str], list[str], list[str], bool]:
-    registry = load_env_registry()
+def _validate_gcs_env_updates(updates: dict[str, Any], registry=None) -> tuple[dict[str, str], list[str], list[str], bool]:
+    registry = registry or load_env_registry()
     validated: dict[str, str] = {}
     warnings: list[str] = []
     apply_actions: set[str] = set()
@@ -180,6 +210,8 @@ def _validate_gcs_env_updates(updates: dict[str, Any]) -> tuple[dict[str, str], 
             raise HTTPException(status_code=422, detail=f"{key} is deprecated{replacement}")
         if not entry.editable:
             raise HTTPException(status_code=422, detail=f"{key} is not editable through the GCS env API")
+        if isinstance(value, str) and any(ch in value for ch in ("\n", "\r", "\0")):
+            raise HTTPException(status_code=422, detail=f"{key} must have a single-line value")
         try:
             validated[key] = coerce_value(entry, value)
         except EnvRegistryError as exc:
@@ -935,36 +967,59 @@ def create_management_router(deps: Any) -> APIRouter:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @router.get("/api/v1/system/env/gcs", response_model=GCSRuntimeEnvResponse, tags=["GCS Management"])
-    async def get_gcs_env():
+    def get_gcs_env():
         """Get GCS host-local env posture with registry metadata."""
         try:
             return _build_gcs_env_response()
-        except EnvRegistryError as exc:
+        except (EnvRegistryError, OSError, ValueError) as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @router.put("/api/v1/system/env/gcs", response_model=GCSRuntimeEnvUpdateResponse, tags=["GCS Management"])
-    async def update_gcs_env(payload: GCSRuntimeEnvUpdateRequest):
+    def update_gcs_env(payload: GCSRuntimeEnvUpdateRequest):
         """Persist registry-approved host-local GCS env keys."""
         try:
-            updates = payload.updates or {}
-            validated, warnings, apply_actions, restart_required = _validate_gcs_env_updates(updates)
             config_path = _get_gcs_config_path()
-            changed_keys: list[str] = []
-            if not payload.dry_run and validated:
-                changed_keys = _persist_env_updates(config_path, validated)
+            registry = load_env_registry()
+            validated, warnings, _, _ = _validate_gcs_env_updates(payload.updates, registry)
+            write = not payload.dry_run and bool(validated)
+            if write and payload.expected_revision is not None and not config_path.parent.exists():
+                # Reject a stale missing station before creating its configuration directory.
+                _checked_revision(config_path, resolve_env_target(config_path), None, registry.content_hash,
+                                  resolve_runtime_mode().mode, payload.expected_revision)
+            # Reads observe one atomic file version. Saves hold the same lock as other env-file writers.
+            with locked_env_target(config_path) if write else nullcontext(resolve_env_target(config_path)) as target:
+                mode = resolve_runtime_mode().mode
+                original = read_env_text(target)
+                revision = _checked_revision(config_path, target, original, registry.content_hash, mode,
+                                             payload.expected_revision)
+                updated, keys = render_env_updates(original, validated)
+                values = env_assignments(original)
+                changes = [dict(name=key, before=values.get(key), before_present=key in values, after=validated[key])
+                           for key in keys]
+                apply_actions = sorted({registry.require(key).apply_action for key in keys} - {"none"})
+                if write and keys:
+                    publish_env_text(config_path, target, original, updated)
+                    revision = _gcs_env_revision(config_path, target, updated, registry.content_hash, mode)
             return GCSRuntimeEnvUpdateResponse(
                 success=True,
-                dry_run=bool(payload.dry_run),
+                dry_run=payload.dry_run,
                 config_path=str(config_path),
+                revision=revision,
+                changes=changes,
                 updated_keys=list(validated),
-                changed_keys=changed_keys,
-                restart_required=bool(restart_required and (payload.dry_run or changed_keys)),
+                changed_keys=list(keys) if write else [],
+                restart_required=any(registry.require(key).restart_required == "gcs" for key in keys)
+                                 or "restart_gcs" in apply_actions,
                 apply_actions=apply_actions,
                 warnings=warnings,
             )
         except HTTPException:
             raise
-        except EnvRegistryError as exc:
+        except EnvFileBindingError as exc:
+            if payload.expected_revision is not None:
+                raise HTTPException(status_code=409, detail="Station settings binding changed. Reload and review again.") from exc
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        except (EnvRegistryError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -1003,7 +1058,7 @@ def create_management_router(deps: Any) -> APIRouter:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @router.put("/api/v1/system/env/fleet/nodes/{hw_id}", response_model=FleetRuntimeEnvNodeUpdateResponse, tags=["GCS Management"])
-    async def update_fleet_node_env(hw_id: str, payload: GCSRuntimeEnvUpdateRequest):
+    async def update_fleet_node_env(hw_id: str, payload: RuntimeEnvUpdateRequest):
         """Proxy registry-approved single-node env edits through the GCS."""
         try:
             endpoint, node_payload = await _proxy_node_env_request(

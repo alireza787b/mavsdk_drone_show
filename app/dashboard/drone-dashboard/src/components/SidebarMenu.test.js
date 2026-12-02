@@ -273,6 +273,8 @@ describe('SidebarMenu', () => {
   it('preserves every route and keeps optional Simurgh in its separate section', () => {
     renderSidebar(<SidebarMenu collapsed={false} />);
     const routes = within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link').map((link) => link.getAttribute('href'));
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/environments');
+    expect(screen.getByRole('link', { name: 'PX4 Params' })).toHaveAttribute('href', '/px4-parameters');
     expect(routes).toEqual(['/', '/mission-config', '/swarm-design', '/drone-show', '/quickscout', '/swarm-trajectory', '/custom-show', '/fleet-ops', '/fleet-enrollment', '/px4-parameters', '/environments', '/logs', '/globe-view', '/runtime-admin', '/sitl-control', '/simurgh']);
     expect(within(screen.getByText('AI').closest('.nav-section')).getAllByRole('link')).toHaveLength(1);
   });
@@ -299,7 +301,9 @@ describe('SidebarMenu', () => {
       view.rerender(<MemoryRouter><SidebarMenu {...props} mobileOpen /></MemoryRouter>);
       expect(wrapper).toHaveClass('mobile-open');
       expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('link', { name: 'Fleet Ops' }));
+      const settings = screen.getByRole('link', { name: 'Settings' });
+      expect(settings).toHaveAttribute('href', '/environments');
+      fireEvent.click(settings);
       expect(onNavigate).toHaveBeenCalledTimes(1);
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: previousWidth });

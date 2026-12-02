@@ -38,10 +38,10 @@ def _launcher_fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
 set -euo pipefail
 
 role="${MDS_TEST_ROLE:?}"
-printf '%s:start:%s:%s:%s:mode=%s:auth=%s:api_auth=%s\n' \
+printf '%s:start:%s:%s:%s:mode=%s:auth=%s:api_auth=%s:config=%s\n' \
   "${role}" "$0" "${PWD}" "$*" "${MDS_MODE:-unset}" \
   "${MDS_AUTH_ENABLED:-unset}" \
-  "${MDS_API_AUTH_ENABLED:-unset}" >> "${MDS_TEST_EVENT_LOG:?}"
+  "${MDS_API_AUTH_ENABLED:-unset}" "${MDS_GCS_SYSTEM_CONFIG:-unset}" >> "${MDS_TEST_EVENT_LOG:?}"
 trap 'printf "%s:term\\n" "${role}" >> "${MDS_TEST_EVENT_LOG}"; exit 0' TERM INT
 
 if [[ "${role}" == "static" ]]; then
@@ -226,6 +226,17 @@ def test_gcs_dashboard_service_preserves_explicit_mode_and_machine_auth(tmp_path
     events = event_log.read_text(encoding="utf-8")
     assert result.returncode == 25
     assert events.count("mode=sitl:auth=true:api_auth=true") == 2
+
+
+def test_service_passes_its_loaded_settings_path_to_the_backend(tmp_path):
+    launcher, venv, event_log = _launcher_fixture(tmp_path)
+    config = tmp_path / "custom station.env"
+    config.write_text("MDS_MODE=sitl\n")
+    env = _launcher_env(venv, event_log, MDS_GCS_ENV_FILE=config.name, MDS_TEST_API_MODE="exit")
+    env.pop("MDS_GCS_SYSTEM_CONFIG", None)
+    subprocess.run(["bash", str(launcher)], cwd=tmp_path, env=env, capture_output=True, timeout=5)
+    api = next(line for line in event_log.read_text().splitlines() if line.startswith("api:start:"))
+    assert "mode=sitl" in api and f"config={config}" in api
 
 
 def test_gcs_dashboard_service_defaults_to_warned_trusted_lab_auth_posture(tmp_path):

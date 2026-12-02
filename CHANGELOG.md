@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Ground station settings now preview edits and partial profile imports side by side, save the selected rows, and detect intervening changes. The ULog inventory timeout shows both the saved setting and the value in use.
+
 - Installed dashboards load their API address, service ports and public map settings from the station after restart. The installer carries existing browser settings forward and can reuse the same dashboard build across stations.
 
 - Mission Config now identifies backups that exceed the browser limit and shows how to transfer them on the ground stations. The station CLI can export the current project, verify a ZIP against its destination, and restore the reviewed copy while keeping the preceding setup available.

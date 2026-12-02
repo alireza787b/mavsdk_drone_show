@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -62,6 +63,7 @@ class EnvRegistryEntry:
     consumers: tuple[str, ...] = ()
     notes: str = ""
     owner: str = "platform"
+    exclusive_minimum: float | None = None
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "EnvRegistryEntry":
@@ -91,6 +93,7 @@ class EnvRegistryEntry:
             source_of_truth=str(payload["source_of_truth"]),
             value_type=str(payload["value_type"]),
             default=payload.get("default"),
+            exclusive_minimum=payload.get("exclusive_minimum"),
             secret=bool(payload["secret"]),
             editable=bool(payload["editable"]),
             ui_visibility=str(payload["ui_visibility"]),
@@ -117,6 +120,11 @@ class EnvRegistryEntry:
             raise EnvRegistryError(f"{self.name}: invalid domain {self.domain!r}")
         if self.value_type not in VALID_VALUE_TYPES:
             raise EnvRegistryError(f"{self.name}: invalid value_type {self.value_type!r}")
+        if self.exclusive_minimum is not None:
+            if (self.value_type not in {"integer", "duration_hours", "float"}
+                    or type(self.exclusive_minimum) not in (int, float)
+                    or not math.isfinite(self.exclusive_minimum)):
+                raise EnvRegistryError(f"{self.name}: exclusive minimum requires a finite numeric bound")
         if self.ui_visibility not in VALID_UI_VISIBILITIES:
             raise EnvRegistryError(f"{self.name}: invalid ui_visibility {self.ui_visibility!r}")
         if self.restart_required not in VALID_RESTART_REQUIREMENTS:
@@ -139,6 +147,7 @@ class EnvRegistryEntry:
             "source_of_truth": self.source_of_truth,
             "value_type": self.value_type,
             "default": redact_value(self, self.default),
+            **({"exclusive_minimum": self.exclusive_minimum} if self.exclusive_minimum is not None else {}),
             "secret": self.secret,
             "editable": self.editable,
             "ui_visibility": self.ui_visibility,
@@ -232,8 +241,10 @@ def coerce_value(entry: EnvRegistryEntry, value: Any) -> str:
     if entry.secret:
         raise EnvRegistryError(f"{entry.name} is a raw secret and cannot be written through env APIs")
 
-    if value is None:
+    if value is None and entry.exclusive_minimum is None:
         return ""
+    if not isinstance(value, (str, bool, int, float)):
+        raise EnvRegistryError(f"{entry.name} requires a single value")
 
     if entry.value_type == "boolean":
         if isinstance(value, bool):
@@ -249,16 +260,24 @@ def coerce_value(entry: EnvRegistryEntry, value: Any) -> str:
         coerced = "true" if normalized else "false"
     elif entry.value_type in {"integer", "duration_hours"}:
         try:
+            if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+                raise ValueError
             coerced = str(int(value))
-        except (TypeError, ValueError) as exc:
+        except (OverflowError, TypeError, ValueError) as exc:
             raise EnvRegistryError(f"{entry.name} must be an integer") from exc
     elif entry.value_type == "float":
         try:
-            coerced = str(float(value))
-        except (TypeError, ValueError) as exc:
-            raise EnvRegistryError(f"{entry.name} must be a number") from exc
+            number = float(value)
+            if isinstance(value, bool) or not math.isfinite(number):
+                raise ValueError
+            coerced = str(number)
+        except (OverflowError, TypeError, ValueError) as exc:
+            raise EnvRegistryError(f"{entry.name} must be a finite number") from exc
     else:
         coerced = str(value).strip()
+
+    if entry.exclusive_minimum is not None and float(coerced) <= entry.exclusive_minimum:
+        raise EnvRegistryError(f"{entry.name} must be greater than {entry.exclusive_minimum}")
 
     if entry.allowed_values:
         allowed = {str(item).lower() for item in entry.allowed_values}

@@ -148,7 +148,8 @@ fi
 # ===========================================
 # SYSTEM CONFIGURATION (MDS GCS Init Integration)
 # ===========================================
-GCS_SYSTEM_CONFIG="${MDS_GCS_SYSTEM_CONFIG:-/etc/mds/gcs.env}"
+GCS_SYSTEM_CONFIG="${MDS_GCS_SYSTEM_CONFIG:-${MDS_GCS_ENV_FILE:-/etc/mds/gcs.env}}"
+if [[ "$GCS_SYSTEM_CONFIG" != /* ]]; then GCS_SYSTEM_CONFIG="$PWD/$GCS_SYSTEM_CONFIG"; fi
 
 load_gcs_system_config() {
     if [[ -f "$GCS_SYSTEM_CONFIG" ]]; then
@@ -158,6 +159,8 @@ load_gcs_system_config() {
         # shellcheck source=/dev/null
         source "$GCS_SYSTEM_CONFIG"
         set +a
+
+        export MDS_GCS_SYSTEM_CONFIG="$GCS_SYSTEM_CONFIG"
 
         # Apply config values (respect CLI overrides)
         if [[ -z "${VENV_PATH_OVERRIDE:-}" && -n "${MDS_VENV_PATH:-${VENV_PATH:-}}" ]]; then
@@ -191,6 +194,8 @@ load_gcs_system_config() {
             2>/dev/null || true
         return 0
     fi
+    # Keep the first Settings save on the configured path before the file exists.
+    export MDS_GCS_SYSTEM_CONFIG="$GCS_SYSTEM_CONFIG"
     return 1
 }
 

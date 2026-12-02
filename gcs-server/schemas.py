@@ -1895,6 +1895,7 @@ class EnvRegistryEntryResponse(BaseModel):
     ui_visibility: str = Field(..., description="Suggested UI visibility tier")
     restart_required: str = Field(..., description="Required runtime action after change")
     apply_action: str = Field(..., description="Concrete apply action for automation")
+    exclusive_minimum: Optional[float] = Field(None, description="Value must exceed this numeric bound when supplied")
     allowed_values: List[Any] = Field(default_factory=list, description="Allowed values when constrained")
     aliases: List[str] = Field(default_factory=list, description="Historical aliases, diagnostics only")
     deprecated: bool = Field(False, description="Whether this key is deprecated")
@@ -1914,8 +1915,8 @@ class EnvRegistryResponse(BaseModel):
     entries: List[EnvRegistryEntryResponse] = Field(default_factory=list, description="Registered env entries")
 
 
-class GCSRuntimeEnvEntryResponse(BaseModel):
-    """Current GCS env value paired with registry metadata."""
+class RuntimeEnvEntryResponse(BaseModel):
+    """Saved env value paired with registry metadata."""
 
     name: str = Field(..., description="Canonical env key")
     title: str = Field(..., description="Short label")
@@ -1939,10 +1940,17 @@ class GCSRuntimeEnvEntryResponse(BaseModel):
     notes: str = Field("", description="Operational notes")
 
 
+class GCSRuntimeEnvEntryResponse(RuntimeEnvEntryResponse):
+    effective_value: Optional[str] = Field(None, description="Value observed through the running GCS consumer")
+    effective_source: Optional[str] = Field(None, description="Origin reported by the running consumer")
+    exclusive_minimum: Optional[float] = Field(None, description="Value must exceed this numeric bound when supplied")
+
+
 class GCSRuntimeEnvResponse(BaseModel):
     """GCS host-local env posture."""
 
     config_path: str = Field(..., description="GCS env file path")
+    revision: str = Field(..., description="Opaque revision of this station settings baseline")
     config_present: bool = Field(..., description="Whether the env file exists")
     registry_version: int = Field(..., ge=1, description="Registry version")
     registry_hash: str = Field(..., description="Registry hash")
@@ -1952,11 +1960,22 @@ class GCSRuntimeEnvResponse(BaseModel):
     warnings: List[str] = Field(default_factory=list, description="Operator warnings")
 
 
-class GCSRuntimeEnvUpdateRequest(BaseModel):
-    """GCS env update request constrained by the registry."""
+class RuntimeEnvUpdateRequest(BaseModel):
+    """Env updates constrained by the registry."""
 
     updates: Dict[str, Any] = Field(default_factory=dict, description="Registry-approved key/value updates")
     dry_run: bool = Field(False, description="Validate and plan without writing")
+
+
+class GCSRuntimeEnvUpdateRequest(RuntimeEnvUpdateRequest):
+    expected_revision: Optional[str] = Field(None, description="Reviewed station settings revision")
+
+
+class GCSRuntimeEnvChange(BaseModel):
+    name: str
+    before: Optional[str]
+    before_present: bool
+    after: str
 
 
 class GCSRuntimeEnvUpdateResponse(BaseModel):
@@ -1965,6 +1984,8 @@ class GCSRuntimeEnvUpdateResponse(BaseModel):
     success: bool = Field(..., description="Whether the update was accepted")
     dry_run: bool = Field(..., description="Whether the update was validation-only")
     config_path: str = Field(..., description="GCS env file path")
+    revision: str = Field(..., description="Current station settings revision after this operation")
+    changes: List[GCSRuntimeEnvChange] = Field(default_factory=list, description="Changes from the reviewed baseline")
     updated_keys: List[str] = Field(default_factory=list, description="Requested update keys after validation")
     changed_keys: List[str] = Field(default_factory=list, description="Keys actually changed on disk")
     restart_required: bool = Field(..., description="Whether a GCS restart is required")
@@ -2027,7 +2048,7 @@ class FleetRuntimeEnvNodeResponse(BaseModel):
     config_present: bool = Field(False, description="Whether the node local env file exists")
     registry_version: int = Field(0, description="Node registry version")
     registry_hash: str = Field("", description="Node registry hash")
-    values: List[GCSRuntimeEnvEntryResponse] = Field(default_factory=list, description="Registered node env entries")
+    values: List[RuntimeEnvEntryResponse] = Field(default_factory=list, description="Registered node env entries")
     unknown_keys: List[str] = Field(default_factory=list, description="Unregistered keys present on the node")
     deprecated_keys: List[str] = Field(default_factory=list, description="Deprecated keys present on the node")
     summary: Dict[str, Any] = Field(default_factory=dict, description="Safe node env posture summary")

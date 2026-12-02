@@ -227,6 +227,20 @@ class TestUlogProxyTimeouts:
 
         assert request_json.await_args.kwargs["timeout"] == DEFAULT_DRONE_ULOG_PROXY_TIMEOUT_SECONDS
 
+    @pytest.mark.parametrize(("raw", "expected"), [
+        (None, (30.0, "default")), ("45", (45.0, "process")),
+        ("inf", (30.0, "default")), ("-2", (30.0, "default")),
+    ])
+    def test_inventory_timeout_readback_matches_requests(self, monkeypatch, raw, expected):
+        from src.ulog_proxy_policy import drone_ulog_proxy_timeout_readback, drone_ulog_proxy_timeout_seconds
+
+        if raw is None:
+            monkeypatch.delenv("MDS_ULOG_PROXY_TIMEOUT_SEC", raising=False)
+        else:
+            monkeypatch.setenv("MDS_ULOG_PROXY_TIMEOUT_SEC", raw)
+        assert drone_ulog_proxy_timeout_readback() == expected
+        assert drone_ulog_proxy_timeout_seconds() == expected[0]
+
     def test_ulog_summary_timeout_falls_back_for_invalid_override(self, monkeypatch):
         from log_proxy import (
             DEFAULT_DRONE_ULOG_SUMMARY_TIMEOUT_SECONDS,

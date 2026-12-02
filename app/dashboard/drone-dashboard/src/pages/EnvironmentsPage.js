@@ -3,26 +3,24 @@ import {
   FaCheckCircle,
   FaDownload,
   FaExclamationTriangle,
-  FaFilter,
   FaInfoCircle,
+  FaDesktop,
+  FaPlane,
+  FaSyncAlt,
   FaLayerGroup,
   FaRedoAlt,
-  FaSave,
   FaSearch,
-  FaShieldAlt,
   FaSlidersH,
   FaUpload,
 } from 'react-icons/fa';
 
 import {
   ActionIconButton,
+  ConfirmDialog,
   DocsLink,
   EmptyState,
-  MetricStrip,
   OperatorCard,
   OperatorNotice,
-  PageActionBar,
-  PageShell,
   StatusBadge,
 } from '../components/ui';
 import {
@@ -90,34 +88,9 @@ function valueTone(entry) {
   return 'neutral';
 }
 
-function restartTone(restartRequired) {
-  if (restartRequired === 'gcs') {
-    return 'info';
-  }
-  if (restartRequired === 'node' || restartRequired === 'node_service') {
-    return 'info';
-  }
-  if (restartRequired === 'none') {
-    return 'muted';
-  }
-  return 'neutral';
-}
-
-function restartLabel(restartRequired) {
-  if (restartRequired === 'gcs') {
-    return 'Restart key';
-  }
-  if (restartRequired === 'node' || restartRequired === 'node_service') {
-    return 'Node restart';
-  }
-  if (restartRequired === 'none') {
-    return 'Live';
-  }
-  return restartRequired || 'Apply';
-}
-
 function normalizeError(error, fallback) {
-  return error?.response?.data?.detail || error?.message || fallback;
+  const detail = error?.response?.data?.detail;
+  return typeof detail === 'string' ? detail : error?.message || fallback;
 }
 
 function resolveNodeHost(row) {
@@ -183,11 +156,22 @@ function parseEnvProfile(rawText, expectedScope) {
   if (!payload || payload.kind !== 'mds-env-profile') {
     throw new Error('Profile kind must be mds-env-profile.');
   }
+  if (expectedScope === 'gcs' && payload.version !== 1) {
+    throw new Error('Unsupported profile version. Import a version 1 environment profile.');
+  }
   if (payload.scope !== expectedScope) {
     throw new Error(`Only ${expectedScope.toUpperCase()} env profiles can be imported here.`);
   }
   if (!payload.entries || typeof payload.entries !== 'object' || Array.isArray(payload.entries)) {
     throw new Error('Profile entries must be an object.');
+  }
+  if (expectedScope === 'gcs') {
+    for (const [name, value] of Object.entries(payload.entries)) {
+      const scalar = typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value);
+      if (!name.trim() || name !== name.trim() || !scalar) {
+        throw new Error('Each profile entry needs a setting name and a text, numeric, or boolean value.');
+      }
+    }
   }
   return Object.fromEntries(
     Object.entries(payload.entries)
@@ -219,66 +203,48 @@ function buildEnvEntryDocPath(entry) {
   return key ? `docs/reference/mds-environment-registry.generated.md#env-${key}` : 'docs/reference/mds-environment-registry.generated.md';
 }
 
-function EnvEntryCard({
-  entry,
-  targetScope,
-  busy,
-  selectedNodeKey = '',
-  onOpen,
-  onKeyDown,
-}) {
-  const canEdit = Boolean(entry.editable && !entry.secret && !entry.deprecated);
-  const disabled = Boolean(busy || (targetScope === 'node' && !selectedNodeKey));
-  const open = () => onOpen(targetScope, entry);
+function settingValue(value) {
+  return value === '' ? 'Empty string' : String(value);
+}
 
-  return (
-    <OperatorCard
-      compact
-      className="environments-page__entry environments-page__entry--interactive"
-      role="button"
-      tabIndex={disabled ? -1 : 0}
-      onClick={open}
-      onKeyDown={(event) => onKeyDown(event, targetScope, entry)}
-    >
-      <div className="environments-page__entry-main">
-        <div className="environments-page__entry-heading">
-          <span className="environments-page__entry-title">{entry.title}</span>
-          <span className="environments-page__entry-domain">{DOMAIN_LABELS[entry.domain] || entry.domain || 'System'}</span>
-        </div>
-        <code>{entry.name}</code>
-      </div>
-      <div className="environments-page__entry-value-block" aria-label={`${entry.name} current value`}>
-        <span>Value</span>
-        <strong className={`environments-page__entry-current-value environments-page__entry-current-value--${valueTone(entry)}`}>
-          {displayValue(entry)}
-        </strong>
-      </div>
-      <div className="environments-page__entry-meta">
-        <StatusBadge tone={restartTone(entry.restart_required)}>{restartLabel(entry.restart_required)}</StatusBadge>
-        <StatusBadge tone="muted">{entry.value_type}</StatusBadge>
-      </div>
-      <div className="environments-page__entry-actions">
-        <DocsLink
-          doc={{ label: 'Docs', docPath: buildEnvEntryDocPath(entry) }}
-          compact
-          onClick={(event) => event.stopPropagation()}
-        />
-        <ActionIconButton
-          icon={canEdit ? <FaSlidersH /> : <FaInfoCircle />}
-          label={`${canEdit ? 'Edit' : 'View'} ${entry.name}`}
-          size="sm"
-          onClick={(event) => {
-            event.stopPropagation();
-            open();
-          }}
-          disabled={disabled}
-        />
-      </div>
-    </OperatorCard>
+function savedSetting(entry) {
+  if (entry.secret) return displayValue(entry);
+  return entry.value_present ? settingValue(entry.value) : 'Absent from file';
+}
+
+function RunningSetting({ entry }) {
+  return entry.effective_value == null || entry.secret ? null : (
+    <div><dt>Running</dt><dd>{settingValue(entry.effective_value)}{entry.effective_source && ` (${entry.effective_source})`}</dd></div>
   );
 }
 
-function EnvEntryDialog({ entry, busy, onSave, onClose }) {
+function SettingRow({ entry, targetScope, busy, onOpen }) {
+  const canEdit = entry.editable && !entry.secret && !entry.deprecated;
+  const savedValue = targetScope === 'gcs' ? savedSetting(entry) : displayValue(entry);
+  const showEmpty = targetScope === 'gcs' && !entry.value_present && !entry.secret;
+  return (
+    <button
+      type="button"
+      className="environments-page__entry"
+      title={entry.name}
+      aria-label={`${canEdit ? 'Edit' : 'View'} ${entry.name}`}
+      aria-describedby={`setting-description-${entry.name}`}
+      onClick={() => onOpen(targetScope, entry)}
+      disabled={busy}
+    >
+      <span className="environments-page__entry-main">
+        <strong>{entry.title}</strong>
+      </span>
+      <span hidden id={`setting-description-${entry.name}`}>{savedValue}</span>
+      <span aria-hidden="true" title={savedValue} className={`environments-page__entry-current-value environments-page__entry-current-value--${valueTone(entry)}`}>
+        {showEmpty ? '—' : savedValue}
+      </span>
+      {canEdit ? <FaSlidersH aria-hidden="true" /> : <FaInfoCircle aria-hidden="true" />}
+    </button>
+  );
+}
+
+function EnvEntryDialog({ entry, scope, configPath, busy, onSave, onClose }) {
   const [draft, setDraft] = useState(() => buildInitialDraft(entry));
 
   useEffect(() => {
@@ -343,6 +309,7 @@ function EnvEntryDialog({ entry, busy, onSave, onClose }) {
             ) : (
               <input
                 id={inputId}
+                aria-describedby={entry.exclusive_minimum != null ? `${inputId}-range` : undefined}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 placeholder={entry.default !== null && entry.default !== undefined ? `Default: ${entry.default}` : 'Set value'}
@@ -357,14 +324,22 @@ function EnvEntryDialog({ entry, busy, onSave, onClose }) {
             {reason ? <small>{reason}</small> : null}
           </div>
         )}
+        {canEdit && entry.exclusive_minimum != null && <small id={`${inputId}-range`}>Greater than {entry.exclusive_minimum}</small>}
         <dl>
+          {scope === 'gcs' && !entry.secret && (
+            <>
+              <div><dt>Saved</dt><dd>{savedSetting(entry)}</dd></div>
+              {entry.default != null && <div><dt>Default</dt><dd>{settingValue(entry.default)}</dd></div>}
+              <RunningSetting entry={entry} />
+            </>
+          )}
           <div>
             <dt>Type</dt>
             <dd>{entry.value_type}</dd>
           </div>
           <div>
             <dt>Source</dt>
-            <dd>{entry.source_of_truth}</dd>
+            <dd>{scope === 'gcs' ? configPath : entry.source_of_truth}</dd>
           </div>
           <div>
             <dt>Apply</dt>
@@ -385,7 +360,7 @@ function EnvEntryDialog({ entry, busy, onSave, onClose }) {
           </button>
           {canEdit ? (
             <button type="submit" className="operator-button operator-button--primary" disabled={busy}>
-              {busy ? 'Saving...' : 'Save'}
+              {scope === 'gcs' ? (busy ? 'Reviewing…' : 'Review changes') : (busy ? 'Saving...' : 'Save')}
             </button>
           ) : null}
         </footer>
@@ -535,6 +510,56 @@ function NodeEnvPlanner({
   );
 }
 
+function GcsSettingsReview({ plan, busy, onConfirm, onClose }) {
+  const [selected, setSelected] = useState(() => plan.changes.map(({ name }) => name));
+  const updates = Object.fromEntries(plan.changes
+    .filter(({ name }) => selected.includes(name))
+    .map(({ name, after }) => [name, after]));
+
+  return (
+    <ConfirmDialog
+      open
+      appearance="console"
+      title="Review ground station settings"
+      confirmLabel="Save selected changes"
+      busy={busy}
+      confirmDisabled={!selected.length}
+      onCancel={onClose}
+      onConfirm={() => onConfirm(updates)}
+      message={(
+        <div className="environments-page__review">
+          {plan.changes.map(({ name, before, before_present, after, entry }) => (
+            <section key={name} aria-label={name}>
+              <label>
+                <input type="checkbox" aria-label={`Include ${name}`} checked={selected.includes(name)} disabled={busy}
+                  onChange={(event) => {
+                    const include = event.target.checked;
+                    setSelected((previous) => include ? [...previous, name] : previous.filter((key) => key !== name));
+                  }}
+                />
+                <span><strong>{entry.title}</strong><code>{name}</code></span>
+              </label>
+              <dl>
+                <div><dt>Saved</dt><dd>{before_present ? settingValue(before) : 'Absent from file'}</dd></div>
+                <div><dt>Proposed</dt><dd>{settingValue(after)}</dd></div>
+                {entry.default != null && <div><dt>Default</dt><dd>{settingValue(entry.default)}</dd></div>}
+                <RunningSetting entry={entry} />
+              </dl>
+              {(entry.restart_required === 'gcs' || entry.apply_action === 'restart_gcs') &&
+                <small>Requires a ground station restart</small>}
+            </section>
+          ))}
+          <details>
+            <summary>Details</summary>
+            <code>{plan.path}</code>
+            {plan.warnings?.length > 0 && <p>{plan.warnings.join(' ')}</p>}
+          </details>
+        </div>
+      )}
+    />
+  );
+}
+
 function EnvImportDialog({ plan, busy, onConfirm, onClose }) {
   const scopeLabel = plan.scopeLabel || 'Env';
   return (
@@ -607,10 +632,12 @@ export default function EnvironmentsPage() {
   const [query, setQuery] = useState('');
   const [domain, setDomain] = useState('all');
   const [scope, setScope] = useState('gcs');
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [nodeWorkflow, setNodeWorkflow] = useState('single');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [editingEntry, setEditingEntry] = useState(null);
   const [importPlan, setImportPlan] = useState(null);
+  const [gcsReview, setGcsReview] = useState(null);
   const [notice, setNotice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -631,6 +658,7 @@ export default function EnvironmentsPage() {
       if (envResult.status === 'fulfilled') {
         setGcsEnv(envResult.value?.data || null);
       } else {
+        setGcsEnv(null);
         failures.push(`GCS env: ${normalizeError(envResult.reason, 'request failed')}`);
       }
       if (failures.length) {
@@ -785,8 +813,8 @@ export default function EnvironmentsPage() {
   }, {}), [filteredValues]);
 
   const selectedNodeValues = useMemo(() => (
-    Array.isArray(selectedNodeEnv?.values) ? selectedNodeEnv.values : []
-  ), [selectedNodeEnv]);
+    String(selectedNodeEnv?.hw_id) === selectedNodeKey && Array.isArray(selectedNodeEnv?.values) ? selectedNodeEnv.values : []
+  ), [selectedNodeEnv, selectedNodeKey]);
 
   const filteredSelectedNodeValues = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -818,91 +846,106 @@ export default function EnvironmentsPage() {
     return groups;
   }, {}), [filteredSelectedNodeValues]);
 
-  const restartSensitiveCount = values.filter((entry) => entry.restart_required === 'gcs' && entry.editable).length;
-  const editableCount = values.filter((entry) => entry.editable && !entry.secret).length;
-  const unknownCount = Array.isArray(gcsEnv?.unknown_keys) ? gcsEnv.unknown_keys.length : 0;
-  const deprecatedCount = Array.isArray(gcsEnv?.deprecated_keys) ? gcsEnv.deprecated_keys.length : 0;
   const registryHash = registry?.registry_hash || gcsEnv?.registry_hash || '';
-  const nodeDriftCount = nodeRows.filter((row) => {
-    const envRuntime = row.env_runtime || {};
-    return (envRuntime.unknown_keys || []).length
-      || (envRuntime.deprecated_keys || []).length
-      || (envRuntime.registry_hash && registryHash && envRuntime.registry_hash !== registryHash);
-  }).length;
   const configPath = gcsEnv?.config_path || 'GCS env file';
 
-  const summaryItems = [
-    {
-      key: 'registry',
-      label: 'Registry',
-      value: compactHash(registryHash),
-      detail: `v${registry?.version || gcsEnv?.registry_version || '?'}`,
-      icon: <FaShieldAlt />,
-      tone: 'info',
-    },
-    {
-      key: 'editable',
-      label: 'Editable',
-      value: editableCount,
-      detail: 'GCS host keys',
-      icon: <FaSlidersH />,
-      tone: editableCount ? 'success' : 'muted',
-    },
-    {
-      key: 'restart',
-      label: 'Restart-aware',
-      value: restartSensitiveCount,
-      detail: 'safe after Apply',
-      icon: <FaRedoAlt />,
-      tone: 'muted',
-    },
-    {
-      key: 'drift',
-      label: 'Drift',
-      value: scope === 'nodes' ? nodeDriftCount : unknownCount + deprecatedCount,
-      detail: scope === 'nodes' ? `${nodeRows.length} reported nodes` : `${unknownCount} unknown · ${deprecatedCount} retired`,
-      icon: <FaExclamationTriangle />,
-      tone: (scope === 'nodes' ? nodeDriftCount : unknownCount || deprecatedCount) ? 'warning' : 'success',
-    },
-  ];
+  const handleReviewError = async (error, title) => {
+    setEditingEntry(null);
+    setGcsReview(null);
+    if (error?.response?.status === 409) {
+      setNotice({ tone: 'warning', title: 'Ground station settings changed', detail: 'Review the latest saved values before saving again.' });
+      await refresh({ preserveNotice: true });
+    } else {
+      setNotice({ tone: 'danger', title, detail: normalizeError(error, 'Could not verify the ground station settings.') });
+    }
+  };
 
-  const saveEntry = async (entry, value) => {
+  const reviewGcsUpdates = async (updates, revision) => {
+    if (!revision) throw new Error('Reload settings from a ground station that supports change review.');
+    const entries = new Map(values.map((entry) => [entry.name, entry]));
+    for (const name of Object.keys(updates)) {
+      const entry = entries.get(name);
+      if (!entry?.editable || entry.secret || entry.deprecated) {
+        throw new Error(`${name} cannot be edited in ground station settings. Check the profile and try again.`);
+      }
+    }
+    const response = await updateGcsEnvResponse({ updates, dry_run: true, expected_revision: revision });
+    const data = response?.data;
+    if (data?.dry_run !== true || data.revision !== revision || !Array.isArray(data.changes)) {
+      throw new Error('Ground station returned an incomplete review. Reload settings and try again.');
+    }
+    const changes = data.changes.map((change) => {
+      const entry = entries.get(change.name);
+      if (!Object.prototype.hasOwnProperty.call(updates, change.name) ||
+          typeof change.after !== 'string' || typeof change.before_present !== 'boolean' ||
+          (change.before_present ? typeof change.before !== 'string' : change.before !== null)) {
+        throw new Error('The review contains an unrecognized change. Reload settings and try again.');
+      }
+      return { ...change, entry };
+    });
+    setEditingEntry(null);
+    if (changes.length) {
+      setGcsReview({ changes, revision, path: data.config_path || configPath, warnings: data.warnings });
+      setNotice(null);
+    } else {
+      setNotice({ tone: 'info', title: 'No changes to save', detail: 'The proposed values already match the saved settings.' });
+    }
+  };
+
+  const reportSaved = (data) => {
+    setNotice({
+      tone: data.restart_required ? 'warning' : 'success',
+      title: data.restart_required ? 'Saved. Apply pending.' : 'Environment saved',
+      detail: data.changed_keys?.length
+        ? `${data.changed_keys.join(', ')} updated in ${data.config_path}.`
+        : 'No file change was required.',
+    });
+  };
+
+  const confirmGcsReview = async (updates) => {
+    if (!gcsReview || busy || !Object.keys(updates).length) return;
     setBusy(true);
     try {
-      const targetScope = editingEntry?.scope || 'gcs';
-      const response = targetScope === 'node'
-        ? await updateFleetNodeEnvResponse(selectedNodeKey, { updates: { [entry.name]: value } })
-        : await updateGcsEnvResponse({ updates: { [entry.name]: value } });
-      const data = response?.data || {};
-      setEditingEntry(null);
-      setNotice({
-        tone: data.restart_required ? 'warning' : 'success',
-        title: data.restart_required ? 'Saved. Apply pending.' : 'Environment saved',
-        detail: data.changed_keys?.length
-          ? `${data.changed_keys.join(', ')} updated in ${data.config_path}.`
-          : 'No file change was required.',
-      });
-      if (targetScope === 'node') {
-        await loadNodeEnv(selectedNodeKey, { preserveNotice: true });
+      const response = await updateGcsEnvResponse({ updates, expected_revision: gcsReview.revision });
+      setGcsReview(null);
+      reportSaved(response.data);
+      await refresh({ preserveNotice: true });
+    } catch (error) {
+      await handleReviewError(error, 'Settings save failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveEntry = async (entry, value) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const updates = { [entry.name]: value };
+      if (editingEntry.scope === 'gcs') {
+        await reviewGcsUpdates(updates, editingEntry.revision);
       } else {
-        await refresh({ preserveNotice: true });
+        if (editingEntry.nodeKey !== selectedNodeKey) throw new Error('Reopen the editor for the selected drone.');
+        const response = await updateFleetNodeEnvResponse(editingEntry.nodeKey, { updates });
+        setEditingEntry(null);
+        reportSaved(response.data);
+        await loadNodeEnv(editingEntry.nodeKey, { preserveNotice: true });
       }
     } catch (error) {
-      setNotice({ tone: 'danger', title: 'Save failed', detail: normalizeError(error, `Could not update ${entry.name}.`) });
+      if (editingEntry.scope === 'gcs') {
+        await handleReviewError(error, 'Settings review failed');
+      } else {
+        setEditingEntry(null);
+        setNotice({ tone: 'danger', title: 'Save failed', detail: normalizeError(error, `Could not update ${entry.name}.`) });
+      }
     } finally {
       setBusy(false);
     }
   };
 
   const openEntryEditor = (targetScope, entry) => {
-    setEditingEntry({ scope: targetScope, entry });
-  };
-
-  const handleEntryKeyDown = (event, targetScope, entry) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      openEntryEditor(targetScope, entry);
-    }
+    if (busy || loading || gcsReview || importPlan) return;
+    setEditingEntry({ scope: targetScope, entry, revision: gcsEnv?.revision, nodeKey: selectedNodeKey });
   };
 
   const applyEnv = async () => {
@@ -948,33 +991,21 @@ export default function EnvironmentsPage() {
   const handleImportFile = (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) {
-      return;
-    }
+    if (!file || busy || loading) return;
 
+    setBusy(true);
     const reader = new FileReader();
     reader.onload = async () => {
-      setBusy(true);
       try {
-        const updates = parseGcsEnvProfile(String(reader.result || ''));
-        const response = await updateGcsEnvResponse({ updates, dry_run: true });
-        const data = response?.data || {};
-        setImportPlan({
-          scope: 'gcs',
-          scopeLabel: 'GCS',
-          updates,
-          updatedKeys: data.updated_keys || Object.keys(updates),
-          restartRequired: Boolean(data.restart_required),
-          warnings: data.warnings || [],
-        });
-        setNotice(null);
+        await reviewGcsUpdates(parseGcsEnvProfile(String(reader.result || '')), gcsEnv?.revision);
       } catch (error) {
-        setNotice({ tone: 'danger', title: 'Profile import rejected', detail: normalizeError(error, error.message || 'Could not read the selected profile.') });
+        await handleReviewError(error, 'Profile import rejected');
       } finally {
         setBusy(false);
       }
     };
     reader.onerror = () => {
+      setBusy(false);
       setNotice({ tone: 'danger', title: 'Profile import failed', detail: 'Could not read the selected file.' });
     };
     reader.readAsText(file);
@@ -996,6 +1027,7 @@ export default function EnvironmentsPage() {
         const data = response?.data || {};
         setImportPlan({
           scope: 'node',
+          nodeKey: selectedNodeKey,
           scopeLabel: `Drone ${selectedNodeKey}`,
           updates,
           updatedKeys: data.updated_keys || Object.keys(updates),
@@ -1021,9 +1053,11 @@ export default function EnvironmentsPage() {
     }
     setBusy(true);
     try {
-      const response = importPlan.scope === 'node'
-        ? await updateFleetNodeEnvResponse(selectedNodeKey, { updates: importPlan.updates })
-        : await updateGcsEnvResponse({ updates: importPlan.updates });
+      if (selectedNodeKey !== importPlan.nodeKey) {
+        setImportPlan(null);
+        throw new Error('Review the profile again for the selected drone.');
+      }
+      const response = await updateFleetNodeEnvResponse(importPlan.nodeKey, { updates: importPlan.updates });
       const data = response?.data || {};
       setImportPlan(null);
       setNotice({
@@ -1033,11 +1067,7 @@ export default function EnvironmentsPage() {
           ? `${data.changed_keys.join(', ')} updated in ${data.config_path}.`
           : 'Profile already matched the persisted env file.',
       });
-      if (importPlan.scope === 'node') {
-        await loadNodeEnv(selectedNodeKey, { preserveNotice: true });
-      } else {
-        await refresh({ preserveNotice: true });
-      }
+      await loadNodeEnv(importPlan.nodeKey, { preserveNotice: true });
     } catch (error) {
       setNotice({ tone: 'danger', title: 'Profile import failed', detail: normalizeError(error, 'Could not import the selected profile.') });
     } finally {
@@ -1046,67 +1076,51 @@ export default function EnvironmentsPage() {
   };
 
   return (
-    <PageShell
-      className="environments-page"
-      eyebrow="Configuration Control"
-      title="Environments"
-      subtitle="Registry-backed GCS variables and single-node field repair. Bulk fleet rollout stays dry-run."
-      icon={<FaSlidersH />}
-      docsRoute="/environments"
-      status={(
-        <div className="environments-page__status">
-          <StatusBadge tone={gcsEnv?.config_present ? 'success' : 'warning'}>{gcsEnv?.config_present ? 'env file' : 'missing file'}</StatusBadge>
-          <StatusBadge tone="muted">{configPath}</StatusBadge>
+    <main className="operator-page-shell operator-console environments-page">
+      <header className="environments-page__header">
+        <h1>Settings</h1>
+        <div className="environments-page__scope-tabs" role="group" aria-label="Settings target">
+          <button type="button" aria-pressed={scope === 'gcs'} onClick={() => setScope('gcs')} disabled={busy}>
+            <FaDesktop aria-hidden="true" /> Ground station
+          </button>
+          <button type="button" aria-pressed={scope === 'nodes'} onClick={() => setScope('nodes')} disabled={busy}>
+            <FaPlane aria-hidden="true" /> Fleet nodes
+          </button>
         </div>
-      )}
-      actions={(
-        <PageActionBar
-          primary={(
+        <div className="environments-page__actions" role="group" aria-label="Settings actions">
+          <ActionIconButton icon={<FaSyncAlt />} label="Refresh environments" title="Refresh settings" onClick={refresh} disabled={busy || loading} />
+          {scope === 'gcs' ? (
             <>
-              <ActionIconButton icon={<FaRedoAlt />} label="Refresh environments" onClick={refresh} disabled={busy || loading}>
-                Refresh
-              </ActionIconButton>
-              {scope === 'gcs' ? (
-                <ActionIconButton icon={<FaSave />} label="Apply GCS environment restart" tone="warning" onClick={applyEnv} disabled={busy || loading}>
-                  Apply
-                </ActionIconButton>
-              ) : null}
+              <ActionIconButton icon={<FaUpload />} label="Import GCS env profile" onClick={() => importInputRef.current?.click()} disabled={busy || loading}>Import</ActionIconButton>
+              <ActionIconButton icon={<FaDownload />} label="Export GCS env profile" onClick={exportGcsProfile} disabled={busy || loading || !values.length}>Export</ActionIconButton>
+              <ActionIconButton icon={<FaRedoAlt />} label="Apply GCS environment restart" tone="warning" onClick={applyEnv} disabled={busy || loading}>Restart GCS</ActionIconButton>
+            </>
+          ) : (
+            <>
+              <ActionIconButton icon={<FaUpload />} label="Import selected drone env profile" onClick={() => nodeImportInputRef.current?.click()} disabled={busy || nodeEnvLoading || !selectedNodeKey}>Import</ActionIconButton>
+              <ActionIconButton icon={<FaDownload />} label="Export selected drone env profile" onClick={exportNodeProfile} disabled={busy || nodeEnvLoading || !selectedNodeValues.length}>Export</ActionIconButton>
             </>
           )}
-          secondary={(
-            <>
-            <DocsLink
-              doc={{ label: 'Registry', docPath: 'docs/reference/mds-environment-registry.md' }}
-              compact
-            />
-            <DocsLink
-              doc={{ label: 'Table', docPath: 'docs/reference/mds-environment-registry.generated.md' }}
-              compact
-            />
-            {scope === 'gcs' ? (
-              <>
-                <ActionIconButton icon={<FaUpload />} label="Import GCS env profile" onClick={() => importInputRef.current?.click()} disabled={busy || loading}>
-                  Import
-                </ActionIconButton>
-                <ActionIconButton icon={<FaDownload />} label="Export GCS env profile" onClick={exportGcsProfile} disabled={busy || loading || !values.length}>
-                  Export
-                </ActionIconButton>
-              </>
-            ) : (
-              <>
-                <ActionIconButton icon={<FaUpload />} label="Import selected drone env profile" onClick={() => nodeImportInputRef.current?.click()} disabled={busy || nodeEnvLoading || !selectedNodeKey}>
-                  Import
-                </ActionIconButton>
-                <ActionIconButton icon={<FaDownload />} label="Export selected drone env profile" onClick={exportNodeProfile} disabled={busy || nodeEnvLoading || !selectedNodeValues.length}>
-                  Export
-                </ActionIconButton>
-              </>
-            )}
-            </>
+          <ActionIconButton icon={<FaInfoCircle />} label="Settings information" title="Settings information" onClick={() => setDetailsOpen(true)} />
+        </div>
+      </header>
+      {detailsOpen && (
+        <ConfirmDialog open appearance="console" title="Settings information" cancelLabel="Close" onCancel={() => setDetailsOpen(false)}
+          message={(
+            <div className="environments-page__info">
+              <dl>
+                {scope === 'gcs' && <div><dt>Ground station settings file</dt><dd>{configPath}{gcsEnv?.config_present === false && ' (missing)'}</dd></div>}
+                <div><dt>Registry</dt><dd>v{registry?.version || gcsEnv?.registry_version || '?'} · {compactHash(registryHash)}</dd></div>
+              </dl>
+              <nav aria-label="Settings documentation">
+                <DocsLink route="/environments" label="Environment guide" />
+                <DocsLink doc={{ label: 'Registry reference', docPath: 'docs/reference/mds-environment-registry.md' }} />
+                <DocsLink doc={{ label: 'Variable reference', docPath: 'docs/reference/mds-environment-registry.generated.md' }} />
+              </nav>
+            </div>
           )}
         />
       )}
-    >
       <input
         ref={importInputRef}
         type="file"
@@ -1129,7 +1143,7 @@ export default function EnvironmentsPage() {
         </OperatorNotice>
       ) : null}
 
-      {gcsEnv?.warnings?.length ? (
+      {scope === 'gcs' && gcsEnv?.warnings?.length ? (
         <OperatorNotice tone="warning" title="Registry warnings" icon={<FaExclamationTriangle />}>
           <span>{gcsEnv.warnings.join(' ')}</span>
           {gcsEnv.unknown_keys?.length || gcsEnv.deprecated_keys?.length ? (
@@ -1141,41 +1155,30 @@ export default function EnvironmentsPage() {
         </OperatorNotice>
       ) : null}
 
-      <MetricStrip items={summaryItems} label="Environment registry summary" />
-
       <section className="environments-page__toolbar" aria-label="Environment filters">
-        <div className="environments-page__scope-tabs" aria-label="Environment scopes">
-          <button type="button" className={scope === 'gcs' ? 'is-active' : ''} onClick={() => setScope('gcs')}>
-            GCS Host
-          </button>
-          <button type="button" className={scope === 'nodes' ? 'is-active' : ''} onClick={() => setScope('nodes')}>
-            Fleet Nodes
-          </button>
-        </div>
         {scope === 'nodes' ? (
-          <div className="environments-page__scope-tabs environments-page__scope-tabs--sub" aria-label="Fleet node environment mode">
-            <button type="button" className={nodeWorkflow === 'single' ? 'is-active' : ''} onClick={() => setNodeWorkflow('single')}>
+          <div className="environments-page__scope-tabs" role="group" aria-label="Fleet node environment mode">
+            <button type="button" aria-pressed={nodeWorkflow === 'single'} onClick={() => setNodeWorkflow('single')}>
               Single
             </button>
-            <button type="button" className={nodeWorkflow === 'batch' ? 'is-active' : ''} onClick={() => setNodeWorkflow('batch')}>
+            <button type="button" aria-pressed={nodeWorkflow === 'batch'} onClick={() => setNodeWorkflow('batch')}>
               Batch
             </button>
           </div>
         ) : null}
-        <label>
-          <span><FaSearch aria-hidden="true" /> Search</span>
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="MDS_MODE, auth, port..." />
+        <label className="environments-page__search">
+          <FaSearch aria-hidden="true" />
+          <input aria-label="Search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search settings" />
         </label>
-        <label className={scope === 'gcs' ? '' : 'is-hidden'}>
-          <span><FaFilter aria-hidden="true" /> Domain</span>
-          <select value={domain} onChange={(event) => setDomain(event.target.value)}>
+        {scope === 'gcs' && (
+          <select aria-label="Domain" value={domain} onChange={(event) => setDomain(event.target.value)}>
             {domains.map((item) => (
               <option key={item} value={item}>{item === 'all' ? 'All domains' : DOMAIN_LABELS[item] || item}</option>
             ))}
           </select>
-        </label>
-        <button type="button" className="operator-button operator-button--ghost" onClick={() => setShowAdvanced((current) => !current)}>
-          {showAdvanced ? 'Operator view' : 'Advanced'}
+        )}
+        <button type="button" aria-pressed={showAdvanced} className="operator-button operator-button--ghost" onClick={() => setShowAdvanced((current) => !current)}>
+          Advanced
         </button>
       </section>
 
@@ -1193,17 +1196,16 @@ export default function EnvironmentsPage() {
             <section key={groupDomain} className="environments-page__group" aria-label={`${DOMAIN_LABELS[groupDomain] || groupDomain} environment variables`}>
               <header>
                 <h2>{DOMAIN_LABELS[groupDomain] || groupDomain}</h2>
-                <StatusBadge tone="muted">{entries.length}</StatusBadge>
+                <span>Saved value</span>
               </header>
               <div className="environments-page__grid">
                 {entries.map((entry) => (
-                  <EnvEntryCard
+                  <SettingRow
                     key={entry.name}
                     entry={entry}
                     targetScope="gcs"
                     busy={busy}
                     onOpen={openEntryEditor}
-                    onKeyDown={handleEntryKeyDown}
                   />
                 ))}
               </div>
@@ -1329,18 +1331,16 @@ export default function EnvironmentsPage() {
                   <section key={groupDomain} className="environments-page__group" aria-label={`${DOMAIN_LABELS[groupDomain] || groupDomain} node environment variables`}>
                     <header>
                       <h2>{DOMAIN_LABELS[groupDomain] || groupDomain}</h2>
-                      <StatusBadge tone="muted">{entries.length}</StatusBadge>
+                      <span>Value</span>
                     </header>
                     <div className="environments-page__grid environments-page__grid--node">
                       {entries.map((entry) => (
-                        <EnvEntryCard
+                        <SettingRow
                           key={entry.name}
                           entry={entry}
                           targetScope="node"
                           busy={busy}
-                          selectedNodeKey={selectedNodeKey}
                           onOpen={openEntryEditor}
-                          onKeyDown={handleEntryKeyDown}
                         />
                       ))}
                     </div>
@@ -1353,8 +1353,10 @@ export default function EnvironmentsPage() {
       ) : null}
 
       {editingEntry ? (
-        <EnvEntryDialog entry={editingEntry.entry} busy={busy} onSave={saveEntry} onClose={() => setEditingEntry(null)} />
+        <EnvEntryDialog entry={editingEntry.entry} scope={editingEntry.scope} configPath={configPath} busy={busy} onSave={saveEntry} onClose={() => setEditingEntry(null)} />
       ) : null}
+
+      {gcsReview && <GcsSettingsReview plan={gcsReview} busy={busy} onConfirm={confirmGcsReview} onClose={() => setGcsReview(null)} />}
 
       {importPlan ? (
         <EnvImportDialog
@@ -1364,6 +1366,6 @@ export default function EnvironmentsPage() {
           onClose={() => setImportPlan(null)}
         />
       ) : null}
-    </PageShell>
+    </main>
   );
 }

@@ -4,12 +4,16 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${MDS_GCS_SYSTEM_CONFIG:-${MDS_GCS_ENV_FILE:-/etc/mds/gcs.env}}"
 
+if [[ "$ENV_FILE" != /* ]]; then ENV_FILE="$PWD/$ENV_FILE"; fi
 if [[ -f "${ENV_FILE}" ]]; then
   set -a
   # shellcheck disable=SC1090
   . "${ENV_FILE}"
   set +a
 fi
+
+# The Settings API must edit the file this launcher actually loaded.
+export MDS_GCS_SYSTEM_CONFIG="$ENV_FILE"
 
 DEMO_PROFILE="${MDS_SAFE_PRODUCTION_DEMO:-false}"
 case "${DEMO_PROFILE,,}" in
