@@ -626,9 +626,6 @@ class Params:
     # Default: 5.0 seconds
     ORIGIN_FETCH_TIMEOUT_SEC = 5.0
 
-    # Logging Configuration
-    MAX_LOG_FILES = 100  # Maximum number of log files to keep
-
     # Fixed gRPC Port for MAVSDK Server
     DEFAULT_GRPC_PORT = 50040
 

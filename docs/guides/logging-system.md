@@ -117,6 +117,7 @@ The following legacy `Params` attributes had no reader in either repository. The
 
 - The unused interval names were `TELEMETRY_REPORT_INTERVAL`, `GIT_STATUS_REPORT_INTERVAL`, `STATUS_DASHBOARD_INTERVAL` and `HEALTH_CHECK_INTERVAL`.
 - The unused request-log options were `LOG_ROUTINE_API_CALLS`, `API_ERROR_LOG_THRESHOLD` and `LOG_SUCCESSFUL_COMMANDS`.
+- `MAX_LOG_FILES` was also unused. GCS and companion startup read `MDS_LOG_MAX_SESSIONS` and `MDS_LOG_MAX_SIZE_MB` to enforce session retention.
 
 ## CLI Flags
 
