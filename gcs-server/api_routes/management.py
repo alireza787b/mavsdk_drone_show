@@ -109,7 +109,7 @@ def _persist_env_updates(path: Path, updates: dict[str, Any]) -> list[str]:
     return list(persist_env_updates(path, updates).changed_keys)
 
 
-def _build_gcs_env_entry_response(entry: EnvRegistryEntry, values: dict[str, str]) -> GCSRuntimeEnvEntryResponse:
+def _build_gcs_env_entry_response(entry: EnvRegistryEntry, values: dict[str, str], *, group_label: str | None = None) -> GCSRuntimeEnvEntryResponse:
     value_present = entry.name in values
     raw_value = values.get(entry.name)
     secret_configured = bool(entry.secret and raw_value)
@@ -127,6 +127,7 @@ def _build_gcs_env_entry_response(entry: EnvRegistryEntry, values: dict[str, str
         title=entry.title,
         scope=entry.scope,
         domain=entry.domain,
+        group_label=group_label,
         source_of_truth=entry.source_of_truth,
         value_type=entry.value_type,
         value=value,
@@ -179,7 +180,8 @@ def _build_gcs_env_response() -> GCSRuntimeEnvResponse:
         config_present=text is not None,
         registry_version=registry.version,
         registry_hash=registry.content_hash,
-        values=[_build_gcs_env_entry_response(entry, values) for entry in gcs_entries],
+        values=[_build_gcs_env_entry_response(entry, values, group_label=registry.group_label(entry.domain))
+                for entry in gcs_entries],
         unknown_keys=classified["unknown"],
         deprecated_keys=classified["deprecated"],
         warnings=warnings,

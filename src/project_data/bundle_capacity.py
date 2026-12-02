@@ -1,4 +1,4 @@
-"""Transactional backup capacity check for a portable authored route edit."""
+"""Transactional backup capacity check for a portable project resource edit."""
 
 from . import bundles
 from .bundle_manifest import BundleError
@@ -7,7 +7,7 @@ from .revision_graph import reference_key
 
 
 def check_bundle_capacity(service, previous_revision, saved):
-    """Size the exporter's manifest against proposed heads before committing the route.
+    """Size the exporter's manifest against proposed heads before committing the edit.
 
     Catalog payloads are immutable canonical UTF-8. Existing payloads therefore
     contribute their stored byte lengths exactly, without reading them into Python.

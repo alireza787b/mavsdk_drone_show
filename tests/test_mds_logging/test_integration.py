@@ -21,6 +21,16 @@ def tmp_log_env(tmp_path):
 
 
 class TestEndToEnd:
+    def test_existing_mixed_case_console_level_loads_at_startup(self, tmp_log_env, monkeypatch, capsys):
+        monkeypatch.setenv("MDS_LOG_LEVEL", "Critical")
+        init_drone_logging(log_dir=tmp_log_env)
+        logger = get_logger("settings")
+        logger.error("below the console threshold")
+        logger.critical("at the console threshold")
+        console = capsys.readouterr().out
+        assert "at the console threshold" in console
+        assert "below the console threshold" not in console
+
     def test_drone_init_creates_session_and_logs(self, tmp_log_env):
         session_id = init_drone_logging(drone_id=5, log_dir=tmp_log_env)
         logger = get_logger("coordinator")

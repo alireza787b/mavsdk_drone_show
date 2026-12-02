@@ -27,6 +27,7 @@ from .contracts import PayloadTooLarge, canonical_bytes, content_digest, digest,
 from .custom_show_csv import CustomShowError
 from .custom_show_schema import CUSTOM_SHOW_DOMAIN, verify_custom_show_artifacts
 from .revision_graph import reference_key
+from .settings_preset import SETTINGS_PRESET_DOMAIN
 from .show_artifacts import verify_show_artifacts
 from .show_package_schema import SHOW_DOMAIN, ShowPackageError
 from .swarm_trajectory_schema import SWARM_TRAJECTORY_DOMAIN
@@ -408,21 +409,19 @@ def verify_project_bundle(source: Path, *, expected_snapshot_digest: str | None 
         head = next((row for row in heads if row["domain"] == "fleet-plan" and row["resource_id"] == "default"), None)
         if head is None:
             raise BundleError("This backup has no default fleet plan")
-        record = next(row for row in prepared if all(row[key] == value for key, value in head.items()))
-        plan = record["payload"]["data"]
+        payloads = {reference_key(row): row["payload"]["data"] for row in prepared}
+        plan = payloads[reference_key(head)]
         details = {"name": manifest["project"]["name"],
                    "candidate_etag": backup_selection_tag(manifest["project"]["name"], prepared, heads),
                    "aircraft_count": len(plan["fleet"]),
                    "swarm_count": len(plan["swarm"])}
         show_head = next((row for row in heads if row["domain"] == SHOW_DOMAIN), None)
         if show_head is not None:
-            show = next(row["payload"]["data"] for row in prepared
-                        if all(row[key] == value for key, value in show_head.items()))
+            show = payloads[reference_key(show_head)]
             details["standard_show"] = {"filename": show["filename"], "slot_count": len(show["slots"])}
         custom_head = next((row for row in heads if row["domain"] == CUSTOM_SHOW_DOMAIN), None)
         if custom_head is not None:
-            custom = next(row["payload"]["data"] for row in prepared
-                          if all(row[key] == value for key, value in custom_head.items()))
+            custom = payloads[reference_key(custom_head)]
             details["custom_show"] = {"filename": custom["filename"], "path_count": custom["summary"]["path_count"],
                                       "row_count": custom["summary"]["row_count"]}
         trajectory_heads = [row for row in heads if row["domain"] == SWARM_TRAJECTORY_DOMAIN]
@@ -430,10 +429,14 @@ def verify_project_bundle(source: Path, *, expected_snapshot_digest: str | None 
         trajectory_head = (trajectory_heads[0] if len(trajectory_heads) == 1 else
                            next((row for row in trajectory_heads if row["resource_id"] == "default"), None))
         if trajectory_head is not None:
-            trajectory = next(row["payload"]["data"] for row in prepared
-                              if all(row[key] == value for key, value in trajectory_head.items()))
+            trajectory = payloads[reference_key(trajectory_head)]
             details["swarm_trajectory"] = {"name": trajectory["name"],
                                            "waypoint_count": len(trajectory["route"]["waypoints"])}
+        preset_head = next((row for row in heads if row["domain"] == SETTINGS_PRESET_DOMAIN
+                           and row["resource_id"] == "default"), None)
+        if preset_head is not None:
+            preset = payloads[reference_key(preset_head)]
+            details["settings_preset"] = {"override_count": len(preset["entries"])}
     return {**details, "format_version": manifest["format_version"], "head_count": len(heads),
             "resource_count": len(prepared), "asset_count": len(sizes),
             "asset_bytes": sum(sizes.values()), "source_snapshot_digest": snapshot_digest,

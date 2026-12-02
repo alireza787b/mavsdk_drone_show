@@ -15,7 +15,9 @@ def _origin(**changes):
 
 
 def test_domain_allowlist_is_small_explicit_and_immutable():
-    assert RESOURCE_DOMAINS == frozenset({"fleet", "swarm", "origin", "skybrush-show", "custom-show", "swarm-trajectory"})
+    assert RESOURCE_DOMAINS == frozenset({
+        "fleet", "swarm", "origin", "skybrush-show", "custom-show", "swarm-trajectory", "settings-preset",
+    })
     assert isinstance(RESOURCE_DOMAINS, frozenset)
 
 
@@ -280,3 +282,38 @@ def test_v2_extension_failures_preserve_native_fields_and_secret_boundaries(fiel
         validate_resource("fleet", [_aircraft(extensions=fields)], schema_version=2)
     with pytest.raises(ValueError):
         validate_resource("origin", _origin(extensions={"alt": 3}), schema_version=2)
+
+
+def test_preset_adds_declared_numeric_fields_without_key_specific_parsing(tmp_path, monkeypatch):
+    import json
+    from dataclasses import asdict
+    from src.project_data import settings_preset
+    from src.settings.env_registry import load_env_registry
+
+    template = asdict(load_env_registry().require("MDS_LOG_LEVEL"))
+    fields = [
+        {**template, "name": "COUNT", "domain": "demo_count", "value_type": "integer", "default": 0,
+         "exclusive_minimum": -1, "allowed_values": []},
+        {**template, "name": "RATIO", "domain": "system", "value_type": "float", "default": 0.5,
+         "exclusive_minimum": 0, "allowed_values": []},
+        {**template, "name": "HOURS", "domain": "runtime", "value_type": "duration_hours",
+         "default": 1, "allowed_values": []},
+    ]
+    path = tmp_path / "registry.json"
+    path.write_text(json.dumps({"version": 1, "groups": {"demo_count": "Demo group", "system": "System", "runtime": "Another group"},
+                                "entries": fields}))
+    monkeypatch.setattr(settings_preset, "DEFAULT_ENV_REGISTRY_PATH", path)
+    metadata = {row["name"]: row for row in settings_preset.preset_settings()}
+    assert metadata["COUNT"]["exclusive_minimum"] == -1 and metadata["COUNT"]["default"] == "0"
+    assert metadata["COUNT"]["group_label"] == "Demo group" and metadata["HOURS"]["group_label"] == "Another group"
+    assert metadata["HOURS"]["value_type"] == "duration_hours" and metadata["RATIO"]["domain"] == "system"
+
+    def validated(entries):
+        return validate_resource("settings-preset", {**settings_preset.empty_settings_preset(), "entries": entries})
+
+    assert validated({"COUNT": 0, "RATIO": 1.5, "HOURS": "02"})["entries"] == {
+        "COUNT": "0", "RATIO": "1.5", "HOURS": "2",
+    }
+    for bad in ({"COUNT": -1}, {"COUNT": True}, {"HOURS": 0.5}, {"RATIO": "inf"}, {"RATIO": 0}, {"RATIO": None}):
+        with pytest.raises(ValueError):
+            validated(bad)

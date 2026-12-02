@@ -443,12 +443,13 @@ it('shows how many named routes a backup will restore', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Backup' }));
   const file = new File(['practice'], 'routes.zip', { type: 'application/zip' });
   previewProjectBackup.mockResolvedValue({ data: {
-    name: 'Campus', aircraft_count: 2, swarm_trajectory_count: 3,
+    name: 'Campus', aircraft_count: 2, swarm_trajectory_count: 3, settings_preset: { override_count: 0 },
     source_snapshot_digest: stationDigest, candidate_etag: backupTag,
   } });
   fireEvent.change(screen.getByLabelText('Project backup ZIP'), { target: { files: [file] } });
   const review = within(await screen.findByRole('dialog', { name: 'Restore this backup?' }));
   expect(review.getByText('3 routes')).toBeVisible();
+  expect(review.getByText('Software defaults')).toBeVisible();
   expect(importProjectCopy).not.toHaveBeenCalled();
 });
 
@@ -459,12 +460,14 @@ it('previews a backup without writing, and restores using the reviewed file and 
   const file=new File(['private backup'],'campus.zip',{type:'application/zip'});
   previewProjectBackup.mockResolvedValue({data:{name:'Campus',aircraft_count:2,
     standard_show:{filename:'Evening.zip',slot_count:3},swarm_trajectory:{name:'Evening route',waypoint_count:2},
+    settings_preset:{override_count:1},
     source_snapshot_digest:stationDigest,candidate_etag:backupTag}});
   fireEvent.change(dialog.getByLabelText('Project backup ZIP'),{target:{files:[file]}});
   dialog=within(await screen.findByRole('dialog',{name:'Restore this backup?'}));
   expect(dialog.getByText('campus.zip')).toBeVisible();
   expect(dialog.getByText('Evening.zip · 3 slots')).toBeVisible();
   expect(dialog.getByText('Evening route · 2 waypoints')).toBeVisible();
+  expect(dialog.getByText('1 saved override')).toBeVisible();
   expect(importProjectCopy).not.toHaveBeenCalled();
   importProjectCopy.mockImplementation(ref=>Promise.resolve({data:{project:{project_id:ref},operational_adoption:false}}));
   selectCurrentProject.mockImplementation(ref=>Promise.resolve({data:{...workspace,project:{project_id:ref,name:'Campus'}}}));

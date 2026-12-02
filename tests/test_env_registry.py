@@ -1,4 +1,5 @@
 import ast
+import json
 import re
 from pathlib import Path
 
@@ -10,6 +11,22 @@ from tools.generate_mds_env_reference import DEFAULT_OUTPUT_PATH, build_env_refe
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_group_names_are_declared_once_and_older_registries_still_load(tmp_path):
+    row = {**load_env_registry().require("MDS_LOG_LEVEL").to_public_dict(), "domain": "field-notes"}
+    for filename, groups in (("current", {"groups": {"field-notes": "Field notes"}}), ("legacy", {})):
+        path = tmp_path / (filename + ".json")
+        path.write_text(json.dumps({"version": 1, **groups, "entries": [row]}))
+        registry = load_env_registry(path)
+        expected = "Field notes" if groups else None
+        assert registry.group_label("field-notes") == expected
+        assert registry.public_payload()["entries"][0]["group_label"] == expected
+    unknown = tmp_path / "typo.json"
+    unknown.write_text(json.dumps({"version": 1, "groups": {"field-notes": "Field notes"},
+                                   "entries": [{**row, "domain": "field-note"}]}))
+    with pytest.raises(EnvRegistryError, match="missing group definition"):
+        load_env_registry(unknown)
 
 
 def _extract_mds_keys(path: Path) -> set[str]:
@@ -146,3 +163,24 @@ def test_ulog_timeout_rejects_values_the_proxy_cannot_use(value):
     assert coerce_value(timeout, 0.25) == "0.25"
     with pytest.raises(EnvRegistryError):
         coerce_value(timeout, value)
+
+
+def test_portability_is_opt_in_and_checked_against_native_registry_rules():
+    from dataclasses import asdict
+    from src.settings.env_registry import EnvRegistryEntry
+
+    registry = load_env_registry()
+    portable = {entry.name for entry in registry.entries.values() if entry.project_portable}
+    assert {"MDS_LOG_LEVEL", "MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED"} <= portable
+    assert portable.isdisjoint({"MDS_HW_ID", "MDS_GCS_API_TOKEN_FILE", "MDS_LOCAL_ENV_FILE"})
+    template = asdict(registry.require("MDS_LOG_LEVEL"))
+    for override in (
+        {"project_portable": "false"}, {"scope": "gcs"}, {"secret": True}, {"editable": False},
+        {"editable": "false"}, {"deprecated": True}, {"value_type": "path"}, {"value_type": "url"},
+        {"value_type": "csv"}, {"allowed_values": []}, {"allowed_values": "INFO"}, {"allowed_values": ["info", "INFO"]},
+        {"allowed_values": ["INFO", None]}, {"allowed_values": ["INFO", "free\ntext"]}, {"default": None},
+    ):
+        with pytest.raises(EnvRegistryError):
+            EnvRegistryEntry.from_dict({**template, **override})
+    del template["project_portable"]
+    assert not EnvRegistryEntry.from_dict(template).project_portable

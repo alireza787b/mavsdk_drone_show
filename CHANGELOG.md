@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Fleet → Settings can save portable preferences for console logging and online parameter descriptions. Choose values from a dropdown or Enabled/Disabled controls, review selected changes, and transfer the preset as JSON or with a Mission Config backup. Setting controls and groups follow the registry. Existing installations also accept mixed-case console levels at logger startup.
+
 - Settings uses the aircraft’s fleet name or hardware ID. Its information panel identifies the show slot separately. Searching an exact registered setting key or a supported `Params` name opens the matching row on the selected target, including advanced settings.
 
 - Fleet node Settings now compares edits and partial imports against the selected companion’s saved values. The receiving companion verifies its hardware ID and settings revision before saving the checked changes. Older companions remain available for inspection.

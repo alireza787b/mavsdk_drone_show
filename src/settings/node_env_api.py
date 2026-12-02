@@ -37,6 +37,7 @@ class DroneEnvRuntimeResponse(BaseModel):
 
 
 class DroneEnvEntryResponse(BaseModel):
+    group_label: Optional[str] = None
     name: str
     title: str
     scope: str

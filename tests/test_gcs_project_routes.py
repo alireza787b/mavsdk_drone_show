@@ -1282,3 +1282,229 @@ def test_confirmed_backup_content_cannot_be_replaced_by_legacy_save_before_first
     assert client.post(staged_url, headers=_ZIP, content=archive).status_code == 201
     assert choose(preview["candidate_etag"]).status_code == 409
     assert client.get(_BASE + "/current").json()["project"] is None
+
+
+_PRESET = _BASE + "/current/settings-preset"
+
+
+def _select_project(client, project_id, **extra):
+    workspace = client.get(_BASE + "/current")
+    selected = client.put(_BASE + "/current", headers={"If-Match": workspace.headers["etag"]},
+                          json={"project_id": project_id, **extra})
+    assert selected.status_code == 200, selected.text
+    return selected.json()
+
+
+DOCS_PREF = "MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED"
+
+
+def _preset_edit(view, entries):
+    return {"project_id": view["project_id"], "expected_generation": view["workspace_generation"],
+            "expected_revision": view["revision"], "profile": {**view["profile"], "entries": entries}}
+
+
+def test_project_settings_preset_category_is_admin_only_and_idempotent(storage, monkeypatch):
+    from mds_logging.constants import get_log_level
+    from src.settings.env_registry import DEFAULT_ENV_REGISTRY_PATH, load_env_registry
+    import logging
+
+    client = storage.client
+    guest = _client(storage.deps, context=None)
+    assert guest.get(_PRESET).status_code == 403
+    assert guest.put(_PRESET, json={}).status_code == 403
+    missing = client.get(_PRESET)
+    empty = {"kind": "mds-env-profile", "version": 1, "scope": "node", "entries": {}}
+    assert missing.headers["cache-control"] == "no-store"
+    assert missing.json()["project_id"] is None and missing.json()["profile"] == empty
+    station = _create(storage, name="Logging A").json()["project"]["project_id"]
+    assert client.put(_PRESET, json={**_preset_edit(missing.json(), {}), "project_id": station}).status_code == 409
+    _select_project(client, station)
+    initial = client.get(_PRESET).json()
+    assert initial["project_name"] == "Logging A"
+    fields = {field["name"]: field for field in initial["settings"]}
+    definitions = load_env_registry(DEFAULT_ENV_REGISTRY_PATH)
+    assert set(fields) == {entry.name for entry in definitions.list_entries() if entry.project_portable}
+    assert fields["MDS_LOG_LEVEL"]["domain"] == "logging" and fields[DOCS_PREF]["domain"] == "px4"
+    assert fields["MDS_LOG_LEVEL"]["allowed_values"] == ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+    assert fields[DOCS_PREF]["title"] == "Online parameter descriptions"
+    assert fields[DOCS_PREF]["value_type"] == "boolean" and fields[DOCS_PREF]["default"] == "true"
+    assert fields[DOCS_PREF]["allowed_values"] == ["true", "false"]
+    assert fields[DOCS_PREF]["params_attribute"] == "PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED"
+    assert client.put(_PRESET, json=_preset_edit(initial, {})).json() == initial
+    unchanged = storage.service.get_resource(station, "fleet-plan")
+    monkeypatch.setenv("MDS_LOG_LEVEL", "INFO")
+    saved = client.put(_PRESET, json=_preset_edit(initial, {"MDS_LOG_LEVEL": "critical"}))
+    assert saved.status_code == 200 and saved.json()["revision"] == 1
+    assert get_log_level() == "INFO"
+    # Confirm the existing native logging consumer also recognizes this portable spelling.
+    with monkeypatch.context() as native:
+        native.setenv("MDS_LOG_LEVEL", saved.json()["profile"]["entries"]["MDS_LOG_LEVEL"])
+        assert getattr(logging, get_log_level()) == logging.CRITICAL
+    replay = _preset_edit(saved.json(), {"MDS_LOG_LEVEL": "CRITICAL"})
+    assert client.put(_PRESET, json=replay).json() == saved.json()
+    assert client.put(_PRESET, json=_preset_edit(initial, {})).status_code == 409
+    cleared = client.put(_PRESET, json=_preset_edit(saved.json(), {})).json()
+    assert cleared["revision"] == 2 and cleared["profile"] == empty
+    assert storage.service.get_resource(station, "fleet-plan") == unchanged
+    assert get_log_level() == "INFO"
+
+
+def test_project_settings_rejects_unsafe_or_unreviewed_fields_without_echo(storage):
+    client = storage.client
+    project = _create(storage).json()["project"]["project_id"]
+    _select_project(client, project)
+    view = client.get(_PRESET).json()
+    body = _preset_edit(view, {"MDS_LOG_LEVEL": "WARNING"})
+    for patch in (
+        {"entries": {"MDS_LOG_LEVEL": "WARNING", "MDS_GCS_API_TOKEN": "private-sentinel"}},
+        {"entries": {"MDS_LOG_MAX_SIZE_MB": "100"}}, {"entries": {"MDS_HW_ID": "1"}},
+        {"entries": {"MDS_LOG_LEVEL": "verbose"}}, {"entries": {"MDS_LOG_LEVEL": 3}},
+        {"entries": {DOCS_PREF: "maybe"}}, {"entries": {DOCS_PREF: None}},
+        {"entries": {DOCS_PREF: {"credential": "private-sentinel"}}},
+        {"entries": {"MDS_PX4_PARAMETER_METADATA_CACHE_DIR": "private-sentinel"}},
+        {"entries": {"MDS_LOG_LEVEL": None}}, {"scope": "gcs"}, {"version": True}, {"version": 2},
+        {"hw_id": "private-sentinel"}, {"exported_at": "private-sentinel"}, {"kind": "unknown"},
+    ):
+        result = client.put(_PRESET, json={**body, "profile": {**body["profile"], **patch}})
+        assert result.status_code == 422 and "private-sentinel" not in result.text
+    assert client.put(_PRESET, json={**body, "secret": "private-sentinel"}).status_code == 422
+    assert client.get(_PRESET).json() == view
+
+
+def test_portable_profile_retains_explicit_false_and_accepts_prior_one_field_file(storage, monkeypatch):
+    client = storage.client
+    project = _create(storage).json()["project"]["project_id"]
+    _select_project(client, project)
+    initial = client.get(_PRESET).json()
+    # Host registry overrides cannot widen or redefine the portable file format.
+    monkeypatch.setenv("MDS_ENV_REGISTRY_FILE", "/nonexistent-station-registry")
+    both = client.put(_PRESET, json=_preset_edit(initial, {"MDS_LOG_LEVEL": "warning", DOCS_PREF: False})).json()
+    assert both["profile"]["entries"] == {"MDS_LOG_LEVEL": "WARNING", DOCS_PREF: "false"}
+    assert client.put(_PRESET, json=_preset_edit(both, {"MDS_LOG_LEVEL": "WARNING", DOCS_PREF: 0})).json() == both
+    # PUT represents the final reviewed selection. Old files still carry just their explicit severity.
+    severity_only = client.put(_PRESET, json=_preset_edit(both, {"MDS_LOG_LEVEL": "WARNING"})).json()
+    assert severity_only["revision"] == both["revision"] + 1
+    assert severity_only["profile"]["entries"] == {"MDS_LOG_LEVEL": "WARNING"}
+    explicit_default = client.put(_PRESET, json=_preset_edit(severity_only, {DOCS_PREF: True})).json()
+    assert explicit_default["profile"]["entries"] == {DOCS_PREF: "true"}
+    assert client.get(_PRESET).json() == explicit_default
+
+
+def test_portable_settings_preset_concurrent_and_cross_project_guards(storage):
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = storage.client
+    a = _create(storage, name="A").json()["project"]["project_id"]
+    b = _create(storage, name="B").json()["project"]["project_id"]
+    _select_project(client, a)
+    view = client.get(_PRESET).json()
+    with closing(ProjectCatalog(storage.catalog.path)) as other:
+        second_service = ProjectService(other, storage.assets)
+        second_client = _client(SimpleNamespace(get_project_service=lambda **kwargs: second_service, project_mode="sitl"))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            calls = [pool.submit(c.put, _PRESET, json=_preset_edit(view, {"MDS_LOG_LEVEL": severity}))
+                     for c, severity in ((client, "DEBUG"), (second_client, "WARNING"))]
+            assert sorted(call.result().status_code for call in calls) == [200, 409]
+    latest = client.get(_PRESET).json()
+    _select_project(client, b)
+    assert client.put(_PRESET, json=_preset_edit(latest, {})).status_code == 409
+    assert client.get(_PRESET).json()["revision"] == 0
+    _select_project(client, a)
+    assert client.put(_PRESET, json=_preset_edit(latest, {})).status_code == 409
+    assert client.get(_PRESET).json()["profile"] == latest["profile"]
+
+
+def test_portable_settings_full_backup_restore_preserves_other_project_and_category(storage):
+    client = storage.client
+    a = _create(storage, name="A").json()["project"]["project_id"]
+    b = _create(storage, name="B").json()["project"]["project_id"]
+    _select_project(client, a)
+    saved_a = client.put(_PRESET, json=_preset_edit(client.get(_PRESET).json(), {"MDS_LOG_LEVEL": "WARNING"})).json()
+    assert saved_a["revision"] == 1
+    archive = client.get(f"{_BASE}/{a}/bundle").content
+    empty_archive = client.get(f"{_BASE}/{b}/bundle").content
+    _select_project(client, b)
+    saved_b = client.put(_PRESET, json=_preset_edit(client.get(_PRESET).json(), {"MDS_LOG_LEVEL": "INFO"})).json()
+
+    def restore(backup, count):
+        preview = client.post(_BASE + "/import-preview", headers=_ZIP, content=backup)
+        assert preview.status_code == 200
+        details = preview.json()
+        assert details.get("settings_preset") == ({"override_count": count} if count is not None else None)
+        staged = client.post(_BASE + "/imports/" + str(uuid4()), content=backup,
+                             headers={**_ZIP, "If-Match": f'"bundle:{details["source_snapshot_digest"]}"'})
+        assert staged.status_code == 201
+        clone = staged.json()["project"]["project_id"]
+        _select_project(client, clone, candidate_etag=details["candidate_etag"])
+        return clone, client.get(_PRESET).json()
+
+    clone, restored = restore(archive, 1)
+    assert clone not in (a, b)
+    assert restored["profile"] == saved_a["profile"] and restored["revision"] == saved_a["revision"]
+    assert storage.service.get_resource(clone, "fleet-plan")["payload"] == storage.service.get_resource(a, "fleet-plan")["payload"]
+    both = client.put(_PRESET, json=_preset_edit(restored, {**restored["profile"]["entries"], DOCS_PREF: False})).json()
+    two_field_clone, restored_both = restore(client.get(f"{_BASE}/{clone}/bundle").content, 2)
+    assert restored_both["profile"]["entries"] == {"MDS_LOG_LEVEL": "WARNING", DOCS_PREF: "false"}
+    assert restored_both["revision"] == both["revision"]
+    cleared = client.put(_PRESET, json=_preset_edit(restored_both, {})).json()
+    _, restored_clear = restore(client.get(f"{_BASE}/{two_field_clone}/bundle").content, 0)
+    assert restored_clear["profile"] == cleared["profile"] and restored_clear["revision"] == cleared["revision"]
+    _, older = restore(empty_archive, None)
+    assert older["revision"] == 0 and older["profile"]["entries"] == {}
+    _select_project(client, b)
+    assert client.get(_PRESET).json()["profile"] == saved_b["profile"]
+
+
+def test_portable_settings_resource_rejects_foreign_graph_metadata(storage):
+    from src.project_data.settings_preset import empty_settings_preset
+
+    data = empty_settings_preset()
+    service = storage.service
+    for resource_id, assets in ((str(uuid4()), []), ("default", ["0" * 64])):
+        with pytest.raises(ValueError):
+            service.validate_resource_assets("settings-preset", data, assets, resource_id=resource_id)
+    with pytest.raises(ValueError):
+        service.validate_resource_references("settings-preset", [{"domain": "unreviewed"}])
+
+
+def test_preset_backup_preview_rejects_rehashed_untrusted_settings_domain(storage):
+    from src.project_data.contracts import content_digest
+
+    client = storage.client
+    project = _create(storage).json()["project"]["project_id"]
+    _select_project(client, project)
+    good = client.put(_PRESET, json=_preset_edit(client.get(_PRESET).json(), {"MDS_LOG_LEVEL": "ERROR"})).json()
+    archive = client.get(f"{_BASE}/{project}/bundle").content
+    with ZipFile(BytesIO(archive)) as source:
+        original = json.loads(source.read("manifest.json"))
+    for named in (False, True):
+        manifest = deepcopy(original)
+        record = next(row for row in manifest["resources"] if row["domain"] == "settings-preset")
+        if named:
+            bogus_id = str(uuid4())
+            record["resource_id"] = bogus_id
+            next(head for head in manifest["heads"] if head["domain"] == record["domain"])["resource_id"] = bogus_id
+        else:
+            record["payload"]["data"]["entries"]["MDS_GCS_API_TOKEN"] = "private-sentinel"
+            record["digest"] = content_digest(record["payload"], (), ())
+        replacement = BytesIO()
+        with ZipFile(replacement, "w") as writer:
+            writer.writestr("manifest.json", json.dumps(manifest))
+        before = _state(storage)
+        response = client.post(_BASE + "/import-preview", headers=_ZIP, content=replacement.getvalue())
+        assert response.status_code == 422 and "private-sentinel" not in response.text
+        assert _state(storage) == before
+    assert client.get(_PRESET).json() == good
+
+
+def test_preset_save_rolls_back_if_it_would_make_project_unexportable(storage, monkeypatch):
+    from src.project_data import bundles
+
+    client = storage.client
+    project = _create(storage).json()["project"]["project_id"]
+    _select_project(client, project)
+    monkeypatch.setattr(bundles, "MAX_RESOURCES", 1)  # Existing fleet-plan uses the available slot.
+    view = client.get(_PRESET).json()
+    assert client.put(_PRESET, json=_preset_edit(view, {"MDS_LOG_LEVEL": "INFO"})).status_code == 413
+    assert client.get(_PRESET).json() == view
+    assert client.get(f"{_BASE}/{project}/bundle").status_code == 200

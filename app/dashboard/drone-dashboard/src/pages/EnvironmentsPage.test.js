@@ -7,6 +7,8 @@ jest.mock('../contexts/ObservationContext', () => ({
   useObservationResource: (name) => name === 'config' ? mockConfigObservation() : { response: null },
 }));
 
+const mockGetProjectSettingsPreset = jest.fn();
+const mockSaveProjectSettingsPreset = jest.fn();
 const mockGetEnvRegistryResponse = jest.fn();
 const mockGetGcsEnvResponse = jest.fn();
 const mockGetUnifiedGitStatusResponse = jest.fn();
@@ -16,6 +18,8 @@ const mockPatchFleetNodeEnvResponse = jest.fn();
 const mockApplyGcsEnvResponse = jest.fn();
 
 jest.mock('../services/gcsApiService', () => ({
+  getProjectSettingsPreset: (...args) => mockGetProjectSettingsPreset(...args),
+  saveProjectSettingsPreset: (...args) => mockSaveProjectSettingsPreset(...args),
   getEnvRegistryResponse: (...args) => mockGetEnvRegistryResponse(...args),
   getGcsEnvResponse: (...args) => mockGetGcsEnvResponse(...args),
   getUnifiedGitStatusResponse: (...args) => mockGetUnifiedGitStatusResponse(...args),
@@ -325,6 +329,260 @@ describe('EnvironmentsPage', () => {
     HTMLAnchorElement.prototype.click = originalAnchorClick;
   });
 
+  describe('project settings preset', () => {
+    const envelope = entries => ({ version: 1, kind: 'mds-env-profile', scope: 'node', entries });
+    const docsKey = 'MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED';
+    const baseline = {
+      project_id: 'p-a', project_name: 'Project A', workspace_generation: 3, revision: 0,
+      profile: envelope({}), settings: [{ name: 'MDS_LOG_LEVEL', title: 'Log level',
+        domain: 'logging', value_type: 'string', default: 'INFO', allowed_values: ['INFO', 'DEBUG', 'WARNING'] },
+        { name: docsKey, title: 'Online parameter descriptions', domain: 'px4', value_type: 'boolean',
+          default: 'true', allowed_values: ['true', 'false'] }],
+    };
+    beforeEach(() => {
+      mockGetProjectSettingsPreset.mockResolvedValue({ data: baseline });
+      mockSaveProjectSettingsPreset.mockImplementation(async ({ profile, expected_revision }) => ({
+        data: { ...baseline, revision: expected_revision + 1, profile },
+      }));
+    });
+
+    async function openPreset() {
+      renderPage();
+      await screen.findByText('Runtime mode');
+      expect(mockGetProjectSettingsPreset).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Project preset' }));
+      await screen.findByRole('region', { name: 'Project settings preset' });
+    }
+
+    function importPreset(profile) {
+      fireEvent.change(screen.getByLabelText('Import project preset file'), {
+        target: { files: [new File([typeof profile === 'string' ? profile : JSON.stringify(profile)], 'sample.json')] },
+      });
+    }
+
+    test('reviews an inherited value, saves an explicit default, and clears back to inherited', async () => {
+      await openPreset();
+      const level = await screen.findByRole('combobox', { name: 'Log level' });
+      expect(level).toHaveValue('');
+      expect(within(level).getByRole('option', { name: 'Inherited (INFO)' })).toBeVisible();
+      fireEvent.change(level, { target: { value: 'INFO' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Review project preset' }));
+      expect(dialog.getByText('Project A')).toBeVisible();
+      fireEvent.click(dialog.getByText('Details'));
+      expect(dialog.getByText('Saved with this project. Apply to a companion from Fleet nodes.')).toBeVisible();
+      expect(dialog.getByText('Inherited (INFO)')).toBeVisible();
+      expect(mockSaveProjectSettingsPreset).not.toHaveBeenCalled();
+      const include = dialog.getByRole('checkbox', { name: 'Include MDS_LOG_LEVEL' });
+      fireEvent.click(include);
+      expect(dialog.getByRole('button', { name: 'Save preset' })).toBeDisabled();
+      fireEvent.click(include);
+      fireEvent.click(dialog.getByRole('button', { name: 'Save preset' }));
+      expect(await screen.findByText('Project preset saved')).toBeVisible();
+      expect(mockSaveProjectSettingsPreset).toHaveBeenLastCalledWith({
+        project_id: 'p-a', expected_generation: 3, expected_revision: 0, profile: envelope({ MDS_LOG_LEVEL: 'INFO' }),
+      }, expect.any(AbortSignal));
+      fireEvent.change(level, { target: { value: '' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(mockSaveProjectSettingsPreset).toHaveBeenLastCalledWith({
+        project_id: 'p-a', expected_generation: 3, expected_revision: 1, profile: envelope({}),
+      }, expect.any(AbortSignal));
+      expect(mockUpdateGcsEnvResponse).not.toHaveBeenCalled();
+      expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
+      expect(mockGetFleetNodeEnvResponse).not.toHaveBeenCalled();
+    });
+
+    test('imports only supported canonical values and exports the saved native node envelope', async () => {
+      await openPreset();
+      await screen.findByRole('combobox', { name: 'Log level' });
+      importPreset({ ...envelope({ MDS_LOG_LEVEL: 'debug', MDS_HW_ID: '99', PRIVATE_TOKEN: { secret: 'private-test-material' } }), hw_id: '99' });
+      const dialog = within(await screen.findByRole('dialog', { name: 'Review project preset' }));
+      expect(dialog.getByText('DEBUG')).toBeVisible();
+      expect(dialog.getByText('2 unsupported settings skipped.')).toBeVisible();
+      expect(dialog.queryByText(/private-test-material|PRIVATE_TOKEN|MDS_HW_ID/)).not.toBeInTheDocument();
+      fireEvent.click(dialog.getByRole('button', { name: 'Save preset' }));
+      await screen.findByText('Project preset saved');
+      const profile = envelope({ MDS_LOG_LEVEL: 'DEBUG' });
+      expect(mockSaveProjectSettingsPreset.mock.calls[0][0].profile).toEqual(profile);
+      fireEvent.click(screen.getByRole('button', { name: 'Export saved project preset' }));
+      const raw = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsText(URL.createObjectURL.mock.calls[0][0]);
+      });
+      expect(JSON.parse(raw)).toEqual(profile);
+    });
+
+    test('imports checked fields and preserves unchecked or omitted values across groups', async () => {
+      mockGetProjectSettingsPreset.mockResolvedValueOnce({ data: {
+        ...baseline, revision: 1, profile: envelope({ MDS_LOG_LEVEL: 'WARNING' }),
+      } });
+      await openPreset();
+      const docs = within(await screen.findByRole('radiogroup', { name: 'Online parameter descriptions' }));
+      expect(docs.getByRole('radio', { name: 'Inherited (Enabled)' })).toBeChecked();
+      importPreset(envelope({ MDS_LOG_LEVEL: 'debug', [docsKey]: false }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Review project preset' }));
+      const row = within(dialog.getByRole('region', { name: docsKey }));
+      expect(row.getByText('Inherited (Enabled)')).toBeVisible();
+      expect(row.getByText('Disabled')).toBeVisible();
+      fireEvent.click(dialog.getByRole('checkbox', { name: 'Include MDS_LOG_LEVEL' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Save preset' }));
+      await screen.findByText('Project preset saved');
+      expect(mockSaveProjectSettingsPreset.mock.calls[0][0].profile.entries).toEqual({ MDS_LOG_LEVEL: 'WARNING', [docsKey]: 'false' });
+      expect(docs.getByRole('radio', { name: 'Disabled' })).toBeChecked();
+
+      importPreset(envelope({ MDS_LOG_LEVEL: 'INFO' }));
+      const second = within(await screen.findByRole('dialog', { name: 'Review project preset' }));
+      expect(second.queryByRole('region', { name: docsKey })).not.toBeInTheDocument();
+      fireEvent.click(second.getByRole('button', { name: 'Save preset' }));
+      await screen.findByText('Project preset saved');
+      expect(mockSaveProjectSettingsPreset.mock.calls[1][0].profile.entries).toEqual({ MDS_LOG_LEVEL: 'INFO', [docsKey]: 'false' });
+
+      fireEvent.click(docs.getByRole('radio', { name: 'Inherited (Enabled)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+      await screen.findByText('Project preset saved');
+      expect(mockSaveProjectSettingsPreset.mock.calls[2][0].profile.entries).toEqual({ MDS_LOG_LEVEL: 'INFO' });
+    });
+
+    test('renders a new registry group and numeric setting, including explicit zero and numeric receipt formatting', async () => {
+      const reading = { name: 'MDS_SAMPLE_OFFSET', title: 'Reading offset', domain: 'weather', group_label: 'Weather station',
+        value_type: 'float', default: '1.0', exclusive_minimum: -1, allowed_values: [] };
+      const weather = { ...baseline, settings: [reading] };
+      mockGetProjectSettingsPreset.mockResolvedValueOnce({ data: weather });
+      mockSaveProjectSettingsPreset.mockResolvedValueOnce({ data: {
+        ...weather, revision: 1, profile: envelope({ MDS_SAMPLE_OFFSET: '0.0' }),
+      } });
+      await openPreset();
+      const group = within(await screen.findByRole('region', { name: 'Weather station' }));
+      const input = group.getByRole('spinbutton', { name: 'Reading offset' });
+      expect(input).toBeDisabled();
+      fireEvent.click(group.getByRole('checkbox', { name: 'Inherit Reading offset' }));
+      fireEvent.change(input, { target: { value: '-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      expect(screen.getByText('Check the proposed value')).toBeVisible();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      fireEvent.change(input, { target: { value: '0' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+      await screen.findByText('Project preset saved');
+      expect(mockSaveProjectSettingsPreset.mock.calls[0][0].profile.entries).toEqual({ MDS_SAMPLE_OFFSET: '0' });
+      expect(input).toHaveValue(0);
+    });
+
+    test('preserves the saved preset when an import omits the supported setting', async () => {
+      mockGetProjectSettingsPreset.mockResolvedValueOnce({ data: { ...baseline, revision: 7, profile: envelope({ MDS_LOG_LEVEL: 'WARNING' }) } });
+      await openPreset();
+      const level = await screen.findByRole('combobox', { name: 'Log level' });
+      importPreset(envelope({ UNSUPPORTED: 'never-echo' }));
+      expect(await screen.findByText('No preset changes')).toBeVisible();
+      expect(screen.getByText('1 unsupported setting skipped.')).toBeVisible();
+      expect(screen.queryByText('never-echo')).not.toBeInTheDocument();
+      expect(level).toHaveValue('WARNING');
+      expect(mockSaveProjectSettingsPreset).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['{ "private-marker": invalid }', /valid JSON/i],
+      [{ ...envelope({}), scope: 'gcs' }, /only NODE env profiles/i],
+      [{ ...envelope({}), version: 2 }, /unsupported profile version/i],
+      [envelope({ MDS_LOG_LEVEL: 'private-marker' }), /supported value for Log level/i],
+    ])('rejects invalid imports without displaying supplied values', async (file, message) => {
+      await openPreset();
+      await screen.findByRole('combobox', { name: 'Log level' });
+      importPreset(file);
+      expect(await screen.findByText(message)).toBeVisible();
+      expect(screen.queryByText(/private-marker/)).not.toBeInTheDocument();
+      expect(mockSaveProjectSettingsPreset).not.toHaveBeenCalled();
+    });
+
+    test('preserves checked edits on the same workspace and requires a review against its new revision', async () => {
+      await openPreset();
+      const level = await screen.findByRole('combobox', { name: 'Log level' });
+      fireEvent.change(level, { target: { value: 'INFO' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      mockSaveProjectSettingsPreset.mockRejectedValueOnce({ response: { status: 409 } });
+      mockGetProjectSettingsPreset.mockResolvedValueOnce({ data: {
+        ...baseline, revision: 1, profile: envelope({ MDS_LOG_LEVEL: 'WARNING' }),
+      } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+      expect(await screen.findByText('Project or preset changed')).toBeVisible();
+      expect(await screen.findByRole('combobox', { name: 'Log level' })).toHaveValue('INFO');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(mockSaveProjectSettingsPreset).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Review project preset' }));
+      expect(dialog.getByText('WARNING')).toBeVisible();
+      expect(dialog.getAllByRole('definition')[1]).toHaveTextContent('INFO');
+      fireEvent.click(dialog.getByRole('button', { name: 'Save preset' }));
+      await screen.findByText('Project preset saved');
+      expect(mockSaveProjectSettingsPreset.mock.calls[1][0]).toEqual({
+        project_id: 'p-a', expected_generation: 3, expected_revision: 1, profile: envelope({ MDS_LOG_LEVEL: 'INFO' }),
+      });
+    });
+
+    test.each(['new generation', 'invalidated choice', 'unconfirmed'])('clears unrecoverable checked edits after %s', async change => {
+      await openPreset();
+      const level = await screen.findByRole('combobox', { name: 'Log level' });
+      fireEvent.change(level, { target: { value: 'DEBUG' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      mockSaveProjectSettingsPreset.mockRejectedValueOnce({ response: { status: change === 'unconfirmed' ? 503 : 409 } });
+      mockGetProjectSettingsPreset.mockResolvedValueOnce({ data: {
+        ...baseline, revision: 2, workspace_generation: change === 'new generation' ? 4 : 3,
+        profile: envelope({ MDS_LOG_LEVEL: 'WARNING' }),
+        settings: change === 'invalidated choice' ? [{ ...baseline.settings[0], allowed_values: ['INFO', 'WARNING'] }] : baseline.settings,
+      } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+      await screen.findByText(change === 'unconfirmed' ? 'Preset save unconfirmed' : 'Project or preset changed');
+      expect(await screen.findByRole('combobox', { name: 'Log level' })).toHaveValue('WARNING');
+      expect(screen.queryByRole('button', { name: 'Review changes' })).not.toBeInTheDocument();
+      expect(mockSaveProjectSettingsPreset).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(['conflict', 'wrong receipt'])('reloads after %s and requires a fresh project review', async (failure) => {
+      await openPreset();
+      const level = await screen.findByRole('combobox', { name: 'Log level' });
+      fireEvent.change(level, { target: { value: 'DEBUG' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      const current = { ...baseline, project_id: 'p-b', project_name: 'Project B', workspace_generation: 4 };
+      if (failure === 'conflict') mockSaveProjectSettingsPreset.mockRejectedValueOnce({ response: { status: 409 } });
+      else mockSaveProjectSettingsPreset.mockResolvedValueOnce({ data: { ...current, revision: 1, profile: envelope({ MDS_LOG_LEVEL: 'DEBUG' }) } });
+      mockGetProjectSettingsPreset.mockResolvedValueOnce({ data: current });
+      fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+      expect(await screen.findByText('Project B')).toBeVisible();
+      expect(screen.getByRole('combobox', { name: 'Log level' })).toHaveValue('');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(mockSaveProjectSettingsPreset).toHaveBeenCalledTimes(1);
+      expect(mockSaveProjectSettingsPreset.mock.calls[0][0].project_id).toBe('p-a');
+    });
+
+    test('drops old reads when leaving and reopening the project target', async () => {
+      let finish;
+      mockGetProjectSettingsPreset.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      await openPreset();
+      expect(screen.getByText('Loading project preset…')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Ground station' }));
+      const current = { ...baseline, project_id: 'p-b', project_name: 'Project B', workspace_generation: 4 };
+      mockGetProjectSettingsPreset.mockResolvedValueOnce({ data: current });
+      fireEvent.click(screen.getByRole('button', { name: 'Project preset' }));
+      await screen.findByText('Project B');
+      await act(async () => finish({ data: baseline }));
+      expect(screen.queryByText('Project A')).not.toBeInTheDocument();
+      expect(screen.getByText('Project B')).toBeVisible();
+    });
+
+    test('offers project selection without aircraft or an active project', async () => {
+      mockGetProjectSettingsPreset.mockResolvedValueOnce({ data: { ...baseline, project_id: null, project_name: null } });
+      await openPreset();
+      expect(await screen.findByRole('link', { name: 'Mission Config' })).toHaveAttribute('href', '/mission-config');
+      expect(screen.getByRole('button', { name: 'Import project preset' })).toBeDisabled();
+      expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    });
+  });
+
   test('renders registry-backed GCS environment posture', async () => {
     renderPage();
 
@@ -405,8 +663,8 @@ describe('EnvironmentsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /advanced/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit MDS_ULOG_PROXY_TIMEOUT_SEC' }));
     const editor = screen.getByRole('dialog');
-    expect(within(editor).getByRole('textbox', { name: 'Value' })).toHaveValue('30');
-    expect(within(editor).getByRole('textbox', { name: 'Value' })).toHaveAccessibleDescription('Greater than 0');
+    expect(within(editor).getByRole('spinbutton', { name: 'Value' })).toHaveValue(30);
+    expect(within(editor).getByRole('spinbutton', { name: 'Value' })).toHaveAccessibleDescription('Greater than 0');
     expect(within(editor).getByText('40.0 (process)')).toBeInTheDocument();
     fireEvent.click(within(editor).getByRole('button', { name: 'Review changes' }));
 

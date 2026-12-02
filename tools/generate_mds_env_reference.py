@@ -62,6 +62,8 @@ def _entry_detail_lines(entry: EnvRegistryEntry) -> list[str]:
         f"- Apply action: `{_escape_cell(entry.apply_action)}`",
         f"- Docs: {_docs_link(entry)}",
     ]
+    if entry.project_portable:
+        lines.append("- May be included in a portable project settings preset.")
     if entry.params_attribute:
         lines.append(f"- MDS Params attribute: `Params.{entry.params_attribute}`")
     if entry.exclusive_minimum is not None:

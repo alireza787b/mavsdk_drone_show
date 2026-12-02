@@ -6820,7 +6820,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "66f10ea541fa3ac17f408d630d1d8177bc70156a216e349d1ffe5afa48810c46",
+      "content_hash": "2351ae621a6823eaf3333bb64a88d4df5c00876937bcece53fb4e3edfd4700d5",
       "heading": "Export or restore",
       "id": "mds.project_setup:005-01-export-or-restore",
       "links": [],
@@ -6833,7 +6833,7 @@
         "project",
         "configuration"
       ],
-      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThis ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. For a larger ZIP or expanded project, follow [Transfer a large project](#transfer-a-large-project). For a single saved Swarm Trajectory, the review shows its name and waypoint count. For multiple routes, it shows the route count. The ZIP carries each saved route and its attached files, including its layout if present. Older drafts and autosaves kept only in the planner browser stay on that browser. Parameter profiles retain their own transfer workflow. Recover station credentials and history separately. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)\n\n![Mission Config restore review with both shows and the saved Swarm Trajectory name and waypoint count](../assets/operator-workspaces/project-show-restore-review.png)",
+      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThis ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. For a larger ZIP or expanded project, follow [Transfer a large project](#transfer-a-large-project). For a single saved Swarm Trajectory, the review shows its name and waypoint count. For multiple routes, it shows the route count. The ZIP carries each saved route and its attached files, including its layout if present. Older drafts and autosaves kept only in the planner browser stay on that browser. When a project contains a Settings preset, the review shows its override count or **Software defaults**. After restoring, open **Fleet → Settings → Project preset** to see the saved aircraft preferences. For the settings alone, use [individual preset transfer](../reference/mds-environment-registry.md#transfer-a-project-settings-preset). Recover station credentials and history separately. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)\n\n![Mission Config restore review with both shows and the saved Swarm Trajectory name and waypoint count](../assets/operator-workspaces/project-show-restore-review.png)",
       "title": "Mission Config"
     },
     {
@@ -12186,7 +12186,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "063fea1f3696cf5fa458c35fd6825bcf44b75b5c3f35444cf0119c0d4f3daf30",
+      "content_hash": "b27c963e5e5eb0016109ad71e584e20315762c6f80094297e06205cf8fa92ad5",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-01-generated-mds-environment-registry",
       "links": [],
@@ -12199,7 +12199,7 @@
         "environment",
         "config"
       ],
-      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `219d47d8283667c8d68171bd1d96f39cedcf15775aa05d789b13be1a845a1041`",
+      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `5b08c90e7214a9b9224dab1287619732be180232cee7885e51a3212ac3547870`",
       "title": "MDS environment registry reference"
     },
     {
@@ -15581,7 +15581,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "0998f7728edd755444d487d0d46d370a7ec89b4a38f6e9c199bc942a7bb222db",
+      "content_hash": "d2b371b7df15f72789c8607443b37c2021e7c13cff25b90194670ec571ce3c36",
       "heading": "`MDS_LOG_LEVEL`",
       "id": "mds.environment_registry:159-01-mds-log-level",
       "links": [],
@@ -15594,7 +15594,7 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_LOG_LEVEL`\n\n- Title: Log level\n- Scope: `node`\n- Domain: `logging`\n- Type: `string`\n- Default: `INFO`\n- Editable: yes\n- Restart: `node_service`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `restart_node_service`\n- Docs: [guide](../guides/logging-system.md)\n- Allowed values: `DEBUG, INFO, WARNING, ERROR`\n- Notes: Node-local logging verbosity.\n\n<a id=\"env-mds-log-max-size-mb\"></a>",
+      "text": "### `MDS_LOG_LEVEL`\n\n- Title: Log level\n- Scope: `node`\n- Domain: `logging`\n- Type: `string`\n- Default: `INFO`\n- Editable: yes\n- Restart: `node_service`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `restart_node_service`\n- Docs: [guide](../guides/logging-system.md)\n- May be included in a portable project settings preset.\n- Allowed values: `DEBUG, INFO, WARNING, ERROR, CRITICAL`\n- Notes: Node-local logging verbosity.\n\n<a id=\"env-mds-log-max-size-mb\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -16037,7 +16037,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "fcb71f7d9fc016996b040ae8fba26293e30d4edb45e65de812d5fce75c81b34e",
+      "content_hash": "dc360fb0d6476eee37a5b100a98dd739570a766bef925448d463f150ce557b7e",
       "heading": "`MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED`",
       "id": "mds.environment_registry:183-01-mds-px4-parameter-online-docs-metadata-enabled",
       "links": [],
@@ -16050,7 +16050,7 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED`\n\n- Title: PX4 online docs metadata enabled\n- Scope: `node`\n- Domain: `px4`\n- Type: `boolean`\n- Default: `True`\n- Editable: yes\n- Restart: `node_service`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `restart_node_service`\n- Docs: [guide](../px4-parameters.md)\n- Allowed values: `True, False`\n- Notes: Allows bounded PX4 docs metadata cache for labels/groups/docs.\n\n<a id=\"env-mds-drone-api-port\"></a>",
+      "text": "### `MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED`\n\n- Title: Online parameter descriptions\n- Scope: `node`\n- Domain: `px4`\n- Type: `boolean`\n- Default: `True`\n- Editable: yes\n- Restart: `node_service`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `restart_node_service`\n- Docs: [guide](../px4-parameters.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED`\n- Allowed values: `True, False`\n- Notes: Allows bounded PX4 docs metadata cache for labels/groups/docs.\n\n<a id=\"env-mds-drone-api-port\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -18278,7 +18278,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 9,
-      "content_hash": "0a92b7032518ab62f88ed13afb7b7d7e8f83788315033a5c6c6c0a706be89bae",
+      "content_hash": "fe1dca544e8d526eafe5a532e1a8d8ac8cc604db1ef654bbe068afb68aa406f4",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -18419,7 +18419,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "chunk_count": 218,
-      "content_hash": "17861317251497fdd9d91b920d074ac424332a5a2e321281712c4cccb13a55ef",
+      "content_hash": "e49a5f333e4e7b8dc0c6a8775c51c80037a1964a7438846a81f58bc7c0b28502",
       "id": "mds.environment_registry",
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",

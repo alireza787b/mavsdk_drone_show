@@ -43,6 +43,7 @@ GCS_EXPECTED_HTTP = {
     "GET": {
         "/api/v1/system/projects",
         "/api/v1/system/projects/current",
+        "/api/v1/system/projects/current/settings-preset",
         "/api/v1/system/projects/station/preview",
         "/api/v1/system/projects/station/bundle",
         "/api/v1/system/projects/{project_id}/configuration",
@@ -302,6 +303,7 @@ GCS_EXPECTED_HTTP = {
     "PUT": {
         "/api/v1/fleet/candidates/{candidate_id}/project-definition",
         "/api/v1/system/projects/current",
+        "/api/v1/system/projects/current/settings-preset",
         "/api/v1/system/projects/{project_id}/configuration",
         "/api/v1/swarm-trajectories/formation",
         "/api/v1/swarm-trajectories/project",

@@ -60,7 +60,7 @@ def _node_env_summary(registry, local_env_path, values, present):
     }
 
 
-def build_env_value_payload(entry: EnvRegistryEntry, values: dict[str, str]) -> dict[str, Any]:
+def build_env_value_payload(entry: EnvRegistryEntry, values: dict[str, str], *, group_label: str | None = None) -> dict[str, Any]:
     """Return one registry entry paired with a safe current value."""
     value_present = entry.name in values
     raw_value = values.get(entry.name)
@@ -69,6 +69,7 @@ def build_env_value_payload(entry: EnvRegistryEntry, values: dict[str, str]) -> 
         "title": entry.title,
         "scope": entry.scope,
         "domain": entry.domain,
+        "group_label": group_label,
         "source_of_truth": entry.source_of_truth,
         "value_type": entry.value_type,
         "value": redact_value(entry, raw_value) if value_present else None,
@@ -154,7 +155,7 @@ def build_node_env_response(*, running_hw_id=None, include_hidden: bool = False)
         "registry_version": registry.version,
         "registry_hash": registry.content_hash,
         "values": [
-            build_env_value_payload(entry, values)
+            build_env_value_payload(entry, values, group_label=registry.group_label(entry.domain))
             for entry in registry.list_entries(scope="node", include_hidden=include_hidden)
         ],
         "unknown_keys": classified["unknown"],

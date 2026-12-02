@@ -10,6 +10,11 @@
       "type": "integer",
       "minimum": 1
     },
+    "groups": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 80 }
+    },
     "entries": {
       "type": "array",
       "items": {
@@ -38,19 +43,7 @@
           },
           "domain": {
             "type": "string",
-            "enum": [
-              "auth",
-              "agent",
-              "connectivity",
-              "frontend",
-              "git",
-              "logging",
-              "mavlink",
-              "px4",
-              "runtime",
-              "sitl",
-              "system"
-            ]
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$"
           },
           "source_of_truth": { "type": "string", "minLength": 1 },
           "value_type": {
@@ -58,6 +51,7 @@
             "enum": ["boolean", "csv", "duration_hours", "float", "integer", "path", "string", "url"]
           },
           "default": {},
+          "project_portable": { "type": "boolean", "default": false },
           "params_attribute": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
           "exclusive_minimum": { "type": "number" },
           "secret": { "type": "boolean" },

@@ -43,7 +43,7 @@ def _get_with_shim(new_key: str, old_key: str | None, default: str) -> str:
 
 
 def get_log_level() -> str:
-    return _get_with_shim("MDS_LOG_LEVEL", "DRONE_LOG_LEVEL", DEFAULTS["log_level"])
+    return _get_with_shim("MDS_LOG_LEVEL", "DRONE_LOG_LEVEL", DEFAULTS["log_level"]).strip().upper()
 
 
 def get_file_log_level() -> str:

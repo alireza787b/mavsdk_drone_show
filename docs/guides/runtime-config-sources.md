@@ -71,7 +71,8 @@ An existing station without `MDS_GCS_RUNTIME_DIR` continues to use its original 
 | Skybrush and Custom Show in Design / Setup | The saved sources, measurements and preview assets, including processed trajectories for the Skybrush show. The Operate tab reads the locally installed package. |
 | Named routes saved in the planner | The project backup carries the saved routes. Unsaved browser drafts stay in the originating browser. |
 | Swarm Trajectory inputs and generated outputs | The backup includes saved waypoints and saved original files. Keep generated CSVs, plots and sessions in station recovery. |
-| Parameters, Environment, Wi-Fi and MAVLink | Use the settings workflow's supported export and the installation backup for its host-specific configuration. These settings are outside the current project ZIP. |
+| Project settings preset | The project ZIP carries explicitly saved aircraft preferences for console logging and online parameter descriptions, including a choice equal to the software default. **Settings → Project preset** also transfers it individually as JSON. [Preset workflow](../reference/mds-environment-registry.md#transfer-a-project-settings-preset) |
+| Installed parameters, Environment, Wi-Fi and MAVLink | Save host-specific configuration with the installation. Use the owning editor's export for supported settings and profiles. |
 | Physical enrollment, host identity, credentials, histories and ULogs | These belong to the installation. Keep their recovery copies with the station owner. |
 
 The project ZIP can be restored during first install or from Mission Config. Large backups have a verified station-to-station CLI path. [Export or restore](project-setup.md#export-or-restore)
@@ -149,6 +150,7 @@ Dashboard control:
 - `GCS Runtime` is for host runtime mode, controlled GCS update, and restart
   actions.
 - **Settings → Ground station** compares an edit or partial profile with the station’s saved configuration. After saving, reopen the setting for readback. The ULog proxy timeout also reports the running value. [Setting review](../reference/mds-environment-registry.md#review-a-ground-station-profile)
+- **Settings → Project preset** saves a portable preference for this project. A station can edit and transfer the preset with all aircraft offline. Reopen the preset after a project restore to inspect the desired value.
 - **Settings → Fleet nodes** opens the selected companion's local settings. Direct edits and partial profile imports share a comparison. The companion checks the selected hardware identity and settings revision before saving the chosen keys. Reload shows the saved values. Settings that require a service restart identify it in the review. [Aircraft settings workflow](../reference/mds-environment-registry.md#review-an-aircraft-settings-profile)
 - `POST /api/v1/system/env/fleet/plan` provides a dry-run plan for future
   fleet-wide node-scoped rollout. Bulk mutation remains intentionally dry-run;

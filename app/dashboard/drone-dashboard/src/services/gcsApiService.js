@@ -545,6 +545,14 @@ export function getCurrentProject(signal) {
   return fetchGcsResource(workspacePath, { signal, timeout: 8000 });
 }
 
+export function getProjectSettingsPreset(signal) {
+  return fetchGcsResource(`${workspacePath}/settings-preset`, { signal, timeout: 8000 });
+}
+
+export function saveProjectSettingsPreset(payload, signal) {
+  return putGcsResource(`${workspacePath}/settings-preset`, payload, { signal, timeout: 12000 });
+}
+
 export function selectCurrentProject(projectId, tag, candidateTag, signal) {
   return putGcsResource(workspacePath, { project_id: projectId, ...(candidateTag && { candidate_etag: candidateTag }) }, {
     signal, headers: { 'If-Match': tag }, timeout: 12000,

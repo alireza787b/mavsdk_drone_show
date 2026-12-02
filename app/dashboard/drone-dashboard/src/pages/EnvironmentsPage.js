@@ -33,39 +33,19 @@ import {
   patchFleetNodeEnvResponse,
   updateGcsEnvResponse,
 } from '../services/gcsApiService';
+import ProjectSettingsPreset from '../components/settings/ProjectSettingsPreset';
+import SettingsReview, { RunningSetting } from '../components/settings/SettingsReview';
+import SettingField from '../components/settings/SettingField';
+import { groupLabel, groupSettings, isUnsafeSettingInteger, settingValue } from '../utilities/environmentSettings';
+import { downloadJson, parseEnvProfile } from '../utilities/environmentProfile';
 import { useObservationResource } from '../contexts/ObservationContext';
 import { getDroneOperatorAlias } from '../utilities/dronePresentation';
 import { buildAircraftLabels } from '../utilities/swarmDesignPresentation';
 import '../styles/EnvironmentsPage.css';
 
-const DOMAIN_LABELS = {
-  agent: 'Simurgh',
-  auth: 'Auth',
-  connectivity: 'Connectivity',
-  frontend: 'Frontend',
-  git: 'Git',
-  logging: 'Logging',
-  mavlink: 'MAVLink',
-  px4: 'PX4',
-  runtime: 'Runtime',
-  sitl: 'SITL',
-  system: 'System',
-};
-
 function compactHash(value) {
   const text = String(value || '');
   return text.length > 12 ? text.slice(0, 12) : text || 'none';
-}
-
-function boolLabel(value) {
-  const text = String(value).toLowerCase();
-  if (['true', '1', 'yes', 'on'].includes(text)) {
-    return 'Enabled';
-  }
-  if (['false', '0', 'no', 'off'].includes(text)) {
-    return 'Disabled';
-  }
-  return value === null || value === undefined || value === '' ? 'Default' : String(value);
 }
 
 function displayValue(entry) {
@@ -73,9 +53,9 @@ function displayValue(entry) {
     return entry.secret_configured ? 'Configured' : 'Unset';
   }
   if (!entry.value_present || entry.value === null || entry.value === undefined || entry.value === '') {
-    return entry.default === null || entry.default === undefined || entry.default === '' ? 'Unset' : `Default: ${boolLabel(entry.default)}`;
+    return entry.default === null || entry.default === undefined || entry.default === '' ? 'Unset' : `Default: ${settingValue(entry.default, entry)}`;
   }
-  return entry.value_type === 'boolean' ? boolLabel(entry.value) : String(entry.value);
+  return settingValue(entry.value, entry);
 }
 
 function filterSettings(entries, query, showAdvanced, domain = 'all') {
@@ -133,18 +113,6 @@ function resolveNodeHost(row) {
   return String(candidate || '').trim().replace(/\/+$/, '');
 }
 
-function downloadJson(filename, payload) {
-  const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
-
 const NODE_IDENTITY_KEYS = new Set(['MDS_HW_ID', 'MDS_POS_ID', 'MDS_NODE_IDENTITY_FILE', 'MDS_LOCAL_ENV_FILE']);
 
 function buildGcsEnvProfile(values) {
@@ -173,29 +141,6 @@ function buildEnvProfile(values, extra) {
   };
 }
 
-function parseEnvProfile(rawText, expectedScope) {
-  const payload = JSON.parse(rawText);
-  if (!payload || payload.kind !== 'mds-env-profile') {
-    throw new Error('Profile kind must be mds-env-profile.');
-  }
-  if (payload.version !== 1) {
-    throw new Error('Unsupported profile version. Import a version 1 environment profile.');
-  }
-  if (payload.scope !== expectedScope) {
-    throw new Error(`Only ${expectedScope.toUpperCase()} env profiles can be imported here.`);
-  }
-  if (!payload.entries || typeof payload.entries !== 'object' || Array.isArray(payload.entries)) {
-    throw new Error('Profile entries must be an object.');
-  }
-  for (const [name, value] of Object.entries(payload.entries)) {
-    const scalar = typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value);
-    if (!name.trim() || name !== name.trim() || !scalar) {
-      throw new Error('Each profile entry needs a setting name and a text, numeric, or boolean value.');
-    }
-  }
-  return payload.entries;
-}
-
 function buildInitialDraft(entry) {
   if (entry.value_present && entry.value !== null && entry.value !== undefined) {
     return String(entry.value);
@@ -211,19 +156,9 @@ function buildEnvEntryDocPath(entry) {
   return key ? `docs/reference/mds-environment-registry.generated.md#env-${key}` : 'docs/reference/mds-environment-registry.generated.md';
 }
 
-function settingValue(value) {
-  return value === '' ? 'Empty string' : String(value);
-}
-
 function savedSetting(entry) {
   if (entry.secret) return displayValue(entry);
-  return entry.value_present ? settingValue(entry.value) : 'Absent from file';
-}
-
-function RunningSetting({ entry }) {
-  return entry.effective_value == null || entry.secret ? null : (
-    <div><dt>Running</dt><dd>{settingValue(entry.effective_value)}{entry.effective_source && ` (${entry.effective_source})`}</dd></div>
-  );
+  return entry.value_present ? settingValue(entry.value, entry) : 'Absent from file';
 }
 
 function SettingRow({ entry, targetScope, busy, readOnly = false, onOpen }) {
@@ -259,8 +194,6 @@ function EnvEntryDialog({ entry, configPath, readOnly, busy, onSave, onClose }) 
     setDraft(buildInitialDraft(entry));
   }, [entry]);
 
-  const allowedValues = Array.isArray(entry.allowed_values) ? entry.allowed_values : [];
-  const inputId = `env-edit-${entry.name}`;
   const canEdit = Boolean(!readOnly && entry.editable && !entry.secret && !entry.deprecated);
   const reason = entry.deprecated
     ? `Retired${entry.replacement ? `; use ${entry.replacement}` : ''}.`
@@ -301,30 +234,7 @@ function EnvEntryDialog({ entry, configPath, readOnly, busy, onSave, onClose }) 
           <button type="button" onClick={onClose} disabled={busy} aria-label="Close environment editor">×</button>
         </header>
         {canEdit ? (
-          <label htmlFor={inputId}>
-            <span>Value</span>
-            {entry.value_type === 'boolean' ? (
-              <select id={inputId} value={draft} onChange={(event) => setDraft(event.target.value)} autoFocus>
-                <option value="true">Enabled</option>
-                <option value="false">Disabled</option>
-              </select>
-            ) : allowedValues.length ? (
-              <select id={inputId} value={draft} onChange={(event) => setDraft(event.target.value)} autoFocus>
-                {allowedValues.map((value) => (
-                  <option key={String(value)} value={String(value)}>{String(value)}</option>
-                ))}
-              </select>
-            ) : (
-              <input
-                id={inputId}
-                aria-describedby={entry.exclusive_minimum != null ? `${inputId}-range` : undefined}
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder={entry.default !== null && entry.default !== undefined ? `Default: ${entry.default}` : 'Set value'}
-                autoFocus
-              />
-            )}
-          </label>
+          <SettingField entry={entry} label="Value" value={draft} onChange={setDraft} autoFocus disabled={busy} />
         ) : (
           <div className="environments-page__readonly-value">
             <span>Current</span>
@@ -332,12 +242,11 @@ function EnvEntryDialog({ entry, configPath, readOnly, busy, onSave, onClose }) 
             {reason ? <small>{reason}</small> : null}
           </div>
         )}
-        {canEdit && entry.exclusive_minimum != null && <small id={`${inputId}-range`}>Greater than {entry.exclusive_minimum}</small>}
         <dl>
           {!entry.secret && (
             <>
               <div><dt>Saved</dt><dd>{savedSetting(entry)}</dd></div>
-              {entry.default != null && <div><dt>Default</dt><dd>{settingValue(entry.default)}</dd></div>}
+              {entry.default != null && <div><dt>Default</dt><dd>{settingValue(entry.default, entry)}</dd></div>}
               <RunningSetting entry={entry} />
             </>
           )}
@@ -424,7 +333,6 @@ function NodeEnvPlanner({
     return null;
   }
 
-  const allowedValues = Array.isArray(selectedEntry?.allowed_values) ? selectedEntry.allowed_values : [];
   const targetRows = targetMode === 'visible' ? rows : [];
   const targetHwIds = targetRows
     .map((row) => row.hw_id)
@@ -475,23 +383,7 @@ function NodeEnvPlanner({
             ))}
           </select>
         </label>
-        <label>
-          <span>Value</span>
-          {selectedEntry?.value_type === 'boolean' ? (
-            <select value={draft} onChange={(event) => setDraft(event.target.value)}>
-              <option value="true">Enabled</option>
-              <option value="false">Disabled</option>
-            </select>
-          ) : allowedValues.length ? (
-            <select value={draft} onChange={(event) => setDraft(event.target.value)}>
-              {allowedValues.map((value) => (
-                <option key={String(value)} value={String(value)}>{String(value)}</option>
-              ))}
-            </select>
-          ) : (
-            <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Planned value" />
-          )}
-        </label>
+        <SettingField entry={selectedEntry} label="Value" value={draft} onChange={setDraft} disabled={busy} />
         <label>
           <span>Targets</span>
           <select value={targetMode} onChange={(event) => setTargetMode(event.target.value)}>
@@ -515,57 +407,6 @@ function NodeEnvPlanner({
         </div>
       ) : null}
     </OperatorCard>
-  );
-}
-
-function SettingsReview({ plan, busy, onConfirm, onClose }) {
-  const [selected, setSelected] = useState(() => plan.changes.map(({ name }) => name));
-  const updates = Object.fromEntries(plan.changes
-    .filter(({ name }) => selected.includes(name))
-    .map(({ name, after }) => [name, after]));
-
-  return (
-    <ConfirmDialog
-      open
-      appearance="console"
-      title={plan.nodeKey ? `Review settings for ${plan.aircraftLabel}` : 'Review ground station settings'}
-      confirmLabel="Save selected changes"
-      busy={busy}
-      confirmDisabled={!selected.length}
-      onCancel={onClose}
-      onConfirm={() => onConfirm(updates)}
-      message={(
-        <div className="environments-page__review">
-          {plan.changes.map(({ name, before, before_present, after, entry }) => (
-            <section key={name} aria-label={name}>
-              <label>
-                <input type="checkbox" aria-label={`Include ${name}`} checked={selected.includes(name)} disabled={busy}
-                  onChange={(event) => {
-                    const include = event.target.checked;
-                    setSelected((previous) => include ? [...previous, name] : previous.filter((key) => key !== name));
-                  }}
-                />
-                <span><strong>{entry.title}</strong><code>{name}</code></span>
-              </label>
-              <dl>
-                <div><dt>Saved</dt><dd>{before_present ? settingValue(before) : 'Absent from file'}</dd></div>
-                <div><dt>Proposed</dt><dd>{settingValue(after)}</dd></div>
-                {entry.default != null && <div><dt>Default</dt><dd>{settingValue(entry.default)}</dd></div>}
-                <RunningSetting entry={entry} />
-              </dl>
-              {plan.nodeKey
-                ? ['node', 'node_service'].includes(entry.restart_required) && <small>Requires a node service restart</small>
-                : (entry.restart_required === 'gcs' || entry.apply_action === 'restart_gcs') && <small>Requires a ground station restart</small>}
-            </section>
-          ))}
-          <details>
-            <summary>Details</summary>
-            <code>{plan.path}</code>
-            {plan.warnings?.length > 0 && <p>{plan.warnings.join(' ')}</p>}
-          </details>
-        </div>
-      )}
-    />
   );
 }
 
@@ -692,8 +533,7 @@ export default function EnvironmentsPage() {
       .sort((a, b) => Number(a.pos_id || a.hw_id) - Number(b.pos_id || b.hw_id));
   }, [fleetStatus, fleetConfig]);
   const domains = useMemo(() => {
-    const domainSet = new Set(values.map((entry) => entry.domain).filter(Boolean));
-    return ['all', ...Array.from(domainSet).sort()];
+    return Object.entries(groupSettings(values)).sort(([first], [second]) => first.localeCompare(second));
   }, [values]);
   const nodeEditableEntries = useMemo(() => {
     const registryEntries = Array.isArray(registry?.entries) ? registry.entries : [];
@@ -750,14 +590,7 @@ export default function EnvironmentsPage() {
 
   useEffect(() => () => { targetEpoch.current += 1; }, []);
 
-  const groupedValues = useMemo(() => filteredValues.reduce((groups, entry) => {
-    const key = entry.domain || 'system';
-    if (!groups[key]) {
-      groups[key] = [];
-    }
-    groups[key].push(entry);
-    return groups;
-  }, {}), [filteredValues]);
+  const groupedValues = useMemo(() => groupSettings(filteredValues), [filteredValues]);
 
   const selectedNodeValues = useMemo(() => (
     String(selectedNodeEnv?.hw_id) === selectedNodeKey && Array.isArray(selectedNodeEnv?.values) ? selectedNodeEnv.values : []
@@ -769,14 +602,7 @@ export default function EnvironmentsPage() {
   const filteredSelectedNodeValues = useMemo(() => filterSettings(selectedNodeValues, query, showAdvanced),
     [selectedNodeValues, query, showAdvanced]);
 
-  const groupedSelectedNodeValues = useMemo(() => filteredSelectedNodeValues.reduce((groups, entry) => {
-    const key = entry.domain || 'system';
-    if (!groups[key]) {
-      groups[key] = [];
-    }
-    groups[key].push(entry);
-    return groups;
-  }, {}), [filteredSelectedNodeValues]);
+  const groupedSelectedNodeValues = useMemo(() => groupSettings(filteredSelectedNodeValues), [filteredSelectedNodeValues]);
 
   const registryHash = registry?.registry_hash || gcsEnv?.registry_hash || '';
   const configPath = gcsEnv?.config_path || 'GCS env file';
@@ -820,6 +646,9 @@ export default function EnvironmentsPage() {
       const entry = entries.get(name);
       if (!entry?.editable || entry.secret || entry.deprecated || (target.nodeKey && NODE_IDENTITY_KEYS.has(name))) {
         throw new Error(`${name} cannot be edited in these settings. Check the profile and try again.`);
+      }
+      if (isUnsafeSettingInteger(entry, updates[name])) {
+        throw new Error(`Quote the integer for ${entry.title} in the profile to preserve all digits.`);
       }
     }
     const response = await updateSettings(target, updates, true);
@@ -988,8 +817,11 @@ export default function EnvironmentsPage() {
           <button type="button" aria-pressed={scope === 'nodes'} onClick={() => switchScope('nodes')} disabled={busy}>
             <FaPlane aria-hidden="true" /> Fleet nodes
           </button>
+          <button type="button" aria-pressed={scope === 'project'} onClick={() => switchScope('project')} disabled={busy}>
+            <FaLayerGroup aria-hidden="true" /> Project preset
+          </button>
         </div>
-        <div className="environments-page__actions" role="group" aria-label="Settings actions">
+        {scope !== 'project' && <div className="environments-page__actions" role="group" aria-label="Settings actions">
           <ActionIconButton icon={<FaSyncAlt />} label="Refresh environments" title="Refresh settings" onClick={() => {
             refresh();
             if (scope === 'nodes' && nodeWorkflow === 'single' && selectedNodeKey) loadNodeEnv(selectedNodeKey);
@@ -1007,8 +839,10 @@ export default function EnvironmentsPage() {
             </>
           )}
           <ActionIconButton icon={<FaInfoCircle />} label="Settings information" title="Settings information" onClick={() => setDetailsOpen(true)} />
-        </div>
+        </div>}
       </header>
+      {scope === 'project' && <ProjectSettingsPreset />}
+      {scope !== 'project' && <>
       {detailsOpen && (
         <ConfirmDialog open appearance="console" title="Settings information" cancelLabel="Close" onCancel={() => setDetailsOpen(false)}
           message={(
@@ -1095,9 +929,8 @@ export default function EnvironmentsPage() {
         </label>
         {scope === 'gcs' && (
           <select aria-label="Domain" value={domain} onChange={(event) => setDomain(event.target.value)}>
-            {domains.map((item) => (
-              <option key={item} value={item}>{item === 'all' ? 'All domains' : DOMAIN_LABELS[item] || item}</option>
-            ))}
+            <option value="all">All domains</option>
+            {domains.map(([key, entries]) => <option key={key} value={key}>{groupLabel(entries[0])}</option>)}
           </select>
         )}
         <button type="button" aria-pressed={showAdvanced} className="operator-button operator-button--ghost" onClick={() => setShowAdvanced((current) => !current)}>
@@ -1116,9 +949,9 @@ export default function EnvironmentsPage() {
       {!loading && scope === 'gcs' && filteredValues.length ? (
         <div className="environments-page__groups">
           {Object.entries(groupedValues).map(([groupDomain, entries]) => (
-            <section key={groupDomain} className="environments-page__group" aria-label={`${DOMAIN_LABELS[groupDomain] || groupDomain} environment variables`}>
+            <section key={groupDomain} className="environments-page__group" aria-label={`${groupLabel(entries[0])} environment variables`}>
               <header>
-                <h2>{DOMAIN_LABELS[groupDomain] || groupDomain}</h2>
+                <h2>{groupLabel(entries[0])}</h2>
                 <span>Saved value</span>
               </header>
               <div className="environments-page__grid">
@@ -1166,8 +999,8 @@ export default function EnvironmentsPage() {
               {selectedNodeEnv.warnings?.length > 0 && <OperatorNotice tone="warning" title="Aircraft settings warnings">{selectedNodeEnv.warnings.join(' ')}</OperatorNotice>}
               {!filteredSelectedNodeValues.length && <EmptyState icon={<FaSearch />} title="No matching settings" detail="Check the search or advanced filter." />}
               {Object.entries(groupedSelectedNodeValues).map(([groupDomain, entries]) => (
-                <section key={groupDomain} className="environments-page__group" aria-label={`${DOMAIN_LABELS[groupDomain] || groupDomain} node environment variables`}>
-                  <header><h2>{DOMAIN_LABELS[groupDomain] || groupDomain}</h2><span>Saved value</span></header>
+                <section key={groupDomain} className="environments-page__group" aria-label={`${groupLabel(entries[0])} node environment variables`}>
+                  <header><h2>{groupLabel(entries[0])}</h2><span>Saved value</span></header>
                   {entries.map((entry) => (
                     <SettingRow key={entry.name} entry={entry} targetScope="node" busy={busy}
                       readOnly={!verifiedNode || NODE_IDENTITY_KEYS.has(entry.name)} onOpen={openEntryEditor} />
@@ -1183,6 +1016,7 @@ export default function EnvironmentsPage() {
         <EnvEntryDialog entry={editingEntry.entry} readOnly={editingEntry.readOnly} configPath={editingEntry.target.path} busy={busy} onSave={saveEntry} onClose={() => setEditingEntry(null)} />
       ) : null}
       {review && <SettingsReview plan={review} busy={busy} onConfirm={confirmReview} onClose={() => setReview(null)} />}
+      </>}
     </main>
   );
 }

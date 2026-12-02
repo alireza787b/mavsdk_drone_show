@@ -523,6 +523,7 @@ def test_management_router_env_registry_and_gcs_env(monkeypatch, tmp_path):
     env_data = env_response.json()
     port = next(entry for entry in env_data["values"] if entry["name"] == "MDS_GCS_API_PORT")
     assert port["params_attribute"] == "gcs_api_port"
+    assert port["group_label"] == "Runtime"
     assert port.get("effective_value") is None
     assert env_data["config_path"] == str(gcs_env)
     assert "MDS_GCS_API_TOKEN" in env_data["unknown_keys"]

@@ -16,19 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ENV_REGISTRY_PATH = REPO_ROOT / "resources" / "config" / "mds_env_registry.json"
 
 VALID_SCOPES = {"deployment", "gcs", "node", "frontend", "bootstrap", "agent"}
-VALID_DOMAINS = {
-    "agent",
-    "auth",
-    "connectivity",
-    "frontend",
-    "git",
-    "logging",
-    "mavlink",
-    "px4",
-    "runtime",
-    "sitl",
-    "system",
-}
+_GROUP_ID = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 VALID_VALUE_TYPES = {"boolean", "csv", "duration_hours", "float", "integer", "path", "string", "url"}
 VALID_UI_VISIBILITIES = {"operator", "advanced", "diagnostic", "hidden"}
 VALID_RESTART_REQUIREMENTS = {"none", "gcs", "node_service", "sidecar_reconcile", "frontend_rebuild", "manual"}
@@ -66,6 +54,7 @@ class EnvRegistryEntry:
     owner: str = "platform"
     exclusive_minimum: float | None = None
     params_attribute: str | None = None
+    project_portable: bool = False
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "EnvRegistryEntry":
@@ -87,6 +76,15 @@ class EnvRegistryEntry:
         if missing:
             raise EnvRegistryError(f"registry entry is missing required field(s): {', '.join(missing)}")
 
+        portable = payload.get("project_portable", False)
+        if type(portable) is not bool:
+            raise EnvRegistryError("project_portable must be a boolean")
+        if portable and any(type(payload.get(key, False)) is not bool for key in ("secret", "editable", "deprecated")):
+            raise EnvRegistryError("Portable setting scope flags must be booleans")
+
+        if portable and not isinstance(payload.get("allowed_values", []), (list, tuple)):
+            raise EnvRegistryError("Portable choices must be a list")
+
         entry = cls(
             name=str(payload["name"]),
             title=str(payload["title"]),
@@ -97,6 +95,7 @@ class EnvRegistryEntry:
             default=payload.get("default"),
             exclusive_minimum=payload.get("exclusive_minimum"),
             params_attribute=payload.get("params_attribute"),
+            project_portable=portable,
             secret=bool(payload["secret"]),
             editable=bool(payload["editable"]),
             ui_visibility=str(payload["ui_visibility"]),
@@ -119,7 +118,7 @@ class EnvRegistryEntry:
             raise EnvRegistryError(f"invalid env registry key name: {self.name!r}")
         if self.scope not in VALID_SCOPES:
             raise EnvRegistryError(f"{self.name}: invalid scope {self.scope!r}")
-        if self.domain not in VALID_DOMAINS:
+        if not _GROUP_ID.fullmatch(self.domain):
             raise EnvRegistryError(f"{self.name}: invalid domain {self.domain!r}")
         if self.value_type not in VALID_VALUE_TYPES:
             raise EnvRegistryError(f"{self.name}: invalid value_type {self.value_type!r}")
@@ -142,6 +141,21 @@ class EnvRegistryEntry:
             raise EnvRegistryError(f"{self.name}: deprecated entries must not be editable")
         if self.secret and self.editable:
             raise EnvRegistryError(f"{self.name}: raw secret entries must not be editable")
+        if self.project_portable:
+            if self.scope != "node" or self.secret or not self.editable or self.deprecated:
+                raise EnvRegistryError(f"{self.name}: portable settings must be editable nonsecret current node keys")
+            if self.value_type not in {"boolean", "integer", "duration_hours", "float", "string"}:
+                raise EnvRegistryError(f"{self.name}: unsupported portable setting type")
+            if self.value_type == "string" and (not self.allowed_values or any(
+                not isinstance(item, str) or not item or item != item.strip() or not item.isprintable()
+                for item in self.allowed_values
+            )):
+                raise EnvRegistryError(f"{self.name}: portable strings require named choices")
+            if self.default is None or any(item is None for item in self.allowed_values):
+                raise EnvRegistryError(f"{self.name}: portable defaults and choices require scalar values")
+            coerce_value(self, self.default, canonical_choices=True)
+            if len({coerce_value(self, item, canonical_choices=True) for item in self.allowed_values}) != len(self.allowed_values):
+                raise EnvRegistryError(f"{self.name}: ambiguous portable choices")
         if self.replacement is not None and not str(self.replacement).strip():
             raise EnvRegistryError(f"{self.name}: replacement must be non-empty when present")
 
@@ -158,6 +172,7 @@ class EnvRegistryEntry:
             **({"exclusive_minimum": self.exclusive_minimum} if self.exclusive_minimum is not None else {}),
             "secret": self.secret,
             "editable": self.editable,
+            "project_portable": self.project_portable,
             "ui_visibility": self.ui_visibility,
             "restart_required": self.restart_required,
             "apply_action": self.apply_action,
@@ -180,6 +195,10 @@ class EnvRegistry:
     path: Path
     entries: dict[str, EnvRegistryEntry] = field(default_factory=dict)
     content_hash: str = ""
+    groups: dict[str, str] = field(default_factory=dict)
+
+    def group_label(self, domain: str) -> str | None:
+        return self.groups.get(domain)
 
     def get(self, name: str) -> EnvRegistryEntry | None:
         return self.entries.get(str(name))
@@ -214,7 +233,8 @@ class EnvRegistry:
             "version": self.version,
             "registry_hash": self.content_hash,
             "path": str(self.path),
-            "entries": [entry.to_public_dict() for entry in self.list_entries()],
+            "entries": [{**entry.to_public_dict(), "group_label": self.group_label(entry.domain)}
+                        for entry in self.list_entries()],
         }
 
     def classify_keys(self, values: dict[str, Any]) -> dict[str, list[str]]:
@@ -244,7 +264,7 @@ def redact_value(entry: EnvRegistryEntry, value: Any) -> Any:
     return value
 
 
-def coerce_value(entry: EnvRegistryEntry, value: Any) -> str:
+def coerce_value(entry: EnvRegistryEntry, value: Any, *, canonical_choices: bool = False) -> str:
     """Validate and convert an operator-supplied value for env-file storage."""
     if entry.secret:
         raise EnvRegistryError(f"{entry.name} is a raw secret and cannot be written through env APIs")
@@ -288,12 +308,14 @@ def coerce_value(entry: EnvRegistryEntry, value: Any) -> str:
         raise EnvRegistryError(f"{entry.name} must be greater than {entry.exclusive_minimum}")
 
     if entry.allowed_values:
-        allowed = {str(item).lower() for item in entry.allowed_values}
+        allowed = {str(item).lower(): item for item in entry.allowed_values}
         if coerced.lower() not in allowed:
             raise EnvRegistryError(
                 f"{entry.name} must be one of: {', '.join(str(item) for item in entry.allowed_values)}"
             )
 
+        if canonical_choices and entry.value_type == "string":
+            return allowed[coerced.lower()]
     return coerced
 
 
@@ -307,12 +329,21 @@ def _build_registry_from_payload(path: Path, payload: dict[str, Any], content_ha
     if not isinstance(raw_entries, list):
         raise EnvRegistryError("registry entries must be a list")
 
+    groups = payload.get("groups", {})
+    if not isinstance(groups, dict) or any(
+        not isinstance(key, str) or not _GROUP_ID.fullmatch(key) or not isinstance(title, str)
+        or not title.strip() or title != title.strip() or len(title) > 80 or not title.isprintable()
+        for key, title in groups.items()
+    ):
+        raise EnvRegistryError("groups must map group IDs to display labels")
     entries: dict[str, EnvRegistryEntry] = {}
     aliases: set[str] = set()
     for raw_entry in raw_entries:
         if not isinstance(raw_entry, dict):
             raise EnvRegistryError("registry entry must be an object")
         entry = EnvRegistryEntry.from_dict(raw_entry)
+        if "groups" in payload and entry.domain not in groups:
+            raise EnvRegistryError(f"{entry.name}: missing group definition for {entry.domain!r}")
         if entry.name in entries:
             raise EnvRegistryError(f"duplicate registry entry: {entry.name}")
         entries[entry.name] = entry
@@ -334,7 +365,7 @@ def _build_registry_from_payload(path: Path, payload: dict[str, Any], content_ha
         if entry.replacement is not None and entry.replacement not in entries:
             raise EnvRegistryError(f"{entry.name}: replacement {entry.replacement!r} is not registered")
 
-    return EnvRegistry(version=version, path=path, entries=entries, content_hash=content_hash)
+    return EnvRegistry(version=version, path=path, entries=entries, content_hash=content_hash, groups=groups)
 
 
 @lru_cache(maxsize=8)

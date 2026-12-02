@@ -202,6 +202,12 @@ export default function ProjectImport({
                         : `${review.swarm_trajectory.name} · ${review.swarm_trajectory.waypoint_count} ${review.swarm_trajectory.waypoint_count === 1 ? 'waypoint' : 'waypoints'}`}
                       </dd>
                     </>}
+                    {review.settings_preset && <>
+                      <dt>Settings preset</dt>
+                      <dd>{review.settings_preset.override_count
+                        ? `${review.settings_preset.override_count} saved ${review.settings_preset.override_count === 1 ? 'override' : 'overrides'}`
+                        : 'Software defaults'}</dd>
+                    </>}
                   </>
                 )}
                 {station.project && (

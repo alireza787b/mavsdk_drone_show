@@ -45,6 +45,8 @@ def test_operator_view_get_includes_searchable_advanced_settings_for_this_node(c
     entries = {item["name"]: item for item in response.json()["values"]}
     assert entries["MDS_ULOG_DOWNLOAD_MAX_JOBS"]["ui_visibility"] == "advanced"
     assert entries["MDS_ULOG_DOWNLOAD_MAX_JOBS"]["params_attribute"] == "ULOG_DOWNLOAD_MAX_JOBS"
+    assert entries["MDS_LOG_LEVEL"]["group_label"] == "Logging"
+    assert entries["MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED"]["group_label"] == "PX4"
     assert entries["MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS"]["params_attribute"] == "PX4_PARAMETER_METADATA_CACHE_TTL_DAYS"
     assert entries["MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES"]["params_attribute"] == "PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES"
     assert entries["MDS_LOG_LEVEL"].get("params_attribute") is None

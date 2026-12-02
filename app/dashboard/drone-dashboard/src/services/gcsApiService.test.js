@@ -26,6 +26,8 @@ import {
   streamSimurghActionRunEventsResponse,
   getEnvRegistryResponse,
   getFleetNodeEnvResponse,
+  getProjectSettingsPreset,
+  saveProjectSettingsPreset,
   getGcsConfigResponse,
   getGcsEnvResponse,
   getConnectivityProfileResponse,
@@ -649,6 +651,14 @@ describe('gcsApiService', () => {
     axios.put.mockResolvedValue({ data: { changed_keys: ['MDS_MODE'] } });
     axios.post.mockResolvedValue({ data: { status: 'scheduled' } });
 
+    const signal = new AbortController().signal;
+    const preset = { project_id: 'p-a', expected_generation: 3, expected_revision: 0,
+      profile: { version: 1, kind: 'mds-env-profile', scope: 'node', entries: { MDS_LOG_LEVEL: 'INFO' } } };
+    await getProjectSettingsPreset(signal);
+    await saveProjectSettingsPreset(preset, signal);
+    const presetUrl = 'http://gcs.test:5030/api/v1/system/projects/current/settings-preset';
+    expect(axios.get).toHaveBeenCalledWith(presetUrl, authConfig({ signal, timeout: 8000 }));
+    expect(axios.put).toHaveBeenCalledWith(presetUrl, preset, authConfig({ signal, timeout: 12000 }));
     await getEnvRegistryResponse({ timeout: 700 });
     await getGcsEnvResponse({ timeout: 800 });
     await updateGcsEnvResponse({ dry_run: true, updates: { MDS_MODE: 'real' } }, { timeout: 900 });

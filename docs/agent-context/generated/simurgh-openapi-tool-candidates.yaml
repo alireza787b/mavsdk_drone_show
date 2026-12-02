@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 262
+candidate_count: 264
 candidates:
 - callable: false
   classification:
@@ -5949,6 +5949,38 @@ candidates:
     review_reasons:
     - private project configuration and backups managed from the dashboard
   has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.current.settings.preset
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/ProjectSettingsPresetResponse'
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: current_settings_preset_api_v1_system_projects_current_settings_preset_get
+    path: /api/v1/system/projects/current/settings-preset
+    summary: Current Settings Preset
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project configuration and backups managed from the dashboard
+  has_request_body: false
   id: candidate.gcs.get.api.v1.system.projects.imports.by.import.id
   parameters:
   - description: ''
@@ -10585,6 +10617,40 @@ candidates:
     summary: Set Current Workspace
     tags:
     - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - private project configuration and backups managed from the dashboard
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.put.api.v1.system.projects.current.settings.preset
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/ProjectSettingsPresetResponse'
+  review_status: needs_review
+  source:
+    method: PUT
+    operation_id: save_settings_preset_api_v1_system_projects_current_settings_preset_put
+    path: /api/v1/system/projects/current/settings-preset
+    summary: Save Settings Preset
+    tags:
+    - Project library
 policy:
   adapter_note: Generated candidates are independent of FastAPI-MCP/FastMCP/MCPify so the adapter can
     be swapped without changing MDS policy semantics.
@@ -10595,7 +10661,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: c4d2606a8d38c3bf40a8bff9256c95280b9e0b7e9271d67eac5f665afab91255
+  openapi_sha256: 53e963d75dfee1a0e5e0369b583043c464fdf12dfc30ef214daf6f66d2b0177c
   title: GCS Server API
   version: '5.5'
 summary:

@@ -1,5 +1,18 @@
 {
   "version": 1,
+  "groups": {
+    "agent": "Simurgh",
+    "auth": "Auth",
+    "connectivity": "Connectivity",
+    "frontend": "Frontend",
+    "git": "Git",
+    "logging": "Logging",
+    "mavlink": "MAVLink",
+    "px4": "PX4",
+    "runtime": "Runtime",
+    "sitl": "SITL",
+    "system": "System"
+  },
   "entries": [
     {
       "name": "MDS_ACTIVE_CONFIG_BACKEND",
@@ -2879,6 +2892,7 @@
     },
     {
       "name": "MDS_LOG_LEVEL",
+      "project_portable": true,
       "title": "Log level",
       "scope": "node",
       "domain": "logging",
@@ -2894,7 +2908,8 @@
         "DEBUG",
         "INFO",
         "WARNING",
-        "ERROR"
+        "ERROR",
+        "CRITICAL"
       ],
       "aliases": [],
       "deprecated": false,
@@ -3634,7 +3649,9 @@
     },
     {
       "name": "MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED",
-      "title": "PX4 online docs metadata enabled",
+      "project_portable": true,
+      "params_attribute": "PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED",
+      "title": "Online parameter descriptions",
       "scope": "node",
       "domain": "px4",
       "source_of_truth": "/etc/mds/local.env",

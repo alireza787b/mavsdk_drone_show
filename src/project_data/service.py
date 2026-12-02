@@ -10,6 +10,8 @@ import hmac
 from functools import partial
 
 from .assets import AssetStore
+from .bundle_capacity import check_bundle_capacity
+from .settings_preset import SETTINGS_PRESET_DOMAIN
 from .catalog import ProjectCatalog
 from .contracts import RevisionConflict, canonical_bytes, content_digest, resource_identifier
 from .custom_show_csv import CustomShowError
@@ -56,6 +58,8 @@ class ProjectService:
     @staticmethod
     def validate_resource_assets(domain: str, data: dict | list, assets: tuple | list, *,
                                  resource_id: str = "default", sizes: dict | None = None) -> None:
+        if domain == SETTINGS_PRESET_DOMAIN and (resource_id != "default" or assets):
+            raise ValueError("The project settings preset requires the default identity and no assets")
         schema = _RESOURCE_ARTIFACTS.get(domain)
         if schema is None:
             return
@@ -88,15 +92,16 @@ class ProjectService:
         normalized = self.validate_resource_payload(domain, payload, schema_version)
         self.validate_resource_references(domain, references)
         self.validate_resource_assets(domain, normalized, asset_digests, resource_id=resource_id)
-        if domain in _RESOURCE_ARTIFACTS and (type(expected_workspace_generation) is not int or expected_workspace_generation <= 0):
+        requires_selection = domain in _RESOURCE_ARTIFACTS or domain == SETTINGS_PRESET_DOMAIN
+        if requires_selection and (type(expected_workspace_generation) is not int or expected_workspace_generation <= 0):
             raise RevisionConflict("Review the current station project before saving")
         self._verify_resource_assets(domain, normalized, asset_digests)
+        check_saved = {SWARM_TRAJECTORY_DOMAIN: check_trajectory_save, SETTINGS_PRESET_DOMAIN: check_bundle_capacity}.get(domain)
         return self.catalog.save_revision(
             project_id, domain, {"schema_version": schema_version, "data": normalized},
             expected_revision=expected_revision, actor=actor, asset_digests=asset_digests,
             resource_id=resource_id, references=references, expected_workspace_generation=expected_workspace_generation,
-            check_saved_revision=(partial(check_trajectory_save, self, expected_revision)
-                                  if domain == SWARM_TRAJECTORY_DOMAIN else None),
+            check_saved_revision=partial(check_saved, self, expected_revision) if check_saved else None,
         )
 
     def save_configuration(self, project_id: str, fleet: list, swarm: list,

@@ -33,6 +33,14 @@ variable metadata.
 - No active `MDS_*` key may be left undocumented by both the registry and the
   internal allowlist.
 
+## Adding a setting or group
+
+Declare a new setting in `resources/config/mds_env_registry.json` after tracing the configuration reader and its actual default. Give it a stable key, an operator-facing title, scope, domain, type, default and any choices or supported bound. Use an existing domain or declare its display label once in the registry's `groups` map. New groups and rows appear through the shared Settings editor. A registry that declares groups rejects misspelled references.
+
+Leave `project_portable` unset for installation values. Set it to `true` for a verified, nonsecret, editable node preference that belongs in a transferable preset. Version 1 accepts booleans, integers, durations, finite numbers and strings with named choices. Paths, credentials, addresses and free text stay with their existing installation workflows. The shared editor uses radio buttons for booleans, a dropdown for named choices and a numeric field for numeric values. The server validates imports and saves against the shipped definitions.
+
+Keep the storage key stable when changing its label or group. New optional settings inherit their default on older backups. Before a breaking rename, type change, removal or narrowing of accepted values, supply a versioned migration and exercise an old JSON profile and full backup. Check that unchecked and omitted values survive a merge, an explicit value equal to the old default stays explicit, and the native process reads the intended setting after any required restart.
+
 ## Generated Reference
 
 The key table is generated from `resources/config/mds_env_registry.json`:
@@ -55,6 +63,7 @@ The GCS exposes registry-backed inspection endpoints:
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/v1/system/env/registry` | Return registry metadata |
+| `GET` / `PUT` | `/api/v1/system/projects/current/settings-preset` | Read or save the current project's portable overrides against the reviewed workspace generation and preset revision |
 | `GET` | `/api/v1/system/env/gcs` | Return current GCS env posture |
 | `PUT` | `/api/v1/system/env/gcs` | Persist registry-approved GCS env updates |
 | `POST` | `/api/v1/system/env/gcs/apply` | Restart the GCS when persisted env changes require it |
@@ -86,7 +95,16 @@ The dashboard exposes the same GCS-local control surface at:
 /environments
 ```
 
-Open **Fleet → Settings** and select **Ground station** or **Fleet nodes**. Select a row to inspect or edit it. The information button shows the registry version, source and guides. On **Fleet nodes**, choose one aircraft for a local edit or preview a proposed change across the selected group.
+Open **Fleet → Settings**. **Ground station** and **Fleet nodes** open the selected installation's settings. **Project preset** opens the reusable aircraft settings saved with this project.
+
+### Transfer a project settings preset
+
+1. Open **Fleet → Settings → Project preset**. Under **Logging**, choose the console log level from the dropdown. Under **PX4**, use **Online parameter descriptions** to choose whether the companion may use documentation descriptions. **Inherited** follows the software default. Choosing **Enabled** or **Disabled** records an explicit preference.
+2. Select **Review changes**. Compare the saved, proposed and default values. Keep the boxes checked for the changes you want, then select **Save preset**. This creates a revision in the current project's SQLite catalog.
+3. For the preset alone, choose **Export**. On the other station choose **Project preset → Import**, select the JSON and review the changes. An omitted or unchecked setting keeps its destination value, including an explicit **Disabled**. A version 1 profile containing only the log level still works. If another operator saves first, reopen the comparison against the latest values.
+4. For a complete project, use **Mission Config → Backup**. Open **Project preset** on the destination to inspect the restored choices. To use a preset on an installed companion, import the exported JSON under **Fleet nodes** and review it for that aircraft. [Aircraft settings review](#review-an-aircraft-settings-profile)
+
+![Project preset import with Log level checked and Online parameter descriptions left at the destination value](../assets/operator-workspaces/project-settings-review.png)
 
 ### Find an MDS software parameter
 
