@@ -165,6 +165,7 @@ def build_node_env_response(*, running_hw_id=None, running_params=None, include_
         "config_path": str(local_env_path),
         "config_present": text is not None,
         "hw_id": binding.hw_id if binding else None,
+        "node_uuid": binding.node_uuid if binding else None,
         "revision": binding.revision(local_env_path, target, text, registry) if binding else None,
         "registry_version": registry.version,
         "registry_hash": registry.content_hash,

@@ -250,3 +250,17 @@ def test_only_one_reviewed_node_writer_can_commit_same_revision(companion):
     assert sorted(result.status_code for result in results) == [200, 409]
     winner = next(result.json() for result in results if result.status_code == 200)
     assert f"{SIZE}={winner['changes'][0]['after']}\n" in path.read_text()
+
+
+def test_staged_receiver_checks_manifest_identity_and_mode_even_for_current_baseline(companion):
+    client, path, _, _ = companion
+    identity = {"node_uuid": "test-companion", "runtime_mode": "sitl"}
+    assert client.get(DRONE_ENV_ROUTE).json()["node_uuid"] == identity["node_uuid"]
+    body = review(client, MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES="8")
+    for dry_run in (True, False):
+        for changed in ({"node_uuid": "another"}, {"runtime_mode": "real"}):
+            result = client.patch(DRONE_ENV_ROUTE, json=dict(body, dry_run=dry_run, expected_identity=identity | changed))
+            assert result.status_code == 409 and not path.exists()
+    result = client.patch(DRONE_ENV_ROUTE, json=dict(body, expected_identity=identity))
+    assert result.status_code == 200
+    assert {key: result.json()[key] for key in identity} == identity

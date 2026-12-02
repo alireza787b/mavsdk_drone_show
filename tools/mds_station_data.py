@@ -304,7 +304,9 @@ def export_station(paths: ProjectPaths, output: Path) -> Path:
 def _station_report(paths, *, expected_backup=None):
     """Read back what the normal station and project readers can open."""
     station = ActiveStationStore(paths.active_station, paths.mode, read_only=True)
-    with closing(ProjectCatalog(paths.catalog, read_only=True)) as catalog:
+    # Schema 9 adds receiver assignments. This inspection only reads the workspace
+    # and project snapshot shared with v8. The GCS owns the writable upgrade.
+    with closing(ProjectCatalog(paths.catalog, read_only=True, compatible_read_versions=(8,))) as catalog:
         project = read_workspace(catalog)["project"]
         if project is None:
             raise ValueError("Existing station has no current project. Open Mission Config to review it.")

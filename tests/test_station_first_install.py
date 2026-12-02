@@ -5,6 +5,7 @@ from pathlib import Path
 import hashlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 
@@ -63,6 +64,23 @@ def test_restored_project_and_attachments_are_verified_without_enrolling_aircraf
         service.save_configuration(result["project_id"], [], [], None, expected_revision=1, actor="test")
     with pytest.raises(ValueError, match="Mission Config"):
         maintenance.initialize_station(paths, restore_bundle=SAMPLE)
+
+
+def test_reconfigure_v8_station_before_first_writable_open(tmp_path):
+    paths = ProjectPaths(tmp_path / "external", "real")
+    original = maintenance.initialize_station(paths)
+    with closing(sqlite3.connect(paths.catalog)) as db:
+        db.execute("DROP TABLE receiver_settings_presets")
+        db.execute("PRAGMA user_version=8")
+        db.commit()
+    before = paths.catalog.read_bytes()
+    with pytest.raises(ValueError, match="different project"):
+        maintenance.initialize_station(paths, restore_bundle=SAMPLE)
+    assert maintenance.initialize_station(paths) == {**original, "result": "existing"}
+    assert paths.catalog.read_bytes() == before
+    with closing(ProjectCatalog(paths.catalog)) as catalog:
+        assert catalog.get_current(original["project_id"], "fleet-plan")["revision"] == 1
+    assert maintenance.initialize_station(paths)["project_id"] == original["project_id"]
 
 
 def test_process_exit_before_publication_can_resume(tmp_path):

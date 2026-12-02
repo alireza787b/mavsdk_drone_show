@@ -64,6 +64,7 @@ The GCS exposes registry-backed inspection endpoints:
 |---|---|---|
 | `GET` | `/api/v1/system/env/registry` | Return registry metadata |
 | `GET` / `PUT` | `/api/v1/system/projects/current/settings-preset` | Read or save portable overrides for `scope=node` (default) or `scope=gcs`. Each scope has its own revision within the reviewed workspace generation |
+| `GET` / `PUT` | `/api/v1/system/projects/current/settings-preset/receiver/{hw_id}` | Read or stage one project preset revision for an enrolled aircraft on this station |
 | `GET` | `/api/v1/system/env/gcs` | Return current GCS env posture |
 | `PUT` | `/api/v1/system/env/gcs` | Persist registry-approved GCS env updates |
 | `POST` | `/api/v1/system/env/gcs/apply` | Restart the GCS when a saved project preference or installation setting differs from the running value |
@@ -79,9 +80,7 @@ GCS-local mutation and single-node field repair are supported. Fleet nodes still
 report compact env posture through their canonical `GET /api/v1/git/status`
 payload, which the GCS already polls for Fleet Ops. `POST
 /api/v1/system/env/fleet/plan` validates node-scoped updates against the same
-registry and returns a per-node dry-run plan. Bulk node mutation remains blocked:
-for hundreds of drones, promote stable desired state into the repo/bootstrap
-source of truth and use sync/reconcile rather than ad hoc browser fanout.
+registry and returns a per-node dry-run plan. Fleet-wide planning is a preview. The dashboard can stage project settings for one enrolled aircraft and save selected values after a live review.
 
 ### Review a GCS change through the API
 
@@ -102,7 +101,7 @@ Open **Fleet → Settings**. **Ground station** and **Fleet nodes** open the sel
 1. Open **Fleet → Settings → Project preset**. Choose **Aircraft preferences**. Under **Logging**, choose the console log level from the dropdown. Under **PX4**, use **Online parameter descriptions** to choose whether the companion may use documentation descriptions. **Inherited** follows the software default. Choosing **Enabled** or **Disabled** records an explicit preference.
 2. Under **PX4**, the project can also specify **Description cache age (days)** and **Cached description files**. Leave **Inherited** on to use the shipped defaults of 14 days and 4 files. Select **Review changes**, compare the saved, proposed and default values, then **Save preset** to write the selected changes to the current project's SQLite catalog.
 3. For the preset alone, choose **Export**. On the other station choose the same scope in **Project preset**, select **Import**, then select the JSON and review the changes. An omitted or unchecked setting keeps its destination value, including an explicit **Disabled**. A version 1 profile containing only the log level still works. If another operator saves first, reopen the comparison against the latest values.
-4. For a complete project, use **Mission Config → Backup**. Open **Project preset** on the destination to inspect the restored choices. To use a preset on an installed companion, import the exported JSON under **Fleet nodes** and review it for that aircraft. [Aircraft settings review](#review-an-aircraft-settings-profile)
+4. For a complete project, use **Mission Config → Backup**. Open **Project preset** on the destination to inspect the restored choices. Choose an enrolled aircraft on that station to apply the project preset. [Stage a preset for an aircraft](#stage-a-preset-for-an-aircraft)
 
 ![Project preset import with Log level checked and Online parameter descriptions left at the destination value](../assets/operator-workspaces/project-settings-review.png)
 
@@ -130,6 +129,16 @@ For example, search for **staged-job** and open **Raw ULog staged-job limit**. T
 ![Ground station review comparing the saved, proposed and running ULog timeout](../assets/operator-workspaces/gcs-settings-review.png)
 
 A single ground station edit uses the same review. The dashboard saves only the selected keys to the installation's GCS environment. Preserve the environment file in the installation backup. The service account needs permission to replace it atomically at its configured destination.
+
+### Stage a preset for an aircraft
+
+1. Open **Fleet → Settings → Fleet nodes** and select the aircraft. Choose **Stage project preset**. The station remembers the revision even if the aircraft is offline or the station restarts.
+2. When the aircraft is connected, choose **Review staged preset**. Compare its saved values with the proposed ones, select the changes you want, and choose **Save selected changes**.
+3. Check **Saved** and **Running**. A documentation-cache preference can be saved before the service uses it. Refresh after its next restart to verify the running value.
+
+If the project preset changes, select the new revision for this aircraft and review it again. A replacement aircraft requires its own enrollment review. The project backup carries the preferences. Each station keeps its own aircraft assignments.
+
+![Project preset staged for one offline aircraft with Review staged preset as the next action](../assets/operator-workspaces/node-project-preset.png)
 
 ### Review an aircraft settings profile
 

@@ -151,11 +151,9 @@ Dashboard control:
   actions.
 - **Settings → Ground station** compares an edit or partial profile with the station’s saved configuration. After saving, reopen the setting for readback. The ULog proxy timeout also reports the running value. [Setting review](../reference/mds-environment-registry.md#review-a-ground-station-profile)
 - **Settings → Project preset** saves a portable preference for this project. A station can edit and transfer the preset with all aircraft offline. Reopen the preset after a project restore to inspect the desired value.
-- **Settings → Fleet nodes** opens the selected companion's local settings. Direct edits and partial profile imports share a comparison. The companion checks the selected hardware identity and settings revision before saving. For documentation cache age and file count, a verified companion also reports the running value. A project can be edited while that companion is offline. On return, compare and apply the desired profile to the companion, then verify the setting after restart. [Aircraft settings workflow](../reference/mds-environment-registry.md#review-an-aircraft-settings-profile)
+- **Settings → Fleet nodes** opens the selected companion's local settings. Direct edits and partial profile imports share a comparison. The companion checks the selected hardware identity and settings revision before saving. For documentation cache age and file count, a verified companion also reports the running value. Stage a project preset for an enrolled companion while it is offline. When it returns, review the selected changes, save, and verify readback. The station keeps the receiver assignment in its project catalog. [Aircraft preset workflow](../reference/mds-environment-registry.md#stage-a-preset-for-an-aircraft)
 - `POST /api/v1/system/env/fleet/plan` provides a dry-run plan for future
-  fleet-wide node-scoped rollout. Bulk mutation remains intentionally dry-run;
-  promote stable fleet-wide changes into the repo/bootstrap source of truth
-  instead of patching hundreds of nodes ad hoc.
+  fleet-wide node-scoped rollout. The project catalog stores portable preferences. Saving reviewed settings to a companion is a single-aircraft operation.
 
 ## Effective Precedence
 

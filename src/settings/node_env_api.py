@@ -1,7 +1,7 @@
 """Native companion settings API. The running companion supplies its own hardware ID."""
 
 from contextlib import nullcontext
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -67,6 +67,7 @@ class DroneEnvEntryResponse(BaseModel):
 
 
 class DroneEnvResponse(BaseModel):
+    node_uuid: str | None = None
     hw_id: str | None
     revision: str | None
     config_path: str
@@ -103,6 +104,16 @@ class DroneEnvReviewRequest(DroneEnvUpdateRequest):
     expected_revision: str = Field(min_length=1, pattern=r"\S")
 
 
+class ExpectedNodeIdentity(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    node_uuid: str = Field(min_length=1, max_length=256)
+    runtime_mode: Literal["real", "sitl"]
+
+
+class NativeDroneEnvReviewRequest(DroneEnvReviewRequest):
+    expected_identity: ExpectedNodeIdentity | None = None
+
+
 class DroneEnvChange(BaseModel):
     name: str
     before: str | None
@@ -111,6 +122,8 @@ class DroneEnvChange(BaseModel):
 
 
 class DroneEnvReviewResponse(DroneEnvUpdateResponse):
+    node_uuid: str | None = None
+    runtime_mode: str | None = None
     hw_id: str
     revision: str
     changes: list[DroneEnvChange]
@@ -148,7 +161,7 @@ def create_node_env_router(running_hw_id: Callable[[], int | str | None], *, run
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @router.patch(DRONE_ENV_ROUTE, response_model=DroneEnvReviewResponse)
-    def review_node_env(payload: DroneEnvReviewRequest):
+    def review_node_env(payload: NativeDroneEnvReviewRequest):
         """Review or save a change against this exact companion and its settings baseline."""
         path = get_local_env_path()
         try:
@@ -161,6 +174,9 @@ def create_node_env_router(running_hw_id: Callable[[], int | str | None], *, run
                     raise HTTPException(409, "Companion settings binding changed. Reload and review again.")
                 binding = node_env_binding(running_hw_id(), values)
                 if (binding is None or binding.hw_id != payload.expected_hw_id
+                        or (payload.expected_identity is not None and
+                            (binding.node_uuid, binding.mode) != (payload.expected_identity.node_uuid,
+                                                                 payload.expected_identity.runtime_mode))
                         or binding.revision(path, target, text, registry) != payload.expected_revision):
                     raise HTTPException(409, "Companion identity or settings changed. Reload this companion and review again.")
                 return binding
@@ -182,6 +198,7 @@ def create_node_env_router(running_hw_id: Callable[[], int | str | None], *, run
                     revision = binding.revision(path, target, updated, registry)
             return DroneEnvReviewResponse(
                 success=True, dry_run=payload.dry_run, config_path=str(path), hw_id=binding.hw_id, revision=revision,
+                node_uuid=binding.node_uuid, runtime_mode=binding.mode,
                 updated_keys=list(validated), changed_keys=list(keys) if write else [], changes=changes,
                 apply_actions=actions, warnings=warnings,
                 restart_required=bool(actions or any(registry.require(key).restart_required != "none" for key in keys)),

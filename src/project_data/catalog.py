@@ -28,7 +28,7 @@ from .storage_identity import FileIdentity
 
 from . import workspace
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 _SCHEMA = (
     "CREATE TABLE projects (project_id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL)",
     """CREATE TABLE revisions (
@@ -81,7 +81,7 @@ def inspect_catalog_schema(connection: sqlite3.Connection) -> int:
     This is not a resource-content or database-integrity verification.
     """
     version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0, 1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION):
+    if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION):
         raise SchemaVersionError(f"Unsupported project catalog schema {version}")
     existing = {row[0] for row in connection.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
@@ -99,6 +99,8 @@ def inspect_catalog_schema(connection: sqlite3.Connection) -> int:
         required.update(DELIVERY_TABLES)
     if version >= 8:
         required.update({"project_workspace_history", "project_workspace_legacy"})
+    if version >= 9:
+        required.add("receiver_settings_presets")
     if (version == 0 and existing) or (version > 0 and not required <= existing):
         raise SchemaVersionError("Unrecognized database is not a supported catalog")
     if version >= 7 and "delivery_epoch" not in {
@@ -156,7 +158,7 @@ def _prepare_project(name: str, project_id: str | None) -> dict:
 
 class ProjectCatalog:
     def __init__(self, db_path: Path, *, expected_identity: FileIdentity | None = None,
-                 read_only: bool = False):
+                 read_only: bool = False, compatible_read_versions: tuple[int, ...] = ()):
         """Open a pinned catalog; expected identity or read-only forbids migration.
 
         Path checks detect normal replacement, not privileged ABA swaps or
@@ -195,7 +197,7 @@ class ProjectCatalog:
             # Check before changing persistent journal settings on unknown schemas.
             version = inspect_catalog_schema(self._db)
             if read_only:
-                if version != SCHEMA_VERSION:
+                if version != SCHEMA_VERSION and version not in compatible_read_versions:
                     raise SchemaVersionError("Read-only export/list requires the current catalog schema")
                 self._db.execute("PRAGMA query_only=ON")
                 self._identity.require_current()
@@ -246,6 +248,20 @@ class ProjectCatalog:
                 if version == 7:
                     workspace.migrate_v8(self)
                     version = 8
+                if version == 8:
+                    self._db.execute("""CREATE TABLE receiver_settings_presets (
+                        runtime_mode TEXT NOT NULL, hw_id TEXT NOT NULL, candidate_id TEXT NOT NULL,
+                        node_uuid TEXT NOT NULL, stage_id TEXT NOT NULL UNIQUE,
+                        project_id TEXT NOT NULL, workspace_generation INTEGER NOT NULL
+                            REFERENCES project_workspace_history(generation),
+                        revision INTEGER NOT NULL, actor TEXT NOT NULL,
+                        domain TEXT NOT NULL DEFAULT 'settings-preset' CHECK(domain='settings-preset'),
+                        resource_id TEXT NOT NULL DEFAULT 'default' CHECK(resource_id='default'),
+                        PRIMARY KEY(runtime_mode, hw_id, candidate_id, node_uuid),
+                        FOREIGN KEY(project_id,domain,resource_id,revision)
+                            REFERENCES revisions(project_id,domain,resource_id,revision))""")
+                    self._db.execute("PRAGMA user_version=9")
+                    version = 9
                 if version != SCHEMA_VERSION:
                     raise SchemaVersionError(f"Unsupported project catalog schema {version}")
         except BaseException:

@@ -49,7 +49,7 @@ export default function SettingsReview({ plan, busy, onConfirm, onClose }) {
                 <div><dt>Proposed</dt><dd>{plan.projectId && after == null ? inheritedLabel(entry) : settingValue(after, entry)}</dd></div>
                 {entry.default != null && <div><dt>Default</dt><dd>{settingValue(entry.default, entry)}</dd></div>}
                 <RunningSetting entry={entry} />
-                {groundStationPreset && entry.effective_value == null && <div><dt>Running</dt><dd>Unavailable</dd></div>}
+                {(groundStationPreset || plan.stagedPreset) && entry.effective_value == null && <div><dt>Running</dt><dd>Unavailable</dd></div>}
               </dl>
               {groundStationPreset ? restart_pending && <small>Requires a ground station restart</small> : plan.nodeKey
                 ? ['node', 'node_service'].includes(entry.restart_required) && <small>Requires a node service restart</small>

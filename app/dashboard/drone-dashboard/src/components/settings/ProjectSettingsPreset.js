@@ -15,7 +15,7 @@ function profileFor(scope, entries) {
   return { kind: 'mds-env-profile', version: profileVersion[scope], scope, entries };
 }
 
-function validateSnapshot(data, scope) {
+export function validateSnapshot(data, scope) {
   const profile = data?.profile;
   if (!data || (data.project_id !== null && (typeof data.project_id !== 'string' || !data.project_id)) ||
       !Number.isSafeInteger(data.workspace_generation) || data.workspace_generation < 0 ||

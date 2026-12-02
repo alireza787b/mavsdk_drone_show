@@ -2053,6 +2053,7 @@ class FleetRuntimeEnvNodeResponse(BaseModel):
     """Single fleet-node env payload proxied through the GCS."""
 
     hw_id: str = Field(..., description="Target node hardware ID")
+    node_uuid: str | None = Field(None, description="Receiver identity measured on the serving companion")
     endpoint: str = Field(..., description="Resolved node env API endpoint")
     reachable: bool = Field(..., description="Whether the node env API was reachable")
     revision: Optional[str] = Field(None, description="Reviewed baseline supplied by a matching native node")

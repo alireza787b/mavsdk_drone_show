@@ -8,6 +8,12 @@ jest.mock('../contexts/ObservationContext', () => ({
 }));
 
 const mockGetProjectSettingsPreset = jest.fn();
+const mockGetReceiverSettingsPreset = jest.fn();
+const mockStageReceiverSettingsPreset = jest.fn();
+const mockListFleetCandidates = jest.fn();
+jest.mock('../services/fleetEnrollmentApiService', () => ({
+  listFleetCandidates: (...args) => mockListFleetCandidates(...args),
+}));
 const mockSaveProjectSettingsPreset = jest.fn();
 const mockGetEnvRegistryResponse = jest.fn();
 const mockGetGcsEnvResponse = jest.fn();
@@ -19,6 +25,8 @@ const mockApplyGcsEnvResponse = jest.fn();
 
 jest.mock('../services/gcsApiService', () => ({
   getProjectSettingsPreset: (...args) => mockGetProjectSettingsPreset(...args),
+  getReceiverSettingsPreset: (...args) => mockGetReceiverSettingsPreset(...args),
+  stageReceiverSettingsPreset: (...args) => mockStageReceiverSettingsPreset(...args),
   saveProjectSettingsPreset: (...args) => mockSaveProjectSettingsPreset(...args),
   getEnvRegistryResponse: (...args) => mockGetEnvRegistryResponse(...args),
   getGcsEnvResponse: (...args) => mockGetGcsEnvResponse(...args),
@@ -273,6 +281,9 @@ describe('EnvironmentsPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockConfigObservation.mockReturnValue({ response: null });
+    mockListFleetCandidates.mockResolvedValue({ data: { candidates: [] } });
+    mockGetReceiverSettingsPreset.mockRejectedValue(new Error('Unavailable'));
+    mockStageReceiverSettingsPreset.mockReset();
     URL.createObjectURL = jest.fn(() => 'blob:env-profile');
     URL.revokeObjectURL = jest.fn();
     HTMLAnchorElement.prototype.click = jest.fn();
@@ -327,6 +338,141 @@ describe('EnvironmentsPage', () => {
     URL.createObjectURL = originalCreateObjectURL;
     URL.revokeObjectURL = originalRevokeObjectURL;
     HTMLAnchorElement.prototype.click = originalAnchorClick;
+  });
+
+  describe('staged receiver preferences', () => {
+    const key = 'MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS';
+    const otherKey = 'MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES';
+    const receiver = { hw_id: '2', candidate_id: 'candidate-2', node_uuid: 'uuid-2', runtime_mode: 'real' };
+    const prefs = { project_id: 'p-a', project_name: 'Project A', workspace_generation: 3, revision: 1,
+      profile: { kind: 'mds-env-profile', version: 1, scope: 'node', entries: { [key]: '10', [otherKey]: '25' } },
+      settings: [
+        { name: key, title: 'Description cache age (days)', value_type: 'float', allowed_values: [], default: '14' },
+        { name: otherKey, title: 'Description cache count', value_type: 'integer', allowed_values: [], default: '50' },
+      ] };
+    const view = { receiver, project_id: prefs.project_id, workspace_generation: prefs.workspace_generation, revision: prefs.revision };
+    const staged = { ...view, stage_id: 'stage-a' };
+    const node = { ...nodeEnvPayload, hw_id: '2', node_uuid: receiver.node_uuid, revision: 'node-v1',
+      values: prefs.settings.map((entry, i) => ({ ...entry, value_present: true, value: i ? '50' : '14',
+        effective_value: i ? null : '14', editable: true, deprecated: false, secret: false, restart_required: 'node_service' })) };
+
+    beforeEach(() => {
+      mockGetUnifiedGitStatusResponse.mockResolvedValue({ data: { git_status: {} } });
+      mockConfigObservation.mockReturnValue({ response: { data: [{ hw_id: '2', pos_id: 2, callsign: 'Receiver' }] } });
+      mockListFleetCandidates.mockResolvedValue({ data: { candidates: [{ ...receiver, registration_state: 'accepted' }] } });
+      mockGetProjectSettingsPreset.mockResolvedValue({ data: prefs });
+      mockGetReceiverSettingsPreset.mockResolvedValue({ data: { ...view, staged: null } });
+      mockGetFleetNodeEnvResponse.mockRejectedValue(new Error('Offline'));
+      mockStageReceiverSettingsPreset.mockImplementation(async () => {
+        const data = { ...view, staged };
+        mockGetReceiverSettingsPreset.mockResolvedValue({ data });
+        return { data };
+      });
+    });
+
+    async function stageOffline() {
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: 'Fleet nodes' }));
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Aircraft' })).toHaveValue('2'));
+      const stageButton = await screen.findByRole('button', { name: 'Stage project preset' });
+      expect(screen.queryByRole('button', { name: 'Review staged preset' })).not.toBeInTheDocument();
+      fireEvent.click(stageButton);
+      await screen.findByText(/Preset staged for this receiver/);
+      expect(screen.queryByRole('button', { name: 'Stage project preset' })).not.toBeInTheDocument();
+    }
+
+    test('stages offline, compares the verified receiver, and saves only checked changes', async () => {
+      await stageOffline();
+      expect(mockStageReceiverSettingsPreset).toHaveBeenCalledWith('2', {
+        receiver, project_id: 'p-a', expected_generation: 3, expected_revision: 1, expected_stage_id: null,
+      }, expect.any(AbortSignal));
+      expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
+      mockGetFleetNodeEnvResponse.mockResolvedValue({ data: node });
+      mockPatchFleetNodeEnvResponse.mockImplementation(async (id, payload) => {
+        const changes = Object.entries(payload.updates).map(([name, after]) => ({
+          name, before_present: true, before: node.values.find(row => row.name === name).value, after,
+        }));
+        if (!payload.dry_run) mockGetFleetNodeEnvResponse.mockResolvedValue({ data: {
+          ...node, revision: 'node-v2', values: node.values.map(row =>
+            Object.hasOwn(payload.updates, row.name) ? { ...row, value: payload.updates[row.name] } : row),
+        } });
+        return { data: { hw_id: id, node_uuid: receiver.node_uuid, runtime_mode: receiver.runtime_mode, dry_run: !!payload.dry_run, revision: payload.dry_run ? 'node-v1' : 'node-v2',
+          success: true, restart_required: true, changes, changed_keys: payload.dry_run ? [] : Object.keys(payload.updates) } };
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Review staged preset' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Review settings for Receiver' }));
+      expect(dialog.getByText('Unavailable')).toBeVisible();
+      expect(mockPatchFleetNodeEnvResponse).toHaveBeenLastCalledWith('2', {
+        expected_hw_id: '2', expected_revision: 'node-v1', staged_preset: staged, dry_run: true, updates: prefs.profile.entries,
+      });
+      fireEvent.click(dialog.getByRole('checkbox', { name: `Include ${key}` }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Save selected changes' }));
+      const result = within(await screen.findByRole('region', { name: 'Preset save result' }));
+      expect(result.getByText('25')).toBeVisible();
+      expect(result.getByText('Unavailable')).toBeVisible();
+      expect(result.queryByText('Description cache age (days)')).not.toBeInTheDocument();
+      expect(mockPatchFleetNodeEnvResponse).toHaveBeenLastCalledWith('2', {
+        expected_hw_id: '2', expected_revision: 'node-v1', staged_preset: staged, updates: { [otherKey]: '25' },
+      });
+    });
+
+    test('refuses to review a newer revision or a different receiver without another explicit stage', async () => {
+      await stageOffline();
+      mockGetProjectSettingsPreset.mockResolvedValue({ data: { ...prefs, revision: 2 } });
+      mockGetReceiverSettingsPreset.mockResolvedValue({ data: { ...view, revision: 2, staged } });
+      fireEvent.click(screen.getByRole('button', { name: 'Review staged preset' }));
+      expect(await screen.findByText(/Staged preset is out of date/)).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Review staged preset' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Stage project preset' })).toBeEnabled();
+      expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
+    });
+
+    test('discards late staged comparison when the student selects another receiver', async () => {
+      mockConfigObservation.mockReturnValue({ response: { data: [
+        { hw_id: '2', pos_id: 2, callsign: 'Receiver' }, { hw_id: '3', pos_id: 3, callsign: 'Another receiver' },
+      ] } });
+      mockListFleetCandidates.mockResolvedValue({ data: { candidates: [
+        { ...receiver, registration_state: 'accepted' },
+        { ...receiver, hw_id: '3', node_uuid: 'uuid-3', candidate_id: 'candidate-3', registration_state: 'accepted' },
+      ] } });
+      await stageOffline();
+      let complete;
+      mockGetReceiverSettingsPreset.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review staged preset' }));
+      pickNode('3');
+      await screen.findByRole('region', { name: 'Project preset for Another receiver' });
+      await act(async () => complete({ data: { ...view, staged } }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
+      expect(screen.getByRole('combobox', { name: 'Aircraft' })).toHaveValue('3');
+    });
+
+    test('requires a fresh review after a staged save conflict', async () => {
+      await stageOffline();
+      mockGetFleetNodeEnvResponse.mockResolvedValue({ data: node });
+      mockPatchFleetNodeEnvResponse.mockImplementation(async (id, payload) => {
+        if (!payload.dry_run) throw Object.assign(new Error('Revision changed'), { response: { status: 409 } });
+        return { data: { hw_id: id, node_uuid: receiver.node_uuid, runtime_mode: receiver.runtime_mode,
+          dry_run: true, revision: payload.expected_revision,
+          changes: Object.entries(payload.updates).map(([name, after]) => ({
+            name, before_present: true, before: node.values.find(row => row.name === name).value, after,
+          })) } };
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Review staged preset' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Review settings for Receiver' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Save selected changes' }));
+      expect(await screen.findByText('Project preset or receiver settings changed')).toBeVisible();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(mockPatchFleetNodeEnvResponse).toHaveBeenCalledTimes(2);
+    });
+
+    test('refuses to review online values from a different bootstrap identity', async () => {
+      await stageOffline();
+      mockGetFleetNodeEnvResponse.mockResolvedValue({ data: { ...node, node_uuid: 'other' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Review staged preset' }));
+      expect(await screen.findByText('Receiver not verified')).toBeVisible();
+      expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
+    });
   });
 
   describe('project settings preset', () => {

@@ -2854,6 +2854,8 @@ The apply route compares both installation settings and the current project's sa
 
 Use `GET` and `PUT /api/v1/system/projects/current/settings-preset?scope=gcs` for portable station preferences. The default `scope=node` accesses the separate aircraft preset. GCS responses include `running_entries`, which can differ from the saved profile until restart. [Project settings workflow](../reference/mds-environment-registry.md#change-the-ground-stations-software-status-refresh)
 
+The admin routes `GET` and `PUT /api/v1/system/projects/current/settings-preset/receiver/{hw_id}` inspect and stage the current aircraft preset on the station. A stage is bound to the enrolled identity, workspace generation and project revision. Pass the returned `staged` object as `staged_preset` to the fleet-node PATCH during review and save, together with the companion's reviewed revision and the selected values. A stale stage or local revision returns HTTP 409. [Operator workflow](../reference/mds-environment-registry.md#stage-a-preset-for-an-aircraft)
+
 Fleet-node routes through the GCS proxy:
 
 - `POST /api/v1/system/env/fleet/plan`

@@ -27,6 +27,8 @@ import {
   getEnvRegistryResponse,
   getFleetNodeEnvResponse,
   getProjectSettingsPreset,
+  getReceiverSettingsPreset,
+  stageReceiverSettingsPreset,
   saveProjectSettingsPreset,
   getGcsConfigResponse,
   getGcsEnvResponse,
@@ -664,6 +666,12 @@ describe('gcsApiService', () => {
     await saveProjectSettingsPreset(gcsPreset, signal, 'gcs');
     expect(axios.get).toHaveBeenCalledWith(`${presetUrl}?scope=gcs`, authConfig({ signal, timeout: 8000 }));
     expect(axios.put).toHaveBeenCalledWith(`${presetUrl}?scope=gcs`, gcsPreset, authConfig({ signal, timeout: 12000 }));
+    const stage = { receiver: { hw_id: '2', node_uuid: 'uuid-2', candidate_id: 'c-2', runtime_mode: 'sitl' },
+      project_id: 'p-a', expected_generation: 3, expected_revision: 1, expected_stage_id: null };
+    await getReceiverSettingsPreset('2', signal);
+    await stageReceiverSettingsPreset('2', stage, signal);
+    expect(axios.get).toHaveBeenCalledWith(`${presetUrl}/receiver/2`, authConfig({ signal, timeout: 8000 }));
+    expect(axios.put).toHaveBeenCalledWith(`${presetUrl}/receiver/2`, stage, authConfig({ signal, timeout: 12000 }));
     await getEnvRegistryResponse({ timeout: 700 });
     await getGcsEnvResponse({ timeout: 800 });
     await updateGcsEnvResponse({ dry_run: true, updates: { MDS_MODE: 'real' } }, { timeout: 900 });

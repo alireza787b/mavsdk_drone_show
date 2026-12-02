@@ -1148,6 +1148,7 @@ def test_v7_migration_preserves_and_only_selects_unambiguous_old_project(tmp_pat
         store.save_configuration(project_id, [], [], None, expected_revision=None, actor="fixture")
     catalog.close()
     with sqlite3.connect(path) as previous:
+        previous.execute("DROP TABLE receiver_settings_presets")
         previous.execute("DROP TABLE project_workspace_history")
         previous.execute("DROP TABLE project_workspace_legacy")
         previous.execute("DROP INDEX project_audit_sequence")
@@ -1560,3 +1561,112 @@ def test_gcs_preset_scope_save_restore_and_startup_read(storage):
     assert current_gcs_overrides(storage.service) == {key: default}
     assert client.put(url, json=_preset_edit(explicit, {})).status_code == 200
     assert current_gcs_overrides(storage.service) == {}
+
+
+def test_enrolled_receiver_staging_and_reviewed_dispatch(storage, monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    import httpx
+    from api_routes import management
+    from fleet_candidates import FleetCandidateRegistry
+
+    client = storage.client
+    deps = storage.deps
+    client.app.include_router(management.create_management_router(deps))
+    receiver = {"hw_id": "1", "node_uuid": "station-local-fixture-id", "runtime_mode": "sitl", "candidate_id": "enrolled-1"}
+    record = dict(receiver, registration_state="accepted", first_seen=1, last_seen=1)
+    registry_path = tmp_path / "candidates.json"
+    registry_path.write_text(json.dumps({"version": 1, "candidates": [record]}))
+    deps.fleet_candidate_registry = FleetCandidateRegistry(str(registry_path), str(tmp_path / "events.jsonl"))
+    candidates = deps.fleet_candidate_registry._candidates
+    deps.load_config = lambda: [{"hw_id": 1, "ip": "192.0.2.1"}]
+    url = _PRESET + "/receiver/1"
+    proxy = "/api/v1/system/env/fleet/nodes/1"
+    guest = _client(deps, context=None)
+    guest.app.include_router(management.create_management_router(deps))
+    assert guest.get(url).status_code == 403
+    assert guest.put(url, json={}).status_code == 403
+    project = _create(storage).json()["project"]["project_id"]
+    _select_project(client, project)
+    key = "MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES"
+    preset = client.put(_PRESET, json=_preset_edit(client.get(_PRESET).json(), {key: "6", DOCS_PREF: "false"})).json()
+    view = client.get(url).json()
+    assert view["receiver"] == receiver and view["staged"] is None
+    stage = dict(project_id=project, receiver=receiver, expected_generation=view["workspace_generation"],
+                 expected_revision=1, expected_stage_id=None)
+    assert client.put(url, json=dict(stage, receiver=receiver | {"host": "other"})).status_code == 422
+    with closing(ProjectCatalog(storage.catalog.path)) as second:
+        other = _client(SimpleNamespace(**(vars(deps) | {"get_project_service": lambda **kw: ProjectService(second, storage.assets)})))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            calls = [pool.submit(c.put, url, json=stage) for c in (client, other)]
+            assert sorted(call.result().status_code for call in calls) == [200, 409]
+        staged = other.get(url).json()["staged"]
+        assert other.put(url, json=dict(stage, expected_stage_id=staged["stage_id"])).json()["staged"] == staged
+    with closing(ProjectCatalog(storage.catalog.path)) as reopened:
+        restarted = _client(SimpleNamespace(**(vars(deps) | {"get_project_service": lambda **kw: ProjectService(reopened, storage.assets)})))
+        assert restarted.get(url).json()["staged"] == staged
+    with ZipFile(BytesIO(client.get(f"{_BASE}/{project}/bundle").content)) as archive:
+        assert all(staged["stage_id"].encode() not in archive.read(n) and receiver["node_uuid"].encode() not in archive.read(n)
+                   for n in archive.namelist())
+    calls = []
+    late_reply = threading.Event()
+    release_reply = threading.Event()
+
+    def native(request):
+        body = json.loads(request.content)
+        assert str(request.url.host) == "192.0.2.1"
+        assert body["expected_identity"] == {"node_uuid": receiver["node_uuid"], "runtime_mode": "sitl"}
+        assert "staged_preset" not in body
+        calls.append(body)
+        if len(calls) == 3:
+            late_reply.set()
+            assert release_reply.wait(5)
+        return httpx.Response(200, json=dict(success=True, dry_run=body["dry_run"], config_path="/local.env",
+            restart_required=True, hw_id="1", revision="baseline", **body["expected_identity"],
+            changes=[dict(name=key, before="4", before_present=True, after=body["updates"][key])]))
+
+    transport = httpx.MockTransport(native)
+    monkeypatch.setattr(management, "httpx", SimpleNamespace(
+        AsyncClient=lambda **kwargs: httpx.AsyncClient(transport=transport, **kwargs), RequestError=httpx.RequestError))
+    body = dict(expected_hw_id="1", expected_revision="baseline", updates={key: "6"}, staged_preset=staged)
+    assert guest.patch(proxy, json=body).status_code == 403
+    for changes in ({key: "7"}, {key: 6}, {"MDS_HW_ID": "1"}, {}):
+        assert client.patch(proxy, json=dict(body, updates=changes)).status_code == 409
+    assert not calls
+    assert client.patch(proxy, json=dict(body, dry_run=True)).status_code == 200
+    assert len(calls) == 1
+    assert client.put(_PRESET, json=_preset_edit(preset, {key: "8"})).status_code == 200
+    assert client.patch(proxy, json=body).status_code == 409
+    stage.update(expected_revision=2, expected_stage_id=staged["stage_id"])
+    latest = client.put(url, json=stage).json()["staged"]
+    body["updates"] = {key: "8"}
+    assert client.patch(proxy, json=body).status_code == 409
+    body["staged_preset"] = latest
+    assert client.patch(proxy, json=body).status_code == 200
+    assert client.get(url).json()["staged"] == latest
+    candidates["cloned"] = dict(record, candidate_id="cloned", hw_id="2", registration_state="conflict")
+    assert client.get(url).status_code == 409
+    assert client.patch(proxy, json=body).status_code == 409
+    del candidates["cloned"]
+    candidates["enrolled-1"]["node_uuid"] = "new-physical-receiver"
+    assert client.get(url).json()["staged"] is None
+    assert client.patch(proxy, json=body).status_code == 409
+    candidates["enrolled-1"]["node_uuid"] = receiver["node_uuid"]
+    # A reply delayed in transit cannot block or clear a newer station assignment.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        in_flight = pool.submit(client.patch, proxy, json=body)
+        try:
+            assert late_reply.wait(5)
+            preset = client.get(_PRESET).json()
+            assert client.put(_PRESET, json=_preset_edit(preset, {key: "10"})).status_code == 200
+            stage.update(expected_revision=3, expected_stage_id=latest["stage_id"])
+            newest = client.put(url, json=stage).json()["staged"]
+        finally:
+            release_reply.set()
+        assert in_flight.result().status_code == 200
+    assert client.get(url).json()["staged"] == newest
+    body.update(staged_preset=newest, updates={key: "10"})
+    other_project = _create(storage).json()["project"]["project_id"]
+    _select_project(client, other_project)
+    _select_project(client, project)
+    assert client.patch(proxy, json=body).status_code == 409
+    assert len(calls) == 3

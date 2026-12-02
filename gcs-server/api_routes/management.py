@@ -11,7 +11,11 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
+
+from api_routes.enrollment_project import project_actor
+from api_routes.receiver_settings_preset import FleetNodeReviewRequest, checked_receiver_config
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
@@ -43,7 +47,7 @@ from schemas import (
 )
 from src.drone_api_routes import DRONE_ENV_ROUTE
 from src.px4_params.catalog import DOCS_CACHE_AGE_KEY, DOCS_CACHE_CAPACITY_KEY
-from src.settings.node_env_api import DroneEnvReviewRequest, DroneEnvUpdateRequest
+from src.settings.node_env_api import DroneEnvUpdateRequest
 from src.settings.env_files import (
     EnvFileBindingError, env_assignments, env_file_revision, locked_env_target, persist_env_updates, publish_env_text, read_env_assignments,
     read_env_text, render_env_updates, resolve_env_target,
@@ -410,8 +414,10 @@ async def _proxy_node_env_request(
     method: str,
     payload: dict[str, Any] | None = None,
     include_hidden: bool = False,
+    staged=None,
 ) -> tuple[str, dict[str, Any]]:
-    record = _resolve_node_record(deps, hw_id)
+    record = (await run_in_threadpool(checked_receiver_config, deps, hw_id, staged, payload["updates"])
+              if staged is not None else _resolve_node_record(deps, hw_id))
     host = _extract_node_host(record)
     if not host:
         raise HTTPException(status_code=404, detail=f"No reachable node host is configured or reported for HW {hw_id}")
@@ -1092,17 +1098,26 @@ def create_management_router(deps: Any) -> APIRouter:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @router.patch("/api/v1/system/env/fleet/nodes/{hw_id}", response_model=FleetRuntimeEnvNodeReviewResponse, tags=["GCS Management"])
-    async def review_fleet_node_env(hw_id: str, payload: DroneEnvReviewRequest):
+    async def review_fleet_node_env(hw_id: str, payload: FleetNodeReviewRequest, request: Request):
         """Preview or save selected settings against the receiving aircraft's reviewed baseline."""
         if hw_id != payload.expected_hw_id:
             raise HTTPException(status_code=409, detail="The selected aircraft changed. Review its settings again.")
-        endpoint, receipt = await _proxy_node_env_request(deps, hw_id, method="PATCH", payload=payload.model_dump())
+        native = payload.model_dump(exclude={"staged_preset"})
+        staged = payload.staged_preset
+        options = {}
+        if staged is not None:
+            project_actor(request)
+            native["expected_identity"] = staged.receiver.model_dump(include={"node_uuid", "runtime_mode"})
+            options["staged"] = staged
+        endpoint, receipt = await _proxy_node_env_request(deps, hw_id, method="PATCH", payload=native, **options)
         invalid_receipt = "Aircraft settings receipt could not be verified. Reload the aircraft settings."
         try:
             result = FleetRuntimeEnvNodeReviewResponse(**{**receipt, "endpoint": endpoint})
         except ValidationError as exc:
             raise HTTPException(status_code=502, detail=invalid_receipt) from exc
         if (not result.success or result.hw_id != hw_id or not result.revision.strip()
+                or (staged is not None and (result.node_uuid, result.runtime_mode) !=
+                    (staged.receiver.node_uuid, staged.receiver.runtime_mode))
                 or result.dry_run != payload.dry_run
                 or (payload.dry_run and result.revision != payload.expected_revision)):
             raise HTTPException(status_code=502, detail=invalid_receipt)

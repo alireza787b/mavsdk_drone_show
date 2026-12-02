@@ -626,6 +626,23 @@ class FleetCandidateRegistry:
                 }
         return FleetCandidateRecord.model_validate(record)
 
+    @contextmanager
+    def enrolled_receiver(self, hw_id: str, *, runtime_mode: str, load_config):
+        """Hold enrollment stable for a local review. Release before contacting the receiver."""
+        with self._reconciled():
+            claims = [r for r in self._candidates.values() if r.get("runtime_mode") == runtime_mode
+                      and r.get("registration_state") not in {"ignored", "rejected", "superseded"}]
+            matches = [r for r in claims if r.get("hw_id") == hw_id]
+            configured = [r for r in load_config() if str(r.get("hw_id")) == hw_id]
+            if len(matches) != 1 or len(configured) != 1:
+                raise FleetCandidateConflictError("Review this aircraft's enrollment and configured hardware ID.")
+            candidate = matches[0]
+            node_uuid = candidate.get("node_uuid")
+            if (candidate.get("registration_state") != FleetCandidateState.ACCEPTED or not node_uuid
+                    or sum(r.get("node_uuid") == node_uuid for r in claims) != 1):
+                raise FleetCandidateConflictError("A unique enrolled receiver identity is required.")
+            yield FleetCandidateRecord.model_validate(candidate), configured[0]
+
     def list_candidates(
         self,
         *,

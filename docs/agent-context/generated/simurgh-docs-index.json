@@ -10178,7 +10178,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "402b087cbacf311d3092679b644d81fcaa9b1a8795c496c491dc364937c1d5b9",
+      "content_hash": "1a3adc42eed0ad33be383ec28ecbc88ddfa61b41b8db5a625403af8ae2fd59cc",
       "heading": "Environment Control Plane",
       "id": "mds.gcs_api:145-01-environment-control-plane",
       "links": [],
@@ -10191,7 +10191,7 @@
         "api",
         "gcs"
       ],
-      "text": "### Environment Control Plane\n\nThe environment control plane is registry-backed. It is intended for typed\ninspection and small repairs, not as a replacement for repo/bootstrap desired\nstate.\n\nGCS host routes:\n\n- `GET /api/v1/system/env/registry`\n- `GET /api/v1/system/env/gcs`\n- `PUT /api/v1/system/env/gcs`\n- `POST /api/v1/system/env/gcs/apply`\n\nThe apply route compares both installation settings and the current project's saved GCS refresh interval with the running process. A change to either owner can schedule the existing GCS restart.\n\nUse `GET` and `PUT /api/v1/system/projects/current/settings-preset?scope=gcs` for portable station preferences. The default `scope=node` accesses the separate aircraft preset. GCS responses include `running_entries`, which can differ from the saved profile until restart. [Project settings workflow](../reference/mds-environment-registry.md#change-the-ground-stations-software-status-refresh)\n\nFleet-node routes through the GCS proxy:\n\n- `POST /api/v1/system/env/fleet/plan`\n- `GET /api/v1/system/env/fleet/nodes/{hw_id}`\n- `PUT /api/v1/system/env/fleet/nodes/{hw_id}`\n\nPolicy:\n\n- raw secret values are redacted and cannot be edited through env APIs\n- GCS edits only accept registry-approved GCS keys\n- single-node edits only accept registry-approved node keys\n- fleet-wide env mutation remains dry-run only; promote stable changes into the\n repo/bootstrap source of truth and let nodes sync/reconcile\n- node proxy calls require the drone API to be reachable from the GCS on the\n configured `MDS_DRONE_API_PORT`",
+      "text": "### Environment Control Plane\n\nThe environment control plane is registry-backed. It is intended for typed\ninspection and small repairs, not as a replacement for repo/bootstrap desired\nstate.\n\nGCS host routes:\n\n- `GET /api/v1/system/env/registry`\n- `GET /api/v1/system/env/gcs`\n- `PUT /api/v1/system/env/gcs`\n- `POST /api/v1/system/env/gcs/apply`\n\nThe apply route compares both installation settings and the current project's saved GCS refresh interval with the running process. A change to either owner can schedule the existing GCS restart.\n\nUse `GET` and `PUT /api/v1/system/projects/current/settings-preset?scope=gcs` for portable station preferences. The default `scope=node` accesses the separate aircraft preset. GCS responses include `running_entries`, which can differ from the saved profile until restart. [Project settings workflow](../reference/mds-environment-registry.md#change-the-ground-stations-software-status-refresh)\n\nThe admin routes `GET` and `PUT /api/v1/system/projects/current/settings-preset/receiver/{hw_id}` inspect and stage the current aircraft preset on the station. A stage is bound to the enrolled identity, workspace generation and project revision. Pass the returned `staged` object as `staged_preset` to the fleet-node PATCH during review and save, together with the companion's reviewed revision and the selected values. A stale stage or local revision returns HTTP 409. [Operator workflow](../reference/mds-environment-registry.md#stage-a-preset-for-an-aircraft)\n\nFleet-node routes through the GCS proxy:\n\n- `POST /api/v1/system/env/fleet/plan`\n- `GET /api/v1/system/env/fleet/nodes/{hw_id}`\n- `PUT /api/v1/system/env/fleet/nodes/{hw_id}`\n\nPolicy:\n\n- raw secret values are redacted and cannot be edited through env APIs\n- GCS edits only accept registry-approved GCS keys\n- single-node edits only accept registry-approved node keys\n- fleet-wide env mutation remains dry-run only; promote stable changes into the\n repo/bootstrap source of truth and let nodes sync/reconcile\n- node proxy calls require the drone API to be reachable from the GCS on the\n configured `MDS_DRONE_API_PORT`",
       "title": "GCS API server guide"
     },
     {
@@ -18349,7 +18349,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 171,
-      "content_hash": "fed9f08134b4d0c6dc5a161c33f945fcc51a34f5b1661b9a68596cd63b51e508",
+      "content_hash": "3c3ecbabca4c7ba7c8c3727e029fb108508295d5536428e348220a94975d400b",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",
