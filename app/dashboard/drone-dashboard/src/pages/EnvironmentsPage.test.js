@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const mockGetEnvRegistryResponse = jest.fn();
@@ -7,7 +7,7 @@ const mockGetGcsEnvResponse = jest.fn();
 const mockGetUnifiedGitStatusResponse = jest.fn();
 const mockGetFleetNodeEnvResponse = jest.fn();
 const mockUpdateGcsEnvResponse = jest.fn();
-const mockUpdateFleetNodeEnvResponse = jest.fn();
+const mockPatchFleetNodeEnvResponse = jest.fn();
 const mockApplyGcsEnvResponse = jest.fn();
 
 jest.mock('../services/gcsApiService', () => ({
@@ -16,7 +16,7 @@ jest.mock('../services/gcsApiService', () => ({
   getUnifiedGitStatusResponse: (...args) => mockGetUnifiedGitStatusResponse(...args),
   getFleetNodeEnvResponse: (...args) => mockGetFleetNodeEnvResponse(...args),
   updateGcsEnvResponse: (...args) => mockUpdateGcsEnvResponse(...args),
-  updateFleetNodeEnvResponse: (...args) => mockUpdateFleetNodeEnvResponse(...args),
+  patchFleetNodeEnvResponse: (...args) => mockPatchFleetNodeEnvResponse(...args),
   applyGcsEnvResponse: (...args) => mockApplyGcsEnvResponse(...args),
 }));
 
@@ -179,6 +179,7 @@ const fleetPayload = {
 };
 
 const nodeEnvPayload = {
+  revision: 'node-1-v1',
   hw_id: '1',
   endpoint: 'http://192.0.2.10:7070/api/v1/system/env',
   reachable: true,
@@ -216,6 +217,34 @@ const nodeEnvPayload = {
   ],
 };
 
+const nodeLog = {
+  ...nodeEnvPayload.values[0], name: 'MDS_LOG_LEVEL', title: 'Log level', domain: 'logging',
+  value: 'INFO', default: 'INFO', allowed_values: ['INFO', 'DEBUG'],
+};
+
+function importNodeProfile(entries, overrides = {}) {
+  const profile = { version: 1, kind: 'mds-env-profile', scope: 'node', hw_id: '99', entries, ...overrides };
+  const file = new File([JSON.stringify(profile)], 'node.json');
+  fireEvent.change(screen.getByLabelText('Import selected drone env profile file'), { target: { files: [file] } });
+}
+
+async function openNodes() {
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: /fleet nodes/i }));
+  await screen.findByText('Connectivity backend');
+}
+
+function reportedNodes() {
+  mockGetUnifiedGitStatusResponse.mockResolvedValueOnce({ data: { git_status: {
+    ...fleetPayload.git_status,
+    2: { ...fleetPayload.git_status[1], hw_id: '2', pos_id: 7 },
+  } } });
+}
+
+function pickNode(id) {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Aircraft' }), { target: { value: id } });
+}
+
 async function importProfile(entries, overrides = {}) {
   const profile = { version: 1, kind: 'mds-env-profile', scope: 'gcs', entries, ...overrides };
   const file = new File([JSON.stringify(profile)], 'profile.json', { type: 'application/json' });
@@ -240,7 +269,9 @@ describe('EnvironmentsPage', () => {
     mockGetEnvRegistryResponse.mockResolvedValue({ data: registryPayload });
     mockGetGcsEnvResponse.mockResolvedValue({ data: envPayload });
     mockGetUnifiedGitStatusResponse.mockResolvedValue({ data: fleetPayload });
-    mockGetFleetNodeEnvResponse.mockResolvedValue({ data: nodeEnvPayload });
+    mockGetFleetNodeEnvResponse.mockImplementation(async (id) => ({ data: {
+      ...nodeEnvPayload, hw_id: id, revision: `node-${id}-v1`, values: [...nodeEnvPayload.values, nodeLog],
+    } }));
     mockUpdateGcsEnvResponse.mockImplementation(async ({ updates, dry_run }) => {
       const changes = Object.entries(updates).flatMap(([name, value]) => {
         const previous = envPayload.values.find((entry) => entry.name === name);
@@ -259,13 +290,17 @@ describe('EnvironmentsPage', () => {
         config_path: envPayload.config_path,
       } };
     });
-    mockUpdateFleetNodeEnvResponse.mockResolvedValue({
-      data: {
-        success: true,
-        changed_keys: ['MDS_CONNECTIVITY_BACKEND'],
-        restart_required: true,
-        config_path: '/etc/mds/local.env',
-      },
+    mockPatchFleetNodeEnvResponse.mockImplementation(async (id, payload) => {
+      const changes = Object.entries(payload.updates).map(([name, value]) => {
+        const previous = [...nodeEnvPayload.values, nodeLog].find((entry) => entry.name === name);
+        return { name, before_present: true, before: previous.value, after: String(value) };
+      });
+      return { data: {
+        hw_id: id, success: true, dry_run: Boolean(payload.dry_run),
+        revision: payload.dry_run ? payload.expected_revision : `node-${id}-v2`,
+        changes, changed_keys: payload.dry_run ? [] : changes.map(({ name }) => name),
+        restart_required: true, config_path: nodeEnvPayload.config_path,
+      } };
     });
     mockApplyGcsEnvResponse.mockResolvedValue({
       data: {
@@ -473,45 +508,148 @@ describe('EnvironmentsPage', () => {
     expect(mockUpdateGcsEnvResponse).not.toHaveBeenCalled();
   });
 
-  test('blocks confirms when node selection changed since profile review', async () => {
-    mockGetUnifiedGitStatusResponse.mockResolvedValueOnce({ data: { git_status: {
-      ...fleetPayload.git_status,
-      2: { ...fleetPayload.git_status[1], hw_id: '2', pos_id: 2 },
-    } } });
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: /fleet nodes/i }));
-    await screen.findByText('Connectivity backend');
-    const profile = { version: 1, kind: 'mds-env-profile', scope: 'node', entries: { MDS_CONNECTIVITY_BACKEND: 'none' } };
-    const file = new File([JSON.stringify(profile)], 'node.json');
-    fireEvent.change(screen.getByLabelText('Import selected drone env profile file'), { target: { files: [file] } });
-    const dialog = await screen.findByRole('dialog', { name: /import drone 1/i });
-    fireEvent.click(screen.getByRole('button', { name: /drone 2 hw 2/i }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
-    expect(await screen.findByText(/review the profile again for the selected drone/i)).toBeInTheDocument();
-    expect(mockUpdateFleetNodeEnvResponse.mock.calls).toEqual([
-      ['1', { updates: { MDS_CONNECTIVITY_BACKEND: 'none' }, dry_run: true }],
+  test('reviews direct node changes before saving to the original hardware ID and revision', async () => {
+    await openNodes();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit MDS_CONNECTIVITY_BACKEND' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Value' }), { target: { value: 'none' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Review settings for HW 1' });
+    const guarded = { expected_hw_id: '1', expected_revision: 'node-1-v1', updates: { MDS_CONNECTIVITY_BACKEND: 'none' } };
+    expect(mockPatchFleetNodeEnvResponse.mock.calls).toEqual([['1', { ...guarded, dry_run: true }]]);
+    expect(within(dialog).getByText('smart-wifi-manager')).toBeVisible();
+    expect(within(dialog).getByText('Requires a node service restart')).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save selected changes' }));
+    expect(await screen.findByText(/apply pending/i)).toBeInTheDocument();
+    expect(mockPatchFleetNodeEnvResponse).toHaveBeenLastCalledWith('1', guarded);
+    expect(mockUpdateGcsEnvResponse).not.toHaveBeenCalled();
+  });
+
+  test('imports checked rows into the selected aircraft regardless of export provenance', async () => {
+    reportedNodes();
+    await openNodes();
+    pickNode('2');
+    await screen.findByRole('button', { name: 'Edit MDS_LOG_LEVEL' });
+    const updates = { MDS_LOG_LEVEL: 'DEBUG', MDS_CONNECTIVITY_BACKEND: 'none' };
+    importNodeProfile(updates);
+    const dialog = await screen.findByRole('dialog', { name: 'Review settings for HW 2' });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Include MDS_CONNECTIVITY_BACKEND' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save selected changes' }));
+    expect(await screen.findByText(/apply pending/i)).toBeInTheDocument();
+    expect(mockPatchFleetNodeEnvResponse.mock.calls).toEqual([
+      ['2', { updates, dry_run: true, expected_revision: 'node-2-v1', expected_hw_id: '2' }],
+      ['2', { updates: { MDS_LOG_LEVEL: 'DEBUG' }, expected_revision: 'node-2-v1', expected_hw_id: '2' }],
     ]);
   });
 
-  test('shows and edits selected fleet node env values', async () => {
+  test('keeps older nodes viewable and disables imports and edits until revision is verified', async () => {
+    mockGetFleetNodeEnvResponse.mockResolvedValueOnce({ data: { ...nodeEnvPayload, revision: null } });
+    await openNodes();
+    expect(screen.getByRole('button', { name: 'Import selected drone env profile' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'View MDS_CONNECTIVITY_BACKEND' }));
+    expect(screen.queryByRole('button', { name: 'Review changes' })).not.toBeInTheDocument();
+    expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
+  });
+
+  test('rejects mismatched node responses before review', async () => {
+    mockGetFleetNodeEnvResponse.mockResolvedValueOnce({ data: { ...nodeEnvPayload, hw_id: '2' } });
     renderPage();
-
     fireEvent.click(await screen.findByRole('button', { name: /fleet nodes/i }));
+    expect(await screen.findByText('The reply belongs to a different aircraft.')).toBeVisible();
+    expect(screen.queryByText('Connectivity backend')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Import selected drone env profile' })).toBeDisabled();
+  });
 
-    expect((await screen.findAllByText(/hw 1/i)).length).toBeGreaterThan(0);
-    expect(screen.getByText('real')).toBeInTheDocument();
-    expect(screen.getByText('5/20')).toBeInTheDocument();
-    expect(screen.getByText(/identity ok/i)).toBeInTheDocument();
-    expect(await screen.findByText('Connectivity backend')).toBeInTheDocument();
+  test('discards a late GET for a previously selected aircraft', async () => {
+    let finish;
+    reportedNodes();
+    mockGetFleetNodeEnvResponse.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /fleet nodes/i }));
+    await screen.findByText('Loading settings for HW 1');
+    pickNode('2');
+    await screen.findByText('Log level');
+    await act(async () => finish({ data: { ...nodeEnvPayload,
+      values: [{ ...nodeEnvPayload.values[0], title: 'Stale aircraft value' }],
+    } }));
+    expect(screen.queryByText('Stale aircraft value')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Import selected drone env profile' })).toBeEnabled();
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: /edit mds_connectivity_backend/i }));
-    fireEvent.change(screen.getByRole('combobox', { name: /^value$/i }), { target: { value: 'none' } });
-    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+  test('ignores a file read started before the aircraft changes, including when reselected', async () => {
+    reportedNodes();
+    await openNodes();
+    let reader;
+    const spy = jest.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function read() { reader = this; });
+    try {
+      importNodeProfile({ MDS_LOG_LEVEL: 'DEBUG' });
+      pickNode('2');
+      await screen.findByText('Log level');
+      pickNode('1');
+      await screen.findByText('Log level');
+      await act(async () => reader.onload());
+      expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 
-    await waitFor(() => {
-      expect(mockUpdateFleetNodeEnvResponse).toHaveBeenCalledWith('1', {
-        updates: { MDS_CONNECTIVITY_BACKEND: 'none' },
-      });
+  test('ignores a stale dry run when a different aircraft was selected', async () => {
+    let finish;
+    reportedNodes();
+    mockPatchFleetNodeEnvResponse.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await openNodes();
+    importNodeProfile({ MDS_LOG_LEVEL: 'DEBUG' });
+    await waitFor(() => expect(mockPatchFleetNodeEnvResponse).toHaveBeenCalledTimes(1));
+    pickNode('2');
+    await screen.findByText('Log level');
+    await act(async () => finish({ data: { hw_id: '1', revision: 'node-1-v1', dry_run: true, changes: [
+      { name: 'MDS_LOG_LEVEL', before: 'INFO', before_present: true, after: 'DEBUG' },
+    ] } }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockPatchFleetNodeEnvResponse).toHaveBeenCalledTimes(1);
+  });
+
+  test('reloads only the reviewed aircraft after a save conflict and requires another review', async () => {
+    reportedNodes();
+    await openNodes();
+    pickNode('2');
+    await screen.findByText('Log level');
+    importNodeProfile({ MDS_LOG_LEVEL: 'DEBUG' });
+    const dialog = await screen.findByRole('dialog', { name: 'Review settings for HW 2' });
+    mockPatchFleetNodeEnvResponse.mockRejectedValueOnce({ response: { status: 409 } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save selected changes' }));
+    await screen.findByText('Settings changed for HW 2');
+    expect(mockGetFleetNodeEnvResponse.mock.calls.map(([id]) => id)).toEqual(['1', '2', '2']);
+    expect(mockPatchFleetNodeEnvResponse).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test.each([
+    [{ version: 2 }, { MDS_LOG_LEVEL: 'DEBUG' }, /unsupported profile version/i],
+    [{ scope: 'gcs' }, { MDS_LOG_LEVEL: 'DEBUG' }, /only NODE env profiles/i],
+    [{}, { MDS_LOG_LEVEL: {} }, /text, numeric, or boolean/i],
+    [{}, { MDS_HW_ID: '99', MDS_LOG_LEVEL: 'DEBUG' }, /MDS_HW_ID cannot be edited/i],
+  ])('rejects incompatible node profile entries before review', async (overrides, entries, message) => {
+    await openNodes();
+    importNodeProfile(entries, overrides);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
+  });
+
+  test('export keeps source ID as metadata and excludes target-owned identity entries', async () => {
+    const identity = { ...nodeEnvPayload.values[0], name: 'MDS_HW_ID', title: 'Hardware ID', editable: true, value: '1' };
+    mockGetFleetNodeEnvResponse.mockResolvedValueOnce({ data: { ...nodeEnvPayload, values: [...nodeEnvPayload.values, identity] } });
+    await openNodes();
+    expect(screen.getByRole('button', { name: 'View MDS_HW_ID' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Export selected drone env profile' }));
+    const blob = URL.createObjectURL.mock.calls[0][0];
+    const raw = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsText(blob);
     });
+    expect(JSON.parse(raw)).toMatchObject({ scope: 'node', hw_id: '1' });
+    expect(JSON.parse(raw).entries).toEqual({ MDS_CONNECTIVITY_BACKEND: 'smart-wifi-manager' });
   });
 });

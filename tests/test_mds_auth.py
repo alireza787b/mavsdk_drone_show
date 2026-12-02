@@ -51,6 +51,10 @@ def _make_app():
     async def fleet_env_plan_post():
         return {"ok": True}
 
+    @app.patch("/api/v1/system/env/fleet/nodes/{hw_id}")
+    async def fleet_env_review_patch(hw_id: str):
+        return {"hw_id": hw_id}
+
     @app.get("/api/v1/simurgh/runtime-settings")
     async def simurgh_runtime_settings_get():
         return {"ok": True}
@@ -227,6 +231,8 @@ def test_runtime_env_mutation_requires_admin(monkeypatch, tmp_path):
     assert client.get("/api/v1/system/env/gcs").status_code == 403
     assert client.put("/api/v1/system/env/gcs", headers={"X-MDS-CSRF-Token": operator_csrf}).status_code == 403
     assert client.post("/api/v1/system/env/fleet/plan", headers={"X-MDS-CSRF-Token": operator_csrf}).status_code == 403
+    settings_url = "/api/v1/system/env/fleet/nodes/2"
+    assert client.patch(settings_url, headers={"X-MDS-CSRF-Token": operator_csrf}).status_code == 403
 
     client.post("/api/v1/auth/logout")
     admin_login = client.post("/api/v1/auth/login", json={"username": "admin", "password": "test-password"})
@@ -234,6 +240,8 @@ def test_runtime_env_mutation_requires_admin(monkeypatch, tmp_path):
 
     assert client.get("/api/v1/system/env/gcs").status_code == 200
     assert client.put("/api/v1/system/env/gcs", headers={"X-MDS-CSRF-Token": admin_csrf}).status_code == 200
+    assert client.patch(settings_url).status_code == 403
+    assert client.patch(settings_url, headers={"X-MDS-CSRF-Token": admin_csrf}).status_code == 200
 
 
 def test_simurgh_runtime_and_provider_settings_require_admin(monkeypatch, tmp_path):

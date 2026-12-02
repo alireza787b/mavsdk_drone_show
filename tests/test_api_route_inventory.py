@@ -283,6 +283,7 @@ GCS_EXPECTED_HTTP = {
         "/api/sar/elevation/batch",
     },
     "PATCH": {
+        "/api/v1/system/env/fleet/nodes/{hw_id}",
         "/api/v1/system/projects/{project_id}/name",
         "/api/v1/system/projects/{project_id}/archive",
         "/api/v1/config/swarm/assignments/{hw_id}",
@@ -360,6 +361,7 @@ DRONE_EXPECTED_HTTP = {
         "/api/v1/ulog/erase-all",
     },
     "PATCH": {
+        "/api/v1/system/env",
         "/api/v1/px4-params/values/{name}",
     },
     "DELETE": {

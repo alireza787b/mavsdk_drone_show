@@ -60,9 +60,11 @@ The GCS exposes registry-backed inspection endpoints:
 | `POST` | `/api/v1/system/env/gcs/apply` | Restart the GCS when persisted env changes require it |
 | `POST` | `/api/v1/system/env/fleet/plan` | Dry-run node-scoped env rollout plan without mutating drones |
 | `GET` | `/api/v1/system/env/fleet/nodes/{hw_id}` | Inspect one reachable node's registry-backed local env through the GCS |
-| `PUT` | `/api/v1/system/env/fleet/nodes/{hw_id}` | Persist one registry-approved, non-secret node env edit through the GCS |
+| `PATCH` | `/api/v1/system/env/fleet/nodes/{hw_id}` | Review or save selected changes against the native companion’s identity and revision |
+| `PUT` | `/api/v1/system/env/fleet/nodes/{hw_id}` | Legacy direct update for existing clients |
 | `GET` | drone `/api/v1/system/env` | Inspect the local node env directly on a trusted network |
-| `PUT` | drone `/api/v1/system/env` | Persist registry-approved local node env updates |
+| `PATCH` | drone `/api/v1/system/env` | Check identity and baseline on the companion and return the per-setting changes |
+| `PUT` | drone `/api/v1/system/env` | Legacy direct update of registry-approved local settings |
 
 GCS-local mutation and single-node field repair are supported. Fleet nodes still
 report compact env posture through their canonical `GET /api/v1/git/status`
@@ -96,6 +98,20 @@ Open **Fleet → Settings** and select **Ground station** or **Fleet nodes**. Se
 ![Ground station review comparing the saved, proposed and running ULog timeout](../assets/operator-workspaces/gcs-settings-review.png)
 
 A single ground station edit uses the same review. The dashboard saves only the selected keys to the installation's GCS environment. Preserve the environment file in the installation backup. The service account needs permission to replace it atomically at its configured destination.
+
+### Review an aircraft settings profile
+
+1. Open **Fleet → Settings → Fleet nodes** and select the aircraft by hardware ID. Choose **Import** and open a version 1 `mds-env-profile` with scope `node`, or open a single setting to edit it.
+2. Compare the saved and proposed values. Leave checked only the changes you want on this aircraft. The source aircraft ID in an exported profile identifies where it came from. The selected receiver appears in the review.
+3. Choose **Save selected changes**. Reopen the aircraft settings to verify what its local service configuration contains. Any required service restart is a separate step. An aircraft that cannot supply a verified revision can still be inspected.
+
+![Aircraft settings review with two logging settings and one selected change](../assets/operator-workspaces/node-settings-review.png)
+
+The GCS resolves the hardware ID using the configured address where available. Enrollment owns address changes. The companion checks its running and configured identities and the baseline when it writes. A concurrent edit, conflicting identity or reassigned address requires a fresh review. Check **Enrollment** if the address reports another aircraft.
+
+API clients read the hardware ID and revision from GET. Send both as `expected_hw_id` and `expected_revision` on PATCH, together with the proposed `updates` and `dry_run: true`. Then PATCH the selected keys against the same revision. A stale review returns HTTP 409. The dashboard uses this method for all reviewed node edits; the fleet batch action still produces a preview. Node profiles omit identity fields and raw secrets. Review any installation-specific paths or addresses when moving a profile.
+
+An older settings profile may contain `MDS_LOG_BACKUP_COUNT`. That historical template key had no logging consumer. Omit it before importing the profile. The native session-count setting `MDS_LOG_MAX_SESSIONS` and the total size limit `MDS_LOG_MAX_SIZE_MB` control distinct parts of startup cleanup. [Logging settings](../guides/logging-system.md#environment-variables)
 
 Operator rules:
 

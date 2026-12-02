@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
-from src.settings.env_files import read_env_assignments
+from src.settings.env_files import env_assignments, env_file_revision, read_env_assignments, read_env_text, resolve_env_target
 from src.settings.env_registry import EnvRegistryEntry, EnvRegistryError, coerce_value, load_env_registry, redact_value
-from src.settings.identity import resolve_hw_id_info
+from src.settings.identity import load_node_identity, resolve_hw_id_info
 from src.settings.runtime import get_local_env_path, get_node_identity_path, resolve_runtime_mode
 
 
@@ -14,8 +18,13 @@ def build_node_env_summary() -> dict[str, Any]:
     """Return a safe, read-only node env posture without exposing values."""
     registry = load_env_registry()
     local_env_path = get_local_env_path()
+    return _node_env_summary(
+        registry, local_env_path, read_env_assignments(local_env_path), local_env_path.is_file(),
+    )
+
+
+def _node_env_summary(registry, local_env_path, values, present):
     node_identity_path = get_node_identity_path()
-    values = read_env_assignments(local_env_path)
     classified = registry.classify_keys(values)
     runtime_mode = resolve_runtime_mode()
     identity = resolve_hw_id_info()
@@ -35,7 +44,7 @@ def build_node_env_summary() -> dict[str, Any]:
         "registry_version": registry.version,
         "registry_hash": registry.content_hash,
         "local_env_path": str(local_env_path),
-        "local_env_present": local_env_path.is_file(),
+        "local_env_present": present,
         "node_identity_path": str(node_identity_path),
         "node_identity_present": node_identity_path.is_file(),
         "runtime_mode": runtime_mode.mode,
@@ -71,6 +80,7 @@ def build_env_value_payload(entry: EnvRegistryEntry, values: dict[str, str]) -> 
         "ui_visibility": entry.ui_visibility,
         "restart_required": entry.restart_required,
         "apply_action": entry.apply_action,
+        "exclusive_minimum": entry.exclusive_minimum,
         "allowed_values": list(entry.allowed_values),
         "docs": entry.docs,
         "deprecated": entry.deprecated,
@@ -79,18 +89,67 @@ def build_env_value_payload(entry: EnvRegistryEntry, values: dict[str, str]) -> 
     }
 
 
-def build_node_env_response(*, include_hidden: bool = False) -> dict[str, Any]:
+@dataclass(frozen=True)
+class NodeEnvBinding:
+    hw_id: str
+    mode: str
+    manifest_path: Path
+    manifest_target: Path
+    manifest_present: bool
+    node_uuid: str | None
+
+    def revision(self, path, target, text, registry):
+        return env_file_revision(
+            path, target, text, registry.content_hash, self.mode, self.hw_id,
+            str(self.manifest_path), str(self.manifest_target), self.manifest_present, self.node_uuid,
+        )
+
+
+def node_env_binding(running_hw_id, values) -> NodeEnvBinding | None:
+    """Compare this serving process with its independently configured hardware identity."""
+    mode = resolve_runtime_mode().mode
+    identity_path = get_node_identity_path()
+    manifest = load_node_identity(identity_path)
+    ids = [running_hw_id]
+    configured = [mapping["MDS_HW_ID"] for mapping in (os.environ, values) if "MDS_HW_ID" in mapping]
+    if manifest is not None:
+        configured.append(manifest.get("hw_id"))
+    elif identity_path.exists() or identity_path.is_symlink():
+        return None
+    if not configured:
+        return None
+    ids.extend(configured)
+    if any(not re.fullmatch(r"[0-9]+", str(value)) for value in ids):
+        return None
+    canonical = {str(value).lstrip("0") for value in ids}
+    if len(canonical) != 1 or "" in canonical:
+        return None
+    node_uuid = manifest.get("node_uuid") if manifest is not None else None
+    if node_uuid is not None and not isinstance(node_uuid, str):
+        return None
+    return NodeEnvBinding(canonical.pop(), mode, identity_path.absolute(), identity_path.resolve(),
+                          manifest is not None, node_uuid)
+
+
+def build_node_env_response(*, running_hw_id=None, include_hidden: bool = False) -> dict[str, Any]:
     """Return node-local env values with registry metadata and safe redaction."""
     registry = load_env_registry()
     local_env_path = get_local_env_path()
-    values = read_env_assignments(local_env_path)
+    target = resolve_env_target(local_env_path)
+    text = read_env_text(target)
+    values = env_assignments(text)
     classified = registry.classify_keys(values)
-    summary = build_node_env_summary()
+    summary = _node_env_summary(registry, local_env_path, values, text is not None)
     warnings = list(summary.get("warnings") or [])
+    binding = node_env_binding(running_hw_id, values)
+    if binding is None:
+        warnings.append("Companion identity is missing or inconsistent. Reviewed settings edits are unavailable.")
 
     return {
         "config_path": str(local_env_path),
-        "config_present": local_env_path.is_file(),
+        "config_present": text is not None,
+        "hw_id": binding.hw_id if binding else None,
+        "revision": binding.revision(local_env_path, target, text, registry) if binding else None,
         "registry_version": registry.version,
         "registry_hash": registry.content_hash,
         "values": [
@@ -104,9 +163,9 @@ def build_node_env_response(*, include_hidden: bool = False) -> dict[str, Any]:
     }
 
 
-def validate_node_env_updates(updates: dict[str, Any]) -> tuple[dict[str, str], list[str], list[str], bool]:
+def validate_node_env_updates(updates: dict[str, Any], registry=None) -> tuple[dict[str, str], list[str], list[str], bool]:
     """Validate node-local env updates against the canonical registry."""
-    registry = load_env_registry()
+    registry = registry or load_env_registry()
     validated: dict[str, str] = {}
     warnings: list[str] = []
     apply_actions: set[str] = set()
@@ -124,6 +183,8 @@ def validate_node_env_updates(updates: dict[str, Any]) -> tuple[dict[str, str], 
         if not entry.editable:
             raise EnvRegistryError(f"{key} is not editable through the node env API")
 
+        if isinstance(value, str) and any(ch in value for ch in ("\r", "\n", "\0")):
+            raise EnvRegistryError(f"{key} must have a single-line value")
         validated[key] = coerce_value(entry, value)
         apply_actions.add(entry.apply_action)
         if entry.restart_required != "none" or entry.apply_action != "none":

@@ -135,7 +135,6 @@ from src.drone_api_routes import (
     DRONE_LOCAL_POSITION_ROUTE,
     DRONE_NAVIGATION_GLOBAL_ORIGIN_ROUTE,
     DRONE_NAVIGATION_HOME_ROUTE,
-    DRONE_ENV_ROUTE,
     DRONE_NETWORK_STATUS_ROUTE,
     DRONE_PX4_PARAMS_PATCH_APPLY_ROUTE,
     DRONE_PX4_PARAMS_POLICY_ROUTE,
@@ -170,14 +169,8 @@ from src.managed_runtime_status import (
     read_git_sync_runtime_summary,
 )
 from src.network_status import build_network_info
-from src.settings.env_files import persist_env_updates
-from src.settings.env_registry import EnvRegistryError
-from src.settings.env_status import (
-    build_node_env_response,
-    build_node_env_summary_safe,
-    validate_node_env_updates,
-)
-from src.settings.runtime import get_local_env_path
+from src.settings.env_status import build_node_env_summary_safe
+from src.settings.node_env_api import DroneEnvRuntimeResponse, create_node_env_router
 from src.mission_startup import probe_offboard_armability
 from src.security.auth import (
     MACHINE_CREDENTIAL_HEADER,
@@ -611,79 +604,6 @@ class DroneGitSyncRuntimeResponse(BaseModel):
     recovery_backup_path: Optional[str] = None
     disk_available_status: str = "unknown"
     disk_free_kb: Optional[int] = None
-
-
-class DroneEnvRuntimeResponse(BaseModel):
-    status_source: str = "unknown"
-    registry_version: int = 0
-    registry_hash: str = ""
-    local_env_path: str = ""
-    local_env_present: bool = False
-    node_identity_path: str = ""
-    node_identity_present: bool = False
-    runtime_mode: str = "unknown"
-    runtime_mode_source: str = "unknown"
-    hw_id: Optional[int] = None
-    hw_id_source: str = "unknown"
-    configured_key_count: int = 0
-    configured_node_key_count: int = 0
-    registered_node_key_count: int = 0
-    unknown_keys: List[str] = Field(default_factory=list)
-    deprecated_keys: List[str] = Field(default_factory=list)
-    warnings: List[str] = Field(default_factory=list)
-
-
-class DroneEnvEntryResponse(BaseModel):
-    name: str
-    title: str
-    scope: str
-    domain: str
-    source_of_truth: str
-    value_type: str
-    value: Optional[Any] = None
-    value_present: bool
-    secret: bool
-    secret_configured: bool = False
-    default: Optional[Any] = None
-    editable: bool
-    ui_visibility: str
-    restart_required: str
-    apply_action: str
-    allowed_values: List[Any] = Field(default_factory=list)
-    docs: str
-    deprecated: bool = False
-    replacement: Optional[str] = None
-    notes: str = ""
-
-
-class DroneEnvResponse(BaseModel):
-    config_path: str
-    config_present: bool
-    registry_version: int
-    registry_hash: str
-    values: List[DroneEnvEntryResponse] = Field(default_factory=list)
-    unknown_keys: List[str] = Field(default_factory=list)
-    deprecated_keys: List[str] = Field(default_factory=list)
-    summary: DroneEnvRuntimeResponse
-    warnings: List[str] = Field(default_factory=list)
-
-
-class DroneEnvUpdateRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-
-    updates: Dict[str, Any] = Field(default_factory=dict)
-    dry_run: bool = False
-
-
-class DroneEnvUpdateResponse(BaseModel):
-    success: bool
-    dry_run: bool
-    config_path: str
-    updated_keys: List[str] = Field(default_factory=list)
-    changed_keys: List[str] = Field(default_factory=list)
-    restart_required: bool
-    apply_actions: List[str] = Field(default_factory=list)
-    warnings: List[str] = Field(default_factory=list)
 
 
 class HomePositionResponse(BaseModel):
@@ -3212,41 +3132,7 @@ class DroneAPIServer:
                 ulog_capability=self._build_ulog_capability_payload(),
             )
 
-        @self.app.get(DRONE_ENV_ROUTE, response_model=DroneEnvResponse)
-        async def get_node_env(include_hidden: bool = False):
-            """Return node-local env values with registry metadata and safe redaction."""
-            try:
-                return build_node_env_response(include_hidden=include_hidden)
-            except EnvRegistryError as exc:
-                raise HTTPException(status_code=500, detail=str(exc)) from exc
-            except Exception as exc:
-                raise HTTPException(status_code=500, detail=f"error_in_get_node_env: {exc}") from exc
-
-        @self.app.put(DRONE_ENV_ROUTE, response_model=DroneEnvUpdateResponse)
-        async def update_node_env(payload: DroneEnvUpdateRequest):
-            """Persist registry-approved node-local env keys without exposing secrets."""
-            try:
-                updates = payload.updates or {}
-                validated, warnings, apply_actions, restart_required = validate_node_env_updates(updates)
-                config_path = get_local_env_path()
-                changed_keys: list[str] = []
-                if not payload.dry_run and validated:
-                    changed_keys = list(persist_env_updates(config_path, validated).changed_keys)
-
-                return DroneEnvUpdateResponse(
-                    success=True,
-                    dry_run=bool(payload.dry_run),
-                    config_path=str(config_path),
-                    updated_keys=list(validated),
-                    changed_keys=changed_keys,
-                    restart_required=bool(restart_required and (payload.dry_run or changed_keys)),
-                    apply_actions=apply_actions,
-                    warnings=warnings,
-                )
-            except EnvRegistryError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            except Exception as exc:
-                raise HTTPException(status_code=500, detail=f"error_in_update_node_env: {exc}") from exc
+        self.app.include_router(create_node_env_router(lambda: self.drone_config.hw_id))
 
         @self.app.post(DRONE_SIDECAR_PROFILE_PROXY_ROUTE_TEMPLATE)
         async def proxy_sidecar_profile_request(sidecar: str, action: str, payload: Dict[str, Any]):

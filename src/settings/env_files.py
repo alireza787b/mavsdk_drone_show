@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
+import json
 import os
 import re
 import shlex
@@ -87,6 +89,11 @@ def read_env_assignments(path: str | Path) -> dict[str, str]:
         return {}
 
 
+def env_file_revision(path: Path, target: Path, text: str | None, registry_hash: str, mode: str, *identity) -> str:
+    fields = [str(path.absolute()), str(target), registry_hash, mode, text, *identity]
+    return hashlib.sha256(json.dumps(fields, ensure_ascii=True).encode()).hexdigest()
+
+
 def format_env_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
@@ -155,7 +162,8 @@ def render_env_updates(text: str | None, updates: dict[str, Any]) -> tuple[str, 
     return "".join(lines), tuple(changed)
 
 
-def publish_env_text(path: Path, target: Path, original: str | None, text: str, *, file_mode: int = 0o600):
+def publish_env_text(path: Path, target: Path, original: str | None, text: str, *, file_mode: int = 0o600,
+                     check_binding=None):
     """Atomically publish beneath locked_env_target, retaining an existing file's owner and permissions."""
     try:
         previous = target.stat()
@@ -173,6 +181,8 @@ def publish_env_text(path: Path, target: Path, original: str | None, text: str, 
             # Direct editors may bypass our advisory lock while the replacement is being staged.
             if resolve_env_target(path) != target or read_env_text(target) != original:
                 raise EnvFileBindingError("The env configuration changed during the update")
+            if check_binding is not None:
+                check_binding()
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)

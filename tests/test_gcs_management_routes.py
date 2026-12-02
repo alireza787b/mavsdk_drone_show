@@ -1,7 +1,10 @@
 import threading
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import httpx
+import pytest
 from fastapi import FastAPI
 
 import api_routes.management as management_module
@@ -142,6 +145,89 @@ def test_management_node_env_resolver_keeps_config_ip_when_raw_status_lacks_host
     assert record["ip"] == "198.51.100.12"
     assert record["branch"] == "main"
     assert management_module._extract_node_host(record) == "198.51.100.12"
+
+
+def test_node_settings_review_routes_only_to_hardware_and_preserves_accepted_address(monkeypatch):
+    deps = _make_deps()
+    deps.load_config = lambda: [
+        {"hw_id": 1, "pos_id": 2, "ip": "192.0.2.1"},
+        {"hw_id": 2, "pos_id": 3, "ip": "192.0.2.2"},
+    ]
+    deps.git_status_data_all_drones = {"2": {"hw_id": 2, "ip": "192.0.2.9"}}
+    calls = []
+    key = "MDS_LOG_MAX_SIZE_MB"
+    payload = {"expected_hw_id": "2", "expected_revision": "baseline",
+               "updates": {key: 120}, "dry_run": True}
+    receipt = {"success": True, "dry_run": True, "hw_id": "2", "revision": "baseline", "restart_required": True,
+               "config_path": "/etc/mds/local.env",
+               "changes": [{"name": key, "before": "100", "before_present": True, "after": "120"}]}
+
+    def native(request):
+        calls.append((request.method, request.url.host, json.loads(request.content)))
+        return httpx.Response(200, json=receipt)
+
+    transport = httpx.MockTransport(native)
+    monkeypatch.setattr(management_module, "httpx", SimpleNamespace(
+        AsyncClient=lambda **kwargs: httpx.AsyncClient(transport=transport, **kwargs),
+        RequestError=httpx.RequestError))
+    app = FastAPI()
+    app.include_router(create_management_router(deps))
+    with TestClient(app) as client:
+        url = "/api/v1/system/env/fleet/nodes/2"
+        assert client.patch(url, json={**payload, "expected_hw_id": "1"}).status_code == 409
+        assert client.patch(url, json={"updates": {key: 120}}).status_code == 422
+        assert client.put(url, json=payload).status_code == 422
+        assert not calls
+        result = client.patch(url, json=payload)
+        assert result.status_code == 200 and result.json()["changes"] == receipt["changes"]
+        assert calls == [("PATCH", "192.0.2.2", payload)]
+        deps.load_config = lambda: [{"hw_id": 2}, {"hw_id": "2"}]
+        assert client.patch(url, json=payload).status_code == 409
+        assert len(calls) == 1
+
+
+@pytest.mark.parametrize(("native_status", "expected_status"), [(404, 409), (405, 409), (409, 409), (422, 422)])
+def test_review_never_falls_back_to_unconditional_write(monkeypatch, native_status, expected_status):
+    deps = _make_deps()
+    deps.load_config = lambda: [{"hw_id": 2, "ip": "192.0.2.2"}]
+    methods = []
+
+    def native(request):
+        methods.append(request.method)
+        return httpx.Response(native_status, json={"detail": "Refresh the reviewed settings."})
+
+    transport = httpx.MockTransport(native)
+    monkeypatch.setattr(management_module, "httpx", SimpleNamespace(
+        AsyncClient=lambda **kwargs: httpx.AsyncClient(transport=transport, **kwargs),
+        RequestError=httpx.RequestError))
+    app = FastAPI()
+    app.include_router(create_management_router(deps))
+    with TestClient(app) as client:
+        result = client.patch("/api/v1/system/env/fleet/nodes/2", json={
+            "expected_hw_id": "2", "expected_revision": "baseline", "updates": {"MDS_LOG_MAX_SIZE_MB": 120}})
+        assert result.status_code == expected_status
+        assert methods == ["PATCH"]
+
+
+def test_node_settings_withhold_unverified_revision_and_reject_wrong_receiver(monkeypatch):
+    native = {"hw_id": None, "revision": "unverified", "summary": {"hw_id": 2}}
+
+    async def proxy(*args, **kwargs):
+        return "http://192.0.2.2:7070/api/v1/system/env", native.copy()
+
+    monkeypatch.setattr(management_module, "_proxy_node_env_request", proxy)
+    app = FastAPI()
+    app.include_router(create_management_router(_make_deps()))
+    with TestClient(app) as client:
+        url = "/api/v1/system/env/fleet/nodes/2"
+        assert client.get(url).json()["revision"] is None
+        native["hw_id"] = "2"
+        assert client.get(url).json()["revision"] == "unverified"
+        native["hw_id"] = "1"
+        assert client.get(url).status_code == 409
+        native.clear()
+        assert client.patch(url, json={"expected_hw_id": "2", "expected_revision": "reviewed",
+                                       "updates": {"MDS_LOG_MAX_SIZE_MB": 120}}).status_code == 502
 
 
 def test_management_router_get_gcs_config_uses_live_params_after_router_creation(monkeypatch, tmp_path):

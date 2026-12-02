@@ -9,6 +9,10 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Fleet node Settings now compares edits and partial imports against the selected companion’s saved values. The receiving companion verifies its hardware ID and settings revision before saving the checked changes. Older companions remain available for inspection.
+
+- Logging settings now describe the total session storage budget in MiB. The unused historical log backup count is retained in existing files and excluded from editable profiles.
+
 - Ground station settings now preview edits and partial profile imports side by side, save the selected rows, and detect intervening changes. The ULog inventory timeout shows both the saved setting and the value in use.
 
 - Installed dashboards load their API address, service ports and public map settings from the station after restart. The installer carries existing browser settings forward and can reuse the same dashboard build across stations.

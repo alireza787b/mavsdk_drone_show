@@ -15,6 +15,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 from src.enrollment_endpoints import EndpointReport, EndpointReview
+from src.settings.node_env_api import DroneEnvReviewResponse
 from src.smart_swarm_contract import OptionalSwarmLinkObservation
 from typing import Optional, List, Dict, Any, Union, Literal
 from enum import Enum
@@ -1918,6 +1919,7 @@ class EnvRegistryResponse(BaseModel):
 class RuntimeEnvEntryResponse(BaseModel):
     """Saved env value paired with registry metadata."""
 
+    exclusive_minimum: Optional[float] = Field(None, description="Value must exceed this numeric bound when supplied")
     name: str = Field(..., description="Canonical env key")
     title: str = Field(..., description="Short label")
     scope: str = Field(..., description="Registry scope")
@@ -1943,7 +1945,6 @@ class RuntimeEnvEntryResponse(BaseModel):
 class GCSRuntimeEnvEntryResponse(RuntimeEnvEntryResponse):
     effective_value: Optional[str] = Field(None, description="Value observed through the running GCS consumer")
     effective_source: Optional[str] = Field(None, description="Origin reported by the running consumer")
-    exclusive_minimum: Optional[float] = Field(None, description="Value must exceed this numeric bound when supplied")
 
 
 class GCSRuntimeEnvResponse(BaseModel):
@@ -2044,6 +2045,7 @@ class FleetRuntimeEnvNodeResponse(BaseModel):
     hw_id: str = Field(..., description="Target node hardware ID")
     endpoint: str = Field(..., description="Resolved node env API endpoint")
     reachable: bool = Field(..., description="Whether the node env API was reachable")
+    revision: Optional[str] = Field(None, description="Reviewed baseline supplied by a matching native node")
     config_path: str = Field("", description="Node local env file path")
     config_present: bool = Field(False, description="Whether the node local env file exists")
     registry_version: int = Field(0, description="Node registry version")
@@ -2068,6 +2070,10 @@ class FleetRuntimeEnvNodeUpdateResponse(BaseModel):
     restart_required: bool = Field(False, description="Whether a node service restart or reconcile is required")
     apply_actions: List[str] = Field(default_factory=list, description="Required apply actions")
     warnings: List[str] = Field(default_factory=list, description="Operator warnings")
+
+
+class FleetRuntimeEnvNodeReviewResponse(DroneEnvReviewResponse):
+    endpoint: str = Field(..., description="Node endpoint that processed this review or save")
 
 
 class GCSRuntimeEnvApplyResponse(BaseModel):

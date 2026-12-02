@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 261
+candidate_count: 262
 candidates:
 - callable: false
   classification:
@@ -6577,6 +6577,48 @@ candidates:
     default_registry_exposure: exclude
     eligible_read_only_mcp_candidate: false
     inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
+    - configuration
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.patch.api.v1.system.env.fleet.nodes.by.hw.id
+  parameters:
+  - description: ''
+    in: path
+    name: hw_id
+    required: true
+    schema:
+      title: Hw Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/FleetRuntimeEnvNodeReviewResponse'
+  review_status: needs_review
+  source:
+    method: PATCH
+    operation_id: review_fleet_node_env_api_v1_system_env_fleet_nodes__hw_id__patch
+    path: /api/v1/system/env/fleet/nodes/{hw_id}
+    summary: Review Fleet Node Env
+    tags:
+    - GCS Management
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
     inferred_sensitivity: []
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
@@ -10553,7 +10595,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: b969beef5e7b49c3a42e0ca83416aee619ce3095ceb2b8fb5fb6aa12964cb6e8
+  openapi_sha256: 9eabcc9bc63b025e143219ba79b57145dcb7d0403296ea88d141e192d3e717b3
   title: GCS Server API
   version: '5.5'
 summary:

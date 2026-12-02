@@ -147,14 +147,7 @@ Dashboard control:
 - `GCS Runtime` is for host runtime mode, controlled GCS update, and restart
   actions.
 - **Settings → Ground station** compares an edit or partial profile with the station’s saved configuration. After saving, reopen the setting for readback. The ULog proxy timeout also reports the running value. [Setting review](../reference/mds-environment-registry.md#review-a-ground-station-profile)
-- **Settings → Fleet nodes** shows each node's registry hash, local env
-  presence, identity presence, runtime mode, and drift counts. Selecting one
-  reachable node opens a PX4-parameter-style env inspector/editor through the
-  GCS proxy.
-- `GET /api/v1/system/env/fleet/nodes/{hw_id}` and
-  `PUT /api/v1/system/env/fleet/nodes/{hw_id}` are for single-node field repair
-  only. They never expose raw secret values and only accept registry-approved,
-  editable node keys.
+- **Settings → Fleet nodes** opens the selected companion's local settings. Direct edits and partial profile imports share a comparison. The companion checks the selected hardware identity and settings revision before saving the chosen keys. Reload shows the saved values. Settings that require a service restart identify it in the review. [Aircraft settings workflow](../reference/mds-environment-registry.md#review-an-aircraft-settings-profile)
 - `POST /api/v1/system/env/fleet/plan` provides a dry-run plan for future
   fleet-wide node-scoped rollout. Bulk mutation remains intentionally dry-run;
   promote stable fleet-wide changes into the repo/bootstrap source of truth

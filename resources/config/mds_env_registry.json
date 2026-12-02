@@ -2907,7 +2907,7 @@
     },
     {
       "name": "MDS_LOG_MAX_SIZE_MB",
-      "title": "Log max size MB",
+      "title": "Session log storage limit (MiB)",
       "scope": "node",
       "domain": "logging",
       "source_of_truth": "/etc/mds/local.env",
@@ -2924,33 +2924,32 @@
       "replacement": null,
       "docs": "docs/guides/logging-system.md",
       "consumers": [
-        "mds_logging"
+        "mds_logging.constants.get_max_size_mb",
+        "mds_logging.session.cleanup_sessions"
       ],
-      "notes": "Per-log-file rotation threshold.",
+      "notes": "Total size used by session logs during startup cleanup. The newest retained session is preserved.",
       "owner": "logging"
     },
     {
       "name": "MDS_LOG_BACKUP_COUNT",
-      "title": "Log backup count",
+      "title": "Retired log backup count",
       "scope": "node",
       "domain": "logging",
       "source_of_truth": "/etc/mds/local.env",
       "value_type": "integer",
-      "default": 20,
+      "default": null,
       "secret": false,
-      "editable": true,
-      "ui_visibility": "advanced",
-      "restart_required": "node_service",
-      "apply_action": "restart_node_service",
+      "editable": false,
+      "ui_visibility": "hidden",
+      "restart_required": "none",
+      "apply_action": "none",
       "allowed_values": [],
       "aliases": [],
-      "deprecated": false,
+      "deprecated": true,
       "replacement": null,
       "docs": "docs/guides/logging-system.md",
-      "consumers": [
-        "mds_logging"
-      ],
-      "notes": "Number of rotated files to keep.",
+      "consumers": [],
+      "notes": "Historical template entry with no runtime reader. Existing files may retain this key. Session count has separate semantics.",
       "owner": "logging"
     },
     {

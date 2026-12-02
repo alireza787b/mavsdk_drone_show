@@ -146,7 +146,7 @@
       "name": "MDS_BACKUP_COUNT",
       "domain": "logging",
       "scope": "documentation",
-      "reason": "Commented example only; canonical logging key is MDS_LOG_BACKUP_COUNT."
+      "reason": "Historical example without a logging runtime reader."
     },
     {
       "name": "MDS_BANNER_PATH",

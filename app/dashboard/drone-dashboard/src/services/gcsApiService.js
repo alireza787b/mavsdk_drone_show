@@ -1021,7 +1021,11 @@ export async function planFleetEnvResponse(payload = {}, config = {}) {
 }
 
 export async function getFleetNodeEnvResponse(hwId, config = {}) {
-  return fetchGcsResource(`${GCS_ROUTES[GCS_ROUTE_KEYS.fleetNodeEnv]}/${encodeURIComponent(hwId)}`, config);
+  return fetchGcsResource(`${GCS_ROUTES[GCS_ROUTE_KEYS.fleetNodeEnv]}/${encodeURIComponent(hwId)}`, { timeout: 12000, ...config });
+}
+
+export async function patchFleetNodeEnvResponse(hwId, payload, config = {}) {
+  return patchGcsResource(`${GCS_ROUTES[GCS_ROUTE_KEYS.fleetNodeEnv]}/${encodeURIComponent(hwId)}`, payload, { timeout: 12000, ...config });
 }
 
 export async function updateFleetNodeEnvResponse(hwId, payload = {}, config = {}) {

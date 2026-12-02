@@ -1,8 +1,6 @@
 """GCS management and network helper routes."""
 
 import asyncio
-import hashlib
-import json
 import os
 import shlex
 import subprocess
@@ -15,6 +13,7 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from schemas import (
     GCSConfigApplyResponse,
@@ -25,6 +24,7 @@ from schemas import (
     EnvRegistryResponse,
     FleetRuntimeEnvNodePlan,
     FleetRuntimeEnvNodeResponse,
+    FleetRuntimeEnvNodeReviewResponse,
     FleetRuntimeEnvNodeUpdateResponse,
     FleetRuntimeEnvPlanRequest,
     FleetRuntimeEnvPlanResponse,
@@ -32,7 +32,6 @@ from schemas import (
     GCSRuntimeEnvEntryResponse,
     GCSRuntimeEnvResponse,
     GCSRuntimeEnvUpdateRequest,
-    RuntimeEnvUpdateRequest,
     GCSRuntimeEnvUpdateResponse,
     RuntimeConnectivityRuntimeResponse,
     RuntimeDocsResponse,
@@ -43,8 +42,9 @@ from schemas import (
     RuntimeStatusResponse,
 )
 from src.drone_api_routes import DRONE_ENV_ROUTE
+from src.settings.node_env_api import DroneEnvReviewRequest, DroneEnvUpdateRequest
 from src.settings.env_files import (
-    EnvFileBindingError, env_assignments, locked_env_target, persist_env_updates, publish_env_text, read_env_assignments,
+    EnvFileBindingError, env_assignments, env_file_revision, locked_env_target, persist_env_updates, publish_env_text, read_env_assignments,
     read_env_text, render_env_updates, resolve_env_target,
 )
 from src.settings.env_registry import EnvRegistryEntry, EnvRegistryError, coerce_value, load_env_registry, redact_value
@@ -145,13 +145,8 @@ def _build_gcs_env_entry_response(entry: EnvRegistryEntry, values: dict[str, str
     )
 
 
-def _gcs_env_revision(path: Path, target: Path, text: str | None, registry_hash: str, mode: str) -> str:
-    fields = [str(path.absolute()), str(target), registry_hash, mode, text]
-    return hashlib.sha256(json.dumps(fields, ensure_ascii=True).encode()).hexdigest()
-
-
 def _checked_revision(config_path, target, original, registry_hash, mode, expected):
-    revision = _gcs_env_revision(config_path, target, original, registry_hash, mode)
+    revision = env_file_revision(config_path, target, original, registry_hash, mode)
     if expected is not None and revision != expected:
         raise HTTPException(status_code=409, detail="Station settings changed. Reload and review your changes again.")
     return revision
@@ -179,7 +174,7 @@ def _build_gcs_env_response() -> GCSRuntimeEnvResponse:
 
     return GCSRuntimeEnvResponse(
         config_path=str(config_path),
-        revision=_gcs_env_revision(config_path, target, text, registry.content_hash, resolve_runtime_mode().mode),
+        revision=env_file_revision(config_path, target, text, registry.content_hash, resolve_runtime_mode().mode),
         config_present=text is not None,
         registry_version=registry.version,
         registry_hash=registry.content_hash,
@@ -341,12 +336,6 @@ def _extract_node_host(row: dict[str, Any] | None) -> str | None:
     return None
 
 
-def _node_record_matches(row: dict[str, Any], key: Any, target: str) -> bool:
-    row_hw_id = _normalize_hw_id(row.get("hw_id") or key)
-    row_pos_id = _normalize_hw_id(row.get("pos_id"))
-    return row_hw_id == target or row_pos_id == target
-
-
 def _merge_node_records(config_row: dict[str, Any] | None, reported_row: dict[str, Any] | None) -> dict[str, Any]:
     """Keep fleet-config reachability data while preserving live node posture."""
     merged: dict[str, Any] = dict(config_row or {})
@@ -356,18 +345,19 @@ def _merge_node_records(config_row: dict[str, Any] | None, reported_row: dict[st
         if isinstance(value, str) and not value.strip():
             continue
         merged[key] = value
+    # Enrollment owns the configured address even if the latest report suggests another.
+    configured_host = _extract_node_host(config_row)
+    if configured_host:
+        merged["ip"] = configured_host
     return merged
 
 
-def _resolve_config_node_record(deps: Any, target: str) -> dict[str, Any] | None:
-    try:
-        for raw_row in deps.load_config() or []:
-            row = dict(raw_row or {})
-            if _node_record_matches(row, row.get("hw_id"), target):
-                return row
-    except Exception:
-        return None
-    return None
+def _single_node_record(rows, target: str) -> dict[str, Any] | None:
+    matches = [row for key, row in rows
+               if isinstance(row, dict) and _normalize_hw_id(row.get("hw_id") or key) == target]
+    if len(matches) > 1:
+        raise HTTPException(status_code=409, detail=f"Multiple aircraft records claim hardware ID {target}. Review enrollment.")
+    return matches[0] if matches else None
 
 
 def _resolve_node_record(deps: Any, hw_id: str) -> dict[str, Any] | None:
@@ -375,19 +365,15 @@ def _resolve_node_record(deps: Any, hw_id: str) -> dict[str, Any] | None:
     if not target:
         return None
 
-    config_row = _resolve_config_node_record(deps, target)
-
     try:
-        with deps.data_lock_git_status:
-            git_status = dict(getattr(deps, "git_status_data_all_drones", {}) or {})
-        for key, value in git_status.items():
-            row = dict(value or {})
-            if _node_record_matches(row, key, target):
-                return _merge_node_records(config_row, row)
-    except Exception:
-        pass
-
-    return config_row
+        configured = deps.load_config() or []
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Fleet configuration is unavailable.") from exc
+    config_row = _single_node_record(((None, row) for row in configured), target)
+    with deps.data_lock_git_status:
+        reported = list(deps.git_status_data_all_drones.items())
+    report = _single_node_record(reported, target)
+    return _merge_node_records(config_row, report) if config_row or report else None
 
 
 def _build_node_env_url(deps: Any, host: str) -> str:
@@ -430,11 +416,18 @@ async def _proxy_node_env_request(
     except httpx.RequestError as exc:
         raise HTTPException(status_code=504, detail=f"Node env API for HW {hw_id} is unreachable: {exc}") from exc
 
+    if method == "PATCH" and response.status_code in {404, 405}:
+        raise HTTPException(status_code=409, detail="Reviewed settings are unavailable at this aircraft address. Check its software and enrollment.")
+    if response.status_code in {409, 422}:
+        raise HTTPException(status_code=response.status_code, detail=_extract_proxy_error(response))
     if response.status_code >= 400:
         raise HTTPException(status_code=502, detail=_extract_proxy_error(response))
 
     try:
-        return endpoint, response.json()
+        body = response.json()
+        if not isinstance(body, dict):
+            raise ValueError("Expected a node settings object")
+        return endpoint, body
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=f"Node env API for HW {hw_id} did not return JSON") from exc
 
@@ -999,7 +992,7 @@ def create_management_router(deps: Any) -> APIRouter:
                 apply_actions = sorted({registry.require(key).apply_action for key in keys} - {"none"})
                 if write and keys:
                     publish_env_text(config_path, target, original, updated)
-                    revision = _gcs_env_revision(config_path, target, updated, registry.content_hash, mode)
+                    revision = env_file_revision(config_path, target, updated, registry.content_hash, mode)
             return GCSRuntimeEnvUpdateResponse(
                 success=True,
                 dry_run=payload.dry_run,
@@ -1046,11 +1039,14 @@ def create_management_router(deps: Any) -> APIRouter:
                 method="GET",
                 include_hidden=include_hidden,
             )
+            native_id = _normalize_hw_id(payload.get("hw_id"))
+            summary_id = _normalize_hw_id((payload.get("summary") or {}).get("hw_id"))
+            if any(value and value != hw_id for value in (native_id, summary_id)):
+                raise HTTPException(status_code=409, detail=f"The address for HW {hw_id} belongs to another aircraft. Review enrollment.")
             return FleetRuntimeEnvNodeResponse(
-                hw_id=str(hw_id),
+                **{**payload, "hw_id": hw_id, "revision": payload.get("revision") if native_id else None},
                 endpoint=endpoint,
                 reachable=True,
-                **payload,
             )
         except HTTPException:
             raise
@@ -1058,7 +1054,7 @@ def create_management_router(deps: Any) -> APIRouter:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @router.put("/api/v1/system/env/fleet/nodes/{hw_id}", response_model=FleetRuntimeEnvNodeUpdateResponse, tags=["GCS Management"])
-    async def update_fleet_node_env(hw_id: str, payload: RuntimeEnvUpdateRequest):
+    async def update_fleet_node_env(hw_id: str, payload: DroneEnvUpdateRequest):
         """Proxy registry-approved single-node env edits through the GCS."""
         try:
             endpoint, node_payload = await _proxy_node_env_request(
@@ -1076,6 +1072,23 @@ def create_management_router(deps: Any) -> APIRouter:
             raise
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    @router.patch("/api/v1/system/env/fleet/nodes/{hw_id}", response_model=FleetRuntimeEnvNodeReviewResponse, tags=["GCS Management"])
+    async def review_fleet_node_env(hw_id: str, payload: DroneEnvReviewRequest):
+        """Preview or save selected settings against the receiving aircraft's reviewed baseline."""
+        if hw_id != payload.expected_hw_id:
+            raise HTTPException(status_code=409, detail="The selected aircraft changed. Review its settings again.")
+        endpoint, receipt = await _proxy_node_env_request(deps, hw_id, method="PATCH", payload=payload.model_dump())
+        invalid_receipt = "Aircraft settings receipt could not be verified. Reload the aircraft settings."
+        try:
+            result = FleetRuntimeEnvNodeReviewResponse(**{**receipt, "endpoint": endpoint})
+        except ValidationError as exc:
+            raise HTTPException(status_code=502, detail=invalid_receipt) from exc
+        if (not result.success or result.hw_id != hw_id or not result.revision.strip()
+                or result.dry_run != payload.dry_run
+                or (payload.dry_run and result.revision != payload.expected_revision)):
+            raise HTTPException(status_code=502, detail=invalid_receipt)
+        return result
 
     @router.post("/api/v1/system/env/gcs/apply", response_model=GCSRuntimeEnvApplyResponse, tags=["GCS Management"])
     async def apply_gcs_env():

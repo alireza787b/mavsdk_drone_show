@@ -65,6 +65,7 @@ import {
   setOriginResponse,
   updateGcsEnvResponse,
   updateFleetNodeEnvResponse,
+  patchFleetNodeEnvResponse,
   updateConnectivityProfileResponse,
   resolveGcsRoute,
   resolveGcsRouteKey,
@@ -658,6 +659,11 @@ describe('gcsApiService', () => {
     );
     await getFleetNodeEnvResponse('2', { timeout: 1200 });
     await updateFleetNodeEnvResponse('2', { updates: { MDS_CONNECTIVITY_BACKEND: 'none' } }, { timeout: 1300 });
+    const reviewed = { expected_hw_id: '2', expected_revision: 'reviewed', dry_run: true, updates: { MDS_LOG_LEVEL: 'INFO' } };
+    await patchFleetNodeEnvResponse('2', reviewed);
+    expect(axios.patch).toHaveBeenCalledWith(
+      'http://gcs.test:5030/api/v1/system/env/fleet/nodes/2', reviewed, authConfig({ timeout: 12000 })
+    );
 
     expect(axios.get).toHaveBeenCalledWith(
       'http://gcs.test:5030/api/v1/system/env/registry',
