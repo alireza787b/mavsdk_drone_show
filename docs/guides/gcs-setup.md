@@ -248,6 +248,8 @@ sudo ./tools/mds_gcs_init.sh \
 | `requirements.txt` | Python dependencies |
 | `app/dashboard/drone-dashboard/package.json` | Node.js dependencies |
 
+A non-interactive installer keeps an existing dashboard `.env`. If it contains a retired server URL key, the installer migrates it. Creating or updating the file requires write access to its directory. If this step fails, the installer reports the failure and preserves the previous file. A current configuration can be reused from a read-only directory.
+
 ### Example `/etc/mds/gcs.env`
 
 ```bash

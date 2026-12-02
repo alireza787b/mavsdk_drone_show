@@ -585,7 +585,7 @@ backup_file() {
     local file="$1"
     if [[ -f "$file" ]]; then
         local backup="${file}.bak.$(date +%Y%m%d_%H%M%S)"
-        cp "$file" "$backup"
+        cp -- "$file" "$backup" || return 1
         log_debug "Backed up: $file -> $backup"
         echo "$backup"
     fi

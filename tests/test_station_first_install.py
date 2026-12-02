@@ -208,3 +208,66 @@ grep -Fxq verified=false "$GCS_INSTALL_DIR/state"
     env_path.write_text("MDS_MODE=sitl\n")
     subprocess.run(["bash", "-c", script], check=True, env={**os.environ,
         "REHEARSAL_ROOT": str(ROOT), "GCS_INSTALL_DIR": str(tmp_path), "GCS_CONFIG_FILE": str(env_path)})
+
+
+def _dashboard_setup(directory, script):
+    prelude = """
+set -eu
+source "$INSTALL_LIB/gcs_env_config.sh"
+get_dashboard_path() { printf '%s\\n' "$DASH_DIR"; }
+is_dry_run() { return 1; }
+log_step() { :; }
+log_success() { echo "SUCCESS $*"; }
+log_error() { echo "$*" >&2; }
+log_info() { :; }
+"""
+    return subprocess.run(["bash", "-c", prelude + script], text=True, capture_output=True,
+                          env={**os.environ, "INSTALL_LIB": str(ROOT / "tools/mds_gcs_init_lib"),
+                               "NON_INTERACTIVE": "true", "DASH_DIR": str(directory)})
+
+
+def test_dashboard_bootstrap_reports_unwritable_destination_and_preserves_existing_config(tmp_path):
+    missing = _dashboard_setup(tmp_path / "missing", 'configure_dashboard_env || exit 1')
+    assert missing.returncode != 0 and "SUCCESS" not in missing.stdout
+
+    env = tmp_path / ".env"
+    target = tmp_path / "station.env"
+    target.write_bytes(b"REACT_APP_MDS_SERVER_URL=http://previous-host\n")
+    env.symlink_to(target)
+    result = _dashboard_setup(tmp_path, """
+NON_INTERACTIVE=false
+DIM= WHITE= GREEN= CYAN= NC=
+confirm() { return 0; }
+backup_file() { return 0; }
+prompt_input() { return 0; }
+mv() { return 1; }
+configure_dashboard_env || exit 1
+""")
+    assert result.returncode != 0 and "SUCCESS" not in result.stdout
+    assert env.is_symlink() and target.read_bytes() == b"REACT_APP_MDS_SERVER_URL=http://previous-host\n"
+    assert not list(tmp_path.glob("station.env.*"))
+
+
+def test_dashboard_bootstrap_creates_config_and_migrates_a_legacy_url_once(tmp_path):
+    example = tmp_path / ".env.example"
+    example.write_text("REACT_APP_SERVER_URL=http://station/?key=a=b\n# REACT_APP_SERVER_URL=old\nOTHER=1\n")
+    result = _dashboard_setup(tmp_path, """
+configure_dashboard_env || exit 1
+cleanup_dashboard_env || exit 1
+sed() { return 1; }
+cleanup_dashboard_env || exit 1
+""")
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / ".env").read_text() == "REACT_APP_MDS_SERVER_URL=http://station/?key=a=b\nOTHER=1\n"
+
+    target = tmp_path / "host.env"
+    (tmp_path / ".env").rename(target)
+    (tmp_path / ".env").symlink_to(target)
+    with target.open("a") as out:
+        out.write("REACT_APP_SERVER_URL=http://obsolete\n")
+    before = target.read_bytes()
+    failed = _dashboard_setup(tmp_path, "sed() { return 1; }; cleanup_dashboard_env || exit 1")
+    assert failed.returncode != 0 and target.read_bytes() == before
+    assert _dashboard_setup(tmp_path, "cleanup_dashboard_env").returncode == 0
+    assert (tmp_path / ".env").is_symlink()
+    assert target.read_bytes() == before.split(b"REACT_APP_SERVER_URL=http://obsolete")[0]
