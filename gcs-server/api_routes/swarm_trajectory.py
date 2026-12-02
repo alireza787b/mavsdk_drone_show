@@ -8,9 +8,11 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Body, File, HTTPException, Path as PathParam, Query, Request, UploadFile
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from fastapi.responses import FileResponse, JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 
 from api_errors import DEFAULT_ERROR_RESPONSES, build_error_payload
 from api_routes.project_request_body import read_project_body
+from api_routes.project_trajectory_source import add_trajectory_source_routes
 from auth_runtime import require_admin_request
 from schemas import (
     TrajectoryFormationRequest,
@@ -35,14 +37,14 @@ from schemas import (
     SwarmTrajectoryUploadResponse,
     SwarmTrajectoryValidationResponse,
 )
+from src.project_data.assets import AssetError, AssetTooLargeError
 from src.project_data.contracts import MAX_REVISION, RevisionConflict, resource_identifier
 from src.project_data.swarm_trajectory_resources import (
     RouteNameConflict,
     list_current_swarm_trajectories,
     read_current_swarm_trajectory_workspace,
-    save_swarm_trajectory,
+    save_reviewed_trajectory,
 )
-from src.project_data.swarm_trajectory_schema import prepare_trajectory_edit, trajectory_asset_sizes
 
 
 ProjectRouteId = Annotated[str, Field(max_length=36), AfterValidator(resource_identifier)]
@@ -172,18 +174,7 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         except (OSError, RuntimeError, sqlite3.Error, ValueError, LookupError):
             raise HTTPException(503, "Project route could not be read.") from None
 
-    @router.put("/api/v1/swarm-trajectories/project", tags=["Swarm Trajectories"], openapi_extra={
-        "requestBody": {"required": True, "content": {
-            "application/json": {"schema": ProjectSwarmTrajectoryRequest.model_json_schema()},
-        }},
-    })
-    async def save_project_trajectory(request: Request):
-        """Save one authored route revision in the current project."""
-        actor = _project_actor(request)
-        payload = await read_project_body(
-            request, ProjectSwarmTrajectoryRequest,
-            lambda exc: HTTPException(422, "Invalid project trajectory request."),
-        )
+    async def save_reviewed_project_route(actor, payload, source_upload=None):
         try:
             service = await asyncio.to_thread(deps.get_project_service, create=False)
             if service is None:
@@ -199,14 +190,15 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
             raise HTTPException(409, "The project or route changed. Review it again before saving.")
         try:
             previous = record["payload"]["data"] if record else None
-            normalized = await asyncio.to_thread(prepare_trajectory_edit, payload.trajectory, previous)
-            assets = tuple(trajectory_asset_sizes(normalized))
-            saved = await asyncio.to_thread(
-                save_swarm_trajectory, service, payload.project_id, normalized,
-                expected_revision=payload.expected_revision or None,
-                expected_workspace_generation=payload.workspace_generation,
-                actor=actor, asset_digests=assets, resource_id=payload.resource_id,
+            saved = await run_in_threadpool(
+                save_reviewed_trajectory, service, payload.project_id, payload.trajectory, previous,
+                resource_id=payload.resource_id, revision=payload.expected_revision,
+                generation=payload.workspace_generation, actor=actor, source_upload=source_upload,
             )
+        except AssetTooLargeError:
+            raise HTTPException(413, "The original file exceeds the project source size limit.") from None
+        except AssetError:
+            raise HTTPException(503, "Project route files could not be verified.") from None
         except RouteNameConflict as exc:
             raise HTTPException(409, str(exc)) from None
         except RevisionConflict:
@@ -216,6 +208,22 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         except (OSError, RuntimeError, sqlite3.Error, LookupError):
             raise HTTPException(503, "Project route could not be saved.") from None
         return project_payload(payload.project_id, payload.workspace_generation, payload.resource_id, saved)
+
+    @router.put("/api/v1/swarm-trajectories/project", tags=["Swarm Trajectories"], openapi_extra={
+        "requestBody": {"required": True, "content": {
+            "application/json": {"schema": ProjectSwarmTrajectoryRequest.model_json_schema()},
+        }},
+    })
+    async def save_project_trajectory(request: Request):
+        """Save one authored route revision in the current project."""
+        actor = _project_actor(request)
+        payload = await read_project_body(
+            request, ProjectSwarmTrajectoryRequest,
+            lambda exc: HTTPException(422, "Invalid project trajectory request."),
+        )
+        return await save_reviewed_project_route(actor, payload)
+
+    add_trajectory_source_routes(router, deps, _project_actor, ProjectSwarmTrajectoryRequest, save_reviewed_project_route)
 
     @router.get('/api/v1/swarm-trajectories/workspace', response_model=SwarmTrajectoryWorkspaceResponse,
                 tags=['Swarm Trajectories'])

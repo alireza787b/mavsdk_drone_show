@@ -141,21 +141,22 @@ export const ACTION_TYPES = {
         return null;
       }
       
+      const previousSnapshot = this.undoStack.pop();
       // Save current state to redo stack
       const currentSnapshot = {
         state: this.deepClone(this.currentState),
-        actionType: 'REDO_POINT',
+        actionType: previousSnapshot.actionType,
         description: 'Redo point',
         timestamp: Date.now()
       };
       this.redoStack.push(currentSnapshot);
       
       // Restore previous state
-      const previousSnapshot = this.undoStack.pop();
       this.currentState = this.deepClone(previousSnapshot.state);
       
       return {
         state: this.getCurrentState(),
+        actionType: previousSnapshot.actionType,
         undoneAction: previousSnapshot.description
       };
     }
@@ -168,15 +169,16 @@ export const ACTION_TYPES = {
         return null;
       }
       
+      const nextSnapshot = this.redoStack.pop();
       // Save current state to undo stack
-      this.saveToUndoStack('UNDO_POINT', 'Undo point');
+      this.saveToUndoStack(nextSnapshot.actionType, 'Undo point');
       
       // Restore next state
-      const nextSnapshot = this.redoStack.pop();
       this.currentState = this.deepClone(nextSnapshot.state);
       
       return {
         state: this.getCurrentState(),
+        actionType: nextSnapshot.actionType,
         redoneAction: nextSnapshot.description
       };
     }

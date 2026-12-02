@@ -25,3 +25,14 @@
   .trajectory-dialog-host .dialog-content { padding:.75rem !important; }
   .trajectory-dialog-host .dialog-content .dialog-buttons button { flex:1; min-width:0 !important; }
 }
+
+.trajectory-original-download {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  padding-block: var(--spacing-sm);
+  border-top: 1px solid var(--color-border-primary);
+}
+.trajectory-original-download span { overflow-wrap: anywhere; }
+.trajectory-original-download p { flex-basis: 100%; }

@@ -68,7 +68,7 @@ In the route editor, choose **Save draft**, enter a name and save. On a project-
 
 **This browser** holds older named routes and autosaves. Open one and save it to **Current project** to make it available from another browser. The original browser copy stays available. When the station has no current project, the planner opens the browser library.
 
-Use **Import** for a planner JSON or CSV. **Export** downloads the open route as JSON, CSV or KML. JSON preserves the planner’s editing fields. To move all saved project routes together, use **Mission Config → Backup**. Assigning a draft and generating station files are separate actions in the workspace.
+Use **Import** for a planner JSON or CSV. **Export** downloads the open route as JSON, CSV or KML. JSON preserves the planner’s editing fields. If you imported a CSV or JSON and saved it to the project, **Export → Download original** retrieves the exact imported file, even after waypoint edits or a project restore. A route saved under a new name has its own editing history. New original files can be up to 16 MiB. To move all saved project routes together, use **Mission Config → Backup**. Assigning a draft and generating station files are separate actions in the workspace.
 
 ![Current project library with two independently saved routes](../assets/swarm-trajectory/project-route-library.png)
 
@@ -298,6 +298,7 @@ The canonical API namespace is `/api/v1/swarm-trajectories/*`. The old versionle
 |--------|----------|---------|
 | `GET` | `/api/v1/swarm-trajectories/project/routes` | List saved route names, identities, revisions and waypoint counts in the current project. |
 | `GET` / `PUT` | `/api/v1/swarm-trajectories/project` | Read or save an authored route. A save is bound to the reviewed project, workspace generation and route revision. Omitting the resource ID addresses the original default route. |
+| `POST` / `GET` | `/api/v1/swarm-trajectories/project/source` | Save an original CSV or JSON with its reviewed route. Download the original for a selected revision. |
 | `GET` | `/api/v1/swarm-trajectories/leaders` | Read top leaders, follower hierarchy, and upload status. |
 | `GET` | `/api/v1/swarm-trajectories/workspace` | Read package review, preview, mission layout and launch identity. |
 | `GET` | `/api/v1/swarm-trajectories/operation` | Read tracked execution/recovery and fresh per-aircraft reports. |

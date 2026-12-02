@@ -44,6 +44,8 @@ import {
   listProjectTrajectoriesResponse,
   getProjectTrajectoryResponse,
   saveProjectTrajectoryResponse,
+  saveProjectTrajectorySourceResponse,
+  getProjectTrajectorySourceResponse,
   getFleetTelemetryResponse,
   getRecentCommandsResponse,
   getRuntimeStatusResponse,
@@ -143,6 +145,25 @@ describe('gcsApiService', () => {
     const reviewed = { resource_id: id, project_id: 'p', workspace_generation: 2, expected_revision: 3 };
     await saveProjectTrajectoryResponse(reviewed, { signal });
     expect(axios.put).toHaveBeenCalledWith(url, reviewed, authConfig({ timeout: 30000, signal }));
+  });
+
+  it('posts the reviewed trajectory with the original file and downloads the exact referenced revision', async () => {
+    const path = '/api/v1/swarm-trajectories/project/source';
+    const url = `http://gcs.test:5030${path}`;
+    const signal = new AbortController().signal;
+    expect(resolveGcsRouteKey(path)).toBe(GCS_ROUTE_KEYS.swarmTrajectoryProjectSource);
+    const ref = { project_id: 'p', workspace_generation: 2, resource_id: 'default' };
+    const review = { ...ref, expected_revision: 0, trajectory: { name: 'Survey' } };
+    const file = new File(['Name,Latitude\r\n'], 'Survey.csv', { type: 'text/csv' });
+    await saveProjectTrajectorySourceResponse(review, file, { signal });
+    const [postUrl, form, config] = axios.post.mock.calls.at(-1);
+    expect(postUrl).toBe(url);
+    expect(config).toEqual(authConfig({ timeout: 120000, signal }));
+    expect(JSON.parse(form.get('review'))).toEqual(review);
+    expect(form.get('file')).toBe(file);
+    const revision = { ...ref, revision: 1 };
+    await getProjectTrajectorySourceResponse(revision, { signal });
+    expect(axios.get).toHaveBeenCalledWith(url, authConfig({ params: revision, timeout: 120000, responseType: 'blob', signal }));
   });
 
   it('maps active canonical and retained compatibility paths back to route keys', () => {

@@ -4,7 +4,8 @@ from . import workspace
 from .bundle_capacity import check_bundle_capacity
 from .bundles import MAX_RESOURCES
 from .contracts import RevisionConflict, canonical_bytes, label
-from .swarm_trajectory_schema import SWARM_TRAJECTORY_DOMAIN
+from .show_artifacts import open_verified_asset
+from .swarm_trajectory_schema import SWARM_TRAJECTORY_DOMAIN, prepare_trajectory_edit, trajectory_asset_sizes
 
 
 class RouteNameConflict(RevisionConflict):
@@ -52,6 +53,54 @@ def save_swarm_trajectory(service, project_id: str, payload: dict, *, expected_r
         asset_digests=asset_digests,
         resource_id=resource_id,
     )
+
+
+MAX_PLANNER_SOURCE_BYTES = 16 * 1024 * 1024
+
+
+def save_reviewed_trajectory(service, project_id, proposed, previous, *, resource_id, revision, generation,
+                             actor, source_upload=None):
+    """Keep immutable file pins and authored data together in a single CAS revision."""
+    data = prepare_trajectory_edit(proposed, previous)
+    if source_upload is not None:
+        filename, stream = source_upload
+        obj = service.assets.put(stream, max_bytes=MAX_PLANNER_SOURCE_BYTES)
+        source = {"name": filename, "sha256": obj.sha256, "size_bytes": obj.size_bytes}
+        if data["source"] is None or data["source"]["sha256"] != obj.sha256:
+            data["outputs"] = {"processed": [], "plots": [], "session": None}
+            data["summary"] = {"waypoint_count": len(data["route"]["waypoints"])}
+        data["source"] = source
+    return save_swarm_trajectory(
+        service, project_id, data, resource_id=resource_id, expected_revision=revision or None,
+        expected_workspace_generation=generation, actor=actor, asset_digests=tuple(trajectory_asset_sizes(data)),
+    )
+
+
+def open_reviewed_trajectory_source(service, project_id, generation, resource_id, revision):
+    """Open the verified original at an immutable revision of the selected project."""
+    if service is None:
+        raise LookupError("Project not found")
+    catalog = service.catalog
+    with catalog._transaction(write=False):
+        if workspace.selection(catalog) != (generation, project_id):
+            raise RevisionConflict("The selected project changed")
+        record = catalog.get_revision(project_id, SWARM_TRAJECTORY_DOMAIN, revision, resource_id=resource_id)
+    if record is None:
+        raise LookupError("Route revision not found")
+    data = service.validate_record(record, verify_assets=False)["payload"]["data"]
+    if data["source"] is None:
+        raise LookupError("This route revision has no original file")
+    stream = open_verified_asset(service.assets, data["source"])
+    try:
+        # A large legacy original can take time to verify. Recheck selection
+        # without holding a SQLite read transaction during object I/O.
+        with catalog._transaction(write=False):
+            if workspace.selection(catalog) != (generation, project_id):
+                raise RevisionConflict("The selected project changed")
+        return data["source"], stream
+    except BaseException:
+        stream.close()
+        raise
 
 
 def read_swarm_trajectory(service, project_id: str, *, revision: int | None = None,

@@ -20,18 +20,22 @@ def _reject_json_constant(_value):
     raise ValueError("Non-finite JSON constants are not permitted")
 
 
-async def read_project_body(request: Request, model, invalid):
-    content_type = request.headers.get("content-type")
-    if content_type is not None and content_type.split(";", 1)[0].strip().lower() != "application/json":
-        raise HTTPException(status_code=415, detail="Project requests require application/json.")
+def parse_project_json(body, model, invalid):
     try:
-        body = bytearray()
-        async for chunk in request.stream():
-            if len(body) + len(chunk) > MAX_PAYLOAD_BYTES:
-                raise HTTPException(status_code=413, detail="Project request exceeds the storage payload limit.")
-            body.extend(chunk)
         return model.model_validate(json.loads(
             body, object_pairs_hook=_unique_json_object, parse_constant=_reject_json_constant,
         ))
     except (ValueError, UnicodeError, RecursionError) as exc:
         raise invalid(exc) from None
+
+
+async def read_project_body(request: Request, model, invalid):
+    content_type = request.headers.get("content-type")
+    if content_type is not None and content_type.split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=415, detail="Project requests require application/json.")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_PAYLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Project request exceeds the storage payload limit.")
+        body.extend(chunk)
+    return parse_project_json(body, model, invalid)

@@ -89,6 +89,7 @@ export const GCS_ROUTE_KEYS = Object.freeze({
   swarmTrajectoryBase: 'swarmTrajectoryBase',
   swarmTrajectoryProject: 'swarmTrajectoryProject',
   swarmTrajectoryProjectRoutes: 'swarmTrajectoryProjectRoutes',
+  swarmTrajectoryProjectSource: 'swarmTrajectoryProjectSource',
   swarmTrajectoryStatus: 'swarmTrajectoryStatus',
   swarmTrajectoryValidation: 'swarmTrajectoryValidation',
   swarmTrajectoryPreview: 'swarmTrajectoryPreview',
@@ -197,6 +198,7 @@ export const GCS_ROUTES = Object.freeze({
   [GCS_ROUTE_KEYS.swarmTrajectoryBase]: '/api/v1/swarm-trajectories',
   [GCS_ROUTE_KEYS.swarmTrajectoryProject]: '/api/v1/swarm-trajectories/project',
   [GCS_ROUTE_KEYS.swarmTrajectoryProjectRoutes]: '/api/v1/swarm-trajectories/project/routes',
+  [GCS_ROUTE_KEYS.swarmTrajectoryProjectSource]: '/api/v1/swarm-trajectories/project/source',
   [GCS_ROUTE_KEYS.swarmTrajectoryStatus]: '/api/v1/swarm-trajectories/status',
   [GCS_ROUTE_KEYS.swarmTrajectoryValidation]: '/api/v1/swarm-trajectories/validate',
   [GCS_ROUTE_KEYS.swarmTrajectoryPreview]: '/api/v1/swarm-trajectories/preview',
@@ -307,6 +309,7 @@ const ROUTE_KEY_BY_PATH = Object.freeze({
   '/api/v1/swarm-trajectories': GCS_ROUTE_KEYS.swarmTrajectoryBase,
   '/api/v1/swarm-trajectories/project': GCS_ROUTE_KEYS.swarmTrajectoryProject,
   '/api/v1/swarm-trajectories/project/routes': GCS_ROUTE_KEYS.swarmTrajectoryProjectRoutes,
+  '/api/v1/swarm-trajectories/project/source': GCS_ROUTE_KEYS.swarmTrajectoryProjectSource,
   '/api/v1/swarm-trajectories/status': GCS_ROUTE_KEYS.swarmTrajectoryStatus,
   '/api/v1/swarm-trajectories/validate': GCS_ROUTE_KEYS.swarmTrajectoryValidation,
   '/api/v1/swarm-trajectories/preview': GCS_ROUTE_KEYS.swarmTrajectoryPreview,
@@ -1243,6 +1246,19 @@ export function getProjectTrajectoryResponse(resourceId, config = {}) {
 
 export function saveProjectTrajectoryResponse(payload, config = {}) {
   return putGcsResource(GCS_ROUTE_KEYS.swarmTrajectoryProject, payload, { timeout: 30000, ...config });
+}
+
+export function saveProjectTrajectorySourceResponse(review, file, config = {}) {
+  const form = new FormData();
+  form.append('review', JSON.stringify(review));
+  form.append('file', file);
+  return postGcsResource(GCS_ROUTE_KEYS.swarmTrajectoryProjectSource, form, { timeout: 120000, ...config });
+}
+
+export function getProjectTrajectorySourceResponse(reference, config = {}) {
+  return fetchBlobGcsResource(GCS_ROUTE_KEYS.swarmTrajectoryProjectSource, {
+    timeout: 120000, ...config, params: { ...config.params, ...reference },
+  });
 }
 
 export async function getSwarmTrajectoryStatusResponse(config = {}) {

@@ -812,6 +812,20 @@ const TrajectoryPlanning = ({
     setSelectedWaypointId(waypointId);
   }, []);
 
+  const library = useTrajectoryLibrary({
+    storage: storageRef.current, waypoints, stats: trajectoryStats, leaderId: scoped ? scopedLeaderId : null,
+    applyRoute: applyTrajectoryToPlanner,
+    onSaved: (name, message) => {
+      setTrajectoryName(name);
+      markPersistedPlannerState(name, waypoints, Date.now(), waypointsRef.current);
+      setOperationNotice(message, 'success');
+    },
+    onTerrainWarning: () => setOperationNotice(
+      'Terrain is unavailable for part of this route. Resolve AGL waypoints or use MSL before assigning.', 'warning'
+    ),
+  });
+  const { beginImport, rememberDraft } = library;
+
   const clearTrajectory = useCallback(() => {
     if (waypoints.length === 0) return;
 
@@ -828,49 +842,30 @@ const TrajectoryPlanning = ({
             'Clear trajectory'
           );
 
+          rememberDraft(null);
+          setTrajectoryName('');
           setWaypoints([]);
           setSelectedWaypointId(null);
           clearOperationNotice();
         },
       }
     );
-  }, [clearOperationNotice, setOperationNotice, waypoints.length]);
+  }, [clearOperationNotice, rememberDraft, setOperationNotice, waypoints.length]);
 
-  const handleUndo = useCallback(() => {
-    const previousState = stateManagerRef.current.undo();
-    if (previousState?.state) {
-      const waypointsWithCorrectSpeeds = calculateWaypointSpeeds(previousState.state.waypoints || []);
-
-      setWaypoints(waypointsWithCorrectSpeeds);
-      setSelectedWaypointId(previousState.state.selectedWaypointId || null);
-      clearOperationNotice();
+  const restoreHistory = useCallback((snapshot) => {
+    if (!snapshot?.state) return;
+    if ([ACTION_TYPES.LOAD_TRAJECTORY, ACTION_TYPES.CLEAR_TRAJECTORY].includes(snapshot.actionType)) {
+      // History contains waypoint drafts only. Never carry another route's original or revision across this boundary.
+      rememberDraft(null);
+      setTrajectoryName('');
     }
-  }, [clearOperationNotice]);
+    setWaypoints(calculateWaypointSpeeds(snapshot.state.waypoints || []));
+    setSelectedWaypointId(snapshot.state.selectedWaypointId || null);
+    clearOperationNotice();
+  }, [clearOperationNotice, rememberDraft]);
 
-  const handleRedo = useCallback(() => {
-    const nextState = stateManagerRef.current.redo();
-    if (nextState?.state) {
-      const waypointsWithCorrectSpeeds = calculateWaypointSpeeds(nextState.state.waypoints || []);
-
-      setWaypoints(waypointsWithCorrectSpeeds);
-      setSelectedWaypointId(nextState.state.selectedWaypointId || null);
-      clearOperationNotice();
-    }
-  }, [clearOperationNotice]);
-
-  const library = useTrajectoryLibrary({
-    storage: storageRef.current, waypoints, stats: trajectoryStats, leaderId: scoped ? scopedLeaderId : null,
-    applyRoute: applyTrajectoryToPlanner,
-    onSaved: (name, message) => {
-      setTrajectoryName(name);
-      markPersistedPlannerState(name, waypoints, Date.now(), waypointsRef.current);
-      setOperationNotice(message, 'success');
-    },
-    onTerrainWarning: () => setOperationNotice(
-      'Terrain is unavailable for part of this route. Resolve AGL waypoints or use MSL before assigning.', 'warning'
-    ),
-  });
-  const { beginImport, rememberDraft } = library;
+  const handleUndo = useCallback(() => restoreHistory(stateManagerRef.current.undo()), [restoreHistory]);
+  const handleRedo = useCallback(() => restoreHistory(stateManagerRef.current.redo()), [restoreHistory]);
 
   const handleImportRequest = useCallback(() => {
     importInputRef.current?.click();
@@ -896,7 +891,7 @@ const TrajectoryPlanning = ({
         waypoints: terrainSummary.waypoints,
       };
 
-      rememberDraft(importedTrajectory);
+      rememberDraft(importedTrajectory, file);
       applyTrajectoryToPlanner(
         importedTrajectory,
         'Imported',
@@ -1415,6 +1410,8 @@ const TrajectoryPlanning = ({
       isOpen={showExportDialog}
       onClose={() => setShowExportDialog(false)}
       onExport={handleExportTrajectory}
+      originalName={library.original?.name}
+      onDownloadOriginal={library.downloadOriginal}
       trajectoryName={trajectoryName}
     />
   );

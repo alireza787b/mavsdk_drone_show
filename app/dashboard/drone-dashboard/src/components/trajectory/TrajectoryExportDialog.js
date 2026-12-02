@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import TrajectoryDialogPortal from './TrajectoryDialogPortal';
+import { extractApiErrorMessage } from '../../services/apiError';
 
 const EXPORT_FORMATS = [
   {
@@ -20,7 +21,40 @@ const EXPORT_FORMATS = [
   },
 ];
 
-const TrajectoryExportDialog = ({ isOpen, onClose, onExport, trajectoryName = '' }) => {
+function OriginalDownload({ filename, onDownload }) {
+  const request = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function download() {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError('');
+    try {
+      await onDownload(controller.signal);
+    } catch (failure) {
+      const message = await extractApiErrorMessage(failure, 'Original file could not be downloaded.');
+      if (!controller.signal.aborted) setError(message);
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+      request.current = null;
+    }
+  }
+
+  return (
+    <div className="trajectory-original-download">
+      <span>{filename}</span>
+      <button type="button" onClick={download} disabled={busy}>Download original</button>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+OriginalDownload.propTypes = { filename: PropTypes.string.isRequired, onDownload: PropTypes.func.isRequired };
+
+const TrajectoryExportDialog = ({ isOpen, onClose, onExport, trajectoryName = '', originalName, onDownloadOriginal }) => {
   const [selectedFormat, setSelectedFormat] = useState('csv');
 
   if (!isOpen) {
@@ -61,6 +95,7 @@ const TrajectoryExportDialog = ({ isOpen, onClose, onExport, trajectoryName = ''
           ))}
         </div>
 
+        {originalName && <OriginalDownload filename={originalName} onDownload={onDownloadOriginal} />}
         <div className="dialog-buttons">
           <button type="button" onClick={onClose}>
             Cancel
@@ -80,6 +115,8 @@ TrajectoryExportDialog.propTypes = {
   onClose: PropTypes.func.isRequired,
   onExport: PropTypes.func.isRequired,
   trajectoryName: PropTypes.string,
+  originalName: PropTypes.string,
+  onDownloadOriginal: PropTypes.func,
 };
 
 export default TrajectoryExportDialog;

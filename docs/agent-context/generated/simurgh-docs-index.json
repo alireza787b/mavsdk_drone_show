@@ -11677,7 +11677,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.swarm_trajectory/markdown",
-      "content_hash": "4b8bb3e9f21eebb6e99bdf2d113c58785ccb417c5c18282f49f2df03a76d4afa",
+      "content_hash": "8cf7c5fdcfaddeee76505ad6a54c96739420f87f2d796b0db376f22ee6371c36",
       "heading": "Save and reopen a route",
       "id": "mds.swarm_trajectory:005-01-save-and-reopen-a-route",
       "links": [],
@@ -11692,7 +11692,7 @@
         "mission",
         "static_doc"
       ],
-      "text": "### Save and reopen a route\n\nIn the route editor, choose **Save draft**, enter a name and save. On a project-backed station, **Library** opens the routes saved in the current project. Open one to edit it. Keep its name to update it, or use a new name to save a separate route. Other saved routes keep their revisions.\n\n**This browser** holds older named routes and autosaves. Open one and save it to **Current project** to make it available from another browser. The original browser copy stays available. When the station has no current project, the planner opens the browser library.\n\nUse **Import** for a planner JSON or CSV. **Export** downloads the open route as JSON, CSV or KML. JSON preserves the planner’s editing fields. To move all saved project routes together, use **Mission Config → Backup**. Assigning a draft and generating station files are separate actions in the workspace.\n\n![Current project library with two independently saved routes](../assets/swarm-trajectory/project-route-library.png)",
+      "text": "### Save and reopen a route\n\nIn the route editor, choose **Save draft**, enter a name and save. On a project-backed station, **Library** opens the routes saved in the current project. Open one to edit it. Keep its name to update it, or use a new name to save a separate route. Other saved routes keep their revisions.\n\n**This browser** holds older named routes and autosaves. Open one and save it to **Current project** to make it available from another browser. The original browser copy stays available. When the station has no current project, the planner opens the browser library.\n\nUse **Import** for a planner JSON or CSV. **Export** downloads the open route as JSON, CSV or KML. JSON preserves the planner’s editing fields. If you imported a CSV or JSON and saved it to the project, **Export → Download original** retrieves the exact imported file, even after waypoint edits or a project restore. A route saved under a new name has its own editing history. New original files can be up to 16 MiB. To move all saved project routes together, use **Mission Config → Backup**. Assigning a draft and generating station files are separate actions in the workspace.\n\n![Current project library with two independently saved routes](../assets/swarm-trajectory/project-route-library.png)",
       "title": "Swarm Trajectory guide"
     },
     {
@@ -11971,7 +11971,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.swarm_trajectory/markdown",
-      "content_hash": "0934acbe4ceac0fc7d9fbd3fb56892ac34aeb54098097034d28b78ccafc53c03",
+      "content_hash": "8c8e2722c8cb5ecb00f56f063e049f64c3520bd938e173d7e91530677f01ecb4",
       "heading": "API Surface",
       "id": "mds.swarm_trajectory:016-02-api-surface",
       "links": [],
@@ -11986,13 +11986,13 @@
         "mission",
         "static_doc"
       ],
-      "text": "| Method | Endpoint | Purpose |\n|--------|----------|---------|\n| `GET` | `/api/v1/swarm-trajectories/project/routes` | List saved route names, identities, revisions and waypoint counts in the current project. |\n| `GET` / `PUT` | `/api/v1/swarm-trajectories/project` | Read or save an authored route. A save is bound to the reviewed project, workspace generation and route revision. Omitting the resource ID addresses the original default route. |\n| `GET` | `/api/v1/swarm-trajectories/leaders` | Read top leaders, follower hierarchy, and upload status. |\n| `GET` | `/api/v1/swarm-trajectories/workspace` | Read package review, preview, mission layout and launch identity. |\n| `GET` | `/api/v1/swarm-trajectories/operation` | Read tracked execution/recovery and fresh per-aircraft reports. |\n| `GET` / `PUT` | `/api/v1/swarm-trajectories/formation` | Read/save independent mission layout using revision conflict detection. |\n| `POST` | `/api/v1/swarm-trajectories/upload/{leader_id}` | Upload one leader CSV. |\n| `GET` | `/api/v1/swarm-trajectories/status` | Read raw/processed/plot counts and cluster state. |\n| `GET` | `/api/v1/swarm-trajectories/recommendation` | Read whether processing is needed. |\n| `POST` | `/api/v1/swarm-trajectories/process` | Synchronous compatibility processing path. |\n| `POST` | `/api/v1/swarm-trajectories/process/jobs` | Create an asynchronous processing job. |\n| `GET` | `/api/v1/swarm-trajectories/process/jobs/{job_id}` | Read job status, progress, result, or error. |\n| `POST` | `/api/v1/swarm-trajectories/process/jobs/{job_id}/cancel` | Request processing-job cancellation. |\n| `GET` | `/api/v1/swarm-trajectories/validate` | Validate processed package readiness. |\n| `GET` | `/api/v1/swarm-trajectories/preview` | Read downsampled per-drone paths and cluster preview data. |\n| `POST` | `/api/v1/swarm-trajectories/elevation/batch` | Resolve terrain/elevation for waypoint authoring. |\n| `GET` | `/api/v1/swarm-trajectories/policy` | Read planner limits/defaults from backend params. |\n| `POST` | `/api/v1/swarm-trajectories/clear-processed` | Clear processed outputs and plots. |\n| `POST` | `/api/v1/swarm-trajectories/clear` | Clear raw, processed, and plot",
+      "text": "| Method | Endpoint | Purpose |\n|--------|----------|---------|\n| `GET` | `/api/v1/swarm-trajectories/project/routes` | List saved route names, identities, revisions and waypoint counts in the current project. |\n| `GET` / `PUT` | `/api/v1/swarm-trajectories/project` | Read or save an authored route. A save is bound to the reviewed project, workspace generation and route revision. Omitting the resource ID addresses the original default route. |\n| `POST` / `GET` | `/api/v1/swarm-trajectories/project/source` | Save an original CSV or JSON with its reviewed route. Download the original for a selected revision. |\n| `GET` | `/api/v1/swarm-trajectories/leaders` | Read top leaders, follower hierarchy, and upload status. |\n| `GET` | `/api/v1/swarm-trajectories/workspace` | Read package review, preview, mission layout and launch identity. |\n| `GET` | `/api/v1/swarm-trajectories/operation` | Read tracked execution/recovery and fresh per-aircraft reports. |\n| `GET` / `PUT` | `/api/v1/swarm-trajectories/formation` | Read/save independent mission layout using revision conflict detection. |\n| `POST` | `/api/v1/swarm-trajectories/upload/{leader_id}` | Upload one leader CSV. |\n| `GET` | `/api/v1/swarm-trajectories/status` | Read raw/processed/plot counts and cluster state. |\n| `GET` | `/api/v1/swarm-trajectories/recommendation` | Read whether processing is needed. |\n| `POST` | `/api/v1/swarm-trajectories/process` | Synchronous compatibility processing path. |\n| `POST` | `/api/v1/swarm-trajectories/process/jobs` | Create an asynchronous processing job. |\n| `GET` | `/api/v1/swarm-trajectories/process/jobs/{job_id}` | Read job status, progress, result, or error. |\n| `POST` | `/api/v1/swarm-trajectories/process/jobs/{job_id}/cancel` | Request processing-job cancellation. |\n| `GET` | `/api/v1/swarm-trajectories/validate` | Validate processed package readiness. |\n| `GET` | `/api/v1/swarm-trajectories/preview` | Read downsampled per-drone paths and cluster preview data. |\n| `POST` | `/api/v1/swarm-trajectories/elevation/batch` | Resolve terrain/elevation for waypoint authoring. |\n| `GET` | `/api/v1/swarm-trajectories/policy` | Read planner limits/defaults from backend params. |\n|",
       "title": "Swarm Trajectory guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.swarm_trajectory/markdown",
-      "content_hash": "2bcfe027d2c8a88fb7faa7e941d3ce42af633f2d431437b4fc96e2ca5a914795",
+      "content_hash": "b6ead4e1b51199292dc4406578a9a1ed007e42807e719a6531e11a1afa8727c3",
       "heading": "API Surface",
       "id": "mds.swarm_trajectory:016-03-api-surface",
       "links": [],
@@ -12007,7 +12007,7 @@
         "mission",
         "static_doc"
       ],
-      "text": "ries/policy` | Read planner limits/defaults from backend params. |\n| `POST` | `/api/v1/swarm-trajectories/clear-processed` | Clear processed outputs and plots. |\n| `POST` | `/api/v1/swarm-trajectories/clear` | Clear raw, processed, and plot artifacts. |\n| `POST` | `/api/v1/swarm-trajectories/clear-leader/{leader_id}` | Clear one leader upload and dependent outputs. |\n| `DELETE` | `/api/v1/swarm-trajectories/remove/{leader_id}` | Remove one leader upload and dependent outputs. |\n| `POST` | `/api/v1/swarm-trajectories/clear-drone/{drone_id}` | Clear one processed drone output and stale plots. |\n| `GET` | `/api/v1/swarm-trajectories/download/{drone_id}` | Download one processed drone CSV. |\n| `GET` | `/api/v1/swarm-trajectories/download-kml/{drone_id}` | Download one drone KML. |\n| `GET` | `/api/v1/swarm-trajectories/download-cluster-kml/{leader_id}` | Download one cluster KML. |\n| `POST` | `/api/v1/swarm-trajectories/commit` | Retired. Returns HTTP 410. Generation stores the outputs on this station. |\n| `GET` | `/api/v1/swarm-trajectories/plots/{filename}` | Serve generated plot images. |\n\nProcessing job state is in memory. A GCS restart may lose active job status, but raw uploads and processed artifacts remain in the configured trajectory workspace.",
+      "text": "and cluster preview data. |\n| `POST` | `/api/v1/swarm-trajectories/elevation/batch` | Resolve terrain/elevation for waypoint authoring. |\n| `GET` | `/api/v1/swarm-trajectories/policy` | Read planner limits/defaults from backend params. |\n| `POST` | `/api/v1/swarm-trajectories/clear-processed` | Clear processed outputs and plots. |\n| `POST` | `/api/v1/swarm-trajectories/clear` | Clear raw, processed, and plot artifacts. |\n| `POST` | `/api/v1/swarm-trajectories/clear-leader/{leader_id}` | Clear one leader upload and dependent outputs. |\n| `DELETE` | `/api/v1/swarm-trajectories/remove/{leader_id}` | Remove one leader upload and dependent outputs. |\n| `POST` | `/api/v1/swarm-trajectories/clear-drone/{drone_id}` | Clear one processed drone output and stale plots. |\n| `GET` | `/api/v1/swarm-trajectories/download/{drone_id}` | Download one processed drone CSV. |\n| `GET` | `/api/v1/swarm-trajectories/download-kml/{drone_id}` | Download one drone KML. |\n| `GET` | `/api/v1/swarm-trajectories/download-cluster-kml/{leader_id}` | Download one cluster KML. |\n| `POST` | `/api/v1/swarm-trajectories/commit` | Retired. Returns HTTP 410. Generation stores the outputs on this station. |\n| `GET` | `/api/v1/swarm-trajectories/plots/{filename}` | Serve generated plot images. |\n\nProcessing job state is in memory. A GCS restart may lose active job status, but raw uploads and processed artifacts remain in the configured trajectory workspace.",
       "title": "Swarm Trajectory guide"
     },
     {
@@ -18320,7 +18320,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.swarm_trajectory/markdown",
       "chunk_count": 26,
-      "content_hash": "a514e14c609bebf183e657016120fa4cb3e0959e27ae85066e8785bc39d1d553",
+      "content_hash": "b4563c0c5eaa9b9e941ac45586fb8226cb3d99f006cfbed9f4d235404603082c",
       "id": "mds.swarm_trajectory",
       "mime_type": "text/markdown",
       "path": "docs/features/swarm-trajectory.md",

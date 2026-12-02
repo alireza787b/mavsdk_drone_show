@@ -3,11 +3,18 @@ import {
   getProjectTrajectoryResponse,
   listProjectTrajectoriesResponse,
   saveProjectTrajectoryResponse,
+  saveProjectTrajectorySourceResponse,
+  getProjectTrajectorySourceResponse,
 } from '../services/gcsApiService';
 import { browserUuid } from '../utilities/browserUuid';
 import { resolveImportedTrajectoryTerrainContext } from '../utilities/trajectoryTerrainContext';
 
 const emptyOutputs = { processed: [], plots: [], session: null };
+
+function revisionReference(record) {
+  return { project_id: record.project_id, workspace_generation: record.workspace_generation,
+    resource_id: record.resource_id, revision: record.trajectory_revision };
+}
 
 function checkedIndex({ data }) {
   if (!data || !(data.project_id === null || (typeof data.project_id === 'string' && data.project_id))
@@ -44,6 +51,7 @@ export default function useTrajectoryLibrary({ storage, waypoints, stats, leader
   // Only an explicitly opened route (or its confirmed save receipt) may be updated.
   const opened = useRef(null);
   const sourceRoute = useRef(null);
+  const importedFile = useRef(null);
   // A retry after a lost creation receipt must address the same resource,
   // even when a refresh races the station's outstanding write.
   const pendingCreates = useRef(new Map());
@@ -87,10 +95,12 @@ export default function useTrajectoryLibrary({ storage, waypoints, stats, leader
     setDialog(current => ({ ...current, source, busy: false, actionError: '', blocked: false }));
   }
 
-  const rememberDraft = useCallback(trajectory => {
+  const rememberDraft = useCallback((trajectory, file = null) => {
+    cancel();
+    importedFile.current = file;
     opened.current = null;
     sourceRoute.current = trajectory;
-  }, []);
+  }, [cancel]);
 
   const active = opened.current;
   const workspace = dialog?.workspace;
@@ -121,6 +131,7 @@ export default function useTrajectoryLibrary({ storage, waypoints, stats, leader
       const terrain = await resolveImportedTrajectoryTerrainContext(points);
       if (signal.aborted) return;
       const shown = applyRoute({ ...trajectory, waypoints: terrain.waypoints }, 'Loaded');
+      importedFile.current = null;
       sourceRoute.current = record?.trajectory.route || trajectory;
       opened.current = record && { ...record, editorWaypoints: shown };
       if (terrain.unavailableCount > 0) onTerrainWarning();
@@ -141,6 +152,7 @@ export default function useTrajectoryLibrary({ storage, waypoints, stats, leader
         if (!result.success) throw new Error(result.error);
         if (signal.aborted) return;
         opened.current = null;
+        importedFile.current = null;
         onSaved(name, result.message);
       } else {
         const updating = active?.trajectory.name === name;
@@ -165,15 +177,24 @@ export default function useTrajectoryLibrary({ storage, waypoints, stats, leader
           outputs: updating ? original.outputs : emptyOutputs, summary: updating ? original.summary : {},
         };
         const revision = updating ? active.trajectory_revision : 0;
-        const record = checkedRoute(await saveProjectTrajectoryResponse({
+        const review = {
           project_id: workspace.project_id, workspace_generation: workspace.workspace_generation,
           resource_id: id, expected_revision: revision, trajectory,
-        }, { signal }), workspace, id);
+        };
+        const file = importedFile.current;
+        const response = file ? await saveProjectTrajectorySourceResponse(review, file, { signal })
+          : await saveProjectTrajectoryResponse(review, { signal });
+        const record = checkedRoute(response, workspace, id);
+        const source = record.trajectory.source;
+        if (file && (source?.name !== file.name || source.size_bytes !== file.size || !/^[a-f0-9]{64}$/.test(source.sha256))) {
+          throw new Error('Unconfirmed original file receipt.');
+        }
         if (record.trajectory_revision !== revision + 1 || record.trajectory.name !== name) {
           throw new Error('Save could not be confirmed. Reopen the library to check the route.');
         }
         if (signal.aborted) return;
         pendingCreates.current.delete(createKey);
+        importedFile.current = null;
         opened.current = { ...record, editorWaypoints: waypoints };
         sourceRoute.current = record.trajectory.route;
         onSaved(name, 'Route saved to the current project.');
@@ -203,9 +224,23 @@ export default function useTrajectoryLibrary({ storage, waypoints, stats, leader
     }
   }
 
+  async function downloadOriginal(signal) {
+    const record = opened.current;
+    const source = record?.trajectory.source;
+    if (!source) return;
+    const response = await getProjectTrajectorySourceResponse(revisionReference(record), { signal });
+    if (signal.aborted || record !== opened.current) return;
+    if (!(response.data instanceof Blob) || response.data.size !== source.size_bytes
+        || response.headers?.etag !== `"${source.sha256}"`) {
+      throw new Error('Original file could not be verified. Reopen the project route and try again.');
+    }
+    storage.downloadFile(response.data, source.name, response.data.type);
+  }
+
   const isProject = dialog?.source === 'project';
   return {
     open, close, save, load, rememberDraft, beginImport: nextRequest,
+    original: active?.trajectory.source, downloadOriginal,
     dialogProps: dialog && {
       mode: dialog.mode, isOpen: true, source: dialog.source, onSourceChange: changeSource,
       showSourceChoice: !dialog.loading && Boolean(workspace?.project_id || dialog.error),
