@@ -3132,7 +3132,7 @@ class DroneAPIServer:
                 ulog_capability=self._build_ulog_capability_payload(),
             )
 
-        self.app.include_router(create_node_env_router(lambda: self.drone_config.hw_id))
+        self.app.include_router(create_node_env_router(lambda: self.drone_config.hw_id, running_params=lambda: self.params))
 
         @self.app.post(DRONE_SIDECAR_PROFILE_PROXY_ROUTE_TEMPLATE)
         async def proxy_sidecar_profile_request(sidecar: str, action: str, payload: Dict[str, Any]):

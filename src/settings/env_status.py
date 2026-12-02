@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src.px4_params.catalog import DOCS_CACHE_AGE_KEY, DOCS_CACHE_CAPACITY_KEY, docs_cache_policy
 from src.settings.env_files import env_assignments, env_file_revision, read_env_assignments, read_env_text, resolve_env_target
 from src.settings.env_registry import EnvRegistryEntry, EnvRegistryError, coerce_value, load_env_registry, redact_value
 from src.settings.identity import load_node_identity, resolve_hw_id_info
@@ -135,7 +136,7 @@ def node_env_binding(running_hw_id, values) -> NodeEnvBinding | None:
                           manifest is not None, node_uuid)
 
 
-def build_node_env_response(*, running_hw_id=None, include_hidden: bool = False) -> dict[str, Any]:
+def build_node_env_response(*, running_hw_id=None, running_params=None, include_hidden: bool = False) -> dict[str, Any]:
     """Return node-local env values with registry metadata and safe redaction."""
     registry = load_env_registry()
     local_env_path = get_local_env_path()
@@ -149,6 +150,17 @@ def build_node_env_response(*, running_hw_id=None, include_hidden: bool = False)
     if binding is None:
         warnings.append("Companion identity is missing or inconsistent. Reviewed settings edits are unavailable.")
 
+    entries = [
+        build_env_value_payload(entry, values, group_label=registry.group_label(entry.domain))
+        for entry in registry.list_entries(scope="node", include_hidden=include_hidden)
+    ]
+    if binding and running_params is not None:
+        age, capacity = docs_cache_policy(running_params)
+        effective = {DOCS_CACHE_AGE_KEY: str(age), DOCS_CACHE_CAPACITY_KEY: str(capacity)}
+        for entry in entries:
+            if entry["name"] in effective and not entry["secret"]:
+                entry.update(effective_value=effective[entry["name"]], effective_source="running_companion")
+
     return {
         "config_path": str(local_env_path),
         "config_present": text is not None,
@@ -156,10 +168,7 @@ def build_node_env_response(*, running_hw_id=None, include_hidden: bool = False)
         "revision": binding.revision(local_env_path, target, text, registry) if binding else None,
         "registry_version": registry.version,
         "registry_hash": registry.content_hash,
-        "values": [
-            build_env_value_payload(entry, values, group_label=registry.group_label(entry.domain))
-            for entry in registry.list_entries(scope="node", include_hidden=include_hidden)
-        ],
+        "values": entries,
         "unknown_keys": classified["unknown"],
         "deprecated_keys": classified["deprecated"],
         "summary": summary,

@@ -242,7 +242,7 @@
 .environments-page__dialog-panel {
   background: var(--color-bg-primary);
   border: var(--operator-card-border);
-  border-radius: var(--border-radius-xl);
+  border-radius: var(--border-radius-sm);
   box-shadow: var(--shadow-xl);
   color: var(--color-text-primary);
   display: flex;
@@ -265,26 +265,21 @@
 
 .environments-page__dialog-panel header > span {
   align-items: center;
-  background: var(--operator-control-background);
-  border: var(--operator-control-border);
-  border-radius: var(--border-radius-lg);
   color: var(--color-primary);
   display: inline-flex;
   flex: 0 0 auto;
-  height: var(--button-icon-size-base);
-  justify-content: center;
-  width: var(--button-icon-size-base);
 }
 
-.environments-page__dialog-panel header > div {
+.environments-page__dialog-panel header > strong {
   flex: 1 1 auto;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .environments-page__dialog-panel header button {
   background: var(--operator-control-background);
   border: var(--operator-control-border);
-  border-radius: var(--border-radius-full);
+  border-radius: var(--border-radius-sm);
   color: var(--color-text-secondary);
   cursor: pointer;
   font-size: var(--font-size-lg);
@@ -292,19 +287,30 @@
   width: var(--button-icon-size-sm);
 }
 
-.environments-page__dialog-panel dl {
+.environments-page__readback {
   display: grid;
-  gap: var(--spacing-sm);
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--spacing-base);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-block: var(--operator-card-border);
+  padding-block: var(--spacing-sm);
+  font-variant-numeric: tabular-nums;
   margin: 0;
 }
 
-.environments-page__dialog-panel dl div {
-  background: var(--color-surface-inset);
-  border: var(--operator-card-border);
-  border-radius: var(--border-radius-md);
-  min-width: 0;
-  padding: var(--spacing-sm);
+.environments-page__setting-details summary {
+  cursor: pointer;
+  color: var(--color-text-secondary);
+}
+
+.environments-page__setting-details dl div {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--spacing-sm);
+}
+
+.environments-page__setting-details dd {
+  margin: 0;
 }
 
 .environments-page__dialog-panel dt {
@@ -325,6 +331,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--spacing-xs);
+  margin-top: var(--spacing-sm);
 }
 
 .environments-page__dialog-panel p {
@@ -451,7 +458,6 @@
     flex-basis: 100%;
   }
 
-  .environments-page__dialog-panel dl,
   .environments-page__node-planner-controls {
     grid-template-columns: 1fr;
   }

@@ -86,6 +86,45 @@ def test_management_router_proxies_single_node_env(monkeypatch):
     assert data["config_present"] is True
 
 
+@pytest.mark.parametrize("native_id, revision, expected_status, retains", [
+    ("2", "native-rev", 200, True),
+    ("2", None, 200, False),
+    ("2", "   ", 200, False),
+    (None, None, 200, False),
+    ("1", "native-rev", 409, False),
+])
+def test_management_preserves_docs_cache_readback_only_for_verified_native_target(
+    monkeypatch, native_id, revision, expected_status, retains
+):
+    from src.settings.env_status import build_env_value_payload
+    from src.settings.env_registry import load_env_registry
+
+    keys = ("MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS",
+            "MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES", "MDS_LOG_LEVEL")
+    registry = load_env_registry()
+    entries = [build_env_value_payload(registry.require(key), {}) for key in keys]
+    entries[0].update(effective_value="0.5", effective_source="running_companion")
+    entries[2].update(effective_value="DEBUG", effective_source="running_companion")
+
+    async def fake_proxy(*args, **kwargs):
+        return "http://192.0.2.20:7070/api/v1/system/env", {
+            "hw_id": native_id, "revision": revision, "values": entries,
+        }
+
+    monkeypatch.setattr(management_module, "_proxy_node_env_request", fake_proxy)
+    app = FastAPI()
+    app.include_router(create_management_router(_make_deps()))
+    with TestClient(app) as client:
+        response = client.get("/api/v1/system/env/fleet/nodes/2")
+    assert response.status_code == expected_status
+    if expected_status == 200:
+        values = response.json()["values"]
+        assert response.json()["revision"] == (revision if retains else None)
+        assert values[0]["effective_value"] == ("0.5" if retains else None)
+        assert values[0]["effective_source"] == ("running_companion" if retains else None)
+        assert all(row["effective_value"] is None for row in values[1:])
+
+
 def test_management_router_proxies_single_node_env_update(monkeypatch):
     deps = _make_deps()
     app = FastAPI()

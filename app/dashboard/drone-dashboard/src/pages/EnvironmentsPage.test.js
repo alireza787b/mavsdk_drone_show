@@ -746,6 +746,12 @@ describe('EnvironmentsPage', () => {
     expect(within(editor).getByRole('spinbutton', { name: 'Value' })).toHaveValue(30);
     expect(within(editor).getByRole('spinbutton', { name: 'Value' })).toHaveAccessibleDescription('Greater than 0');
     expect(within(editor).getByText('40.0 (process)')).toBeInTheDocument();
+    expect(within(editor).getByText('Saved')).toBeVisible();
+    expect(within(editor).getByText('Running')).toBeVisible();
+    expect(within(editor).getByText(timeoutEntry.name)).not.toBeVisible();
+    fireEvent.click(within(editor).getByText('Details'));
+    expect(within(editor).getByText(timeoutEntry.name)).toBeVisible();
+    expect(within(editor).getByRole('link', { name: 'Guide' })).toBeVisible();
     fireEvent.click(within(editor).getByRole('button', { name: 'Review changes' }));
 
     const review = await screen.findByRole('dialog', { name: 'Review ground station settings' });
@@ -1045,6 +1051,49 @@ describe('EnvironmentsPage', () => {
     expect(mockGetFleetNodeEnvResponse.mock.calls.map(([id]) => id)).toEqual(['1', '2', '2']);
     expect(mockPatchFleetNodeEnvResponse).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test.each([
+    ['DEBUG', 'node-1-v2', 'Saved values match the review'],
+    ['INFO', 'node-1-v3', 'Saved values differ from the review'],
+    ['DEBUG', null, 'Save unconfirmed'],
+    [null, null, 'Save unconfirmed'],
+  ])('reads back an uncertain node save once, without resending it (%s, %s)', async (saved, revision, title) => {
+    await openNodes();
+    importNodeProfile({ MDS_LOG_LEVEL: 'DEBUG' });
+    const dialog = await screen.findByRole('dialog', { name: 'Review settings for Aircraft 1' });
+    mockPatchFleetNodeEnvResponse.mockRejectedValueOnce({ response: { status: 504 } });
+    if (saved === null) {
+      mockGetFleetNodeEnvResponse.mockRejectedValueOnce(new Error('Offline'));
+    } else {
+      mockGetFleetNodeEnvResponse.mockResolvedValueOnce({ data: {
+        ...nodeEnvPayload, revision, values: [{ ...nodeLog, value: saved }],
+      } });
+    }
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save selected changes' }));
+    expect(await screen.findByText(`${title} for Aircraft 1`)).toBeVisible();
+    expect(mockGetFleetNodeEnvResponse.mock.calls.map(([id]) => id)).toEqual(['1', '1']);
+    expect(mockPatchFleetNodeEnvResponse).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('a late readback after a lost save reply cannot report a result on another aircraft', async () => {
+    let finish;
+    reportedNodes();
+    await openNodes();
+    importNodeProfile({ MDS_LOG_LEVEL: 'DEBUG' });
+    const dialog = await screen.findByRole('dialog', { name: 'Review settings for Aircraft 1' });
+    mockPatchFleetNodeEnvResponse.mockRejectedValueOnce(new Error('Connection closed'));
+    mockGetFleetNodeEnvResponse.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save selected changes' }));
+    await waitFor(() => expect(finish).toBeDefined());
+    pickNode('2');
+    await screen.findByText('Log level');
+    await act(async () => finish({ data: {
+      ...nodeEnvPayload, revision: 'later', values: [{ ...nodeLog, value: 'DEBUG' }],
+    } }));
+    expect(screen.queryByText(/Saved values match|Saved values differ|Save unconfirmed/i)).not.toBeInTheDocument();
+    expect(mockPatchFleetNodeEnvResponse.mock.calls.map(([id]) => id)).toEqual(['1', '1']);
   });
 
   test.each([

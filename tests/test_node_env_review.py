@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -31,7 +32,7 @@ def companion(tmp_path, monkeypatch):
     monkeypatch.setenv("MDS_NODE_IDENTITY_FILE", str(manifest))
     running = {"hw_id": 11}
     app = FastAPI()
-    app.include_router(create_node_env_router(lambda: running["hw_id"]))
+    app.include_router(create_node_env_router(lambda: running["hw_id"], running_params=lambda: running.get("params")))
     yield SyncASGITestClient(app), path, manifest, running
     reset_preloaded_local_env_state()
 
@@ -55,6 +56,34 @@ def test_operator_view_get_includes_searchable_advanced_settings_for_this_node(c
     assert entries["MDS_LOG_LEVEL"].get("params_attribute") is None
     assert all(item["scope"] == "node" and item["ui_visibility"] != "hidden" for item in entries.values())
     assert "MDS_GCS_API_PORT" not in entries
+    assert all(item["effective_value"] is None for item in entries.values())
+
+
+@pytest.mark.parametrize("age, capacity, expected", [
+    (0, 0, ("14", "4")),
+    (0.01, -1, ("0.041666666666666664", "1")),
+    ("bad", 1.5, ("14", "4")),
+    (0.5, 2, ("0.5", "2")),
+])
+def test_docs_cache_readback_uses_serving_params_not_disk(companion, monkeypatch, age, capacity, expected):
+    client, path, _, running = companion
+    ttl = "MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS"
+    maximum = "MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES"
+    running["params"] = SimpleNamespace(
+        PX4_PARAMETER_METADATA_CACHE_TTL_DAYS=age,
+        PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES=capacity,
+    )
+    path.write_text(f"{ttl}=50\n{maximum}=8\n")
+    monkeypatch.setenv(ttl, "60")
+    monkeypatch.setenv(maximum, "9")
+    entries = {item["name"]: item for item in client.get(DRONE_ENV_ROUTE).json()["values"]}
+    assert (entries[ttl]["value"], entries[maximum]["value"]) == ("50", "8")
+    assert (entries[ttl]["effective_value"], entries[maximum]["effective_value"]) == expected
+    assert all(entries[key]["effective_source"] == "running_companion" for key in (ttl, maximum))
+    assert all(entry["effective_value"] is None for key, entry in entries.items() if key not in (ttl, maximum))
+    running["hw_id"] = 12
+    entries = client.get(DRONE_ENV_ROUTE).json()["values"]
+    assert all(entry["effective_value"] is None for entry in entries)
 
 
 def test_native_review_partial_save_keeps_baseline_secret_and_default_distinct(companion):

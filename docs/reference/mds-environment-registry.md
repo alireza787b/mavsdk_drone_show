@@ -137,6 +137,12 @@ A single ground station edit uses the same review. The dashboard saves only the 
 2. Compare the saved and proposed values. Leave checked only the changes you want on this aircraft. The source aircraft ID in an exported profile identifies where it came from. The selected receiver appears in the review.
 3. Choose **Save selected changes**. Reopen the aircraft settings to verify what its local service configuration contains. Any required service restart is a separate step. An aircraft that cannot supply a verified revision can still be inspected.
 
+If a save reply is lost, the dashboard reads the selected aircraft once. **Saved values match the review** means the aircraft's settings file contains all selected values. If the values differ, review the latest values before saving again. **Save unconfirmed** means a verified comparison was unavailable. Refresh when the aircraft is reachable. The dashboard sends a new write only after an operator reviews and saves again.
+
+Open **Cached description files** or **Description cache age (days)** to compare **Saved** with **Running** on a companion that reports both. For example, immediately after saving seven files the running service can still show four. After restarting the companion service, refresh and reopen the same setting to verify the value it now uses.
+
+![Cached description files on a test companion showing seven saved and four running](../assets/operator-workspaces/node-settings-readback.png)
+
 ![Aircraft settings review with two logging settings and one selected change](../assets/operator-workspaces/node-settings-review.png)
 
 The GCS resolves the hardware ID using the configured address where available. Enrollment owns address changes. The companion checks its running and configured identities and the baseline when it writes. A concurrent edit, conflicting identity or reassigned address requires a fresh review. Check **Enrollment** if the address reports another aircraft.

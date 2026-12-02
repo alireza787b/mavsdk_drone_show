@@ -42,6 +42,7 @@ from schemas import (
     RuntimeStatusResponse,
 )
 from src.drone_api_routes import DRONE_ENV_ROUTE
+from src.px4_params.catalog import DOCS_CACHE_AGE_KEY, DOCS_CACHE_CAPACITY_KEY
 from src.settings.node_env_api import DroneEnvReviewRequest, DroneEnvUpdateRequest
 from src.settings.env_files import (
     EnvFileBindingError, env_assignments, env_file_revision, locked_env_target, persist_env_updates, publish_env_text, read_env_assignments,
@@ -1052,8 +1053,16 @@ def create_management_router(deps: Any) -> APIRouter:
             summary_id = _normalize_hw_id((payload.get("summary") or {}).get("hw_id"))
             if any(value and value != hw_id for value in (native_id, summary_id)):
                 raise HTTPException(status_code=409, detail=f"The address for HW {hw_id} belongs to another aircraft. Review enrollment.")
+            revision = payload.get("revision")
+            verified_revision = revision if native_id and isinstance(revision, str) and revision.strip() else None
+            for entry in payload.get("values", []):
+                if (not verified_revision
+                        or entry.get("secret") or entry.get("name") not in {DOCS_CACHE_AGE_KEY, DOCS_CACHE_CAPACITY_KEY}
+                        or entry.get("effective_source") != "running_companion"):
+                    entry.pop("effective_value", None)
+                    entry.pop("effective_source", None)
             return FleetRuntimeEnvNodeResponse(
-                **{**payload, "hw_id": hw_id, "revision": payload.get("revision") if native_id else None},
+                **{**payload, "hw_id": hw_id, "revision": verified_revision},
                 endpoint=endpoint,
                 reachable=True,
             )

@@ -50,6 +50,20 @@ def load_px4_param_catalog_index(params: Any) -> dict[str, Px4ParamCatalogEntry]
     return _load_catalog_from_path(str(catalog_path), stat.st_mtime_ns)
 
 
+DOCS_CACHE_AGE_KEY = "MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS"
+DOCS_CACHE_CAPACITY_KEY = "MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES"
+
+
+def docs_cache_policy(params: Any) -> tuple[int | float, int]:
+    """Effective local documentation-cache age and file-count limits."""
+    age = shipped_setting(DOCS_CACHE_AGE_KEY)
+    capacity = shipped_setting(DOCS_CACHE_CAPACITY_KEY)
+    # Older local.env files can contain zero (inherit) or values below the supported floor.
+    ttl_days = max(age.minimum, _coerce_number(getattr(params, age.params_attribute, None)) or age.default)
+    max_entries = max(capacity.minimum, _coerce_int(getattr(params, capacity.params_attribute, None)) or capacity.default)
+    return ttl_days, max_entries
+
+
 def load_px4_docs_reference_catalog_index(params: Any) -> dict[str, Px4ParamCatalogEntry]:
     """Load optional official PX4 docs metadata with bounded local caching.
 
@@ -73,13 +87,9 @@ def load_px4_docs_reference_catalog_index(params: Any) -> dict[str, Px4ParamCata
     cache_dir = _safe_cache_dir(
         getattr(params, "PX4_PARAMETER_METADATA_CACHE_DIR", "~/.cache/mds/px4-param-docs")
     )
-    age = shipped_setting("MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS")
-    capacity = shipped_setting("MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES")
-    # Older local.env files can contain zero (inherit) or values below the supported floor.
-    ttl_days = max(age.minimum, _coerce_number(getattr(params, age.params_attribute, None)) or age.default)
+    ttl_days, max_entries = docs_cache_policy(params)
     timeout_raw = _coerce_number(getattr(params, "PX4_PARAMETER_METADATA_FETCH_TIMEOUT_SEC", 2.5)) or 2.5
     timeout_sec = max(0.5, float(timeout_raw))
-    max_entries = max(capacity.minimum, _coerce_int(getattr(params, capacity.params_attribute, None)) or capacity.default)
     cache_path = _docs_cache_path(cache_dir, version, url)
 
     cached = _load_docs_cache_file(cache_path)

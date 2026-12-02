@@ -227,10 +227,7 @@ function EnvEntryDialog({ entry, configPath, readOnly, busy, onSave, onClose }) 
       >
         <header>
           <span>{canEdit ? <FaSlidersH aria-hidden="true" /> : <FaInfoCircle aria-hidden="true" />}</span>
-          <div>
-            <strong>{entry.title}</strong>
-            <code>{entry.name}</code>
-          </div>
+          <strong>{entry.title}</strong>
           <button type="button" onClick={onClose} disabled={busy} aria-label="Close environment editor">×</button>
         </header>
         {canEdit ? (
@@ -242,35 +239,27 @@ function EnvEntryDialog({ entry, configPath, readOnly, busy, onSave, onClose }) 
             {reason ? <small>{reason}</small> : null}
           </div>
         )}
-        <dl>
-          {!entry.secret && (
-            <>
-              <div><dt>Saved</dt><dd>{savedSetting(entry)}</dd></div>
-              {entry.default != null && <div><dt>Default</dt><dd>{settingValue(entry.default, entry)}</dd></div>}
-              <RunningSetting entry={entry} />
-            </>
-          )}
-          <div>
-            <dt>Type</dt>
-            <dd>{entry.value_type}</dd>
+        {!entry.secret && (
+          <dl className="environments-page__readback">
+            <div><dt>Saved</dt><dd>{savedSetting(entry)}</dd></div>
+            <RunningSetting entry={entry} />
+          </dl>
+        )}
+        <details className="environments-page__setting-details">
+          <summary>Details</summary>
+          <dl>
+            <div><dt>Setting</dt><dd><code>{entry.name}</code></dd></div>
+            {!entry.secret && entry.default != null && <div><dt>Default</dt><dd>{settingValue(entry.default, entry)}</dd></div>}
+            <div><dt>Type</dt><dd>{entry.value_type}</dd></div>
+            <div><dt>Source</dt><dd>{configPath || entry.source_of_truth}</dd></div>
+            <div><dt>Apply</dt><dd>{entry.apply_action}</dd></div>
+          </dl>
+          {entry.notes ? <p>{entry.notes}</p> : null}
+          <div className="environments-page__dialog-docs">
+            <DocsLink doc={{ label: 'Registry', docPath: buildEnvEntryDocPath(entry) }} />
+            <DocsLink doc={{ label: 'Guide', docPath: entry.docs }} />
           </div>
-          <div>
-            <dt>Source</dt>
-            <dd>{configPath || entry.source_of_truth}</dd>
-          </div>
-          <div>
-            <dt>Apply</dt>
-            <dd>{entry.apply_action}</dd>
-          </div>
-          <div>
-            <dt>Docs</dt>
-            <dd className="environments-page__dialog-docs">
-              <DocsLink doc={{ label: 'Registry', docPath: buildEnvEntryDocPath(entry) }} compact />
-              <DocsLink doc={{ label: 'Guide', docPath: entry.docs }} compact />
-            </dd>
-          </div>
-        </dl>
-        {entry.notes ? <p>{entry.notes}</p> : null}
+        </details>
         <footer>
           <button type="button" className="operator-button operator-button--ghost" onClick={onClose} disabled={busy}>
             {canEdit ? 'Cancel' : 'Close'}
@@ -504,6 +493,7 @@ export default function EnvironmentsPage() {
       if (!preserveNotice) {
         setNotice(null);
       }
+      return response.data;
     } catch (error) {
       if (request !== nodeRead.current) return;
       setSelectedNodeEnv(null);
@@ -512,6 +502,7 @@ export default function EnvironmentsPage() {
         nodeKey: hwId, title: 'Settings unavailable',
         detail: normalizeError(error, 'Could not reach the selected drone env API.'),
       });
+      return null;
     } finally {
       if (request === nodeRead.current) setNodeEnvLoading(false);
     }
@@ -619,6 +610,30 @@ export default function EnvironmentsPage() {
     ? loadNodeEnv(target.nodeKey, { preserveNotice: true })
     : refresh({ preserveNotice: true });
 
+  const checkUnconfirmedSave = async (target, updates) => {
+    setReview(null);
+    const snapshot = await reloadTarget(target);
+    if (target.epoch !== targetEpoch.current || snapshot === undefined) return;
+    const rows = new Map((Array.isArray(snapshot?.values) ? snapshot.values : []).map((row) => [row.name, row]));
+    const comparable = typeof snapshot?.revision === 'string' && snapshot.revision.trim() &&
+      snapshot.config_path === target.path && Object.keys(updates).every((name) => {
+        const row = rows.get(name);
+        return row && !row.secret && typeof row.value_present === 'boolean';
+      });
+    if (!comparable) {
+      setNotice({ nodeKey: target.nodeKey, tone: 'warning', title: 'Save unconfirmed',
+        detail: 'Refresh aircraft settings before trying again.' });
+      return;
+    }
+    const matches = Object.entries(updates).every(([name, after]) => {
+      const row = rows.get(name);
+      return row.value_present && row.value === after;
+    });
+    setNotice({ nodeKey: target.nodeKey, tone: matches ? 'info' : 'warning',
+      title: matches ? 'Saved values match the review' : 'Saved values differ from the review',
+      detail: matches ? null : 'Review the current values before saving again.' });
+  };
+
   const handleReviewError = async (error, title, target) => {
     if (target.epoch !== targetEpoch.current) return;
     setEditingEntry(null);
@@ -707,7 +722,13 @@ export default function EnvironmentsPage() {
       reportSaved(data, review.aircraftLabel);
       await reloadTarget(review);
     } catch (error) {
-      await handleReviewError(error, 'Settings save failed', review);
+      if (review.epoch !== targetEpoch.current) return;
+      const status = error?.response?.status;
+      if (review.nodeKey && (status == null || status === 408 || status >= 500)) {
+        await checkUnconfirmedSave(review, updates);
+      } else {
+        await handleReviewError(error, 'Settings save failed', review);
+      }
     } finally {
       if (review.epoch === targetEpoch.current) setBusy(false);
     }
@@ -892,7 +913,7 @@ export default function EnvironmentsPage() {
         aria-label="Import selected drone env profile file"
       />
       {notice ? (
-        <OperatorNotice tone={notice.tone} title={notice.nodeKey && selectedNode ? `${notice.title} for ${selectedNode.label}` : notice.title} icon={notice.tone === 'danger' ? <FaExclamationTriangle /> : <FaCheckCircle />}>
+        <OperatorNotice tone={notice.tone} title={notice.nodeKey && selectedNode ? `${notice.title} for ${selectedNode.label}` : notice.title} icon={notice.tone === 'success' ? <FaCheckCircle /> : undefined}>
           {notice.detail}
         </OperatorNotice>
       ) : null}

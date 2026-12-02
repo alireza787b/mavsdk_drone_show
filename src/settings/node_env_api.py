@@ -45,6 +45,8 @@ class DroneEnvEntryResponse(BaseModel):
     source_of_truth: str
     value_type: str
     value: Optional[Any] = None
+    effective_value: Optional[str] = None
+    effective_source: Optional[str] = None
     value_present: bool
     secret: bool
     secret_configured: bool = False
@@ -114,14 +116,17 @@ class DroneEnvReviewResponse(DroneEnvUpdateResponse):
     changes: list[DroneEnvChange]
 
 
-def create_node_env_router(running_hw_id: Callable[[], int | str | None]) -> APIRouter:
+def create_node_env_router(running_hw_id: Callable[[], int | str | None], *, running_params: Callable[[], Any] | None = None) -> APIRouter:
     router = APIRouter()
 
     @router.get(DRONE_ENV_ROUTE, response_model=DroneEnvResponse)
     def get_node_env(include_hidden: bool = False):
         """Inspect the settings and measured identity on this companion."""
         try:
-            return build_node_env_response(running_hw_id=running_hw_id(), include_hidden=include_hidden)
+            return build_node_env_response(
+                running_hw_id=running_hw_id(), include_hidden=include_hidden,
+                running_params=running_params() if running_params else None,
+            )
         except (EnvRegistryError, OSError, ValueError) as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 

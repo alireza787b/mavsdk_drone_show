@@ -3,8 +3,9 @@ import { ConfirmDialog } from '../ui';
 import { inheritedLabel, settingValue } from '../../utilities/environmentSettings';
 
 export function RunningSetting({ entry }) {
+  const source = entry.effective_source === 'running_companion' ? null : entry.effective_source;
   return entry.effective_value == null || entry.secret ? null : (
-    <div><dt>Running</dt><dd>{settingValue(entry.effective_value, entry)}{entry.effective_source && ` (${entry.effective_source})`}</dd></div>
+    <div><dt>Running</dt><dd>{settingValue(entry.effective_value, entry)}{source && ` (${source})`}</dd></div>
   );
 }
 

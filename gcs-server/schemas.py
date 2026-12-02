@@ -1949,11 +1949,12 @@ class RuntimeEnvEntryResponse(BaseModel):
     deprecated: bool = Field(False, description="Whether the key is deprecated")
     replacement: Optional[str] = Field(None, description="Replacement key when deprecated")
     notes: str = Field("", description="Operational notes")
+    effective_value: Optional[str] = Field(None, description="Value observed through the running consumer")
+    effective_source: Optional[str] = Field(None, description="Origin reported by the running consumer")
 
 
 class GCSRuntimeEnvEntryResponse(RuntimeEnvEntryResponse):
-    effective_value: Optional[str] = Field(None, description="Value observed through the running GCS consumer")
-    effective_source: Optional[str] = Field(None, description="Origin reported by the running consumer")
+    """Ground station settings response row retained for existing API clients."""
 
 
 class GCSRuntimeEnvResponse(BaseModel):
