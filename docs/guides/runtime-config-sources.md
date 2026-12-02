@@ -32,7 +32,8 @@ handled separately from normal desired state, see
 | GCS command lifecycle state | `MDS_GCS_COMMAND_STATE_DIR` | Host-local SQLite/WAL journal and callback key; persistent and never git-tracked |
 | GCS dashboard/API auth | `/etc/mds/gcs.env` + `/etc/mds/auth/*` | Config flags in env; user/token/session secrets in root-owned local files |
 | Supervisor-safe launcher home | `MDS_USER_HOME` process override | Optional fallback only when a minimal supervisor does not provide a trustworthy `HOME`; resolved paths stay shell-local and are not another persisted setting |
-| Dashboard build/runtime hints | `app/dashboard/drone-dashboard/.env` | Mapbox token, React dev port, and optional `REACT_APP_MDS_SERVER_URL` for split-host deployments |
+| Installed dashboard | `MDS_DASHBOARD_ENV_FILE` in the GCS host environment | Station-owned API host, API ports, public Mapbox token and provider. Restart the dashboard and reload the browser after editing. [GCS setup](gcs-setup.md#application-configuration) |
+| Standalone React development | `app/dashboard/drone-dashboard/.env` | Build-time defaults for a developer running npm directly. |
 | Node runtime overrides | `/etc/mds/local.env` | `MDS_HW_ID`, `MDS_MODE`, GCS routing, repo/branch/auth/connectivity overrides for that node |
 | Node identity metadata | `/etc/mds/node_identity.json` | Canonical structured node identity/reporting metadata |
 | Fallback runtime policy | `src/params.py` | Runtime policy and final code defaults only |

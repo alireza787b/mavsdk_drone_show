@@ -18,12 +18,19 @@ import gzip
 import hashlib
 import io
 import mimetypes
+import os
 import posixpath
 from functools import lru_cache
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+
+
+if __package__:
+    from .managed_dashboard import CONFIG_PATH, bound_runtime_script, require_runtime_support
+else:
+    from managed_dashboard import CONFIG_PATH, bound_runtime_script, require_runtime_support
 
 
 COMPRESSIBLE_SUFFIXES = {".css", ".html", ".js", ".json", ".map", ".svg", ".txt"}
@@ -42,7 +49,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 class SPARequestHandler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, directory: str, **kwargs):
+    def __init__(self, *args, directory: str, runtime_config: bytes | None = None, **kwargs):
+        self._runtime_config = runtime_config
         self._cache_request_path = "/"
         self._translated_request_path = ""
         self._response_code = 200
@@ -50,6 +58,16 @@ class SPARequestHandler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=directory, **kwargs)
 
     def send_head(self):
+        if self._runtime_config is not None and self._normalized_request_path(self.path) == CONFIG_PATH:
+            self._cache_request_path = CONFIG_PATH
+            self._translated_request_path = ""
+            self._vary_accept_encoding = False
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(self._runtime_config)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            return io.BytesIO(self._runtime_config)
         if self._normalized_request_path(self.path) == "/":
             original_path = self.path
             self.path = "/index.html"
@@ -179,6 +197,8 @@ class SPARequestHandler(SimpleHTTPRequestHandler):
 
     def _cache_control_for_request(self) -> str:
         request_path = self._translated_request_path or self._cache_request_path or "/"
+        if request_path == CONFIG_PATH:
+            return "no-store"
         if self._response_code >= 400:
             return HTML_CACHE_HEADER
         if request_path in {"/", "/index.html"}:
@@ -216,7 +236,14 @@ def main() -> int:
     if not directory.is_dir():
         raise SystemExit(f"Build directory not found: {directory}")
 
-    handler = partial(SPARequestHandler, directory=str(directory))
+    runtime_config = None
+    if "MDS_DASHBOARD_ENV_FILE" in os.environ:
+        try:
+            require_runtime_support(directory)
+            runtime_config = bound_runtime_script(directory)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"Dashboard: {exc}") from exc
+    handler = partial(SPARequestHandler, directory=str(directory), runtime_config=runtime_config)
     server = ThreadingHTTPServer((args.host, args.port), handler)
     print(f"Serving SPA build from {directory} on http://{args.host}:{args.port}")
     try:

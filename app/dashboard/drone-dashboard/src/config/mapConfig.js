@@ -1,18 +1,20 @@
 // src/config/mapConfig.js
 // Shared map configuration constants for dual-provider (Mapbox + Leaflet) system
 
+import { readDashboardSetting } from './dashboardSettings';
+
 export const MAP_PROVIDERS = {
   MAPBOX: 'mapbox',
   LEAFLET: 'leaflet',
 };
 
-export const DEFAULT_PROVIDER = MAP_PROVIDERS.MAPBOX;
+const providerPreference = readDashboardSetting('REACT_APP_MAP_PROVIDER', process.env.REACT_APP_MAP_PROVIDER);
+export const DEFAULT_PROVIDER = providerPreference.toLowerCase() === MAP_PROVIDERS.LEAFLET
+  ? MAP_PROVIDERS.LEAFLET : MAP_PROVIDERS.MAPBOX;
 
-export const MAPBOX_TOKEN =
-  process.env.REACT_APP_MAPBOX_ACCESS_TOKEN ||
-  process.env.REACT_APP_MAPBOX_TOKEN ||
-  process.env.REACT_APP_MAP_TOKEN ||
-  '';
+const token = readDashboardSetting('REACT_APP_MAPBOX_ACCESS_TOKEN',
+  process.env.REACT_APP_MAPBOX_ACCESS_TOKEN || process.env.REACT_APP_MAPBOX_TOKEN || process.env.REACT_APP_MAP_TOKEN);
+export const MAPBOX_TOKEN = DEFAULT_PROVIDER === MAP_PROVIDERS.LEAFLET || /^sk\./i.test(token) ? '' : token;
 
 export const TILE_LAYERS = {
   osm: {

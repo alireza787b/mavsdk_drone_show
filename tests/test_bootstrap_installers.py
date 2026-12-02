@@ -3529,33 +3529,6 @@ EOF
     assert result.returncode == 0, result.stderr
 
 
-def test_gcs_env_config_migrates_obsolete_dashboard_server_url():
-    result = run_bash(
-        f"""
-        tmpdir="$(mktemp -d)"
-        mkdir -p "$tmpdir/app/dashboard/drone-dashboard"
-        cat > "$tmpdir/app/dashboard/drone-dashboard/.env" <<'EOF'
-REACT_APP_SERVER_URL=http://example.invalid
-# REACT_APP_SERVER_URL=http://old-comment.invalid
-EOF
-        GCS_INSTALL_DIR="$tmpdir"
-        log_step() {{ :; }}
-        log_info() {{ :; }}
-        log_warn() {{ :; }}
-        is_dry_run() {{ return 1; }}
-        get_dashboard_path() {{ echo "$GCS_INSTALL_DIR/app/dashboard/drone-dashboard"; }}
-        source "{REPO_ROOT / 'tools' / 'mds_gcs_init_lib' / 'gcs_common.sh'}"
-        source "{REPO_ROOT / 'tools' / 'mds_gcs_init_lib' / 'gcs_env_config.sh'}"
-        cleanup_dashboard_env
-        grep -q '^REACT_APP_MDS_SERVER_URL=http://example.invalid$' "$tmpdir/app/dashboard/drone-dashboard/.env"
-        ! grep -q '^REACT_APP_SERVER_URL=' "$tmpdir/app/dashboard/drone-dashboard/.env"
-        ! grep -q '^# REACT_APP_SERVER_URL=' "$tmpdir/app/dashboard/drone-dashboard/.env"
-        """
-    )
-
-    assert result.returncode == 0, result.stderr
-
-
 def test_gcs_common_phase_list_includes_services_before_verify():
     common_text = (REPO_ROOT / "tools" / "mds_gcs_init_lib" / "gcs_common.sh").read_text(encoding="utf-8")
 

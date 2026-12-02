@@ -437,6 +437,25 @@ run_phase() {
     if [[ "$RESUME" == "true" ]]; then
         local status
         status=$(gcs_state_get_phase "$phase")
+        # A predecessor installer could complete these phases inside the checkout.
+        if [[ "$status" == completed && "$phase" == env_config && "${SKIP_ENV_CONFIG:-false}" != true ]]; then
+            if [[ ! -f "$GCS_CONFIG_FILE" ]]; then
+                status=pending
+            elif ! get_existing_gcs_env_value MDS_DASHBOARD_ENV_FILE >/dev/null; then
+                local GCS_DASHBOARD_BINDING=""
+                configure_dashboard_env && activate_missing_dashboard_binding || return 1
+            else
+                local settings
+                settings=$(get_dashboard_env_path) && run_as_gcs_dashboard_user env MDS_DASHBOARD_ENV_FILE="$settings" \
+                    python3 -B "$GCS_SCRIPT_DIR/../managed_dashboard.py" check-config || {
+                    log_error "The installed dashboard settings could not be reopened."
+                    return 1
+                }
+            fi
+        fi
+        if [[ "$status" == completed && "$phase" == nodejs_env && "${SKIP_NODEJS_ENV:-false}" != true && "${SKIP_ENV_CONFIG:-false}" != true ]]; then
+            managed_installer_dashboard locate >/dev/null 2>&1 || status=pending
+        fi
         if [[ "$status" == "completed" && ( "$phase" != env_config || -f "$GCS_CONFIG_FILE" ) ]]; then
             if [[ "$phase" == env_config ]]; then
                 verify_first_station_config || { log_error "Saved station configuration could not be verified."; return 1; }
@@ -723,5 +742,6 @@ main() {
     fi
 }
 
-# Run main function
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

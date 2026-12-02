@@ -1480,6 +1480,28 @@
       "owner": "platform"
     },
     {
+      "name": "MDS_DASHBOARD_ENV_FILE",
+      "title": "Station dashboard settings file",
+      "scope": "gcs",
+      "domain": "frontend",
+      "source_of_truth": "Host-local GCS environment",
+      "value_type": "path",
+      "default": "",
+      "secret": false,
+      "editable": false,
+      "ui_visibility": "advanced",
+      "restart_required": "gcs",
+      "apply_action": "manual",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/gcs-setup.md",
+      "consumers": ["tools/spa_static_server.py", "app/linux_dashboard_start.sh", "tools/run_gcs_dashboard_service.sh"],
+      "notes": "The installer binds dashboard.env beside gcs.env. It contains public browser connection and map settings for this station. Blank ports inherit service port settings at startup.",
+      "owner": "frontend"
+    },
+    {
       "name": "MDS_DASHBOARD_PORT",
       "title": "Dashboard port",
       "scope": "gcs",

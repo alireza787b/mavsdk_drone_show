@@ -146,41 +146,21 @@ verify_python_env() {
 
 # Verify Node.js environment
 verify_nodejs_env() {
-    local dashboard_path
-    dashboard_path=$(get_dashboard_path)
-
-    log_step "Verifying Node.js environment..."
-
     if is_dry_run; then
-        echo -e "  ${DIM}[DRY-RUN] Would verify Node.js environment${NC}"
+        log_info "Would verify the installed dashboard"
         return 0
     fi
-
-    local node_version
-    node_version=$(get_node_version)
-    local npm_version
-    npm_version=$(get_npm_version)
-
-    echo -e "    Node.js: ${GREEN}v${node_version}${NC}"
-    echo -e "    npm: ${GREEN}v${npm_version}${NC}"
-
-    if [[ -d "${dashboard_path}/node_modules" ]]; then
-        local pkg_count
-        pkg_count=$(find "${dashboard_path}/node_modules" -maxdepth 1 -type d | wc -l)
-        echo -e "    Modules: ${GREEN}${pkg_count} packages installed${NC}"
-    else
-        echo -e "    Modules: ${YELLOW}Not installed${NC}"
+    if [[ "${SKIP_NODEJS_ENV:-false}" == true ]]; then
+        log_info "Dashboard build verification skipped (--skip-nodejs-env)"
+        return 0
     fi
-
-    # Check for build
-    if [[ -d "${dashboard_path}/build" ]]; then
-        echo -e "    Build: ${GREEN}Production build available${NC}"
-    else
-        echo -e "    Build: ${DIM}Development mode only${NC}"
+    if [[ "${SKIP_ENV_CONFIG:-false}" == true ]] && ! get_existing_gcs_env_value MDS_DASHBOARD_ENV_FILE >/dev/null; then
+        verify_node_modules
+        return
     fi
-
-    log_success "Node.js environment verified"
-    return 0
+    local build
+    build=$(managed_installer_dashboard locate) || return 1
+    log_success "Verified dashboard build at $build"
 }
 
 # Test backend import
@@ -403,7 +383,10 @@ run_verify_phase() {
 
     verify_repository || ((errors++))
     verify_python_env || ((errors++))
-    verify_nodejs_env || ((errors++))
+    if ! verify_nodejs_env; then
+        gcs_state_set_value "verified" "false"
+        return 1
+    fi
     if ! verify_backend; then
         gcs_state_set_value "verified" "false"
         return 1

@@ -18,10 +18,6 @@ _MDS_GCS_NODEJS_ENV_LOADED=1
 readonly GCS_DASHBOARD_SUBDIR="app/dashboard/drone-dashboard"
 readonly GCS_NPM_ALLOW_INSTALL_FALLBACK="${MDS_ALLOW_NPM_INSTALL_FALLBACK:-false}"
 
-# =============================================================================
-# DASHBOARD PATH
-# =============================================================================
-
 # Get the dashboard directory path
 get_dashboard_path() {
     local install_dir="${GCS_INSTALL_DIR:-$(pwd)}"
@@ -209,17 +205,7 @@ build_dashboard() {
 # MAIN PHASE RUNNER
 # =============================================================================
 
-run_nodejs_env_phase() {
-    print_phase_header "7" "Node.js Environment" "9"
-
-    # Check skip flag
-    if [[ "${SKIP_NODEJS_ENV:-false}" == "true" ]]; then
-        log_info "Skipping Node.js environment setup (--skip-nodejs-env)"
-        return 0
-    fi
-
-    local install_dir="${GCS_INSTALL_DIR:-$(pwd)}"
-
+prepare_unmanaged_dashboard() {
     print_section "Dashboard Check"
 
     # Verify dashboard directory exists
@@ -265,4 +251,47 @@ run_nodejs_env_phase() {
     echo ""
     log_success "Node.js environment phase completed"
     return 0
+}
+
+# Preparation and service startup must use the same account and cache.
+run_as_gcs_dashboard_user() {
+    local owner
+    owner=$(get_existing_gcs_env_value MDS_GCS_RUNTIME_USER || true)
+    owner="${owner:-$(gcs_git_sync_service_user)}"
+    if [[ "$owner" == "$(id -un)" ]]; then
+        "$@"
+    else
+        local service_home
+        service_home=$(gcs_git_sync_service_home "$owner") || return 1
+        runuser -u "$owner" -- env -u XDG_CACHE_HOME HOME="$service_home" "$@"
+    fi
+}
+
+managed_installer_dashboard() {
+    run_as_gcs_dashboard_user python3 -B "${GCS_INSTALL_DIR:-$(pwd)}/tools/managed_dashboard.py" "$@"
+}
+
+run_nodejs_env_phase() {
+    print_phase_header "7" "Dashboard Software" "9"
+    if [[ "${SKIP_NODEJS_ENV:-false}" == true ]]; then
+        log_info "Skipping dashboard preparation (--skip-nodejs-env)"
+        return 0
+    fi
+    if [[ "${SKIP_ENV_CONFIG:-false}" == true ]] && ! get_existing_gcs_env_value MDS_DASHBOARD_ENV_FILE >/dev/null; then
+        prepare_unmanaged_dashboard
+        return
+    fi
+    if is_dry_run; then
+        log_info "Would verify the prebuilt dashboard or prepare it in the service account's cache"
+        return 0
+    fi
+    if ! check_dashboard_exists; then
+        log_error "Dashboard not found at $(get_dashboard_path)"
+        return 1
+    fi
+    local build
+    build=$(managed_installer_dashboard prepare) || return 1
+    gcs_state_set_value "dashboard_path" "$(get_dashboard_path)"
+    gcs_state_set_value "dashboard_built" "true"
+    log_success "Dashboard ready at $build"
 }

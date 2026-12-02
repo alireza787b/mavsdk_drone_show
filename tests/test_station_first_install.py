@@ -115,7 +115,7 @@ def test_install_phase_persists_usable_root_and_preserves_it_on_reconfigure(tmp_
            "GCS_INSTALL_DIR": str(install), "MDS_DATA_ROOT": str(data), "GCS_RESTORE_BUNDLE": str(SAMPLE)}
     script = """
 set -eu
-for part in common services env_config station_data; do
+for part in common services nodejs_env env_config station_data; do
     source "$REHEARSAL_ROOT/tools/mds_gcs_init_lib/gcs_$part.sh"
 done
 log_step() { :; }
@@ -124,8 +124,6 @@ log_info() { :; }
 log_error() { echo "$*" >&2; }
 print_section() { :; }
 print_phase_header() { :; }
-configure_dashboard_env() { :; }
-cleanup_dashboard_env() { :; }
 gcs_state_get_value() { echo "$2"; }
 backup_file() { :; }
 NON_INTERACTIVE=true
@@ -137,13 +135,22 @@ chmod 600 "$GCS_CONFIG_FILE"
 mv "$GCS_CONFIG_FILE" "$GCS_CONFIG_FILE.target"
 ln -s "$GCS_CONFIG_FILE.target" "$GCS_CONFIG_FILE"
 sed -i 's/^MDS_DATA_ROOT/  MDS_DATA_ROOT/; s/^MDS_ACTIVE_CONFIG_BACKEND/  export MDS_ACTIVE_CONFIG_BACKEND/' "$GCS_CONFIG_FILE.target"
-sed -i 's/^MDS_MODE=.*/MDS_MODE=sitl/; s/^MDS_DASHBOARD_PORT=.*/MDS_DASHBOARD_PORT=1/' "$GCS_CONFIG_FILE.target"
+sed -i '/^MDS_DASHBOARD_ENV_FILE=/d; s/^MDS_MODE=.*/MDS_MODE=sitl/; s/^MDS_GCS_API_PORT=.*/MDS_GCS_API_PORT=8850/; s/^MDS_DASHBOARD_PORT=.*/MDS_DASHBOARD_PORT=8830/' "$GCS_CONFIG_FILE.target"
+cp -- "$GCS_CONFIG_FILE.target" "$GCS_CONFIG_FILE.before"
+backup_file() { return 1; }
+if run_env_config_phase; then echo "Ignored backup failure" >&2; exit 1; fi
+cmp "$GCS_CONFIG_FILE.before" "$GCS_CONFIG_FILE.target"
+backup_file() { :; }
 run_env_config_phase
 bash -eu -c '
     source "$1"
     test "$MDS_ACTIVE_CONFIG_BACKEND" = sqlite
     test "$MDS_MODE" = sitl
     test "$MDS_GCS_COMMAND_STATE_DIR" = /srv/journal
+    test "$MDS_DASHBOARD_ENV_FILE" = "$(dirname "$1")/dashboard.env"
+    test -r "$MDS_DASHBOARD_ENV_FILE"
+    test "$MDS_DASHBOARD_PORT" = 8830
+    test "$MDS_GCS_API_PORT" = 8850
     test -L "$1"
     test "$(stat -Lc %a "$1")" = 600
     test -f "$MDS_DATA_ROOT/$MDS_MODE/station/active.sqlite3"
@@ -213,12 +220,12 @@ grep -Fxq verified=false "$GCS_INSTALL_DIR/state"
         "REHEARSAL_ROOT": str(ROOT), "GCS_INSTALL_DIR": str(tmp_path), "GCS_CONFIG_FILE": str(env_path)})
 
 
-def _dashboard_setup(directory, script):
+def _dashboard_setup(directory, script="configure_dashboard_env", **overrides):
     prelude = """
 set -eu
-source "$INSTALL_LIB/gcs_env_config.sh"
-get_dashboard_path() { printf '%s\\n' "$DASH_DIR"; }
-is_dry_run() { return 1; }
+for part in common services nodejs_env env_config; do
+    source "$INSTALL_LIB/gcs_$part.sh"
+done
 log_step() { :; }
 log_success() { echo "SUCCESS $*"; }
 log_error() { echo "$*" >&2; }
@@ -226,51 +233,94 @@ log_info() { :; }
 """
     return subprocess.run(["bash", "-c", prelude + script], text=True, capture_output=True,
                           env={**os.environ, "INSTALL_LIB": str(ROOT / "tools/mds_gcs_init_lib"),
-                               "NON_INTERACTIVE": "true", "DASH_DIR": str(directory)})
+                               "NON_INTERACTIVE": "true", "GCS_INSTALL_DIR": str(directory / "checkout"),
+                               "GCS_CONFIG_FILE": str(directory / "host/gcs.env"), **overrides})
 
 
-def test_dashboard_bootstrap_reports_unwritable_destination_and_preserves_existing_config(tmp_path):
-    missing = _dashboard_setup(tmp_path / "missing", 'configure_dashboard_env || exit 1')
-    assert missing.returncode != 0 and "SUCCESS" not in missing.stdout
-
-    env = tmp_path / ".env"
-    target = tmp_path / "station.env"
-    target.write_bytes(b"REACT_APP_MDS_SERVER_URL=http://previous-host\n")
-    env.symlink_to(target)
-    result = _dashboard_setup(tmp_path, """
-NON_INTERACTIVE=false
-DIM= WHITE= GREEN= CYAN= NC=
-confirm() { return 0; }
-backup_file() { return 0; }
-prompt_input() { return 0; }
-mv() { return 1; }
-configure_dashboard_env || exit 1
-""")
-    assert result.returncode != 0 and "SUCCESS" not in result.stdout
-    assert env.is_symlink() and target.read_bytes() == b"REACT_APP_MDS_SERVER_URL=http://previous-host\n"
-    assert not list(tmp_path.glob("station.env.*"))
-
-
-def test_dashboard_bootstrap_creates_config_and_migrates_a_legacy_url_once(tmp_path):
-    example = tmp_path / ".env.example"
-    example.write_text("REACT_APP_SERVER_URL=http://station/?key=a=b\n# REACT_APP_SERVER_URL=old\nOTHER=1\n")
-    result = _dashboard_setup(tmp_path, """
-configure_dashboard_env || exit 1
-cleanup_dashboard_env || exit 1
-sed() { return 1; }
-cleanup_dashboard_env || exit 1
-""")
+def test_dashboard_bootstrap_migrates_effective_public_settings_once(tmp_path):
+    dashboard = tmp_path / "checkout/app/dashboard/drone-dashboard"
+    dashboard.mkdir(parents=True)
+    env = dashboard / ".env"
+    env.write_text("REACT_APP_SERVER_URL=http://previous-host\nREACT_APP_MAPBOX_TOKEN=pk.legacy\n"
+                   "PRIVATE_KEY=only-on-old-host\nREACT_APP_UNRELATED=private-build-hint\n")
+    override = dashboard / ".env.production.local"
+    override.write_text("REACT_APP_MDS_SERVER_URL=http://field-gcs:8400\nREACT_APP_MAP_PROVIDER=leaflet\n")
+    prior = {p: p.read_bytes() for p in (env, override)}
+    result = _dashboard_setup(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert (tmp_path / ".env").read_text() == "REACT_APP_MDS_SERVER_URL=http://station/?key=a=b\nOTHER=1\n"
+    managed = tmp_path / "host/dashboard.env"
+    active = [line for line in managed.read_text().splitlines() if line and not line.startswith("#")]
+    assert set(active) == {"REACT_APP_MDS_SERVER_URL=http://field-gcs:8400", "REACT_APP_MAP_PROVIDER=leaflet",
+                           "REACT_APP_MAPBOX_ACCESS_TOKEN=pk.legacy"}
+    assert prior == {p: p.read_bytes() for p in prior}
+    managed.write_text("REACT_APP_MDS_SERVER_URL=\n")
+    managed.chmod(0o640)
+    before = managed.stat()
+    assert _dashboard_setup(tmp_path).returncode == 0
+    assert managed.read_text() == "REACT_APP_MDS_SERVER_URL=\n"
+    assert (managed.stat().st_ino, managed.stat().st_mode) == (before.st_ino, before.st_mode)
 
-    target = tmp_path / "host.env"
-    (tmp_path / ".env").rename(target)
-    (tmp_path / ".env").symlink_to(target)
-    with target.open("a") as out:
-        out.write("REACT_APP_SERVER_URL=http://obsolete\n")
-    before = target.read_bytes()
-    failed = _dashboard_setup(tmp_path, "sed() { return 1; }; cleanup_dashboard_env || exit 1")
-    assert failed.returncode != 0 and target.read_bytes() == before
-    assert _dashboard_setup(tmp_path, "cleanup_dashboard_env").returncode == 0
-    assert (tmp_path / ".env").is_symlink()
-    assert target.read_bytes() == before.split(b"REACT_APP_SERVER_URL=http://obsolete")[0]
+
+def test_dashboard_bootstrap_retains_bound_host_symlink_and_reports_missing_or_invalid_file(tmp_path):
+    host = tmp_path / "host"
+    host.mkdir()
+    target = host / "actual settings.env"
+    target.write_text("REACT_APP_GCS_PORT=8430\n")
+    alias = host / "custom dashboard.env"
+    alias.symlink_to(target)
+    (host / "gcs.env").write_text(f'MDS_DASHBOARD_ENV_FILE="{alias}"\n')
+    assert _dashboard_setup(tmp_path).returncode == 0
+    assert alias.is_symlink() and target.read_text() == "REACT_APP_GCS_PORT=8430\n"
+    assert not (host / "dashboard.env").exists()
+    target.unlink()
+    failed = _dashboard_setup(tmp_path)
+    assert failed.returncode != 0 and "SUCCESS" not in failed.stdout
+    assert alias.is_symlink() and not target.exists()
+    target.write_text("REACT_APP_MAPBOX_ACCESS_TOKEN=sk.do-not-print\n")
+    failed = _dashboard_setup(tmp_path)
+    assert failed.returncode != 0 and "sk.do-not-print" not in failed.stderr
+
+
+def test_dashboard_bootstrap_rejects_checkout_and_system_config_destinations(tmp_path):
+    for path in (tmp_path / "checkout/settings.env", tmp_path / "host/gcs.env"):
+        result = _dashboard_setup(tmp_path, MDS_DASHBOARD_ENV_FILE=str(path))
+        assert result.returncode != 0 and not path.exists()
+
+
+def test_resume_adopts_a_predecessor_dashboard_and_validates_reopen(tmp_path):
+    host = tmp_path / "host"
+    host.mkdir()
+    config = host / "gcs.env"
+    previous = b"# Site-managed backend\nMDS_GCS_API_PORT=8211\nMDS_MODE=real\nMDS_AUTH_ENABLED=true\nMDS_AUTH_ALLOWED_CIDRS=127.0.0.0/8\n"
+    config.write_bytes(previous)
+    config.chmod(0o640)
+    script = """
+set -eu
+source "$INSTALLER"
+RESUME=true
+NON_INTERACTIVE=true
+GCS_INSTALL_DIR="$WORK/checkout"
+gcs_state_get_phase() { echo completed; }
+gcs_state_set_phase() { :; }
+gcs_state_get_value() { echo "$2"; }
+backup_file() { :; }
+print_phase_header() { :; }
+print_section() { :; }
+log_step() { :; }
+log_info() { :; }
+log_success() { :; }
+log_error() { echo "$*" >&2; }
+run_phase env_config 8
+grep -q '^MDS_DASHBOARD_ENV_FILE=' "$GCS_CONFIG_FILE"
+run_env_config_phase() { echo "unexpected reconfiguration" >&2; return 2; }
+run_phase env_config 8
+echo 'REACT_APP_GCS_PORT=bad' > "$WORK/host/dashboard.env"
+if run_phase env_config 8; then exit 1; fi
+"""
+    result = subprocess.run(["bash", "-c", script], text=True, capture_output=True,
+                            env={**os.environ, "GCS_CONFIG_FILE": str(config), "WORK": str(tmp_path),
+                                 "INSTALLER": str(ROOT / "tools/mds_gcs_init.sh")})
+    assert result.returncode == 0, result.stderr
+    assert "unexpected reconfiguration" not in result.stderr
+    assert config.read_bytes() == previous + f"\nMDS_DASHBOARD_ENV_FILE={host / 'dashboard.env'}\n".encode()
+    assert config.stat().st_mode & 0o777 == 0o640

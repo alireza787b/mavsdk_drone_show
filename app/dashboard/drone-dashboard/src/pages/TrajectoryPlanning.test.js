@@ -20,7 +20,6 @@ import {
 
 jest.mock('../utilities/browserUuid', () => ({ browserUuid: () => require('crypto').randomUUID() }));
 let mockMapClickIndex = 0;
-const originalMapboxToken = process.env.REACT_APP_MAPBOX_ACCESS_TOKEN;
 
 jest.mock('react-map-gl', () => {
   const React = require('react');
@@ -60,7 +59,7 @@ jest.mock('react-map-gl', () => {
 });
 
 jest.mock('../contexts/MapContext', () => ({
-  useMapContext: () => ({ provider: 'mapbox', isMapboxAvailable: true }),
+  useMapContext: () => ({ provider: 'mapbox', isMapboxAvailable: true, mapboxToken: 'test-mapbox-token' }),
 }));
 jest.mock('../services/gcsApiService', () => ({ getOriginResponse: jest.fn(), listProjectTrajectoriesResponse: jest.fn(), getProjectTrajectoryResponse: jest.fn(), saveProjectTrajectoryResponse: jest.fn(),
   saveProjectTrajectorySourceResponse: jest.fn(), getProjectTrajectorySourceResponse: jest.fn() }));
@@ -222,7 +221,6 @@ jest.mock('../services/droneApiService', () => ({
 describe('TrajectoryPlanning', () => {
   beforeEach(() => {
     mockMapClickIndex = 0;
-    process.env.REACT_APP_MAPBOX_ACCESS_TOKEN = 'test-mapbox-token';
     window.localStorage.clear();
     listProjectTrajectoriesResponse.mockReset().mockResolvedValue({ data: { project_id: null, workspace_generation: 0, routes: [] } });
     getProjectTrajectoryResponse.mockReset();
@@ -251,7 +249,6 @@ describe('TrajectoryPlanning', () => {
   });
 
   afterAll(() => {
-    process.env.REACT_APP_MAPBOX_ACCESS_TOKEN = originalMapboxToken;
     resetTrajectoryMissionPolicy();
   });
 

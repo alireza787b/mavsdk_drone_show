@@ -3,6 +3,7 @@
 
 import React, { useState } from 'react';
 import { useMapContext } from '../../contexts/MapContext';
+import { DEFAULT_PROVIDER, MAP_PROVIDERS } from '../../config/mapConfig';
 import { buildDocsUrl, getRouteDoc } from '../../config/routeDocs';
 import { GIT_BRANCH, GIT_REPO } from '../../version';
 
@@ -19,7 +20,7 @@ const MapFallbackBanner = () => {
   );
 
   // Only show when we fell back to leaflet and mapbox isn't available
-  if (dismissed || provider !== 'leaflet' || isMapboxAvailable) {
+  if (dismissed || DEFAULT_PROVIDER === MAP_PROVIDERS.LEAFLET || provider !== 'leaflet' || isMapboxAvailable) {
     return null;
   }
 

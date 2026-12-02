@@ -148,7 +148,7 @@ fi
 # ===========================================
 # SYSTEM CONFIGURATION (MDS GCS Init Integration)
 # ===========================================
-GCS_SYSTEM_CONFIG="/etc/mds/gcs.env"
+GCS_SYSTEM_CONFIG="${MDS_GCS_SYSTEM_CONFIG:-/etc/mds/gcs.env}"
 
 load_gcs_system_config() {
     if [[ -f "$GCS_SYSTEM_CONFIG" ]]; then
@@ -462,6 +462,10 @@ EOF
 }
 
 check_python_dependencies() {
+    if [[ -v MDS_DASHBOARD_ENV_FILE ]]; then
+        log_info "Using installed Python dependencies."
+        return 0
+    fi
     if [[ "$SKIP_DEPENDENCY_CHECK" == "true" ]]; then
         log_info "Skipping Python dependency check (--skip-deps)"
         return 0
@@ -568,13 +572,19 @@ run_configuration_check() {
         all_ok=false
     fi
 
-    if [[ "$RUN_GUI_APP" == "true" ]]; then
+    if [[ "$RUN_GUI_APP" == "true" && ! -v MDS_DASHBOARD_ENV_FILE ]]; then
         ensure_nodejs_in_path
         log_success "Node.js/npm: AVAILABLE"
     fi
 
-    # Check .env file
-    if [[ -f "$ENV_FILE_PATH" ]]; then
+    # Check dashboard configuration without echoing host settings.
+    if [[ -v MDS_DASHBOARD_ENV_FILE ]]; then
+        if python3 -B "$PROJECT_ROOT/tools/managed_dashboard.py" check-config; then
+            log_success "Managed dashboard settings: OK"
+        else
+            all_ok=false
+        fi
+    elif [[ -f "$ENV_FILE_PATH" ]]; then
         log_success ".env file: OK"
         local server_url=$(grep "^REACT_APP_MDS_SERVER_URL=" "$ENV_FILE_PATH" 2>/dev/null | head -1 || echo "")
         if [[ -n "$server_url" ]]; then
@@ -649,7 +659,7 @@ validate_backend() {
 # GCS INITIALIZATION CHECK
 # ===========================================
 check_gcs_initialized() {
-    if [[ ! -f "/etc/mds/gcs.env" ]] && [[ ! -d "$VENV_PATH" ]]; then
+    if [[ ! -f "$GCS_SYSTEM_CONFIG" ]] && [[ ! -d "$VENV_PATH" ]]; then
         log_warn "GCS may not be fully initialized"
         echo ""
         echo "If this is a fresh installation, run:"
@@ -673,7 +683,7 @@ USAGE: $0 [OPTIONS]
 
 MODE OPTIONS:
   --prod, --production  : Production mode (optimized builds, WSGI server)
-  --dev, --development  : Development mode (hot reload, debug server)
+  --dev, --development  : Development backend (unmanaged dashboards use React hot reload)
 
 BUILD OPTIONS:
   --rebuild             : Force rebuild all components (React + dependencies)
@@ -699,10 +709,10 @@ DIAGNOSTICS:
   --status              : Show current runtime mode and configuration
 
 NETWORK OPTIONS:
-  --overwrite-ip <IP>   : Override server IP in environment
+  --overwrite-ip <IP>   : Override unmanaged server IP (managed installations use dashboard.env)
 
 REPOSITORY OPTIONS:
-  -b <branch>           : Specify git branch (default: from MDS_BRANCH env var)
+  -b <branch>           : Update the checkout to this branch (managed starts otherwise use installed code)
 
 HELP:
   -h, --help            : Display this help message
@@ -749,7 +759,7 @@ parse_arguments() {
                 fi ;;
             -b)
                 if [[ -n "${2:-}" ]]; then
-                    BRANCH_NAME="$2"; shift 2
+                    BRANCH_NAME="$2"; BRANCH_OVERRIDE=true; shift 2
                 else
                     log_error "-b requires a branch name."; exit 1
                 fi ;;
@@ -799,6 +809,10 @@ check_command_installed() {
     local cmd="$1"
     local pkg="$2"
     if ! command -v "$cmd" &> /dev/null; then
+        if [[ -v MDS_DASHBOARD_ENV_FILE ]]; then
+            log_error "Managed launch requires $cmd. Install $pkg before starting the service."
+            return 1
+        fi
         log_warn "$cmd not found. Installing $pkg..."
         sudo apt-get update && sudo apt-get install -y "$pkg"
         if [[ $? -ne 0 ]]; then
@@ -845,6 +859,10 @@ load_virtualenv() {
 }
 
 update_repository() {
+    if [[ -v MDS_DASHBOARD_ENV_FILE && -z "${BRANCH_OVERRIDE:-}" ]]; then
+        log_info "Using installed software. An explicit -b <branch> requests a repository update."
+        return 0
+    fi
     if [[ -n "$BRANCH_NAME" && -f "$UPDATE_SCRIPT_PATH" ]]; then
         local update_args=("-b" "$BRANCH_NAME")
         log_info "Updating repository to branch: $BRANCH_NAME"
@@ -866,6 +884,10 @@ update_repository() {
 }
 
 handle_env_file() {
+    if [[ -v MDS_DASHBOARD_ENV_FILE ]]; then
+        python3 -B "$PROJECT_ROOT/tools/managed_dashboard.py" check-config
+        return
+    fi
     log_info "Checking .env configuration..."
 
     local env_example="$REACT_APP_DIR/.env.example"
@@ -1197,6 +1219,10 @@ install_production_dependencies() {
     log_info "Installing production dependencies..."
     
     if ! python -c "import gunicorn" 2>/dev/null; then
+        if [[ -v MDS_DASHBOARD_ENV_FILE ]]; then
+            log_error "Managed production requires gunicorn. Repair the installed Python environment."
+            return 1
+        fi
         log_info "Installing gunicorn for production WSGI server..."
         pip install gunicorn
         if [[ $? -ne 0 ]]; then
@@ -1282,6 +1308,10 @@ get_gcs_server_command() {
 
 
 get_react_command() {
+    if [[ -v MDS_DASHBOARD_ENV_FILE ]]; then
+        printf 'python3 -B %q --directory %q --port %q\n' "$SPA_SERVER_SCRIPT" "$BUILD_DIR" "$DEV_REACT_PORT"
+        return
+    fi
     if [[ "$DEPLOYMENT_MODE" == "production" ]]; then
         if [[ ! -d "$BUILD_DIR" ]]; then
             log_error "Production build directory missing: $BUILD_DIR"
@@ -1301,6 +1331,14 @@ get_react_command() {
 TMUX_RUNTIME_ENV_VARS=(
     MDS_MODE
     MDS_DATA_ROOT
+    MDS_GCS_RUNTIME_DIR
+    MDS_DASHBOARD_ENV_FILE
+    MDS_GCS_API_PORT
+    MDS_DRONE_API_PORT
+    MDS_DEFAULT_GCS_API_PORT
+    MDS_DEFAULT_DRONE_API_PORT
+    MDS_DASHBOARD_PORT
+    PYTHONDONTWRITEBYTECODE
     MDS_ACTIVE_CONFIG_BACKEND
     MDS_REPO_URL
     MDS_BRANCH
@@ -1369,6 +1407,10 @@ tmux_wait_for_pane_ready() {
 }
 
 validate_prebuilt_dashboard_options() {
+    if [[ -v MDS_DASHBOARD_ENV_FILE && -n "$OVERWRITE_IP" ]]; then
+        log_error "Set REACT_APP_MDS_SERVER_URL in the managed dashboard settings file and restart."
+        return 1
+    fi
     if [[ "$REQUIRE_PREBUILT_DASHBOARD" == "true" ]]; then
         if [[ "$DEPLOYMENT_MODE" != "production" ]]; then
             log_error "--require-prebuilt-dashboard is valid only with --prod."
@@ -1391,6 +1433,18 @@ prepare_react_runtime() {
     validate_prebuilt_dashboard_options || return 1
 
     if [[ "$RUN_GUI_APP" != "true" ]]; then
+        return 0
+    fi
+
+    if [[ -v MDS_DASHBOARD_ENV_FILE ]]; then
+        local options=()
+        if [[ "$REQUIRE_PREBUILT_DASHBOARD" == "true" ]]; then
+            options+=(--require-prebuilt)
+        elif [[ "$FORCE_REBUILD" == "true" ]]; then
+            options+=(--force)
+        fi
+        BUILD_DIR="$(python3 -B "$PROJECT_ROOT/tools/managed_dashboard.py" prepare "${options[@]}")" || return 1
+        log_success "Using managed dashboard at $BUILD_DIR"
         return 0
     fi
 
@@ -1597,7 +1651,7 @@ EOF
 DEVELOPMENT CONFIG:
   - React Port: $DEV_REACT_PORT
   - GCS Port: $DEV_GCS_PORT
-  - Hot Reload: ENABLED
+  - Dashboard hot reload: $([[ -v MDS_DASHBOARD_ENV_FILE ]] && echo DISABLED || echo ENABLED)
   - Debug Mode: ENABLED
 EOF
     fi
@@ -1702,6 +1756,13 @@ parse_arguments "$@"
 
 # Load GCS system configuration if available
 load_gcs_system_config 2>/dev/null || true
+if [[ -v MDS_DASHBOARD_ENV_FILE ]]; then
+    ENV_FILE_PATH="$MDS_DASHBOARD_ENV_FILE"
+    DEV_GCS_PORT="${MDS_GCS_API_PORT:-${MDS_DEFAULT_GCS_API_PORT:-$DEV_GCS_PORT}}"
+    DEV_REACT_PORT="${MDS_DASHBOARD_PORT:-${MDS_DEFAULT_DASHBOARD_PORT:-$DEV_REACT_PORT}}"
+    PROD_WSGI_BIND="0.0.0.0:${DEV_GCS_PORT}"
+    export PYTHONDONTWRITEBYTECODE=1
+fi
 
 if [[ "$STATUS_ONLY" == "true" ]]; then
     show_current_status
@@ -1743,7 +1804,7 @@ echo "-----------------------------------------------------------------------"
 # Execute setup sequence (minimal output)
 apply_requested_runtime_mode
 update_repository
-if [[ "$RUN_GUI_APP" == "true" ]] && ! { [[ "$DEPLOYMENT_MODE" == "production" ]] && [[ "$REQUIRE_PREBUILT_DASHBOARD" == "true" ]]; }; then
+if [[ "$RUN_GUI_APP" == "true" && ! -v MDS_DASHBOARD_ENV_FILE ]] && ! { [[ "$DEPLOYMENT_MODE" == "production" ]] && [[ "$REQUIRE_PREBUILT_DASHBOARD" == "true" ]]; }; then
     ensure_nodejs_in_path
 fi
 configure_react_version_env

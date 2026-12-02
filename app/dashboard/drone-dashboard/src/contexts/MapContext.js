@@ -30,20 +30,19 @@ export const useMapContext = () => {
 
 export const MapProvider = ({ children }) => {
   const [provider, setProviderState] = useState(() => {
+    if (!MAPBOX_TOKEN) return MAP_PROVIDERS.LEAFLET;
     // Check localStorage for explicit user choice
     const stored = localStorage.getItem(PROVIDER_STORAGE_KEY);
     if (stored && Object.values(MAP_PROVIDERS).includes(stored)) {
       return stored;
     }
-    // If no token, default to leaflet immediately
-    if (!MAPBOX_TOKEN) return MAP_PROVIDERS.LEAFLET;
     return DEFAULT_PROVIDER;
   });
 
   const [isMapboxAvailable, setIsMapboxAvailable] = useState(!!MAPBOX_TOKEN);
   const [isLoading, setIsLoading] = useState(!!MAPBOX_TOKEN);
   const [fallbackReason, setFallbackReason] = useState(
-    !MAPBOX_TOKEN ? 'No Mapbox token configured' : null
+    !MAPBOX_TOKEN && DEFAULT_PROVIDER !== MAP_PROVIDERS.LEAFLET ? 'No Mapbox token configured' : null
   );
 
   // Ping Mapbox to verify connectivity
@@ -108,11 +107,11 @@ export const MapProvider = ({ children }) => {
   }, []);
 
   const setProvider = useCallback((newProvider) => {
-    if (Object.values(MAP_PROVIDERS).includes(newProvider)) {
+    if (Object.values(MAP_PROVIDERS).includes(newProvider) && (newProvider === MAP_PROVIDERS.LEAFLET || isMapboxAvailable)) {
       setProviderState(newProvider);
       localStorage.setItem(PROVIDER_STORAGE_KEY, newProvider);
     }
-  }, []);
+  }, [isMapboxAvailable]);
 
   const value = {
     provider,

@@ -244,11 +244,15 @@ sudo ./tools/mds_gcs_init.sh \
 
 | File | Purpose |
 |------|---------|
-| `app/dashboard/drone-dashboard/.env` | Dashboard settings (Mapbox, ports) |
+| `/etc/mds/dashboard.env` | Station dashboard settings (API host, API ports, public map settings) |
 | `requirements.txt` | Python dependencies |
 | `app/dashboard/drone-dashboard/package.json` | Node.js dependencies |
 
-A non-interactive installer keeps an existing dashboard `.env`. If it contains a retired server URL key, the installer migrates it. Creating or updating the file requires write access to its directory. If this step fails, the installer reports the failure and preserves the previous file. A current configuration can be reused from a read-only directory.
+The installer creates `dashboard.env` beside `gcs.env` and records its absolute path in `MDS_DASHBOARD_ENV_FILE`. On upgrade it imports the effective public browser settings from the old dashboard’s production dotenv files, including the previous URL and map-token spellings. On a station with a completed installation record, `sudo ./tools/mds_gcs_init.sh --resume` adds the binding while preserving the existing GCS environment, including authentication and ports. The original dashboard files stay available for rollback. Rerunning the installer preserves the station file, including an explicitly empty setting. A missing file at an installed binding is reported during setup and startup.
+
+For most stations, leave the dashboard file as generated. The browser uses its current hostname and the station’s GCS and drone API ports. To use a GCS on a different host, set `REACT_APP_MDS_SERVER_URL` to its scheme and hostname (for example `https://gcs.example.org`). You can include a port in that URL. An explicit `REACT_APP_GCS_PORT` takes precedence over the URL port, followed by the station service port. `REACT_APP_DRONE_PORT` controls the drone API port. Edit `REACT_APP_MAPBOX_ACCESS_TOKEN` to use a public Mapbox token, or set `REACT_APP_MAP_PROVIDER=leaflet` to use Leaflet.
+
+Restart the dashboard service and reload the browser. The browser receives these five public settings. Keep station credentials in their existing secret stores. The installer reuses a compatible software artifact or builds from source in the runtime user’s cache. Include the dashboard settings file in the **station** backup. A project import keeps the receiving station’s connection and map settings.
 
 ### Example `/etc/mds/gcs.env`
 
@@ -269,6 +273,7 @@ MDS_INSTALL_DIR=~/mavsdk_drone_show
 
 # Dashboard Settings
 MDS_DASHBOARD_PORT=3030
+MDS_DASHBOARD_ENV_FILE=/etc/mds/dashboard.env
 
 # Optional Dashboard/API Auth
 MDS_AUTH_ENABLED=false
@@ -453,27 +458,9 @@ sudo kill -9 <PID>
    sudo ./tools/mds_gcs_init.sh --resume
    ```
 
-### npm Install Failures
+### Dashboard source build failures
 
-**Problem:** `npm ci` fails.
-
-**Solutions:**
-1. **Clear npm cache:**
-   ```bash
-   npm cache clean --force
-   ```
-
-2. **Remove node_modules and retry with the lockfile:**
-   ```bash
-   rm -rf ~/mavsdk_drone_show/app/dashboard/drone-dashboard/node_modules
-   cd ~/mavsdk_drone_show/app/dashboard/drone-dashboard
-   npm ci --no-audit --no-fund
-   ```
-
-3. **If `npm ci` still fails, fix the repo state instead of mutating it on the server:**
-   - ensure `package.json` and `package-lock.json` are committed together
-   - pull the latest branch state
-   - only use `MDS_ALLOW_NPM_INSTALL_FALLBACK=true` for an intentional one-off emergency fallback
+A source build runs `npm ci` with the release lockfile in the dashboard service account’s cache. Check the first npm error in the installer output, available disk space, the Node version, and registry access from that account. Retry installation with `--resume` after correcting the cause. The verified prebuilt path can be used on hosts with limited RAM or offline npm access. [Prebuilt deployment](#prebuilt-only-production-deployment)
 
 ### Resume Interrupted Installation
 
@@ -496,7 +483,7 @@ After successful installation, start the dashboard:
 cd ~/mavsdk_drone_show/app
 
 # SITL mode (simulation) - development mode, runs in tmux by default
-# React hot-reloads; backend stays single-process unless you explicitly enable MDS_GCS_BACKEND_RELOAD=true
+# The station serves the prepared dashboard. The development backend runs in a single process.
 ./linux_dashboard_start.sh --sitl
 
 # Real mode (hardware drones)
@@ -510,7 +497,7 @@ cd ~/mavsdk_drone_show/app
 | `--sitl` | Simulation mode (no real drones) |
 | `--real` | Hardware mode (real drones) |
 | `--prod` | Production mode (optimized builds) |
-| `--dev` | Development mode (hot reload) |
+| `--dev` | Development backend. Installed dashboards use the prepared build. Standalone frontend development supports React hot reload. |
 | `--rebuild` | Force rebuild React app |
 | `--require-prebuilt-dashboard` | Production only: verify an exact provenance-bound dashboard artifact and refuse npm/build work during startup |
 | `--status` | Show current status |

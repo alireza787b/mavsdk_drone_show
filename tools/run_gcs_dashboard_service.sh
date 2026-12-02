@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENV_FILE="${MDS_GCS_ENV_FILE:-/etc/mds/gcs.env}"
+ENV_FILE="${MDS_GCS_SYSTEM_CONFIG:-${MDS_GCS_ENV_FILE:-/etc/mds/gcs.env}}"
 
 if [[ -f "${ENV_FILE}" ]]; then
   set -a
@@ -147,16 +147,22 @@ trap 'handle_signal 130' INT
 trap 'handle_signal 143' TERM
 
 cd "${ROOT_DIR}"
+BUILD_DIR="app/dashboard/drone-dashboard/build"
+if [[ -v MDS_DASHBOARD_ENV_FILE ]]; then
+  export PYTHONDONTWRITEBYTECODE=1
+  "${PYTHON_BIN}" -B tools/managed_dashboard.py check-config
+  BUILD_DIR="$("${PYTHON_BIN}" -B tools/managed_dashboard.py prepare)"
+fi
 "${PYTHON_BIN}" tools/spa_static_server.py \
-  --directory app/dashboard/drone-dashboard/build \
-  --port "${MDS_DASHBOARD_PORT:-3030}" &
+  --directory "${BUILD_DIR}" \
+  --port "${MDS_DASHBOARD_PORT:-${MDS_DEFAULT_DASHBOARD_PORT:-3030}}" &
 STATIC_PID="$!"
 
 cd "${ROOT_DIR}/gcs-server"
 "${GUNICORN_COMMAND[@]}" \
   -w "${GCS_WORKERS}" \
   -k uvicorn.workers.UvicornWorker \
-  -b "0.0.0.0:${MDS_GCS_API_PORT:-5030}" \
+  -b "0.0.0.0:${MDS_GCS_API_PORT:-${MDS_DEFAULT_GCS_API_PORT:-5030}}" \
   --timeout "${MDS_GCS_TIMEOUT_SEC:-120}" \
   --log-level "${MDS_GCS_LOG_LEVEL:-info}" \
   app_fastapi:app &

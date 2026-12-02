@@ -6,23 +6,15 @@ terrain, and drawing features.
 
 ## Configure The Dashboard
 
-Set the token in the dashboard environment file:
+On an installed station, open the file named by `MDS_DASHBOARD_ENV_FILE` in the GCS environment. The default is `/etc/mds/dashboard.env`. Set the public token once.
 
-```bash
-cd app/dashboard/drone-dashboard
-printf 'REACT_APP_MAPBOX_ACCESS_TOKEN=YOUR_MAPBOX_PUBLIC_TOKEN\n' >> .env
+```dotenv
+REACT_APP_MAPBOX_ACCESS_TOKEN=pk.YOUR_PUBLIC_TOKEN
 ```
 
-Then rebuild or restart the dashboard service so the React app receives the
-new build-time value.
+Restart the dashboard and reload the browser. To select Leaflet with a token already configured, set `REACT_APP_MAP_PROVIDER=leaflet`. Clear that setting to return to automatic selection. The interactive GCS installer also accepts a public token on first setup. [Dashboard settings](gcs-setup.md#application-configuration)
 
-```bash
-npm run build
-```
-
-If you use the GCS installer, the interactive setup already prompts for the
-same value and writes `REACT_APP_MAPBOX_ACCESS_TOKEN` into the dashboard
-`.env`.
+For standalone frontend development, put the same key in `app/dashboard/drone-dashboard/.env` and restart the development server or rebuild the static bundle.
 
 ## Operational Notes
 

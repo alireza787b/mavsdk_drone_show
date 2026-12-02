@@ -20,7 +20,6 @@ import '../styles/GlobeView.css';
 // Conditional Mapbox imports
 let MapboxMap, MapboxMarker, MapboxNavigationControl, MapboxFullscreenControl, MapboxScaleControl;
 let mapboxAvailable = false;
-let mapboxToken = '';
 
 try {
   const rgl = require('react-map-gl');
@@ -30,8 +29,7 @@ try {
   MapboxFullscreenControl = rgl.FullscreenControl;
   MapboxScaleControl = rgl.ScaleControl;
   require('mapbox-gl/dist/mapbox-gl.css');
-  mapboxToken = process.env.REACT_APP_MAPBOX_ACCESS_TOKEN || '';
-  mapboxAvailable = !!mapboxToken;
+  mapboxAvailable = Boolean(MapboxMap);
 } catch (e) {
   // Mapbox not available — Leaflet fallback will be used
 }
@@ -137,8 +135,8 @@ LeafletDroneMarker.propTypes = {
 };
 
 const GlobeMapView = ({ drones, selectedDroneId, onSelectDrone }) => {
-  const { provider, isMapboxAvailable: ctxMapboxAvailable } = useMapContext();
-  const useLeaflet = provider === MAP_PROVIDERS.LEAFLET || !ctxMapboxAvailable || !mapboxAvailable;
+  const { provider, isMapboxAvailable: ctxMapboxAvailable, mapboxToken } = useMapContext();
+  const useLeaflet = provider === MAP_PROVIDERS.LEAFLET || !ctxMapboxAvailable || !mapboxAvailable || !mapboxToken;
   const mapboxRef = useRef(null);
   const [leafletFitSignal, setLeafletFitSignal] = useState(0);
   const themeColors = getPlotThemeColors();

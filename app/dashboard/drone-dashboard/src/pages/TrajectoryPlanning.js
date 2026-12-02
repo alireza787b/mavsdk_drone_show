@@ -158,10 +158,7 @@ const TrajectoryPlanning = ({
 }) => {
   const navigate = useNavigate();
   const scoped = scopedLeaderId !== null && scopedLeaderId !== undefined && scopedLeaderId !== '';
-  const { provider, isMapboxAvailable: ctxMapboxAvailable, mapboxToken: contextMapboxToken } = useMapContext();
-  const mapboxToken = contextMapboxToken || process.env.REACT_APP_MAPBOX_ACCESS_TOKEN ||
-                     process.env.REACT_APP_MAPBOX_TOKEN ||
-                     process.env.REACT_APP_MAP_TOKEN;
+  const { provider, isMapboxAvailable: ctxMapboxAvailable, mapboxToken } = useMapContext();
   const hasMapboxToken = Boolean(mapboxToken);
   const useLeaflet = provider === 'leaflet' || !ctxMapboxAvailable || !mapboxAvailable || !hasMapboxToken;
   const trajectoryThemeColors = getPlotThemeColors();
