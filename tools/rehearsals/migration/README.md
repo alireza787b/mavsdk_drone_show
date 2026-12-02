@@ -14,9 +14,9 @@ The source reader pins files and checks the identity of consulted paths across t
 
 ## Enrollment storage upgrade and rollback
 
-The GCS registry stores physical enrollment decisions in `runtime_data/fleet_candidates.json` and their event history in `runtime_data/fleet_candidate_events.jsonl`. Keep these files with the station that owns them. Mission Config’s project ZIP carries the portable aircraft definitions. A station recovery copy must preserve the physical enrollment and history. [Project backup scope](../../../docs/guides/project-setup.md#export-or-restore)
+Fresh managed installations store the enrollment registry and event history under `MDS_GCS_RUNTIME_DIR`. The current stopped upgrade command copies the known enrollment files and the default action-run database. The setup guide covers that process. [External runtime migration](../../../docs/guides/runtime-config-sources.md#enrollment-and-action-history)
 
-The local deployment binds the whole persistent runtime directory at `software/runtime_data`. This keeps the registry’s standard paths and includes sibling files owned by other services. Plan the cutover as an offline copy of that whole directory.
+The rehearsal below exercises a second deployment arrangement used by older installations. A host bind mount at `software/runtime_data` carries a complete runtime directory, including sibling files owned by other services. The registry uses the same filenames under either arrangement. For a deployment retaining the bind mount, use this stopped-copy procedure.
 
 1. Stop the station processes that write to `runtime_data` and identify their actual backing directory. Inventory its contents, including hidden files, linked paths and database sidecars.
 2. Copy the complete directory to an unused path on persistent storage outside the software checkout. Reserve a destination exclusively so a retry cannot merge into an existing store. Compare the files and verify service ownership and permissions before selecting the copy. Retain the stopped legacy directory as the pre-upgrade snapshot.

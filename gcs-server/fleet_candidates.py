@@ -18,6 +18,7 @@ from presence import resolve_presence_thresholds
 from pydantic import ValidationError
 from src.enrollment_endpoints import EndpointReport, EndpointReview
 from src.network_address import address_conflict_owner, host_address
+from src.project_data.runtime_paths import EVENTS, REGISTRY, resolve_gcs_runtime_dir
 from schemas import (
     FleetCandidateAcceptRequest,
     FleetCandidateAnnounceRequest,
@@ -174,9 +175,14 @@ class FleetCandidateRegistry:
     """Small durable registry for nodes awaiting enrollment, replacement, or review."""
 
     def __init__(self, state_path: str | None = None, events_path: str | None = None, *, station_store=None):
-        default_root = Path(__file__).resolve().parents[1] / "runtime_data"
-        self.state_path = Path(state_path or default_root / "fleet_candidates.json")
-        self.events_path = Path(events_path or default_root / "fleet_candidate_events.jsonl")
+        if not state_path or not events_path:
+            runtime_dir = resolve_gcs_runtime_dir(code_root=Path(__file__).resolve().parents[1])
+        self.state_path = Path(state_path) if state_path else runtime_dir / REGISTRY
+        self.events_path = Path(events_path) if events_path else runtime_dir / EVENTS
+        managed = "MDS_GCS_RUNTIME_DIR" in os.environ
+        managed_state = managed and not state_path
+        self._managed_events = managed and not events_path
+        self._strict_state = managed_state or station_store is not None
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.events_path.parent.mkdir(parents=True, exist_ok=True)
         self._station_store = station_store
@@ -185,7 +191,8 @@ class FleetCandidateRegistry:
         self._candidates: dict[str, dict[str, Any]] = {}
         self._endpoint_reports: dict[str, tuple[EndpointReport, int]] = {}
         if not self.state_path.exists():
-            if station_store is not None and (self.events_path.exists() or station_store.has_decision_history()):
+            if managed_state or (station_store is not None and
+                                 (self.events_path.exists() or station_store.has_decision_history())):
                 raise FileNotFoundError("Fleet candidate registry is missing. Restore the installation registry.")
             self._persist_state_locked()
         saved_at = self._load_state()
@@ -206,7 +213,7 @@ class FleetCandidateRegistry:
             self._persist_state_locked()
 
     def _load_state(self) -> int | None:
-        if self._station_store is None:
+        if not self._strict_state:
             payload = load_json(str(self.state_path))
         else:
             # A projection cannot safely merge a decision into unreadable state.
@@ -218,14 +225,14 @@ class FleetCandidateRegistry:
         loaded: dict[str, dict[str, Any]] = {}
         for raw_candidate in raw_candidates:
             candidate_id = _normalize_string(raw_candidate.get("candidate_id")) if isinstance(raw_candidate, dict) else None
-            if not candidate_id or (self._station_store is not None and candidate_id in loaded):
-                if self._station_store is not None:
+            if not candidate_id or (self._strict_state and candidate_id in loaded):
+                if self._strict_state:
                     raise ValueError("Fleet candidate registry contains a missing or duplicate candidate ID")
                 continue
             try:
                 record = FleetCandidateRecord.model_validate(raw_candidate)
             except ValidationError as exc:
-                if self._station_store is not None:
+                if self._strict_state:
                     raise
                 logger.warning("Skipping invalid fleet candidate %s: %s", candidate_id, exc)
                 continue
@@ -239,7 +246,7 @@ class FleetCandidateRegistry:
     def _persist_state_locked(self) -> None:
         ordered = [self._candidates[key] for key in sorted(self._candidates)]
         payload = {"version": 1, "updated_at": _now_ms(), "candidates": ordered}
-        if self._station_store is None:
+        if not self._strict_state:
             save_json(payload, str(self.state_path))
         else:
             from config import _save_station_json
@@ -253,6 +260,11 @@ class FleetCandidateRegistry:
             os.fsync(fd)
         finally:
             os.close(fd)
+
+    def _open_events_for_append(self):
+        if self._managed_events:
+            return open(self.events_path, "a+b", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW, 0o600))
+        return self.events_path.open("a+b")
 
     def _event_position(self) -> tuple[int, bool]:
         try:
@@ -274,7 +286,7 @@ class FleetCandidateRegistry:
         line = (json.dumps(receipt["event"], sort_keys=True) + "\n").encode("utf-8")
         if receipt["separator"]:
             line = b"\n" + line
-        with self.events_path.open("a+b") as stream:
+        with self._open_events_for_append() as stream:
             if stream.seek(0, os.SEEK_END) < offset:
                 raise OSError("Fleet enrollment event history is shorter than the enrollment receipt")
             stream.seek(offset)
@@ -381,7 +393,7 @@ class FleetCandidateRegistry:
             "candidate_id": candidate_id,
             "payload": payload,
         }
-        with self.events_path.open("a+b") as stream:
+        with self._open_events_for_append() as stream:
             # Preserve an older journal ending without a newline.
             if stream.seek(0, os.SEEK_END):
                 stream.seek(-1, os.SEEK_END)

@@ -46,6 +46,22 @@ Project-library edits create revisions here. Downloading an exported project and
 station creates an independent copy there. The operational station setup is separate.
 Changing the storage path requires restarting the GCS with the intended catalog and assets in place.
 
+### Enrollment and action history
+
+On a fresh installation, the installer sets `MDS_GCS_RUNTIME_DIR` to `<MDS_DATA_ROOT>/runtime` in the station environment. It prepares this directory as the GCS service account. One station keeps its enrollment registry, enrollment event history and default Simurgh action database across REAL/SITL mode switches. Project backup and restore operate independently of those records. Include this runtime directory in a stopped **station** backup. Fresh installs also set `MDS_LOG_DIR` to `<MDS_GCS_RUNTIME_DIR>/logs/sessions` so service startup can write session logs with read-only software. If `MDS_AGENT_ACTION_RUN_DB` or `MDS_LOG_DIR` selects a separate location, include it in station recovery.
+
+An existing station without `MDS_GCS_RUNTIME_DIR` continues to use its original `runtime_data` paths. To move it:
+
+1. Stop the GCS and other writers to the enrollment files and action database. Identify the directory that actually backs `runtime_data`, including any mount. Keep a stopped backup.
+2. Run the following command as the GCS service account, using the existing station data root and the stopped legacy directory. It stages the enrollment files and the default action database and checks them before publishing the new directory.
+
+   ```sh
+   python tools/mds_station_data.py prepare-runtime --data-root /path/to/station-data --legacy-runtime /path/to/old/runtime_data
+   ```
+
+3. Set `MDS_GCS_RUNTIME_DIR` in the host's `gcs.env` to the absolute directory printed by the command. For a read-only software installation, retain an external `MDS_LOG_DIR` or set it to the new runtime directory’s `logs/sessions` subdirectory. Restart the GCS, open **Enrollment**, and compare the candidate identities and history against the stopped snapshot. Keep any unrelated runtime files at their existing locations.
+4. To roll back before recording new activity, stop the GCS and select the original location again. If new activity has been recorded, preserve the current files and use them for recovery so the station retains decisions made after the cutover. Older software reads the legacy filenames under its `runtime_data` directory. [Existing rollback rehearsal](../../tools/rehearsals/migration/README.md#enrollment-storage-upgrade-and-rollback)
+
 ### What moves to another GCS
 
 | What the operator changes | What a project ZIP carries |

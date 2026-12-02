@@ -18,6 +18,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from src.project_data.runtime_paths import ACTION_DB, resolve_gcs_runtime_dir
+
 
 ACTION_RUN_SCHEMA_VERSION = 4
 ACTION_RUN_TERMINAL_STATES = frozenset(
@@ -350,9 +352,18 @@ class ActionRunStore:
     def from_env(cls) -> "ActionRunStore":
         repo_root = Path(__file__).resolve().parents[2]
         configured = os.getenv("MDS_AGENT_ACTION_RUN_DB", "").strip()
-        path = Path(configured).expanduser() if configured else Path("runtime_data/simurgh/action_runs.sqlite3")
-        if not path.is_absolute():
-            path = repo_root / path
+        if configured:
+            path = repo_root / Path(configured).expanduser()
+        else:
+            path = resolve_gcs_runtime_dir(code_root=repo_root) / ACTION_DB
+            if "MDS_GCS_RUNTIME_DIR" in os.environ:
+                path.parent.mkdir(mode=0o700, exist_ok=True)
+                # SQLite derives its journal/WAL permissions from the database.
+                # Set creation permissions without changing a restored journal.
+                try:
+                    path.touch(mode=0o600, exist_ok=False)
+                except FileExistsError:
+                    pass
         return cls(
             path,
             max_age_days=_bounded_positive_int_env(

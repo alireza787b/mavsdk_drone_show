@@ -49,6 +49,28 @@
       "owner": "platform"
     },
     {
+      "name": "MDS_GCS_RUNTIME_DIR",
+      "title": "Station enrollment and action history directory",
+      "scope": "deployment",
+      "domain": "system",
+      "source_of_truth": "GCS process environment or host-local /etc/mds/gcs.env",
+      "value_type": "path",
+      "default": "",
+      "secret": false,
+      "editable": false,
+      "ui_visibility": "advanced",
+      "restart_required": "manual",
+      "apply_action": "manual",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": ["src/project_data/runtime_paths.py", "gcs-server/fleet_candidates.py", "gcs-server/agent_runtime/action_runs.py"],
+      "notes": "Fresh installs prepare runtime under MDS_DATA_ROOT. This station-owned directory is shared across mode switches and excluded from project backups. Existing installations without the key use their original runtime_data directory. MDS_AGENT_ACTION_RUN_DB can select a separate action database.",
+      "owner": "platform"
+    },
+    {
       "name": "MDS_SYNCHRONIZED_SHOW_PREPARATION_SEC",
       "title": "Synchronized show executor preparation lead (seconds)",
       "scope": "deployment",
@@ -4159,7 +4181,7 @@
       "domain": "agent",
       "source_of_truth": "/etc/mds/gcs.env",
       "value_type": "path",
-      "default": "runtime_data/simurgh/action_runs.sqlite3",
+      "default": "",
       "secret": false,
       "editable": true,
       "ui_visibility": "advanced",
@@ -4173,7 +4195,7 @@
       "consumers": [
         "gcs-server/agent_runtime/action_runs.py"
       ],
-      "notes": "SQLite journal for approved multi-step action runs, replay cursors, and operator controls. Relative paths resolve from the repository root. Keep this runtime file outside git-tracked source.",
+      "notes": "An unset value selects simurgh/action_runs.sqlite3 under the station runtime directory. A configured relative path resolves from the software checkout as in earlier installations.",
       "owner": "simurgh"
     },
     {

@@ -653,7 +653,8 @@ MDS_AGENT_ASSISTANT_FILE=config/agent_assistant.yaml
 MDS_AGENT_ASSISTANT_HISTORY_FILE=runtime_data/simurgh/assistant_turns.jsonl
 MDS_AGENT_ASSISTANT_HISTORY_MAX_AGE_DAYS=30
 MDS_AGENT_ASSISTANT_HISTORY_MAX_RECORDS=200
-MDS_AGENT_ACTION_RUN_DB=runtime_data/simurgh/action_runs.sqlite3
+# Default uses the station runtime directory. Set an absolute path for a separate database.
+# MDS_AGENT_ACTION_RUN_DB=/path/to/action_runs.sqlite3
 MDS_AGENT_ACTION_RUN_MAX_AGE_DAYS=30
 MDS_AGENT_ACTION_RUN_MAX_RECORDS=200
 MDS_AGENT_ACTION_RUNNER_LEASE_SECONDS=60

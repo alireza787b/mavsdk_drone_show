@@ -68,7 +68,7 @@ prepare_gcs_station_data() {
         log_info "Would initialize the REAL and SITL project databases"
         return 0
     fi
-    local runtime_user data_root mode
+    local runtime_user data_root mode runtime_dir legacy="$GCS_INSTALL_DIR/runtime_data"
     runtime_user="$(gcs_git_sync_service_user)" || return 1
     data_root="${MDS_DATA_ROOT:-$(gcs_git_sync_service_home "$runtime_user")/.local/share/mds}"
     [[ "$data_root" == /* && "$data_root" != *$'\n'* && "$data_root" != *$'\r'* ]] || {
@@ -88,8 +88,13 @@ prepare_gcs_station_data() {
         "${as_user[@]}" "$GCS_INSTALL_DIR/venv/bin/python" "$GCS_INSTALL_DIR/tools/mds_station_data.py" \
             initialize --data-root "$data_root" --mode "$mode" "${source[@]}" || return 1
     done
-    GCS_STATION_ENV=$(printf 'MDS_ACTIVE_CONFIG_BACKEND=sqlite\nMDS_DATA_ROOT=%s\nMDS_GCS_RUNTIME_USER=%s' \
-        "$(gcs_env_literal "$data_root")" "$runtime_user")
+    # A missing host env can also mean a lost installation config. Check the
+    # legacy records before publishing a binding to the new runtime directory.
+    runtime_dir=$("${as_user[@]}" "$GCS_INSTALL_DIR/venv/bin/python" "$GCS_INSTALL_DIR/tools/mds_station_data.py" \
+        prepare-runtime --data-root "$data_root" --check-legacy-runtime "$legacy") || return 1
+    [[ "$runtime_dir" == "$data_root/runtime" ]] || { log_error "Could not verify the prepared GCS runtime path"; return 1; }
+    GCS_STATION_ENV=$(printf 'MDS_ACTIVE_CONFIG_BACKEND=sqlite\nMDS_DATA_ROOT=%s\nMDS_GCS_RUNTIME_DIR=%s\nMDS_LOG_DIR=%s\nMDS_GCS_RUNTIME_USER=%s' \
+        "$(gcs_env_literal "$data_root")" "$(gcs_env_literal "$runtime_dir")" "$(gcs_env_literal "$runtime_dir/logs/sessions")" "$runtime_user")
 }
 
 
@@ -102,12 +107,13 @@ verify_first_station_config() {
         as_user=(runuser -u "$MDS_GCS_RUNTIME_USER" --)
     fi
     "${as_user[@]}" bash -eu -c '
-        unset MDS_ACTIVE_CONFIG_BACKEND MDS_DATA_ROOT MDS_MODE MDS_GCS_RUNTIME_USER
+        unset MDS_ACTIVE_CONFIG_BACKEND MDS_DATA_ROOT MDS_MODE MDS_GCS_RUNTIME_USER MDS_GCS_RUNTIME_DIR
         set -a
         source "$1"
         set +a
         [[ "$MDS_MODE" == "$3" && "$MDS_ACTIVE_CONFIG_BACKEND" == sqlite &&
-           "$MDS_DATA_ROOT" == "$(realpath -m -- "$4")" && "$MDS_GCS_RUNTIME_USER" == "$(id -un)" ]]
+           "$MDS_DATA_ROOT" == "$(realpath -m -- "$4")" && "$MDS_GCS_RUNTIME_USER" == "$(id -un)" &&
+           "$MDS_GCS_RUNTIME_DIR" == "$MDS_DATA_ROOT/runtime" ]]
         exec "$2/venv/bin/python" "$2/tools/mds_station_data.py" verify-config
     ' -- "$GCS_CONFIG_FILE" "$GCS_INSTALL_DIR" "$GCS_INITIAL_MODE" "$MDS_DATA_ROOT"
 }

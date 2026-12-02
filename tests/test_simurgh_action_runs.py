@@ -589,9 +589,40 @@ def test_action_run_existing_sqlite_schema_is_migrated_without_resuming(tmp_path
         ).fetchone()[0] == 4
 
 
+@pytest.mark.parametrize("managed", [True, False])
+def test_default_action_run_store_reopens_journal_under_selected_runtime(tmp_path, monkeypatch, managed):
+    checkout = tmp_path / "checkout"
+    monkeypatch.setattr(action_runs_module, "__file__", str(checkout / "gcs-server/agent_runtime/action_runs.py"))
+    monkeypatch.delenv("MDS_AGENT_ACTION_RUN_DB", raising=False)
+    if managed:
+        from tools.mds_station_data import prepare_runtime
+        runtime = prepare_runtime(tmp_path / "station-data")
+        monkeypatch.setenv("MDS_GCS_RUNTIME_DIR", str(runtime))
+    else:
+        monkeypatch.delenv("MDS_GCS_RUNTIME_DIR", raising=False)
+        runtime = checkout / "runtime_data"
+
+    previous_mask = os.umask(0o002)
+    try:
+        store = ActionRunStore.from_env()
+    finally:
+        os.umask(previous_mask)
+    assert Path(store.db_path) == runtime / "simurgh/action_runs.sqlite3"
+    run, _ = store.create_or_get(
+        actor="test", session_id="session", draft_id="draft", plan_hash="hash",
+        plan=sample_plan(), total_steps=2,
+    )
+    assert ActionRunStore.from_env().require(run.run_id).run_id == run.run_id
+    if managed:
+        assert Path(store.db_path).stat().st_mode & 0o777 == 0o600
+        assert Path(store.db_path).parent.stat().st_mode & 0o777 == 0o700
+        assert not (checkout / "runtime_data").exists()
+
+
 def test_action_run_relative_env_path_is_resolved_from_repo_root(monkeypatch, tmp_path):
     repo_root = Path(action_runs_module.__file__).resolve().parents[2]
     target = tmp_path / "relative-action-runs.sqlite3"
+    monkeypatch.setenv("MDS_GCS_RUNTIME_DIR", str(tmp_path / "unprepared"))
     monkeypatch.setenv("MDS_AGENT_ACTION_RUN_DB", os.path.relpath(target, repo_root))
 
     store = ActionRunStore.from_env()

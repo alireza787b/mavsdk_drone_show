@@ -91,7 +91,7 @@ logger.debug("Processing data")
 | `MDS_LOG_FILE_LEVEL` | `DEBUG` | File log level |
 | `MDS_LOG_MAX_SESSIONS` | `10` | Max session files to keep per device |
 | `MDS_LOG_MAX_SIZE_MB` | `100` | Max total log size in MB per device |
-| `MDS_LOG_DIR` | `logs/sessions` | Session log directory |
+| `MDS_LOG_DIR` | `logs/sessions` | Session log directory. Fresh GCS installations set an absolute path under the station runtime directory. |
 | `MDS_LOG_CONSOLE_FORMAT` | `text` | Console format: `text` (colored) or `json` |
 | `MDS_LOG_FLUSH` | `true` | Flush file handler after every line |
 

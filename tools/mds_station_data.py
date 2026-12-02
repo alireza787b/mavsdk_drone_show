@@ -28,6 +28,9 @@ from src.project_data.catalog import ProjectCatalog, require_rollback_journal_he
 from src.project_data.contracts import MAX_PAYLOAD_BYTES, canonical_bytes
 from src.project_data.paths import ProjectPaths
 from src.project_data.resources import FleetEntry, validate_resource
+from src.project_data.runtime_migration import stage_runtime, verify_runtime
+from src.project_data.runtime_paths import (ACTION_DB, REGISTRY, require_external_runtime_path, require_owned_directory,
+                                           resolve_gcs_runtime_dir, runtime_inventory)
 from src.project_data.station_sources import _csv_rows, _directory, _identity, _read, normalize_legacy_fleet_transport
 from src.project_data.service import ProjectService
 from src.project_data.workspace import choose_workspace, read_workspace
@@ -374,10 +377,61 @@ def initialize_station(paths: ProjectPaths, *, restore_bundle: Path | None = Non
     return {"result": "initialized", **_station_report(paths, expected_backup=preview)}
 
 
+def prepare_runtime(data_root, *, legacy_runtime=None, check_legacy_runtime=None):
+    """Publish a complete installation runtime; callers stop all writers before explicit migration."""
+    root = require_external_runtime_path(data_root, CODE_ROOT)
+    target = root / "runtime"
+    source = legacy_runtime if legacy_runtime is not None else check_legacy_runtime
+    initial = {}
+    if source is not None:
+        source = Path(source)
+        _check_path(source)
+        _check_separate(source, target)
+        if check_legacy_runtime is not None and not os.path.lexists(source):
+            source = None
+        else:
+            initial = runtime_inventory(source, managed=False)
+    if check_legacy_runtime is not None and initial and not os.path.lexists(target):
+        raise ValueError("Legacy runtime data exists. Stop the GCS and run prepare-runtime with "
+                         f"--data-root {root} --legacy-runtime {source} before installation.")
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require_owned_directory(root)
+    if os.path.lexists(target):
+        verify_runtime(target, source, initial)
+        return target
+    if REGISTRY not in initial:
+        for mode in ("real", "sitl"):
+            db = ProjectPaths(root, mode).active_station
+            if os.path.lexists(db):
+                _check_path(db)
+                if ActiveStationStore(db, mode, read_only=True).has_decision_history():
+                    raise ValueError(f"{mode.upper()} station has enrollment decision history. Restore its installation registry.")
+            elif any(os.path.lexists(str(db) + suffix) for suffix in ("-wal", "-shm", "-journal")):
+                raise ValueError(f"{mode.upper()} station database is missing alongside SQLite sidecars")
+    with tempfile.TemporaryDirectory(dir=root, prefix=".runtime-") as temporary:
+        stage = Path(temporary) / "runtime"
+        stage.mkdir(mode=0o700)
+        stage_runtime(stage, source, initial)
+        _sync_directory(stage / ACTION_DB.parent)
+        _sync_directory(stage)
+        if source is not None and runtime_inventory(source, managed=False) != initial:
+            raise ValueError("Legacy GCS runtime changed before publication. Stop its writers and retry.")
+        try:
+            _publish_directory(stage, target)
+        except FileExistsError:
+            verify_runtime(target, source, initial)
+    return target
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("verify-config", help="read back the station selected by the GCS launch environment")
+    runtime = commands.add_parser("prepare-runtime", help="prepare shared GCS runtime storage outside the checkout")
+    runtime.add_argument("--data-root", type=Path, required=True)
+    legacy = runtime.add_mutually_exclusive_group()
+    legacy.add_argument("--legacy-runtime", type=Path, help="copy enrollment and action history with GCS writers stopped")
+    legacy.add_argument("--check-legacy-runtime", type=Path, help="require any detected legacy history to be migrated already")
     initialize = commands.add_parser(
         "initialize",
         help="create a fresh external SQLite station and select a starter project",
@@ -398,6 +452,9 @@ def main(argv=None):
     add_project_commands(commands)
     args = parser.parse_args(argv)
     try:
+        if args.command == "prepare-runtime":
+            print(prepare_runtime(args.data_root, legacy_runtime=args.legacy_runtime, check_legacy_runtime=args.check_legacy_runtime))
+            return 0
         if args.command == "verify-config":
             sys.path.extend([str(CODE_ROOT / "gcs-server"), str(CODE_ROOT / "src")])
             from config import active_station_store
@@ -405,6 +462,8 @@ def main(argv=None):
             if station is None:
                 raise ValueError("The configured GCS is using the file backend")
             paths = ProjectPaths.resolve(code_root=CODE_ROOT, mode=station.mode)
+            if "MDS_GCS_RUNTIME_DIR" in os.environ:
+                resolve_gcs_runtime_dir(code_root=CODE_ROOT)
             report = _station_report(paths)
             print(f"{station.mode.upper()} storage verified: {report['project']}")
             return 0

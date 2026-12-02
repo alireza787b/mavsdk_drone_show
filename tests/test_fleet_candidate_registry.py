@@ -1,8 +1,11 @@
 import json
+import os
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+
+import fleet_candidates
 
 from fleet_candidates import FleetCandidateConflictError, FleetCandidateRegistry, FleetCandidateValidationError
 from schemas import (
@@ -32,6 +35,74 @@ def _validate_stub(config_rows, sim_mode=None):
             "role_swaps_count": 0,
         },
     }
+
+
+def test_managed_registry_and_events_survive_restart_outside_checkout(tmp_path, monkeypatch):
+    checkout = tmp_path / "checkout"
+    monkeypatch.setattr(fleet_candidates, "__file__", str(checkout / "gcs-server/fleet_candidates.py"))
+    from tools.mds_station_data import prepare_runtime
+    root = prepare_runtime(tmp_path / "station-data")
+    state = root / "fleet_candidates.json"
+    monkeypatch.setenv("MDS_GCS_RUNTIME_DIR", str(root))
+
+    previous_mask = os.umask(0o002)
+    try:
+        registry = FleetCandidateRegistry()
+        candidate = registry.observe_heartbeat(
+            {"hw_id": "101", "ip": "10.0.0.101", "runtime_mode": "real"}, load_config=lambda: []
+        )
+    finally:
+        os.umask(previous_mask)
+
+    assert registry.state_path == state
+    assert registry.events_path == root / "fleet_candidate_events.jsonl"
+    assert registry.events_path.stat().st_mode & 0o777 == 0o600
+    assert json.loads(registry.events_path.read_text().splitlines()[0])["candidate_id"] == candidate.candidate_id
+    reopened = FleetCandidateRegistry()
+    assert reopened.get_candidate(candidate.candidate_id, load_config=lambda: []).hw_id == "101"
+    assert not (checkout / "runtime_data").exists()
+
+
+def test_managed_registry_missing_on_start_requires_restore(tmp_path, monkeypatch):
+    root = tmp_path / "runtime"
+    root.mkdir(mode=0o700)
+    monkeypatch.setenv("MDS_GCS_RUNTIME_DIR", str(root))
+    with pytest.raises((ValueError, FileNotFoundError), match="registry is missing"):
+        FleetCandidateRegistry()
+    assert list(root.iterdir()) == []
+
+
+def test_managed_registry_does_not_replace_unreadable_enrollment_history(tmp_path, monkeypatch):
+    root = tmp_path / "runtime"
+    root.mkdir(mode=0o700)
+    state = root / "fleet_candidates.json"
+    original = '{"version": 1, "candidates": [{"candidate_id": "real:hw-1"}]}'
+    state.write_text(original)
+    state.chmod(0o600)
+    (root / "fleet_candidate_events.jsonl").touch(mode=0o600)
+    monkeypatch.setenv("MDS_GCS_RUNTIME_DIR", str(root))
+
+    with pytest.raises(ValueError):
+        FleetCandidateRegistry()
+    assert state.read_text() == original
+    assert (root / "fleet_candidate_events.jsonl").read_bytes() == b""
+
+
+def test_explicit_registry_paths_work_with_an_unprepared_managed_default(tmp_path, monkeypatch):
+    managed = tmp_path / "runtime"
+    managed.mkdir(mode=0o700)
+    monkeypatch.setenv("MDS_GCS_RUNTIME_DIR", str(managed))
+    registry = FleetCandidateRegistry(state_path=tmp_path / "old.json", events_path=tmp_path / "old.jsonl")
+    assert registry.state_path.is_file()
+    assert list(managed.iterdir()) == []
+
+
+def test_unconfigured_registry_uses_legacy_checkout_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(fleet_candidates, "__file__", str(tmp_path / "gcs-server/fleet_candidates.py"))
+    monkeypatch.delenv("MDS_GCS_RUNTIME_DIR", raising=False)
+    registry = FleetCandidateRegistry()
+    assert registry.state_path == tmp_path / "runtime_data/fleet_candidates.json"
+    assert registry.state_path.is_file()
 
 
 def test_observe_heartbeat_creates_pending_candidate_for_unknown_hw_id(tmp_path: Path):
