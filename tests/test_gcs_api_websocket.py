@@ -72,6 +72,7 @@ def _make_core_deps():
 def _make_git_deps():
     return SimpleNamespace(
         Params=SimpleNamespace(GIT_BRANCH="main-candidate"),
+        background_services=SimpleNamespace(git_report_max_age=25),
         load_config=lambda: [{"hw_id": "1", "pos_id": 1, "ip": "10.0.0.1"}],
         get_gcs_git_report=lambda: {"branch": "main-candidate", "commit": "abc12345"},
         git_status_data_all_drones={

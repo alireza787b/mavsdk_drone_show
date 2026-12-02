@@ -11,7 +11,7 @@ from functools import partial
 
 from .assets import AssetStore
 from .bundle_capacity import check_bundle_capacity
-from .settings_preset import SETTINGS_PRESET_DOMAIN
+from .settings_preset import SETTINGS_PRESET_DOMAIN, preset_resource_id
 from .catalog import ProjectCatalog
 from .contracts import RevisionConflict, canonical_bytes, content_digest, resource_identifier
 from .custom_show_csv import CustomShowError
@@ -58,8 +58,8 @@ class ProjectService:
     @staticmethod
     def validate_resource_assets(domain: str, data: dict | list, assets: tuple | list, *,
                                  resource_id: str = "default", sizes: dict | None = None) -> None:
-        if domain == SETTINGS_PRESET_DOMAIN and (resource_id != "default" or assets):
-            raise ValueError("The project settings preset requires the default identity and no assets")
+        if domain == SETTINGS_PRESET_DOMAIN and (resource_id != preset_resource_id(data["scope"]) or assets):
+            raise ValueError("The project settings preset requires its scoped identity and no assets")
         schema = _RESOURCE_ARTIFACTS.get(domain)
         if schema is None:
             return

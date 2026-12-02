@@ -37,6 +37,10 @@ export default function SettingField({ entry, label = entry.title, value, onChan
   }
   const numeric = isNumericSetting(entry);
   const inherited = inherit && value == null;
+  const range = [
+    entry.exclusive_minimum != null && `Greater than ${entry.exclusive_minimum}`,
+    entry.maximum != null && `At most ${entry.maximum}`,
+  ].filter(Boolean).join(' · ');
   return (
     <div className="environments-page__field">
       <label htmlFor={id}>{label}</label>
@@ -48,10 +52,11 @@ export default function SettingField({ entry, label = entry.title, value, onChan
       <input id={id} type={numeric ? 'number' : 'text'} step={numeric ? (entry.value_type === 'float' ? 'any' : '1') : undefined}
         value={inherited ? entry.default ?? '' : value ?? ''} disabled={disabled || inherited}
         required={inherit && numeric && !inherited} autoFocus={autoFocus}
-        aria-describedby={entry.exclusive_minimum != null ? `${id}-range` : undefined}
+        max={numeric ? entry.maximum ?? undefined : undefined}
+        aria-describedby={range ? `${id}-range` : undefined}
         placeholder={entry.default != null ? `Default: ${entry.default}` : 'Set value'}
         onChange={event => onChange(event.target.value)} />
-      {entry.exclusive_minimum != null && <small id={`${id}-range`}>Greater than {entry.exclusive_minimum}</small>}
+      {range && <small id={`${id}-range`}>{range}</small>}
     </div>
   );
 }

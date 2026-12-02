@@ -1800,7 +1800,7 @@ class TestGitStatusEndpoints:
 
         report = {"hw_id": "42", "branch": "main", "commit": "abc12345",
                   "status": "clean", "commits_behind": value}
-        assert _git_row_status(report, {"commit": "abc12345"}, app_fastapi.Params) == (GitStatus.UNKNOWN, False)
+        assert _git_row_status(report, {"commit": "abc12345"}, 25) == (GitStatus.UNKNOWN, False)
         assert not app_fastapi._is_git_sync_verified(report, "main", "abc12345", "42")
 
     def test_sync_verifier_default_covers_delayed_node_convergence(self, monkeypatch):

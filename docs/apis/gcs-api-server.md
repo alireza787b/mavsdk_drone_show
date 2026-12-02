@@ -2850,6 +2850,10 @@ GCS host routes:
 - `PUT /api/v1/system/env/gcs`
 - `POST /api/v1/system/env/gcs/apply`
 
+The apply route compares both installation settings and the current project's saved GCS refresh interval with the running process. A change to either owner can schedule the existing GCS restart.
+
+Use `GET` and `PUT /api/v1/system/projects/current/settings-preset?scope=gcs` for portable station preferences. The default `scope=node` accesses the separate aircraft preset. GCS responses include `running_entries`, which can differ from the saved profile until restart. [Project settings workflow](../reference/mds-environment-registry.md#change-the-ground-stations-software-status-refresh)
+
 Fleet-node routes through the GCS proxy:
 
 - `POST /api/v1/system/env/fleet/plan`

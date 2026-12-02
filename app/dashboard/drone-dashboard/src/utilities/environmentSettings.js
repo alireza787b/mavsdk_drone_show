@@ -57,9 +57,11 @@ export function normalizeSettingValue(entry, value) {
     const integer = entry.value_type !== 'float';
     const syntax = integer ? /^[+-]?\d+$/ : /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
     if (!syntax.test(text) || isUnsafeSettingInteger(entry, value)) return null;
-    if (!integer && !Number.isFinite(Number(text))) return null;
-    if (entry.exclusive_minimum != null && Number(text) <= entry.exclusive_minimum) return null;
-    text = integer ? BigInt(text).toString() : String(Number(text));
+    const number = integer ? BigInt(text) : Number(text);
+    if (!integer && !Number.isFinite(number)) return null;
+    if (entry.exclusive_minimum != null && number <= entry.exclusive_minimum) return null;
+    if (entry.maximum != null && number > entry.maximum) return null;
+    text = String(number);
   } else if (typeof value !== 'string') {
     return null;
   }

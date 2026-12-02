@@ -545,12 +545,14 @@ export function getCurrentProject(signal) {
   return fetchGcsResource(workspacePath, { signal, timeout: 8000 });
 }
 
-export function getProjectSettingsPreset(signal) {
-  return fetchGcsResource(`${workspacePath}/settings-preset`, { signal, timeout: 8000 });
+export function getProjectSettingsPreset(signal, scope) {
+  const suffix = scope ? `?scope=${encodeURIComponent(scope)}` : '';
+  return fetchGcsResource(`${workspacePath}/settings-preset${suffix}`, { signal, timeout: 8000 });
 }
 
-export function saveProjectSettingsPreset(payload, signal) {
-  return putGcsResource(`${workspacePath}/settings-preset`, payload, { signal, timeout: 12000 });
+export function saveProjectSettingsPreset(payload, signal, scope) {
+  const suffix = scope ? `?scope=${encodeURIComponent(scope)}` : '';
+  return putGcsResource(`${workspacePath}/settings-preset${suffix}`, payload, { signal, timeout: 12000 });
 }
 
 export function selectCurrentProject(projectId, tag, candidateTag, signal) {

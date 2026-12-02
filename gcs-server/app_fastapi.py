@@ -25,10 +25,11 @@ import asyncio
 import math
 import traceback
 import threading
+import sqlite3
 
 import httpx
 from swarm_height_advisory import update_observed_rtk_fix
-from fleet_git_poll import poll_git_reports
+from fleet_git_poll import GIT_STATUS_POLL_INTERVAL_KEY, git_status_poll_interval, poll_git_reports
 from fleet_telemetry import FleetTelemetryPoller
 from typing import Optional, List, Dict, Any
 from contextlib import asynccontextmanager
@@ -78,6 +79,7 @@ from params import (
 )
 from drone_api_routes import DRONE_STATE_ROUTE
 from src.enums import Mission
+from src.project_data.settings_preset import current_gcs_overrides
 from get_elevation import get_elevation
 from origin import (
     build_desired_launch_positions_report,
@@ -226,6 +228,15 @@ class BackgroundServices:
         self.command_timeout_task: Optional[asyncio.Task] = None
         self.running = False
         self.drones = []
+        self.git_poll_interval = git_status_poll_interval({})
+
+    @property
+    def git_report_max_age(self) -> float:
+        return 2 * self.git_poll_interval + Params.GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC
+
+    @property
+    def gcs_settings(self) -> dict[str, str]:
+        return {GIT_STATUS_POLL_INTERVAL_KEY: str(self.git_poll_interval)}
 
     def _normalize_drones(self, drones: List[Dict]) -> List[Dict[str, Any]]:
         """Normalize managed drone targets into a stable internal representation."""
@@ -321,7 +332,8 @@ class BackgroundServices:
         # Start git status polling
         self.git_status_task = asyncio.create_task(self._poll_git_status())
         log_system_event(
-            f"Git status polling started for {len(self.drones)} drones",
+            f"Git status polling started for {len(self.drones)} drones "
+            f"(interval {self.git_poll_interval}s, report age limit {self.git_report_max_age:g}s)",
             "INFO", "git"
         )
 
@@ -421,7 +433,7 @@ class BackgroundServices:
                                            concurrency=concurrency, publish=publish)
                 except Exception as exc:
                     log_system_error(f"Git status polling error: {exc}", "git")
-                await asyncio.sleep(Params.git_poll_interval)
+                await asyncio.sleep(self.git_poll_interval)
 
     async def _poll_command_timeouts(self):
         """Promote stale tracked commands to terminal timeout states."""
@@ -858,6 +870,21 @@ async def lifespan(app: FastAPI):
     mode = "Simulation" if Params.sim_mode else "Production"
     log_system_event(f"Starting GCS FastAPI server ({mode} mode)...", "INFO", "startup")
     log_system_event(f"Active fleet, formation and origin: {active_station_source()}", "INFO", "startup")
+
+    try:
+        project_service = get_project_service(create=False)
+        if project_service is None and active_station_store() is not None:
+            if _project_service_provider.paths.catalog.parent.is_dir():
+                raise ValueError("Project catalog is missing. Recover the existing station data.")
+            log_system_warning("No project catalog on this station. Using the shipped software-status interval.", "startup")
+        overrides = current_gcs_overrides(project_service)
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+        if active_station_store() is not None:
+            raise
+        # A legacy file-backed GCS can run without a project library.
+        log_system_error(f"Project settings unavailable. Using the shipped software-status interval: {exc}", "startup")
+        overrides = {}
+    background_services.git_poll_interval = git_status_poll_interval(overrides)
 
     # Load drones
     drones = load_config()

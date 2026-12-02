@@ -203,10 +203,16 @@ export default function ProjectImport({
                       </dd>
                     </>}
                     {review.settings_preset && <>
-                      <dt>Settings preset</dt>
+                      <dt>Aircraft settings preset</dt>
                       <dd>{review.settings_preset.override_count
                         ? `${review.settings_preset.override_count} saved ${review.settings_preset.override_count === 1 ? 'override' : 'overrides'}`
                         : 'Software defaults'}</dd>
+                      {review.settings_preset.gcs_override_count != null && <>
+                        <dt>Ground station settings preset</dt>
+                        <dd>{review.settings_preset.gcs_override_count
+                          ? `${review.settings_preset.gcs_override_count} saved ${review.settings_preset.gcs_override_count === 1 ? 'override' : 'overrides'}`
+                          : 'Software defaults'}</dd>
+                      </>}
                     </>}
                   </>
                 )}

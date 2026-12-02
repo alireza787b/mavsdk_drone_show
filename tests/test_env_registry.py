@@ -175,7 +175,7 @@ def test_portability_is_opt_in_and_checked_against_native_registry_rules():
     assert portable.isdisjoint({"MDS_HW_ID", "MDS_GCS_API_TOKEN_FILE", "MDS_LOCAL_ENV_FILE"})
     template = asdict(registry.require("MDS_LOG_LEVEL"))
     for override in (
-        {"project_portable": "false"}, {"scope": "gcs"}, {"secret": True}, {"editable": False},
+        {"project_portable": "false"}, {"scope": "bootstrap"}, {"secret": True}, {"editable": False},
         {"editable": "false"}, {"deprecated": True}, {"value_type": "path"}, {"value_type": "url"},
         {"value_type": "csv"}, {"allowed_values": []}, {"allowed_values": "INFO"}, {"allowed_values": ["info", "INFO"]},
         {"allowed_values": ["INFO", None]}, {"allowed_values": ["INFO", "free\ntext"]}, {"default": None},

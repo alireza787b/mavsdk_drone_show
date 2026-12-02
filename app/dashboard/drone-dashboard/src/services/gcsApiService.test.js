@@ -659,6 +659,11 @@ describe('gcsApiService', () => {
     const presetUrl = 'http://gcs.test:5030/api/v1/system/projects/current/settings-preset';
     expect(axios.get).toHaveBeenCalledWith(presetUrl, authConfig({ signal, timeout: 8000 }));
     expect(axios.put).toHaveBeenCalledWith(presetUrl, preset, authConfig({ signal, timeout: 12000 }));
+    const gcsPreset = { ...preset, profile: { version: 2, kind: 'mds-env-profile', scope: 'gcs', entries: {} } };
+    await getProjectSettingsPreset(signal, 'gcs');
+    await saveProjectSettingsPreset(gcsPreset, signal, 'gcs');
+    expect(axios.get).toHaveBeenCalledWith(`${presetUrl}?scope=gcs`, authConfig({ signal, timeout: 8000 }));
+    expect(axios.put).toHaveBeenCalledWith(`${presetUrl}?scope=gcs`, gcsPreset, authConfig({ signal, timeout: 12000 }));
     await getEnvRegistryResponse({ timeout: 700 });
     await getGcsEnvResponse({ timeout: 800 });
     await updateGcsEnvResponse({ dry_run: true, updates: { MDS_MODE: 'real' } }, { timeout: 900 });

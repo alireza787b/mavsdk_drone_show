@@ -54,8 +54,12 @@ class ProjectServiceProvider:
             paths = self.paths
             if paths.catalog.is_symlink():
                 raise ValueError("Project catalog cannot be a symlink")
-            if not create and not paths.catalog.exists():
-                return None
+            try:
+                if paths.catalog.stat().st_size == 0:
+                    raise ValueError("Project catalog is empty. Recover the existing station data.")
+            except FileNotFoundError:
+                if not create:
+                    return None
             paths.initialize()
             catalog = ProjectCatalog(paths.catalog)
             try:

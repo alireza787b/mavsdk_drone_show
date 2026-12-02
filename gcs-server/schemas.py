@@ -1900,6 +1900,7 @@ class EnvRegistryEntryResponse(BaseModel):
     project_portable: bool = Field(False, description="Eligible for explicit inclusion in a project settings preset")
     params_attribute: Optional[str] = Field(None, description="Documented attribute name on the MDS Params class")
     exclusive_minimum: Optional[float] = Field(None, description="Value must exceed this numeric bound when supplied")
+    maximum: Optional[float] = Field(None, description="Largest allowed numeric value")
     allowed_values: List[Any] = Field(default_factory=list, description="Allowed values when constrained")
     aliases: List[str] = Field(default_factory=list, description="Historical aliases, diagnostics only")
     deprecated: bool = Field(False, description="Whether this key is deprecated")
@@ -1924,6 +1925,7 @@ class RuntimeEnvEntryResponse(BaseModel):
 
     params_attribute: Optional[str] = Field(None, description="Documented attribute name on the MDS Params class")
     exclusive_minimum: Optional[float] = Field(None, description="Value must exceed this numeric bound when supplied")
+    maximum: Optional[float] = Field(None, description="Largest allowed numeric value")
     name: str = Field(..., description="Canonical env key")
     title: str = Field(..., description="Short label")
     scope: str = Field(..., description="Registry scope")

@@ -6,6 +6,16 @@ import time
 import httpx
 
 from drone_api_routes import DRONE_GIT_STATUS_ROUTE
+from src.settings.env_registry import DEFAULT_ENV_REGISTRY_PATH, coerce_value, load_env_registry
+
+
+GIT_STATUS_POLL_INTERVAL_KEY = "MDS_GCS_GIT_STATUS_POLL_INTERVAL_SEC"
+
+
+def git_status_poll_interval(overrides):
+    """Resolve the current project's polling interval once for the GCS worker."""
+    setting = load_env_registry(DEFAULT_ENV_REGISTRY_PATH).require(GIT_STATUS_POLL_INTERVAL_KEY)
+    return int(coerce_value(setting, overrides.get(setting.name, setting.default)))
 
 
 async def poll_git_reports(client, targets, *, port, timeout, concurrency, publish):

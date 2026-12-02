@@ -143,7 +143,10 @@ def create_project_router(deps) -> APIRouter:
         require_admin_request, prefix="/station", active_store=getattr(deps, "active_station_store", None),
     ))
     add_workspace_routes(router, deps=deps, actor=_actor, service=lambda: _service(deps), read_body=_body)
-    add_settings_preset_routes(router, actor=_actor, service=lambda: _service(deps), read_body=_body)
+    add_settings_preset_routes(
+        router, actor=_actor, service=lambda: _service(deps), read_body=_body,
+        gcs_settings=lambda: getattr(getattr(deps, "background_services", None), "gcs_settings", {}),
+    )
     add_bundle_transfer_routes(router, actor=_actor, service=lambda **kwargs: _service(deps, **kwargs))
     add_library_review_routes(router, actor=_actor, required_service=lambda: _required_service(deps), read_body=_body)
 

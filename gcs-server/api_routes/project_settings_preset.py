@@ -1,6 +1,7 @@
-"""One portable node settings preset in the current project's revision graph."""
+"""Portable settings presets in the current project's revision graph."""
 
 import sqlite3
+from typing import Literal
 
 from fastapi import HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from src.project_data.bundle_manifest import BundleError
 from src.project_data.contracts import MAX_REVISION, RevisionConflict
 from src.project_data.settings_preset import (
-    SETTINGS_PRESET_DOMAIN, PortableSettingsProfile, empty_settings_preset, preset_settings,
+    SETTINGS_PRESET_DOMAIN, PortableSettingsProfile, empty_settings_preset, preset_resource_id, preset_settings,
 )
 from src.project_data.workspace import selection
 
@@ -23,6 +24,7 @@ class PortableSettingInfo(BaseModel):
     value_type: str
     allowed_values: list[str]
     exclusive_minimum: float | None = None
+    maximum: float | None = None
     params_attribute: str | None = None
 
 
@@ -33,6 +35,7 @@ class ProjectSettingsPresetResponse(BaseModel):
     revision: int
     profile: PortableSettingsProfile
     settings: list[PortableSettingInfo]
+    running_entries: dict[str, str] = Field(default_factory=dict)
 
 
 class ProjectSettingsPresetUpdate(BaseModel):
@@ -48,16 +51,19 @@ _UPDATE_SCHEMA = ProjectSettingsPresetUpdate.model_json_schema()
 _UPDATE_SCHEMA["properties"]["profile"] = _UPDATE_SCHEMA.pop("$defs")["PortableSettingsProfile"]
 
 
-def _current(service):
+def _current(service, scope, running_entries):
+    settings = preset_settings(scope)
     view = {"project_id": None, "project_name": None, "workspace_generation": 0, "revision": 0,
-            "profile": empty_settings_preset(), "settings": preset_settings()}
+            "profile": empty_settings_preset(scope), "settings": settings,
+            "running_entries": {field["name"]: running_entries[field["name"]] for field in settings
+                                if scope == "gcs" and field["name"] in running_entries}}
     if service is None:
         return view
     catalog = service.catalog
     with catalog._transaction(write=False):
         generation, project_id = selection(catalog)
         if project_id is not None:
-            current = service.get_resource(project_id, SETTINGS_PRESET_DOMAIN)
+            current = service.get_resource(project_id, SETTINGS_PRESET_DOMAIN, resource_id=preset_resource_id(scope))
             name = catalog._db.execute("SELECT name FROM projects WHERE project_id=?", (project_id,)).fetchone()[0]
             view.update(project_id=project_id, project_name=name, workspace_generation=generation)
             if current:
@@ -65,8 +71,8 @@ def _current(service):
     return view
 
 
-def _save(service, data, actor):
-    view = _current(service)
+def _save(service, data, actor, scope, running_entries):
+    view = _current(service, scope, running_entries)
     if (view["project_id"] != data.project_id or view["workspace_generation"] != data.expected_generation
             or view["revision"] != data.expected_revision):
         raise RevisionConflict("Project settings changed since review")
@@ -74,32 +80,35 @@ def _save(service, data, actor):
     if view["profile"] == profile:
         return view
     # save_resource checks both the selected workspace and the reviewed head in its write transaction.
-    saved = service.save_resource(data.project_id, SETTINGS_PRESET_DOMAIN, profile, actor=actor,
-                                  expected_revision=data.expected_revision or None,
-                                  expected_workspace_generation=data.expected_generation)
+    saved = service.save_resource(
+        data.project_id, SETTINGS_PRESET_DOMAIN, profile, actor=actor, resource_id=preset_resource_id(scope),
+        expected_revision=data.expected_revision or None, expected_workspace_generation=data.expected_generation,
+    )
     return {**view, "revision": saved["revision"], "profile": saved["payload"]["data"]}
 
 
-def add_settings_preset_routes(router, *, actor, service, read_body):
+def add_settings_preset_routes(router, *, actor, service, read_body, gcs_settings):
     @router.get("/current/settings-preset", response_model=ProjectSettingsPresetResponse)
-    def current_settings_preset(request: Request, response: Response):
+    def current_settings_preset(request: Request, response: Response, scope: Literal["node", "gcs"] = "node"):
         actor(request)
         response.headers["Cache-Control"] = "no-store"
         try:
-            return _current(service())
+            return _current(service(), scope, gcs_settings())
         except (OSError, RuntimeError, LookupError, ValueError, sqlite3.Error):
             raise HTTPException(503, "Project settings preset could not be read.") from None
 
     @router.put("/current/settings-preset", response_model=ProjectSettingsPresetResponse, openapi_extra={"requestBody": {"required": True, "content": {
         "application/json": {"schema": _UPDATE_SCHEMA},
     }}})
-    async def save_settings_preset(request: Request, response: Response):
+    async def save_settings_preset(request: Request, response: Response, scope: Literal["node", "gcs"] = "node"):
         user = actor(request)
         data = await read_body(request, ProjectSettingsPresetUpdate)
         response.headers["Cache-Control"] = "no-store"
+        if data.profile.scope != scope:
+            raise HTTPException(422, "Profile scope differs from the selected settings scope.")
         store = await run_in_threadpool(service)
         try:
-            return await run_in_threadpool(_save, store, data, user)
+            return await run_in_threadpool(_save, store, data, user, scope, gcs_settings())
         except RevisionConflict:
             raise HTTPException(409, "Project or preset changed. Reload and review the current preset.") from None
         except BundleError:

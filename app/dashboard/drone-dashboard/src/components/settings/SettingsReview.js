@@ -13,6 +13,7 @@ export default function SettingsReview({ plan, busy, onConfirm, onClose }) {
   const updates = Object.fromEntries(plan.changes
     .filter(({ name }) => selected.includes(name))
     .map(({ name, after }) => [name, after]));
+  const groundStationPreset = plan.projectScope === 'gcs';
 
   return (
     <ConfirmDialog
@@ -26,9 +27,12 @@ export default function SettingsReview({ plan, busy, onConfirm, onClose }) {
       onConfirm={() => onConfirm(updates)}
       message={(
         <div className="environments-page__review">
-          {plan.projectId && <strong>{plan.projectName || plan.projectId}</strong>}
+          {plan.projectId && <>
+            <strong>{plan.projectName || plan.projectId}</strong>
+            <p>{groundStationPreset ? 'Ground station preferences' : 'Aircraft preferences'}</p>
+          </>}
           {plan.skipped > 0 && <p>{plan.skipped} unsupported {plan.skipped === 1 ? 'setting' : 'settings'} skipped.</p>}
-          {plan.changes.map(({ name, before, before_present, after, entry }) => (
+          {plan.changes.map(({ name, before, before_present, after, entry, restart_pending }) => (
             <section key={name} aria-label={name}>
               <label>
                 <input type="checkbox" aria-label={`Include ${name}`} checked={selected.includes(name)} disabled={busy}
@@ -44,15 +48,18 @@ export default function SettingsReview({ plan, busy, onConfirm, onClose }) {
                 <div><dt>Proposed</dt><dd>{plan.projectId && after == null ? inheritedLabel(entry) : settingValue(after, entry)}</dd></div>
                 {entry.default != null && <div><dt>Default</dt><dd>{settingValue(entry.default, entry)}</dd></div>}
                 <RunningSetting entry={entry} />
+                {groundStationPreset && entry.effective_value == null && <div><dt>Running</dt><dd>Unavailable</dd></div>}
               </dl>
-              {plan.nodeKey
+              {groundStationPreset ? restart_pending && <small>Requires a ground station restart</small> : plan.nodeKey
                 ? ['node', 'node_service'].includes(entry.restart_required) && <small>Requires a node service restart</small>
                 : (entry.restart_required === 'gcs' || entry.apply_action === 'restart_gcs') && <small>Requires a ground station restart</small>}
             </section>
           ))}
           <details>
             <summary>Details</summary>
-            {plan.projectId && <p>Saved with this project. Apply to a companion from Fleet nodes.</p>}
+            {plan.projectId && <p>{groundStationPreset
+              ? 'Saved with this project. Use Restart GCS from Ground station settings to load the changes.'
+              : 'Saved with this project. Apply to a companion from Fleet nodes.'}</p>}
             <code>{plan.projectId || plan.path}</code>
             {plan.warnings?.length > 0 && <p>{plan.warnings.join(' ')}</p>}
           </details>

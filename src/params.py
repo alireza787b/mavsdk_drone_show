@@ -320,7 +320,6 @@ class Params:
     )
     polling_interval = 1                    # Polling interval in seconds (legacy, used by standalone git_status.py)
     telem_poll_interval = 1                 # GCS telemetry polling interval in seconds
-    git_poll_interval = 10                  # GCS git status polling interval in seconds
     GCS_TELEMETRY_REQUEST_TIMEOUT_SEC = 2.0 # Per-request timeout for GCS -> drone telemetry pulls
     GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC = 5.0  # Per-request timeout for GCS -> drone git-status pulls
     get_drone_state_URI = DRONE_STATE_ROUTE.lstrip('/')  # Canonical drone state route

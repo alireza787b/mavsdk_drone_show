@@ -1323,7 +1323,7 @@ def test_project_settings_preset_category_is_admin_only_and_idempotent(storage, 
     assert initial["project_name"] == "Logging A"
     fields = {field["name"]: field for field in initial["settings"]}
     definitions = load_env_registry(DEFAULT_ENV_REGISTRY_PATH)
-    assert set(fields) == {entry.name for entry in definitions.list_entries() if entry.project_portable}
+    assert set(fields) == {entry.name for entry in definitions.list_entries(scope="node") if entry.project_portable}
     assert fields["MDS_LOG_LEVEL"]["domain"] == "logging" and fields[DOCS_PREF]["domain"] == "px4"
     assert fields["MDS_LOG_LEVEL"]["allowed_values"] == ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
     assert fields[DOCS_PREF]["title"] == "Online parameter descriptions"
@@ -1451,6 +1451,8 @@ def test_portable_settings_full_backup_restore_preserves_other_project_and_categ
     assert restored_clear["profile"] == cleared["profile"] and restored_clear["revision"] == cleared["revision"]
     _, older = restore(empty_archive, None)
     assert older["revision"] == 0 and older["profile"]["entries"] == {}
+    station_preset = client.get(_PRESET + "?scope=gcs").json()
+    assert station_preset["revision"] == 0 and station_preset["profile"]["entries"] == {}
     _select_project(client, b)
     assert client.get(_PRESET).json()["profile"] == saved_b["profile"]
 
@@ -1508,3 +1510,53 @@ def test_preset_save_rolls_back_if_it_would_make_project_unexportable(storage, m
     assert client.put(_PRESET, json=_preset_edit(view, {"MDS_LOG_LEVEL": "INFO"})).status_code == 413
     assert client.get(_PRESET).json() == view
     assert client.get(f"{_BASE}/{project}/bundle").status_code == 200
+
+
+def test_gcs_preset_scope_save_restore_and_startup_read(storage):
+    from src.project_data.settings_preset import current_gcs_overrides
+
+    key = "MDS_GCS_GIT_STATUS_POLL_INTERVAL_SEC"
+    running = {key: "10"}
+    storage.deps.background_services = SimpleNamespace(gcs_settings={**running, "MDS_GCS_API_TOKEN": "private-sentinel"})
+    client = storage.client
+    url = _PRESET + "?scope=gcs"
+    project = _create(storage).json()["project"]["project_id"]
+    _select_project(client, project)
+    node = client.get(_PRESET).json()
+    initial = client.get(url).json()
+    assert initial["profile"] == {"kind": "mds-env-profile", "version": 2, "scope": "gcs", "entries": {}}
+    assert [row["name"] for row in initial["settings"]] == [key]
+    assert initial["settings"][0]["maximum"] == 86400
+    assert initial["running_entries"] == running
+    assert current_gcs_overrides(storage.service) == {}
+    saved_node = client.put(_PRESET, json=_preset_edit(node, {"MDS_LOG_LEVEL": "WARNING"})).json()
+    edit = _preset_edit(initial, {key: 30})
+    assert client.put(_PRESET, json=edit).status_code == 422
+    for bad in ({"MDS_LOG_LEVEL": "WARNING"}, {key: 0}, {key: 86401}, {key: False}):
+        assert client.put(url, json=_preset_edit(initial, bad)).status_code == 422
+    saved = client.put(url, json=edit)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["profile"]["entries"] == {key: "30"}
+    assert saved.json()["running_entries"] == running
+    assert current_gcs_overrides(storage.service) == {key: "30"}
+    assert client.put(url, json=edit).status_code == 409
+    assert client.get(_PRESET).json() == saved_node
+
+    archive = client.get(f"{_BASE}/{project}/bundle").content
+    preview = client.post(_BASE + "/import-preview", headers=_ZIP, content=archive)
+    assert preview.status_code == 200, preview.text
+    details = preview.json()
+    assert details["settings_preset"] == {"override_count": 1, "gcs_override_count": 1}
+    staged = client.post(_BASE + "/imports/" + str(uuid4()), content=archive,
+                         headers={**_ZIP, "If-Match": f'"bundle:{details["source_snapshot_digest"]}"'})
+    assert staged.status_code == 201, staged.text
+    _select_project(client, staged.json()["project"]["project_id"], candidate_etag=details["candidate_etag"])
+    assert client.get(url).json()["profile"] == saved.json()["profile"]
+    assert client.get(_PRESET).json()["profile"] == saved_node["profile"]
+    assert client.put(url, json=_preset_edit(saved.json(), {})).status_code == 409
+    restored = client.get(url).json()
+    default = restored["settings"][0]["default"]
+    explicit = client.put(url, json=_preset_edit(restored, {key: default})).json()
+    assert current_gcs_overrides(storage.service) == {key: default}
+    assert client.put(url, json=_preset_edit(explicit, {})).status_code == 200
+    assert current_gcs_overrides(storage.service) == {}

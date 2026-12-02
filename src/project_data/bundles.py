@@ -432,11 +432,11 @@ def verify_project_bundle(source: Path, *, expected_snapshot_digest: str | None 
             trajectory = payloads[reference_key(trajectory_head)]
             details["swarm_trajectory"] = {"name": trajectory["name"],
                                            "waypoint_count": len(trajectory["route"]["waypoints"])}
-        preset_head = next((row for row in heads if row["domain"] == SETTINGS_PRESET_DOMAIN
-                           and row["resource_id"] == "default"), None)
-        if preset_head is not None:
-            preset = payloads[reference_key(preset_head)]
-            details["settings_preset"] = {"override_count": len(preset["entries"])}
+        for head in heads:
+            if head["domain"] == SETTINGS_PRESET_DOMAIN:
+                preset = payloads[reference_key(head)]
+                count_key = "gcs_override_count" if preset["scope"] == "gcs" else "override_count"
+                details.setdefault("settings_preset", {"override_count": 0})[count_key] = len(preset["entries"])
     return {**details, "format_version": manifest["format_version"], "head_count": len(heads),
             "resource_count": len(prepared), "asset_count": len(sizes),
             "asset_bytes": sum(sizes.values()), "source_snapshot_digest": snapshot_digest,

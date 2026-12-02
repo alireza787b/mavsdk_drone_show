@@ -36,7 +36,7 @@ import {
 import ProjectSettingsPreset from '../components/settings/ProjectSettingsPreset';
 import SettingsReview, { RunningSetting } from '../components/settings/SettingsReview';
 import SettingField from '../components/settings/SettingField';
-import { groupLabel, groupSettings, isUnsafeSettingInteger, settingValue } from '../utilities/environmentSettings';
+import { groupLabel, groupSettings, isUnsafeSettingInteger, normalizeSettingValue, settingValue } from '../utilities/environmentSettings';
 import { downloadJson, parseEnvProfile } from '../utilities/environmentProfile';
 import { useObservationResource } from '../contexts/ObservationContext';
 import { getDroneOperatorAlias } from '../utilities/dronePresentation';
@@ -649,6 +649,9 @@ export default function EnvironmentsPage() {
       }
       if (isUnsafeSettingInteger(entry, updates[name])) {
         throw new Error(`Quote the integer for ${entry.title} in the profile to preserve all digits.`);
+      }
+      if (entry.maximum != null && normalizeSettingValue(entry, updates[name]) === null) {
+        throw new Error(`Choose a supported value for ${entry.title}.`);
       }
     }
     const response = await updateSettings(target, updates, true);

@@ -4,16 +4,23 @@ import { FaDownload, FaSyncAlt, FaUpload } from 'react-icons/fa';
 import { getProjectSettingsPreset, saveProjectSettingsPreset } from '../../services/gcsApiService';
 import { downloadJson, readEnvProfileEntries } from '../../utilities/environmentProfile';
 import { ActionIconButton, OperatorNotice } from '../ui';
-import { groupLabel, groupSettings, normalizeSettingValue } from '../../utilities/environmentSettings';
+import { groupLabel, groupSettings, normalizeSettingValue, settingValue } from '../../utilities/environmentSettings';
 import SettingField from './SettingField';
 import SettingsReview from './SettingsReview';
 
-function validateSnapshot(data) {
+const profileVersion = { node: 1, gcs: 2 };
+const preferenceLabel = { node: 'Aircraft preferences', gcs: 'Ground station preferences' };
+
+function profileFor(scope, entries) {
+  return { kind: 'mds-env-profile', version: profileVersion[scope], scope, entries };
+}
+
+function validateSnapshot(data, scope) {
   const profile = data?.profile;
   if (!data || (data.project_id !== null && (typeof data.project_id !== 'string' || !data.project_id)) ||
       !Number.isSafeInteger(data.workspace_generation) || data.workspace_generation < 0 ||
       !Number.isSafeInteger(data.revision) || data.revision < 0 || !Array.isArray(data.settings) ||
-      profile?.kind !== 'mds-env-profile' || profile.scope !== 'node' || profile.version !== 1 ||
+      profile?.kind !== 'mds-env-profile' || profile.scope !== scope || profile.version !== profileVersion[scope] ||
       !profile.entries || typeof profile.entries !== 'object' || Array.isArray(profile.entries) ||
       !data.settings.every(entry => typeof entry?.name === 'string' && typeof entry.title === 'string' &&
         typeof entry.value_type === 'string' && Array.isArray(entry.allowed_values) &&
@@ -25,14 +32,33 @@ function validateSnapshot(data) {
   return data;
 }
 
+function runningValue(snapshot, entry) {
+  return normalizeSettingValue(entry, snapshot.running_entries?.[entry.name]);
+}
+
+function runningLabel(snapshot, entry) {
+  const value = runningValue(snapshot, entry);
+  return value === null ? 'Running value unavailable' : `Running value ${settingValue(value, entry)}`;
+}
+
+function restartPending(snapshot, entry, savedValue) {
+  const running = runningValue(snapshot, entry);
+  const saved = normalizeSettingValue(entry, savedValue ?? entry.default);
+  return running !== null && saved !== null && running !== saved;
+}
+
 function changesFrom(snapshot, proposed) {
   const saved = snapshot.profile.entries;
-  return snapshot.settings.flatMap(entry => {
+  return snapshot.settings.flatMap(setting => {
+    const entry = snapshot.profile.scope === 'gcs'
+      ? { ...setting, effective_value: runningValue(snapshot, setting) }
+      : setting;
     const before = saved[entry.name] ?? null;
     const after = proposed[entry.name] ?? null;
     const unchanged = before === after || (before !== null && after !== null &&
       normalizeSettingValue(entry, before) === normalizeSettingValue(entry, after));
-    return unchanged ? [] : [{ name: entry.name, entry, before, after, before_present: before !== null }];
+    return unchanged ? [] : [{ name: entry.name, entry, before, after, before_present: before !== null,
+      restart_pending: snapshot.profile.scope === 'gcs' && restartPending(snapshot, entry, after) }];
   });
 }
 
@@ -55,6 +81,11 @@ function skipMessage(count) {
 }
 
 export default function ProjectSettingsPreset() {
+  const [scope, setScope] = useState('node');
+  return <ScopedProjectSettingsPreset key={scope} scope={scope} onScopeChange={setScope} />;
+}
+
+function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
   const [snapshot, setSnapshot] = useState(null);
   const [draft, setDraft] = useState({});
   const [review, setReview] = useState(null);
@@ -77,9 +108,9 @@ export default function ProjectSettingsPreset() {
     setDraft({});
     setNotice(message);
     try {
-      const response = await getProjectSettingsPreset(signal);
+      const response = await getProjectSettingsPreset(signal, scope);
       if (signal.aborted) return;
-      const data = validateSnapshot(response?.data);
+      const data = validateSnapshot(response?.data, scope);
       setSnapshot(data);
       const sameTarget = intent && data.project_id === intent.baseline.project_id &&
         data.workspace_generation === intent.baseline.workspace_generation;
@@ -89,7 +120,7 @@ export default function ProjectSettingsPreset() {
     } finally {
       if (!signal.aborted) setBusy(false);
     }
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     reload();
@@ -98,6 +129,8 @@ export default function ProjectSettingsPreset() {
 
   const changes = snapshot ? changesFrom(snapshot, draft) : [];
   const dirty = changes.length > 0;
+  const savedRestartPending = scope === 'gcs' && snapshot?.project_id && snapshot.settings.some(entry =>
+    restartPending(snapshot, entry, snapshot.profile.entries[entry.name]));
   const startReview = (rows, skipped = 0) => {
     if (!rows.length) {
       setNotice({ tone: 'info', title: 'No preset changes', detail: skipped ? skipMessage(skipped) : 'The profile matches the saved preset.' });
@@ -109,20 +142,21 @@ export default function ProjectSettingsPreset() {
       return;
     }
     setNotice(null);
-    setReview({ baseline: snapshot, changes: rows, skipped, projectId: snapshot.project_id, projectName: snapshot.project_name });
+    setReview({ baseline: snapshot, changes: rows, skipped, projectId: snapshot.project_id,
+      projectName: snapshot.project_name, projectScope: scope });
   };
 
   const importFile = (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file || !snapshot?.project_id || busy || dirty) return;
+    if (!file || !snapshot?.project_id || busy || dirty || review) return;
     const signal = begin();
     setBusy(true);
     const reader = new FileReader();
     reader.onload = () => {
       if (signal.aborted) return;
       try {
-        const entries = readEnvProfileEntries(String(reader.result || ''), 'node');
+        const entries = readEnvProfileEntries(String(reader.result || ''), scope, profileVersion[scope]);
         const proposed = { ...snapshot.profile.entries };
         let skipped = 0;
         for (const [name, raw] of Object.entries(entries)) {
@@ -155,16 +189,16 @@ export default function ProjectSettingsPreset() {
     if (!review || busy || !Object.keys(updates).length) return;
     const baseline = review.baseline;
     const entries = applyCheckedChanges(baseline, updates);
-    const profile = { kind: 'mds-env-profile', version: 1, scope: 'node', entries };
+    const profile = profileFor(scope, entries);
     const signal = begin();
     setBusy(true);
     try {
       const response = await saveProjectSettingsPreset({
         project_id: baseline.project_id, expected_generation: baseline.workspace_generation,
         expected_revision: baseline.revision, profile,
-      }, signal);
+      }, signal, scope);
       if (signal.aborted) return;
-      const saved = validateSnapshot(response?.data);
+      const saved = validateSnapshot(response?.data, scope);
       if (saved.project_id !== baseline.project_id || saved.workspace_generation !== baseline.workspace_generation ||
           saved.revision <= baseline.revision || changesFrom(saved, entries).length ||
           Object.keys(entries).length !== Object.keys(saved.profile.entries).length) {
@@ -187,7 +221,7 @@ export default function ProjectSettingsPreset() {
   };
 
   const exportFile = () => {
-    downloadJson('mds-project-settings-preset.json', snapshot.profile);
+    downloadJson(`mds-project-${scope === 'gcs' ? 'ground-station' : 'aircraft'}-settings.json`, profileFor(scope, snapshot.profile.entries));
     setNotice({ tone: 'success', title: 'Project preset exported', detail: snapshot.project_name || snapshot.project_id });
   };
 
@@ -197,14 +231,23 @@ export default function ProjectSettingsPreset() {
         <h2>Project preset</h2>
         {snapshot?.project_id && <span className="environments-page__preset-name" title={snapshot.project_id}>{snapshot.project_name || snapshot.project_id}</span>}
         <div className="environments-page__actions" role="group" aria-label="Project preset actions">
-          <ActionIconButton label="Refresh project preset" title="Refresh project preset" icon={<FaSyncAlt />} onClick={() => reload()} disabled={busy || dirty} />
-          <ActionIconButton label="Import project preset" icon={<FaUpload />} onClick={() => importInput.current?.click()} disabled={!snapshot?.project_id || busy || dirty}>Import</ActionIconButton>
-          <ActionIconButton label="Export saved project preset" icon={<FaDownload />} onClick={exportFile} disabled={!snapshot?.project_id || busy || dirty}>Export</ActionIconButton>
+          <ActionIconButton label="Refresh project preset" title="Refresh project preset" icon={<FaSyncAlt />} onClick={() => reload()} disabled={busy || dirty || !!review} />
+          <ActionIconButton label="Import project preset" icon={<FaUpload />} onClick={() => importInput.current?.click()} disabled={!snapshot?.project_id || busy || dirty || !!review}>Import</ActionIconButton>
+          <ActionIconButton label="Export saved project preset" icon={<FaDownload />} onClick={exportFile} disabled={!snapshot?.project_id || busy || dirty || !!review}>Export</ActionIconButton>
         </div>
       </header>
+      <div className="environments-page__scope-tabs" role="group" aria-label="Project preset scope">
+        {Object.entries(preferenceLabel).map(([choice, label]) => (
+          <button key={choice} type="button" aria-pressed={scope === choice} disabled={busy || dirty || !!review}
+            onClick={() => onScopeChange(choice)}>{label}</button>
+        ))}
+      </div>
       <input ref={importInput} className="environments-page__file-input" aria-label="Import project preset file"
         type="file" accept=".json,application/json" onChange={importFile} />
       {notice && <OperatorNotice tone={notice.tone} title={notice.title}>{notice.detail}</OperatorNotice>}
+      {savedRestartPending && <OperatorNotice tone="warning" title="Restart GCS">
+        Use Restart GCS from Ground station settings to load the saved preferences.
+      </OperatorNotice>}
       {busy && !snapshot && <p role="status">Loading project preset…</p>}
       {snapshot && !snapshot.project_id && <p>Set up or restore this station in <Link to="/mission-config">Mission Config</Link> to save a preset.</p>}
       {snapshot?.project_id && (
@@ -213,16 +256,19 @@ export default function ProjectSettingsPreset() {
             <section key={domain} aria-label={groupLabel(entries[0])} className="environments-page__preset-group">
               <h3>{groupLabel(entries[0])}</h3>
               {entries.map(entry => (
-                <SettingField key={entry.name} entry={entry} value={draft[entry.name] ?? null} inherit disabled={busy}
-                  onChange={value => {
-                    setDraft(previous => {
-                      const next = { ...previous };
-                      if (value === null) delete next[entry.name];
-                      else next[entry.name] = value;
-                      return next;
-                    });
-                    setNotice(null);
-                  }} />
+                <React.Fragment key={entry.name}>
+                  <SettingField entry={entry} value={draft[entry.name] ?? null} inherit disabled={busy}
+                    onChange={value => {
+                      setDraft(previous => {
+                        const next = { ...previous };
+                        if (value === null) delete next[entry.name];
+                        else next[entry.name] = value;
+                        return next;
+                      });
+                      setNotice(null);
+                    }} />
+                  {scope === 'gcs' && <small>{runningLabel(snapshot, entry)}</small>}
+                </React.Fragment>
               ))}
             </section>
           ))}

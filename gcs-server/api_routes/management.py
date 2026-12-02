@@ -57,6 +57,8 @@ from src.settings.deployment_profile import load_deployment_profile
 from src.settings.runtime import resolve_runtime_mode
 from src.sitl_control_service import SitlControlService
 from src.ulog_proxy_policy import drone_ulog_proxy_timeout_readback
+from src.project_data.settings_preset import current_gcs_overrides
+from fleet_git_poll import git_status_poll_interval
 
 _PROCESS_START_MONOTONIC = time.monotonic()
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -123,6 +125,7 @@ def _build_gcs_env_entry_response(entry: EnvRegistryEntry, values: dict[str, str
         effective_source=effective_source,
         params_attribute=entry.params_attribute,
         exclusive_minimum=entry.exclusive_minimum,
+        maximum=entry.maximum,
         name=entry.name,
         title=entry.title,
         scope=entry.scope,
@@ -511,6 +514,8 @@ def _build_fleet_env_plan_response(deps: Any, payload: FleetRuntimeEnvPlanReques
 def _gcs_env_restart_required(values: dict[str, str]) -> bool:
     registry = load_env_registry()
     for entry in registry.list_entries(scope="gcs", include_hidden=False):
+        if "/etc/mds/gcs.env" not in entry.source_of_truth:
+            continue
         if entry.restart_required != "gcs" and entry.apply_action != "restart_gcs":
             continue
         if entry.name not in values:
@@ -1094,17 +1099,20 @@ def create_management_router(deps: Any) -> APIRouter:
         return result
 
     @router.post("/api/v1/system/env/gcs/apply", response_model=GCSRuntimeEnvApplyResponse, tags=["GCS Management"])
-    async def apply_gcs_env():
-        """Apply persisted GCS env changes by scheduling a clean GCS restart when needed."""
+    def apply_gcs_env():
+        """Schedule the existing GCS restart for pending installation or project settings."""
         try:
             runtime_mode = resolve_runtime_mode()
             config_values = read_env_assignments(_get_gcs_config_path())
             restart_required = _gcs_env_restart_required(config_values)
             if not restart_required:
+                overrides = current_gcs_overrides(deps.get_project_service(create=False))
+                restart_required = deps.background_services.git_poll_interval != git_status_poll_interval(overrides)
+            if not restart_required:
                 return GCSRuntimeEnvApplyResponse(
                     success=True,
                     status="no_restart_required",
-                    message="Running GCS env already matches persisted restart-sensitive values.",
+                    message="The GCS is already using the saved settings.",
                     restart_required=False,
                     scheduled=False,
                     restart_delay_ms=0,
@@ -1117,7 +1125,7 @@ def create_management_router(deps: Any) -> APIRouter:
                 return GCSRuntimeEnvApplyResponse(
                     success=True,
                     status="already_scheduled",
-                    message="A GCS env apply restart was already scheduled.",
+                    message="A GCS restart was already scheduled.",
                     restart_required=True,
                     scheduled=False,
                     restart_delay_ms=_RESTART_DELAY_MS,
@@ -1128,7 +1136,7 @@ def create_management_router(deps: Any) -> APIRouter:
             return GCSRuntimeEnvApplyResponse(
                 success=True,
                 status="scheduled",
-                message="GCS restart scheduled to apply persisted environment changes.",
+                message="GCS restart scheduled to apply saved settings.",
                 restart_required=True,
                 scheduled=True,
                 restart_delay_ms=_RESTART_DELAY_MS,

@@ -65,7 +65,7 @@ def _build_git_status_response(deps: Any) -> GitStatusResponse:
     for hw_id, raw_data in reports.items():
         drone_info = drone_map.get(hw_id, {})
         raw_data = raw_data or {}
-        mapped_status, in_sync_with_gcs = _git_row_status(raw_data, gcs_status, deps.Params)
+        mapped_status, in_sync_with_gcs = _git_row_status(raw_data, gcs_status, deps.background_services.git_report_max_age)
         commit_hash = raw_data.get("commit") or "unknown"
         reviewable = reviewable_hw_ids is None or hw_id in reviewable_hw_ids
         if (reviewable and in_sync_with_gcs and gcs_branch
@@ -315,11 +315,10 @@ def _presence_for_hw_id(deps: Any, hw_id: str, heartbeats: dict[str, dict[str, A
             "last_seen_ms": received, "age_seconds": round(age, 1)}
 
 
-def _git_row_status(raw_data: dict[str, Any], gcs_status: dict[str, Any] | None, params: Any) -> tuple[GitStatus, bool]:
+def _git_row_status(raw_data: dict[str, Any], gcs_status: dict[str, Any] | None, max_age: float) -> tuple[GitStatus, bool]:
     """Compare reported revisions independently of the two checkout branch names."""
     # An online heartbeat cannot refresh an older repository observation.
     last_check = _safe_int(raw_data.get("last_check"))
-    max_age = 2 * getattr(params, "git_poll_interval", 10) + getattr(params, "GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC", 5)
     if last_check and time.time() - last_check / 1000 > max_age:
         return GitStatus.UNKNOWN, False
     raw_status = raw_data.get("status")
@@ -373,7 +372,7 @@ def _build_fleet_git_sync_table(deps: Any) -> dict[str, Any]:
     for drone in drones_config:
         hw_id = str(drone.get("hw_id"))
         raw_data = git_snapshot.get(hw_id, {}) or {}
-        status, in_sync = _git_row_status(raw_data, gcs_status, deps.Params)
+        status, in_sync = _git_row_status(raw_data, gcs_status, deps.background_services.git_report_max_age)
         presence = _presence_for_hw_id(deps, hw_id, heartbeats)
         rows.append(
             {
@@ -432,7 +431,7 @@ def _target_evidence(deps: Any, targets, branch: str, commit: str) -> dict:
             error_code = "offline"
         elif not branch or branch == "unknown" or not commits_match(commit, commit):
             error_code = "gcs_revision_unknown"
-        elif (_git_row_status(report, {"commit": commit}, deps.Params)[0] == GitStatus.UNKNOWN
+        elif (_git_row_status(report, {"commit": commit}, deps.background_services.git_report_max_age)[0] == GitStatus.UNKNOWN
                 or report.get("error")
                 or str(report.get("hw_id", hw)) != hw):
             error_code = "version_unknown"

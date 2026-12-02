@@ -24,6 +24,7 @@ def _make_deps(state_dir=None):
     )
     return SimpleNamespace(
         Params=SimpleNamespace(GIT_BRANCH="main-candidate", GCS_COMMAND_STATE_DIR=state_dir),
+        background_services=SimpleNamespace(git_report_max_age=25),
         GitStatus=None,
         load_config=lambda: [{"hw_id": "1", "pos_id": 1, "ip": "10.0.0.1"}],
         get_gcs_git_report=lambda: {"branch": "main-candidate", "commit": "abc12345"},
@@ -64,6 +65,26 @@ def test_git_router_registers_expected_routes():
     assert "/api/v1/fleet/git-sync/dry-run" in routes
     assert "/api/v1/fleet/git-sync/apply" in routes
     assert "/ws/git-status" in routes
+
+
+@pytest.mark.parametrize(("overrides", "age_limit"), [
+    ({}, 25), ({"MDS_GCS_GIT_STATUS_POLL_INTERVAL_SEC": "20"}, 45),
+])
+def test_fleet_status_uses_running_refresh_at_freshness_boundary(monkeypatch, overrides, age_limit):
+    from app_fastapi import BackgroundServices
+    from fleet_git_poll import git_status_poll_interval
+    from schemas import GitStatus
+
+    deps = _make_deps()
+    deps.background_services = BackgroundServices()
+    deps.background_services.git_poll_interval = git_status_poll_interval(overrides)
+    assert deps.background_services.git_report_max_age == age_limit
+    monkeypatch.setattr(git_routes.time, "time", lambda: 1000.0)
+    report = deps.git_status_data_all_drones["1"]
+    report["last_check"] = (1000 - age_limit) * 1000
+    assert git_routes._build_git_status_response(deps).git_status["1"].status == GitStatus.SYNCED
+    report["last_check"] -= 1
+    assert git_routes._build_git_status_response(deps).git_status["1"].status == GitStatus.UNKNOWN
 
 
 def test_unavailable_git_report_is_unknown_not_a_confirmed_mismatch():

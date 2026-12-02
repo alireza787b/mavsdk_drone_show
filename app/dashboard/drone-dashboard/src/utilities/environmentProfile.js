@@ -10,7 +10,7 @@ export function downloadJson(filename, payload) {
   URL.revokeObjectURL(url);
 }
 
-export function readEnvProfileEntries(rawText, expectedScope) {
+export function readEnvProfileEntries(rawText, expectedScope, expectedVersion = 1) {
   let payload;
   try {
     payload = JSON.parse(rawText);
@@ -20,8 +20,8 @@ export function readEnvProfileEntries(rawText, expectedScope) {
   if (!payload || payload.kind !== 'mds-env-profile') {
     throw new Error('Profile kind must be mds-env-profile.');
   }
-  if (payload.version !== 1) {
-    throw new Error('Unsupported profile version. Import a version 1 environment profile.');
+  if (payload.version !== expectedVersion) {
+    throw new Error(`Unsupported profile version. Import a version ${expectedVersion} environment profile.`);
   }
   if (payload.scope !== expectedScope) {
     throw new Error(`Only ${expectedScope.toUpperCase()} env profiles can be imported here.`);

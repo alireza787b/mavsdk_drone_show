@@ -1326,6 +1326,27 @@
       "owner": "platform"
     },
     {
+      "name": "MDS_GCS_GIT_STATUS_POLL_INTERVAL_SEC",
+      "title": "Software status refresh (s)",
+      "scope": "gcs",
+      "domain": "git",
+      "source_of_truth": "Current project settings preset",
+      "value_type": "integer",
+      "default": 10,
+      "exclusive_minimum": 0,
+      "maximum": 86400,
+      "project_portable": true,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "operator",
+      "restart_required": "gcs",
+      "apply_action": "restart_gcs",
+      "docs": "docs/reference/mds-environment-registry.md",
+      "consumers": ["gcs-server/app_fastapi.py", "gcs-server/api_routes/git_status.py"],
+      "notes": "Seconds between completed software-status polling rounds. The GCS reads the current project's preference at startup.",
+      "owner": "platform"
+    },
+    {
       "name": "MDS_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC",
       "title": "Fleet git-sync verification deadline",
       "scope": "gcs",

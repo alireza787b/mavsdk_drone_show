@@ -54,6 +54,7 @@
           "project_portable": { "type": "boolean", "default": false },
           "params_attribute": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
           "exclusive_minimum": { "type": "number" },
+          "maximum": { "type": "number" },
           "secret": { "type": "boolean" },
           "editable": { "type": "boolean" },
           "ui_visibility": {

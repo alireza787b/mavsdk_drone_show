@@ -53,6 +53,7 @@ class EnvRegistryEntry:
     notes: str = ""
     owner: str = "platform"
     exclusive_minimum: float | None = None
+    maximum: float | None = None
     params_attribute: str | None = None
     project_portable: bool = False
 
@@ -94,6 +95,7 @@ class EnvRegistryEntry:
             value_type=str(payload["value_type"]),
             default=payload.get("default"),
             exclusive_minimum=payload.get("exclusive_minimum"),
+            maximum=payload.get("maximum"),
             params_attribute=payload.get("params_attribute"),
             project_portable=portable,
             secret=bool(payload["secret"]),
@@ -131,6 +133,11 @@ class EnvRegistryEntry:
                     or type(self.exclusive_minimum) not in (int, float)
                     or not math.isfinite(self.exclusive_minimum)):
                 raise EnvRegistryError(f"{self.name}: exclusive minimum requires a finite numeric bound")
+        if self.maximum is not None:
+            if (self.value_type not in {"integer", "duration_hours", "float"}
+                    or type(self.maximum) not in (int, float) or not math.isfinite(self.maximum)
+                    or (self.exclusive_minimum is not None and self.maximum <= self.exclusive_minimum)):
+                raise EnvRegistryError(f"{self.name}: invalid numeric maximum")
         if self.ui_visibility not in VALID_UI_VISIBILITIES:
             raise EnvRegistryError(f"{self.name}: invalid ui_visibility {self.ui_visibility!r}")
         if self.restart_required not in VALID_RESTART_REQUIREMENTS:
@@ -142,8 +149,8 @@ class EnvRegistryEntry:
         if self.secret and self.editable:
             raise EnvRegistryError(f"{self.name}: raw secret entries must not be editable")
         if self.project_portable:
-            if self.scope != "node" or self.secret or not self.editable or self.deprecated:
-                raise EnvRegistryError(f"{self.name}: portable settings must be editable nonsecret current node keys")
+            if self.scope not in {"node", "gcs"} or self.secret or not self.editable or self.deprecated:
+                raise EnvRegistryError(f"{self.name}: portable settings require an editable, nonsecret aircraft or GCS key")
             if self.value_type not in {"boolean", "integer", "duration_hours", "float", "string"}:
                 raise EnvRegistryError(f"{self.name}: unsupported portable setting type")
             if self.value_type == "string" and (not self.allowed_values or any(
@@ -170,6 +177,7 @@ class EnvRegistryEntry:
             "default": redact_value(self, self.default),
             **({"params_attribute": self.params_attribute} if self.params_attribute is not None else {}),
             **({"exclusive_minimum": self.exclusive_minimum} if self.exclusive_minimum is not None else {}),
+            **({"maximum": self.maximum} if self.maximum is not None else {}),
             "secret": self.secret,
             "editable": self.editable,
             "project_portable": self.project_portable,
@@ -269,7 +277,7 @@ def coerce_value(entry: EnvRegistryEntry, value: Any, *, canonical_choices: bool
     if entry.secret:
         raise EnvRegistryError(f"{entry.name} is a raw secret and cannot be written through env APIs")
 
-    if value is None and entry.exclusive_minimum is None:
+    if value is None and entry.exclusive_minimum is None and entry.maximum is None:
         return ""
     if not isinstance(value, (str, bool, int, float)):
         raise EnvRegistryError(f"{entry.name} requires a single value")
@@ -304,8 +312,12 @@ def coerce_value(entry: EnvRegistryEntry, value: Any, *, canonical_choices: bool
     else:
         coerced = str(value).strip()
 
-    if entry.exclusive_minimum is not None and float(coerced) <= entry.exclusive_minimum:
-        raise EnvRegistryError(f"{entry.name} must be greater than {entry.exclusive_minimum}")
+    if entry.exclusive_minimum is not None or entry.maximum is not None:
+        number = float(coerced) if entry.value_type == "float" else int(coerced)
+        if entry.exclusive_minimum is not None and number <= entry.exclusive_minimum:
+            raise EnvRegistryError(f"{entry.name} must be greater than {entry.exclusive_minimum}")
+        if entry.maximum is not None and number > entry.maximum:
+            raise EnvRegistryError(f"{entry.name} must be at most {entry.maximum}")
 
     if entry.allowed_values:
         allowed = {str(item).lower(): item for item in entry.allowed_values}

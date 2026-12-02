@@ -37,7 +37,7 @@ variable metadata.
 
 Declare a new setting in `resources/config/mds_env_registry.json` after tracing the configuration reader and its actual default. Give it a stable key, an operator-facing title, scope, domain, type, default and any choices or supported bound. Use an existing domain or declare its display label once in the registry's `groups` map. New groups and rows appear through the shared Settings editor. A registry that declares groups rejects misspelled references.
 
-Leave `project_portable` unset for installation values. Set it to `true` for a verified, nonsecret, editable node preference that belongs in a transferable preset. Version 1 accepts booleans, integers, durations, finite numbers and strings with named choices. Paths, credentials, addresses and free text stay with their existing installation workflows. The shared editor uses radio buttons for booleans, a dropdown for named choices and a numeric field for numeric values. The server validates imports and saves against the shipped definitions.
+Leave `project_portable` unset for installation values. Set it to `true` for a verified, nonsecret, editable aircraft or ground-station preference that belongs in a transferable preset. Aircraft profiles use version 1 and ground-station profiles use version 2. Both accept booleans, integers, durations, finite numbers and strings with named choices. Paths, credentials, addresses and free text stay with their existing installation workflows. The shared editor uses radio buttons for booleans, a dropdown for named choices and a numeric field for numeric values. The server validates imports and saves against the shipped definitions.
 
 Keep the storage key stable when changing its label or group. New optional settings inherit their default on older backups. Before a breaking rename, type change, removal or narrowing of accepted values, supply a versioned migration and exercise an old JSON profile and full backup. Check that unchecked and omitted values survive a merge, an explicit value equal to the old default stays explicit, and the native process reads the intended setting after any required restart.
 
@@ -63,10 +63,10 @@ The GCS exposes registry-backed inspection endpoints:
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/v1/system/env/registry` | Return registry metadata |
-| `GET` / `PUT` | `/api/v1/system/projects/current/settings-preset` | Read or save the current project's portable overrides against the reviewed workspace generation and preset revision |
+| `GET` / `PUT` | `/api/v1/system/projects/current/settings-preset` | Read or save portable overrides for `scope=node` (default) or `scope=gcs`. Each scope has its own revision within the reviewed workspace generation |
 | `GET` | `/api/v1/system/env/gcs` | Return current GCS env posture |
 | `PUT` | `/api/v1/system/env/gcs` | Persist registry-approved GCS env updates |
-| `POST` | `/api/v1/system/env/gcs/apply` | Restart the GCS when persisted env changes require it |
+| `POST` | `/api/v1/system/env/gcs/apply` | Restart the GCS when a saved project preference or installation setting differs from the running value |
 | `POST` | `/api/v1/system/env/fleet/plan` | Dry-run node-scoped env rollout plan without mutating drones |
 | `GET` | `/api/v1/system/env/fleet/nodes/{hw_id}` | Inspect one reachable node's registry-backed local env through the GCS |
 | `PATCH` | `/api/v1/system/env/fleet/nodes/{hw_id}` | Review or save selected changes against the native companion’s identity and revision |
@@ -95,16 +95,24 @@ The dashboard exposes the same GCS-local control surface at:
 /environments
 ```
 
-Open **Fleet → Settings**. **Ground station** and **Fleet nodes** open the selected installation's settings. **Project preset** opens the reusable aircraft settings saved with this project.
+Open **Fleet → Settings**. **Ground station** and **Fleet nodes** open the selected installation's settings. **Project preset** opens the ground-station and aircraft preferences saved with this project.
 
 ### Transfer a project settings preset
 
-1. Open **Fleet → Settings → Project preset**. Under **Logging**, choose the console log level from the dropdown. Under **PX4**, use **Online parameter descriptions** to choose whether the companion may use documentation descriptions. **Inherited** follows the software default. Choosing **Enabled** or **Disabled** records an explicit preference.
+1. Open **Fleet → Settings → Project preset**. Choose **Aircraft preferences**. Under **Logging**, choose the console log level from the dropdown. Under **PX4**, use **Online parameter descriptions** to choose whether the companion may use documentation descriptions. **Inherited** follows the software default. Choosing **Enabled** or **Disabled** records an explicit preference.
 2. Select **Review changes**. Compare the saved, proposed and default values. Keep the boxes checked for the changes you want, then select **Save preset**. This creates a revision in the current project's SQLite catalog.
-3. For the preset alone, choose **Export**. On the other station choose **Project preset → Import**, select the JSON and review the changes. An omitted or unchecked setting keeps its destination value, including an explicit **Disabled**. A version 1 profile containing only the log level still works. If another operator saves first, reopen the comparison against the latest values.
+3. For the preset alone, choose **Export**. On the other station choose the same scope in **Project preset**, select **Import**, then select the JSON and review the changes. An omitted or unchecked setting keeps its destination value, including an explicit **Disabled**. A version 1 profile containing only the log level still works. If another operator saves first, reopen the comparison against the latest values.
 4. For a complete project, use **Mission Config → Backup**. Open **Project preset** on the destination to inspect the restored choices. To use a preset on an installed companion, import the exported JSON under **Fleet nodes** and review it for that aircraft. [Aircraft settings review](#review-an-aircraft-settings-profile)
 
 ![Project preset import with Log level checked and Online parameter descriptions left at the destination value](../assets/operator-workspaces/project-settings-review.png)
+
+### Change the ground station's software-status refresh
+
+1. Open **Fleet → Settings → Project preset → Ground station preferences**. Under **Software status refresh (s)**, clear **Inherited** and enter the interval in whole seconds (1 through 86,400).
+2. Choose **Review changes → Save preset**. The project saves the choice to SQLite. **Running** shows the interval this GCS is using. When the two differ, choose **Ground station → Restart GCS**, then reopen the preference to verify it.
+3. Choose **Inherited**, review and save to return to the shipped 10-second interval. **Export** transfers these station preferences as JSON. **Mission Config → Backup** includes both aircraft and ground-station preferences.
+
+The interval controls how long the GCS waits between completed software-status polling rounds. A software report becomes unknown after two intervals plus the request timeout. With the current five-second timeout, intervals of 10 and 20 seconds give report age limits of 25 and 45 seconds. If an older site customized `Params.git_poll_interval` in its checkout, record that value before upgrading and save the same preference here.
 
 ### Find an MDS software parameter
 

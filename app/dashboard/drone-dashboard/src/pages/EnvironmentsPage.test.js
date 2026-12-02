@@ -381,14 +381,14 @@ describe('EnvironmentsPage', () => {
       expect(await screen.findByText('Project preset saved')).toBeVisible();
       expect(mockSaveProjectSettingsPreset).toHaveBeenLastCalledWith({
         project_id: 'p-a', expected_generation: 3, expected_revision: 0, profile: envelope({ MDS_LOG_LEVEL: 'INFO' }),
-      }, expect.any(AbortSignal));
+      }, expect.any(AbortSignal), 'node');
       fireEvent.change(level, { target: { value: '' } });
       fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
       fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(mockSaveProjectSettingsPreset).toHaveBeenLastCalledWith({
         project_id: 'p-a', expected_generation: 3, expected_revision: 1, profile: envelope({}),
-      }, expect.any(AbortSignal));
+      }, expect.any(AbortSignal), 'node');
       expect(mockUpdateGcsEnvResponse).not.toHaveBeenCalled();
       expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
       expect(mockGetFleetNodeEnvResponse).not.toHaveBeenCalled();
@@ -413,6 +413,84 @@ describe('EnvironmentsPage', () => {
         reader.readAsText(URL.createObjectURL.mock.calls[0][0]);
       });
       expect(JSON.parse(raw)).toEqual(profile);
+    });
+
+    test('reviews, transfers and clears the local ground station preset with restart guidance from the running value', async () => {
+      const key = 'MDS_GCS_GIT_STATUS_POLL_INTERVAL_SEC';
+      const title = 'Git status poll interval (s)';
+      const gcsProfile = entries => ({ version: 2, kind: 'mds-env-profile', scope: 'gcs', entries });
+      let ground = {
+        ...baseline, profile: gcsProfile({}), running_entries: { [key]: '10' },
+        settings: [{ name: key, title, domain: 'git', value_type: 'integer',
+          default: '10', exclusive_minimum: 0, maximum: 86400, allowed_values: [] }],
+      };
+      mockGetProjectSettingsPreset.mockImplementation(async (_signal, scope) => ({
+        data: scope === 'gcs' ? ground : baseline,
+      }));
+      mockSaveProjectSettingsPreset.mockImplementation(async ({ profile, expected_revision }) => {
+        ground = { ...ground, revision: expected_revision + 1, profile };
+        return { data: ground };
+      });
+
+      await openPreset();
+      await screen.findByRole('combobox', { name: 'Log level' });
+      fireEvent.click(screen.getByRole('button', { name: 'Ground station preferences' }));
+      const interval = await screen.findByRole('spinbutton', { name: title });
+      expect(interval).toBeDisabled();
+      expect(interval).toHaveAccessibleDescription('Greater than 0 · At most 86400');
+      expect(interval).toHaveAttribute('max', '86400');
+      expect(screen.getByText('Running value 10')).toBeVisible();
+      expect(screen.queryByText('Restart GCS')).not.toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: 'Log level' })).not.toBeInTheDocument();
+
+      importPreset(gcsProfile({ [key]: '86401' }));
+      expect(await screen.findByText('Profile import rejected')).toBeVisible();
+      expect(mockSaveProjectSettingsPreset).not.toHaveBeenCalled();
+
+      importPreset(gcsProfile({ [key]: '086400', MDS_LOG_LEVEL: 'DEBUG' }));
+      const review = within(await screen.findByRole('dialog', { name: 'Review project preset' }));
+      expect(review.getByText('Ground station preferences')).toBeVisible();
+      expect(review.getByText('86400')).toBeVisible();
+      expect(review.getByText('Requires a ground station restart')).toBeVisible();
+      expect(review.getByText('1 unsupported setting skipped.')).toBeVisible();
+      expect(mockSaveProjectSettingsPreset).not.toHaveBeenCalled();
+      fireEvent.click(review.getByRole('button', { name: 'Save preset' }));
+
+      expect(await screen.findByText('Restart GCS')).toBeVisible();
+      expect(mockSaveProjectSettingsPreset).toHaveBeenLastCalledWith({
+        project_id: 'p-a', expected_generation: 3, expected_revision: 0, profile: gcsProfile({ [key]: '86400' }),
+      }, expect.any(AbortSignal), 'gcs');
+      fireEvent.click(screen.getByRole('button', { name: 'Export saved project preset' }));
+      const raw = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsText(URL.createObjectURL.mock.calls[0][0]);
+      });
+      expect(JSON.parse(raw)).toEqual(gcsProfile({ [key]: '86400' }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Aircraft preferences' }));
+      await screen.findByRole('combobox', { name: 'Log level' });
+      fireEvent.click(screen.getByRole('button', { name: 'Ground station preferences' }));
+      expect(await screen.findByText('Restart GCS')).toBeVisible();
+      ground = { ...ground, running_entries: { [key]: '86400' } };
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh project preset' }));
+      expect(await screen.findByText('Running value 86400')).toBeVisible();
+      expect(screen.queryByText('Restart GCS')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('checkbox', { name: `Inherit ${title}` }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+      expect(await screen.findByText('Restart GCS')).toBeVisible();
+      expect(mockSaveProjectSettingsPreset).toHaveBeenLastCalledWith({
+        project_id: 'p-a', expected_generation: 3, expected_revision: 1, profile: gcsProfile({}),
+      }, expect.any(AbortSignal), 'gcs');
+      expect(mockUpdateGcsEnvResponse).not.toHaveBeenCalled();
+      expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
+
+      ground = { ...ground, running_entries: {} };
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh project preset' }));
+      expect(await screen.findByText('Running value unavailable')).toBeVisible();
+      expect(screen.queryByText('Restart GCS')).not.toBeInTheDocument();
     });
 
     test('imports checked fields and preserves unchecked or omitted values across groups', async () => {

@@ -17,6 +17,17 @@ def test_construct_and_missing_read_do_not_create_storage(tmp_path):
     provider.close()
 
 
+@pytest.mark.parametrize("create", [False, True])
+def test_truncated_existing_catalog_is_preserved_for_recovery(tmp_path, create):
+    provider = _provider(tmp_path)
+    path = provider.paths.catalog
+    path.parent.mkdir(parents=True)
+    path.touch()
+    with pytest.raises(ValueError, match="Recover"):
+        provider.get(create=create)
+    assert path.read_bytes() == b""
+
+
 def test_single_store_owner_under_concurrent_initialization(tmp_path):
     provider = _provider(tmp_path)
     try:

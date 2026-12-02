@@ -582,6 +582,31 @@ def test_management_router_gcs_env_update_validates_and_persists(monkeypatch, tm
     assert "MDS_AGENT_ACTION_CIRCUIT_BREAKER=true" in gcs_env.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize(("running", "saved", "pending"), [
+    (10, "20", True), (20, None, True), (20, "20", False), (10, None, False),
+])
+def test_env_apply_uses_running_and_saved_project_settings(monkeypatch, tmp_path, running, saved, pending):
+    deps = _make_deps()
+    deps.background_services = SimpleNamespace(git_poll_interval=running)
+    deps.get_project_service = Mock(return_value=None)
+    key = "MDS_GCS_GIT_STATUS_POLL_INTERVAL_SEC"
+    monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(tmp_path / "gcs.env"))
+    monkeypatch.setattr(management_module, "current_gcs_overrides", lambda service: {} if saved is None else {key: saved})
+    schedule = Mock(return_value=True)
+    monkeypatch.setattr(management_module, "_schedule_gcs_restart", schedule)
+    app = FastAPI()
+    app.include_router(create_management_router(deps))
+    with TestClient(app) as client:
+        response = client.post("/api/v1/system/env/gcs/apply")
+        host_write = client.put("/api/v1/system/env/gcs", json={"updates": {key: 20}})
+    assert response.status_code == 200
+    assert response.json()["scheduled"] is pending
+    assert schedule.call_count == int(pending)
+    deps.get_project_service.assert_called_once_with(create=False)
+    assert host_write.status_code == 422
+    assert not (tmp_path / "gcs.env").exists()
+
+
 def test_management_router_gcs_env_update_rejects_unknown_or_unsafe(monkeypatch, tmp_path):
     deps = _make_deps()
     app = FastAPI()
