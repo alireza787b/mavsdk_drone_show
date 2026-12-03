@@ -273,6 +273,10 @@ The directory contains:
   idempotency bindings, deadlines, per-target lifecycle evidence, and events
 - `callback-capability-key.json`: the versioned mode-`0600` HMAC key that lets
   an already-dispatched node callback remain authentic after a GCS restart
+- retained ULogs under `ulog-copies/`, their ownership metadata, and the download-request journal
+- fleet software and parameter operation journals when used
+
+Include the original account records when moving retained logs. [Station recovery](station-recovery.md)
 
 Operational rules:
 

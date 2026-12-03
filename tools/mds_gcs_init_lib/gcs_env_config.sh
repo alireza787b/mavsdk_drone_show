@@ -35,14 +35,50 @@ gcs_env_literal() {
     fi
 }
 
+# Environment/CLI overrides take precedence. Keep an installed path or CIDR
+# as its original shell literal, including quoting. Never evaluate it as root.
+gcs_setting_literal() {
+    local key="$1" fallback="$2"
+    if [[ -v "$key" && ( -n "${!key}" || -z "$fallback" ) ]]; then
+        local value="${!key}"
+        if [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+            log_error "$key must fit on one line." >&2
+            return 1
+        fi
+        gcs_env_literal "$value"
+    elif ! get_existing_gcs_env_value "$key"; then
+        gcs_env_literal "$fallback"
+    fi
+}
+
+# These installer options accept single-word booleans or numbers. Read the
+# installed value before prompting, and fail closed on unsupported expressions.
+gcs_scalar_option() {
+    local key="$1" requested="$2" fallback="$3" installed
+    local syntax="^[[:blank:]]*(\"([[:alnum:]]+)\"|'([[:alnum:]]+)'|([[:alnum:]]+))([[:blank:]]+#.*|[[:blank:]]*)$"
+    if [[ -z "$requested" ]]; then
+        requested="$fallback"
+        if installed=$(get_existing_gcs_env_value "$key"); then
+            if [[ ! "$installed" =~ $syntax ]]; then
+                log_error "Review the installed $key or supply an explicit installer value." >&2
+                return 1
+            fi
+            requested="${BASH_REMATCH[2]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
+        fi
+    fi
+    if [[ "$key" == MDS_AUTH_SESSION_TTL_HOURS ]]; then
+        clamp_auth_ttl_hours "$requested"
+    else
+        normalize_env_bool "$requested" "$key"
+    fi
+}
+
 normalize_env_bool() {
     local value="${1:-}"
-    local default="${2:-false}"
-
     case "${value,,}" in
         1|true|yes|on|enabled) echo "true" ;;
         0|false|no|off|disabled) echo "false" ;;
-        *) echo "$default" ;;
+        *) log_error "Invalid boolean for $2. Use true or false." >&2; return 1 ;;
     esac
 }
 
@@ -200,6 +236,10 @@ configure_gcs_env() {
         return 0
     fi
 
+    if [[ -e "$GCS_CONFIG_FILE" && ! -r "$GCS_CONFIG_FILE" ]]; then
+        log_error "Cannot read the installed GCS configuration."
+        return 1
+    fi
     local install_dir="${GCS_INSTALL_DIR:-$(pwd)}"
     local repo_url
     repo_url=$(gcs_state_get_value "repo_url" "$GCS_DEFAULT_REPO_SSH")
@@ -207,26 +247,17 @@ configure_gcs_env() {
     repo_branch=$(gcs_state_get_value "repo_branch" "$GCS_DEFAULT_BRANCH")
     local gcs_api_port="${MDS_GCS_API_PORT:-${MDS_DEFAULT_GCS_API_PORT:-5030}}"
     local dashboard_port="${MDS_DASHBOARD_PORT:-${MDS_DEFAULT_DASHBOARD_PORT:-3030}}"
-    local git_auth_token_file="${MDS_GIT_AUTH_TOKEN_FILE:-}"
-    local git_ssh_key_file="${MDS_GIT_SSH_KEY_FILE:-}"
-    local auth_enabled
-    auth_enabled=$(normalize_env_bool "${AUTH_ENABLED:-${MDS_AUTH_ENABLED:-false}}" "false")
-    local api_auth_enabled
-    api_auth_enabled=$(normalize_env_bool "${API_AUTH_ENABLED:-${MDS_API_AUTH_ENABLED:-false}}" "false")
+    local git_auth_token_file git_ssh_key_file
+    git_auth_token_file=$(gcs_setting_literal MDS_GIT_AUTH_TOKEN_FILE "") || return 1
+    git_ssh_key_file=$(gcs_setting_literal MDS_GIT_SSH_KEY_FILE "") || return 1
+    local auth_enabled api_auth_enabled auth_session_ttl_hours auth_secure_cookies auth_csrf_enabled
+    auth_enabled=$(gcs_scalar_option MDS_AUTH_ENABLED "${AUTH_ENABLED:-${MDS_AUTH_ENABLED:-}}" false) || return 1
+    api_auth_enabled=$(gcs_scalar_option MDS_API_AUTH_ENABLED "${API_AUTH_ENABLED:-${MDS_API_AUTH_ENABLED:-}}" false) || return 1
+    auth_session_ttl_hours=$(gcs_scalar_option MDS_AUTH_SESSION_TTL_HOURS "${AUTH_SESSION_TTL_HOURS:-${MDS_AUTH_SESSION_TTL_HOURS:-}}" 12) || return 1
+    auth_secure_cookies=$(gcs_scalar_option MDS_AUTH_SECURE_COOKIES "${AUTH_SECURE_COOKIES:-${MDS_AUTH_SECURE_COOKIES:-}}" false) || return 1
+    auth_csrf_enabled=$(gcs_scalar_option MDS_AUTH_CSRF_ENABLED "${MDS_AUTH_CSRF_ENABLED:-}" true) || return 1
     local auth_admin_user="${AUTH_ADMIN_USER:-${MDS_AUTH_ADMIN_USER:-admin}}"
     local auth_admin_password_file="${AUTH_ADMIN_PASSWORD_FILE:-${MDS_AUTH_ADMIN_PASSWORD_FILE:-}}"
-    local auth_session_ttl_hours
-    auth_session_ttl_hours=$(clamp_auth_ttl_hours "${AUTH_SESSION_TTL_HOURS:-${MDS_AUTH_SESSION_TTL_HOURS:-12}}")
-    local auth_secure_cookies
-    auth_secure_cookies=$(normalize_env_bool "${AUTH_SECURE_COOKIES:-${MDS_AUTH_SECURE_COOKIES:-false}}" "false")
-    local auth_users_file="${MDS_AUTH_USERS_FILE:-/etc/mds/auth/users.json}"
-    local api_tokens_file="${MDS_API_TOKENS_FILE:-/etc/mds/auth/api_tokens.json}"
-    local auth_session_secret_file="${MDS_AUTH_SESSION_SECRET_FILE:-/etc/mds/auth/session_secret}"
-    local auth_csrf_secret_file="${MDS_AUTH_CSRF_SECRET_FILE:-/etc/mds/auth/csrf_secret}"
-    local auth_csrf_enabled
-    auth_csrf_enabled=$(normalize_env_bool "${MDS_AUTH_CSRF_ENABLED:-true}" "true")
-    local auth_allowed_cidrs="${MDS_AUTH_ALLOWED_CIDRS:-}"
-    local auth_trusted_proxy_cidrs="${MDS_AUTH_TRUSTED_PROXY_CIDRS:-}"
     local prompted_auth_password=""
     local access_method
     access_method=$(gcs_state_get_value "access_method" "ssh")
@@ -255,9 +286,30 @@ configure_gcs_env() {
         else
             api_auth_enabled="false"
         fi
-    elif [[ "$auth_enabled" != "true" ]]; then
-        api_auth_enabled="false"
+    elif [[ "$auth_enabled" != true && ( ! -f "$GCS_CONFIG_FILE" || -n "${AUTH_ENABLED:-${MDS_AUTH_ENABLED:-}}" ) ]]; then
+        # Preserve the installer's explicit no-auth behavior. A rerun without
+        # flags respects an independently configured API-only installation.
+        api_auth_enabled=false
     fi
+
+    local auth_config auth_key auth_value stored_literal auth_matches=true
+    auth_config=$(
+        printf 'MDS_AUTH_ENABLED=%s\nMDS_API_AUTH_ENABLED=%s\n' "$auth_enabled" "$api_auth_enabled"
+        printf 'MDS_AUTH_SESSION_TTL_HOURS=%s\nMDS_AUTH_SECURE_COOKIES=%s\n' "$auth_session_ttl_hours" "$auth_secure_cookies"
+        printf 'MDS_AUTH_CSRF_ENABLED=%s\n' "$auth_csrf_enabled"
+        local key fallback literal
+        while IFS='=' read -r key fallback; do
+            literal=$(gcs_setting_literal "$key" "$fallback") || exit 1
+            printf '%s=%s\n' "$key" "$literal"
+        done <<'DEFAULTS'
+MDS_AUTH_USERS_FILE=/etc/mds/auth/users.json
+MDS_API_TOKENS_FILE=/etc/mds/auth/api_tokens.json
+MDS_AUTH_SESSION_SECRET_FILE=/etc/mds/auth/session_secret
+MDS_AUTH_CSRF_SECRET_FILE=/etc/mds/auth/csrf_secret
+MDS_AUTH_ALLOWED_CIDRS=
+MDS_AUTH_TRUSTED_PROXY_CIDRS=
+DEFAULTS
+    ) || return 1
 
     # Create /etc/mds directory if needed
     mkdir -p "$(dirname "$GCS_CONFIG_FILE")"
@@ -273,12 +325,6 @@ configure_gcs_env() {
     local runtime_mode="${GCS_INITIAL_MODE:-real}"
     local existing_gcs_api_port=""
     local existing_dashboard_port=""
-    local existing_auth_enabled=""
-    local existing_api_auth_enabled=""
-    local existing_auth_users_file=""
-    local existing_api_tokens_file=""
-    local existing_auth_session_ttl_hours=""
-    local existing_auth_secure_cookies=""
     local existing_venv_path=""
     local retired_keys_present="false"
     local config_matches="false"
@@ -307,15 +353,16 @@ configure_gcs_env() {
         existing_dashboard_port=$(get_existing_gcs_env_value "MDS_DASHBOARD_PORT" "$GCS_CONFIG_FILE" || true)
         gcs_api_port="${MDS_GCS_API_PORT:-${existing_gcs_api_port:-$gcs_api_port}}"
         dashboard_port="${MDS_DASHBOARD_PORT:-${existing_dashboard_port:-$dashboard_port}}"
-        existing_auth_enabled=$(get_existing_gcs_env_value "MDS_AUTH_ENABLED" "$GCS_CONFIG_FILE" || true)
-        existing_api_auth_enabled=$(get_existing_gcs_env_value "MDS_API_AUTH_ENABLED" "$GCS_CONFIG_FILE" || true)
-        existing_auth_users_file=$(get_existing_gcs_env_value "MDS_AUTH_USERS_FILE" "$GCS_CONFIG_FILE" || true)
-        existing_api_tokens_file=$(get_existing_gcs_env_value "MDS_API_TOKENS_FILE" "$GCS_CONFIG_FILE" || true)
-        existing_auth_session_ttl_hours=$(get_existing_gcs_env_value "MDS_AUTH_SESSION_TTL_HOURS" "$GCS_CONFIG_FILE" || true)
-        existing_auth_secure_cookies=$(get_existing_gcs_env_value "MDS_AUTH_SECURE_COOKIES" "$GCS_CONFIG_FILE" || true)
         existing_dashboard_binding=$(get_existing_gcs_env_value MDS_DASHBOARD_ENV_FILE || true)
         dashboard_binding="${dashboard_binding:-$existing_dashboard_binding}"
         existing_venv_path=$(get_existing_gcs_env_value "MDS_VENV_PATH" "$GCS_CONFIG_FILE" || true)
+
+        while IFS='=' read -r auth_key auth_value; do
+            if ! stored_literal=$(get_existing_gcs_env_value "$auth_key") || [[ "$stored_literal" != "$auth_value" ]]; then
+                auth_matches=false
+                break
+            fi
+        done <<< "$auth_config"
 
         if [[ "$existing_repo_url" == "$repo_url" ]] && \
            [[ "$existing_repo_branch" == "$repo_branch" ]] && \
@@ -329,12 +376,7 @@ configure_gcs_env() {
            [[ "${existing_venv_path:-$(gcs_env_literal "$install_dir/venv")}" == "$(gcs_env_literal "$install_dir/venv")" ]] && \
            [[ "$retired_keys_present" == "false" ]] && \
            [[ "$existing_mode" == "$runtime_mode" ]] && \
-           [[ "$(normalize_env_bool "$existing_auth_enabled" "false")" == "$auth_enabled" ]] && \
-           [[ "$(normalize_env_bool "$existing_api_auth_enabled" "false")" == "$api_auth_enabled" ]] && \
-           [[ "${existing_auth_users_file:-/etc/mds/auth/users.json}" == "$auth_users_file" ]] && \
-           [[ "${existing_api_tokens_file:-/etc/mds/auth/api_tokens.json}" == "$api_tokens_file" ]] && \
-           [[ "${existing_auth_session_ttl_hours:-12}" == "$auth_session_ttl_hours" ]] && \
-           [[ "$(normalize_env_bool "$existing_auth_secure_cookies" "false")" == "$auth_secure_cookies" ]]; then
+           [[ "$auth_matches" == true ]]; then
             config_matches="true"
         fi
     fi
@@ -388,17 +430,7 @@ MDS_DASHBOARD_PORT=${dashboard_port}
 ${dashboard_binding:+MDS_DASHBOARD_ENV_FILE=$dashboard_binding}
 
 # Optional Dashboard/API Auth
-MDS_AUTH_ENABLED=${auth_enabled}
-MDS_API_AUTH_ENABLED=${api_auth_enabled}
-MDS_AUTH_USERS_FILE=${auth_users_file}
-MDS_API_TOKENS_FILE=${api_tokens_file}
-MDS_AUTH_SESSION_SECRET_FILE=${auth_session_secret_file}
-MDS_AUTH_CSRF_SECRET_FILE=${auth_csrf_secret_file}
-MDS_AUTH_SESSION_TTL_HOURS=${auth_session_ttl_hours}
-MDS_AUTH_SECURE_COOKIES=${auth_secure_cookies}
-MDS_AUTH_CSRF_ENABLED=${auth_csrf_enabled}
-MDS_AUTH_ALLOWED_CIDRS=${auth_allowed_cidrs}
-MDS_AUTH_TRUSTED_PROXY_CIDRS=${auth_trusted_proxy_cidrs}
+${auth_config}
 
 # Virtual Environment
 MDS_VENV_PATH=$(gcs_env_literal "$install_dir/venv")

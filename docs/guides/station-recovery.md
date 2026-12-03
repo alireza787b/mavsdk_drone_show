@@ -1,0 +1,29 @@
+# Recover a ground station
+
+Use a **project ZIP** to take a design to another station. Use a **private station backup** to replace the host and keep its active roster, pending settings assignments, accounts and retained logs. A project ZIP can be exported independently from Mission Config. [Project transfer](project-setup.md#export-or-restore)
+
+## Before the backup
+
+1. Record the installed software revision, service account and IDs, enabled services, mode, API port, logical paths, mounts and overrides. Record these for each GCS instance hosted on the machine. Keep a reproducible copy of the software and dependency versions.
+2. Finish active file transfers and enrollment reviews. Record a known project, asset checksum, enrolled device identity, pending assignment revision, and one retained log checksum and expiry. Use records the original operator can read. A partially retrieved log can still depend on the aircraft and its expiry.
+3. Stop the GCS and other processes that write the paths below. Keep the source stopped while taking the backup. Use the site's offline filesystem backup or coordinated volume snapshot to capture the whole set at the same instant, including the SQLite journals and keys. Include the backing storage behind mounts and symlinks. Preserve permissions, owners, ACLs and extended attributes.
+4. Keep the backup private and encrypted. Verify the archive against a trusted checksum or the backup system's authenticated manifest before restoring it.
+
+| Include | How to locate it |
+| --- | --- |
+| Both mode stores, active rosters, project history, settings assignments and assets | The whole effective `MDS_DATA_ROOT`, including `real` and `sitl`. A project ZIP carries the saved preset. Its assignment to one enrolled receiver lives in the station catalog. |
+| Enrollment registry, event and action history, session logs | Effective `MDS_GCS_RUNTIME_DIR`, `MDS_LOG_DIR` and any `MDS_AGENT_ACTION_RUN_DB` override. Managed installations usually put the shared runtime under the data root. Older installations may mount `runtime_data` in the checkout. |
+| Retained ULogs, download receipts, command journal and callback key | The **whole** `MDS_GCS_COMMAND_STATE_DIR` for each instance. Its default is `${XDG_STATE_HOME:-~/.local/state}/mds/gcs-commands/<mode>-<port>` under the service account. This can be on a different volume from the data root. |
+| Host settings, identities and access | The GCS system environment file, its `MDS_DASHBOARD_ENV_FILE`, the files bound by `MDS_AUTH_USERS_FILE`, `MDS_API_TOKENS_FILE`, `MDS_AUTH_SESSION_SECRET_FILE` and `MDS_AUTH_CSRF_SECRET_FILE`, and any separately provisioned credentials. Preserve original user records for account-owned ULogs. A newly created account with the same name has a different identity. |
+| Site-specific feature data | Check `shapes/` and `shapes_sitl/` for installed shows, custom paths and previews, generated trajectory packages and planner sessions. Resolve any shared SITL trajectory mount. Check `MDS_QUICKSCOUT_DB_PATH` and `MDS_AGENT_ASSISTANT_HISTORY_FILE` or their defaults under the checkout's `runtime_data`. Include the actual writable targets in use. |
+| Deployment and connectivity | Keep the local service definitions and drop-ins, installer state, reverse proxy and TLS configuration, and network, VPN or Git credential references. Follow the provider's recovery procedure for machine-bound credentials. Record any new enrollment the replacement will need. |
+
+## Restore and verify
+
+1. Keep the replacement isolated from the fleet. Provision the same supported MDS revision, runtime dependencies and service account. Restore the verified station backup into an empty destination, including its original file ownership and effective path bindings. A changed hostname can work. A different home, UID, port or mount can select an empty store even when the old files are present.
+2. With writers still stopped, compare the restored file inventory and checksums to the backup and run a SQLite integrity check on the restored databases. Confirm the runtime account can read private keys and write to the data, runtime and command-state directories.
+3. Run the normal installer configuration against the restored system environment and start **one** GCS instance. An unattended rerun uses its installed auth settings unless explicitly overridden. The bootstrap option `--restore-bundle` imports a portable project on first install. A whole-station replacement already has its project and active databases.
+4. Sign in as the original operator. Open the saved project and verify a known asset, both enrolled identities where applicable, the pending assignment and its exact revision. Download a retained log with the aircraft offline and verify its checksum. Check a second account's access, machine authentication, effective station settings and the expected histories. Account-owned copies retain their original expiry.
+5. For cutover, stop the source and verify only the intended instance is reachable. If rolling back before accepting changes, stop the replacement, restore the previous routing and restart the original station. If the replacement accepted new writes, preserve it and reconcile those records before switching back. Returning to the older snapshot discards intervening edits.
+
+Restoring the GCS recovers its side of enrollment. Each companion still owns its local identity and credential. Test a real reconnect and any replacement VPN or TLS identity before declaring a host migration complete. [Enrollment and bootstrap](mds-init-setup.md) · [Storage and runtime ownership](runtime-config-sources.md)

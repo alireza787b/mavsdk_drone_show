@@ -276,6 +276,17 @@ resources:
   - sitl
   - simulation
   searchable: true
+- id: mds.station_recovery
+  title: Recover a ground station
+  path: docs/guides/station-recovery.md
+  mime_type: text/markdown
+  audience: operator
+  sensitivity: public
+  summary: Back up and verify station-owned project data, enrolled identities, access, settings assignments and retained ULogs.
+  tags:
+  - project
+  - recovery
+  searchable: true
 - id: mds.project_setup
   title: Mission Config
   path: docs/guides/project-setup.md

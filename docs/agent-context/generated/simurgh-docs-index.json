@@ -1,5 +1,5 @@
 {
-  "chunk_count": 922,
+  "chunk_count": 926,
   "chunks": [
     {
       "audience": "developer",
@@ -6705,6 +6705,82 @@
     },
     {
       "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
+      "content_hash": "9cbd9108417f5ac7525474e6984e53341082e8b83f393edbdfe4e388ee2ccb0a",
+      "heading": "Recover a ground station",
+      "id": "mds.station_recovery:001-01-recover-a-ground-station",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/station-recovery.md",
+      "resource_id": "mds.station_recovery",
+      "route_hint": null,
+      "summary": "Back up and verify station-owned project data, enrolled identities, access, settings assignments and retained ULogs.",
+      "tags": [
+        "project",
+        "recovery"
+      ],
+      "text": "# Recover a ground station\n\nUse a **project ZIP** to take a design to another station. Use a **private station backup** to replace the host and keep its active roster, pending settings assignments, accounts and retained logs. A project ZIP can be exported independently from Mission Config. [Project transfer](project-setup.md#export-or-restore)",
+      "title": "Recover a ground station"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
+      "content_hash": "2a73f6f104930d94bfffab0f9199a411a8aa6139771ffcbcb2b899dd4c85b5b9",
+      "heading": "Before the backup",
+      "id": "mds.station_recovery:002-01-before-the-backup",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/station-recovery.md",
+      "resource_id": "mds.station_recovery",
+      "route_hint": null,
+      "summary": "Back up and verify station-owned project data, enrolled identities, access, settings assignments and retained ULogs.",
+      "tags": [
+        "project",
+        "recovery"
+      ],
+      "text": "## Before the backup\n\n1. Record the installed software revision, service account and IDs, enabled services, mode, API port, logical paths, mounts and overrides. Record these for each GCS instance hosted on the machine. Keep a reproducible copy of the software and dependency versions.\n2. Finish active file transfers and enrollment reviews. Record a known project, asset checksum, enrolled device identity, pending assignment revision, and one retained log checksum and expiry. Use records the original operator can read. A partially retrieved log can still depend on the aircraft and its expiry.\n3. Stop the GCS and other processes that write the paths below. Keep the source stopped while taking the backup. Use the site's offline filesystem backup or coordinated volume snapshot to capture the whole set at the same instant, including the SQLite journals and keys. Include the backing storage behind mounts and symlinks. Preserve permissions, owners, ACLs and extended attributes.\n4. Keep the backup private and encrypted. Verify the archive against a trusted checksum or the backup system's authenticated manifest before restoring it.",
+      "title": "Recover a ground station"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
+      "content_hash": "51a32de76395c01b05ea76f0703d66a616c671bd0f93363df25347515979a340",
+      "heading": "Before the backup",
+      "id": "mds.station_recovery:002-02-before-the-backup",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/station-recovery.md",
+      "resource_id": "mds.station_recovery",
+      "route_hint": null,
+      "summary": "Back up and verify station-owned project data, enrolled identities, access, settings assignments and retained ULogs.",
+      "tags": [
+        "project",
+        "recovery"
+      ],
+      "text": "| Include | How to locate it |\n| --- | --- |\n| Both mode stores, active rosters, project history, settings assignments and assets | The whole effective `MDS_DATA_ROOT`, including `real` and `sitl`. A project ZIP carries the saved preset. Its assignment to one enrolled receiver lives in the station catalog. |\n| Enrollment registry, event and action history, session logs | Effective `MDS_GCS_RUNTIME_DIR`, `MDS_LOG_DIR` and any `MDS_AGENT_ACTION_RUN_DB` override. Managed installations usually put the shared runtime under the data root. Older installations may mount `runtime_data` in the checkout. |\n| Retained ULogs, download receipts, command journal and callback key | The **whole** `MDS_GCS_COMMAND_STATE_DIR` for each instance. Its default is `${XDG_STATE_HOME:-~/.local/state}/mds/gcs-commands/<mode>-<port>` under the service account. This can be on a different volume from the data root. |\n| Host settings, identities and access | The GCS system environment file, its `MDS_DASHBOARD_ENV_FILE`, the files bound by `MDS_AUTH_USERS_FILE`, `MDS_API_TOKENS_FILE`, `MDS_AUTH_SESSION_SECRET_FILE` and `MDS_AUTH_CSRF_SECRET_FILE`, and any separately provisioned credentials. Preserve original user records for account-owned ULogs. A newly created account with the same name has a different identity. |\n| Site-specific feature data | Check `shapes/` and `shapes_sitl/` for installed shows, custom paths and previews, generated trajectory packages and planner sessions. Resolve any shared SITL trajectory mount. Check `MDS_QUICKSCOUT_DB_PATH` and `MDS_AGENT_ASSISTANT_HISTORY_FILE` or their defaults under the checkout's `runtime_data`. Include the actual writable targets in use. |\n| Deployment and connectivity | Keep the local service definitions and drop-ins, installer state, reverse proxy and TLS configuration, and network, VPN or Git credential references. Follow the provider's recovery procedure for machine-bound credentials. Record any new enrollment the replacement will need. |",
+      "title": "Recover a ground station"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
+      "content_hash": "9cdfa6086cf674ac0e95d2987d8d8bbae3da531019784ed303648f9798d2db52",
+      "heading": "Restore and verify",
+      "id": "mds.station_recovery:003-01-restore-and-verify",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/station-recovery.md",
+      "resource_id": "mds.station_recovery",
+      "route_hint": null,
+      "summary": "Back up and verify station-owned project data, enrolled identities, access, settings assignments and retained ULogs.",
+      "tags": [
+        "project",
+        "recovery"
+      ],
+      "text": "## Restore and verify\n\n1. Keep the replacement isolated from the fleet. Provision the same supported MDS revision, runtime dependencies and service account. Restore the verified station backup into an empty destination, including its original file ownership and effective path bindings. A changed hostname can work. A different home, UID, port or mount can select an empty store even when the old files are present.\n2. With writers still stopped, compare the restored file inventory and checksums to the backup and run a SQLite integrity check on the restored databases. Confirm the runtime account can read private keys and write to the data, runtime and command-state directories.\n3. Run the normal installer configuration against the restored system environment and start **one** GCS instance. An unattended rerun uses its installed auth settings unless explicitly overridden. The bootstrap option `--restore-bundle` imports a portable project on first install. A whole-station replacement already has its project and active databases.\n4. Sign in as the original operator. Open the saved project and verify a known asset, both enrolled identities where applicable, the pending assignment and its exact revision. Download a retained log with the aircraft offline and verify its checksum. Check a second account's access, machine authentication, effective station settings and the expected histories. Account-owned copies retain their original expiry.\n5. For cutover, stop the source and verify only the intended instance is reachable. If rolling back before accepting changes, stop the replacement, restore the previous routing and restart the original station. If the replacement accepted new writes, preserve it and reconcile those records before switching back. Returning to the older snapshot discards intervening edits.\n\nRestoring the GCS recovers its side of enrollment. Each companion still owns its local identity and credential. Test a real reconnect and any replacement VPN or TLS identity before declaring a host migration complete. [Enrollment and bootstrap](mds-init-setup.md) · [Storage and runtime ownership](runtime-config-sources.md)",
+      "title": "Recover a ground station"
+    },
+    {
+      "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "content_hash": "1b5c020d4dcefb6d05539c239ca12c0a566d209f1247af172d39d8f1952b808e",
       "heading": "Mission Config",
@@ -6820,7 +6896,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "2351ae621a6823eaf3333bb64a88d4df5c00876937bcece53fb4e3edfd4700d5",
+      "content_hash": "28c67d3ec7d8b503dc3a728564a795e25665364c2e428f1e50b49eadde15173b",
       "heading": "Export or restore",
       "id": "mds.project_setup:005-01-export-or-restore",
       "links": [],
@@ -6833,7 +6909,7 @@
         "project",
         "configuration"
       ],
-      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThis ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. For a larger ZIP or expanded project, follow [Transfer a large project](#transfer-a-large-project). For a single saved Swarm Trajectory, the review shows its name and waypoint count. For multiple routes, it shows the route count. The ZIP carries each saved route and its attached files, including its layout if present. Older drafts and autosaves kept only in the planner browser stay on that browser. When a project contains a Settings preset, the review shows its override count or **Software defaults**. After restoring, open **Fleet → Settings → Project preset** to see the saved aircraft preferences. For the settings alone, use [individual preset transfer](../reference/mds-environment-registry.md#transfer-a-project-settings-preset). Recover station credentials and history separately. [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)\n\n![Mission Config restore review with both shows and the saved Swarm Trajectory name and waypoint count](../assets/operator-workspaces/project-show-restore-review.png)",
+      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThis ZIP includes the current aircraft, formation, origin, additional fields, referenced attachments and both saved show designs. The restore review names the Skybrush show and its slot count, and the Custom Show CSV and its sample count. The original Custom CSV and both preview images travel with the project. The browser accepts up to 256 MiB for both the archive and its expanded objects. For a larger ZIP or expanded project, follow [Transfer a large project](#transfer-a-large-project). For a single saved Swarm Trajectory, the review shows its name and waypoint count. For multiple routes, it shows the route count. The ZIP carries each saved route and its attached files, including its layout if present. Older drafts and autosaves kept only in the planner browser stay on that browser. When a project contains a Settings preset, the review shows its override count or **Software defaults**. After restoring, open **Fleet → Settings → Project preset** to see the saved aircraft preferences. For the settings alone, use [individual preset transfer](../reference/mds-environment-registry.md#transfer-a-project-settings-preset). For enrolled devices, account-owned logs and pending receiver assignments, follow [station recovery](station-recovery.md). [Show save and preview](../features/drone-show.md#save-or-restore-a-standard-project-show)\n\n![Mission Config restore review with both shows and the saved Swarm Trajectory name and waypoint count](../assets/operator-workspaces/project-show-restore-review.png)",
       "title": "Mission Config"
     },
     {
@@ -18110,7 +18186,7 @@
     }
   ],
   "generated_by": "tools/generate_simurgh_docs_index.py",
-  "resource_count": 25,
+  "resource_count": 26,
   "resources": [
     {
       "audience": "developer",
@@ -18333,9 +18409,25 @@
     },
     {
       "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
+      "chunk_count": 4,
+      "content_hash": "16bf8069874979ec0abee2f84ccb8b342e0c7ad9310447545aa34ba00c789ed0",
+      "id": "mds.station_recovery",
+      "mime_type": "text/markdown",
+      "path": "docs/guides/station-recovery.md",
+      "route_hint": null,
+      "summary": "Back up and verify station-owned project data, enrolled identities, access, settings assignments and retained ULogs.",
+      "tags": [
+        "project",
+        "recovery"
+      ],
+      "title": "Recover a ground station"
+    },
+    {
+      "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 9,
-      "content_hash": "f7d2b0e627fe6718f5a02bd48f59172c2df30e8cdbf630af9278b1dcb5a62b6b",
+      "content_hash": "02ab93767a96b54fe8b6f6826c9668bc8f4f437f54fef2b7dc9c41f22f8e60a6",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",

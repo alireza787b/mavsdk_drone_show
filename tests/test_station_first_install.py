@@ -342,3 +342,53 @@ if run_phase env_config 8; then exit 1; fi
     assert "unexpected reconfiguration" not in result.stderr
     assert config.read_bytes() == previous + f"\nMDS_DASHBOARD_ENV_FILE={host / 'dashboard.env'}\n".encode()
     assert config.stat().st_mode & 0o777 == 0o640
+
+
+def test_unattended_reconfigure_preserves_security_and_respects_explicit_overrides(tmp_path):
+    """Use the entrypoint option defaults too. They once disabled both auth layers on restore."""
+    conf = tmp_path / "gcs.env"
+    script = r"""
+set -eu
+source "$INSTALLER"
+parse_arguments --yes --install-dir /opt/mds "$@"
+configure_gcs_env
+"""
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "INSTALLER": str(ROOT / "tools/mds_gcs_init.sh"),
+           "GCS_CONFIG_FILE": str(conf), "GCS_LOG_FILE": str(tmp_path / "installer.log")}
+
+    def configure(*args, **overrides):
+        subprocess.run(["bash", "-c", script, "--", *args], env={**env, **overrides}, check=True, capture_output=True)
+
+    def saved():
+        from src.settings.env_files import read_env_assignments
+        return read_env_assignments(conf)
+
+    configure("--auth", "--api-auth", "--auth-secure-cookies", "--auth-session-ttl-hours", "7",
+              MDS_AUTH_USERS_FILE=str(tmp_path / "user records"), MDS_API_TOKENS_FILE=str(tmp_path / "tokens"),
+              MDS_AUTH_SESSION_SECRET_FILE=str(tmp_path / "session $key"), MDS_AUTH_CSRF_SECRET_FILE=str(tmp_path / "csrf"),
+              MDS_AUTH_ALLOWED_CIDRS="192.0.2.0/24", MDS_AUTH_TRUSTED_PROXY_CIDRS="127.0.0.1/32")
+    original = conf.read_bytes()
+    baseline = saved()
+    assert baseline["MDS_AUTH_USERS_FILE"] == str(tmp_path / "user records")
+    assert baseline["MDS_AUTH_SESSION_SECRET_FILE"] == str(tmp_path / "session $key")
+    configure()
+    assert conf.read_bytes() == original
+    # Force regeneration of the file, with a handwritten boolean and an unrelated station edit.
+    conf.write_text(conf.read_text().replace("MDS_AUTH_ENABLED=true", "export MDS_AUTH_ENABLED='yes' # installed"))
+    configure(MDS_GCS_API_PORT="5130")
+    assert saved() == {**baseline, "MDS_GCS_API_PORT": "5130"}
+    configure("--no-api-auth", "--auth-session-ttl-hours", "9", MDS_AUTH_ALLOWED_CIDRS="",
+              MDS_AUTH_CSRF_SECRET_FILE=str(tmp_path / "rotated key"))
+    assert saved() == {**baseline, "MDS_GCS_API_PORT": "5130", "MDS_API_AUTH_ENABLED": "false",
+                       "MDS_AUTH_SESSION_TTL_HOURS": "9", "MDS_AUTH_ALLOWED_CIDRS": "",
+                       "MDS_AUTH_CSRF_SECRET_FILE": str(tmp_path / "rotated key")}
+    configure("--no-auth")
+    assert saved()["MDS_AUTH_ENABLED"] == "false"
+    conf.write_text(conf.read_text().replace("MDS_API_AUTH_ENABLED=false", "MDS_API_AUTH_ENABLED=true"))
+    configure()
+    assert saved()["MDS_API_AUTH_ENABLED"] == "true"
+    conf.write_text(conf.read_text().replace("MDS_AUTH_ENABLED=false", "MDS_AUTH_ENABLED=maybe"))
+    malformed = conf.read_bytes()
+    with pytest.raises(subprocess.CalledProcessError):
+        configure()
+    assert conf.read_bytes() == malformed
