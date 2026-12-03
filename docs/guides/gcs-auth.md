@@ -7,6 +7,8 @@ reachable by multiple operators, VPN peers, customer laptops, or any network
 that is not fully trusted. Never expose the open posture directly to the public
 internet.
 
+When the installer is rerun unattended on an existing station, it reads and preserves the installed authentication mode, secret paths and session settings. Use an explicit --auth, --no-auth, --api-auth or --no-api-auth option when an intentional change is required.
+
 ## Security Modes
 
 | Mode | Env | Intended use |
