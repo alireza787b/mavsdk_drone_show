@@ -97,12 +97,21 @@ function matchesReceiver(receiver, snapshot) {
     snapshot.summary?.runtime_mode === receiver.runtime_mode;
 }
 
-function presetValues(target, snapshot, updates, reviewedEntries) {
-  const verified = matchesReceiver(target.stagedPreset.receiver, snapshot) && Array.isArray(snapshot.values);
-  return Object.entries(updates).map(([name, proposed]) => {
-    const entry = verified && snapshot.values?.find(row => row.name === name && !row.secret);
-    return {
+function presetReview(target, updates, reviewedEntries) {
+  return {
+    label: target.aircraftLabel, receiver: target.stagedPreset.receiver, revision: target.stagedPreset.revision,
+    choices: Object.entries(updates).map(([name, proposed]) => ({
       name, proposed, entry: reviewedEntries.find(row => row.name === name),
+    })),
+  };
+}
+
+function presetValues(receipt, snapshot) {
+  const verified = matchesReceiver(receipt.receiver, snapshot) && Array.isArray(snapshot.values);
+  return receipt.choices.map(choice => {
+    const entry = verified && snapshot.values.find(row => row.name === choice.name && !row.secret);
+    return {
+      ...choice,
       saved: entry && entry.value_present === true ? entry.value : null,
       absent: entry && entry.value_present === false,
       running: entry?.effective_value ?? null,
@@ -634,6 +643,8 @@ export default function EnvironmentsPage() {
   const selectedNodeValues = useMemo(() => (
     String(selectedNodeEnv?.hw_id) === selectedNodeKey && Array.isArray(selectedNodeEnv?.values) ? selectedNodeEnv.values : []
   ), [selectedNodeEnv, selectedNodeKey]);
+  const readbackRows = useMemo(() => presetReceipt && !nodeEnvLoading
+    ? presetValues(presetReceipt, selectedNodeEnv) : null, [presetReceipt, selectedNodeEnv, nodeEnvLoading]);
 
   const verifiedNode = Boolean(selectedNode && String(selectedNodeEnv?.hw_id) === selectedNodeKey &&
     typeof selectedNodeEnv?.revision === 'string' && selectedNodeEnv.revision.length);
@@ -664,8 +675,9 @@ export default function EnvironmentsPage() {
     const snapshot = await reloadTarget(target);
     if (target.epoch !== targetEpoch.current || snapshot === undefined) return;
     if (target.stagedPreset) {
-      const rows = presetValues(target, snapshot, updates, target.changes.map(row => row.entry));
-      setPresetReceipt({ label: target.aircraftLabel, rows, result: 'Readback' });
+      const receipt = presetReview(target, updates, target.changes.map(row => row.entry));
+      const rows = presetValues(receipt, snapshot);
+      setPresetReceipt(receipt);
       const comparable = rows.every(row => row.saved != null || row.absent);
       const matches = rows.every(row => row.saved != null && normalizeSettingValue(row.entry, row.saved) === normalizeSettingValue(row.entry, row.proposed));
       const detail = !comparable ? 'Current saved values could not be verified.'
@@ -753,7 +765,7 @@ export default function EnvironmentsPage() {
     });
     setEditingEntry(null);
     if (target.stagedPreset) {
-      setPresetReceipt({ label: target.aircraftLabel, rows: presetValues(target, latestNode, updates, [...entries.values()]), result: 'Compared' });
+      setPresetReceipt({ ...presetReview(target, updates, [...entries.values()]), compared: true });
     }
     if (changes.length) {
       setReview({ ...target, changes, path: data.config_path || target.path, warnings: data.warnings });
@@ -818,9 +830,10 @@ export default function EnvironmentsPage() {
       const latest = await reloadTarget(review);
       if (review.epoch !== targetEpoch.current) return;
       if (review.stagedPreset) {
-        const rows = presetValues(review, latest, updates, review.changes.map(row => row.entry));
+        const receipt = presetReview(review, updates, review.changes.map(row => row.entry));
+        const rows = presetValues(receipt, latest);
         const matches = rows.every(row => row.saved != null && normalizeSettingValue(row.entry, row.saved) === normalizeSettingValue(row.entry, row.proposed));
-        setPresetReceipt({ label: review.aircraftLabel, rows, result: 'Saved' });
+        setPresetReceipt(receipt);
         setNotice(matches ? { tone: 'success', title: `Settings saved for ${review.aircraftLabel}` }
           : { tone: 'warning', title: 'Saved receipt; current values not confirmed', detail: 'Check the receiver before saving again.' });
       }
@@ -951,7 +964,6 @@ export default function EnvironmentsPage() {
         </div>
         {scope !== 'project' && <div className="environments-page__actions" role="group" aria-label="Settings actions">
           <ActionIconButton icon={<FaSyncAlt />} label="Refresh environments" title="Refresh settings" onClick={() => {
-            setPresetReceipt(null);
             refresh();
             if (scope === 'nodes' && nodeWorkflow === 'single' && selectedNodeKey) loadNodeEnv(selectedNodeKey);
           }} disabled={busy || loading || nodeEnvLoading} />
@@ -1118,13 +1130,14 @@ export default function EnvironmentsPage() {
         <section className="environments-page__groups" aria-label="Fleet node environment editor">
           <ReceiverSettingsPreset key={selectedNodeKey} hwId={selectedNodeKey} label={selectedNode.label} connected={verifiedNode}
             busy={busy || !!review || !!editingEntry} onCompare={comparePreset} />
-          {presetReceipt && <section aria-label="Preset save result" className="environments-page__preset">
-            <h2>{presetReceipt.result === 'Compared' ? 'Compared' : presetReceipt.result === 'Readback' ? 'Readback from' : 'Saved and running on'} {presetReceipt.label}</h2>
-            {presetReceipt.rows.map(row => <section key={row.name} aria-label={row.entry.title}>
+          {readbackRows && <section aria-label="Preset save result" className="environments-page__preset environments-page__review environments-page__receipt">
+            <header><h2>{presetReceipt.compared ? 'Compared' : 'Readback from'} {presetReceipt.label}</h2>
+              <small>Reviewed preset · Revision {presetReceipt.revision}</small></header>
+            {readbackRows.map(row => <section key={row.name} aria-label={row.entry.title}>
               <h3>{row.entry.title}</h3>
               <dl><div><dt>Saved</dt><dd>{row.absent ? 'Absent from file' : row.saved == null ? 'Unavailable' : settingValue(row.saved, row.entry)}</dd></div>
                 <div><dt>Running</dt><dd>{row.running == null ? 'Unavailable' : settingValue(row.running, row.entry)}</dd></div>
-                {presetReceipt.result === 'Compared' && <div><dt>Proposed</dt><dd>{settingValue(row.proposed, row.entry)}</dd></div>}</dl>
+                {presetReceipt.compared && <div><dt>Proposed</dt><dd>{settingValue(row.proposed, row.entry)}</dd></div>}</dl>
             </section>)}
           </section>}
           {nodeEnvLoading && <EmptyState icon={<FaSlidersH />} title={`Loading settings for ${selectedNode.label}`} />}

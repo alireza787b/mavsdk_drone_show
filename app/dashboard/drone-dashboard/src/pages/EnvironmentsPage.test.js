@@ -423,6 +423,7 @@ describe('EnvironmentsPage', () => {
       fireEvent.click(dialog.getByRole('checkbox', { name: `Include ${key}` }));
       fireEvent.click(dialog.getByRole('button', { name: 'Save selected changes' }));
       const result = within(await screen.findByRole('region', { name: 'Preset save result' }));
+      expect(result.getByRole('heading', { name: 'Readback from Receiver' })).toBeVisible();
       expect(result.getByText('25')).toBeVisible();
       expect(result.getByText('Unavailable')).toBeVisible();
       expect(result.queryByText('Description cache age (days)')).not.toBeInTheDocument();
@@ -520,6 +521,27 @@ describe('EnvironmentsPage', () => {
       expect(screen.queryByText('Replacement settings')).not.toBeInTheDocument();
       expect(screen.queryByText('Settings saved for Receiver')).not.toBeInTheDocument();
       expect(mockGetFleetNodeEnvResponse).toHaveBeenCalledTimes(priorReads + 1);
+      expect(mockPatchFleetNodeEnvResponse).toHaveBeenCalledTimes(2);
+      expect(mockStageReceiverSettingsPreset).toHaveBeenCalledTimes(1);
+    });
+
+    test('refresh reads the running preference again after restart without repeating the interrupted save', async () => {
+      await stageOffline();
+      const dialog = await openReviewWithLostSaveReply();
+      fireEvent.click(dialog.getByRole('checkbox', { name: `Include ${otherKey}` }));
+      const readback = running => ({ data: { ...node, revision: 'same-saved-file', values: node.values.map(row =>
+        row.name === key ? { ...row, value: '10', effective_value: running } : row) } });
+      mockGetFleetNodeEnvResponse.mockResolvedValue(readback('14'));
+      fireEvent.click(dialog.getByRole('button', { name: 'Save selected changes' }));
+      await screen.findByText('Save unconfirmed');
+      const readings = () => within(screen.getByRole('region', { name: 'Preset save result' }))
+        .getAllByRole('definition').map(item => item.textContent);
+      expect(readings()).toEqual(['10', '14']);
+      const before = mockGetFleetNodeEnvResponse.mock.calls.length;
+      mockGetFleetNodeEnvResponse.mockResolvedValue(readback('10'));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh environments' }));
+      await waitFor(() => expect(readings()).toEqual(['10', '10']));
+      expect(mockGetFleetNodeEnvResponse).toHaveBeenCalledTimes(before + 1);
       expect(mockPatchFleetNodeEnvResponse).toHaveBeenCalledTimes(2);
       expect(mockStageReceiverSettingsPreset).toHaveBeenCalledTimes(1);
     });
@@ -1239,17 +1261,16 @@ describe('EnvironmentsPage', () => {
       await openNodes();
       fireEvent.click(screen.getByRole('button', { name: 'Edit ' + name }));
       let dialog = within(screen.getByRole('dialog'));
-      expect(dialog.getByText('Saved').closest('div')).toHaveTextContent(savedLabel);
-      expect(dialog.getByText('Running').closest('div')).toHaveTextContent(runningLabel);
-      if (entry.value_type === 'boolean') {
-        expect(dialog.getByRole('radio', { name: 'Enabled' })).toBeChecked();
-        expect(dialog.getByRole('radio', { name: 'Disabled' })).not.toBeChecked();
-      }
+      expect(dialog.getAllByRole('term').slice(0, 2).map(item => item.textContent)).toEqual(['Saved', 'Running']);
+      expect(dialog.getAllByRole('definition').slice(0, 2).map(item => item.textContent)).toEqual([savedLabel, runningLabel]);
+      const radioCount = entry.value_type === 'boolean' ? 1 : 0;
+      expect(dialog.queryAllByRole('radio', { name: 'Enabled', checked: true })).toHaveLength(radioCount);
+      expect(dialog.queryAllByRole('radio', { name: 'Disabled', checked: false })).toHaveLength(radioCount);
       fireEvent.click(dialog.getByRole('button', { name: 'Close environment editor' }));
       fireEvent.click(screen.getByRole('button', { name: 'Refresh environments' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Edit ' + name }));
       dialog = within(screen.getByRole('dialog'));
-      expect(dialog.getByText('Saved').closest('div')).toHaveTextContent(savedLabel);
+      expect(dialog.getAllByRole('definition')[0]).toHaveTextContent(savedLabel);
       expect(dialog.queryByText('Running')).not.toBeInTheDocument();
       expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
     });

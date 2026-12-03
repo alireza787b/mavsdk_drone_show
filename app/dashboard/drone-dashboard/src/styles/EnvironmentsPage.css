@@ -510,6 +510,16 @@
   margin: 0;
 }
 
+.environments-page__receipt dl {
+  max-inline-size: 30rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.environments-page__receipt h3 {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
 .environments-page__preset h2 {
   font-size: var(--font-size-base);
   margin: 0;

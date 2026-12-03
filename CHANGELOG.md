@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Fleet Settings keeps the reviewed preset visible when refreshing the receiver’s saved and running values after a service restart or an interrupted save.
+
 - Station maintenance can review and reclaim superseded Drone Show and Custom Show installations with the GCS stopped. It verifies the current and previous copies before freeing space.
 
 - Drone Show can install a reviewed Skybrush package on the ground station and restore its previous copy. Operate, downloads, plots and station slot lookups read the selected generation after restart.
