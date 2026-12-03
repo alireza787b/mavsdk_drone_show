@@ -470,3 +470,64 @@ def test_project_reference_reads_only_valid_launch_rows_from_the_installed_show(
         assert client.post("/api/v1/origin/compute", json=payload).status_code == 404
     deps.get_expected_position_from_trajectory.assert_not_called()
     deps.save_origin.assert_not_called()
+
+
+def test_origin_review_uses_one_pinned_station_package(tmp_path, monkeypatch):
+    import station_show_geometry
+
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    (legacy / "Drone 1.csv").write_text("px,py\n99,99\n")
+    selected = tmp_path / "selected"
+    selected.mkdir()
+    (selected / "Drone 7.csv").write_text("px,py\n0,-3\n")
+    (selected / "Drone 8.csv").write_text("px,py\n4,5\n")
+    selection = Mock(return_value=SimpleNamespace(processed=selected))
+    monkeypatch.setattr(station_show_geometry, "selected_skybrush", selection)
+    deps = _make_deps()
+    deps.processed_dir = legacy
+    deps.load_config.return_value = [{"hw_id": "1", "pos_id": 7}, {"hw_id": "2", "pos_id": 8}]
+    app = FastAPI()
+    app.include_router(create_origin_router(deps))
+
+    with TestClient(app) as client:
+        assert client.get("/api/v1/origin/show-slots").json() == {"mode": "real", "position_ids": [7, 8]}
+        for payload in ({"hw_id": "1", "station_show_mode": "real"}, {"hw_id": "1"}):
+            selection.reset_mock()
+            response = client.post("/api/v1/origin/compute", json=payload)
+            assert response.status_code == 200
+            assert response.json()["intended_offset"] == {"north_m": 0, "east_m": -3}
+            selection.assert_called_once_with(deps)
+        selection.reset_mock()
+
+        assert client.get("/api/v1/origin/deviations").status_code == 200
+        resolver = deps.build_position_deviation_report.call_args.kwargs["trajectory_resolver"]
+        assert resolver(7, False) == (0.0, -3.0)
+        assert resolver(8, False) == (4.0, 5.0)
+        assert resolver(1, False) == (None, None)
+        selection.assert_called_once_with(deps)
+        selection.reset_mock()
+
+        assert client.get("/api/v1/origin/launch-positions").status_code == 200
+        resolver = deps.build_desired_launch_positions_report.call_args.kwargs["trajectory_resolver"]
+        assert resolver(7, False) == (0.0, -3.0)
+        assert resolver(8, False) == (4.0, 5.0)
+        assert resolver(1, False) == (None, None)
+        selection.assert_called_once_with(deps)
+    deps.get_expected_position_from_trajectory.assert_not_called()
+
+
+def test_station_origin_storage_unavailable_preserves_503(monkeypatch):
+    from fastapi import HTTPException
+    import station_show_geometry
+
+    monkeypatch.setattr(station_show_geometry, "selected_skybrush",
+                        Mock(side_effect=HTTPException(503, "Station copy unavailable")))
+    deps = _make_deps()
+    app = FastAPI()
+    app.include_router(create_origin_router(deps))
+    with TestClient(app) as client:
+        base = "/api/v1/origin"
+        for path in ("show-slots", "deviations", "launch-positions"):
+            assert client.get(f"{base}/{path}").status_code == 503
+        assert client.post(f"{base}/compute", json={"hw_id": "1"}).status_code == 503

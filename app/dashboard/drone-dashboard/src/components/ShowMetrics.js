@@ -6,7 +6,7 @@ const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const measured = value => typeof value === 'number' && Number.isFinite(value);
 const quantity = (value, unit) => measured(value) ? `${number.format(value)} ${unit}` : '—';
 
-function clock(seconds) {
+export function formatShowDuration(seconds) {
   if (!measured(seconds) || seconds < 0) return '—';
   const total = Math.round(seconds);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
@@ -31,7 +31,7 @@ export default function ShowMetrics({ workspace, custom, selectedCount }) {
       ? ['Paths', custom.path_count ?? '—', <MdRoute />, 'One local path is shared by the aircraft selected in Operate.']
       : [custom ? 'Selected aircraft' : 'Aircraft', custom ? (selectedCount ?? '—') : info.drone_count ?? '—', aircraft,
         custom ? 'Aircraft currently selected in Operate.' : 'Number of aircraft trajectories in this show.'],
-    ['Show time', clock(time), <MdTimer />, 'Planned duration in minutes and seconds.'],
+    ['Show time', formatShowDuration(time), <MdTimer />, 'Planned duration in minutes and seconds.'],
     ['Peak height', quantity(height, 'm'), <MdHeight />, custom ? 'Highest point above the first path sample.' : 'Highest point above the show origin.'],
     ['Max distance', quantity(distance, 'm'), <MdStraighten />, 'Greatest straight-line distance from the first position on an aircraft’s path, including height.'],
     ['Min separation', quantity(separation, 'm'), <MdCompareArrows />,

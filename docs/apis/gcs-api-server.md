@@ -1166,6 +1166,18 @@ Example shape:
 }
 ```
 
+#### `GET /api/v1/shows/skybrush/installation` and `POST /api/v1/shows/skybrush/installation`
+
+An administrator can compare the current project, station and previous packages. The review includes each package’s slot count, duration in milliseconds, metrics availability and full content revision. A source filename and SHA-256 are available for a saved original ZIP. On older stations either can be null.
+
+Confirm with `action` (`install` or `rollback`) and the exact `project_id`, `workspace_generation`, `show_revision` and `station_revision` from the review, including null values. Success returns the new review. A changed review or incomplete legacy slot set returns 409. If the reply is lost, read the current review before another action. A station may roll back to an empty selection. Project transfers and the Custom Show copy are independent of this selection.
+
+Station workspace responses include `package.content_revision` after the first install. Station plot URLs accept the `revision` from the plot list and return 409 if the current selection has changed. Installed packages serve their saved metrics. A package without metrics reports an unavailable snapshot.
+
+#### `GET /api/v1/shows/skybrush/archives/source`
+
+An administrator can download the exact original ZIP of an installed project package. A station without the original archive returns 404.
+
 #### `GET /api/v1/shows/skybrush/archives/raw`
 Download raw show files as ZIP.
 

@@ -462,6 +462,80 @@ def test_project_show_routes_stage_preview_and_download_without_station_files(pr
     assert client.get(f"{_SKYBRUSH}/workspace").json()["package"]["position_ids"] == ["23"]
 
 
+def test_skybrush_station_install_routes_pin_files_and_rollback(project_show_client):
+    from utils import zip_directory
+
+    client, deps, service = project_show_client
+    deps.zip_directory = zip_directory
+    route = f"{_SKYBRUSH}/installation"
+    cas = _select_show_project(service, "Station theatre")
+    archive = BytesIO()
+    with ZipFile(archive, "w") as package:
+        package.writestr("source/Drone 2.csv", _SOURCE_CSV)
+    saved = client.post(f"{_SKYBRUSH}/import", data=cas,
+                        files={"file": ("Festival.zip", archive.getvalue(), "application/zip")})
+    assert saved.status_code == 200, saved.text
+    # Model an existing partial station and require explicit repair before replacing it.
+    raw = Path(deps.skybrush_dir)
+    raw.mkdir(parents=True)
+    (raw / "Drone 8.csv").write_text(_SOURCE_CSV)
+    assert client.get(route).status_code == 409
+    (raw / "Drone 8.csv").unlink()
+
+    def change(review, action):
+        keys = ("project_id", "workspace_generation", "show_revision", "station_revision")
+        return {"action": action, **{key: review[key] for key in keys}}
+
+    assert client.get(route, headers={"x-test-role": "viewer"}).status_code == 403
+    baseline = client.get(route)
+    assert baseline.status_code == 200 and baseline.headers["cache-control"] == "no-store"
+    reviewed = baseline.json()
+    assert reviewed["station"] is None and reviewed["project"]["drone_count"] == 1
+    install = change(reviewed, "install")
+    assert client.post(route, json=install, headers={"x-test-role": "operator"}).status_code == 403
+    assert client.post(route, json={**install, "workspace_generation": True}).status_code == 422
+    receipt = client.post(route, json=install)
+    assert receipt.status_code == 200, receipt.text
+    assert receipt.json()["matches"] and receipt.json()["previous"] is None and receipt.json()["can_rollback"]
+    assert client.post(route, json=install).status_code == 409
+
+    workspace = client.get(f"{_SKYBRUSH}/workspace").json()
+    assert workspace["package"]["position_ids"] == ["2"] and workspace["package"]["filename"] == "Festival.zip"
+    pin = workspace["package"]["content_revision"]
+    assert workspace["package"]["original_available"] and workspace["plots"]["revision"] == pin
+    assert client.get(_SKYBRUSH).json()["duration_ms"] == 1800
+    original = client.get(f"{_SKYBRUSH}/archives/source")
+    assert original.content == archive.getvalue()
+    assert client.get(f"{_SKYBRUSH}/archives/source", headers={"x-test-role": "operator"}).status_code == 403
+    with ZipFile(BytesIO(client.get(f"{_SKYBRUSH}/archives/raw").content)) as download:
+        assert download.read("Drone 2.csv").decode() == _SOURCE_CSV
+    with ZipFile(BytesIO(client.get(f"{_SKYBRUSH}/archives/processed").content)) as download:
+        assert download.read("Drone 2.csv").startswith(b"idx,t,px,py,pz,")
+    plots = client.get(f"{_SKYBRUSH}/plots").json()
+    assert plots["revision"] == pin
+    url = f"{_SKYBRUSH}/plots/{plots['filenames'][0]}"
+    assert client.get(url, params={"revision": "superseded"}).status_code == 409
+    assert client.get(url, params={"revision": pin}).content.startswith(b"\xff\xd8")
+    # A saved report stays readable even when the optional calculation engine is offline.
+    deps.METRICS_AVAILABLE = False
+    metrics = client.get(f"{_SKYBRUSH}/metrics/snapshot").json()
+    assert metrics["available"] and metrics["metrics"]["basic_metrics"]["drone_count"] == 1
+    assert client.get(f"{_SKYBRUSH}/metrics").json() == metrics["metrics"]
+
+    reverted = client.post(route, json=change(receipt.json(), "rollback"))
+    assert reverted.status_code == 200 and reverted.json()["station"] is None
+    assert client.get(f"{_SKYBRUSH}/workspace").json()["package"]["available"] is False
+    assert client.get(f"{_SKYBRUSH}/archives/source").status_code == 404
+    assert client.get(url, params={"revision": pin}).status_code == 409
+    for kind in ("raw", "processed"):
+        assert client.get(f"{_SKYBRUSH}/archives/{kind}").status_code == 404
+    assert client.get(f"{_SKYBRUSH}/metrics/snapshot").json()["available"] is False
+    assert client.get(f"{_SKYBRUSH}/metrics").status_code == 404
+    assert not list(raw.iterdir())
+    deps.active_station_store = lambda: None
+    assert client.get(route).status_code == 409
+
+
 _CUSTOM_SHOW = "/api/v1/shows/custom"
 _CUSTOM_CSV = (
     b"\xef\xbb\xbft,px,py,pz,vx,vy,vz,ax,ay,az,yaw,mode\r\n"

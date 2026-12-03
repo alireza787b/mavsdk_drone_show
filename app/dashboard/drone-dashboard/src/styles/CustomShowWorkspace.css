@@ -20,13 +20,3 @@
 .custom-show-operate .operator-sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
 @media(max-width:900px) { .custom-show-operate .drone-show-workspace__operate-grid { grid-template-columns:1fr; } }
 @media(max-width:480px) { .custom-show-operate__toolbar > label { width:100%; } }
-.custom-installation { display:flex; min-width:0; gap:.5rem; flex-wrap:wrap; align-items:center; }
-.custom-installation__copies { display:grid; gap:0; margin:0; }
-.custom-installation__copies > div { display:grid; grid-template-columns:minmax(7rem,1fr) minmax(0,2fr); gap:.75rem; padding:.65rem 0; border-bottom:1px solid var(--color-border-primary); }
-.custom-installation__copies dt { color:var(--color-text-secondary); }
-.custom-installation__copies dd { margin:0; min-width:0; overflow-wrap:anywhere; }
-.custom-installation__review fieldset { margin:1rem 0; border:0; padding:0; }
-.custom-installation__review legend { font-weight:600; }
-.custom-installation__review label { display:flex; gap:.65rem; align-items:center; min-height:44px; }
-.custom-installation__review input { width:1.2rem; height:1.2rem; accent-color:var(--color-primary); }
-.custom-installation__review p { margin:.75rem 0 0; }

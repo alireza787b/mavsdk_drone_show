@@ -9,7 +9,7 @@ import os
 import re
 import stat
 from collections import Counter
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -18,6 +18,7 @@ from src.project_data.contracts import MAX_PAYLOAD_BYTES, canonical_bytes
 from src.project_data.resources import FleetEntry, FormationOrigin, configuration_schema_version, native_origin_fields, validate_resource
 from src.smart_swarm_contract import SwarmMember
 
+from .station_files import open_directory as _directory
 from .legacy_fields import DOCUMENTED_FLEET_FIELDS, review_flat_fields
 
 
@@ -57,18 +58,6 @@ class _Issue(ValueError):
     def __init__(self, state, detail):
         super().__init__(detail)
         self.state = state
-
-
-@contextmanager
-def _directory(path: Path, *, parent=None):
-    # All station reads, including the data directory and the caller's root,
-    # walk pinned descriptors. Replacing a path with a symlink cannot redirect a read.
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-    with ExitStack() as stack:
-        for component in path.parts:
-            parent = os.open(component, flags, dir_fd=parent)
-            stack.callback(os.close, parent)
-        yield parent
 
 
 def _read(root, relative, *, byte_limit=MAX_PAYLOAD_BYTES):

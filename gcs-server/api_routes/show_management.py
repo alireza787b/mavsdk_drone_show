@@ -1,9 +1,12 @@
 """Show-management routes extracted from the GCS FastAPI monolith."""
 
 import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
+from anyio import CapacityLimiter, WouldBlock
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
@@ -31,11 +34,14 @@ from show_management import (
     list_show_plots_payload,
     resolve_custom_show_image_path,
     resolve_show_plot_path,
+    skybrush_publish_lock,
 )
 from show_workspace import build_operation_snapshot, build_workspace_snapshot
 from station_custom_show import (
-    create_custom_installation_router, refresh_station_custom_preview, station_custom_show_dir, station_custom_show_info,
+    refresh_station_custom_preview, station_custom_show_dir, station_custom_show_info,
 )
+from station_show_review import create_station_installation_router
+from station_skybrush import selected_skybrush
 from src.project_data.contracts import MAX_REVISION
 from src.project_data.custom_show_resources import MAX_CUSTOM_SHOW_BYTES
 from src.project_data.show_resources import MAX_SHOW_ASSET_BYTES
@@ -46,7 +52,54 @@ ShowView = Literal["station", "design"]
 
 def create_show_management_router(deps: Any) -> APIRouter:
     router = APIRouter()
-    router.include_router(create_custom_installation_router(deps))
+    for kind in ("custom", "skybrush"):
+        router.include_router(create_station_installation_router(deps, kind))
+
+    archive_downloads = CapacityLimiter(2)
+
+    async def download_directory():
+        try:
+            archive_downloads.acquire_nowait()
+        except WouldBlock:
+            raise HTTPException(429, "Show downloads are busy. Try again shortly.") from None
+        try:
+            with TemporaryDirectory(prefix="mds-show-download-") as directory:
+                yield Path(directory)
+        finally:
+            archive_downloads.release()
+
+    def station_archive(kind, staging):
+        installed = selected_skybrush(deps)
+        if kind == "raw":
+            source = installed.raw if installed else deps.skybrush_dir
+        else:
+            source = installed.processed if installed else deps.processed_dir
+        if (installed and installed.summary is None) or not Path(source).is_dir():
+            raise HTTPException(404, "Show files are unavailable on this station.")
+        filename = f"{kind}_show"
+        archive = deps.zip_directory(str(source), str(staging / filename))
+        return FileResponse(archive, filename=f"{filename}.zip", media_type="application/zip",
+                            headers={"Cache-Control": "no-store"})
+
+    def station_metrics(snapshot):
+        available = bool(deps.METRICS_AVAILABLE)
+        installed = selected_skybrush(deps)
+        if snapshot:
+            load = installed.metrics if installed else deps._load_saved_metrics_if_current
+            return build_metrics_snapshot_payload(metrics_available=bool(installed) or available, load_saved_metrics_if_current_func=load)
+        # Recheck under the publication lock before a legacy read can create its cache.
+        if installed is None:
+            with skybrush_publish_lock:
+                installed = selected_skybrush(deps)
+                if installed is None:
+                    return build_comprehensive_metrics_payload(
+                        metrics_available=available, load_saved_metrics_if_current_func=deps._load_saved_metrics_if_current,
+                        refresh_saved_show_metrics_func=deps._refresh_saved_show_metrics,
+                    )
+        metrics = installed.metrics()
+        if metrics is None:
+            raise HTTPException(404, "This station show has no saved metrics.")
+        return metrics
 
     async def import_show(
         request: Request,
@@ -120,41 +173,45 @@ def create_show_management_router(deps: Any) -> APIRouter:
         """Download the exact uploaded ZIP from a reviewed project show."""
         if use_design_artifact(view, project_id, show_revision):
             return await design_artifact(request, project_id, show_revision, "source")
-        raise HTTPException(404, "No original ZIP is saved for this station show.")
+        installed = await run_in_threadpool(selected_skybrush, deps)
+        if not installed or not installed.summary or not installed.summary["sha256"]:
+            raise HTTPException(404, "No original ZIP is saved for this station show.")
+        project_show_actor(request)
+        return FileResponse(installed.root / "source.zip", filename=installed.summary["filename"],
+                            media_type="application/zip", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/v1/shows/skybrush/archives/raw", tags=["Show Management"])
     async def download_raw_show(
         request: Request, view: ShowView = "station", project_id: str | None = Query(None, max_length=80),
         show_revision: int | None = Query(None, ge=1, le=MAX_REVISION),
+        staging: Path = Depends(download_directory, scope="request"),
     ):
         """Download raw imported SkyBrush files as a ZIP archive."""
         if use_design_artifact(view, project_id, show_revision):
             return await design_artifact(request, project_id, show_revision, "raw")
-        try:
-            zip_file = deps.zip_directory(deps.skybrush_dir, f"{deps.BASE_DIR}/temp/raw_show")
-            return FileResponse(zip_file, filename="raw_show.zip", media_type="application/zip")
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Error creating raw show zip: {exc}") from exc
+        return await run_in_threadpool(station_archive, "raw", staging)
 
     @router.get("/api/v1/shows/skybrush/archives/processed", tags=["Show Management"])
     async def download_processed_show(
         request: Request, view: ShowView = "station", project_id: str | None = Query(None, max_length=80),
         show_revision: int | None = Query(None, ge=1, le=MAX_REVISION),
+        staging: Path = Depends(download_directory, scope="request"),
     ):
         """Download processed show trajectories as a ZIP archive."""
         if use_design_artifact(view, project_id, show_revision):
             return await design_artifact(request, project_id, show_revision, "processed")
-        try:
-            zip_file = deps.zip_directory(deps.processed_dir, f"{deps.BASE_DIR}/temp/processed_show")
-            return FileResponse(zip_file, filename="processed_show.zip", media_type="application/zip")
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Error creating processed show zip: {exc}") from exc
+        return await run_in_threadpool(station_archive, "processed", staging)
 
     @router.get("/api/v1/shows/skybrush", tags=["Show Management"])
     async def get_show_info():
         """Get high-level processed-show metadata for operator review."""
         try:
-            return JSONResponse(content=build_show_info_payload(deps.skybrush_dir))
+            installed = await run_in_threadpool(selected_skybrush, deps)
+            if installed:
+                info = await run_in_threadpool(installed.info)
+            else:
+                info = await run_in_threadpool(build_show_info_payload, deps.skybrush_dir)
+            return JSONResponse(content=info, headers={"Cache-Control": "no-store"})
         except HTTPException:
             raise
         except Exception as exc:
@@ -240,11 +297,7 @@ def create_show_management_router(deps: Any) -> APIRouter:
     async def get_comprehensive_metrics():
         """Retrieve cached or recalculated comprehensive show metrics."""
         try:
-            return JSONResponse(content=build_comprehensive_metrics_payload(
-                metrics_available=bool(deps.METRICS_AVAILABLE),
-                load_saved_metrics_if_current_func=deps._load_saved_metrics_if_current,
-                refresh_saved_show_metrics_func=deps._refresh_saved_show_metrics,
-            ))
+            return JSONResponse(content=await run_in_threadpool(station_metrics, False), headers={"Cache-Control": "no-store"})
         except HTTPException:
             raise
         except Exception as exc:
@@ -254,10 +307,7 @@ def create_show_management_router(deps: Any) -> APIRouter:
     async def get_metrics_snapshot():
         """Read the cached metrics snapshot without recalculating or writing metrics."""
         try:
-            return JSONResponse(content=build_metrics_snapshot_payload(
-                metrics_available=bool(deps.METRICS_AVAILABLE),
-                load_saved_metrics_if_current_func=deps._load_saved_metrics_if_current,
-            ))
+            return JSONResponse(content=await run_in_threadpool(station_metrics, True), headers={"Cache-Control": "no-store"})
         except HTTPException:
             raise
         except Exception as exc:
@@ -267,11 +317,12 @@ def create_show_management_router(deps: Any) -> APIRouter:
     async def get_safety_report():
         """Get detailed safety-analysis output for the processed show."""
         try:
-            return JSONResponse(content=build_safety_report_payload(
-                metrics_available=bool(deps.METRICS_AVAILABLE),
-                metrics_engine_cls=deps.DroneShowMetrics,
-                processed_dir=deps.processed_dir,
-            ))
+            installed = await run_in_threadpool(selected_skybrush, deps)
+            result = await run_in_threadpool(
+                build_safety_report_payload, metrics_available=bool(deps.METRICS_AVAILABLE),
+                metrics_engine_cls=deps.DroneShowMetrics, processed_dir=installed.processed if installed else deps.processed_dir,
+            )
+            return JSONResponse(content=result)
         except HTTPException:
             raise
         except Exception as exc:
@@ -281,11 +332,12 @@ def create_show_management_router(deps: Any) -> APIRouter:
     async def validate_trajectory():
         """Run trajectory validation against the processed show package."""
         try:
-            return JSONResponse(content=build_trajectory_validation_payload(
-                metrics_available=bool(deps.METRICS_AVAILABLE),
-                metrics_engine_cls=deps.DroneShowMetrics,
-                processed_dir=deps.processed_dir,
-            ))
+            installed = await run_in_threadpool(selected_skybrush, deps)
+            result = await run_in_threadpool(
+                build_trajectory_validation_payload, metrics_available=bool(deps.METRICS_AVAILABLE),
+                metrics_engine_cls=deps.DroneShowMetrics, processed_dir=installed.processed if installed else deps.processed_dir,
+            )
+            return JSONResponse(content=result)
         except HTTPException:
             raise
         except Exception as exc:
@@ -299,15 +351,23 @@ def create_show_management_router(deps: Any) -> APIRouter:
     async def get_show_plot_image(
         filename: str, request: Request, view: ShowView = "station", project_id: str | None = Query(None, max_length=80),
         show_revision: int | None = Query(None, ge=1, le=MAX_REVISION),
+        revision: str | None = Query(None, max_length=128),
     ):
         """Get a specific generated show plot image."""
         if use_design_artifact(view, project_id, show_revision):
             return await design_artifact(request, project_id, show_revision, "plot", filename)
         try:
-            file_path = resolve_show_plot_path(deps.plots_directory, filename)
+            installed = await run_in_threadpool(selected_skybrush, deps)
+            if revision is not None:
+                current_revision = installed.root.name if installed else (
+                    await run_in_threadpool(list_show_plots_payload, deps.plots_directory)
+                ).get("revision")
+                if current_revision != revision:
+                    raise HTTPException(409, "The station show changed. Refresh the plot.")
+            file_path = resolve_show_plot_path(installed.plots if installed else deps.plots_directory, filename)
             if not file_path.exists() or not file_path.is_file():
                 raise HTTPException(status_code=404, detail="Plot image not found")
-            return FileResponse(file_path)
+            return FileResponse(file_path, headers={"Cache-Control": "no-store"})
         except HTTPException:
             raise
         except Exception as exc:
@@ -317,7 +377,13 @@ def create_show_management_router(deps: Any) -> APIRouter:
     async def get_show_plots_list():
         """List available generated show plot images."""
         try:
-            return JSONResponse(content=list_show_plots_payload(deps.plots_directory))
+            installed = await run_in_threadpool(selected_skybrush, deps)
+            plots = await run_in_threadpool(list_show_plots_payload, installed.plots if installed else deps.plots_directory)
+            if installed:
+                plots["revision"] = installed.root.name
+            return JSONResponse(content=plots, headers={"Cache-Control": "no-store"})
+        except HTTPException:
+            raise
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Failed to list directory: {exc}") from exc
 

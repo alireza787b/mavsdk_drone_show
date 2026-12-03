@@ -17,6 +17,7 @@ from schemas import (
     FleetConfigEntryPayload,
 )
 from settings.deployment_profile import load_deployment_profile
+from station_show_geometry import station_geometry_options, station_trajectory_resolver
 
 
 _MAX_CONNECTIVITY_PROFILE_BYTES = 256 * 1024
@@ -129,7 +130,7 @@ def _write_connectivity_profile(path: Path, profile: dict[str, Any]) -> None:
 
 def _get_trajectory_start_position_payload(deps: Any, pos_id: int) -> dict[str, Any]:
     sim_mode = getattr(deps.Params, "sim_mode", False)
-    north, east = deps.get_expected_position_from_trajectory(pos_id, sim_mode)
+    north, east = station_trajectory_resolver(deps)(pos_id, sim_mode)
 
     if north is None or east is None:
         raise HTTPException(status_code=404, detail=f"Trajectory file not found for pos_id={pos_id}")
@@ -175,7 +176,7 @@ def create_configuration_router(deps: Any) -> APIRouter:
             normalized_config = [entry.model_dump(exclude_none=True) for entry in config_data]
 
             sim_mode = getattr(deps.Params, "sim_mode", False)
-            report = deps.validate_and_process_config(normalized_config, sim_mode)
+            report = deps.validate_and_process_config(normalized_config, sim_mode, **station_geometry_options(deps))
 
             reviewed = request.headers.get("If-Match")
             store = getattr(deps, "active_station_store", lambda: None)() if reviewed is not None else None
@@ -212,6 +213,7 @@ def create_configuration_router(deps: Any) -> APIRouter:
             report = deps.validate_and_process_config(
                 [entry.model_dump(exclude_none=True) for entry in config_data],
                 sim_mode,
+                **station_geometry_options(deps),
             )
             return JSONResponse(content=report)
         except HTTPException:
@@ -259,7 +261,9 @@ def create_configuration_router(deps: Any) -> APIRouter:
     async def get_drone_positions():
         """Get initial positions for all drones from trajectory CSV files."""
         try:
-            return JSONResponse(content=deps.get_all_drone_positions())
+            return JSONResponse(content=deps.get_all_drone_positions(**station_geometry_options(deps)))
+        except HTTPException:
+            raise
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 

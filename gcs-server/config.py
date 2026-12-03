@@ -159,7 +159,7 @@ def get_drone_git_status(drone_uri):
     return get_remote_git_status(drone_uri)
 
 
-def validate_and_process_config(config_data, sim_mode=None):
+def validate_and_process_config(config_data, sim_mode=None, *, trajectory_resolver=None):
     """
     Validate drone configuration (positions now come from trajectory CSV only).
 
@@ -184,6 +184,7 @@ def validate_and_process_config(config_data, sim_mode=None):
         dict: Validation report with updated_config, warnings, and changes
     """
     from coordinate_utils import get_expected_position_from_trajectory
+    resolve_trajectory = trajectory_resolver or get_expected_position_from_trajectory
 
     # Detect sim_mode if not provided
     if sim_mode is None:
@@ -244,7 +245,7 @@ def validate_and_process_config(config_data, sim_mode=None):
                 })
 
             # Check if trajectory file exists for this pos_id
-            expected_north, expected_east = get_expected_position_from_trajectory(pos_id, sim_mode)
+            expected_north, expected_east = resolve_trajectory(pos_id, sim_mode)
 
             if expected_north is None or expected_east is None:
                 # Missing trajectory file
@@ -308,7 +309,7 @@ def validate_and_process_config(config_data, sim_mode=None):
     return report
 
 
-def get_all_drone_positions(sim_mode=None):
+def get_all_drone_positions(sim_mode=None, *, trajectory_resolver=None):
     """
     Get initial positions for all drones from their trajectory CSV files.
 
@@ -324,6 +325,7 @@ def get_all_drone_positions(sim_mode=None):
               Returns empty list on error.
     """
     from coordinate_utils import get_expected_position_from_trajectory
+    resolve_trajectory = trajectory_resolver or get_expected_position_from_trajectory
 
     # Detect sim_mode if not provided
     if sim_mode is None:
@@ -341,7 +343,7 @@ def get_all_drone_positions(sim_mode=None):
                 pos_id = int(drone.get('pos_id', hw_id))  # Fallback to hw_id if no pos_id
 
                 # Get position from trajectory CSV (single source of truth)
-                x, y = get_expected_position_from_trajectory(pos_id, sim_mode)
+                x, y = resolve_trajectory(pos_id, sim_mode)
 
                 if x is not None and y is not None:
                     positions.append({

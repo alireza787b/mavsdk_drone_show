@@ -25,6 +25,7 @@ from src.project_data.custom_show_csv import (
 
 _SHOW_PROCESSING_LOCK = threading.Lock()
 custom_show_publish_lock = threading.RLock()
+skybrush_publish_lock = threading.Lock()
 
 
 @contextmanager
@@ -135,7 +136,10 @@ def load_saved_metrics_if_current(
     processed_dir: str,
     log_warning: Callable[[str, str], None],
 ) -> Optional[Dict[str, Any]]:
-    metrics_file = saved_metrics_path(shapes_dir)
+    return read_metrics_file(saved_metrics_path(shapes_dir), processed_dir, log_warning)
+
+
+def read_metrics_file(metrics_file, processed_dir, log_warning):
     if not os.path.exists(metrics_file):
         return None
 

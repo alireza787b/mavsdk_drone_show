@@ -4,7 +4,7 @@ import { MdFileDownload, MdFolderOpen } from 'react-icons/md';
 import useGcsResourcePolling from '../hooks/useGcsResourcePolling';
 import { buildCustomShowSourceUrl, GCS_ROUTE_KEYS } from '../services/gcsApiService';
 import CustomShowPreview from './CustomShowPreview';
-import CustomShowInstallation from './CustomShowInstallation';
+import ShowInstallation from './ShowInstallation';
 import ImportSection from './ImportSection';
 import ShowMetrics from './ShowMetrics';
 
@@ -26,7 +26,7 @@ export default function CustomShowDesign({ station, refreshKey, onRefresh }) {
     <header className="show-design__header"><div>
       <span className="drone-show-workspace__eyebrow">{project ? 'Project CSV' : 'Station CSV'} · local frame</span>
       <h2>{noProject ? <Link to="/mission-config">Set up Mission Config</Link> : info.exists ? info.filename : 'Import a custom path'}</h2>
-    </div>{project && <CustomShowInstallation target={target} onRefresh={onRefresh} />}</header>
+    </div>{project && <ShowInstallation target={target} onRefresh={onRefresh} />}</header>
     {!noProject && <>
       {info.exists && <ShowMetrics custom={info} />}
       <ImportSection workspace={info} format="custom" onRefresh={onRefresh}>

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 from contextlib import closing, contextmanager
 import csv
-import ctypes
 from decimal import Decimal, InvalidOperation
 import json
 import math
@@ -31,7 +30,8 @@ from src.project_data.resources import FleetEntry, validate_resource
 from src.project_data.runtime_migration import stage_runtime, verify_runtime
 from src.project_data.runtime_paths import (ACTION_DB, REGISTRY, require_external_runtime_path, require_owned_directory,
                                            resolve_gcs_runtime_dir, runtime_inventory)
-from src.project_data.station_sources import _csv_rows, _directory, _identity, _read, normalize_legacy_fleet_transport
+from src.project_data.station_files import open_directory as _directory, publish_directory as _publish_directory, sync_directory as _sync_directory
+from src.project_data.station_sources import _csv_rows, _identity, _read, normalize_legacy_fleet_transport
 from src.project_data.service import ProjectService
 from src.project_data.workspace import choose_workspace, read_workspace
 from src.smart_swarm_contract import SwarmMember
@@ -171,11 +171,6 @@ def _check_path(path):
         raise ValueError("Station paths must be absolute and free of symlinks")
 
 
-def _sync_directory(path):
-    with _directory(path) as directory:
-        os.fsync(directory)
-
-
 def prepare_station(station_root: Path, paths: ProjectPaths) -> Path:
     source = Path(station_root).absolute()
     target = paths.active_station
@@ -199,23 +194,6 @@ def prepare_station(station_root: Path, paths: ProjectPaths) -> Path:
         os.link(stage, target)
         _sync_directory(target.parent)
     return target
-
-
-def _publish_directory(stage, target):
-    # Linux renameat2(RENAME_NOREPLACE) atomically publishes the complete export
-    # and cannot replace even an empty directory created by another exporter.
-    libc = ctypes.CDLL(None, use_errno=True)
-    try:
-        rename = libc.renameat2
-    except AttributeError as exc:
-        raise OSError("Atomic exclusive directory publication requires renameat2") from exc
-    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-    rename.restype = ctypes.c_int
-    with _directory(stage.parent) as source, _directory(target.parent) as directory:
-        if rename(source, os.fsencode(stage.name), directory, os.fsencode(target.name), 1):
-            code = ctypes.get_errno()
-            raise OSError(code, os.strerror(code), str(target))
-        os.fsync(directory)
 
 
 def _check_stopped_database(db_path):
@@ -306,7 +284,7 @@ def _station_report(paths, *, expected_backup=None):
     station = ActiveStationStore(paths.active_station, paths.mode, read_only=True)
     # This report only reads the workspace and project snapshot shared since v8.
     # The GCS owns the writable upgrade.
-    with closing(ProjectCatalog(paths.catalog, read_only=True, compatible_read_versions=(8, 9))) as catalog:
+    with closing(ProjectCatalog(paths.catalog, read_only=True, compatible_read_versions=(8, 9, 10))) as catalog:
         project = read_workspace(catalog)["project"]
         if project is None:
             raise ValueError("Existing station has no current project. Open Mission Config to review it.")

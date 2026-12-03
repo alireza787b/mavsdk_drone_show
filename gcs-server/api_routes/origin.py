@@ -5,13 +5,13 @@ import io
 import math
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 
 from src.coordinate_utils import read_trajectory_start
+from station_show_geometry import station_processed_dir, station_trajectory_resolver
 from origin_reference import (
     OriginReferenceError,
     coerce_valid_origin_values,
@@ -159,7 +159,7 @@ def create_origin_router(deps: Any) -> APIRouter:
     def get_origin_show_slots():
         """List slots with usable launch offsets from the installed station show."""
         positions = []
-        for path in Path(deps.processed_dir).glob("Drone *.csv"):
+        for path in station_processed_dir(deps).glob("Drone *.csv"):
             number = path.stem.removeprefix("Drone ")
             if number.isascii() and number.isdecimal() and not number.startswith("0"):
                 if path.is_file() and read_trajectory_start(path)[0] is not None:
@@ -196,11 +196,11 @@ def create_origin_router(deps: Any) -> APIRouter:
 
         sim_mode = getattr(deps.Params, "sim_mode", False)
         if station_show_mode is None:
-            intended_north, intended_east = deps.get_expected_position_from_trajectory(reference["pos_id"], sim_mode)
+            intended_north, intended_east = station_trajectory_resolver(deps)(reference["pos_id"], sim_mode)
         else:
             # Project capture is explicitly from this station. Never fall back to a bundled show.
             intended_north, intended_east = read_trajectory_start(
-                Path(deps.processed_dir) / f"Drone {reference['pos_id']}.csv"
+                station_processed_dir(deps) / f"Drone {reference['pos_id']}.csv"
             )
         if intended_north is None or intended_east is None:
             raise HTTPException(
@@ -418,7 +418,7 @@ def create_origin_router(deps: Any) -> APIRouter:
                 origin_lat,
                 origin_lon,
                 origin_alt,
-                trajectory_resolver=deps.get_expected_position_from_trajectory,
+                trajectory_resolver=station_trajectory_resolver(deps),
             )
             return JSONResponse(content=report)
         except HTTPException:
@@ -467,7 +467,7 @@ def create_origin_router(deps: Any) -> APIRouter:
                 origin_alt,
                 heading,
                 getattr(deps.Params, "sim_mode", False),
-                trajectory_resolver=deps.get_expected_position_from_trajectory,
+                trajectory_resolver=station_trajectory_resolver(deps),
             )
 
             if normalized_format == "csv":

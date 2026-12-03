@@ -71,6 +71,9 @@ MANUAL_UNSAFE_ROUTE_REASONS: dict[tuple[str, str], tuple[str, ...]] = {
     ("GET", "/api/v1/px4-params/patch-jobs/by-idempotency/{idempotency_key}"): (
         "browser request-key recovery is dashboard-scoped; use the reviewed patch-job ID read tool",
     ),
+    ("GET", "/api/v1/shows/skybrush/installation"): (
+        "administrator write review contains installation and rollback tokens",
+    ),
     ("GET", "/api/v1/shows/custom/installation"): (
         "administrator write review contains installation and rollback tokens",
     ),

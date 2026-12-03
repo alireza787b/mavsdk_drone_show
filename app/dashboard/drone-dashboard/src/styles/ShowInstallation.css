@@ -1,0 +1,18 @@
+.show-installation { display:flex; min-width:0; gap:.5rem; flex-wrap:wrap; align-items:center; }
+.show-installation > .operator-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-height: 44px;
+  border-radius: 2px;
+}
+.show-installation__copies { display:grid; gap:0; margin:0; }
+.show-installation__copies > div { display:grid; grid-template-columns:minmax(7rem,1fr) minmax(0,2fr); gap:.75rem; padding:.65rem 0; border-bottom:1px solid var(--color-border-primary); }
+.show-installation__copies dt { color:var(--color-text-secondary); }
+.show-installation__copies dd { margin:0; min-width:0; overflow-wrap:anywhere; }
+.show-installation__copies small { display:block; color:var(--color-text-secondary); }
+.show-installation__review fieldset { margin:1rem 0; border:0; padding:0; }
+.show-installation__review legend { font-weight:600; }
+.show-installation__review label { display:flex; gap:.65rem; align-items:center; min-height:44px; }
+.show-installation__review input { width:1.2rem; height:1.2rem; accent-color:var(--color-primary); }
+.show-installation__review p { margin:.75rem 0 0; }

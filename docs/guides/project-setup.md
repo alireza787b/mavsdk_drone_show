@@ -59,7 +59,7 @@ The registry retains the station’s physical identity decision. If the project 
 2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.
 3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.
 
-After a restore, **Custom Show → Design / Setup** opens the saved project CSV. To change the copy shown in **Operate** on this GCS, open **Station copy**, compare the two paths and choose **Install on station**. The same dialog can restore its previous station copy. [Custom Show walkthrough](../features/drone-show.md#save-or-transfer-a-custom-path)
+After a restore, open **Design / Setup** in **Drone Show** or **Custom Show** to review that saved design. In **Station copy**, compare the project and station, then choose **Install on station** to change what **Operate** shows on this GCS. Each format has its own previous copy to restore. [Standard show walkthrough](../features/drone-show.md#save-or-restore-a-standard-project-show) · [Custom Show walkthrough](../features/drone-show.md#save-or-transfer-a-custom-path)
 
 ![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)
 

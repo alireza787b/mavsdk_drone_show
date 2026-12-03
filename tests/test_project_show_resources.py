@@ -622,3 +622,258 @@ def test_installation_io_failure_and_removed_catalog_row_do_not_select_legacy(se
         service.catalog._db.execute("DELETE FROM station_custom_show")
     with pytest.raises(CustomShowError, match="selection is missing"):
         store.installed_custom_show_dir(service, legacy)
+
+
+def _skybrush_action(service, legacy, review, action="install"):
+    from src.project_data.show_installation import apply_installation
+
+    keys = ("project_id", "workspace_generation", "show_revision", "station_revision")
+    return apply_installation(service, legacy, action=action, actor="operator", **{key: review[key] for key in keys})
+
+
+def _file_bytes(root):
+    return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+def _legacy_swarm(root, staged):
+    root.mkdir()
+    for field, folder in (("raw_dir", "skybrush"), ("processed_dir", "processed"), ("plots_dir", "plots")):
+        shutil.copytree(staged[field], root / folder)
+    shutil.copyfile(staged["metrics_path"], root / "comprehensive_metrics.json")
+    return root
+
+
+@pytest.mark.parametrize("legacy_state", ["populated", "optional-missing", "empty"])
+def test_skybrush_station_exact_bytes_relocation_and_project_only_transfer(services, tmp_path, legacy_state):
+    from src.project_data import show_installation as store
+
+    source = services("station")
+    design = staged_package(tmp_path, "Replacement show")
+    save(source, design, selected_project(source))
+    legacy = tmp_path / "legacy"
+    if legacy_state != "empty":
+        _legacy_swarm(legacy, staged_package(tmp_path, "Previous show", slots=(3,)))
+        if legacy_state == "optional-missing":
+            shutil.rmtree(legacy / "plots")
+            (legacy / "comprehensive_metrics.json").unlink()
+    original = _file_bytes(legacy)
+    reviewed = store.review_installation(source, legacy)
+    assert store.installed_show(source, legacy) == (legacy, None)
+    if legacy_state != "empty":
+        assert reviewed["station"] == {
+            "filename": None, "sha256": None, "drone_count": 1, "duration_ms": 1000.0, "max_altitude": 8.0,
+            "has_metrics": legacy_state == "populated", "content_revision": reviewed["station"]["content_revision"],
+        }
+    else:
+        assert reviewed["station"] is None
+    installed = _skybrush_action(source, legacy, reviewed)
+    assert installed["matches"] and installed["can_rollback"]
+    assert installed["station"] == installed["project"] and installed["previous"] == reviewed["station"]
+    assert _skybrush_action(source, legacy, installed) == installed
+    expected = {"source.zip": design["archive_path"].read_bytes(), "comprehensive_metrics.json": design["metrics_path"].read_bytes()}
+    for key, folder in (("raw_dir", "skybrush"), ("processed_dir", "processed"), ("plots_dir", "plots")):
+        expected.update({f"{folder}/{name}": b for name, b in _file_bytes(design[key]).items()})
+    current, info = store.installed_show(source, legacy)
+    assert info == installed["station"] and _file_bytes(current) == expected
+    assert current.name == info["content_revision"] and len(current.name) == 64
+    assert _file_bytes(legacy) == original
+
+    bundle = tmp_path / "backup.zip"
+    export_project(source, "shows", bundle)
+    source.catalog.close()
+    shutil.copytree(tmp_path / "station", tmp_path / "relocated")
+    recovered = services("relocated")
+    empty = tmp_path / "elsewhere"
+    fresh = store.review_installation(recovered, empty)
+    assert fresh["station_revision"] != installed["station_revision"]
+    with pytest.raises(RevisionConflict):
+        _skybrush_action(recovered, empty, installed, "rollback")
+    reopened, info = store.installed_show(recovered, empty)
+    assert reopened.is_relative_to(recovered.assets.root) and _file_bytes(reopened) == expected
+    assert info == installed["station"]
+    rolled_back = _skybrush_action(recovered, empty, fresh, "rollback")
+    assert not rolled_back["can_rollback"] and not rolled_back["matches"]
+    previous, info = store.installed_show(recovered, empty)
+    assert info == reviewed["station"] and _file_bytes(previous) == original
+    assert previous != empty and (previous / "plots").is_dir() and _file_bytes(reopened) == expected
+
+    clean = services("portable-only")
+    prior = store.review_installation(clean, empty)
+    preview = verify_project_bundle(bundle, workspace_preview=True)
+    import_project(clean, bundle, actor="restore", new_project_id="restored")
+    choose_workspace(clean, "restored", expected_tag=read_workspace(clean.catalog)["etag"],
+                     candidate_etag=preview["candidate_etag"], actor="restore")
+    portable = store.review_installation(clean, empty)
+    assert portable["project"] == installed["project"] and portable["project_id"] == "restored"
+    assert portable["station"] is None and not portable["can_rollback"]
+    assert portable["station_revision"] == prior["station_revision"]
+    assert store.installed_show(clean, empty) == (empty, None)
+
+
+def test_skybrush_station_guards_incomplete_legacy_and_late_changes(services, tmp_path, monkeypatch):
+    from src.project_data import show_installation as store
+
+    source = services("station")
+    package = staged_package(tmp_path, "Project", slots=(2,))
+    save(source, package, selected_project(source))
+    legacy = _legacy_swarm(tmp_path / "legacy", package)
+    trajectory = legacy / "processed" / "Drone 2.csv"
+    trajectory.unlink()
+    with pytest.raises(store.IncompleteStationShow, match="matching raw and processed"):
+        store.review_installation(source, legacy)
+    trajectory.symlink_to(package["processed_dir"] / trajectory.name)
+    with pytest.raises(ShowPackageError, match="regular"):
+        store.review_installation(source, legacy)
+    trajectory.unlink()
+    shutil.copyfile(package["processed_dir"] / trajectory.name, trajectory)
+    original = store.review_installation(source, legacy)
+    sidecar = legacy / "comprehensive_metrics.json"
+    sidecar.unlink()
+    with pytest.raises(RevisionConflict):
+        _skybrush_action(source, legacy, original)
+    fresh = store.review_installation(source, legacy)
+    publish = store._publish
+
+    def change_after_stage(*args):
+        verified = publish(*args)
+        shutil.copyfile(package["metrics_path"], sidecar)
+        return verified
+
+    monkeypatch.setattr(store, "_publish", change_after_stage)
+    with pytest.raises(RevisionConflict):
+        _skybrush_action(source, legacy, fresh)
+    assert store.installed_show(source, legacy) == (legacy, None)
+    assert not list(source.assets.root.rglob(".stage-*"))
+
+
+def test_skybrush_station_rechecks_project_replaces_one_backup_and_detects_corruption(services, tmp_path, monkeypatch):
+    from src.project_data import show_installation as store
+
+    source = services("station")
+    legacy = tmp_path / "empty"
+    generation = selected_project(source)
+    design = staged_package(tmp_path, "Initial", slots=(2,))
+    save(source, design, generation)
+    first = _skybrush_action(source, legacy, store.review_installation(source, legacy))
+    original = store.installed_show(source, legacy)[0]
+    # The source ZIP and CSVs remain identical while a saved plot changes.
+    Image.new("RGB", (10, 10), "purple").save(design["plots_dir"] / "combined_drone_paths_dark.jpg")
+    save(source, design, generation, expected_revision=1)
+    with pytest.raises(RevisionConflict):
+        _skybrush_action(source, legacy, first)
+    fresh = store.review_installation(source, legacy)
+    assert not fresh["matches"] and fresh["station"]["sha256"] == fresh["project"]["sha256"]
+    assert fresh["station"]["content_revision"] != fresh["project"]["content_revision"]
+    sync = store.sync_directory
+
+    def fail_stage(directory):
+        if ".stage-" in str(directory):
+            raise OSError("injected sync failure")
+        sync(directory)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "sync_directory", fail_stage)
+        with pytest.raises(OSError, match="injected sync failure"):
+            _skybrush_action(source, legacy, fresh)
+    assert store.review_installation(source, legacy) == fresh and not list(source.assets.root.rglob(".stage-*"))
+    updated = _skybrush_action(source, legacy, fresh)
+    assert updated["previous"] == first["station"]
+    second = store.installed_show(source, legacy)[0]
+    assert second != original
+    reverted = _skybrush_action(source, legacy, updated, "rollback")
+    assert not reverted["can_rollback"] and store.installed_show(source, legacy)[0] == original
+    current = original / "source.zip"
+    current.chmod(0o600)
+    current.write_bytes(current.read_bytes()[::-1])
+    current.chmod(0o400)
+    with pytest.raises(ShowPackageError, match="differ"):
+        store.installed_show(source, legacy)
+    with pytest.raises(ShowPackageError, match="differ"):
+        _skybrush_action(source, legacy, reverted)
+
+
+def test_skybrush_station_mode_isolation_and_competing_writers(services, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from src.project_data import custom_show_installation, show_installation as store
+
+    legacy = tmp_path / "empty"
+    package = staged_package(tmp_path, "Named project", slots=(2,))
+    sitl, real = services("sitl"), services("real")
+    for service in (sitl, real):
+        save(service, package, selected_project(service))
+    review = store.review_installation(sitl, legacy)
+    with pytest.raises(RevisionConflict):
+        _skybrush_action(real, legacy, review)
+    custom = custom_show_installation.review_installation(sitl, legacy)
+    assert custom["station_revision"] != review["station_revision"]
+    for field, changed in (("project_id", "another"), ("workspace_generation", 11), ("show_revision", 8)):
+        with pytest.raises(RevisionConflict):
+            _skybrush_action(sitl, legacy, {**review, field: changed})
+
+    barrier = Barrier(2)
+    publish_directory = store.publish_directory
+
+    def publish_together(stage, path):
+        if (stage / "source.zip").exists():
+            barrier.wait(timeout=5)
+        publish_directory(stage, path)
+
+    monkeypatch.setattr(store, "publish_directory", publish_together)
+
+    def install(connection):
+        try:
+            return _skybrush_action(connection, legacy, review)["station_revision"]
+        except RevisionConflict:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(install, (sitl, services("sitl"))))
+    assert results.count(None) == 1
+    assert store.review_installation(sitl, legacy)["station_revision"] in results
+    assert store.review_installation(real, legacy)["station"] is None
+    assert custom_show_installation.review_installation(sitl, legacy) == custom
+
+
+def test_skybrush_copy_allows_catalog_access_and_rejects_replaced_project_head(services, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from src.project_data import show_installation as store
+
+    service = services("station")
+    generation = selected_project(service)
+    old = staged_package(tmp_path, "Older", slots=(2,))
+    save(service, old, generation)
+    legacy = tmp_path / "empty"
+    first = _skybrush_action(service, legacy, store.review_installation(service, legacy))
+    next_show = staged_package(tmp_path, "New", slots=(3,))
+    save(service, next_show, generation, expected_revision=1)
+    review = store.review_installation(service, legacy)
+    paused, resume = Event(), Event()
+    copy_file = store._stream_digest
+
+    def pause_copy(stream, size, target=None):
+        if target is not None:
+            paused.set()
+            assert resume.wait(10)
+        return copy_file(stream, size, target)
+
+    monkeypatch.setattr(store, "_stream_digest", pause_copy)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        copy = pool.submit(_skybrush_action, service, legacy, review)
+        try:
+            assert paused.wait(5)
+            reader = pool.submit(store.installed_show, service, legacy)
+            assert reader.result(timeout=3)[1] == first["station"]
+            # Use the same catalog owner and advance the exact head that the copying request reviewed.
+            writer = pool.submit(save, service, old, generation, 2)
+            assert writer.result(timeout=3)["revision"] == 3
+        finally:
+            resume.set()
+        with pytest.raises(RevisionConflict):
+            copy.result(timeout=3)
+    current = store.review_installation(service, legacy)
+    assert current["station_revision"] == first["station_revision"] and current["matches"]
+    assert current["previous"] is None and current["can_rollback"]

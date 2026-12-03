@@ -4,7 +4,6 @@ A directory named by the digest of its complete package metadata is synced
 before SQLite can select it. Readers may still hold older paths, so generations
 are retained. A stopped station backup includes the catalog and its asset root.
 """
-from dataclasses import dataclass
 from functools import lru_cache
 import hashlib
 import io
@@ -22,6 +21,8 @@ from .custom_show_schema import (
     CUSTOM_PREVIEW_NAMES, MAX_CUSTOM_SHOW_BYTES, CustomShowError, custom_source_filename,
     inspect_custom_show_artifact, verify_custom_show_artifacts, verify_custom_show_preview,
 )
+from .station_show_selection import StationSelection
+from .station_files import sync_directory as _sync
 from .runtime_paths import require_owned_directory
 from .show_artifacts import open_regular, open_verified_asset
 
@@ -120,14 +121,6 @@ def _verified_directory(service, package):
     return path
 
 
-def _sync(directory):
-    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
 def _publish(service, package, files):
     """Sync every component before its catalog reference can be committed."""
     service.assets.require_storage_current()
@@ -169,15 +162,8 @@ def _decode_package(encoded):
 
 
 def _selection(catalog):
-    row = catalog._db.execute("""SELECT deployment_id,revision,current_package,previous_package
-        FROM station_custom_show LEFT JOIN deployment_context ON singleton=1 WHERE id=1""").fetchone()
-    if row is None:
-        raise CustomShowError("Station Custom Show selection is missing")
-    deployment, revision, current, previous = row
-    # Library catalogs can legitimately have no historical deployment_context.
-    identity = catalog._identity
-    scope = [str(identity.path), identity.device, identity.inode, deployment]
-    return _Station(scope, revision, _decode_package(current), _decode_package(previous))
+    return _Station.load(catalog, "station_custom_show", _decode_package,
+                         CustomShowError("Station Custom Show selection is missing"))
 
 
 def installed_custom_show_dir(service, legacy_dir) -> Path:
@@ -217,20 +203,7 @@ def _summary(package):
     return {"filename": package["filename"], "duration_sec": package["duration_sec"], "sha256": package["files"][_CSV]}
 
 
-@dataclass
-class _Station:
-    scope: list
-    revision: int
-    current: dict | None
-    previous: dict | None
-    legacy_basis: tuple | None = None
-
-    def token(self):
-        # The catalog has no selected package before the first installation.
-        basis = [self.scope, self.revision, self.current if self.revision else None, self.previous,
-                 json.dumps(self.legacy_basis)]
-        return _hash(canonical_bytes(basis))
-
+class _Station(StationSelection):
     def verify(self, service, legacy_dir):
         if self.previous is not None:
             _verified_directory(service, self.previous)
@@ -241,12 +214,8 @@ class _Station:
         return files
 
     def review(self, project_id, generation, show_revision, project):
-        return {
-            "project_id": project_id, "workspace_generation": generation, "show_revision": show_revision,
-            "station_revision": self.token(), "project": _summary(project),
-            "station": _summary(self.current), "previous": _summary(self.previous), "can_rollback": self.previous is not None,
-            "matches": bool(self.revision and project and project["files"] == self.current.get("files")),
-        }
+        matches = bool(self.revision and project and project["files"] == self.current.get("files"))
+        return self.describe((project_id, generation, show_revision), project, _summary, matches=matches)
 
 
 def _bases(service, legacy_dir):
@@ -275,9 +244,8 @@ def apply_installation(service, legacy_dir, *, action, project_id, workspace_gen
     catalog = service.catalog
     with catalog._transaction():
         head, record, station = _bases(service, legacy_dir)
-        if (type(workspace_generation) is not int or (show_revision is not None and type(show_revision) is not int)
-                or (project_id, workspace_generation, show_revision) != head or station_revision != station.token()):
-            raise RevisionConflict("Station project or Custom Show changed since review")
+        station.check_review(head, project_id=project_id, workspace_generation=workspace_generation,
+                             show_revision=show_revision, station_revision=station_revision)
         if action == "install" and record is None:
             raise RevisionConflict("The current project has no saved Custom Show")
         if action == "rollback" and station.previous is None:
@@ -299,7 +267,4 @@ def apply_installation(service, legacy_dir, *, action, project_id, workspace_gen
                 raise RevisionConflict("Station Custom Show changed since review")
         elif backup is not None:
             _verified_directory(service, backup)
-        catalog._db.execute("""UPDATE station_custom_show SET revision=revision+1,current_package=?,previous_package=?,actor=?
-                               WHERE id=1""", (canonical_bytes(selected).decode(),
-                                               canonical_bytes(backup).decode() if backup is not None else None, actor))
-        return _Station(station.scope, station.revision + 1, selected, backup).review(*head, project)
+        return station.commit(catalog, "station_custom_show", selected, backup, actor).review(*head, project)

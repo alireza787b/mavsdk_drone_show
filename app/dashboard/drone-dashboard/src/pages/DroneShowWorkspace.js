@@ -126,7 +126,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
     <ShowReceiptRecovery dispatch={dispatch} />
     {tab === 'operate' && <div className="drone-show-workspace__summary">
       <div className="drone-show-workspace__summary-heading">
-        <div><span className="drone-show-workspace__eyebrow">Station show</span><strong>{packageInfo.available ? (metrics.show_info?.filename || packageInfo.name || 'Installed show') : 'No show loaded'}</strong></div>
+        <div><span className="drone-show-workspace__eyebrow">Station show</span><strong>{packageInfo.available ? (packageInfo.filename || metrics.show_info?.filename || packageInfo.name || 'Installed show') : 'No show loaded'}</strong></div>
         <span className="drone-show-workspace__summary-state">{packageInfo.available ? 'Loaded' : 'Awaiting import'}</span>
       </div>
       <ShowMetrics workspace={workspace} />
@@ -205,7 +205,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
           </tbody></table></div>
         </OperatorCard>
       </div> : <div className="drone-show-workspace__setup">
-        <ShowDesignSetup revision={revision} onRefresh={() => setRevision(value => value + 1)} />
+        <ShowDesignSetup station={workspace} revision={revision} onRefresh={() => setRevision(value => value + 1)} />
       </div>}
     </section>
     <ConfirmDialog appearance="console" open={Boolean(review)} title={ACTIONS[review?.action] || 'Review command'}

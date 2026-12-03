@@ -4869,14 +4869,16 @@ class MdsReadOnlyTools:
         return {"live": live_count, "total": len(all_hw_ids)}
 
     def _positions_by_hw_id(self) -> dict[int, dict[str, Any]]:
+        from station_show_geometry import station_geometry_options
+
         loader = getattr(self.deps, "get_all_drone_positions", None)
         if callable(loader):
-            positions = loader() or []
+            positions = loader(**station_geometry_options(self.deps)) or []
         else:
             try:
                 from config import get_all_drone_positions
 
-                positions = get_all_drone_positions() or []
+                positions = get_all_drone_positions(**station_geometry_options(self.deps)) or []
             except Exception:
                 positions = []
         result = {}
@@ -5052,8 +5054,11 @@ class MdsReadOnlyTools:
         try:
             from show_management import build_show_info_payload
 
+            from station_skybrush import selected_skybrush
+
+            installed = selected_skybrush(self.deps)
             skybrush_dir = getattr(self.deps, "skybrush_dir", None) or _default_show_dirs()["skybrush_dir"]
-            payload = build_show_info_payload(skybrush_dir)
+            payload = installed.info() if installed else build_show_info_payload(skybrush_dir)
             return {"available": True, **_copy_mapping(payload)}
         except HTTPException as exc:
             return {"available": False, "detail": str(exc.detail)}
@@ -5077,10 +5082,13 @@ class MdsReadOnlyTools:
             from functions.drone_show_metrics import DroneShowMetrics  # noqa: F401
             from show_management import build_metrics_snapshot_payload, load_saved_metrics_if_current
 
+            from station_skybrush import selected_skybrush
+
+            installed = selected_skybrush(self.deps)
             dirs = _default_show_dirs()
             shapes_dir = getattr(self.deps, "shapes_dir", None) or dirs["shapes_dir"]
             processed_dir = getattr(self.deps, "processed_dir", None) or dirs["processed_dir"]
-            loader = getattr(self.deps, "_load_saved_metrics_if_current", None)
+            loader = installed.metrics if installed else getattr(self.deps, "_load_saved_metrics_if_current", None)
             if not callable(loader):
                 def loader():
                     return load_saved_metrics_if_current(

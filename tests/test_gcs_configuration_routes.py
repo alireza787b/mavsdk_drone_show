@@ -127,3 +127,59 @@ def test_configuration_router_canonical_trajectory_start_position_uses_xy_fields
         "y": -2.5,
         "source": "Drone 7.csv (first waypoint)",
     }
+
+
+def test_selected_station_geometry_used_for_readback_and_validation(tmp_path, monkeypatch):
+    import config
+    import station_show_geometry
+
+    rows = [{"pos_id": 1, "hw_id": "1"}, {"pos_id": 2, "hw_id": "2"}, {"pos_id": 3, "hw_id": "3"}]
+    monkeypatch.setattr(config, "load_config", lambda: rows)
+    for slot in (1, 2):
+        (tmp_path / f"Drone {slot}.csv").write_text(f"px,py\n{slot},-{slot}\n")
+    selection = Mock(return_value=SimpleNamespace(processed=tmp_path))
+    monkeypatch.setattr(station_show_geometry, "selected_skybrush", selection)
+    deps = _make_deps()
+    deps.get_all_drone_positions = config.get_all_drone_positions
+    deps.validate_and_process_config = config.validate_and_process_config
+    deps.get_expected_position_from_trajectory = Mock(return_value=(999, 999))
+    app = FastAPI()
+    app.include_router(create_configuration_router(deps))
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/config/fleet/trajectory-start-positions")
+        assert response.json() == [
+            {"hw_id": 1, "pos_id": 1, "x": 1.0, "y": -1.0},
+            {"hw_id": 2, "pos_id": 2, "x": 2.0, "y": -2.0},
+        ]
+        selection.assert_called_once_with(deps)
+        selection.reset_mock()
+
+        response = client.post("/api/v1/config/fleet/validation", json=rows)
+        assert response.status_code == 200
+        assert [item["pos_id"] for item in response.json()["warnings"]["missing_trajectories"]] == [3]
+        selection.assert_called_once_with(deps)
+        selection.reset_mock()
+
+        response = client.get("/api/v1/config/fleet/trajectory-start-positions/2")
+        assert response.json()["x"] == 2.0
+        assert response.json()["y"] == -2.0
+        selection.assert_called_once_with(deps)
+        assert client.get("/api/v1/config/fleet/trajectory-start-positions/3").status_code == 404
+    deps.get_expected_position_from_trajectory.assert_not_called()
+
+
+def test_station_geometry_storage_unavailable_preserves_503(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    import station_show_geometry
+
+    monkeypatch.setattr(station_show_geometry, "selected_skybrush",
+                        Mock(side_effect=HTTPException(503, "Station copy unavailable")))
+    deps = _make_deps()
+    app = FastAPI()
+    app.include_router(create_configuration_router(deps))
+    with TestClient(app) as client:
+        base = "/api/v1/config/fleet"
+        assert client.get(f"{base}/trajectory-start-positions").status_code == 503
+        assert client.get(f"{base}/trajectory-start-positions/1").status_code == 503
+        assert client.post(f"{base}/validation", json=[{"hw_id": "1", "pos_id": 1}]).status_code == 503

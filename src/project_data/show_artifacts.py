@@ -36,8 +36,8 @@ _ESTIMATED_PROCESSED_ROW_BYTES = 256
 
 
 @contextmanager
-def open_regular(path: Path):
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+def open_regular(path: Path, *, dir_fd=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=dir_fd)
     try:
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode):
@@ -251,6 +251,13 @@ def verify_show_artifacts(data, open_asset):
     source = data["source"]
     with open_asset(source) as stream:
         _verify_original(stream, source["size_bytes"], raw_assets)
+    if verify_show_outputs(data, open_asset) != data["summary"]:
+        raise ShowPackageError("Saved SkyBrush summary differs from its raw trajectories")
+
+
+def verify_show_outputs(data, open_asset):
+    """Check station-readable files, including legacy imports without an original ZIP."""
+    raw_assets = {asset["name"]: asset for asset in data["raw"]}
     duration, altitude = 0.0, 0.0
     raw_durations = {}
     for name, asset in raw_assets.items():
@@ -259,8 +266,6 @@ def verify_show_artifacts(data, open_asset):
         raw_durations[name] = raw_duration
         duration, altitude = max(duration, raw_duration), max(altitude, raw_altitude)
     slot_count = len(raw_assets)
-    if data["summary"] != show_summary(slot_count, duration, altitude):
-        raise ShowPackageError("Saved SkyBrush summary differs from its raw trajectories")
     for asset in data["processed"]:
         name = asset["name"]
         with open_asset(asset) as stream:
@@ -275,3 +280,4 @@ def verify_show_artifacts(data, open_asset):
     if data["metrics"] is not None:
         with open_asset(data["metrics"]) as stream:
             _verify_metrics(stream, slot_count)
+    return show_summary(slot_count, duration, altitude)

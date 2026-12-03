@@ -31,7 +31,7 @@ class TrackedSubmissionWork:
     mission_type_int: int
     launch_preparation_required: bool
     tracking_max_relative_altitude_m: Optional[float]
-    tracking_skybrush_dir: str
+    tracking_skybrush_dir: str | None
     tracking_processed_dir: str
     tracking_shapes_dir: str | None
     per_target_payloads: Optional[Dict[str, Dict[str, Any]]] = None

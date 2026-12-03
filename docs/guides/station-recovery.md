@@ -18,11 +18,13 @@ Use a **project ZIP** to take a design to another station. Use a **private stati
 | Site-specific feature data | Check `shapes/` and `shapes_sitl/` for installed shows, custom paths and previews, generated trajectory packages and planner sessions. Resolve any shared SITL trajectory mount. Follow `MDS_QUICKSCOUT_DB_PATH` and `MDS_AGENT_ASSISTANT_HISTORY_FILE`. Fresh managed stations bind both under the external runtime. With a key absent on an older station, its history defaults to the checkout’s `runtime_data`. [History locations and relocation](runtime-config-sources.md#quickscout-and-simurgh-history) Include the actual writable targets in use. |
 | Deployment and connectivity | Keep the local service definitions and drop-ins, installer state, reverse proxy and TLS configuration, and network, VPN or Git credential references. Follow the provider's recovery procedure for machine-bound credentials. Record any new enrollment the replacement will need. |
 
-## Recover an installed Custom Show
+## Recover installed shows
 
 Include the mode’s project catalog and its entire asset root in the same stopped snapshot. The catalog selects the current and previous packages under `assets/station-custom-show/`. Each package holds the CSV and its available previews. Before the first reviewed installation, the station reads its legacy shapes directory. Include that directory when backing up an existing installation. A project ZIP transfers the editable design. The receiving station chooses which copy to install.
 
-With the replacement offline, compare the **Station CSV** filename and time in **Custom Show → Design / Setup → Station copy**, then open **Operate**. If a selected package fails verification, stop the GCS and recover the verified catalog and assets together. For a software downgrade to a release using catalog schema 9 or earlier, restore that release’s pre-upgrade station snapshot.
+For standard Skybrush shows, include `assets/station-skybrush-show/` under the same mode’s asset root. Each installed generation holds its raw and processed slot files, plots and any saved measurements and source ZIP. An upgraded station can still be reading its original `shapes/swarm/` or `shapes_sitl/swarm/` directory before its first explicit installation. Include the active legacy directory in the snapshot.
+
+With the replacement offline, open **Design / Setup → Station copy** in each show workspace. Compare the installed filename, slot count where applicable, and time. Open **Operate** and check a known plot. If a selected package fails verification, stop the GCS and recover the verified catalog and assets together. For a software downgrade across a catalog schema upgrade, restore the older release’s pre-upgrade station snapshot.
 
 ## Restore and verify
 

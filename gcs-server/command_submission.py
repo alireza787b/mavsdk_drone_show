@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 
 from station_custom_show import station_custom_show_dir
+from station_skybrush import selected_skybrush
 from command_tracker import (
     CommandCompletionAuthority,
     CommandIdempotencyConflictError,
@@ -470,6 +471,13 @@ async def submit_tracked_command(
     tracking_skybrush_dir = deps.skybrush_dir
     tracking_processed_dir = deps.processed_dir
     tracking_shapes_dir = deps.shapes_dir
+    if resolved_mission == deps.Mission.DRONE_SHOW_FROM_CSV:
+        try:
+            installed = await asyncio.to_thread(selected_skybrush, deps)
+            if installed:
+                tracking_skybrush_dir = str(installed.raw)
+        except HTTPException:
+            tracking_skybrush_dir = None
     if resolved_mission == deps.Mission.CUSTOM_CSV_DRONE_SHOW and tracking_shapes_dir:
         try:
             tracking_shapes_dir = str(await asyncio.to_thread(station_custom_show_dir, deps))

@@ -25,7 +25,12 @@ Do not mix these mentally. The standard Drone Show path is the normal operator w
 
 ![The restored two-slot project show with its six planned measurements and trajectory preview](../assets/operator-workspaces/project-show-restored.png)
 
-A project restore changes the design that the dashboard opens. **Operate**, live launch geometry and the station-origin tool still use the package installed on the station. Applying a saved design to aircraft is a separate deployment step under development. An older file-backed station labels its editor **Station show** and its existing import still updates the station show folders.
+4. To install the reviewed design on this GCS, open **Station copy**. Compare the slot counts and show times, then choose **Install on station**. Open **Operate** to check the installed show. Its plots, measurements, downloadable files and station-origin slot list use the same selection.
+5. To undo, open **Station copy**, select **Restore previous copy** and confirm. If the previous station was empty, the review shows **Restore empty station**. Both choices survive a restart. The saved project stays available in Design / Setup.
+
+![Standard show review comparing the project and installed slot counts and times](../assets/operator-workspaces/skybrush-station-copy.png)
+
+The station records one rollback target per show format and operating mode. An older station may have the original CSVs, processed files and plots without a source ZIP. Rollback restores the available files. Aircraft keep their own installed packages. A file-backed station labels its editor **Station show** and uses its existing local import.
 
 ## Save or transfer a custom path
 

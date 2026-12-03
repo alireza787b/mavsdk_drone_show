@@ -275,6 +275,8 @@ describe('gcsApiService', () => {
     expect(resolveGcsRoute(`${GCS_ROUTE_KEYS.customShowInfo}?refresh=7`)).toBe('/api/v1/shows/custom?refresh=7');
     expect(resolveGcsRoute(GCS_ROUTE_KEYS.customShowInstallation)).toBe('/api/v1/shows/custom/installation');
     expect(resolveGcsRouteKey('/api/v1/shows/custom/installation')).toBe(GCS_ROUTE_KEYS.customShowInstallation);
+    expect(resolveGcsRoute(GCS_ROUTE_KEYS.skybrushShowInstallation)).toBe('/api/v1/shows/skybrush/installation');
+    expect(resolveGcsRouteKey('/api/v1/shows/skybrush/installation')).toBe(GCS_ROUTE_KEYS.skybrushShowInstallation);
   });
 
   it('builds encoded plot and download URLs from shared route helpers', () => {
