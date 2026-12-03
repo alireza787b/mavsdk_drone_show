@@ -2950,6 +2950,7 @@
       "source_of_truth": "/etc/mds/local.env",
       "value_type": "integer",
       "default": 100,
+      "minimum": 0,
       "secret": false,
       "editable": true,
       "ui_visibility": "advanced",

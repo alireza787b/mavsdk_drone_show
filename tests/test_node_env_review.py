@@ -161,6 +161,21 @@ def test_reviewed_docs_cache_preferences_read_back_on_next_start(companion):
     assert next_start() == [0.5, 2]
 
 
+def test_invalid_installed_log_size_can_be_reviewed_and_corrected(companion):
+    client, path, _, _ = companion
+    path.write_text(f"{SIZE}=-1\n")
+    snapshot = client.get(DRONE_ENV_ROUTE).json()
+    entry = next(item for item in snapshot["values"] if item["name"] == SIZE)
+    assert entry["value"] == "-1" and entry["minimum"] == 0
+    for dry_run in (True, False):
+        result = client.patch(DRONE_ENV_ROUTE, json=dict(review(client, **{SIZE: -2}), dry_run=dry_run))
+        assert result.status_code == 422
+        assert path.read_text() == f"{SIZE}=-1\n"
+    saved = client.patch(DRONE_ENV_ROUTE, json=review(client, **{SIZE: 0}))
+    assert saved.status_code == 200 and saved.json()["changed_keys"] == [SIZE]
+    assert path.read_text() == f"{SIZE}=0\n"
+
+
 def test_retired_logging_key_is_preserved_and_excluded_from_reviewed_writes(companion):
     client, path, _, _ = companion
     legacy = "MDS_LOG_BACKUP_COUNT"

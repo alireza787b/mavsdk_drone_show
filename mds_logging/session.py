@@ -6,10 +6,13 @@ Reference: docs/guides/logging-system.md
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+
+from mds_logging.constants import get_max_sessions, get_max_size_mb
 
 
 _SESSION_ID_RE = re.compile(r"^s_[A-Za-z0-9_]+$")
@@ -98,8 +101,21 @@ def read_session_lines(
     return None if page is None else page["lines"]
 
 
-def cleanup_sessions(log_dir: str, max_sessions: int, max_size_mb: int) -> None:
-    """Remove oldest sessions exceeding count or size limits."""
+def cleanup_sessions(log_dir: str, max_sessions: int | None = None, max_size_mb: int | None = None) -> None:
+    """Prune old sessions using the installed limits unless explicit limits are supplied."""
+    try:
+        if max_sessions is None:
+            max_sessions = get_max_sessions()
+        if max_size_mb is None:
+            max_size_mb = get_max_size_mb()
+        if max_sessions < 0 or max_size_mb < 0:
+            raise ValueError
+    except ValueError:
+        logging.getLogger(__name__).warning(
+            "Session log cleanup skipped. MDS_LOG_MAX_SESSIONS and MDS_LOG_MAX_SIZE_MB "
+            "must be non-negative integers."
+        )
+        return
     sessions = list_sessions(log_dir)
     if not sessions:
         return

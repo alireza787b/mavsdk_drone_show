@@ -15,7 +15,7 @@ import mds_logging
 from mds_logging import configure_external_loggers
 from mds_logging.constants import (
     get_log_level, get_file_log_level, get_log_dir,
-    get_console_format, get_flush_enabled, get_max_sessions, get_max_size_mb,
+    get_console_format, get_flush_enabled,
 )
 from mds_logging.formatter import JSONLFormatter, ConsoleFormatter
 from mds_logging.session import create_session, cleanup_sessions, get_session_filepath
@@ -31,7 +31,7 @@ def init_server_logging(log_dir: str | None = None) -> str:
     global _server_logger
     log_dir = log_dir or get_log_dir()
 
-    cleanup_sessions(log_dir, get_max_sessions(), get_max_size_mb())
+    cleanup_sessions(log_dir)
     session_id = create_session(log_dir)
     session_file = get_session_filepath(log_dir, session_id)
 

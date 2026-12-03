@@ -50,6 +50,13 @@ class TestListSessions:
 
 
 class TestCleanupSessions:
+    @pytest.mark.parametrize("count,size,expected", [(0, 100, []), (10, 0, ["s_2.jsonl"])])
+    def test_zero_limits(self, tmp_path, count, size, expected):
+        for i in range(3):
+            (tmp_path / f"s_{i}.jsonl").write_text("one entry\n")
+        cleanup_sessions(str(tmp_path), max_sessions=count, max_size_mb=size)
+        assert [path.name for path in tmp_path.iterdir()] == expected
+
     def test_cleanup_by_count(self, tmp_log_dir):
         # Create 12 session files
         for i in range(12):

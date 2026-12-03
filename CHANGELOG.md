@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Ground station and companion startup preserve existing session logs and continue logging when either installed retention limit is invalid. The settings editor rejects negative session storage budgets.
+
 - Fresh managed stations keep QuickScout and Simurgh histories in external station storage. Existing installations retain their selected paths.
 
 - Preserve installed GCS authentication settings during unattended station recovery unless an explicit installer option changes them.
