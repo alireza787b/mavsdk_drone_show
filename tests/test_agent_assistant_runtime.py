@@ -3538,6 +3538,7 @@ def test_assistant_turn_answers_git_status_summary_from_deps(monkeypatch):
         data_lock_git_status=NoopLock(),
         _sync_state={"active": False},
         Params=SimpleNamespace(TELEMETRY_POLLING_TIMEOUT=5),
+        background_services=SimpleNamespace(git_report_max_age=60),
     )
 
     record = create_assistant_turn(
@@ -3556,6 +3557,23 @@ def test_assistant_turn_answers_git_status_summary_from_deps(monkeypatch):
     assert "pos 2 / hw 2" in record.turn.content
     assert "needs review" in record.turn.content
     assert "No git commit, push, pull, node sync" in record.turn.content
+
+
+
+def test_git_summary_distinguishes_unavailable_reports_from_an_empty_fleet():
+    from agent_runtime.mds_read_tools import MdsReadOnlyTools
+
+    def unavailable():
+        raise OSError("Unavailable report")
+
+    tool = MdsReadOnlyTools(deps=SimpleNamespace(get_git_status_payload=unavailable, get_gcs_git_report=lambda: {}))
+    summary = tool.git_status_summary("uncommitted changes").content
+    assert "| Drone git rows | unknown |" in summary and "| Sync in progress | unknown |" in summary
+    assert "Fleet software status is unavailable" in summary
+    assert "no uncommitted GCS working-tree change" not in summary
+    tool.deps.get_git_status_payload = lambda: {"git_status": {}, "synced_count": 0, "sync_in_progress": False}
+    summary = tool.git_status_summary().content
+    assert "| Drone git rows | 0 |" in summary and "| Sync in progress | no |" in summary
 
 
 def test_assistant_turn_translates_previous_answer_instead_of_capability_catalog(monkeypatch, tmp_path):

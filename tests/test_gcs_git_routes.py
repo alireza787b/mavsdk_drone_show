@@ -87,6 +87,16 @@ def test_fleet_status_uses_running_refresh_at_freshness_boundary(monkeypatch, ov
     assert git_routes._build_git_status_response(deps).git_status["1"].status == GitStatus.UNKNOWN
 
 
+def test_read_only_snapshot_without_poll_policy_keeps_aircraft_rows():
+    from schemas import GitStatus
+
+    deps = _make_deps()
+    del deps.background_services
+    report = git_routes._build_git_status_response(deps)
+    assert report.git_status["1"].status == GitStatus.UNKNOWN
+    assert report.unknown_count == 1 and report.needs_sync_count == 0
+
+
 def test_unavailable_git_report_is_unknown_not_a_confirmed_mismatch():
     deps = _make_deps()
     deps.git_status_data_all_drones['1'] = {'status': 'unknown'}

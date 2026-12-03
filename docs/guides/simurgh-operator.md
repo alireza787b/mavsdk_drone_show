@@ -1187,7 +1187,7 @@ bounded log-session reads, runtime posture, environment registry state, PX4
 parameter policy/profile summaries, JSON-only desired launch-position
 coordinates, origin/deviation/elevation evidence, Swarm Trajectory
 status/validation/leaders, SkyBrush validation/safety/metrics snapshots, fleet
-candidates, and GCS health.
+candidates, and GCS health. Fleet software summaries show unknown counts when the GCS report is unavailable. A missing report-age policy leaves each observed aircraft visible with unknown sync status.
 
 Read-only routes:
 

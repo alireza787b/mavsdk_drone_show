@@ -62,10 +62,11 @@ def _build_git_status_response(deps: Any) -> GitStatusResponse:
     for hw_id in (reviewable_hw_ids or set()) & drone_map.keys():
         reports.setdefault(hw_id, {})
 
+    age_limit = getattr(getattr(deps, "background_services", None), "git_report_max_age", None)
     for hw_id, raw_data in reports.items():
         drone_info = drone_map.get(hw_id, {})
         raw_data = raw_data or {}
-        mapped_status, in_sync_with_gcs = _git_row_status(raw_data, gcs_status, deps.background_services.git_report_max_age)
+        mapped_status, in_sync_with_gcs = _git_row_status(raw_data, gcs_status, age_limit)
         commit_hash = raw_data.get("commit") or "unknown"
         reviewable = reviewable_hw_ids is None or hw_id in reviewable_hw_ids
         if (reviewable and in_sync_with_gcs and gcs_branch
@@ -315,11 +316,11 @@ def _presence_for_hw_id(deps: Any, hw_id: str, heartbeats: dict[str, dict[str, A
             "last_seen_ms": received, "age_seconds": round(age, 1)}
 
 
-def _git_row_status(raw_data: dict[str, Any], gcs_status: dict[str, Any] | None, max_age: float) -> tuple[GitStatus, bool]:
+def _git_row_status(raw_data: dict[str, Any], gcs_status: dict[str, Any] | None, max_age: float | None) -> tuple[GitStatus, bool]:
     """Compare reported revisions independently of the two checkout branch names."""
     # An online heartbeat cannot refresh an older repository observation.
     last_check = _safe_int(raw_data.get("last_check"))
-    if last_check and time.time() - last_check / 1000 > max_age:
+    if max_age is None or (last_check and time.time() - last_check / 1000 > max_age):
         return GitStatus.UNKNOWN, False
     raw_status = raw_data.get("status")
     ahead = tracking_count(raw_data, "commits_ahead")

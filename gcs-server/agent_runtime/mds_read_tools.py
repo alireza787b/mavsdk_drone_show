@@ -2804,22 +2804,16 @@ class MdsReadOnlyTools:
             try:
                 return _copy_mapping(getter() or {})
             except Exception:
-                return {}
+                return {"gcs_status": self._gcs_git_report()}
         try:
             from api_routes.git_status import _build_git_status_response
 
-            return _model_payload(_build_git_status_response(self._git_api_deps()))
+            deps = self._git_api_deps()
+            if deps is not None:
+                return _model_payload(_build_git_status_response(deps))
         except Exception:
-            gcs_status = self._gcs_git_report()
-            return {
-                "git_status": {},
-                "total_drones": 0,
-                "synced_count": 0,
-                "needs_sync_count": 0,
-                "gcs_status": gcs_status or None,
-                "sync_in_progress": False,
-                "timestamp": int(time.time() * 1000),
-            }
+            pass
+        return {"gcs_status": self._gcs_git_report()}
 
     def _git_api_deps(self) -> Any:
         deps = self.deps
@@ -2834,27 +2828,22 @@ class MdsReadOnlyTools:
                 deps._sync_state = {"active": False}
             return deps
 
-        try:
-            from params import Params
-        except Exception:
-            class Params:  # pylint: disable=too-few-public-methods
-                TELEMETRY_POLLING_TIMEOUT = 5
+        from types import SimpleNamespace
+        from src.params import Params
 
-        from threading import RLock
-
-        app_module = sys.modules.get("app_fastapi")
-
-        class LocalGitDeps:  # pylint: disable=too-few-public-methods
-            Params = Params
-            git_status_data_all_drones = getattr(app_module, "git_status_data_all_drones", {}) if app_module else {}
-            data_lock_git_status = getattr(app_module, "data_lock_git_status", None) or RLock()
-            _sync_state = getattr(app_module, "_sync_state", {"active": False}) if app_module else {"active": False}
-
-        local = LocalGitDeps()
-        local.load_config = self._fleet_config
-        local.get_gcs_git_report = self._gcs_git_report
-        local.get_all_heartbeats = self._heartbeat_snapshot
-        return local
+        app = sys.modules.get("app_fastapi")
+        if app is None:
+            return None
+        return SimpleNamespace(
+            Params=Params,
+            background_services=getattr(app, "background_services", None),
+            git_status_data_all_drones=getattr(app, "git_status_data_all_drones", {}),
+            data_lock_git_status=getattr(app, "data_lock_git_status", None) or threading.RLock(),
+            _sync_state=getattr(app, "_sync_state", {"active": False}),
+            load_config=self._fleet_config,
+            get_gcs_git_report=self._gcs_git_report,
+            get_all_heartbeats=self._heartbeat_snapshot,
+        )
 
     def _gcs_git_report(self) -> dict[str, Any]:
         getter = getattr(self.deps, "get_gcs_git_report", None)
@@ -3023,7 +3012,9 @@ class MdsReadOnlyTools:
     def git_status_summary(self, message: str = "") -> MdsReadToolAnswer:
         payload = self._git_status_payload()
         gcs_status = _copy_mapping(payload.get("gcs_status"))
-        drone_status = payload.get("git_status") if isinstance(payload.get("git_status"), Mapping) else {}
+        drone_status = payload.get("git_status")
+        rows_available = isinstance(drone_status, Mapping)
+        in_progress = payload.get("sync_in_progress")
         uncommitted = _safe_string_list(gcs_status.get("uncommitted_changes"))
         wants_commit_detail = _has_domain_signal(_normalize_text(message), ("commit", "uncommitted", "dirty", "push", "pushed", "write-back", "writeback"))
 
@@ -3035,11 +3026,11 @@ class MdsReadOnlyTools:
                 ("GCS branch", str(gcs_status.get("branch") or "unknown")),
                 ("GCS commit", _short_commit(gcs_status.get("commit"))),
                 ("GCS status", _git_status_label(gcs_status)),
-                ("Uncommitted GCS changes", str(len(uncommitted))),
-                ("Drone git rows", str(payload.get("total_drones", len(drone_status) or 0))),
-                ("Synced online rows", str(payload.get("synced_count", 0))),
-                ("Need sync", str(payload.get("needs_sync_count", 0))),
-                ("Sync in progress", "yes" if payload.get("sync_in_progress") else "no"),
+                ("Uncommitted GCS changes", str(len(uncommitted)) if "uncommitted_changes" in gcs_status else "unknown"),
+                ("Drone git rows", str(len(drone_status)) if rows_available else "unknown"),
+                ("Synced online rows", str(payload.get("synced_count", "unknown"))),
+                ("Need sync", str(payload.get("needs_sync_count", "unknown"))),
+                ("Sync in progress", {True: "yes", False: "no"}.get(in_progress, "unknown")),
             ),
         )
         if uncommitted:
@@ -3049,18 +3040,20 @@ class MdsReadOnlyTools:
             if len(uncommitted) > len(shown_changes):
                 composer.line(f"Showing {len(shown_changes)} of {len(uncommitted)} change(s).")
 
-        node_rows = _git_node_rows(drone_status)
+        node_rows = _git_node_rows(drone_status) if rows_available else []
         if node_rows:
             composer.blank().line("Node repository snapshot:")
             composer.table(("Drone", "Status", "Sync", "Branch", "Commit", "Auth"), node_rows[:8])
             if len(node_rows) > 8:
                 composer.line(f"Showing 8 of {len(node_rows)} node git row(s); open Fleet Ops for the full table.")
-        else:
+        elif rows_available:
             composer.blank().line("No per-drone git status rows are currently visible to this GCS runtime.")
+        else:
+            composer.blank().line("Fleet software status is unavailable.")
 
         if wants_commit_detail and uncommitted:
             composer.blank().line("Operator meaning: the GCS has saved repo changes that still need commit/write-back before nodes can sync to that exact state.")
-        elif wants_commit_detail:
+        elif wants_commit_detail and "uncommitted_changes" in gcs_status:
             composer.blank().line("Operator meaning: no uncommitted GCS working-tree change is reported in this snapshot.")
         composer.line("Use [Fleet Ops](/fleet-ops) for node sync details and [Smart Swarm](/swarm-design) or the relevant editor page for the source workflow.")
         composer.line("No git commit, push, pull, node sync, configuration, or drone action was executed.")
@@ -9689,6 +9682,8 @@ def _git_node_rows(drone_status: Mapping[str, Any]) -> list[tuple[str, str, str,
         pos_id = str(item.get("pos_id") or hw_id)
         status = str(_enum_or_value(item.get("status") or "unknown"))
         sync = "synced" if bool(item.get("in_sync_with_gcs")) else "needs review"
+        if status == "unknown":
+            sync = "unknown"
         uncommitted_count = len(_safe_string_list(item.get("uncommitted_changes")))
         if uncommitted_count:
             status = f"{status} ({uncommitted_count} dirty)"

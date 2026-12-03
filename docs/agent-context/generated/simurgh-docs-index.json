@@ -1,5 +1,5 @@
 {
-  "chunk_count": 926,
+  "chunk_count": 927,
   "chunks": [
     {
       "audience": "developer",
@@ -1599,7 +1599,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/simurgh.operator_guide/markdown",
-      "content_hash": "ae754c7e9a4252e8d9d30808dcbb00aa4459b6cd158373519e43e52f13e03fd3",
+      "content_hash": "bad018c093879ebc8066da2e20a7e9f7ebd24be9216bcf7e06c16705d970a41a",
       "heading": "GCS API Surface",
       "id": "simurgh.operator_guide:022-02-gcs-api-surface",
       "links": [],
@@ -1613,13 +1613,13 @@
         "operator",
         "dashboard"
       ],
-      "text": "Current coverage is intentionally bounded to safe status/catalog evidence such\nas SITL state, SAR/QuickScout mission catalogs or explicit mission status, Fleet\nOps sidecar/network tables and specific nodes, Fleet Ops git-sync posture,\nbounded log-session reads, runtime posture, environment registry state, PX4\nparameter policy/profile summaries, JSON-only desired launch-position\ncoordinates, origin/deviation/elevation evidence, Swarm Trajectory\nstatus/validation/leaders, SkyBrush validation/safety/metrics snapshots, fleet\ncandidates, and GCS health.\n\nRead-only routes:\n\n- `GET /api/v1/simurgh/status`\n- `GET /api/v1/simurgh/policy`\n- `GET /api/v1/simurgh/tools`\n- `GET /api/v1/simurgh/tools/{tool_id}`\n- `GET /api/v1/simurgh/context`\n- `GET /api/v1/simurgh/context/{resource_id}`\n- `GET /api/v1/simurgh/sessions`\n- `GET /api/v1/simurgh/audit`\n- `GET /api/v1/simurgh/assistant/turns`\n\nSession routes:\n\n- `POST /api/v1/simurgh/sessions`\n- `DELETE /api/v1/simurgh/sessions/{session_id}`\n\nAssistant scaffold route:\n\n- `POST /api/v1/simurgh/assistant/turns`\n- `POST /api/v1/simurgh/assistant/turns/stream`\n\nThe stream route returns `text/event-stream` and emits bounded events for the\ndashboard chat UI:\n\n- `progress`: short stage labels such as understanding, policy, context,\n planning, tool work, provider composition, and answer streaming. When a\n registry read executes, the stream emits a plan event, a running event for each\n selected tool, and a complete/error event for each selected tool. Tool-stage\n payloads include reviewed tool id(s), reviewed titles, and bounded status\n fields so the dashboard can show concrete steps such as `Checking Read fleet\n sidecar node` without exposing raw request text, hidden reasoning, secrets, or\n full evidence payloads.\n- `delta`: text chunks for incremental rendering inside the assistant bubble\n- `final`: the same sanitized assistant-turn payload returned by the normal\n `POST /api/v1/simurgh/assistant/turns` route\n- `done`: final id/session marker\n- `error`: sanitized status/detail when orchestration fails",
+      "text": "Current coverage is intentionally bounded to safe status/catalog evidence such\nas SITL state, SAR/QuickScout mission catalogs or explicit mission status, Fleet\nOps sidecar/network tables and specific nodes, Fleet Ops git-sync posture,\nbounded log-session reads, runtime posture, environment registry state, PX4\nparameter policy/profile summaries, JSON-only desired launch-position\ncoordinates, origin/deviation/elevation evidence, Swarm Trajectory\nstatus/validation/leaders, SkyBrush validation/safety/metrics snapshots, fleet\ncandidates, and GCS health. Fleet software summaries show unknown counts when the GCS report is unavailable. A missing report-age policy leaves each observed aircraft visible with unknown sync status.\n\nRead-only routes:\n\n- `GET /api/v1/simurgh/status`\n- `GET /api/v1/simurgh/policy`\n- `GET /api/v1/simurgh/tools`\n- `GET /api/v1/simurgh/tools/{tool_id}`\n- `GET /api/v1/simurgh/context`\n- `GET /api/v1/simurgh/context/{resource_id}`\n- `GET /api/v1/simurgh/sessions`\n- `GET /api/v1/simurgh/audit`\n- `GET /api/v1/simurgh/assistant/turns`\n\nSession routes:\n\n- `POST /api/v1/simurgh/sessions`\n- `DELETE /api/v1/simurgh/sessions/{session_id}`\n\nAssistant scaffold route:\n\n- `POST /api/v1/simurgh/assistant/turns`\n- `POST /api/v1/simurgh/assistant/turns/stream`\n\nThe stream route returns `text/event-stream` and emits bounded events for the\ndashboard chat UI:",
       "title": "Simurgh operator guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/simurgh.operator_guide/markdown",
-      "content_hash": "a4a286a353c0a714f1cf9cfedb8dbf927b365e108a3c7e130ebd5ba8ab801f08",
+      "content_hash": "bb0f616baf22634e636d6b91e30240f2cb48421a12f6075e5b6cb4e01da687ba",
       "heading": "GCS API Surface",
       "id": "simurgh.operator_guide:022-03-gcs-api-surface",
       "links": [],
@@ -1633,13 +1633,13 @@
         "operator",
         "dashboard"
       ],
-      "text": "The stream route is for first-party dashboard UX. It is generated as an\nOpenAPI/MCP candidate but remains `callable: false`, `exclude`, and\nreview-only. External MCP clients should continue to use\n`POST /api/v1/simurgh/mcp`; MCP itself still uses Streamable HTTP request/response\nJSON in this slice, not SSE.\n\nSession creation requires `MDS_AGENT_ENABLED=true`. If an installation disables\nthe agent runtime, operators and maintainers can still inspect policy, tool\nmetadata, and context resources.\n\nAssistant turns also require `MDS_AGENT_ENABLED=true`. The default adapter is\ndeterministic `mock`. The optional `openai` adapter calls the OpenAI Responses\nAPI for semantic interpretation or response composition after the same policy,\nactor/session, message-size, metadata-size, and public-context checks pass. The\nprovider cannot approve, dispatch, or directly call MDS tools. Its structured\ninterpretation is grounded against the operator's source request, current\nruntime identities, registry schemas, and local policy before any guarded draft\nexists. Concrete MDS state questions may use local GCS evidence without a\nprovider call. Approved action drafts execute only through the local Simurgh\naction-run path after human confirmation and final circuit-breaker evaluation.\nIf `MDS_AGENT_PROVIDER` is unsupported, the route returns a not-implemented\nerror.\n\n`GET /api/v1/simurgh/status` reports `assistant_provider`,\n`assistant_model`, and `assistant_external_provider` so dashboards and agent\nclients can warn operators when text may leave the GCS for a configured model\nprovider. Operator UI must not describe the assistant as local-only unless the\nreported provider is `mock`.\n\nProvider instructions and input templates live in `config/agent_assistant.yaml`.\nChanging those prompts should be done by editing the config artifact, then\nupdating tests and docs. The adapter must not embed mission policy, tool rules,\nor prompt text in code.",
+      "text": "- `progress`: short stage labels such as understanding, policy, context,\n planning, tool work, provider composition, and answer streaming. When a\n registry read executes, the stream emits a plan event, a running event for each\n selected tool, and a complete/error event for each selected tool. Tool-stage\n payloads include reviewed tool id(s), reviewed titles, and bounded status\n fields so the dashboard can show concrete steps such as `Checking Read fleet\n sidecar node` without exposing raw request text, hidden reasoning, secrets, or\n full evidence payloads.\n- `delta`: text chunks for incremental rendering inside the assistant bubble\n- `final`: the same sanitized assistant-turn payload returned by the normal\n `POST /api/v1/simurgh/assistant/turns` route\n- `done`: final id/session marker\n- `error`: sanitized status/detail when orchestration fails\n\nThe stream route is for first-party dashboard UX. It is generated as an\nOpenAPI/MCP candidate but remains `callable: false`, `exclude`, and\nreview-only. External MCP clients should continue to use\n`POST /api/v1/simurgh/mcp`; MCP itself still uses Streamable HTTP request/response\nJSON in this slice, not SSE.\n\nSession creation requires `MDS_AGENT_ENABLED=true`. If an installation disables\nthe agent runtime, operators and maintainers can still inspect policy, tool\nmetadata, and context resources.",
       "title": "Simurgh operator guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/simurgh.operator_guide/markdown",
-      "content_hash": "39fc8a0cfd355ee46f044be60dde5d69647a0152d662b6f7542da6adb4acad90",
+      "content_hash": "bf21cbaa4f3c6e246e0d0e52fbe3d7fc9e7120a1533f1a82d07dafa50777e04e",
       "heading": "GCS API Surface",
       "id": "simurgh.operator_guide:022-04-gcs-api-surface",
       "links": [],
@@ -1653,7 +1653,27 @@
         "operator",
         "dashboard"
       ],
-      "text": "Assistant turns are written to the JSONL file selected by `MDS_AGENT_ASSISTANT_HISTORY_FILE`. Fresh managed installations use `<MDS_GCS_RUNTIME_DIR>/simurgh/assistant_turns.jsonl`. Older stations with no binding continue using `runtime_data/simurgh/assistant_turns.jsonl`. [Moving an existing history](runtime-config-sources.md#quickscout-and-simurgh-history)\n\nHistory records keep prompt hashes, response metadata, context\nmetadata, blocked-intent signals, and safety notes; raw operator prompts and\nassistant response text are omitted from persisted history and from the history\nAPI response. Records are retained by both age and count; set\n`MDS_AGENT_ASSISTANT_HISTORY_MAX_AGE_DAYS=0` only if an installation needs to\ndisable age-based retention while keeping count-based bounding. The history\nendpoint is filtered by actor and is not exposed as an MCP resource. Audit\nevents continue to store hashes rather than raw prompts.",
+      "text": "Assistant turns also require `MDS_AGENT_ENABLED=true`. The default adapter is\ndeterministic `mock`. The optional `openai` adapter calls the OpenAI Responses\nAPI for semantic interpretation or response composition after the same policy,\nactor/session, message-size, metadata-size, and public-context checks pass. The\nprovider cannot approve, dispatch, or directly call MDS tools. Its structured\ninterpretation is grounded against the operator's source request, current\nruntime identities, registry schemas, and local policy before any guarded draft\nexists. Concrete MDS state questions may use local GCS evidence without a\nprovider call. Approved action drafts execute only through the local Simurgh\naction-run path after human confirmation and final circuit-breaker evaluation.\nIf `MDS_AGENT_PROVIDER` is unsupported, the route returns a not-implemented\nerror.\n\n`GET /api/v1/simurgh/status` reports `assistant_provider`,\n`assistant_model`, and `assistant_external_provider` so dashboards and agent\nclients can warn operators when text may leave the GCS for a configured model\nprovider. Operator UI must not describe the assistant as local-only unless the\nreported provider is `mock`.\n\nProvider instructions and input templates live in `config/agent_assistant.yaml`.\nChanging those prompts should be done by editing the config artifact, then\nupdating tests and docs. The adapter must not embed mission policy, tool rules,\nor prompt text in code.\n\nAssistant turns are written to the JSONL file selected by `MDS_AGENT_ASSISTANT_HISTORY_FILE`. Fresh managed installations use `<MDS_GCS_RUNTIME_DIR>/simurgh/assistant_turns.jsonl`. Older stations with no binding continue using `runtime_data/simurgh/assistant_turns.jsonl`. [Moving an existing history](runtime-config-sources.md#quickscout-and-simurgh-history)",
+      "title": "Simurgh operator guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/simurgh.operator_guide/markdown",
+      "content_hash": "1aef6868f05877fa878d9f519a59016fdf3ee306bcf0b7601ac974717a25103e",
+      "heading": "GCS API Surface",
+      "id": "simurgh.operator_guide:022-05-gcs-api-surface",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/simurgh-operator.md",
+      "resource_id": "simurgh.operator_guide",
+      "route_hint": "/simurgh",
+      "summary": "Dashboard, provider, MCP, safety, and field-use guide for Simurgh.",
+      "tags": [
+        "simurgh",
+        "operator",
+        "dashboard"
+      ],
+      "text": "History records keep prompt hashes, response metadata, context\nmetadata, blocked-intent signals, and safety notes; raw operator prompts and\nassistant response text are omitted from persisted history and from the history\nAPI response. Records are retained by both age and count; set\n`MDS_AGENT_ASSISTANT_HISTORY_MAX_AGE_DAYS=0` only if an installation needs to\ndisable age-based retention while keeping count-based bounding. The history\nendpoint is filtered by actor and is not exposed as an MCP resource. Audit\nevents continue to store hashes rather than raw prompts.",
       "title": "Simurgh operator guide"
     },
     {
@@ -18275,8 +18295,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/simurgh.operator_guide/markdown",
-      "chunk_count": 56,
-      "content_hash": "ab4e5ef6743796d4f476fdb00ab788829fb56d8767fccee950b9070a25b8adc3",
+      "chunk_count": 57,
+      "content_hash": "a17829d8adaff3c7d1f4d4f009c64959088f0799a64f48426ebcb6eb282a4a8c",
       "id": "simurgh.operator_guide",
       "mime_type": "text/markdown",
       "path": "docs/guides/simurgh-operator.md",
