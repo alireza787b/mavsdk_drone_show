@@ -222,9 +222,7 @@ def installed_show(service, legacy_dir):
     return path, _summary(station.current)
 
 
-def _project_package(service, record):
-    if record is None:
-        return None, {}
+def _project_metadata(record):
     data = record["payload"]["data"]
     files = {_SOURCE: data["source"]}
     for kind, folder in _FOLDERS.items():
@@ -233,9 +231,16 @@ def _project_package(service, record):
         files[_METRICS] = data["metrics"]
     if sum(asset["size_bytes"] for asset in files.values()) > MAX_SHOW_ASSET_TOTAL_BYTES:
         raise ShowPackageTooLarge("Station SkyBrush package exceeds its size limit")
-    verify_show_artifacts(data, lambda asset: open_verified_asset(service.assets, asset))
     checksums = {name: asset["sha256"] for name, asset in files.items()}
     return _package(data["filename"], data["summary"], checksums), files
+
+
+def _project_package(service, record):
+    if record is None:
+        return None, {}
+    package, files = _project_metadata(record)
+    verify_show_artifacts(record["payload"]["data"], lambda asset: open_verified_asset(service.assets, asset))
+    return package, files
 
 
 def _publish(service, package, open_file):

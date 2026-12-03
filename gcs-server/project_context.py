@@ -1,6 +1,7 @@
 """One lazy project-library store per GCS process, without operational selection."""
 from __future__ import annotations
 
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import threading
@@ -10,6 +11,7 @@ from src.project_data.assets import AssetStore
 from src.project_data.catalog import ProjectCatalog
 from src.project_data.paths import ProjectPaths
 from src.project_data.service import ProjectService
+from src.project_data.station_files import station_storage_lease
 
 
 class ProjectServiceProvider:
@@ -40,6 +42,7 @@ class ProjectServiceProvider:
             pass
         self._lock = threading.RLock()
         self._service: ProjectService | None = None
+        self._resources = ExitStack()
 
     @property
     def paths(self) -> ProjectPaths:
@@ -61,16 +64,15 @@ class ProjectServiceProvider:
                 if not create:
                     return None
             paths.initialize()
-            catalog = ProjectCatalog(paths.catalog)
-            try:
+            with ExitStack() as opening:
+                opening.enter_context(station_storage_lease(paths.mode_root))
+                catalog = ProjectCatalog(paths.catalog)
+                opening.callback(catalog.close)
                 self._service = ProjectService(catalog, AssetStore(paths.assets))
-            except BaseException:
-                catalog.close()
-                raise
+                self._resources = opening.pop_all()
             return self._service
 
     def close(self) -> None:
         with self._lock:
-            if self._service is not None:
-                self._service.catalog.close()
-                self._service = None
+            self._resources.close()
+            self._service = None

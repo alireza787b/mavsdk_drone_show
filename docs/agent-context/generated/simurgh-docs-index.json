@@ -1,5 +1,5 @@
 {
-  "chunk_count": 932,
+  "chunk_count": 933,
   "chunks": [
     {
       "audience": "developer",
@@ -6802,9 +6802,28 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
+      "content_hash": "e08c3fb2f24432cf903b2d9f45ceecaff12ce0400926587022a6e4b458b0de4e",
+      "heading": "Recover space from older show installations",
+      "id": "mds.station_recovery:004-01-recover-space-from-older-show-installations",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/station-recovery.md",
+      "resource_id": "mds.station_recovery",
+      "route_hint": null,
+      "summary": "Back up and verify station-owned project data, enrolled identities, access, settings assignments and retained ULogs.",
+      "tags": [
+        "project",
+        "recovery"
+      ],
+      "text": "### Recover space from older show installations\n\n1. Stop all GCS instances and other processes using the mode’s files. Take and verify the private station backup described above. Run the following commands as the station service account. Set `ROOT` to its absolute MDS data root and `MODE` to `real` or `sitl`.\n2. Review the current installation, previous installation and reclaimable generations for each format. Each mode needs its own installed-show directories. The command matches old copies against saved project revisions or their original station metadata and checks the file contents.\n\n ```bash\n python tools/mds_station_data.py show-storage --mode \"$MODE\" --data-root \"$ROOT\"\n ```\n\n3. Check `reclaimable_bytes` and the entries marked `reclaimable`. The count measures file contents. Filesystem allocation and snapshots can affect the space returned to the volume. Copy the report’s `review_token` into `TOKEN` and apply it to the same stopped mode.\n\n ```bash\n python tools/mds_station_data.py show-storage --mode \"$MODE\" --data-root \"$ROOT\" \\\n --reclaim \"$TOKEN\" --services-stopped\n ```\n\n4. Run the review command once more. Check the remaining generations and any `skipped` entries. Then restart the GCS and open the installed show. Its previous copy remains available under **Station copy**. Project revision history, backups and the other mode are separate from this cleanup.\n\nIf a review expires, inspect the new report before applying it. If a retained copy fails verification, recover the matching catalog and assets from the verified backup. An interrupted removal can leave a `.reclaim-…` directory under the format’s storage root. The command lists it under `skipped` for offline inspection.",
+      "title": "Recover a ground station"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "content_hash": "9cdfa6086cf674ac0e95d2987d8d8bbae3da531019784ed303648f9798d2db52",
       "heading": "Restore and verify",
-      "id": "mds.station_recovery:004-01-restore-and-verify",
+      "id": "mds.station_recovery:005-01-restore-and-verify",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
@@ -18525,8 +18544,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
-      "chunk_count": 5,
-      "content_hash": "8d9ccde7f69c363cd563ad48758378867547549a361bc708d73c7320a78190a6",
+      "chunk_count": 6,
+      "content_hash": "ccf7bbd5b506ccb7c82d78d5fecdcb0829608c8db333abc42c2153924b5a7e75",
       "id": "mds.station_recovery",
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",

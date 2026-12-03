@@ -28,9 +28,11 @@ from src.project_data.contracts import MAX_PAYLOAD_BYTES, canonical_bytes
 from src.project_data.paths import ProjectPaths
 from src.project_data.resources import FleetEntry, validate_resource
 from src.project_data.runtime_migration import stage_runtime, verify_runtime
+from src.project_data.show_storage import show_storage
 from src.project_data.runtime_paths import (ACTION_DB, REGISTRY, require_external_runtime_path, require_owned_directory,
                                            resolve_gcs_runtime_dir, runtime_inventory)
-from src.project_data.station_files import open_directory as _directory, publish_directory as _publish_directory, sync_directory as _sync_directory
+from src.project_data.station_files import (open_directory as _directory, publish_directory as _publish_directory,
+                                           station_storage_lease, sync_directory as _sync_directory)
 from src.project_data.station_sources import _csv_rows, _identity, _read, normalize_legacy_fleet_transport
 from src.project_data.service import ProjectService
 from src.project_data.workspace import choose_workspace, read_workspace
@@ -219,6 +221,15 @@ def _stopped_database(db_path):
     with _MAINTENANCE_LOCK:
         _check_stopped_database(db_path)
         yield
+
+
+def review_show_storage(paths, *, reclaim=None, services_stopped=False):
+    if reclaim is not None and not services_stopped:
+        raise ValueError("Confirm that all station services are stopped with --services-stopped")
+    with station_storage_lease(paths.mode_root, maintenance=True), _stopped_database(paths.catalog):
+        with closing(ProjectCatalog(paths.catalog, read_only=True)) as catalog:
+            service = ProjectService(catalog, AssetStore(paths.assets, create=False))
+            return show_storage(service, reclaim=reclaim)
 
 
 def upgrade_station(station_root: Path, paths: ProjectPaths) -> Path:
@@ -426,7 +437,10 @@ def main(argv=None):
         sub.add_argument("--station-root", type=Path, required=True)
     export = commands.add_parser("export", help="stage native rollback JSON in a new directory")
     export.add_argument("--output", type=Path, required=True)
-    for sub in (initialize, prepare, upgrade, export):
+    storage = commands.add_parser("show-storage", help="review superseded installations on a stopped station")
+    storage.add_argument("--reclaim", metavar="REVIEW_TOKEN", help="remove the generations in this review")
+    storage.add_argument("--services-stopped", action="store_true", help="confirm all users of this store are stopped")
+    for sub in (initialize, prepare, upgrade, export, storage):
         sub.add_argument("--mode", choices=("sitl", "real"), required=True)
         sub.add_argument("--data-root", type=Path, help="override MDS_DATA_ROOT with an absolute external path")
     add_project_commands(commands)
@@ -457,6 +471,10 @@ def main(argv=None):
             run_project_command(args, paths)
             return 0
         paths = ProjectPaths.resolve(code_root=CODE_ROOT, mode=args.mode, environ=env)
+        if args.command == "show-storage":
+            report = review_show_storage(paths, reclaim=args.reclaim, services_stopped=args.services_stopped)
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 0
         if args.command == "initialize":
             report = initialize_station(paths, restore_bundle=args.restore_bundle)
             if args.as_json:

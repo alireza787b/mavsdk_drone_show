@@ -1,6 +1,7 @@
 """Descriptor-pinned POSIX directories for station capture and exclusive publication."""
 from contextlib import ExitStack, contextmanager
 import ctypes
+import fcntl
 import os
 from pathlib import Path
 
@@ -20,6 +21,18 @@ def open_directory(path: Path, *, parent=None):
 def sync_directory(path):
     with open_directory(Path(path)) as directory:
         os.fsync(directory)
+
+
+@contextmanager
+def station_storage_lease(mode_root: Path, *, maintenance: bool = False):
+    """Keep installed files available to GCS readers until the process drains."""
+    with open_directory(mode_root) as directory:
+        lock = fcntl.LOCK_EX if maintenance else fcntl.LOCK_SH
+        try:
+            fcntl.flock(directory, lock | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError(f"Station storage is busy at {mode_root}") from exc
+        yield
 
 
 def publish_directory(stage, target):

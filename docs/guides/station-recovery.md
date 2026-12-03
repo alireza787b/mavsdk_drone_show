@@ -26,6 +26,26 @@ For standard Skybrush shows, include `assets/station-skybrush-show/` under the s
 
 With the replacement offline, open **Design / Setup → Station copy** in each show workspace. Compare the installed filename, slot count where applicable, and time. Open **Operate** and check a known plot. If a selected package fails verification, stop the GCS and recover the verified catalog and assets together. For a software downgrade across a catalog schema upgrade, restore the older release’s pre-upgrade station snapshot.
 
+### Recover space from older show installations
+
+1. Stop all GCS instances and other processes using the mode’s files. Take and verify the private station backup described above. Run the following commands as the station service account. Set `ROOT` to its absolute MDS data root and `MODE` to `real` or `sitl`.
+2. Review the current installation, previous installation and reclaimable generations for each format. Each mode needs its own installed-show directories. The command matches old copies against saved project revisions or their original station metadata and checks the file contents.
+
+   ```bash
+   python tools/mds_station_data.py show-storage --mode "$MODE" --data-root "$ROOT"
+   ```
+
+3. Check `reclaimable_bytes` and the entries marked `reclaimable`. The count measures file contents. Filesystem allocation and snapshots can affect the space returned to the volume. Copy the report’s `review_token` into `TOKEN` and apply it to the same stopped mode.
+
+   ```bash
+   python tools/mds_station_data.py show-storage --mode "$MODE" --data-root "$ROOT" \
+     --reclaim "$TOKEN" --services-stopped
+   ```
+
+4. Run the review command once more. Check the remaining generations and any `skipped` entries. Then restart the GCS and open the installed show. Its previous copy remains available under **Station copy**. Project revision history, backups and the other mode are separate from this cleanup.
+
+If a review expires, inspect the new report before applying it. If a retained copy fails verification, recover the matching catalog and assets from the verified backup. An interrupted removal can leave a `.reclaim-…` directory under the format’s storage root. The command lists it under `skipped` for offline inspection.
+
 ## Restore and verify
 
 1. Keep the replacement isolated from the fleet. Provision the same supported MDS revision, runtime dependencies and service account. Restore the verified station backup into an empty destination, including its original file ownership and effective path bindings. A changed hostname can work. A different home, UID, port or mount can select an empty store even when the old files are present.

@@ -175,11 +175,19 @@ def installed_custom_show_dir(service, legacy_dir) -> Path:
         return Path(legacy_dir)
 
 
+def _project_metadata(record):
+    data = record["payload"]["data"]
+    assets = {_CSV: data["source"], **{a["name"]: a for a in data["previews"].values()}}
+    package = {"filename": custom_source_filename(data["filename"]), "duration_sec": data["summary"]["elapsed_duration_sec"],
+               "files": {name: asset["sha256"] for name, asset in assets.items()}}
+    return package, assets
+
+
 def _project_package(service, record, *, collect=False):
     if record is None:
         return None, {}
     data = record["payload"]["data"]
-    assets = {_CSV: data["source"], **{a["name"]: a for a in data["previews"].values()}}
+    package, assets = _project_metadata(record)
     files = {}
     if collect:
         for name, asset in assets.items():
@@ -192,8 +200,6 @@ def _project_package(service, record, *, collect=False):
         verify_custom_show_artifacts(data, lambda asset: io.BytesIO(by_digest[asset["sha256"]]))
     else:
         verify_custom_show_artifacts(data, lambda a: open_verified_asset(service.assets, a))
-    package = {"filename": custom_source_filename(data["filename"]), "duration_sec": data["summary"]["elapsed_duration_sec"],
-               "files": {name: asset["sha256"] for name, asset in assets.items()}}
     return package, files
 
 

@@ -932,21 +932,19 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        _project_service_provider.close()
         copy_maintenance.cancel()
         await asyncio.gather(copy_maintenance, return_exceptions=True)
 
-    # Shutdown - only runs in worker process
-    log_system_event("GCS FastAPI server shutting down...", "INFO", "shutdown")
-    # Command preparation may still need FleetRPC while it drains, so stop it
-    # before closing shared transports and background services.
-    await sequential_return_service.close()
-    await command_submission_coordinator.stop()
-    await background_puller.stop()
-    await background_services.stop()
-    await fleet_rpc_service.close()
-    tracker.close()
-    log_system_event("GCS FastAPI server stopped", "INFO", "shutdown")
+        log_system_event("GCS FastAPI server shutting down...", "INFO", "shutdown")
+        # Draining requests may still read installed files through the project provider.
+        await sequential_return_service.close()
+        await command_submission_coordinator.stop()
+        await background_puller.stop()
+        await background_services.stop()
+        await fleet_rpc_service.close()
+        tracker.close()
+        _project_service_provider.close()
+        log_system_event("GCS FastAPI server stopped", "INFO", "shutdown")
 
 
 # ============================================================================

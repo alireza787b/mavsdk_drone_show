@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Station maintenance can review and reclaim superseded Drone Show and Custom Show installations with the GCS stopped. It verifies the current and previous copies before freeing space.
+
 - Drone Show can install a reviewed Skybrush package on the ground station and restore its previous copy. Operate, downloads, plots and station slot lookups read the selected generation after restart.
 
 - Custom Show can install the reviewed project CSV and its previews on the ground station, show the selected copy in Operate, and restore the previous station copy.
