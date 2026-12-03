@@ -1262,9 +1262,9 @@ Changing those prompts should be done by editing the config artifact, then
 updating tests and docs. The adapter must not embed mission policy, tool rules,
 or prompt text in code.
 
-Assistant turns are also written to a bounded JSONL runtime history file. The
-default path is `runtime_data/simurgh/assistant_turns.jsonl`, which is ignored
-by git. History records keep prompt hashes, response metadata, context
+Assistant turns are written to the JSONL file selected by `MDS_AGENT_ASSISTANT_HISTORY_FILE`. Fresh managed installations use `<MDS_GCS_RUNTIME_DIR>/simurgh/assistant_turns.jsonl`. Older stations with no binding continue using `runtime_data/simurgh/assistant_turns.jsonl`. [Moving an existing history](runtime-config-sources.md#quickscout-and-simurgh-history)
+
+History records keep prompt hashes, response metadata, context
 metadata, blocked-intent signals, and safety notes; raw operator prompts and
 assistant response text are omitted from persisted history and from the history
 API response. Records are retained by both age and count; set

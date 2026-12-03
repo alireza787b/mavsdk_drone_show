@@ -54,6 +54,32 @@ gcs_first_install_options() {
     GCS_FIRST_INSTALL=true
 }
 
+# Bind once at installation so later boots reopen the same history even if a
+# mount is temporarily missing. Older GCS versions also honor these settings.
+gcs_history_binding() {
+    local key="$1" relative="$2" runtime="$3"
+    local legacy="$GCS_INSTALL_DIR/runtime_data/$relative" managed="$runtime/$relative" literal
+    if [[ -z "${!key:-}" ]]; then
+        local path
+        for path in "$legacy" "$managed"; do
+            if [[ ! -f "$path" && ( -e "$path" || -L "$path" ||
+                ( "$relative" == *.sqlite3 && ( -e "$path-wal" || -e "$path-journal" || -e "$path-shm" ) ) ) ]]; then
+                log_error "Incomplete history at $path. Restore its files or set $key to the intended location." >&2
+                return 1
+            fi
+        done
+        if [[ -f "$legacy" ]]; then
+            if [[ -f "$managed" && ! "$legacy" -ef "$managed" ]]; then
+                log_error "Both $legacy and $managed contain history. Set $key to the intended location." >&2
+                return 1
+            fi
+            managed="$legacy"
+        fi
+    fi
+    literal=$(gcs_setting_literal "$key" "$managed") || return 1
+    printf '%s=%s' "$key" "$literal"
+}
+
 # Initialize both modes before publishing the environment that points the
 # launcher at SQLite. A normal reinstall preserves the host's storage choice.
 prepare_gcs_station_data() {
@@ -95,6 +121,10 @@ prepare_gcs_station_data() {
     [[ "$runtime_dir" == "$data_root/runtime" ]] || { log_error "Could not verify the prepared GCS runtime path"; return 1; }
     GCS_STATION_ENV=$(printf 'MDS_ACTIVE_CONFIG_BACKEND=sqlite\nMDS_DATA_ROOT=%s\nMDS_GCS_RUNTIME_DIR=%s\nMDS_LOG_DIR=%s\nMDS_GCS_RUNTIME_USER=%s' \
         "$(gcs_env_literal "$data_root")" "$(gcs_env_literal "$runtime_dir")" "$(gcs_env_literal "$runtime_dir/logs/sessions")" "$runtime_user")
+    local quickscout history
+    quickscout=$(gcs_history_binding MDS_QUICKSCOUT_DB_PATH quickscout/quickscout.sqlite3 "$runtime_dir") || return 1
+    history=$(gcs_history_binding MDS_AGENT_ASSISTANT_HISTORY_FILE simurgh/assistant_turns.jsonl "$runtime_dir") || return 1
+    GCS_STATION_ENV+=$'\n'"$quickscout"$'\n'"$history"
 }
 
 

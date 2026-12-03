@@ -63,6 +63,19 @@ An existing station without `MDS_GCS_RUNTIME_DIR` continues to use its original 
 3. Set `MDS_GCS_RUNTIME_DIR` in the host's `gcs.env` to the absolute directory printed by the command. For a read-only software installation, retain an external `MDS_LOG_DIR` or set it to the new runtime directory’s `logs/sessions` subdirectory. Restart the GCS, open **Enrollment**, and compare the candidate identities and history against the stopped snapshot. Keep any unrelated runtime files at their existing locations.
 4. To roll back before recording new activity, stop the GCS and select the original location again. If new activity has been recorded, preserve the current files and use them for recovery so the station retains decisions made after the cutover. Older software reads the legacy filenames under its `runtime_data` directory. [Existing rollback rehearsal](../../tools/rehearsals/migration/README.md#enrollment-storage-upgrade-and-rollback)
 
+### QuickScout and Simurgh history
+
+On a fresh managed station the installer records two paths in `gcs.env`. Both modes share these station records. The project ZIP carries the saved project design. A private station backup includes the history at its effective paths.
+
+| Setting | Fresh station location | Records |
+| --- | --- | --- |
+| `MDS_QUICKSCOUT_DB_PATH` | `<MDS_GCS_RUNTIME_DIR>/quickscout/quickscout.sqlite3` | QuickScout operations and findings |
+| `MDS_AGENT_ASSISTANT_HISTORY_FILE` | `<MDS_GCS_RUNTIME_DIR>/simurgh/assistant_turns.jsonl` | Retained Simurgh turn metadata |
+
+An existing installation continues using its configured paths. With either key unset or empty, that reader keeps its historical checkout-relative default under `runtime_data`. A fresh configuration that finds a pre-existing store keeps its location. If both locations contain distinct stores, supply the intended path during setup. These bindings also work with previous GCS releases that support the same keys.
+
+**Move an existing history.** Stop all writers, confirm the expected volumes are mounted and back up the source. Use an empty, private destination owned by the GCS service account. For QuickScout use SQLite's backup operation or copy the closed database together with its SQLite sidecars as one stopped snapshot. Open the copy, run `PRAGMA integrity_check` and compare the operation and finding IDs. For Simurgh copy the JSONL file with restricted permissions and compare its SHA-256. Set the two keys in `gcs.env` to the verified absolute paths. Start the GCS and reopen a known operation and an original operator's turn history. The station keeps its configured time and count retention. To roll back before accepting new records, stop the GCS and restore its previous bindings. Preserve and reconcile any records written after switching. [Station backup and restore](station-recovery.md)
+
 ### What moves to another GCS
 
 | What the operator changes | What a project ZIP carries |

@@ -175,7 +175,14 @@ bash -eu -c '
     test "$MDS_GCS_RUNTIME_DIR" = "$MDS_DATA_ROOT/runtime"
     test -f "$MDS_GCS_RUNTIME_DIR/fleet_candidates.json"
     test "$MDS_LOG_DIR" = "$MDS_GCS_RUNTIME_DIR/logs/sessions"
+    test "$MDS_QUICKSCOUT_DB_PATH" = "$MDS_GCS_RUNTIME_DIR/quickscout/quickscout.sqlite3"
+    test "$MDS_AGENT_ASSISTANT_HISTORY_FILE" = "$MDS_GCS_RUNTIME_DIR/simurgh/assistant_turns.jsonl"
 ' -- "$GCS_CONFIG_FILE"
+# A configured station can have records on a temporarily unmounted legacy volume.
+sed -i '/^MDS_QUICKSCOUT_DB_PATH=/d; /^MDS_AGENT_ASSISTANT_HISTORY_FILE=/d' "$GCS_CONFIG_FILE.target"
+cp "$GCS_CONFIG_FILE.target" "$GCS_CONFIG_FILE.before"
+run_env_config_phase
+cmp "$GCS_CONFIG_FILE.before" "$GCS_CONFIG_FILE.target"
 """
     subprocess.run(["bash", "-c", script], env=env, check=True)
     real = ProjectPaths(data, "real")
@@ -392,3 +399,39 @@ configure_gcs_env
     with pytest.raises(subprocess.CalledProcessError):
         configure()
     assert conf.read_bytes() == malformed
+
+
+def test_optional_history_bindings_handle_old_files_before_publishing(tmp_path):
+    checkout = tmp_path / "software"
+    managed = tmp_path / "external"
+    key = "MDS_QUICKSCOUT_DB_PATH"
+    relative = Path("quickscout/quickscout.sqlite3")
+    old, new = checkout / "runtime_data" / relative, managed / relative
+    for path in (old, new):
+        path.parent.mkdir(parents=True)
+    env = {"PATH": os.environ["PATH"], "ROOT": str(ROOT), "GCS_INSTALL_DIR": str(checkout),
+           "GCS_CONFIG_FILE": str(tmp_path / "gcs.env")}
+    script = """
+set -eu
+source "$ROOT/tools/mds_gcs_init_lib/gcs_env_config.sh"
+source "$ROOT/tools/mds_gcs_init_lib/gcs_station_data.sh"
+log_error() { echo "$*" >&2; }
+gcs_history_binding "$@"
+"""
+
+    def select(**overrides):
+        return subprocess.run(["bash", "-c", script, "--", key, str(relative), str(managed)],
+                              env={**env, **overrides}, capture_output=True, text=True)
+
+    assert select().stdout == f"{key}={new}"
+    wal = Path(f"{old}-wal")
+    wal.touch()
+    assert select().returncode != 0 and not old.exists()
+    wal.unlink()
+    old.write_bytes(b"old")
+    assert select().stdout == f"{key}={old}"
+    new.write_bytes(b"new")
+    assert select().returncode != 0
+    assert select(**{key: str(old)}).stdout == f"{key}={old}"
+    assert select(**{key: "x\ny"}).returncode != 0
+    assert (old.read_bytes(), new.read_bytes()) == (b"old", b"new")

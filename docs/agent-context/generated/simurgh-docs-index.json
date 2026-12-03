@@ -1639,7 +1639,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/simurgh.operator_guide/markdown",
-      "content_hash": "1d3c55261015f96d1c6e37578fa25b884c0ca43dca145792f5f6a5725f1b800a",
+      "content_hash": "39fc8a0cfd355ee46f044be60dde5d69647a0152d662b6f7542da6adb4acad90",
       "heading": "GCS API Surface",
       "id": "simurgh.operator_guide:022-04-gcs-api-surface",
       "links": [],
@@ -1653,7 +1653,7 @@
         "operator",
         "dashboard"
       ],
-      "text": "Assistant turns are also written to a bounded JSONL runtime history file. The\ndefault path is `runtime_data/simurgh/assistant_turns.jsonl`, which is ignored\nby git. History records keep prompt hashes, response metadata, context\nmetadata, blocked-intent signals, and safety notes; raw operator prompts and\nassistant response text are omitted from persisted history and from the history\nAPI response. Records are retained by both age and count; set\n`MDS_AGENT_ASSISTANT_HISTORY_MAX_AGE_DAYS=0` only if an installation needs to\ndisable age-based retention while keeping count-based bounding. The history\nendpoint is filtered by actor and is not exposed as an MCP resource. Audit\nevents continue to store hashes rather than raw prompts.",
+      "text": "Assistant turns are written to the JSONL file selected by `MDS_AGENT_ASSISTANT_HISTORY_FILE`. Fresh managed installations use `<MDS_GCS_RUNTIME_DIR>/simurgh/assistant_turns.jsonl`. Older stations with no binding continue using `runtime_data/simurgh/assistant_turns.jsonl`. [Moving an existing history](runtime-config-sources.md#quickscout-and-simurgh-history)\n\nHistory records keep prompt hashes, response metadata, context\nmetadata, blocked-intent signals, and safety notes; raw operator prompts and\nassistant response text are omitted from persisted history and from the history\nAPI response. Records are retained by both age and count; set\n`MDS_AGENT_ASSISTANT_HISTORY_MAX_AGE_DAYS=0` only if an installation needs to\ndisable age-based retention while keeping count-based bounding. The history\nendpoint is filtered by actor and is not exposed as an MCP resource. Audit\nevents continue to store hashes rather than raw prompts.",
       "title": "Simurgh operator guide"
     },
     {
@@ -6744,7 +6744,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
-      "content_hash": "51a32de76395c01b05ea76f0703d66a616c671bd0f93363df25347515979a340",
+      "content_hash": "a81db256b37273bc80966fa1eb1603302ea24cd3cba2e4a682d0d8adf8729693",
       "heading": "Before the backup",
       "id": "mds.station_recovery:002-02-before-the-backup",
       "links": [],
@@ -6757,7 +6757,7 @@
         "project",
         "recovery"
       ],
-      "text": "| Include | How to locate it |\n| --- | --- |\n| Both mode stores, active rosters, project history, settings assignments and assets | The whole effective `MDS_DATA_ROOT`, including `real` and `sitl`. A project ZIP carries the saved preset. Its assignment to one enrolled receiver lives in the station catalog. |\n| Enrollment registry, event and action history, session logs | Effective `MDS_GCS_RUNTIME_DIR`, `MDS_LOG_DIR` and any `MDS_AGENT_ACTION_RUN_DB` override. Managed installations usually put the shared runtime under the data root. Older installations may mount `runtime_data` in the checkout. |\n| Retained ULogs, download receipts, command journal and callback key | The **whole** `MDS_GCS_COMMAND_STATE_DIR` for each instance. Its default is `${XDG_STATE_HOME:-~/.local/state}/mds/gcs-commands/<mode>-<port>` under the service account. This can be on a different volume from the data root. |\n| Host settings, identities and access | The GCS system environment file, its `MDS_DASHBOARD_ENV_FILE`, the files bound by `MDS_AUTH_USERS_FILE`, `MDS_API_TOKENS_FILE`, `MDS_AUTH_SESSION_SECRET_FILE` and `MDS_AUTH_CSRF_SECRET_FILE`, and any separately provisioned credentials. Preserve original user records for account-owned ULogs. A newly created account with the same name has a different identity. |\n| Site-specific feature data | Check `shapes/` and `shapes_sitl/` for installed shows, custom paths and previews, generated trajectory packages and planner sessions. Resolve any shared SITL trajectory mount. Check `MDS_QUICKSCOUT_DB_PATH` and `MDS_AGENT_ASSISTANT_HISTORY_FILE` or their defaults under the checkout's `runtime_data`. Include the actual writable targets in use. |\n| Deployment and connectivity | Keep the local service definitions and drop-ins, installer state, reverse proxy and TLS configuration, and network, VPN or Git credential references. Follow the provider's recovery procedure for machine-bound credentials. Record any new enrollment the replacement will need. |",
+      "text": "| Include | How to locate it |\n| --- | --- |\n| Both mode stores, active rosters, project history, settings assignments and assets | The whole effective `MDS_DATA_ROOT`, including `real` and `sitl`. A project ZIP carries the saved preset. Its assignment to one enrolled receiver lives in the station catalog. |\n| Enrollment registry, event and action history, session logs | Effective `MDS_GCS_RUNTIME_DIR`, `MDS_LOG_DIR` and any `MDS_AGENT_ACTION_RUN_DB` override. Managed installations usually put the shared runtime under the data root. Older installations may mount `runtime_data` in the checkout. |\n| Retained ULogs, download receipts, command journal and callback key | The **whole** `MDS_GCS_COMMAND_STATE_DIR` for each instance. Its default is `${XDG_STATE_HOME:-~/.local/state}/mds/gcs-commands/<mode>-<port>` under the service account. This can be on a different volume from the data root. |\n| Host settings, identities and access | The GCS system environment file, its `MDS_DASHBOARD_ENV_FILE`, the files bound by `MDS_AUTH_USERS_FILE`, `MDS_API_TOKENS_FILE`, `MDS_AUTH_SESSION_SECRET_FILE` and `MDS_AUTH_CSRF_SECRET_FILE`, and any separately provisioned credentials. Preserve original user records for account-owned ULogs. A newly created account with the same name has a different identity. |\n| Site-specific feature data | Check `shapes/` and `shapes_sitl/` for installed shows, custom paths and previews, generated trajectory packages and planner sessions. Resolve any shared SITL trajectory mount. Follow `MDS_QUICKSCOUT_DB_PATH` and `MDS_AGENT_ASSISTANT_HISTORY_FILE`. Fresh managed stations bind both under the external runtime. With a key absent on an older station, its history defaults to the checkout’s `runtime_data`. [History locations and relocation](runtime-config-sources.md#quickscout-and-simurgh-history) Include the actual writable targets in use. |\n| Deployment and connectivity | Keep the local service definitions and drop-ins, installer state, reverse proxy and TLS configuration, and network, VPN or Git credential references. Follow the provider's recovery procedure for machine-bound credentials. Record any new enrollment the replacement will need. |",
       "title": "Recover a ground station"
     },
     {
@@ -18276,7 +18276,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/simurgh.operator_guide/markdown",
       "chunk_count": 56,
-      "content_hash": "60a4db0e796fb39849807e0e1044c4aacc5fc85704e6b4f528012eefc9265c3b",
+      "content_hash": "ab4e5ef6743796d4f476fdb00ab788829fb56d8767fccee950b9070a25b8adc3",
       "id": "simurgh.operator_guide",
       "mime_type": "text/markdown",
       "path": "docs/guides/simurgh-operator.md",
@@ -18411,7 +18411,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "chunk_count": 4,
-      "content_hash": "16bf8069874979ec0abee2f84ccb8b342e0c7ad9310447545aa34ba00c789ed0",
+      "content_hash": "40ccc088ff47648bc9ad396b547198995681019b1cd0009f609764836adad540",
       "id": "mds.station_recovery",
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
