@@ -46,13 +46,13 @@ from schemas import (
     RuntimeStatusResponse,
 )
 from src.drone_api_routes import DRONE_ENV_ROUTE
-from src.px4_params.catalog import DOCS_CACHE_AGE_KEY, DOCS_CACHE_CAPACITY_KEY
+from src.px4_params.catalog import DOCS_CACHE_AGE_KEY, DOCS_CACHE_CAPACITY_KEY, DOCS_ONLINE_KEY
 from src.settings.node_env_api import DroneEnvUpdateRequest
 from src.settings.env_files import (
     EnvFileBindingError, env_assignments, env_file_revision, locked_env_target, persist_env_updates, publish_env_text, read_env_assignments,
     read_env_text, render_env_updates, resolve_env_target,
 )
-from src.settings.env_registry import EnvRegistryEntry, EnvRegistryError, coerce_value, load_env_registry, redact_value
+from src.settings.env_registry import EnvRegistryEntry, EnvRegistryError, coerce_value, load_env_registry, redact_value, shipped_setting
 from src.managed_runtime_status import (
     as_bool,
     build_connectivity_runtime_summary,
@@ -263,6 +263,25 @@ def _validate_fleet_env_plan_updates(updates: dict[str, Any]) -> tuple[dict[str,
             warnings.append(f"{key} is an advanced node setting; plan on one drone before fleet rollout.")
 
     return validated, warnings, sorted(action for action in apply_actions if action != "none"), restart_required
+
+
+def _valid_node_effective_value(entry: dict[str, Any]) -> bool:
+    name = entry.get("name")
+    if name not in ("MDS_LOG_LEVEL", DOCS_ONLINE_KEY, DOCS_CACHE_AGE_KEY, DOCS_CACHE_CAPACITY_KEY):
+        return False
+    definition = shipped_setting(name)
+    value = entry.get("effective_value")
+    if (definition.scope != "node" or definition.secret or definition.deprecated
+            or entry.get("scope") != definition.scope or entry.get("secret") is not False
+            or entry.get("value_type") != definition.value_type
+            or entry.get("effective_source") != "running_companion"
+            or not isinstance(value, str) or not value or value != value.strip() or not value.isprintable()):
+        return False
+    try:
+        canonical = coerce_value(definition, value, canonical_choices=True)
+        return definition.value_type not in ("boolean", "string") or canonical == value
+    except EnvRegistryError:
+        return False
 
 
 def _normalize_hw_id_list(values: list[Any]) -> list[str]:
@@ -1062,9 +1081,7 @@ def create_management_router(deps: Any) -> APIRouter:
             revision = payload.get("revision")
             verified_revision = revision if native_id and isinstance(revision, str) and revision.strip() else None
             for entry in payload.get("values", []):
-                if (not verified_revision
-                        or entry.get("secret") or entry.get("name") not in {DOCS_CACHE_AGE_KEY, DOCS_CACHE_CAPACITY_KEY}
-                        or entry.get("effective_source") != "running_companion"):
+                if not verified_revision or not _valid_node_effective_value(entry):
                     entry.pop("effective_value", None)
                     entry.pop("effective_source", None)
             return FleetRuntimeEnvNodeResponse(

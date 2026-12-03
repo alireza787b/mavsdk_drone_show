@@ -1,10 +1,11 @@
 """Integration test: full init -> log -> verify JSONL file."""
 import json
+import logging
 import os
 import subprocess
 import sys
 import pytest
-from mds_logging.drone import init_drone_logging
+from mds_logging.drone import init_drone_logging, running_console_log_level
 from mds_logging import get_logger, reset
 
 
@@ -51,6 +52,13 @@ class TestEndToEnd:
         console = capsys.readouterr().out
         assert "at the console threshold" in console
         assert "below the console threshold" not in console
+        assert running_console_log_level() == "CRITICAL"
+        root = logging.getLogger()
+        handler = next(item for item in root.handlers if getattr(item, "stream", None) is sys.stdout)
+        handler.setLevel(logging.WARNING)
+        assert running_console_log_level() == "WARNING"
+        root.removeHandler(handler)
+        assert running_console_log_level() is None
 
     def test_drone_init_creates_session_and_logs(self, tmp_log_env):
         session_id = init_drone_logging(drone_id=5, log_dir=tmp_log_env)

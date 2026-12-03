@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Fleet → Settings shows the running companion console level and online parameter-description preference alongside their saved values.
+
 - Ground station and companion startup preserve existing session logs and continue logging when either installed retention limit is invalid. The settings editor rejects negative session storage budgets.
 
 - Fresh managed stations keep QuickScout and Simurgh histories in external station storage. Existing installations retain their selected paths.

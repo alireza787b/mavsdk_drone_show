@@ -86,29 +86,37 @@ def test_management_router_proxies_single_node_env(monkeypatch):
     assert data["config_present"] is True
 
 
-@pytest.mark.parametrize("native_id, revision, expected_status, retains", [
-    ("2", "native-rev", 200, True),
-    ("2", None, 200, False),
-    ("2", "   ", 200, False),
-    (None, None, 200, False),
-    ("1", "native-rev", 409, False),
+@pytest.mark.parametrize("identity, revision, expected_status, retains", [
+    ({"hw_id": "2"}, "native-rev", 200, True),
+    ({"hw_id": "2", "node_uuid": "other", "summary": {"runtime_mode": "sitl", "hw_id": 2}},
+     "native-rev", 200, True),
+    ({"hw_id": "2"}, None, 200, False),
+    ({"hw_id": "2"}, "   ", 200, False),
+    ({"hw_id": "2"}, {"bad": "revision"}, 200, False),
+    ({"hw_id": None}, None, 200, False),
+    ({"hw_id": None, "summary": {"hw_id": 2}}, "native-rev", 200, False),
+    ({"hw_id": "1"}, "native-rev", 409, False),
+    ({"hw_id": "2", "summary": {"hw_id": 1}}, "native-rev", 409, False),
 ])
-def test_management_preserves_docs_cache_readback_only_for_verified_native_target(
-    monkeypatch, native_id, revision, expected_status, retains
+def test_management_preserves_settings_readback_only_for_verified_native_target(
+    monkeypatch, identity, revision, expected_status, retains
 ):
     from src.settings.env_status import build_env_value_payload
     from src.settings.env_registry import load_env_registry
 
     keys = ("MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS",
-            "MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES", "MDS_LOG_LEVEL")
+            "MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES", "MDS_LOG_LEVEL",
+            "MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED", "MDS_LOG_MAX_SIZE_MB")
     registry = load_env_registry()
     entries = [build_env_value_payload(registry.require(key), {}) for key in keys]
-    entries[0].update(effective_value="0.5", effective_source="running_companion")
-    entries[2].update(effective_value="DEBUG", effective_source="running_companion")
+    for entry, value in zip(entries, ("0.5", "5", "DEBUG", "false", "10")):
+        entry.update(effective_value=value, effective_source="running_companion")
+    # A companion may describe a different installation path for its saved setting.
+    entries[2]["source_of_truth"] = "/srv/mds/local.env"
 
     async def fake_proxy(*args, **kwargs):
         return "http://192.0.2.20:7070/api/v1/system/env", {
-            "hw_id": native_id, "revision": revision, "values": entries,
+            **identity, "revision": revision, "values": entries,
         }
 
     monkeypatch.setattr(management_module, "_proxy_node_env_request", fake_proxy)
@@ -120,9 +128,55 @@ def test_management_preserves_docs_cache_readback_only_for_verified_native_targe
     if expected_status == 200:
         values = response.json()["values"]
         assert response.json()["revision"] == (revision if retains else None)
-        assert values[0]["effective_value"] == ("0.5" if retains else None)
-        assert values[0]["effective_source"] == ("running_companion" if retains else None)
-        assert all(row["effective_value"] is None for row in values[1:])
+        for row, value in zip(values[:4], ("0.5", "5", "DEBUG", "false")):
+            assert row["effective_value"] == (value if retains else None)
+            assert row["effective_source"] == ("running_companion" if retains else None)
+        assert values[4]["effective_value"] is None
+        assert values[4]["effective_source"] is None
+
+
+@pytest.mark.parametrize("key, overrides", [
+    ("MDS_LOG_LEVEL", {"effective_source": "registry"}),
+    ("MDS_LOG_LEVEL", {"effective_source": {"bad": "source"}}),
+    ("MDS_LOG_LEVEL", {"effective_value": None}),
+    ("MDS_LOG_LEVEL", {"effective_value": ["DEBUG"]}),
+    ("MDS_LOG_LEVEL", {"effective_value": "NOTSET", "allowed_values": ["NOTSET"]}),
+    ("MDS_LOG_LEVEL", {"effective_value": "debug"}),
+    ("MDS_LOG_LEVEL", {"secret": True}),
+    ("MDS_LOG_LEVEL", {"scope": "gcs"}),
+    ("MDS_LOG_LEVEL", {"value_type": "integer"}),
+    ("MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED", {"effective_value": "maybe"}),
+    ("MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED", {"effective_value": False}),
+    ("MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED", {"effective_value": "yes"}),
+    ("MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS", {"effective_value": "nan"}),
+    ("MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS", {"effective_value": "0"}),
+    ("MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES", {"effective_value": "0"}),
+    ("MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES", {"effective_value": "1.5"}),
+])
+def test_management_ignores_invalid_native_settings_readback(monkeypatch, key, overrides):
+    from src.settings.env_status import build_env_value_payload
+    from src.settings.env_registry import shipped_setting
+
+    entry = build_env_value_payload(shipped_setting(key), {})
+    entry.update(effective_value=str(entry["default"]), effective_source="running_companion")
+    entry.update(overrides)
+    entry.update(value="saved", value_present=True)
+
+    async def fake_proxy(*args, **kwargs):
+        return "http://192.0.2.20:7070/api/v1/system/env", {
+            "hw_id": "2", "revision": "native-rev", "values": [entry],
+        }
+
+    monkeypatch.setattr(management_module, "_proxy_node_env_request", fake_proxy)
+    app = FastAPI()
+    app.include_router(create_management_router(_make_deps()))
+    with TestClient(app) as client:
+        response = client.get("/api/v1/system/env/fleet/nodes/2")
+    assert response.status_code == 200
+    row = response.json()["values"][0]
+    assert row["effective_value"] is None
+    assert row["effective_source"] is None
+    assert row["value"] == "saved"
 
 
 def test_management_router_proxies_single_node_env_update(monkeypatch):

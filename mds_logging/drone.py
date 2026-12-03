@@ -22,6 +22,15 @@ from mds_logging.handlers import SessionFileHandler, WatcherHandler
 from mds_logging.watcher import get_watcher
 
 
+_CONSOLE_HANDLER_NAME = "mds.companion.console"
+
+
+def running_console_log_level() -> str | None:
+    """Read the threshold of the companion's currently attached console handler."""
+    handlers = [handler for handler in logging.getLogger().handlers if handler.name == _CONSOLE_HANDLER_NAME]
+    return logging.getLevelName(handlers[0].level) if len(handlers) == 1 else None
+
+
 def init_drone_logging(drone_id: int | None = None, log_dir: str | None = None) -> str:
     """Initialize logging for a drone-side component.
 
@@ -55,6 +64,7 @@ def init_drone_logging(drone_id: int | None = None, log_dir: str | None = None) 
 
     # Console handler — colored text, configurable level
     console_handler = logging.StreamHandler(sys.stdout)
+    console_handler.name = _CONSOLE_HANDLER_NAME
     console_level = get_log_level()
     console_handler.setLevel(getattr(logging, console_level))
     if get_console_format() == "json":

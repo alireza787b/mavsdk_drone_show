@@ -50,8 +50,14 @@ def load_px4_param_catalog_index(params: Any) -> dict[str, Px4ParamCatalogEntry]
     return _load_catalog_from_path(str(catalog_path), stat.st_mtime_ns)
 
 
+DOCS_ONLINE_KEY = "MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED"
 DOCS_CACHE_AGE_KEY = "MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS"
 DOCS_CACHE_CAPACITY_KEY = "MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES"
+
+
+def online_docs_enabled(params: Any) -> bool:
+    setting = shipped_setting(DOCS_ONLINE_KEY)
+    return _coerce_bool(getattr(params, setting.params_attribute, None), default=setting.default)
 
 
 def docs_cache_policy(params: Any) -> tuple[int | float, int]:
@@ -71,7 +77,7 @@ def load_px4_docs_reference_catalog_index(params: Any) -> dict[str, Px4ParamCata
     matching build `parameters.json` is safer for custom firmware. The docs
     cache is useful reference metadata when the runtime has only live values.
     """
-    if not _coerce_bool(getattr(params, "PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED", True), default=True):
+    if not online_docs_enabled(params):
         return {}
 
     version = _safe_docs_version(getattr(params, "PX4_PARAMETER_DOCS_VERSION", "main"))

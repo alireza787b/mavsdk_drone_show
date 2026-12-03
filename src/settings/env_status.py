@@ -8,7 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src.px4_params.catalog import DOCS_CACHE_AGE_KEY, DOCS_CACHE_CAPACITY_KEY, docs_cache_policy
+from mds_logging.drone import running_console_log_level
+from src.px4_params.catalog import (
+    DOCS_CACHE_AGE_KEY, DOCS_CACHE_CAPACITY_KEY, DOCS_ONLINE_KEY, docs_cache_policy, online_docs_enabled,
+)
 from src.settings.env_files import env_assignments, env_file_revision, read_env_assignments, read_env_text, resolve_env_target
 from src.settings.env_registry import EnvRegistryEntry, EnvRegistryError, coerce_value, load_env_registry, redact_value
 from src.settings.identity import load_node_identity, resolve_hw_id_info
@@ -154,12 +157,19 @@ def build_node_env_response(*, running_hw_id=None, running_params=None, include_
         build_env_value_payload(entry, values, group_label=registry.group_label(entry.domain))
         for entry in registry.list_entries(scope="node", include_hidden=include_hidden)
     ]
-    if binding and running_params is not None:
-        age, capacity = docs_cache_policy(running_params)
-        effective = {DOCS_CACHE_AGE_KEY: str(age), DOCS_CACHE_CAPACITY_KEY: str(capacity)}
+    if binding:
+        effective = {"MDS_LOG_LEVEL": running_console_log_level()}
+        if running_params is not None:
+            age, capacity = docs_cache_policy(running_params)
+            effective.update({
+                DOCS_ONLINE_KEY: "true" if online_docs_enabled(running_params) else "false",
+                DOCS_CACHE_AGE_KEY: str(age),
+                DOCS_CACHE_CAPACITY_KEY: str(capacity),
+            })
         for entry in entries:
-            if entry["name"] in effective and not entry["secret"]:
-                entry.update(effective_value=effective[entry["name"]], effective_source="running_companion")
+            value = effective.get(entry["name"])
+            if value is not None and not entry["secret"]:
+                entry.update(effective_value=value, effective_source="running_companion")
 
     return {
         "config_path": str(local_env_path),

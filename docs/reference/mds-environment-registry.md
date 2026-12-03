@@ -134,7 +134,7 @@ A single ground station edit uses the same review. The dashboard saves only the 
 
 1. Open **Fleet → Settings → Fleet nodes** and select the aircraft. Choose **Stage project preset**. The station remembers the revision even if the aircraft is offline or the station restarts.
 2. When the aircraft is connected, choose **Review staged preset**. Compare its saved values with the proposed ones, select the changes you want, and choose **Save selected changes**.
-3. Check **Saved** and **Running**. A documentation-cache preference can be saved before the service uses it. Refresh after its next restart to verify the running value.
+3. Check **Saved** and **Running**. A new preference can be saved before the service uses it. Refresh after the companion service restarts to verify its running value.
 
 After a lost save reply, **Save unconfirmed** shows the result of one read from the selected receiver. **Saved values match the review** means its file contains the selected values. **Saved values differ from the review** means you should compare again before retrying. If the device identity cannot be verified or the read fails, the readback shows **Unavailable**. An already staged newer revision stays available for its own review. If the aircraft has moved to another address, open **Fleet → Enrollment → Review address**.
 
@@ -150,7 +150,9 @@ If the project preset changes, select the new revision for this aircraft and rev
 
 If a save reply is lost, the dashboard reads the selected aircraft once. **Saved values match the review** means the aircraft's settings file contains all selected values. If the values differ, review the latest values before saving again. **Save unconfirmed** means a verified comparison was unavailable. Refresh when the aircraft is reachable. The dashboard sends a new write only after an operator reviews and saves again.
 
-Open **Cached description files** or **Description cache age (days)** to compare **Saved** with **Running** on a companion that reports both. For example, immediately after saving seven files the running service can still show four. After restarting the companion service, refresh and reopen the same setting to verify the value it now uses.
+Open an aircraft preference to compare **Saved** with **Running**. For **Log level**, the companion reports the threshold on its active console handler. For **Online parameter descriptions**, it reports whether its catalog may use online documentation. The two cache preferences report the age and file-count limits. An older companion or an unavailable reader can leave **Running** absent in the setting details.
+
+For example, saving **DEBUG** can leave the console running at **INFO** for the rest of that session. After restarting the companion service, refresh and reopen **Log level** to check the threshold it now uses. [Console readback example](../assets/operator-workspaces/node-console-readback.png)
 
 ![Cached description files on a test companion showing seven saved and four running](../assets/operator-workspaces/node-settings-readback.png)
 

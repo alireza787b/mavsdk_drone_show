@@ -18,6 +18,7 @@ from tests.conftest import SyncASGITestClient
 
 LEVEL = "MDS_LOG_LEVEL"
 SIZE = "MDS_LOG_MAX_SIZE_MB"
+ONLINE_DOCS = "MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED"
 
 
 @pytest.fixture
@@ -31,6 +32,7 @@ def companion(tmp_path, monkeypatch):
     monkeypatch.setenv("MDS_LOCAL_ENV_FILE", str(path))
     monkeypatch.setenv("MDS_NODE_IDENTITY_FILE", str(manifest))
     running = {"hw_id": 11}
+    monkeypatch.setattr("src.settings.env_status.running_console_log_level", lambda: running.get("console"))
     app = FastAPI()
     app.include_router(create_node_env_router(lambda: running["hw_id"], running_params=lambda: running.get("params")))
     yield SyncASGITestClient(app), path, manifest, running
@@ -80,10 +82,34 @@ def test_docs_cache_readback_uses_serving_params_not_disk(companion, monkeypatch
     assert (entries[ttl]["value"], entries[maximum]["value"]) == ("50", "8")
     assert (entries[ttl]["effective_value"], entries[maximum]["effective_value"]) == expected
     assert all(entries[key]["effective_source"] == "running_companion" for key in (ttl, maximum))
-    assert all(entry["effective_value"] is None for key, entry in entries.items() if key not in (ttl, maximum))
+    assert entries[ONLINE_DOCS]["effective_value"] == "true"
+    assert all(entry["effective_value"] is None for key, entry in entries.items() if key not in (ttl, maximum, ONLINE_DOCS))
     running["hw_id"] = 12
     entries = client.get(DRONE_ENV_ROUTE).json()["values"]
     assert all(entry["effective_value"] is None for entry in entries)
+
+
+def test_console_and_online_docs_readbacks_are_independent_of_saved_values(companion):
+    client, path, _, running = companion
+    path.write_text(f"{LEVEL}=DEBUG\n{ONLINE_DOCS}=true\n")
+    running["console"] = "INFO"
+
+    def values():
+        return {row["name"]: row for row in client.get(DRONE_ENV_ROUTE).json()["values"]}
+
+    entries = values()
+    assert entries[LEVEL]["effective_value"] == "INFO"
+    assert entries[ONLINE_DOCS]["effective_value"] is None
+    running["params"] = SimpleNamespace(PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED="off")
+    entries = values()
+    assert (entries[LEVEL]["value"], entries[LEVEL]["effective_value"]) == ("DEBUG", "INFO")
+    assert (entries[ONLINE_DOCS]["value"], entries[ONLINE_DOCS]["effective_value"]) == ("true", "false")
+    assert all(entries[key]["effective_source"] == "running_companion" for key in (LEVEL, ONLINE_DOCS))
+    del running["console"]
+    entries = values()
+    assert entries[LEVEL]["effective_value"] is None and entries[ONLINE_DOCS]["effective_value"] == "false"
+    running.update(console="DEBUG", hw_id=99)
+    assert all(row["effective_value"] is None for row in values().values())
 
 
 def test_native_review_partial_save_keeps_baseline_secret_and_default_distinct(companion):

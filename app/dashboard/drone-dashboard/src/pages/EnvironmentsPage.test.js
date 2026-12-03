@@ -1223,6 +1223,37 @@ describe('EnvironmentsPage', () => {
     ]);
   });
 
+  test.each([
+    ['MDS_LOG_LEVEL', nodeLog, 'DEBUG', 'INFO', 'DEBUG', 'INFO'],
+    ['MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED', {
+      ...nodeLog, title: 'Online parameter descriptions', domain: 'px4',
+      value_type: 'boolean', default: 'true', allowed_values: ['true', 'false'],
+    }, 'true', false, 'Enabled', 'Disabled'],
+  ])('shows saved and running readbacks for %s without treating older replies as running evidence',
+    async (name, base, saved, running, savedLabel, runningLabel) => {
+      const entry = { ...base, name, value: saved };
+      const snapshot = values => ({ data: { ...nodeEnvPayload, values: [...nodeEnvPayload.values, ...values] } });
+      mockGetFleetNodeEnvResponse.mockResolvedValueOnce(snapshot([
+        { ...entry, effective_value: running, effective_source: 'running_companion' },
+      ])).mockResolvedValueOnce(snapshot([entry]));
+      await openNodes();
+      fireEvent.click(screen.getByRole('button', { name: 'Edit ' + name }));
+      let dialog = within(screen.getByRole('dialog'));
+      expect(dialog.getByText('Saved').closest('div')).toHaveTextContent(savedLabel);
+      expect(dialog.getByText('Running').closest('div')).toHaveTextContent(runningLabel);
+      if (entry.value_type === 'boolean') {
+        expect(dialog.getByRole('radio', { name: 'Enabled' })).toBeChecked();
+        expect(dialog.getByRole('radio', { name: 'Disabled' })).not.toBeChecked();
+      }
+      fireEvent.click(dialog.getByRole('button', { name: 'Close environment editor' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh environments' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit ' + name }));
+      dialog = within(screen.getByRole('dialog'));
+      expect(dialog.getByText('Saved').closest('div')).toHaveTextContent(savedLabel);
+      expect(dialog.queryByText('Running')).not.toBeInTheDocument();
+      expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
+    });
+
   test('keeps older nodes viewable and disables imports and edits until revision is verified', async () => {
     mockGetFleetNodeEnvResponse.mockResolvedValueOnce({ data: { ...nodeEnvPayload, revision: null } });
     await openNodes();
