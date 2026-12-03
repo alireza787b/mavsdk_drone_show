@@ -34,7 +34,7 @@ export default function CustomShowWorkspace({ runtimeMode = 'unknown' }) {
       </details>}
     </div>
     <section id="custom-panel-setup" role="tabpanel" aria-labelledby="custom-tab-setup" hidden={tab !== 'setup'}>
-      {tab === 'setup' && <CustomShowDesign refreshKey={refreshKey} onRefresh={refresh} />}
+      {tab === 'setup' && <CustomShowDesign station={station.data} refreshKey={refreshKey} onRefresh={refresh} />}
     </section>
   </PageShell>;
 }

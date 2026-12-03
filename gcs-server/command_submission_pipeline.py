@@ -33,7 +33,7 @@ class TrackedSubmissionWork:
     tracking_max_relative_altitude_m: Optional[float]
     tracking_skybrush_dir: str
     tracking_processed_dir: str
-    tracking_shapes_dir: str
+    tracking_shapes_dir: str | None
     per_target_payloads: Optional[Dict[str, Dict[str, Any]]] = None
     allow_legacy_update_envelope: bool = False
 

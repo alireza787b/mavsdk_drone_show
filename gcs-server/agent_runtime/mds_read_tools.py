@@ -5062,10 +5062,10 @@ class MdsReadOnlyTools:
 
     def _custom_show_info(self) -> dict[str, Any]:
         try:
-            from show_management import build_custom_show_info_payload
+            from station_custom_show import station_custom_show_info
 
             shapes_dir = getattr(self.deps, "shapes_dir", None) or _default_show_dirs()["shapes_dir"]
-            payload = build_custom_show_info_payload(shapes_dir)
+            payload = station_custom_show_info(self.deps, shapes_dir)
             return {"available": True, **_copy_mapping(payload)}
         except HTTPException as exc:
             return {"available": False, "detail": str(exc.detail)}

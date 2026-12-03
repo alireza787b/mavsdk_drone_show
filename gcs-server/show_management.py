@@ -24,7 +24,7 @@ from src.project_data.custom_show_csv import (
 )
 
 _SHOW_PROCESSING_LOCK = threading.Lock()
-_CUSTOM_SHOW_PUBLISH_LOCK = threading.RLock()
+custom_show_publish_lock = threading.RLock()
 
 
 @contextmanager
@@ -383,7 +383,7 @@ def _read_custom_csv_summary(csv_path, identity):
 
 def build_custom_show_info_payload(shapes_dir: str) -> Dict[str, Any]:
     csv_path = custom_show_csv_path(shapes_dir)
-    with _CUSTOM_SHOW_PUBLISH_LOCK:
+    with custom_show_publish_lock:
         try:
             identity = _custom_csv_identity(os.stat(csv_path))
         except FileNotFoundError:
@@ -435,7 +435,7 @@ def import_custom_show_csv(
         if os.path.exists(active_csv_path):
             warnings.append("Existing active custom CSV was replaced.")
 
-        with _CUSTOM_SHOW_PUBLISH_LOCK:
+        with custom_show_publish_lock:
             os.replace(staged_csv_path, active_csv_path)
             os.replace(staged_preview_path, preview_path)
             staged_dark = custom_show_preview_path(staging_root, "dark")
@@ -656,7 +656,7 @@ def list_show_plots_payload(plots_directory: str) -> Dict[str, Any]:
 
 def refresh_custom_show_preview(shapes_dir: str) -> Dict[str, Any]:
     """Explicit image-only regeneration; never reimport or modify the flight CSV."""
-    with show_processing(), _CUSTOM_SHOW_PUBLISH_LOCK:
+    with show_processing(), custom_show_publish_lock:
         csv_path = custom_show_csv_path(shapes_dir)
         if not os.path.isfile(csv_path):
             raise HTTPException(status_code=404, detail="Custom CSV not found")

@@ -66,12 +66,15 @@ def test_restored_project_and_attachments_are_verified_without_enrolling_aircraf
         maintenance.initialize_station(paths, restore_bundle=SAMPLE)
 
 
-def test_reconfigure_v8_station_before_first_writable_open(tmp_path):
+@pytest.mark.parametrize("version", [8, 9])
+def test_reconfigure_previous_station_before_first_writable_open(tmp_path, version):
     paths = ProjectPaths(tmp_path / "external", "real")
     original = maintenance.initialize_station(paths)
     with closing(sqlite3.connect(paths.catalog)) as db:
-        db.execute("DROP TABLE receiver_settings_presets")
-        db.execute("PRAGMA user_version=8")
+        db.execute("DROP TABLE station_custom_show")
+        if version == 8:
+            db.execute("DROP TABLE receiver_settings_presets")
+        db.execute(f"PRAGMA user_version={version}")
         db.commit()
     before = paths.catalog.read_bytes()
     with pytest.raises(ValueError, match="different project"):

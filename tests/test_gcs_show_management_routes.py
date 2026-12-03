@@ -557,6 +557,97 @@ def test_custom_project_show_routes_guard_station_csv_and_serve_pinned_artifacts
     assert {path.name: path.read_bytes() for path in station_dir.iterdir()} == active_snapshot
 
 
+def test_reviewed_install_and_rollback_read_the_actual_station_copy(project_show_client):
+    client, deps, service = project_show_client
+    cas = _select_show_project(service, "Station copy")
+    legacy = _CUSTOM_CSV.replace(b"14,3,4,-11", b"18,3,4,-15")
+    original = Path(deps.shapes_dir) / "active.csv"
+    original.parent.mkdir(parents=True)
+    original.write_bytes(legacy)
+    source = {"file": ("event.csv", _CUSTOM_CSV, "text/csv")}
+    assert client.post(f"{_CUSTOM_SHOW}/import?view=design", files=source, data=cas).status_code == 200
+    route = f"{_CUSTOM_SHOW}/installation"
+
+    def request_for(review, action):
+        return {key: review[key] for key in ("project_id", "workspace_generation", "show_revision", "station_revision")} | {"action": action}
+
+    assert client.get(route, headers={"x-test-role": "viewer"}).status_code == 403
+    review_response = client.get(route)
+    assert review_response.status_code == 200 and review_response.headers["cache-control"] == "no-store"
+    review = review_response.json()
+    assert (review["project"]["duration_sec"], review["station"]["duration_sec"]) == (4, 8)
+    install = request_for(review, "install")
+    assert client.post(route, json=install, headers={"x-test-role": "operator"}).status_code == 403
+    assert client.post(route, json={**install, "workspace_generation": True}).status_code == 422
+    assert client.get(_CUSTOM_SHOW).json()["sha256"] == hashlib.sha256(legacy).hexdigest()
+
+    response = client.post(route, json=install)
+    assert response.status_code == 200, response.text
+    applied = response.json()
+    assert applied["matches"] and applied["can_rollback"] and applied["previous"] == review["station"]
+    assert client.post(route, json=install).status_code == 409
+    info = client.get(_CUSTOM_SHOW).json()
+    assert info["sha256"] == hashlib.sha256(_CUSTOM_CSV).hexdigest()
+    assert info["elapsed_duration_sec"] == 4 and info["preview_regeneration_available"] is False
+    for theme in ("light", "dark"):
+        preview = client.get(f"{_CUSTOM_SHOW}/preview", params={"theme": theme})
+        planned = client.get(f"{_CUSTOM_SHOW}/preview", params={
+            "view": "design", "project_id": review["project_id"], "show_revision": review["show_revision"], "theme": theme,
+        })
+        assert preview.status_code == planned.status_code == 200 and preview.content == planned.content
+    assert client.post(f"{_CUSTOM_SHOW}/preview").status_code == 409
+
+    restored = client.post(route, json=request_for(applied, "rollback"))
+    assert restored.status_code == 200 and restored.json()["station"] == review["station"]
+    assert client.get(_CUSTOM_SHOW).json()["sha256"] == hashlib.sha256(legacy).hexdigest()
+    assert client.get(f"{_CUSTOM_SHOW}/preview").status_code == 404
+    assert original.read_bytes() == legacy
+    deps.active_station_store = lambda: None
+    assert client.get(route).status_code == 409
+    assert client.post(route, json=install).status_code == 409
+    assert client.get(_CUSTOM_SHOW).status_code == 200
+
+
+def test_station_review_waits_for_the_complete_legacy_preview_pair(project_show_client, monkeypatch):
+    import os
+
+    client, deps, service = project_show_client
+    legacy = Path(deps.shapes_dir)
+    legacy.mkdir(parents=True)
+    (legacy / "active.csv").write_bytes(_CUSTOM_CSV)
+    published_light, finish, review_started = Event(), Event(), Event()
+    replace = os.replace
+
+    def pause_after_light(source, destination):
+        replace(source, destination)
+        if Path(destination) == legacy / "trajectory_plot.png":
+            published_light.set()
+            assert finish.wait(10)
+
+    def get_service():
+        review_started.set()
+        return service
+
+    monkeypatch.setattr("show_management.os.replace", pause_after_light)
+    route = f"{_CUSTOM_SHOW}/installation"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        refresh = pool.submit(client.post, f"{_CUSTOM_SHOW}/preview")
+        try:
+            assert published_light.wait(10)
+            monkeypatch.setattr(deps, "get_project_service", get_service)
+            in_flight = pool.submit(client.get, route)
+            assert review_started.wait(10)
+            with pytest.raises(TimeoutError):
+                in_flight.result(timeout=0.15)
+        finally:
+            finish.set()
+        assert refresh.result(timeout=10).status_code == 200
+        reviewed = in_flight.result(timeout=10)
+    latest = client.get(route)
+    assert reviewed.status_code == latest.status_code == 200
+    assert reviewed.json()["station_revision"] == latest.json()["station_revision"]
+
+
 def test_custom_show_design_on_empty_file_station_returns_importable_state(project_show_client):
     client, deps, _ = project_show_client
     deps.active_station_store = lambda: None

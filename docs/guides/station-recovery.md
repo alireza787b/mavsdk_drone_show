@@ -18,6 +18,12 @@ Use a **project ZIP** to take a design to another station. Use a **private stati
 | Site-specific feature data | Check `shapes/` and `shapes_sitl/` for installed shows, custom paths and previews, generated trajectory packages and planner sessions. Resolve any shared SITL trajectory mount. Follow `MDS_QUICKSCOUT_DB_PATH` and `MDS_AGENT_ASSISTANT_HISTORY_FILE`. Fresh managed stations bind both under the external runtime. With a key absent on an older station, its history defaults to the checkout’s `runtime_data`. [History locations and relocation](runtime-config-sources.md#quickscout-and-simurgh-history) Include the actual writable targets in use. |
 | Deployment and connectivity | Keep the local service definitions and drop-ins, installer state, reverse proxy and TLS configuration, and network, VPN or Git credential references. Follow the provider's recovery procedure for machine-bound credentials. Record any new enrollment the replacement will need. |
 
+## Recover an installed Custom Show
+
+Include the mode’s project catalog and its entire asset root in the same stopped snapshot. The catalog selects the current and previous packages under `assets/station-custom-show/`. Each package holds the CSV and its available previews. Before the first reviewed installation, the station reads its legacy shapes directory. Include that directory when backing up an existing installation. A project ZIP transfers the editable design. The receiving station chooses which copy to install.
+
+With the replacement offline, compare the **Station CSV** filename and time in **Custom Show → Design / Setup → Station copy**, then open **Operate**. If a selected package fails verification, stop the GCS and recover the verified catalog and assets together. For a software downgrade to a release using catalog schema 9 or earlier, restore that release’s pre-upgrade station snapshot.
+
 ## Restore and verify
 
 1. Keep the replacement isolated from the fleet. Provision the same supported MDS revision, runtime dependencies and service account. Restore the verified station backup into an empty destination, including its original file ownership and effective path bindings. A changed hostname can work. A different home, UID, port or mount can select an empty store even when the old files are present.

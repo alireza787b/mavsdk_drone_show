@@ -23,7 +23,6 @@ from schemas import (
 from show_management import (
     build_comprehensive_metrics_payload,
     build_metrics_snapshot_payload,
-    build_custom_show_info_payload,
     build_safety_report_payload,
     build_show_info_payload,
     build_trajectory_validation_payload,
@@ -31,10 +30,12 @@ from show_management import (
     import_show_archive,
     list_show_plots_payload,
     resolve_custom_show_image_path,
-    refresh_custom_show_preview,
     resolve_show_plot_path,
 )
 from show_workspace import build_operation_snapshot, build_workspace_snapshot
+from station_custom_show import (
+    create_custom_installation_router, refresh_station_custom_preview, station_custom_show_dir, station_custom_show_info,
+)
 from src.project_data.contracts import MAX_REVISION
 from src.project_data.custom_show_resources import MAX_CUSTOM_SHOW_BYTES
 from src.project_data.show_resources import MAX_SHOW_ASSET_BYTES
@@ -45,6 +46,7 @@ ShowView = Literal["station", "design"]
 
 def create_show_management_router(deps: Any) -> APIRouter:
     router = APIRouter()
+    router.include_router(create_custom_installation_router(deps))
 
     async def import_show(
         request: Request,
@@ -184,7 +186,7 @@ def create_show_management_router(deps: Any) -> APIRouter:
             payload = await run_in_threadpool(build_project_custom_show_review, deps)
             return JSONResponse(content=payload, headers=headers)
         try:
-            payload = await asyncio.to_thread(build_custom_show_info_payload, deps.shapes_dir)
+            payload = await asyncio.to_thread(station_custom_show_info, deps)
         except HTTPException as exc:
             if view != "design" or exc.status_code != 404:
                 raise
@@ -348,8 +350,9 @@ def create_show_management_router(deps: Any) -> APIRouter:
         if use_design_artifact(view, project_id, show_revision):
             return await custom_design_artifact(request, project_id, show_revision, theme)
         try:
-            image_path = resolve_custom_show_image_path(deps.shapes_dir, theme)
-            return FileResponse(image_path, media_type="image/png")
+            directory = await run_in_threadpool(station_custom_show_dir, deps)
+            image_path = resolve_custom_show_image_path(directory, theme)
+            return FileResponse(image_path, media_type="image/png", headers={"Cache-Control": "no-store"})
         except HTTPException:
             raise
         except Exception as exc:
@@ -364,6 +367,6 @@ def create_show_management_router(deps: Any) -> APIRouter:
         if use_design_artifact(view, project_id, show_revision):
             project_show_actor(request)
             raise HTTPException(409, "Project previews are saved with the Custom Show. Review the project show.")
-        return await run_in_threadpool(refresh_custom_show_preview, deps.shapes_dir)
+        return await run_in_threadpool(refresh_station_custom_preview, deps)
 
     return router

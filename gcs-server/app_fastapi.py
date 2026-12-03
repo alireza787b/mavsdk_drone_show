@@ -152,6 +152,7 @@ from show_management import (
 # Import swarm trajectory functions
 from functions import swarm_trajectory_service
 from functions.swarm_trajectory_utils import get_swarm_trajectory_folders
+from station_custom_show import station_custom_show_dir
 
 # Unified logging system
 from mds_logging.server import (
@@ -187,11 +188,11 @@ except ImportError as e:
 
 
 def _custom_show_csv_path() -> str:
-    return custom_show_csv_path(shapes_dir)
+    return custom_show_csv_path(station_custom_show_dir(sys.modules[__name__]))
 
 
 def _custom_show_preview_path() -> str:
-    return custom_show_preview_path(shapes_dir)
+    return custom_show_preview_path(station_custom_show_dir(sys.modules[__name__]))
 
 
 _inspect_custom_show_csv = inspect_custom_show_csv

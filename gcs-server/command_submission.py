@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
+from station_custom_show import station_custom_show_dir
 from command_tracker import (
     CommandCompletionAuthority,
     CommandIdempotencyConflictError,
@@ -469,6 +470,12 @@ async def submit_tracked_command(
     tracking_skybrush_dir = deps.skybrush_dir
     tracking_processed_dir = deps.processed_dir
     tracking_shapes_dir = deps.shapes_dir
+    if resolved_mission == deps.Mission.CUSTOM_CSV_DRONE_SHOW and tracking_shapes_dir:
+        try:
+            tracking_shapes_dir = str(await asyncio.to_thread(station_custom_show_dir, deps))
+        except HTTPException:
+            # An unavailable station duration uses the tracker's existing default.
+            tracking_shapes_dir = None
 
     if resolved_mission == deps.Mission.SWARM_TRAJECTORY:
         trajectory_folders = deps.get_swarm_trajectory_folders()

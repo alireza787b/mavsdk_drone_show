@@ -1644,6 +1644,7 @@ class CustomShowInfoResponse(CustomShowPathMetrics):
     duration_sec: float = Field(..., ge=0, description="Legacy final CSV timestamp in seconds")
     max_altitude: float = Field(..., ge=0, description="Legacy peak height above the CSV frame origin in meters")
     preview_exists: bool = Field(..., description="Whether a preview image has been generated")
+    preview_regeneration_available: Optional[bool] = Field(None, description="False for a pinned GCS copy with saved previews")
     preview_themes: Dict[str, bool] = Field(default_factory=dict, description="Available light/dark preview variants")
     execution_mode: str = Field(..., description="Execution mode summary")
     required_columns: List[str] = Field(default_factory=list, description="Required CSV protocol columns")

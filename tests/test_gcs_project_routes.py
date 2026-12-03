@@ -1148,6 +1148,7 @@ def test_v7_migration_preserves_and_only_selects_unambiguous_old_project(tmp_pat
         store.save_configuration(project_id, [], [], None, expected_revision=None, actor="fixture")
     catalog.close()
     with sqlite3.connect(path) as previous:
+        previous.execute("DROP TABLE station_custom_show")
         previous.execute("DROP TABLE receiver_settings_presets")
         previous.execute("DROP TABLE project_workspace_history")
         previous.execute("DROP TABLE project_workspace_legacy")

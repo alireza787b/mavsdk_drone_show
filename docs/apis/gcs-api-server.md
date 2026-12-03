@@ -1200,6 +1200,12 @@ every aircraft. The field is absent/null when no active file is available.
 
 Add `?view=design` to read the Custom Show in the selected project on a SQLite station. This view returns `source`, `project_id`, `workspace_generation` and `show_revision`. An empty project path returns `exists=false` and a null revision. Project design and artifact reads use the same administrator authorization as standard shows. On a file-backed station the design view returns `source=station`.
 
+#### `GET /api/v1/shows/custom/installation` and `POST /api/v1/shows/custom/installation`
+
+An administrator on a managed station can review the project, installed and previous Custom Show packages. Each available package reports its filename, elapsed duration in seconds and CSV SHA-256. `matches` also compares both preview files. `can_rollback=true` with `previous=null` offers a return to the original empty station.
+
+To confirm, send `action` (`install` or `rollback`) and the exact `project_id`, `workspace_generation`, `show_revision` and `station_revision` from the review. Include null values when present. The response is the updated review. A stale selection or unavailable action returns 409. If the response is lost, read the review again before deciding whether to submit another change. Station metadata and previews read the installed package after restart.
+
 #### `GET /api/v1/shows/custom/source`
 
 Download the original project CSV using `view=design`, `project_id` and `show_revision` from the review. The attachment preserves the original filename and bytes. A changed revision returns 409. The source is available when a project CSV has been saved.
@@ -1276,7 +1282,7 @@ Explicitly regenerate both theme variants from the active CSV. This image-only
 maintenance write does not import, sync or modify the CSV, issue an aircraft
 command, or change its SHA-256 identity. No request body is required. It uses
 the normal authenticated write boundary; it is not a callable Simurgh tool.
-Returns 404 if no active CSV exists, or a validation error for invalid CSV data. Project previews are created with the project revision. A project-scoped regeneration request returns 409.
+Returns 404 if no active CSV exists, or a validation error for invalid CSV data. Project previews are created with the project revision. A project-scoped regeneration request returns 409. An installed package also returns 409 and sets `preview_regeneration_available=false` in station metadata. Its previews travel with the CSV.
 
 ```json
 {"success": true, "preview_generated": true, "preview_themes": {"light": true, "dark": true}}

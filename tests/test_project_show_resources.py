@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shutil
 import stat
 import struct
 import zipfile
@@ -398,3 +399,226 @@ def test_rehashed_wrong_custom_show_summary_is_rejected_by_preview_and_import(se
         import_project(target_service, forged, actor="restore", new_project_id="forged")
     with pytest.raises(LookupError):
         read_custom_show(target_service, "forged")
+
+
+def _station_action(service, legacy, review, action="install"):
+    from src.project_data.custom_show_installation import apply_installation
+
+    keys = ("project_id", "workspace_generation", "show_revision", "station_revision")
+    return apply_installation(service, legacy, action=action, actor="operator", **{key: review[key] for key in keys})
+
+
+@pytest.mark.parametrize("old_csv", [True, False])
+def test_installation_preserves_exact_legacy_or_empty_package_across_restart(services, tmp_path, old_csv):
+    from src.project_data.custom_show_installation import installed_custom_show_dir, review_installation
+
+    service = services("station")
+    generation = selected_project(service)
+    package = staged_custom_show(tmp_path, "Named project")
+    save_custom(service, package, generation)
+    legacy = tmp_path / "shapes"
+    legacy.mkdir()
+    original = {}
+    if old_csv:
+        original = {"active.csv": _CUSTOM_CSV.replace(b"6.5,14", b"6.0,14"),
+                    "trajectory_plot.png": package["previews"]["light"].read_bytes()}
+    for name, contents in original.items():
+        (legacy / name).write_bytes(contents)
+    review = review_installation(service, legacy)
+    assert review["project"]["duration_sec"] == 2.5
+    assert (review["station"]["duration_sec"] if old_csv else review["station"]) == (2 if old_csv else None)
+    assert not review["can_rollback"] and installed_custom_show_dir(service, legacy) == legacy
+    installed = _station_action(service, legacy, review)
+    assert installed["station"] == review["project"] and installed["previous"] == review["station"]
+    assert installed["can_rollback"] and installed["matches"]
+    expected = {"active.csv": _CUSTOM_CSV, "trajectory_plot.png": package["previews"]["light"].read_bytes(),
+                "trajectory_plot_dark.png": package["previews"]["dark"].read_bytes()}
+    pinned = installed_custom_show_dir(service, legacy)
+    assert pinned.is_relative_to(service.assets.root)
+    assert {p.name: p.read_bytes() for p in pinned.iterdir()} == expected
+    assert {p.name: p.read_bytes() for p in legacy.iterdir()} == original
+    assert _station_action(service, legacy, installed) == installed
+    with pytest.raises(RevisionConflict):
+        _station_action(service, legacy, review, action="rollback")
+
+    (legacy / "active.csv").write_bytes(b"external update")
+    reopened = services("station")
+    assert installed_custom_show_dir(reopened, legacy) == pinned
+    restored = _station_action(reopened, legacy, installed, action="rollback")
+    assert restored["station"] == review["station"] and not restored["can_rollback"]
+    restored_path = installed_custom_show_dir(reopened, legacy)
+    assert restored_path != legacy
+    assert {p.name: p.read_bytes() for p in restored_path.iterdir()} == original
+    assert {p.name: p.read_bytes() for p in pinned.iterdir()} == expected
+
+
+def test_stopped_station_relocation_and_portable_project_restore(services, tmp_path):
+    from src.project_data.custom_show_installation import installed_custom_show_dir, review_installation
+
+    source = services("source")
+    generation = selected_project(source)
+    design = staged_custom_show(tmp_path, "Named project")
+    save_custom(source, design, generation)
+    legacy = tmp_path / "source-shapes"
+    legacy.mkdir()
+    original_csv = _CUSTOM_CSV.replace(b"6.5,14", b"6.0,14")
+    (legacy / "active.csv").write_bytes(original_csv)
+    installed = _station_action(source, legacy, review_installation(source, legacy))
+    bundle = tmp_path / "project.zip"
+    export_project(source, "shows", bundle)
+    source.catalog.close()
+
+    shutil.copytree(tmp_path / "source", tmp_path / "recovered")
+    recovered = services("recovered")
+    empty_legacy = tmp_path / "destination-shapes"
+    fresh = review_installation(recovered, empty_legacy)
+    assert fresh["station_revision"] != installed["station_revision"]
+    assert {**fresh, "station_revision": installed["station_revision"]} == installed
+    current = installed_custom_show_dir(recovered, empty_legacy)
+    assert current.is_relative_to(recovered.assets.root)
+    assert {entry.name: entry.read_bytes() for entry in current.iterdir()} == {
+        "active.csv": _CUSTOM_CSV, "trajectory_plot.png": design["previews"]["light"].read_bytes(),
+        "trajectory_plot_dark.png": design["previews"]["dark"].read_bytes(),
+    }
+    with pytest.raises(RevisionConflict):
+        _station_action(recovered, empty_legacy, installed, action="rollback")
+    reverted = _station_action(recovered, empty_legacy, fresh, action="rollback")
+    assert reverted["station"] == installed["previous"] and not reverted["can_rollback"]
+    previous = installed_custom_show_dir(recovered, empty_legacy)
+    assert {entry.name: entry.read_bytes() for entry in previous.iterdir()} == {"active.csv": original_csv}
+
+    clean = services("portable-only")
+    prior = review_installation(clean, empty_legacy)
+    preview = verify_project_bundle(bundle, workspace_preview=True)
+    import_project(clean, bundle, actor="restore", new_project_id="restored")
+    choose_workspace(clean, "restored", expected_tag=read_workspace(clean.catalog)["etag"],
+                     candidate_etag=preview["candidate_etag"], actor="restore")
+    portable = review_installation(clean, empty_legacy)
+    assert portable["project"] == installed["project"] and portable["project_id"] == "restored"
+    assert portable["station"] is None and not portable["can_rollback"]
+    assert portable["station_revision"] == prior["station_revision"]
+    assert installed_custom_show_dir(clean, empty_legacy) == empty_legacy
+
+
+def test_installation_guards_legacy_sidecars_and_project_head(services, tmp_path, monkeypatch):
+    from src.project_data import custom_show_installation as store
+
+    service = services("station")
+    generation = selected_project(service)
+    package = staged_custom_show(tmp_path, "Named project")
+    save_custom(service, package, generation)
+    legacy = tmp_path / "shapes"
+    legacy.mkdir()
+    (legacy / "active.csv").write_bytes(_CUSTOM_CSV)
+    review = store.review_installation(service, legacy)
+    for changed_pin in ({"project_id": "another"}, {"workspace_generation": generation + 1}):
+        with pytest.raises(RevisionConflict):
+            _station_action(service, legacy, {**review, **changed_pin})
+    (legacy / "trajectory_plot.png").write_bytes(package["previews"]["light"].read_bytes())
+    with pytest.raises(RevisionConflict):
+        _station_action(service, legacy, review)
+    review = store.review_installation(service, legacy)
+    newer = staged_custom_show(tmp_path, "Changed preview")
+    save_custom(service, newer, generation, expected_revision=1)
+    with pytest.raises(RevisionConflict):
+        _station_action(service, legacy, review)
+    review = store.review_installation(service, legacy)
+    publish = store._publish
+
+    def external_writer(*args):
+        publish(*args)
+        (legacy / "active.csv").write_bytes(_CUSTOM_CSV.replace(b"6.5,14", b"7.5,14"))
+
+    monkeypatch.setattr(store, "_publish", external_writer)
+    with pytest.raises(RevisionConflict):
+        _station_action(service, legacy, review)
+    assert store.installed_custom_show_dir(service, legacy) == legacy
+    assert not list(service.assets.root.rglob(".stage-*"))
+
+
+def test_installation_binds_preview_changes_and_rejects_damaged_selected_bytes(services, tmp_path):
+    from src.project_data.custom_show_installation import installed_custom_show_dir, review_installation
+
+    service = services("station")
+    generation = selected_project(service)
+    package = staged_custom_show(tmp_path, "Initial")
+    save_custom(service, package, generation)
+    legacy = tmp_path / "empty-shapes"
+    first = _station_action(service, legacy, review_installation(service, legacy))
+    original = installed_custom_show_dir(service, legacy)
+    changed = staged_custom_show(tmp_path, "New colors")
+    Image.new("RGB", (10, 10), "purple").save(changed["previews"]["dark"])
+    save_custom(service, changed, generation, expected_revision=1)
+    difference = review_installation(service, legacy)
+    assert not difference["matches"] and difference["station"]["sha256"] == difference["project"]["sha256"]
+    installed = _station_action(service, legacy, difference)
+    assert installed["previous"] == first["station"]
+    path = installed_custom_show_dir(service, legacy)
+    assert path != original
+    dark = path / "trajectory_plot_dark.png"
+    dark.chmod(0o600)
+    dark.write_bytes(changed["previews"]["light"].read_bytes())
+    dark.chmod(0o400)
+    with pytest.raises(CustomShowError, match="differs"):
+        installed_custom_show_dir(service, legacy)
+    dark.unlink()
+    dark.symlink_to(changed["previews"]["dark"])
+    with pytest.raises(CustomShowError, match="regular"):
+        installed_custom_show_dir(service, legacy)
+
+
+def test_installation_mode_scoped_review_and_competing_writers(services, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from src.project_data.custom_show_installation import review_installation
+
+    legacy = tmp_path / "empty"
+    package = staged_custom_show(tmp_path, "Named project")
+    sitl, real = services("sitl"), services("real")
+    for service in (sitl, real):
+        save_custom(service, package, selected_project(service))
+    review = review_installation(sitl, legacy)
+    with pytest.raises(RevisionConflict):
+        _station_action(real, legacy, review)
+    barrier = Barrier(2)
+    other_connection = services("sitl")
+
+    def install(connection):
+        barrier.wait()
+        try:
+            return _station_action(connection, legacy, review)["station_revision"]
+        except RevisionConflict:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(install, (sitl, other_connection)))
+    assert results.count(None) == 1
+    assert review_installation(sitl, legacy)["station_revision"] in results
+    assert review_installation(real, legacy)["station"] is None
+
+
+def test_installation_io_failure_and_removed_catalog_row_do_not_select_legacy(services, tmp_path, monkeypatch):
+    from src.project_data import custom_show_installation as store
+
+    service = services("station")
+    generation = selected_project(service)
+    save_custom(service, staged_custom_show(tmp_path, "Named project"), generation)
+    legacy = tmp_path / "empty"
+    review = store.review_installation(service, legacy)
+    sync = store._sync
+
+    def reject_stage(directory):
+        if ".stage-" in str(directory):
+            raise OSError("test stage sync failure")
+        sync(directory)
+
+    monkeypatch.setattr(store, "_sync", reject_stage)
+    with pytest.raises(OSError, match="stage sync"):
+        _station_action(service, legacy, review)
+    assert store.review_installation(service, legacy) == review
+    assert not list(service.assets.root.rglob(".stage-*"))
+    with service.catalog._transaction():
+        service.catalog._db.execute("DELETE FROM station_custom_show")
+    with pytest.raises(CustomShowError, match="selection is missing"):
+        store.installed_custom_show_dir(service, legacy)

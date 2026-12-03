@@ -32,7 +32,12 @@ A project restore changes the design that the dashboard opens. **Operate**, live
 1. Open **Custom Show → Design / Setup**. On a SQLite station the header reads **Project CSV**. Choose **Choose CSV**, select a file, then **Save path**. When replacing a saved design, the button reads **Replace path**.
 2. Check the filename, measurements and plot. Select a measurement for its reference or the plot to zoom. **Download CSV** returns the original file, including extra columns. Open **CSV format** for required columns. A project path can contain up to 250,000 samples and its CSV may be up to 16 MiB.
 3. To move the entire setup, export through **Mission Config → Backup**. On the receiving GCS choose the ZIP. Check **Custom path** and its sample count before selecting **Restore**. Open **Custom Show → Design / Setup** to see the restored design. The backup can contain a Skybrush show as well.
-4. To undo a project restore, choose **Backup → Restore previous setup**. A restored design is available for review and export. **Operate** shows the station’s installed path.
+4. To use the restored path on this ground station, open **Station copy**. Compare the project and station filenames and elapsed times, then choose **Install on station**. Open **Operate** to see the selected path and its previews. The selection survives a station restart.
+5. To undo the installation, open **Station copy**, select **Restore previous copy** and confirm. If the station began empty, choose **Restore empty station**. For a change to the saved project itself, use **Mission Config → Backup → Restore previous setup**.
+
+Installing here changes the GCS copy. Each aircraft has its own installed CSV.
+
+![Station copy review showing the project and station filenames and elapsed times](../assets/operator-workspaces/custom-show-station-copy.png)
 
 ![Backup review showing the custom path filename and sample count](../assets/operator-workspaces/project-custom-restore-review.png)
 

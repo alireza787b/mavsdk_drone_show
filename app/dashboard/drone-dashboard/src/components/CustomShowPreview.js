@@ -11,13 +11,16 @@ export default function CustomShowPreview({ info, refreshKey, onRefresh }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const src = buildCustomShowPreviewUrl(info, theme, refreshKey);
-  const available = info.preview_exists && info.preview_themes?.[theme] !== false && failedUrl !== src;
+  const pinned = info.preview_regeneration_available === false;
+  const savedTheme = pinned ? (info.preview_themes?.[theme] ?? info.preview_exists)
+    : info.preview_exists && info.preview_themes?.[theme] !== false;
+  const available = savedTheme && failedUrl !== src;
 
   async function refresh() {
     setBusy(true);
     setError('');
     try {
-      if (info.source !== 'project') await postGcsResource(GCS_ROUTE_KEYS.customShowImage, {});
+      if (info.source !== 'project' && !pinned) await postGcsResource(GCS_ROUTE_KEYS.customShowImage, {});
       setFailedUrl('');
       onRefresh();
     } catch (exc) {
@@ -31,10 +34,10 @@ export default function CustomShowPreview({ info, refreshKey, onRefresh }) {
       <img className="drone-show-workspace__preview" alt="Custom CSV path and height profile"
         src={src} onError={() => setFailedUrl(src)} />
     </FullSizePlot> : <div className="custom-show-page__empty-preview">
-      <MdRoute aria-hidden="true" /><span role="status">{error || 'Preview unavailable'}</span>
-      <button type="button" className="operator-button" disabled={busy} onClick={refresh}>
+      <MdRoute aria-hidden="true" /><span role="status">{error || (pinned && !savedTheme ? 'No saved preview' : 'Preview unavailable')}</span>
+      {(!pinned || savedTheme) && <button type="button" className="operator-button" disabled={busy} onClick={refresh}>
         {busy ? 'Loading…' : 'Refresh preview'}
-      </button>
+      </button>}
     </div>}
   </figure>;
 }

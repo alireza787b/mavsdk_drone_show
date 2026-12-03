@@ -28,7 +28,7 @@ from .storage_identity import FileIdentity
 
 from . import workspace
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 _SCHEMA = (
     "CREATE TABLE projects (project_id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL)",
     """CREATE TABLE revisions (
@@ -81,7 +81,7 @@ def inspect_catalog_schema(connection: sqlite3.Connection) -> int:
     This is not a resource-content or database-integrity verification.
     """
     version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION):
+    if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION):
         raise SchemaVersionError(f"Unsupported project catalog schema {version}")
     existing = {row[0] for row in connection.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
@@ -101,6 +101,8 @@ def inspect_catalog_schema(connection: sqlite3.Connection) -> int:
         required.update({"project_workspace_history", "project_workspace_legacy"})
     if version >= 9:
         required.add("receiver_settings_presets")
+    if version >= 10:
+        required.add("station_custom_show")
     if (version == 0 and existing) or (version > 0 and not required <= existing):
         raise SchemaVersionError("Unrecognized database is not a supported catalog")
     if version >= 7 and "delivery_epoch" not in {
@@ -262,6 +264,15 @@ class ProjectCatalog:
                             REFERENCES revisions(project_id,domain,resource_id,revision))""")
                     self._db.execute("PRAGMA user_version=9")
                     version = 9
+                if version == 9:
+                    self._db.execute("""CREATE TABLE station_custom_show (
+                        id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL CHECK(revision>=0),
+                        current_package TEXT, previous_package TEXT, actor TEXT,
+                        CHECK((revision=0 AND current_package IS NULL AND previous_package IS NULL)
+                           OR (revision>0 AND current_package IS NOT NULL AND actor IS NOT NULL)))""")
+                    self._db.execute("INSERT INTO station_custom_show(id,revision) VALUES(1,0)")
+                    self._db.execute("PRAGMA user_version=10")
+                    version = 10
                 if version != SCHEMA_VERSION:
                     raise SchemaVersionError(f"Unsupported project catalog schema {version}")
         except BaseException:

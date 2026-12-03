@@ -90,7 +90,7 @@ def inspect_custom_show_artifact(stream, *, include_points=False):
         text.detach()
 
 
-def _verify_preview(stream):
+def verify_custom_show_preview(stream):
     from PIL import Image
 
     try:
@@ -112,4 +112,4 @@ def verify_custom_show_artifacts(data, open_asset):
         raise CustomShowError("Saved Custom Show summary differs from its CSV samples")
     for asset in data["previews"].values():
         with open_asset(asset) as stream:
-            _verify_preview(stream)
+            verify_custom_show_preview(stream)
