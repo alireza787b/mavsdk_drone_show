@@ -11,6 +11,7 @@ from functools import partial
 
 from .assets import AssetStore
 from .bundle_capacity import check_bundle_capacity
+from .parameter_profile import PARAMETER_PROFILE_DOMAIN, profile_resource_id
 from .settings_preset import SETTINGS_PRESET_DOMAIN, preset_resource_id
 from .catalog import ProjectCatalog
 from .contracts import RevisionConflict, canonical_bytes, content_digest, resource_identifier
@@ -58,6 +59,8 @@ class ProjectService:
     @staticmethod
     def validate_resource_assets(domain: str, data: dict | list, assets: tuple | list, *,
                                  resource_id: str = "default", sizes: dict | None = None) -> None:
+        if domain == PARAMETER_PROFILE_DOMAIN and (resource_id != profile_resource_id(data["profile_id"]) or assets):
+            raise ValueError("A parameter profile requires its named identity and no assets")
         if domain == SETTINGS_PRESET_DOMAIN and (resource_id != preset_resource_id(data["scope"]) or assets):
             raise ValueError("The project settings preset requires its scoped identity and no assets")
         schema = _RESOURCE_ARTIFACTS.get(domain)
@@ -92,11 +95,12 @@ class ProjectService:
         normalized = self.validate_resource_payload(domain, payload, schema_version)
         self.validate_resource_references(domain, references)
         self.validate_resource_assets(domain, normalized, asset_digests, resource_id=resource_id)
-        requires_selection = domain in _RESOURCE_ARTIFACTS or domain == SETTINGS_PRESET_DOMAIN
+        requires_selection = domain in _RESOURCE_ARTIFACTS or domain in {SETTINGS_PRESET_DOMAIN, PARAMETER_PROFILE_DOMAIN}
         if requires_selection and (type(expected_workspace_generation) is not int or expected_workspace_generation <= 0):
             raise RevisionConflict("Review the current station project before saving")
         self._verify_resource_assets(domain, normalized, asset_digests)
-        check_saved = {SWARM_TRAJECTORY_DOMAIN: check_trajectory_save, SETTINGS_PRESET_DOMAIN: check_bundle_capacity}.get(domain)
+        check_saved = {SWARM_TRAJECTORY_DOMAIN: check_trajectory_save, SETTINGS_PRESET_DOMAIN: check_bundle_capacity,
+                       PARAMETER_PROFILE_DOMAIN: check_bundle_capacity}.get(domain)
         return self.catalog.save_revision(
             project_id, domain, {"schema_version": schema_version, "data": normalized},
             expected_revision=expected_revision, actor=actor, asset_digests=asset_digests,

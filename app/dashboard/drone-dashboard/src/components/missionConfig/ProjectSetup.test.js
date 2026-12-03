@@ -438,17 +438,19 @@ it('handles a server size limit on export and on expanded import in the same dia
   expect(selectCurrentProject).not.toHaveBeenCalled();
 });
 
-it('shows how many named routes a backup will restore', async () => {
+it('shows how many named routes and PX4 profiles a backup will restore', async () => {
   editor();
   fireEvent.click(await screen.findByRole('button', { name: 'Backup' }));
   const file = new File(['practice'], 'routes.zip', { type: 'application/zip' });
   previewProjectBackup.mockResolvedValue({ data: {
-    name: 'Campus', aircraft_count: 2, swarm_trajectory_count: 3, settings_preset: { override_count: 0 },
+    name: 'Campus', aircraft_count: 2, swarm_trajectory_count: 3, parameter_profile_count: 4, settings_preset: { override_count: 0 },
     source_snapshot_digest: stationDigest, candidate_etag: backupTag,
   } });
   fireEvent.change(screen.getByLabelText('Project backup ZIP'), { target: { files: [file] } });
   const review = within(await screen.findByRole('dialog', { name: 'Restore this backup?' }));
   expect(review.getByText('3 routes')).toBeVisible();
+  expect(review.getByText('PX4 parameter profiles')).toBeVisible();
+  expect(review.getByText('4')).toBeVisible();
   expect(review.getByText('Software defaults')).toBeVisible();
   expect(importProjectCopy).not.toHaveBeenCalled();
 });

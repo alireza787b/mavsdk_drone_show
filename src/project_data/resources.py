@@ -21,6 +21,7 @@ from src.network_address import host_address as _address
 from .contracts import canonical_bytes
 from .custom_show_schema import CUSTOM_SHOW_DOMAIN, validate_custom_show_payload
 from .extension_fields import validate_fields
+from .parameter_profile import PARAMETER_PROFILE_DOMAIN, validate_parameter_profile
 from .show_package_schema import SHOW_DOMAIN, validate_show_payload
 from .settings_preset import SETTINGS_PRESET_DOMAIN, validate_settings_preset
 from .swarm_trajectory_schema import SWARM_TRAJECTORY_DOMAIN, validate_swarm_trajectory_payload
@@ -268,6 +269,7 @@ _VALIDATORS = MappingProxyType({
     (SHOW_DOMAIN, 1): validate_show_payload,
     (CUSTOM_SHOW_DOMAIN, 1): validate_custom_show_payload,
     (SETTINGS_PRESET_DOMAIN, 1): validate_settings_preset,
+    (PARAMETER_PROFILE_DOMAIN, 1): validate_parameter_profile,
     (SWARM_TRAJECTORY_DOMAIN, 1): validate_swarm_trajectory_payload,
 })
 RESOURCE_DOMAINS = frozenset(domain for domain, _version in _VALIDATORS)

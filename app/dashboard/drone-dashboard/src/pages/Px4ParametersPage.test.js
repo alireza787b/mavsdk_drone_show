@@ -2,9 +2,13 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import Px4ParametersPage from './Px4ParametersPage';
 import useParameterResources from '../features/px4-parameters/useParameterResources';
+import { listProjectParameterProfiles, saveProjectParameterProfile } from '../services/gcsApiService';
 import * as api from '../services/px4ParamsApiService';
 
 jest.mock('../features/px4-parameters/useParameterResources');
+jest.mock('../services/gcsApiService', () => ({
+  listProjectParameterProfiles: jest.fn(), saveProjectParameterProfile: jest.fn(),
+}));
 jest.mock('../config/apiConfig', () => ({ getBackendURL: () => 'http://gcs.test' }));
 jest.mock('../services/px4ParamsApiService', () => ({
   refreshPx4ParamSnapshots: jest.fn(), getPx4ParamProfile: jest.fn(), diffPx4ParamSnapshot: jest.fn(), importQgcParameterFile: jest.fn(),
@@ -44,6 +48,7 @@ async function stageEdit(value = '9.123456789') {
 beforeEach(() => {
   jest.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); window.innerWidth = 1440;
   window.matchMedia = jest.fn(() => ({ matches: false }));
+  listProjectParameterProfiles.mockResolvedValue({ data: { project_id: null, workspace_generation: 0, profiles: [] } });
   useParameterResources.mockReturnValue(resources());
   api.refreshPx4ParamSnapshots.mockImplementation(async ({ hwIds }) => ({ data: { snapshots: hwIds.map(snapshot), errors: [] } }));
   api.getPx4ParamProfile.mockResolvedValue({ data: { profile_id: 'baseline', name: 'Field baseline', recommended_scope: 'fleet', entries: rows.map(row => ({ component_id: row.component_id, name: row.name, value_type: row.value_type, value: 10 })) } });
@@ -98,12 +103,35 @@ test('inspection changes and snapshot refresh never retarget or overwrite a draf
 test('profile source shares the review pipeline and begins with no mutation targets', async () => {
   renderPage();
   fireEvent.click(screen.getByRole('tab', { name: 'Profiles' }));
+  fireEvent.change(screen.getByLabelText('Profile library'), { target: { value: 'templates' } });
   fireEvent.click(await screen.findByRole('button', { name: 'Review for aircraft' }));
   expect(screen.getByRole('button', { name: 'Prepare review' })).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox', { name: /Apply to Aircraft 2 · H2/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Prepare review' }));
   await screen.findByRole('button', { name: 'Apply 1 change to 1 aircraft' });
   expect(api.createPx4ParamReview).toHaveBeenCalledWith(expect.objectContaining({ hwIds: ['2'], source: 'mds_profile', profileId: 'baseline' }));
+});
+
+test('copies a station template into an editable project profile without preparing an aircraft action', async () => {
+  const identity = { project_id: 'p-a', workspace_generation: 10 };
+  listProjectParameterProfiles.mockResolvedValue({ data: { ...identity, project_name: 'Local project', profiles: [] } });
+  saveProjectParameterProfile.mockImplementation(async (id, body) => ({ data: { ...identity, revision: 1, profile: body.profile } }));
+  renderPage();
+  fireEvent.click(screen.getByRole('tab', { name: 'Profiles' }));
+  fireEvent.change(screen.getByLabelText('Profile library'), { target: { value: 'templates' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Copy to project' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'New profile' }));
+  expect(dialog.getByLabelText('Profile name')).toHaveValue('Field baseline');
+  expect(screen.getByLabelText('Profile library')).toHaveValue('project');
+  fireEvent.change(dialog.getByLabelText('Profile name'), { target: { value: 'Workshop baseline' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Save profile' }));
+  await screen.findByText('Saved to project · revision 1.');
+  expect(saveProjectParameterProfile).toHaveBeenCalledWith('baseline', expect.objectContaining({
+    project_id: 'p-a', expected_generation: 10, expected_revision: 0,
+    profile: expect.objectContaining({ name: 'Workshop baseline', entries: [expect.objectContaining({ value: 10 })] }),
+  }));
+  expect(api.createPx4ParamReview).not.toHaveBeenCalled();
+  expect(api.applyPx4ParamReview).not.toHaveBeenCalled();
 });
 
 test('a lost apply response remains uncertain and recovery only looks up its original identity', async () => {

@@ -202,6 +202,10 @@ export default function ProjectImport({
                         : `${review.swarm_trajectory.name} · ${review.swarm_trajectory.waypoint_count} ${review.swarm_trajectory.waypoint_count === 1 ? 'waypoint' : 'waypoints'}`}
                       </dd>
                     </>}
+                    {review.parameter_profile_count > 0 && <>
+                      <dt>PX4 parameter profiles</dt>
+                      <dd>{review.parameter_profile_count}</dd>
+                    </>}
                     {review.settings_preset && <>
                       <dt>Aircraft settings preset</dt>
                       <dd>{review.settings_preset.override_count

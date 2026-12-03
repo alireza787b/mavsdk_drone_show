@@ -1,5 +1,5 @@
 {
-  "chunk_count": 933,
+  "chunk_count": 934,
   "chunks": [
     {
       "audience": "developer",
@@ -316,9 +316,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.px4_parameter_operator_workflow/markdown",
-      "content_hash": "1b9a2863434a57934afab229719a8bd51c155aa0a52e29a3d14a18ba3e76d471",
-      "heading": "Profiles, files and smaller screens",
-      "id": "mds.px4_parameter_operator_workflow:006-01-profiles-files-and-smaller-screens",
+      "content_hash": "ff1ec3a2f76c3496ec8a406505933ddadb8ba6d2ccdbdb9bb1c82389b4d695cf",
+      "heading": "Save or transfer a project profile",
+      "id": "mds.px4_parameter_operator_workflow:006-01-save-or-transfer-a-project-profile",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/px4-parameter-operator.md",
@@ -330,7 +330,27 @@
         "parameters",
         "maintenance"
       ],
-      "text": "## Profiles, files and smaller screens\n\n**Profiles** selects a repository-managed baseline. **Import QGC** parses a\n`.params` file and reports skipped lines. Both enter the same review; neither\nwrites automatically. **Export** reads the currently inspected snapshot.\nOn tablet/phone, compact rows and the same review dialog preserve these steps.\n\n![Compact parameter list on a phone](../assets/px4-parameters/guide-07-browse-390-dark.png)\n\n![Review a reusable profile](../assets/px4-parameters/guide-05-profile-1440-dark.png)\n\n[Full-size combined guide](../assets/px4-parameters/operator-walkthrough.png).\nIllustrations use synthetic aircraft and example values, not flight tuning.\nSee [PX4 Parameters](../px4-parameters.md) for contracts, storage and validation.",
+      "text": "## Save or transfer a project profile\n\n1. Open **PX4 Params → Profiles**. The project name appears above its saved profiles. Choose **New profile**, then enter a name and a parameter or choose **Import parameter file**. An MDS JSON file supplies its saved name, metadata and typed values. A QGC file supplies parameter values. Check any skipped rows before saving.\n2. Choose **Save profile**. If your new or imported profile uses an existing ID, compare the two versions before confirming replacement. To start from a station template, select **Station templates**, open the template and choose **Copy to project**.\n3. Open a saved profile to inspect its values, edit it or **Export JSON**. On a second station, import the JSON through **New profile** to transfer that profile alone. To transfer every saved profile, use **Mission Config → Backup**. [Project backup and restore](project-setup.md#export-or-restore)\n\nThe project catalog stores the authored copy. Both transfer methods preserve component IDs, value types, any expected values, tags, scope and optional compatibility notes. Compatibility notes record the author's guidance. Opening or saving an archived profile requires only the ground station.\n\n![Saved project profile with its values and export action](../assets/px4-parameters/guide-project-profile.png)",
+      "title": "PX4 Parameters operator workflow"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.px4_parameter_operator_workflow/markdown",
+      "content_hash": "59f34753f476cb2becd20bb361f80017a4a1e0d940548fb833b2c08f20656ff3",
+      "heading": "Aircraft templates, files and smaller screens",
+      "id": "mds.px4_parameter_operator_workflow:007-01-aircraft-templates-files-and-smaller-screens",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/px4-parameter-operator.md",
+      "resource_id": "mds.px4_parameter_operator_workflow",
+      "route_hint": null,
+      "summary": "Illustrated inspection, exact target review, apply/readback and uncertain receipt recovery.",
+      "tags": [
+        "px4",
+        "parameters",
+        "maintenance"
+      ],
+      "text": "## Aircraft templates, files and smaller screens\n\n**Station templates** contains the installation’s file-backed baselines. **Import QGC** in the aircraft parameter workspace parses a\n`.params` file and reports skipped lines. Both enter the same review; neither\nwrites automatically. **Export** reads the currently inspected snapshot.\nOn tablet/phone, compact rows and the same review dialog preserve these steps.\n\n![Compact parameter list on a phone](../assets/px4-parameters/guide-07-browse-390-dark.png)\n\n![Review a reusable profile](../assets/px4-parameters/guide-05-profile-1440-dark.png)\n\n[Full-size combined guide](../assets/px4-parameters/operator-walkthrough.png).\nIllustrations use synthetic aircraft and example values, not flight tuning.\nSee [PX4 Parameters](../px4-parameters.md) for contracts, storage and validation.",
       "title": "PX4 Parameters operator workflow"
     },
     {
@@ -6954,7 +6974,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "6d4d03cde4afbece8dd0e1ebb68ba38865660688d1913e579cadec8666914f40",
+      "content_hash": "f6d65899f145f581397cf11d37168216cba31a5d8ccabfe18de675136071753a",
       "heading": "Export or restore",
       "id": "mds.project_setup:005-01-export-or-restore",
       "links": [],
@@ -6967,7 +6987,7 @@
         "project",
         "configuration"
       ],
-      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\nAfter a restore, open **Design / Setup** in **Drone Show** or **Custom Show** to review that saved design. In **Station copy**, compare the project and station, then choose **Install on station** to change what **Operate** shows on this GCS. Each format has its own previous copy to restore. [Standard show walkthrough](../features/drone-show.md#save-or-restore-a-standard-project-show) · [Custom Show walkthrough](../features/drone-show.md#save-or-transfer-a-custom-path)\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)",
+      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\nAfter a restore, open **Design / Setup** in **Drone Show** or **Custom Show** to review that saved design. In **Station copy**, compare the project and station, then choose **Install on station** to change what **Operate** shows on this GCS. Each format has its own previous copy to restore. [Standard show walkthrough](../features/drone-show.md#save-or-restore-a-standard-project-show) · [Custom Show walkthrough](../features/drone-show.md#save-or-transfer-a-custom-path)\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nIf the backup includes authored PX4 parameter profiles, the restore review shows their count. Open **PX4 Params → Profiles** on the destination to inspect the restored collection. [Transfer a single profile](px4-parameter-operator.md#save-or-transfer-a-project-profile)",
       "title": "Mission Config"
     },
     {
@@ -7766,7 +7786,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "93a6ba15c5835d47244e678b52149d4eccdfab7c175c78fdb7b360658a31db24",
+      "content_hash": "5d03dd691f7674364f4169b25effc3c987aeaddd45fc16d3a9926f55da777d22",
       "heading": "PX4 Parameters",
       "id": "mds.gcs_api:021-01-px4-parameters",
       "links": [],
@@ -7779,7 +7799,7 @@
         "api",
         "gcs"
       ],
-      "text": "### PX4 Parameters\n\nThe PX4 parameter subsystem is a dedicated GCS-orchestrated workflow. The dashboard should talk only to GCS, and GCS fans out to drone-local MAVSDK param access when a fresh snapshot is needed.\n\nCurrent routes:",
+      "text": "### PX4 Parameters\n\nThe PX4 parameter subsystem is a dedicated GCS-orchestrated workflow. The dashboard should talk only to GCS, and GCS fans out to drone-local MAVSDK param access when a fresh snapshot is needed.\n\nThe admin project API stores authored parameter profiles in the current project catalog. `GET /api/v1/system/projects/current/parameter-profiles` returns the project, selection generation and a summary of each profile. Append `/{profile_id}` to read a profile and its revision. A `PUT` to that detail URL takes `project_id`, `expected_generation`, `expected_revision` and the typed `profile`. Send revision 0 for creation. A changed project or profile returns HTTP 409 so the operator can review the current copy. Project backups include these profiles. [Individual file and project transfer](../guides/px4-parameter-operator.md#save-or-transfer-a-project-profile)\n\nCurrent routes:",
       "title": "GCS API server guide"
     },
     {
@@ -18342,8 +18362,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.px4_parameter_operator_workflow/markdown",
-      "chunk_count": 6,
-      "content_hash": "5a024ff97b25357cbe3eab1401ac4db1c0815dfcbc30751bef365db95a6ab0db",
+      "chunk_count": 7,
+      "content_hash": "1285ffaa922ced736776d9890c109c311895048ec660d46692bfe27b9cce1ef2",
       "id": "mds.px4_parameter_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/px4-parameter-operator.md",
@@ -18561,7 +18581,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 10,
-      "content_hash": "cb76b1f015dddeea71828b7bcaa66aadc5bacd11c4f8d3a6a487e7ad3596c2b1",
+      "content_hash": "8583214d3fdaf2b2017880d1928e473507a1671302ebccdb499b6920aafc32e9",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -18594,7 +18614,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 175,
-      "content_hash": "5bf050de6b55d17ee3c286d70d620794c82060ec8f0ffb1d9eda961ce78545f2",
+      "content_hash": "2f4600a1b2e0a259fafd82de8bf00003283a564bde9e4513dad880ed3cc31ae5",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",

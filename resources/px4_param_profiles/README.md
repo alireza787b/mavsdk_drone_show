@@ -1,6 +1,6 @@
 # PX4 Parameter Profiles
 
-Repo-backed PX4 parameter profiles live here.
+This directory contains the software’s PX4 parameter templates. Operators can copy a template into the current project under **PX4 Params → Profiles → Station templates**. The project catalog stores the editable copy and includes it in project backups. [Save or transfer a project profile](../../docs/guides/px4-parameter-operator.md#save-or-transfer-a-project-profile)
 
 Design rules:
 

@@ -68,9 +68,19 @@ evidence. PX4 reboot, if required, is separate and guarded by native state check
 
 ![Read verified and per-aircraft outcomes](../assets/px4-parameters/guide-04-results-1440-dark.png)
 
-## Profiles, files and smaller screens
+## Save or transfer a project profile
 
-**Profiles** selects a repository-managed baseline. **Import QGC** parses a
+1. Open **PX4 Params → Profiles**. The project name appears above its saved profiles. Choose **New profile**, then enter a name and a parameter or choose **Import parameter file**. An MDS JSON file supplies its saved name, metadata and typed values. A QGC file supplies parameter values. Check any skipped rows before saving.
+2. Choose **Save profile**. If your new or imported profile uses an existing ID, compare the two versions before confirming replacement. To start from a station template, select **Station templates**, open the template and choose **Copy to project**.
+3. Open a saved profile to inspect its values, edit it or **Export JSON**. On a second station, import the JSON through **New profile** to transfer that profile alone. To transfer every saved profile, use **Mission Config → Backup**. [Project backup and restore](project-setup.md#export-or-restore)
+
+The project catalog stores the authored copy. Both transfer methods preserve component IDs, value types, any expected values, tags, scope and optional compatibility notes. Compatibility notes record the author's guidance. Opening or saving an archived profile requires only the ground station.
+
+![Saved project profile with its values and export action](../assets/px4-parameters/guide-project-profile.png)
+
+## Aircraft templates, files and smaller screens
+
+**Station templates** contains the installation’s file-backed baselines. **Import QGC** in the aircraft parameter workspace parses a
 `.params` file and reports skipped lines. Both enter the same review; neither
 writes automatically. **Export** reads the currently inspected snapshot.
 On tablet/phone, compact rows and the same review dialog preserve these steps.

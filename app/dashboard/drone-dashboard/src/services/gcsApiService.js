@@ -551,6 +551,20 @@ export function getCurrentProject(signal) {
   return fetchGcsResource(workspacePath, { signal, timeout: 8000 });
 }
 
+const projectProfilesPath = workspacePath + '/parameter-profiles';
+
+export function listProjectParameterProfiles() {
+  return fetchGcsResource(projectProfilesPath, { timeout: 8000 });
+}
+
+export function getProjectParameterProfile(id) {
+  return fetchGcsResource(`${projectProfilesPath}/${encodeURIComponent(id)}`, { timeout: 8000 });
+}
+
+export function saveProjectParameterProfile(id, payload) {
+  return putGcsResource(`${projectProfilesPath}/${encodeURIComponent(id)}`, payload, { timeout: 12000 });
+}
+
 export function getProjectSettingsPreset(signal, scope) {
   const suffix = scope ? `?scope=${encodeURIComponent(scope)}` : '';
   return fetchGcsResource(`${workspacePath}/settings-preset${suffix}`, { signal, timeout: 8000 });

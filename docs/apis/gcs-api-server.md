@@ -313,6 +313,8 @@ never resume pending dispatches. See [operator semantics](../features/smart-swar
 
 The PX4 parameter subsystem is a dedicated GCS-orchestrated workflow. The dashboard should talk only to GCS, and GCS fans out to drone-local MAVSDK param access when a fresh snapshot is needed.
 
+The admin project API stores authored parameter profiles in the current project catalog. `GET /api/v1/system/projects/current/parameter-profiles` returns the project, selection generation and a summary of each profile. Append `/{profile_id}` to read a profile and its revision. A `PUT` to that detail URL takes `project_id`, `expected_generation`, `expected_revision` and the typed `profile`. Send revision 0 for creation. A changed project or profile returns HTTP 409 so the operator can review the current copy. Project backups include these profiles. [Individual file and project transfer](../guides/px4-parameter-operator.md#save-or-transfer-a-project-profile)
+
 Current routes:
 
 #### `GET /api/v1/px4-params/policy`

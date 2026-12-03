@@ -26,6 +26,7 @@ from .bundle_manifest import BundleError, BundleSizeLimit, validate_manifest
 from .contracts import PayloadTooLarge, canonical_bytes, content_digest, digest, label
 from .custom_show_csv import CustomShowError
 from .custom_show_schema import CUSTOM_SHOW_DOMAIN, verify_custom_show_artifacts
+from .parameter_profile import PARAMETER_PROFILE_DOMAIN
 from .revision_graph import reference_key
 from .settings_preset import SETTINGS_PRESET_DOMAIN
 from .show_artifacts import verify_show_artifacts
@@ -432,6 +433,9 @@ def verify_project_bundle(source: Path, *, expected_snapshot_digest: str | None 
             trajectory = payloads[reference_key(trajectory_head)]
             details["swarm_trajectory"] = {"name": trajectory["name"],
                                            "waypoint_count": len(trajectory["route"]["waypoints"])}
+        profile_count = sum(head["domain"] == PARAMETER_PROFILE_DOMAIN for head in heads)
+        if profile_count:
+            details["parameter_profile_count"] = profile_count
         for head in heads:
             if head["domain"] == SETTINGS_PRESET_DOMAIN:
                 preset = payloads[reference_key(head)]

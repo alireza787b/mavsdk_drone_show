@@ -132,3 +132,33 @@
   .px4-target-row { flex-wrap: wrap; }
   .px4-target-row small { flex-basis: 100%; max-width: none; margin-left: 2rem; text-align: left; }
 }
+
+.px4-library-switch { padding-block: .8rem; }
+.px4-library-switch label { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; color: var(--color-text-secondary); font-size: .82rem; }
+.operator-console .px4-library-switch select { width: auto; max-width: 100%; }
+.px4-project-library { max-width: 60rem; min-width: 0; }
+.px4-project-library > p { font-size: .88rem; }
+.px4-library-empty { color: var(--color-text-secondary); padding-block: .6rem; }
+.px4-library-item { border-bottom: 1px solid var(--color-border-primary); }
+.px4-library-row { display: flex; align-items: center; gap: .75rem; width: 100%; min-height: 48px; padding: .6rem .45rem; color: var(--color-text-primary); background: transparent; border: 0; text-align: left; cursor: pointer; font: inherit; }
+.px4-library-row:hover, .px4-library-row:focus-visible { background: var(--color-bg-tertiary); }
+.px4-library-row > span:first-child { flex: 1; overflow-wrap: anywhere; font-weight: 600; }
+.px4-library-row small { font-size: .78rem; color: var(--color-text-secondary); }
+.px4-library-inspection { padding: .4rem .6rem .8rem; border-inline-start: 2px solid var(--color-primary); }
+.px4-library-details, .px4-profile-editor { font-size: .86rem; overflow-wrap: anywhere; }
+.px4-library-details p { white-space: pre-line; }
+.px4-profile-editor fieldset { display: grid; gap: .85rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+.px4-profile-editor fieldset > button { justify-self: start; }
+.px4-file-picker, .px4-entry-form { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.px4-entry-form { align-items: end; }
+.px4-entry-form label { flex: 1 1 6rem; min-width: 0; }
+.px4-entry-form label:first-child { flex-basis: 12rem; }
+.px4-profile-metadata label { margin-block: .7rem; }
+.px4-saved-values { max-height: 17rem; }
+.px4-saved-values td { white-space: pre-wrap; }
+.px4-replacement { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .8rem; margin-block: .8rem; }
+.px4-replacement section { min-width: 0; padding: .75rem; border: 1px solid var(--color-border-primary); }
+.px4-replacement h3 { font-size: .82rem; color: var(--color-text-secondary); margin-top: 0; }
+.px4-row-actions { display: flex; gap: .25rem; }
+.px4-project-library .px4-details > summary, .px4-profile-editor .px4-details > summary { cursor: pointer; display: list-item; list-style: disclosure-closed inside; }
+.px4-project-library .px4-details[open] > summary, .px4-profile-editor .px4-details[open] > summary { list-style-type: disclosure-open; }

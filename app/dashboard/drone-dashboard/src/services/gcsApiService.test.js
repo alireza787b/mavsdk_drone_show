@@ -26,6 +26,9 @@ import {
   streamSimurghActionRunEventsResponse,
   getEnvRegistryResponse,
   getFleetNodeEnvResponse,
+  listProjectParameterProfiles,
+  getProjectParameterProfile,
+  saveProjectParameterProfile,
   getProjectSettingsPreset,
   getReceiverSettingsPreset,
   stageReceiverSettingsPreset,
@@ -135,6 +138,17 @@ describe('gcsApiService', () => {
 
   it('preserves absolute websocket URLs instead of rebuilding them', () => {
     expect(buildGcsWebSocketUrl('wss://stream.example.test/ws/telemetry')).toBe('wss://stream.example.test/ws/telemetry');
+  });
+
+  it('reads and saves the project archive through the guarded saved-project API', async () => {
+    const url = 'http://gcs.test:5030/api/v1/system/projects/current/parameter-profiles';
+    const body = { project_id: 'p', expected_generation: 1, expected_revision: 0, profile: { profile_id: 'kit.v1' } };
+    await listProjectParameterProfiles();
+    await getProjectParameterProfile('kit.v1');
+    await saveProjectParameterProfile('kit.v1', body);
+    expect(axios.get).toHaveBeenCalledWith(url, authConfig({ timeout: 8000 }));
+    expect(axios.get).toHaveBeenCalledWith(`${url}/kit.v1`, authConfig({ timeout: 8000 }));
+    expect(axios.put).toHaveBeenCalledWith(`${url}/kit.v1`, body, authConfig({ timeout: 12000 }));
   });
 
   it('lists project routes, reads a selected route, and saves its reviewed revision', async () => {

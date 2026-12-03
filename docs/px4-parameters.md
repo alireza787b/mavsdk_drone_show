@@ -16,9 +16,8 @@ Design rules:
   runtime
 - QGroundControl `.params` interoperability is supported, but MDS keeps a typed
   internal patch format for automation and future MCP workflows
-- repo-backed parameter profiles live under `resources/px4_param_profiles/` so
-  fleet baselines follow the same repo-managed asset model as other operator
-  configuration artifacts
+- operator-authored profiles live in the current project's SQLite catalog and travel with a project backup
+- the installation reads its template library from `MDS_PX4_PARAMETER_PROFILE_DIR`, which defaults to `resources/px4_param_profiles/`
 - all reusable baselines use the same typed profile contract; there is no
   parallel CSV/action mutation path
 
@@ -76,11 +75,11 @@ changing the aircraft being inspected never writes to PX4.
 
 ### Profiles
 
-- browse repo-backed PX4 parameter profiles from `resources/px4_param_profiles/`
+- create, edit and import project profiles in the existing Profiles tab, or open Station templates to browse file-backed baselines
 - review entry count, scope guidance, tags, and per-entry target values
 - export a selected profile as typed MDS JSON for automation or repo reuse
-- preview a saved profile against the currently selected drone snapshot
-- prepare the selected profile for the same target/difference review as manual
+- preview a station template against the currently selected drone snapshot
+- prepare the selected template for the same target/difference review as manual
   edits and imported files
 - use this workspace as the operator-facing home for repeatable fleet baselines
   and keep all parameter mutations on this single typed, reviewed path
@@ -256,15 +255,13 @@ For older installation files, zero uses the shipped default. A positive freshnes
   awaiting reboot; never infer that every parameter carrying the flag was edited
 - reboot remains a separately reviewed tracked command; reconnect and fresh
   observations, not command acceptance, establish its follow-up state
-- keep repeatable fleet policies in repo-backed profiles instead of relying on
-  ad hoc CSVs or one-off manual batch entry
-- profile creation/edit/save-new remains repo-managed; the browser is
-  currently for review, diff, apply, export, and tracked runtime operations
+- keep operator-authored parameter files in **Profiles → Project profiles**. Export one as typed MDS JSON or move the collection in a project backup. [Save or transfer a profile](guides/px4-parameter-operator.md#save-or-transfer-a-project-profile)
 
 ## Storage Layout
 
 - live fleet config remains in root `config*.json` / `swarm*.json`
-- reviewed PX4 parameter profiles live in `resources/px4_param_profiles/`
+- the station stores authored profiles as versioned `px4-parameter-profile` resources in the mode’s project catalog
+- the default template directory is `resources/px4_param_profiles/`
 - `mds_multidrone_field_baseline.json` is the reviewed multidrone field profile
   with diff/readback/audit semantics
 - generated mission outputs belong under `shapes/` or `shapes_sitl/`, not in

@@ -74,8 +74,9 @@ Keep these ephemeral or gitignored unless a workflow explicitly promotes them.
 
 ## PX4 Parameters Specific Rules
 
-- approved fleet baselines belong in `resources/px4_param_profiles/`
-- the operator-facing browser workflow is:
+- the software ships template baselines in `resources/px4_param_profiles/`
+- **PX4 Params → Profiles** saves authored copies in the current project. **Export JSON** transfers an individual profile. A full project backup includes all current authored profiles. [Profile guide](px4-parameter-operator.md#save-or-transfer-a-project-profile)
+- the file-backed template workflow is:
   - review profile
   - compare against a selected drone snapshot
   - apply in `Batch`

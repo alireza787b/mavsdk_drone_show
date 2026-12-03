@@ -1,6 +1,12 @@
 import { buildMdsParameterProfileFile } from './px4ParameterProfiles';
 
 describe('px4ParameterProfiles', () => {
+  it('preserves an omitted or explicitly empty description across export', () => {
+    const profile = { profile_id: 'sample', name: 'Sample', entries: [] };
+    expect(JSON.parse(buildMdsParameterProfileFile(profile).text)).not.toHaveProperty('description');
+    expect(JSON.parse(buildMdsParameterProfileFile({ ...profile, description: '' }).text).description).toBe('');
+  });
+
   it('builds a typed MDS profile export bundle', () => {
     const result = buildMdsParameterProfileFile({
       profile_id: 'fleet_geofence_guardrail',

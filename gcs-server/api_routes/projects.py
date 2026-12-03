@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from auth_runtime import require_admin_request
 from api_routes.project_bundle_transfer import add_bundle_transfer_routes
+from api_routes.project_parameter_profiles import add_parameter_profile_routes
 from api_routes.project_library_review import add_library_review_routes
 from api_routes.project_station_snapshot import station_snapshot_router
 from api_routes.project_request_body import read_project_body
@@ -145,6 +146,7 @@ def create_project_router(deps) -> APIRouter:
     ))
     add_workspace_routes(router, deps=deps, actor=_actor, service=lambda: _service(deps), read_body=_body)
     add_receiver_settings_routes(router, deps, _actor, _body)
+    add_parameter_profile_routes(router, actor=_actor, service=lambda: _service(deps))
     add_settings_preset_routes(
         router, actor=_actor, service=lambda: _service(deps), read_body=_body,
         gcs_settings=lambda: getattr(getattr(deps, "background_services", None), "gcs_settings", {}),

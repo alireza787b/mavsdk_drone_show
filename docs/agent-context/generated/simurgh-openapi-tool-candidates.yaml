@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 270
+candidate_count: 273
 candidates:
 - callable: false
   classification:
@@ -6025,6 +6025,78 @@ candidates:
     review_reasons:
     - private project configuration and backups managed from the dashboard
   has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.current.parameter.profiles
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/ProjectProfileList'
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: list_parameter_profiles_api_v1_system_projects_current_parameter_profiles_get
+    path: /api/v1/system/projects/current/parameter-profiles
+    summary: List Parameter Profiles
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project configuration and backups managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.current.parameter.profiles.by.profile.id
+  parameters:
+  - description: ''
+    in: path
+    name: profile_id
+    required: true
+    schema:
+      pattern: ^[a-z0-9][a-z0-9_.-]{0,79}$
+      title: Profile Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/ProjectProfileDetail'
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: get_parameter_profile_api_v1_system_projects_current_parameter_profiles__profile_id__get
+    path: /api/v1/system/projects/current/parameter-profiles/{profile_id}
+    summary: Get Parameter Profile
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project configuration and backups managed from the dashboard
+  has_request_body: false
   id: candidate.gcs.get.api.v1.system.projects.current.settings.preset
   parameters:
   - description: ''
@@ -10823,6 +10895,48 @@ candidates:
     - private project configuration and backups managed from the dashboard
     - request_body_present
   has_request_body: true
+  id: candidate.gcs.put.api.v1.system.projects.current.parameter.profiles.by.profile.id
+  parameters:
+  - description: ''
+    in: path
+    name: profile_id
+    required: true
+    schema:
+      pattern: ^[a-z0-9][a-z0-9_.-]{0,79}$
+      title: Profile Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/ProjectProfileDetail'
+  review_status: needs_review
+  source:
+    method: PUT
+    operation_id: save_parameter_profile_api_v1_system_projects_current_parameter_profiles__profile_id__put
+    path: /api/v1/system/projects/current/parameter-profiles/{profile_id}
+    summary: Save Parameter Profile
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - private project configuration and backups managed from the dashboard
+    - request_body_present
+  has_request_body: true
   id: candidate.gcs.put.api.v1.system.projects.current.settings.preset
   parameters:
   - description: ''
@@ -10907,7 +11021,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 9f19e7f8521508240ba637a56657809e9fcb94424745fc22a278be1561981c0f
+  openapi_sha256: c0bfccfde170866ae77dcc198640c53a78ac93f238e2b3a4f5d82ba10e460a51
   title: GCS Server API
   version: '5.5'
 summary:

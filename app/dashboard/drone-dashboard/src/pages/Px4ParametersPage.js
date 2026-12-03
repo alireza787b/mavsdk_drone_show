@@ -11,6 +11,7 @@ import useParameterWorkspace, { parameterError } from '../features/px4-parameter
 import ActionReview, { buildActionStorageKey, readPendingAction, readPendingActions } from '../features/fleet-overview/ActionReview';
 import ParameterBrowser from '../components/px4/ParameterBrowser';
 import Px4ParamInspector from '../components/px4/Px4ParamInspector';
+import ProjectParameterProfiles from '../components/px4/ProjectParameterProfiles';
 import Px4ParamProfilePanel from '../components/px4/Px4ParamProfilePanel';
 import ParameterReview, { describeAircraft } from '../components/px4/ParameterReview';
 import ParameterActivity from '../components/px4/ParameterActivity';
@@ -33,6 +34,8 @@ function ParameterWorkspace({ context, runtimeMode }) {
   const [tab, setTab] = useState('parameters'), [viewId, setViewId] = useState('');
   const [chooser, setChooser] = useState(false), [manual, setManual] = useState(false), [reviewOpen, setReviewOpen] = useState(false);
   const [inspectedKey, setInspectedKey] = useState(''), [inspectorOpen, setInspectorOpen] = useState(false);
+  const [library, setLibrary] = useState('project');
+  const archiveOpen = tab === 'profiles' && library === 'project';
   const [profileId, setProfileId] = useState(''), [profile, setProfile] = useState(null), [profileBusy, setProfileBusy] = useState(false);
   const [profileDiff, setProfileDiff] = useState(null), [compareBusy, setCompareBusy] = useState(false);
   const [fileBusy, setFileBusy] = useState(false), [notice, setNotice] = useState(null), [reboot, setReboot] = useState(null);
@@ -113,7 +116,7 @@ function ParameterWorkspace({ context, runtimeMode }) {
     status={<span className="px4-runtime">{runtimeMode.toUpperCase()}</span>}>
     <div className="px4-workspace-tabs" role="tablist" aria-label="Parameter workspace">{['parameters', 'profiles'].map(key => <button key={key} type="button" role="tab" id={`px4-tab-${key}`}
       aria-controls={`px4-panel-${key}`} aria-selected={tab === key} onClick={() => setTab(key)}>{key === 'parameters' ? 'Parameters' : 'Profiles'}</button>)}</div>
-    <section className="px4-identity-strip" aria-label="Viewed aircraft">
+    {!archiveOpen && <section className="px4-identity-strip" aria-label="Viewed aircraft">
       <div className="px4-viewed-aircraft"><span className="px4-muted">Viewing</span><button type="button" className="operator-button operator-button--ghost" aria-label="Choose aircraft" onClick={() => setChooser(true)}>{viewId ? describeAircraft(resources.aircraft, viewId) : 'Choose aircraft'} ▾</button>
         {viewId && <span>{aircraft?.runtime.label || 'Identity unavailable'}</span>}</div>
       <span className={snapshotState(snapshot?.snapshot, resources.now) === 'Snapshot stale' ? 'px4-stale' : 'px4-muted'} title={snapshotAge(snapshot?.snapshot, resources.now)}>{snapshotState(snapshot?.snapshot, resources.now)}</span>
@@ -125,32 +128,36 @@ function ParameterWorkspace({ context, runtimeMode }) {
           <button key="reboot" type="button" className="operator-button operator-button--ghost" disabled={rebootBlocked} title={rebootBlocked ? 'Requires a linked, disarmed aircraft and known runtime mode.' : undefined} onClick={() => openReboot()}>Reboot PX4</button>,
         ]} />
       <input ref={fileInput} type="file" accept=".params,.txt,.tsv,.csv" aria-label="Import QGC parameter file" className="px4-hidden-input" onChange={importFile} />
-    </section>
-    {resources.error && <OperatorNotice tone="warning" title="Fleet evidence unavailable">Last observations are aging. Parameter snapshots have their own freshness.</OperatorNotice>}
-    {workspace.snapshotError && <OperatorNotice tone="warning" title="Snapshot refresh failed">{workspace.snapshotError}</OperatorNotice>}
-    {resources.policyError && <OperatorNotice tone="warning" title="Write policy unavailable">Inspection remains available.</OperatorNotice>}
+    </section>}
+    {!archiveOpen && resources.error && <OperatorNotice tone="warning" title="Fleet evidence unavailable">Last observations are aging. Parameter snapshots have their own freshness.</OperatorNotice>}
+    {!archiveOpen && workspace.snapshotError && <OperatorNotice tone="warning" title="Snapshot refresh failed">{workspace.snapshotError}</OperatorNotice>}
+    {!archiveOpen && resources.policyError && <OperatorNotice tone="warning" title="Write policy unavailable">Inspection remains available.</OperatorNotice>}
     {notice && <OperatorNotice tone={notice.tone} title={notice.title} action={<button type="button" className="operator-button operator-button--ghost" onClick={() => setNotice(null)}>Dismiss</button>}>{notice.detail}</OperatorNotice>}
     {workspace.error && !reviewOpen && <OperatorNotice tone="warning" title="Draft unchanged">{workspace.error}</OperatorNotice>}
     <section id={`px4-panel-${tab}`} role="tabpanel" aria-labelledby={`px4-tab-${tab}`}>
       {tab === 'parameters' ? <ParameterBrowser rows={snapshot?.rows || []} busy={workspace.snapshotBusy} selectedKey={inspectedKey}
         aircraftId={viewId} readError={workspace.snapshotError} onRefresh={workspace.refresh}
         sessionChanges={workspace.sessionChanges} onInspect={entry => { setInspectedKey(parameterKey(entry)); setInspectorOpen(true); }} />
-        : <><div className="px4-profile-toolbar"><label>Profile<select aria-label="Saved PX4 profile" value={profileId} onChange={event => setProfileId(event.target.value)}><option value="">Choose profile…</option>{resources.profiles.map(item => <option key={item.profile_id} value={item.profile_id}>{item.name}</option>)}</select></label>
+        : <><div className="px4-library-switch"><label>Profile library<select value={library} onChange={event => setLibrary(event.target.value)}>
+            <option value="project">Project profiles</option><option value="templates">Station templates</option></select></label></div>
+          <ProjectParameterProfiles onExport={item => download(buildMdsParameterProfileFile(item))} onShowProject={() => setLibrary('project')}
+            renderTemplates={archiveOpen ? null : copyToProject => <><div className="px4-profile-toolbar"><label>Profile<select aria-label="Saved PX4 profile" value={profileId} onChange={event => setProfileId(event.target.value)}><option value="">Choose profile…</option>{resources.profiles.map(item => <option key={item.profile_id} value={item.profile_id}>{item.name}</option>)}</select></label>
           {resources.profilesError && <span>Profile library unavailable.</span>}</div>
           <Px4ParamProfilePanel profile={profile} loading={profileBusy} compareTargetLabel={viewId && snapshot ? describeAircraft(resources.aircraft, viewId) : ''}
             compareResult={profileDiff} compareLoading={compareBusy} onPreviewDiff={compareProfile}
             onReview={() => stage({ title: profile.name, source: 'mds_profile', profileId: profile.profile_id, entries: profile.entries, hwIds: [], excludedHwIds: [] })}
-            onExportProfile={() => download(buildMdsParameterProfileFile(profile))} /></>}
+            onCopyToProject={copyToProject && (() => copyToProject(profile))}
+            onExportProfile={() => download(buildMdsParameterProfileFile(profile))} /></>} /></>}
     </section>
-    {snapshot && <details className="px4-source-details"><summary>Snapshot & reference</summary><dl className="px4-facts"><dt>Fetched</dt><dd>{snapshotAge(snapshot.snapshot, resources.now)}</dd>
+    {!archiveOpen && snapshot && <details className="px4-source-details"><summary>Snapshot & reference</summary><dl className="px4-facts"><dt>Fetched</dt><dd>{snapshotAge(snapshot.snapshot, resources.now)}</dd>
       <dt>Source</dt><dd>Aircraft H{snapshot.snapshot.hw_id} · Component {snapshot.snapshot.component_id}</dd><dt>Metadata</dt><dd>{String(snapshot.snapshot.metadata_quality || 'unknown').replace(/_/g, ' ')}</dd>
       <dt>PX4 reference</dt><dd>{resources.policy?.docs?.version || 'Unknown version'}</dd><dt>Write policy</dt><dd>{resources.policy ? resources.policy.mutations?.require_disarmed ? 'Disarmed required' : 'Native policy' : 'Unavailable'}</dd></dl>
       {snapshot.snapshot.metadata_warning && <p>{snapshot.snapshot.metadata_warning}</p>}</details>}
-    <ParameterActivity receipts={workspace.receipts} aircraft={resources.aircraft} onLookup={workspace.lookup} storageError={workspace.storageError} />
+    {!archiveOpen && <ParameterActivity receipts={workspace.receipts} aircraft={resources.aircraft} onLookup={workspace.lookup} storageError={workspace.storageError} />}
     {!!pendingReboots.length && <details className="px4-activity"><summary>Unconfirmed PX4 reboot · {pendingReboots.length}</summary>{pendingReboots.map(item => <button type="button" key={item.storageKey} className="operator-button operator-button--ghost" onClick={() => openReboot(item)}>Check reboot · {item.command.target_drone_ids.map(id => `H${id}`).join(', ')}</button>)}</details>}
-    <footer className="px4-draft-rail" aria-label="Parameter draft">{workspace.draft ? <><span>{workspace.draft.entries.length} proposed · {workspace.draft.hwIds.length} targets · {workspace.draft.title}</span>
+    {(!archiveOpen || workspace.draft) && <footer className="px4-draft-rail" aria-label="Parameter draft">{workspace.draft ? <><span>{workspace.draft.entries.length} proposed · {workspace.draft.hwIds.length} targets · {workspace.draft.title}</span>
       <button type="button" className="operator-button operator-button--primary" onClick={() => setReviewOpen(true)}>Review changes</button>
-      <button type="button" className="operator-button operator-button--ghost" onClick={workspace.discard}>Discard draft</button></> : <span>No pending changes</span>}</footer>
+      <button type="button" className="operator-button operator-button--ghost" onClick={workspace.discard}>Discard draft</button></> : <span>No pending changes</span>}</footer>}
     {chooser && <AircraftChooser aircraft={resources.aircraft} selectedId={viewId} onChoose={chooseAircraft} onClose={() => setChooser(false)} />}
     {manual && <ManualParameterEntry componentIds={resources.policy?.mutations?.supported_component_ids || [1]} onClose={() => setManual(false)}
       onStage={entry => stage({ title: 'Manual change', source: 'manual', entries: [entry], hwIds: [], excludedHwIds: [] })} />}
