@@ -158,6 +158,10 @@ see SSIDs, profile IDs, priority, disabled/autoconnect posture, and password
 state values such as `stored`, `missing`, `external file`, or `redacted`.
 Operators must not see raw passwords or local secret-file paths.
 
+Open the node details to compare **Station policy** with **Last companion report**.
+**Inherited** means the station has no saved choice. **Unknown** means the
+companion did not report a policy. Check **Presence** for the last contact time.
+
 `local_extra` drift in Wi-Fi `fleet-merge` means the node has local profiles in
 addition to the repo baseline. Fleet Ops keeps those profiles because they may
 be field/emergency connectivity. To make a connected drone the new baseline,

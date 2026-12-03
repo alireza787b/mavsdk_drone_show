@@ -60,6 +60,8 @@ def test_fleet_sidecar_table_uses_last_known_runtime(monkeypatch, tmp_path):
     assert row["hw_id"] == "1"
     assert row["service_state"] == "active"
     assert row["mode"] == "fleet-merge"
+    assert row["station_policy_mode"] is None
+    assert row["reported_policy_mode"] == "fleet-merge"
     assert row["desired_hash"] == "desiredhash"
     assert row["local_hash"] == "localhash"
     assert row["drift_state"] == "in_sync"
@@ -237,7 +239,19 @@ def test_policy_apply_persists_selected_mode(monkeypatch, tmp_path):
 
     table = client.get("/api/v1/fleet/sidecars/smart-wifi-manager")
     assert table.status_code == 200
-    assert table.json()["rows"][0]["mode"] == "observe"
+    row = table.json()["rows"][0]
+    assert row["mode"] == "observe"
+    assert row["station_policy_mode"] == "observe"
+    assert row["reported_policy_mode"] == "fleet-merge"
+
+
+def test_missing_companion_policy_is_unknown(monkeypatch, tmp_path):
+    deps = _make_deps(tmp_path)
+    deps.git_status_data_all_drones.clear()
+    row = _client(deps, monkeypatch).get("/api/v1/fleet/sidecars/smart-wifi-manager").json()["rows"][0]
+    assert row["mode"] == "fleet-merge"
+    assert row["station_policy_mode"] is None
+    assert row["reported_policy_mode"] is None
 
 
 def test_reconcile_dry_run_rejects_caller_supplied_baseline(monkeypatch, tmp_path):

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import FleetOpsSidecarPage, { MAVLINK_SIDECAR_CONFIG, SMART_WIFI_SIDECAR_CONFIG } from './FleetOpsSidecarPage';
 import {
   applyFleetSidecarReconcileResponse,
@@ -44,6 +44,8 @@ const wifiTable = {
       service_state: 'active',
       installed_ref: 'v2.1.11',
       mode: 'fleet-merge',
+      station_policy_mode: 'fleet-merge',
+      reported_policy_mode: 'observe',
       profile_source: 'node-local',
       desired_hash: 'abcdef1234567890',
       local_hash: 'abcdef1234567890',
@@ -175,6 +177,11 @@ describe('FleetOpsSidecarPage', () => {
     expect(screen.getByRole('dialog', { name: /node wi-fi profile: P1\|H1/i })).toBeInTheDocument();
     expect(screen.getByText('Pos ID')).toBeInTheDocument();
     expect(screen.getByText('HW ID')).toBeInTheDocument();
+    const details = within(screen.getByRole('dialog'));
+    expect(details.getByText('Station policy')).toBeInTheDocument();
+    expect(details.getByText('fleet-merge')).toBeInTheDocument();
+    expect(details.getByText('Last companion report')).toBeInTheDocument();
+    expect(details.getByText('observe')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /open P1\|H1 wi-fi manager dashboard/i })[0]).toHaveAttribute(
       'href',
       'http://198.51.100.11:9080/'

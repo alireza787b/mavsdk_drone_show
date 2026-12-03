@@ -1,5 +1,5 @@
 {
-  "chunk_count": 934,
+  "chunk_count": 935,
   "chunks": [
     {
       "audience": "developer",
@@ -3511,7 +3511,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "ed00ba00b471aee75d108546039749605a76281af6f0e827932d722c80c5b218",
+      "content_hash": "3ea737f385c437ff13537279c65de7dbf6850376c4c9863045d93ce1dff727ed",
       "heading": "Connectivity",
       "id": "mds.fleet_ops:008-02-connectivity",
       "links": [],
@@ -3524,7 +3524,7 @@
         "fleet",
         "operations"
       ],
-      "text": "`local_extra` drift in Wi-Fi `fleet-merge` means the node has local profiles in\naddition to the repo baseline. Fleet Ops keeps those profiles because they may\nbe field/emergency connectivity. To make a connected drone the new baseline,\nopen its redacted node summary, promote a sanitized reference draft, review the\ndraft with the operator, commit the approved baseline to\n`config/fleet-profiles/smart-wifi-manager/config.json`, then run reconcile\npreview and apply for selected drones. Do not copy raw passwords from node\nprofiles into docs, tickets, public repos, or screenshots.\n\nFleet Ops MAVLink profile controls live at `/fleet-ops/mavlink` and use the\nsame operator model. The fleet baseline owns shared endpoint policy; hardware\nsource settings such as UART device, baud, UDP input source, and PX4 port stay\nnode-local unless an operator deliberately changes them through node-local\nMAVLink Anywhere tooling.\n\nThe MAVLink detail view shows Pos ID and HW ID as separate fields, sanitized\nnode-local input sources, node MAVLink endpoint differences, and the repo\nMAVLink endpoint baseline, with a compact MAVLink Anywhere dashboard icon near\nthe node facts. Exact baseline matches are hidden from the node-difference\nsection; changed same-name endpoints remain visible. The dashboard icon links to\nthe board-local MAVLink Anywhere dashboard on that node's sidecar port. This is\nfor quick operator inspection; SITL routing remains separate and real-node\nhardware sources are not overwritten by `fleet-merge`.\n\nPromote Draft generates a sanitized reference draft only. It does not replace a\nrepo baseline or alter any node profile.",
+      "text": "Open the node details to compare **Station policy** with **Last companion report**.\n**Inherited** means the station has no saved choice. **Unknown** means the\ncompanion did not report a policy. Check **Presence** for the last contact time.\n\n`local_extra` drift in Wi-Fi `fleet-merge` means the node has local profiles in\naddition to the repo baseline. Fleet Ops keeps those profiles because they may\nbe field/emergency connectivity. To make a connected drone the new baseline,\nopen its redacted node summary, promote a sanitized reference draft, review the\ndraft with the operator, commit the approved baseline to\n`config/fleet-profiles/smart-wifi-manager/config.json`, then run reconcile\npreview and apply for selected drones. Do not copy raw passwords from node\nprofiles into docs, tickets, public repos, or screenshots.\n\nFleet Ops MAVLink profile controls live at `/fleet-ops/mavlink` and use the\nsame operator model. The fleet baseline owns shared endpoint policy; hardware\nsource settings such as UART device, baud, UDP input source, and PX4 port stay\nnode-local unless an operator deliberately changes them through node-local\nMAVLink Anywhere tooling.\n\nThe MAVLink detail view shows Pos ID and HW ID as separate fields, sanitized\nnode-local input sources, node MAVLink endpoint differences, and the repo\nMAVLink endpoint baseline, with a compact MAVLink Anywhere dashboard icon near\nthe node facts. Exact baseline matches are hidden from the node-difference\nsection; changed same-name endpoints remain visible. The dashboard icon links to\nthe board-local MAVLink Anywhere dashboard on that node's sidecar port. This is\nfor quick operator inspection; SITL routing remains separate and real-node\nhardware sources are not overwritten by `fleet-merge`.\n\nPromote Draft generates a sanitized reference draft only. It does not replace a\nrepo baseline or alter any node profile.",
       "title": "Fleet Ops guide"
     },
     {
@@ -6803,9 +6803,28 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
+      "content_hash": "792f4e3d848407ca9c72afdb94318eea96a11d27bcc070bc9aba6d4080dfc34f",
+      "heading": "Recover connectivity records",
+      "id": "mds.station_recovery:003-01-recover-connectivity-records",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/station-recovery.md",
+      "resource_id": "mds.station_recovery",
+      "route_hint": null,
+      "summary": "Back up and verify station-owned project data, enrolled identities, access, settings assignments and retained ULogs.",
+      "tags": [
+        "project",
+        "recovery"
+      ],
+      "text": "### Recover connectivity records\n\nInclude the GCS's effective Fleet Ops reference files and `data/fleet-sidecar-policy/`\nfrom its software checkout in the protected backup. Fleet Ops searches\n`config/fleet-profiles/`, `fleet_profiles/`, then the sidecar's packaged\ndeployment profile. Save the selected site-specific reference and the policy\nfiles before replacing the software. After restore, open **Fleet Ops** and\ncompare the baseline hash and saved policy with the source.\n\nEach companion owns its installed profile, service settings and secrets.\nResolve its actual Smart Wi-Fi Manager configuration and MAVLink Router\nconfiguration paths, along with `/etc/mds/local.env` and any referenced\ncredentials. Review absolute paths when restoring to a different layout.\nRestore secret files with their original access restrictions or provision new\ncredentials through the receiving installation. Verify the destination can read\nthe binding before reconnecting it. **Mission Config → Backup** transfers the\nproject and its assets. Connectivity records and credentials travel through\nthis protected recovery workflow.",
+      "title": "Recover a ground station"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "content_hash": "7e6025bd30b1d422c343a93ff119a806d4b3a96f5ba9438e30f31930fc1b6030",
       "heading": "Recover installed shows",
-      "id": "mds.station_recovery:003-01-recover-installed-shows",
+      "id": "mds.station_recovery:004-01-recover-installed-shows",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
@@ -6824,7 +6843,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "content_hash": "e08c3fb2f24432cf903b2d9f45ceecaff12ce0400926587022a6e4b458b0de4e",
       "heading": "Recover space from older show installations",
-      "id": "mds.station_recovery:004-01-recover-space-from-older-show-installations",
+      "id": "mds.station_recovery:005-01-recover-space-from-older-show-installations",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
@@ -6843,7 +6862,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "content_hash": "9cdfa6086cf674ac0e95d2987d8d8bbae3da531019784ed303648f9798d2db52",
       "heading": "Restore and verify",
-      "id": "mds.station_recovery:005-01-restore-and-verify",
+      "id": "mds.station_recovery:006-01-restore-and-verify",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
@@ -9838,7 +9857,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "2600ef0e8617209611942d929d89cce9c5ffb3d629a26113a38a2fbde08f967c",
+      "content_hash": "8c701c3a209a61d53dd9ef6fdee3ddbacfa22b31f58cbf504f6ec1b69604aade",
       "heading": "`GET /api/v1/fleet/sidecars/{sidecar}`",
       "id": "mds.gcs_api:121-01-get-api-v1-fleet-sidecars-sidecar",
       "links": [],
@@ -9851,7 +9870,7 @@
         "api",
         "gcs"
       ],
-      "text": "#### `GET /api/v1/fleet/sidecars/{sidecar}`\nReturn one sidecar table. `{sidecar}` is `smart-wifi-manager` or\n`mavlink-anywhere`.\n\nEach row includes:\n\n- drone identity and last-known presence\n- service state and installed ref\n- policy mode\n- profile source\n- desired, local, and applied hashes\n- drift state\n- profile/endpoint count\n- dashboard link metadata\n- last apply result\n- `profiles` for sanitized Smart Wi-Fi node-local profiles when reported\n- `sources` and `endpoints` for sanitized MAVLink node-local input sources and\n route endpoints when reported",
+      "text": "#### `GET /api/v1/fleet/sidecars/{sidecar}`\nReturn one sidecar table. `{sidecar}` is `smart-wifi-manager` or\n`mavlink-anywhere`.\n\nEach row includes:\n\n- drone identity and last-known presence\n- service state and installed ref\n- `mode` for the table’s selected policy, preferring the saved station choice, then the companion report, then the sidecar default\n- `station_policy_mode` for the saved station choice and `reported_policy_mode` for the last companion policy report. Each can be null when absent. Check presence separately for recency.\n- profile source\n- desired, local, and applied hashes\n- drift state\n- profile/endpoint count\n- dashboard link metadata\n- last apply result\n- `profiles` for sanitized Smart Wi-Fi node-local profiles when reported\n- `sources` and `endpoints` for sanitized MAVLink node-local input sources and\n route endpoints when reported",
       "title": "GCS API server guide"
     },
     {
@@ -18500,7 +18519,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "chunk_count": 12,
-      "content_hash": "569a541d059144b56ccbf67df3fb4b0382b01ba606749c6d093650ccc9dd4394",
+      "content_hash": "79776abeb71f67396dba0b8df814e0eb667105e2959c7e82568c359c91fbf08b",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -18564,8 +18583,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
-      "chunk_count": 6,
-      "content_hash": "ccf7bbd5b506ccb7c82d78d5fecdcb0829608c8db333abc42c2153924b5a7e75",
+      "chunk_count": 7,
+      "content_hash": "56e06eb9f641d76d9a0e05ccdb8436045a0a45ebf6d5d16d04d2b3bd420f2e00",
       "id": "mds.station_recovery",
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
@@ -18614,7 +18633,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 175,
-      "content_hash": "2f4600a1b2e0a259fafd82de8bf00003283a564bde9e4513dad880ed3cc31ae5",
+      "content_hash": "3bd8952aa393b1a7fc761e228753ac563febc6333db20e6ad5e3d489c74703cc",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",

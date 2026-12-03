@@ -2333,7 +2333,8 @@ Each row includes:
 
 - drone identity and last-known presence
 - service state and installed ref
-- policy mode
+- `mode` for the table’s selected policy, preferring the saved station choice, then the companion report, then the sidecar default
+- `station_policy_mode` for the saved station choice and `reported_policy_mode` for the last companion policy report. Each can be null when absent. Check presence separately for recency.
 - profile source
 - desired, local, and applied hashes
 - drift state

@@ -556,7 +556,10 @@ function SidecarProfileDialog({ config, table, dialog, closeDialog }) {
             ['Presence', `${dialog.row.presence?.state || 'unknown'} (${formatAge(dialog.row.presence)})`],
             ['Service', dialog.row.service_state],
             ['Installed ref', installedRefLabel(dialog.row.installed_ref)],
-            ['Mode', dialog.row.mode],
+            ...('reported_policy_mode' in dialog.row ? [
+              ['Station policy', dialog.row.station_policy_mode || 'Inherited'],
+              ['Last companion report', dialog.row.reported_policy_mode || 'Unknown'],
+            ] : [['Mode', dialog.row.mode]]),
             ['Profile source', dialog.row.profile_source],
             ['Desired hash', shortHash(dialog.row.desired_hash)],
             ['Local/applied hash', shortHash(dialog.row.local_hash || dialog.row.applied_hash)],

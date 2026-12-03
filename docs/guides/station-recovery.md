@@ -18,6 +18,25 @@ Use a **project ZIP** to take a design to another station. Use a **private stati
 | Site-specific feature data | Check `shapes/` and `shapes_sitl/` for installed shows, custom paths and previews, generated trajectory packages and planner sessions. Resolve any shared SITL trajectory mount. Follow `MDS_QUICKSCOUT_DB_PATH` and `MDS_AGENT_ASSISTANT_HISTORY_FILE`. Fresh managed stations bind both under the external runtime. With a key absent on an older station, its history defaults to the checkout’s `runtime_data`. [History locations and relocation](runtime-config-sources.md#quickscout-and-simurgh-history) Include the actual writable targets in use. |
 | Deployment and connectivity | Keep the local service definitions and drop-ins, installer state, reverse proxy and TLS configuration, and network, VPN or Git credential references. Follow the provider's recovery procedure for machine-bound credentials. Record any new enrollment the replacement will need. |
 
+### Recover connectivity records
+
+Include the GCS's effective Fleet Ops reference files and `data/fleet-sidecar-policy/`
+from its software checkout in the protected backup. Fleet Ops searches
+`config/fleet-profiles/`, `fleet_profiles/`, then the sidecar's packaged
+deployment profile. Save the selected site-specific reference and the policy
+files before replacing the software. After restore, open **Fleet Ops** and
+compare the baseline hash and saved policy with the source.
+
+Each companion owns its installed profile, service settings and secrets.
+Resolve its actual Smart Wi-Fi Manager configuration and MAVLink Router
+configuration paths, along with `/etc/mds/local.env` and any referenced
+credentials. Review absolute paths when restoring to a different layout.
+Restore secret files with their original access restrictions or provision new
+credentials through the receiving installation. Verify the destination can read
+the binding before reconnecting it. **Mission Config → Backup** transfers the
+project and its assets. Connectivity records and credentials travel through
+this protected recovery workflow.
+
 ## Recover installed shows
 
 Include the mode’s project catalog and its entire asset root in the same stopped snapshot. The catalog selects the current and previous packages under `assets/station-custom-show/`. Each package holds the CSV and its available previews. Before the first reviewed installation, the station reads its legacy shapes directory. Include that directory when backing up an existing installation. A project ZIP transfers the editable design. The receiving station chooses which copy to install.

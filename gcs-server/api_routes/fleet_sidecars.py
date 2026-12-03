@@ -421,7 +421,14 @@ def _build_sidecar_table(deps: Any, sidecar: str) -> dict[str, Any]:
         hw_id = str(drone.get("hw_id"))
         raw_status = git_data.get(hw_id, {})
         runtime = raw_status.get(runtime_key) if isinstance(raw_status.get(runtime_key), dict) else {}
-        policy_mode = ((policy_state.get("node_modes") or {}).get(hw_id) or {}).get("mode")
+        station_mode = _normalize_sidecar_mode(
+            ((policy_state.get("node_modes") or {}).get(hw_id) or {}).get("mode"),
+            default=None,
+            sidecar=sidecar,
+        )
+        reported_mode = _normalize_sidecar_mode(
+            runtime.get("mode") or runtime.get("management_mode"), default=None, sidecar=sidecar,
+        )
         heartbeat = heartbeats.get(hw_id, {})
         dashboard = _dashboard_for_node(sidecar, drone, runtime)
         profile_summary = runtime.get("profile_summary") if isinstance(runtime.get("profile_summary"), dict) else {}
@@ -438,14 +445,9 @@ def _build_sidecar_table(deps: Any, sidecar: str) -> dict[str, Any]:
                 or runtime.get("status")
                 or ("unreachable" if not runtime else "unknown"),
                 "installed_ref": runtime.get("installed_ref") or runtime.get("ref"),
-                "mode": _normalize_sidecar_mode(
-                    policy_mode
-                    or runtime.get("mode")
-                    or runtime.get("management_mode")
-                    or definition["default_mode"],
-                    default=definition["default_mode"],
-                    sidecar=sidecar,
-                ),
+                "mode": station_mode or reported_mode or definition["default_mode"],
+                "station_policy_mode": station_mode,
+                "reported_policy_mode": reported_mode,
                 "profile_source": runtime.get("profile_source") or profile_summary.get("source"),
                 "desired_hash": runtime.get("desired_hash") or runtime.get("desired_config_hash"),
                 "applied_hash": runtime.get("applied_hash") or runtime.get("applied_config_hash"),
@@ -471,7 +473,7 @@ def _build_sidecar_table(deps: Any, sidecar: str) -> dict[str, Any]:
     }
 
 
-def _normalize_sidecar_mode(mode: Any, *, default: str, sidecar: str) -> str:
+def _normalize_sidecar_mode(mode: Any, *, default: str | None, sidecar: str) -> str | None:
     normalized = str(mode or "").strip().lower()
     aliases = {
         "manage": "fleet-merge",

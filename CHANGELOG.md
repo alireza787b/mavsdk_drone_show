@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Fleet Ops sidecar details show the saved station policy and last companion report separately. The station recovery guide identifies the connectivity files to back up.
+
 - PX4 Params saves authored parameter profiles in the current project. Operators can transfer a single profile as typed JSON or restore the collection with a project backup.
 
 - Fleet Settings keeps the reviewed preset visible when refreshing the receiver’s saved and running values after a service restart or an interrupted save.
