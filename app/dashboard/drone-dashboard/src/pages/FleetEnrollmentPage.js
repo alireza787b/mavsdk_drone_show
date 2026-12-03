@@ -10,6 +10,7 @@ import {
   FaExclamationTriangle,
   FaPauseCircle,
   FaPlus,
+  FaNetworkWired,
   FaRedoAlt,
   FaSatelliteDish,
   FaSyncAlt,
@@ -149,12 +150,20 @@ function buildCandidateSearchBlob(candidate) {
     .toLowerCase();
 }
 
+function hasAddressChange(candidate) {
+  return candidate?.registration_state === 'accepted' && Boolean(candidate.endpoint_report?.addresses?.length);
+}
+
+function needsReview(candidate) {
+  return ACTIVE_STATE_SET.has(candidate.registration_state) || hasAddressChange(candidate);
+}
+
 function filterCandidateByState(candidate, stateFilter) {
   if (stateFilter === 'all') {
     return true;
   }
   if (stateFilter === 'active') {
-    return ACTIVE_STATE_SET.has(candidate.registration_state);
+    return needsReview(candidate);
   }
   return candidate.registration_state === stateFilter;
 }
@@ -198,10 +207,10 @@ function EnrollmentNotice({ notice }) {
   );
 }
 
-function CandidateStatePill({ state }) {
+function CandidateStatePill({ state, addressChanged }) {
   return (
-    <StatusBadge tone={formatCandidateStateTone(state)} className="fleet-enrollment-state-pill">
-      {formatCandidateStateLabel(state)}
+    <StatusBadge tone={addressChanged ? 'info' : formatCandidateStateTone(state)} className="fleet-enrollment-state-pill">
+      {addressChanged ? 'Address review' : formatCandidateStateLabel(state)}
     </StatusBadge>
   );
 }
@@ -356,7 +365,7 @@ function EnrollmentQueue({ scope }) {
       superseded: 0,
     };
     allCandidates.forEach((candidate) => {
-      if (ACTIVE_STATE_SET.has(candidate.registration_state)) {
+      if (needsReview(candidate)) {
         counts.active += 1;
       }
       counts[candidate.registration_state] = (counts[candidate.registration_state] || 0) + 1;
@@ -409,6 +418,8 @@ function EnrollmentQueue({ scope }) {
     } else if (mode === 'recover') {
       setDialogState({
         address,
+        addressOnly: accepted,
+        previousAddress: matchingConfiguredDrone?.ip,
         mavlink_port: matchingConfiguredDrone?.mavlink_port ?? '',
         serial_port: matchingConfiguredDrone?.serial_port ?? '',
         baudrate: matchingConfiguredDrone?.baudrate ?? '',
@@ -462,6 +473,7 @@ function EnrollmentQueue({ scope }) {
   });
   const supportsEndpointObservation = selectedCandidate?.endpoint_observation_supported;
   const addressDraft = dialogState.address;
+  const addressOnly = dialogMode === 'recover' && dialogState.addressOnly;
   const getAddressProps = (mode, target) => ({
     configuredIp: target?.ip || (mode === 'accept' ? planned?.ip : '') || '',
     reportedIp: supportsEndpointObservation ? '' : selectedCandidate?.primary_control_ip || '',
@@ -490,7 +502,10 @@ function EnrollmentQueue({ scope }) {
   const reviewValue = sourceChanged ? { ...addressDraft, choice: '' } : addressDraft;
   const resolved = reviewValue ? resolveAddressChoice({ ...addressProps, value: reviewValue }) : {};
   const addressInvalid = !!addressDraft && (!!resolved.error || addressDraft.candidateIdentity !== candidateIdentity ||
-    (dialogMode === 'replace' && !addressTarget));
+    (dialogMode === 'replace' && !addressTarget) ||
+    (addressOnly && (!hasAddressChange(selectedCandidate) ||
+      addressTarget?.ip !== dialogState.previousAddress)));
+  const keepAddress = addressOnly && resolved.address && canonicalHost(resolved.address) === canonicalHost(addressTarget?.ip);
   const addressChoices = addressDraft && <>
     {(observationChanged || addressDraft.observationChanged) &&
       <p role="status">The selected interface address is no longer current. Choose an address again.</p>}
@@ -558,6 +573,10 @@ function EnrollmentQueue({ scope }) {
       return;
     }
 
+    if (keepAddress) {
+      closeDialog();
+      return;
+    }
     setBusy(true);
     setDialogError(null);
     setMutationNotice(null);
@@ -598,6 +617,9 @@ function EnrollmentQueue({ scope }) {
           },
           dialogState.projectReview,
         );
+      } else if (addressOnly) {
+        response = await saveEnrollment('recover', selectedCandidate.candidate_id,
+          { ip: resolved.address, ...(endpointReview && { endpoint_review: endpointReview }) });
       } else if (dialogMode === 'recover') {
         response = await saveEnrollment('recover',
           selectedCandidate.candidate_id,
@@ -626,13 +648,10 @@ function EnrollmentQueue({ scope }) {
         setRefreshTick(value => value + 1);
         return;
       }
-      if (!response) {
-        setDialogMode(null);
-        setRefreshTick(value => value + 1);
-        return;
-      }
       const responseData = response.data;
-      setMutationNotice(buildMutationNotice(responseData));
+      const notice = buildMutationNotice(responseData);
+      setMutationNotice(addressOnly ? { ...notice, title: 'Address saved' } : notice);
+      if (addressOnly) refreshFleet?.();
       setRefreshTick((value) => value + 1);
       setDialogMode(null);
       setDialogState({});
@@ -824,7 +843,7 @@ function EnrollmentQueue({ scope }) {
                     <small>{candidate.hostname || candidate.candidate_id}</small>
                   </span>
                   <span className="enrollment-row__state">
-                    <CandidateStatePill state={candidate.registration_state} />
+                    <CandidateStatePill state={candidate.registration_state} addressChanged={hasAddressChange(candidate)} />
                     <small>{[runtimeFilter === 'all' && formatRuntimeModeLabel(candidate.runtime_mode), slotHint].filter(Boolean).join(' · ')}</small>
                   </span>
                   <FaChevronRight className="enrollment-row__arrow" aria-hidden="true" />
@@ -843,7 +862,7 @@ function EnrollmentQueue({ scope }) {
                 requestAnimationFrame(() => queue.current?.querySelector('[aria-pressed="true"]')?.focus());
               }}><FaArrowLeft aria-hidden="true" /> Aircraft list</button>}
               <EnrollmentPairing candidate={selectedCandidate} definition={planned} stationRow={matchingConfiguredDrone}
-                status={<CandidateStatePill state={selectedCandidate.registration_state} />}
+                status={<CandidateStatePill state={selectedCandidate.registration_state} addressChanged={hasAddressChange(selectedCandidate)} />}
                 contact={formatHeartbeatSummary(selectedCandidate)} />
                   {selectedCandidate.registration_state === 'conflict' && selectedCandidate.conflict_reasons?.length ? (
                     <ul className="fleet-enrollment-conflict-list">
@@ -855,7 +874,9 @@ function EnrollmentQueue({ scope }) {
 
               <section className="fleet-enrollment-actions-panel">
                 {pendingHere ? null : accepted ? <div className="fleet-enrollment-actions-grid">
-                  {reviewed?.state === 'missing' && <button type="button" className="operator-button operator-button--primary" disabled={busy} onClick={finishLink}>
+                  {hasAddressChange(selectedCandidate) && matchingConfiguredDrone && <button type="button" className="operator-button operator-button--primary" disabled={busy}
+                    onClick={() => openDialog('recover')}><FaNetworkWired aria-hidden="true" /> Review address</button>}
+                  {reviewed?.state === 'missing' && <button type="button" className={hasAddressChange(selectedCandidate) ? 'operator-button' : 'operator-button operator-button--primary'} disabled={busy} onClick={finishLink}>
                     Save aircraft definition
                   </button>}
                   <Link className="operator-button" to={'/mission-config?drone=' + selectedCandidate.hw_id}>Mission Config</Link>
@@ -1018,23 +1039,23 @@ function EnrollmentQueue({ scope }) {
 
       <ActionDialog
         isOpen={dialogMode === 'recover'}
-        title={"Recover " + formatDroneLabel(selectedCandidate?.hw_id)}
-        description="Same aircraft, rebuilt companion."
+        title={(addressOnly ? 'Address · ' : 'Recover ') + formatDroneLabel(selectedCandidate?.hw_id)}
+        description={addressOnly ? undefined : 'Same aircraft, rebuilt companion.'}
         busy={busy}
         onClose={closeDialog}
         error={dialogError}
         onSubmit={handleMutation}
         confirmDisabled={addressInvalid}
-        submitLabel="Recover aircraft"
+        submitLabel={keepAddress ? 'Keep address' : addressOnly ? 'Save address' : 'Recover aircraft'}
       >
-        <div className="fleet-enrollment-guidance fleet-enrollment-guidance--subtle">
+        {!addressOnly && <div className="fleet-enrollment-guidance fleet-enrollment-guidance--subtle">
           <FaRedoAlt />
           <div>
             <strong>Recovering {matchingConfiguredDrone ? `${formatShowSlotLabel(matchingConfiguredDrone.pos_id)} · ${formatDroneLabel(matchingConfiguredDrone.hw_id)}` : formatDroneLabel(selectedCandidate?.hw_id)}</strong>
           </div>
-        </div>
+        </div>}
         {addressField}
-        <details className="fleet-enrollment-details">
+        {!addressOnly && <details className="fleet-enrollment-details">
           <summary>Connection &amp; notes</summary>
           <div className="fleet-enrollment-form-grid">
           <label>
@@ -1054,7 +1075,7 @@ function EnrollmentQueue({ scope }) {
           <span>Notes</span>
           <textarea rows="3" value={dialogState.notes ?? ''} onChange={(event) => updateDialogState('notes', event.target.value)} />
         </label>
-        </details>
+        </details>}
       </ActionDialog>
 
       <ActionDialog

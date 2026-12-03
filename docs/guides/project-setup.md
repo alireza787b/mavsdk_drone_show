@@ -41,6 +41,10 @@ Open **Enrollment** from an aircraft’s expanded row to review its detected har
 
 Enrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. For a new aircraft, the selected address becomes its project address. An existing aircraft keeps its planned project address. If this station needs a different address, Enrollment saves the local choice. To change the portable address too, edit the aircraft in Mission Config. Observed interfaces and physical bindings stay with the installation.
 
+An enrolled aircraft appears in the review queue when its latest verified interface report omits its saved IPv4 address. Open **Review address**, select a reported LAN or VPN interface, and choose **Save address**. You can also keep the saved address or enter a custom one. Saving updates this station’s address for the aircraft. If another aircraft owns the address, review that aircraft first. A saved hostname or IPv6 address stays outside this IPv4 comparison.
+
+![Reviewing the saved address and the new LAN address for Drone 18](../assets/operator-workspaces/enrollment-changed-address.png)
+
 ![Choosing between the reported LAN and VPN addresses for one aircraft](../assets/operator-workspaces/enrollment-addresses.png)
 
 Select a detected aircraft to see its silhouette and slot. **Suggested slot** comes from the aircraft report. **Project slot** and **Station slot** identify where the displayed assignment is saved. On a phone, **Aircraft list** returns to the queue. Open **Filters** for history or another runtime view.

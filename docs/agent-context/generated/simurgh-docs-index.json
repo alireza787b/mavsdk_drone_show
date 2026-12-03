@@ -1,5 +1,5 @@
 {
-  "chunk_count": 921,
+  "chunk_count": 922,
   "chunks": [
     {
       "audience": "developer",
@@ -6782,7 +6782,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "1615c4a1a5e7255af90021c053a102b4e60fbf56031d3b652b39c8d9adc266ff",
+      "content_hash": "ed2a73988802ed904537ea588cc345e65dff89aa6c266d34896cce8838eb9d97",
       "heading": "Connect detected hardware",
       "id": "mds.project_setup:004-01-connect-detected-hardware",
       "links": [],
@@ -6795,13 +6795,13 @@
         "project",
         "configuration"
       ],
-      "text": "## Connect detected hardware\n\nOpen **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.\n\nEnrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. For a new aircraft, the selected address becomes its project address. An existing aircraft keeps its planned project address. If this station needs a different address, Enrollment saves the local choice. To change the portable address too, edit the aircraft in Mission Config. Observed interfaces and physical bindings stay with the installation.\n\n![Choosing between the reported LAN and VPN addresses for one aircraft](../assets/operator-workspaces/enrollment-addresses.png)\n\nSelect a detected aircraft to see its silhouette and slot. **Suggested slot** comes from the aircraft report. **Project slot** and **Station slot** identify where the displayed assignment is saved. On a phone, **Aircraft list** returns to the queue. Open **Filters** for history or another runtime view.\n\nOn a SQLite station, **Enroll aircraft** and **Recover aircraft** save the fleet change and its decision receipt together. If the reply is interrupted, choose **Check save**. You can reload the same browser tab first. A recorded decision opens the aircraft for review. If the station has no receipt, **Retry save** repeats the original decision when the aircraft and reviewed settings still match. **Review aircraft** opens the current setup. Closing the tab ends browser-side recovery. An older or file-backed station requires checking the roster manually after an interrupted reply.",
+      "text": "## Connect detected hardware\n\nOpen **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.\n\nEnrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. For a new aircraft, the selected address becomes its project address. An existing aircraft keeps its planned project address. If this station needs a different address, Enrollment saves the local choice. To change the portable address too, edit the aircraft in Mission Config. Observed interfaces and physical bindings stay with the installation.\n\nAn enrolled aircraft appears in the review queue when its latest verified interface report omits its saved IPv4 address. Open **Review address**, select a reported LAN or VPN interface, and choose **Save address**. You can also keep the saved address or enter a custom one. Saving updates this station’s address for the aircraft. If another aircraft owns the address, review that aircraft first. A saved hostname or IPv6 address stays outside this IPv4 comparison.\n\n![Reviewing the saved address and the new LAN address for Drone 18](../assets/operator-workspaces/enrollment-changed-address.png)\n\n![Choosing between the reported LAN and VPN addresses for one aircraft](../assets/operator-workspaces/enrollment-addresses.png)\n\nSelect a detected aircraft to see its silhouette and slot. **Suggested slot** comes from the aircraft report. **Project slot** and **Station slot** identify where the displayed assignment is saved. On a phone, **Aircraft list** returns to the queue. Open **Filters** for history or another runtime view.",
       "title": "Mission Config"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "eede5204de6e8fa4dddfc70c23c3a1431d1495af070de2550593b45b1f089ca5",
+      "content_hash": "2c8b5ef078e0f87a9ca59f81ab26e729dbdd05e5cea830ff4ac9b7b5594e1b33",
       "heading": "Connect detected hardware",
       "id": "mds.project_setup:004-02-connect-detected-hardware",
       "links": [],
@@ -6814,7 +6814,7 @@
         "project",
         "configuration"
       ],
-      "text": "The registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)",
+      "text": "On a SQLite station, **Enroll aircraft** and **Recover aircraft** save the fleet change and its decision receipt together. If the reply is interrupted, choose **Check save**. You can reload the same browser tab first. A recorded decision opens the aircraft for review. If the station has no receipt, **Retry save** repeats the original decision when the aircraft and reviewed settings still match. **Review aircraft** opens the current setup. Closing the tab ends browser-side recovery. An older or file-backed station requires checking the roster manually after an interrupted reply.\n\nThe registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)",
       "title": "Mission Config"
     },
     {
@@ -10178,7 +10178,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "1a3adc42eed0ad33be383ec28ecbc88ddfa61b41b8db5a625403af8ae2fd59cc",
+      "content_hash": "883db746eac40d4912831ce5336b6dc5b9a0b29f7a41add6614e5640b8f12fa4",
       "heading": "Environment Control Plane",
       "id": "mds.gcs_api:145-01-environment-control-plane",
       "links": [],
@@ -10191,7 +10191,26 @@
         "api",
         "gcs"
       ],
-      "text": "### Environment Control Plane\n\nThe environment control plane is registry-backed. It is intended for typed\ninspection and small repairs, not as a replacement for repo/bootstrap desired\nstate.\n\nGCS host routes:\n\n- `GET /api/v1/system/env/registry`\n- `GET /api/v1/system/env/gcs`\n- `PUT /api/v1/system/env/gcs`\n- `POST /api/v1/system/env/gcs/apply`\n\nThe apply route compares both installation settings and the current project's saved GCS refresh interval with the running process. A change to either owner can schedule the existing GCS restart.\n\nUse `GET` and `PUT /api/v1/system/projects/current/settings-preset?scope=gcs` for portable station preferences. The default `scope=node` accesses the separate aircraft preset. GCS responses include `running_entries`, which can differ from the saved profile until restart. [Project settings workflow](../reference/mds-environment-registry.md#change-the-ground-stations-software-status-refresh)\n\nThe admin routes `GET` and `PUT /api/v1/system/projects/current/settings-preset/receiver/{hw_id}` inspect and stage the current aircraft preset on the station. A stage is bound to the enrolled identity, workspace generation and project revision. Pass the returned `staged` object as `staged_preset` to the fleet-node PATCH during review and save, together with the companion's reviewed revision and the selected values. A stale stage or local revision returns HTTP 409. [Operator workflow](../reference/mds-environment-registry.md#stage-a-preset-for-an-aircraft)\n\nFleet-node routes through the GCS proxy:\n\n- `POST /api/v1/system/env/fleet/plan`\n- `GET /api/v1/system/env/fleet/nodes/{hw_id}`\n- `PUT /api/v1/system/env/fleet/nodes/{hw_id}`\n\nPolicy:\n\n- raw secret values are redacted and cannot be edited through env APIs\n- GCS edits only accept registry-approved GCS keys\n- single-node edits only accept registry-approved node keys\n- fleet-wide env mutation remains dry-run only; promote stable changes into the\n repo/bootstrap source of truth and let nodes sync/reconcile\n- node proxy calls require the drone API to be reachable from the GCS on the\n configured `MDS_DRONE_API_PORT`",
+      "text": "### Environment Control Plane\n\nThe environment control plane is registry-backed. It is intended for typed\ninspection and small repairs, not as a replacement for repo/bootstrap desired\nstate.\n\nGCS host routes:\n\n- `GET /api/v1/system/env/registry`\n- `GET /api/v1/system/env/gcs`\n- `PUT /api/v1/system/env/gcs`\n- `POST /api/v1/system/env/gcs/apply`\n\nThe apply route compares both installation settings and the current project's saved GCS refresh interval with the running process. A change to either owner can schedule the existing GCS restart.\n\nUse `GET` and `PUT /api/v1/system/projects/current/settings-preset?scope=gcs` for portable station preferences. The default `scope=node` accesses the separate aircraft preset. GCS responses include `running_entries`, which can differ from the saved profile until restart. [Project settings workflow](../reference/mds-environment-registry.md#change-the-ground-stations-software-status-refresh)\n\nThe admin routes `GET` and `PUT /api/v1/system/projects/current/settings-preset/receiver/{hw_id}` inspect and stage the current aircraft preset on the station. A stage is bound to the enrolled identity, workspace generation and project revision. Pass the returned `staged` object as `staged_preset` to the fleet-node PATCH during review and save, together with the companion's reviewed revision and the selected values. A stale stage or local revision returns HTTP 409. [Operator workflow](../reference/mds-environment-registry.md#stage-a-preset-for-an-aircraft)\n\nFor an accepted receiver with one configured IPv4 address, candidate detail and the enrollment list with `include_inactive=true` expose a fresh identity-bound `endpoint_report` when its interfaces omit that address. Inspect the reported `addresses` and `endpoint_conflicts`. The existing candidate Recover operation accepts a reviewed interface and updates the station fleet row. [Operator address review](../guides/project-setup.md)\n\nFleet-node routes through the GCS proxy:\n\n- `POST /api/v1/system/env/fleet/plan`\n- `GET /api/v1/system/env/fleet/nodes/{hw_id}`\n- `PUT /api/v1/system/env/fleet/nodes/{hw_id}`\n\nPolicy:",
+      "title": "GCS API server guide"
+    },
+    {
+      "audience": "developer",
+      "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
+      "content_hash": "346443be8a8ae64533584171f67c5f5af9ce390750be7ad4b903881f80ef61a3",
+      "heading": "Environment Control Plane",
+      "id": "mds.gcs_api:145-02-environment-control-plane",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/apis/gcs-api-server.md",
+      "resource_id": "mds.gcs_api",
+      "route_hint": null,
+      "summary": "GCS API surface and integration guide.",
+      "tags": [
+        "api",
+        "gcs"
+      ],
+      "text": "- raw secret values are redacted and cannot be edited through env APIs\n- GCS edits only accept registry-approved GCS keys\n- single-node edits only accept registry-approved node keys\n- fleet-wide env mutation remains dry-run only; promote stable changes into the\n repo/bootstrap source of truth and let nodes sync/reconcile\n- node proxy calls require the drone API to be reachable from the GCS on the\n configured `MDS_DRONE_API_PORT`",
       "title": "GCS API server guide"
     },
     {
@@ -18316,7 +18335,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 9,
-      "content_hash": "fe1dca544e8d526eafe5a532e1a8d8ac8cc604db1ef654bbe068afb68aa406f4",
+      "content_hash": "f7d2b0e627fe6718f5a02bd48f59172c2df30e8cdbf630af9278b1dcb5a62b6b",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -18348,8 +18367,8 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "chunk_count": 171,
-      "content_hash": "3c3ecbabca4c7ba7c8c3727e029fb108508295d5536428e348220a94975d400b",
+      "chunk_count": 172,
+      "content_hash": "82a6990cf3885e638db1f7dc4a67fb43911b4e04b1867ce22d6f868add01bd6a",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",

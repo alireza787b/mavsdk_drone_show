@@ -722,3 +722,59 @@ def test_legacy_future_contact_cannot_come_online_after_restart(tmp_path, monkey
                                           load_config=lambda: [])
     assert returned.last_heartbeat == returned.last_seen == now
     assert returned.heartbeat_status == "online"
+
+
+def test_accepted_changed_address_uses_fresh_read_evidence_and_recovers_only_the_named_row(tmp_path, monkeypatch):
+    now = 1_800_000_000_000
+    monkeypatch.setattr("fleet_candidates._now_ms", lambda: now)
+    registry = FleetCandidateRegistry(tmp_path / "candidates.json", tmp_path / "events.jsonl")
+    fleet = []
+    load = lambda: fleet
+    callbacks = dict(load_config=load, save_config=lambda rows: fleet.__setitem__(slice(None), rows),
+                     validate_and_process_config=_validate_stub)
+    ids = []
+    for hw, uuid, address in (("101", "companion-a", "192.168.1.101"), ("102", "companion-b", "192.168.1.102")):
+        beat = _interface_heartbeat(now, hw=hw, node=uuid, lan=address)
+        candidate = _announce_interface_heartbeat(registry, beat, load)
+        registry.observe_heartbeat(beat, load_config=load)
+        registry.accept_candidate(candidate.candidate_id, FleetCandidateAcceptRequest(
+            pos_id=int(hw), mavlink_port=14550, ip=address,
+            endpoint_review=dict(hw_id=hw, node_uuid=uuid, runtime_mode="real", interface="eth0")), **callbacks)
+        ids.append(candidate.candidate_id)
+    original_b = fleet[1].copy()
+    assert all(c.endpoint_report is None for c in registry.list_candidates(load_config=load, include_inactive=True))
+    now += 1
+    assert registry.observe_heartbeat(_interface_heartbeat(now, node="unknown", lan="192.168.1.111"), load_config=load) is None
+    assert registry.get_candidate(ids[0], load_config=load).endpoint_report is None
+    registry.observe_heartbeat(_interface_heartbeat(now, lan="192.168.1.111"), load_config=load)
+    assert registry.list_candidates(load_config=load) == []
+    rows = {c.candidate_id:c for c in registry.list_candidates(load_config=load, include_inactive=True)}
+    a = registry.get_candidate(ids[0], load_config=load)
+    assert a == rows[ids[0]] and rows[ids[1]].endpoint_report is None
+    assert a.endpoint_conflicts == {"100.97.0.101": "H102 (companion-b)"}
+    assert [r.ip for r in a.endpoint_report.addresses] == ["192.168.1.111","100.97.0.101"]
+    for other_address in ("companion.example.test", "2001:db8::101"):
+        other_config = [dict(fleet[0], ip=other_address), fleet[1]]
+        assert registry.get_candidate(ids[0], load_config=lambda: other_config).endpoint_report is None
+    duplicate_rows = [*fleet, dict(fleet[0], ip="192.168.1.120")]
+    assert registry.get_candidate(ids[0], load_config=lambda: duplicate_rows).endpoint_report is None
+    assert a.primary_control_ip == fleet[0]["ip"] == "192.168.1.101"
+    assert all("endpoint_report" not in r for r in json.loads(registry.state_path.read_text())["candidates"])
+
+    def recover(address):
+        report = a.endpoint_report
+        entry = next(r for r in report.addresses if r.ip == address)
+        return registry.recover_candidate(a.candidate_id, FleetCandidateRecoverRequest(
+            ip=entry.ip, endpoint_review=dict(node_uuid=report.node_uuid, hw_id=report.hw_id,
+            runtime_mode=report.runtime_mode, interface=entry.interface)), **callbacks)
+
+    with pytest.raises(FleetCandidateConflictError, match="also reported"):
+        recover("100.97.0.101")
+    now += 86_400_000
+    assert registry.get_candidate(ids[0], load_config=load).endpoint_report is None
+    with pytest.raises(FleetCandidateConflictError, match="no longer current"):
+        recover("192.168.1.111")
+    registry.observe_heartbeat(_interface_heartbeat(now, lan="192.168.1.111"), load_config=load)
+    recover("192.168.1.111")
+    assert fleet[0]["ip"] == "192.168.1.111" and fleet[1] == original_b
+    assert registry.get_candidate(ids[0], load_config=load).endpoint_report is None

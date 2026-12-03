@@ -90,15 +90,15 @@ function valueTone(entry) {
   return 'neutral';
 }
 
-function matchesStagedReceiver(target, snapshot) {
+function matchesReceiver(receiver, snapshot) {
   return typeof snapshot?.revision === 'string' && !!snapshot.revision &&
-    String(snapshot.hw_id) === target.nodeKey &&
-    snapshot.node_uuid === target.stagedPreset.receiver.node_uuid &&
-    snapshot.summary?.runtime_mode === target.stagedPreset.receiver.runtime_mode;
+    String(snapshot.hw_id) === String(receiver.hw_id) &&
+    snapshot.node_uuid === receiver.node_uuid &&
+    snapshot.summary?.runtime_mode === receiver.runtime_mode;
 }
 
 function presetValues(target, snapshot, updates, reviewedEntries) {
-  const verified = matchesStagedReceiver(target, snapshot) && Array.isArray(snapshot.values);
+  const verified = matchesReceiver(target.stagedPreset.receiver, snapshot) && Array.isArray(snapshot.values);
   return Object.entries(updates).map(([name, proposed]) => {
     const entry = verified && snapshot.values?.find(row => row.name === name && !row.secret);
     return {
@@ -443,6 +443,7 @@ export default function EnvironmentsPage() {
   const [review, setReview] = useState(null);
   const targetEpoch = useRef(0);
   const nodeRead = useRef(0);
+  const reviewedReceiver = useRef(null);
   const initiallySelectedNode = useRef(false);
   const [notice, setNotice] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -451,6 +452,7 @@ export default function EnvironmentsPage() {
   const resetTarget = useCallback(() => {
     targetEpoch.current += 1;
     nodeRead.current += 1;
+    reviewedReceiver.current = null;
     setReview(null);
     setPresetReceipt(null);
     setEditingEntry(null);
@@ -525,6 +527,9 @@ export default function EnvironmentsPage() {
       });
       if (request !== nodeRead.current) return;
       if (String(response?.data?.hw_id) !== hwId) throw new Error('The reply belongs to a different aircraft.');
+      if (reviewedReceiver.current && !matchesReceiver(reviewedReceiver.current, response.data)) {
+        throw new Error('The enrolled receiver could not be verified.');
+      }
       setSelectedNodeEnv(response.data);
       if (!preserveNotice) {
         setNotice(null);
@@ -655,14 +660,17 @@ export default function EnvironmentsPage() {
 
   const checkUnconfirmedSave = async (target, updates) => {
     setReview(null);
+    if (target.stagedPreset) setPresetReceipt(null);
     const snapshot = await reloadTarget(target);
     if (target.epoch !== targetEpoch.current || snapshot === undefined) return;
     if (target.stagedPreset) {
       const rows = presetValues(target, snapshot, updates, target.changes.map(row => row.entry));
       setPresetReceipt({ label: target.aircraftLabel, rows, result: 'Readback' });
+      const comparable = rows.every(row => row.saved != null || row.absent);
       const matches = rows.every(row => row.saved != null && normalizeSettingValue(row.entry, row.saved) === normalizeSettingValue(row.entry, row.proposed));
-      setNotice({ tone: 'warning', title: matches ? 'Save unconfirmed; saved values match' : 'Save unconfirmed',
-        detail: 'Review the current receiver before trying again.' });
+      const detail = !comparable ? 'Current saved values could not be verified.'
+        : matches ? 'Saved values match the review.' : 'Saved values differ from the review.';
+      setNotice({ tone: 'warning', title: 'Save unconfirmed', detail });
       return;
     }
     const rows = new Map((Array.isArray(snapshot?.values) ? snapshot.values : []).map((row) => [row.name, row]));
@@ -758,22 +766,23 @@ export default function EnvironmentsPage() {
   };
 
   const comparePreset = async (updates, stagedPreset, signal) => {
-    const target = getTarget('node');
+    const target = { ...getTarget('node'), stagedPreset };
     if (target.epoch !== targetEpoch.current || signal.aborted || busy || review || editingEntry) return false;
     setBusy(true);
     setPresetReceipt(null);
     try {
+      reviewedReceiver.current = stagedPreset.receiver;
       const latest = await loadNodeEnv(target.nodeKey);
       if (signal.aborted || target.epoch !== targetEpoch.current) return;
-      if (!matchesStagedReceiver({ ...target, stagedPreset }, latest) || !Array.isArray(latest.values)) {
+      if (!matchesReceiver(stagedPreset.receiver, latest) || !Array.isArray(latest.values)) {
         setNotice({ tone: 'warning', title: 'Receiver not verified', detail: 'Connect the enrolled receiver and review again.' });
         return;
       }
-      const proposal = { ...target, revision: latest.revision, path: latest.config_path, stagedPreset };
+      const proposal = { ...target, revision: latest.revision, path: latest.config_path };
       await reviewUpdates(updates, proposal, latest);
     } catch (error) {
       if (signal.aborted) return;
-      await handleReviewError(error, 'Preset review failed', { ...target, stagedPreset });
+      await handleReviewError(error, 'Preset review failed', target);
     } finally {
       if (target.epoch === targetEpoch.current && !signal.aborted) setBusy(false);
     }
@@ -1053,7 +1062,7 @@ export default function EnvironmentsPage() {
             {domains.map(([key, entries]) => <option key={key} value={key}>{groupLabel(entries[0])}</option>)}
           </select>
         )}
-        <button type="button" aria-pressed={showAdvanced} className="operator-button operator-button--ghost" onClick={() => setShowAdvanced((current) => !current)}>
+        <button type="button" aria-pressed={showAdvanced} disabled={busy && scope === 'nodes'} className="operator-button operator-button--ghost" onClick={() => setShowAdvanced((current) => !current)}>
           Advanced
         </button>
       </section>

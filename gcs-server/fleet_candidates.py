@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
 from functools import partial
+from ipaddress import AddressValueError, IPv4Address
 import json
 import os
 import threading
@@ -542,30 +543,31 @@ class FleetCandidateRegistry:
             registration_state=FleetCandidateState.PENDING_OPERATOR_REVIEW,
         ).model_dump(mode="json")
 
-    def _configured_maps(self, config_entries: list[dict[str, Any]]) -> tuple[set[str], dict[str, str]]:
-        configured_hw_ids: set[str] = set()
-        configured_ips: dict[str, str] = {}
+    def _configured_maps(self, config_entries: list[dict[str, Any]]) -> tuple[dict[str, str | None], dict[str, str]]:
+        address_by_hw: dict[str, str | None] = {}
+        owner_by_ip: dict[str, str] = {}
         for entry in config_entries:
             hw_id = _normalize_string(entry.get("hw_id"))
-            ip = _normalize_ip(entry.get("ip"))
             if hw_id:
-                configured_hw_ids.add(hw_id)
-            if hw_id and ip:
-                configured_ips[ip] = hw_id
-        return configured_hw_ids, configured_ips
+                ip = _normalize_ip(entry.get("ip"))
+                # Duplicate hardware rows still claim the ID but have no unique address to review.
+                address_by_hw[hw_id] = None if hw_id in address_by_hw else ip
+                if ip:
+                    owner_by_ip[ip] = hw_id
+        return address_by_hw, owner_by_ip
 
     def _refresh_candidate_state_locked(
         self,
         raw_record: dict[str, Any],
         *,
-        config_entries: list[dict[str, Any]],
+        fleet_index: tuple[dict[str, str | None], dict[str, str]],
         now_ms: Optional[int] = None,
         endpoint_owners: Optional[dict] = None,
     ) -> FleetCandidateRecord:
         now_ms = now_ms or _now_ms()
         record = dict(raw_record)
         state = _normalize_string(record.get("registration_state")) or FleetCandidateState.PENDING_OPERATOR_REVIEW.value
-        configured_hw_ids, configured_ips = self._configured_maps(config_entries)
+        address_by_hw, configured_ips = fleet_index
         conflict_reasons: list[str] = []
 
         hw_id = _normalize_string(record.get("hw_id"))
@@ -574,7 +576,7 @@ class FleetCandidateRegistry:
             conflict_reasons.append("missing_identity")
 
         if state not in _RESOLVED_STATES:
-            if hw_id and hw_id in configured_hw_ids:
+            if hw_id and hw_id in address_by_hw:
                 conflict_reasons.append("hw_id_already_in_fleet")
 
             for ip in record.get("ip_addresses") or []:
@@ -617,7 +619,17 @@ class FleetCandidateRegistry:
         record["heartbeat_status"] = heartbeat_status
         record["ip_addresses"] = sorted({_normalize_ip(ip) for ip in record.get("ip_addresses") or [] if _normalize_ip(ip)})
         endpoint_report = self._current_endpoint_report_locked(record, now_ms, thresholds.live_sec * 1000)
-        if endpoint_report is not None and state not in _RESOLVED_STATES:
+        changed_address = False
+        if (state == FleetCandidateState.ACCEPTED and endpoint_owners is not None
+                and endpoint_report and endpoint_report.addresses):
+            try:
+                saved = str(IPv4Address(address_by_hw.get(hw_id) or ""))
+            except AddressValueError:
+                # The device reports IPv4 interfaces. DNS names and IPv6 addresses cannot be compared here.
+                pass
+            else:
+                changed_address = all(entry.ip != saved for entry in endpoint_report.addresses)
+        if endpoint_report is not None and (state not in _RESOLVED_STATES or changed_address):
             record["endpoint_report"] = endpoint_report
             if endpoint_owners:
                 record["endpoint_conflicts"] = {
@@ -652,14 +664,14 @@ class FleetCandidateRegistry:
     ) -> list[FleetCandidateRecord]:
         normalized_runtime_mode = _normalize_runtime_mode(runtime_mode)
         with self._reconciled():
-            config_entries = load_config()
+            fleet_index = self._configured_maps(load_config())
             now_ms = _now_ms()
             endpoint_owners = self._endpoint_owners_locked(now_ms, resolve_presence_thresholds().live_sec * 1000)
             results: list[FleetCandidateRecord] = []
             for candidate_id in sorted(self._candidates):
                 raw_record = self._candidates[candidate_id]
                 record = self._refresh_candidate_state_locked(
-                    raw_record, config_entries=config_entries, now_ms=now_ms, endpoint_owners=endpoint_owners,
+                    raw_record, fleet_index=fleet_index, now_ms=now_ms, endpoint_owners=endpoint_owners,
                 )
                 self._store_candidate_locked(record)
                 if normalized_runtime_mode and record.runtime_mode != normalized_runtime_mode:
@@ -678,7 +690,7 @@ class FleetCandidateRegistry:
             now_ms = _now_ms()
             endpoint_owners = self._endpoint_owners_locked(now_ms, resolve_presence_thresholds().live_sec * 1000)
             record = self._refresh_candidate_state_locked(
-                raw_record, config_entries=load_config(), now_ms=now_ms, endpoint_owners=endpoint_owners,
+                raw_record, fleet_index=self._configured_maps(load_config()), now_ms=now_ms, endpoint_owners=endpoint_owners,
             )
             self._store_candidate_locked(record)
             self._persist_state_locked()
@@ -698,7 +710,8 @@ class FleetCandidateRegistry:
             now_ms = _now_ms()
             report = _heartbeat_endpoint_report(heartbeat, hw_id, runtime_mode, now_ms)
             config_entries = load_config()
-            configured_hw_ids, _configured_ips = self._configured_maps(config_entries)
+            fleet_index = self._configured_maps(config_entries)
+            configured_hw_ids, _ = fleet_index
             candidate_key = None
             if report is not None:
                 candidate_key = next((
@@ -757,7 +770,7 @@ class FleetCandidateRegistry:
                 record["ip_addresses"] = ip_addresses
                 record["primary_control_ip"] = heartbeat_ip
 
-            refreshed = self._refresh_candidate_state_locked(record, config_entries=config_entries, now_ms=now_ms)
+            refreshed = self._refresh_candidate_state_locked(record, fleet_index=fleet_index, now_ms=now_ms)
             self._store_candidate_locked(refreshed)
             self._persist_state_locked()
 
@@ -831,7 +844,7 @@ class FleetCandidateRegistry:
                     ip_addresses.append(record["primary_control_ip"])
                 record["ip_addresses"] = ip_addresses
 
-            refreshed = self._refresh_candidate_state_locked(record, config_entries=config_entries, now_ms=_now_ms())
+            refreshed = self._refresh_candidate_state_locked(record, fleet_index=self._configured_maps(config_entries), now_ms=_now_ms())
             self._store_candidate_locked(refreshed)
             self._persist_state_locked()
             self._append_event_locked("candidate.announced", candidate_key, refreshed.model_dump(mode="json"))
@@ -908,7 +921,7 @@ class FleetCandidateRegistry:
         if request.notes:
             record["notes"] = request.notes
         refreshed = self._refresh_candidate_state_locked(
-            record, config_entries=report["updated_config"], now_ms=_now_ms(),
+            record, fleet_index=self._configured_maps(report["updated_config"]), now_ms=_now_ms(),
         )
         warnings = []
         missing_trajectories = summary.get("missing_trajectories_count", 0) or 0
@@ -1036,7 +1049,7 @@ class FleetCandidateRegistry:
         if request.notes:
             record["notes"] = request.notes
 
-        refreshed = self._refresh_candidate_state_locked(record, config_entries=report["updated_config"], now_ms=_now_ms())
+        refreshed = self._refresh_candidate_state_locked(record, fleet_index=self._configured_maps(report["updated_config"]), now_ms=_now_ms())
 
         warnings = []
         if not swarm_entries:
@@ -1109,7 +1122,7 @@ class FleetCandidateRegistry:
             record["notes"] = request.notes
 
         refreshed = self._refresh_candidate_state_locked(
-            record, config_entries=report["updated_config"], now_ms=_now_ms(),
+            record, fleet_index=self._configured_maps(report["updated_config"]), now_ms=_now_ms(),
         )
         warnings = []
         missing_trajectories = summary.get("missing_trajectories_count", 0) or 0
@@ -1134,7 +1147,7 @@ class FleetCandidateRegistry:
             record["conflict_reasons"] = []
             if reason:
                 record["notes"] = reason
-            refreshed = self._refresh_candidate_state_locked(record, config_entries=load_config(), now_ms=_now_ms())
+            refreshed = self._refresh_candidate_state_locked(record, fleet_index=self._configured_maps(load_config()), now_ms=_now_ms())
             self._store_candidate_locked(refreshed)
             self._persist_state_locked()
             self._append_event_locked(

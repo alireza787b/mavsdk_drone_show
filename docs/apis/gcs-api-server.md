@@ -2856,6 +2856,8 @@ Use `GET` and `PUT /api/v1/system/projects/current/settings-preset?scope=gcs` fo
 
 The admin routes `GET` and `PUT /api/v1/system/projects/current/settings-preset/receiver/{hw_id}` inspect and stage the current aircraft preset on the station. A stage is bound to the enrolled identity, workspace generation and project revision. Pass the returned `staged` object as `staged_preset` to the fleet-node PATCH during review and save, together with the companion's reviewed revision and the selected values. A stale stage or local revision returns HTTP 409. [Operator workflow](../reference/mds-environment-registry.md#stage-a-preset-for-an-aircraft)
 
+For an accepted receiver with one configured IPv4 address, candidate detail and the enrollment list with `include_inactive=true` expose a fresh identity-bound `endpoint_report` when its interfaces omit that address. Inspect the reported `addresses` and `endpoint_conflicts`. The existing candidate Recover operation accepts a reviewed interface and updates the station fleet row. [Operator address review](../guides/project-setup.md)
+
 Fleet-node routes through the GCS proxy:
 
 - `POST /api/v1/system/env/fleet/plan`

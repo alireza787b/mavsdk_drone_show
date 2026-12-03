@@ -136,6 +136,8 @@ A single ground station edit uses the same review. The dashboard saves only the 
 2. When the aircraft is connected, choose **Review staged preset**. Compare its saved values with the proposed ones, select the changes you want, and choose **Save selected changes**.
 3. Check **Saved** and **Running**. A documentation-cache preference can be saved before the service uses it. Refresh after its next restart to verify the running value.
 
+After a lost save reply, **Save unconfirmed** shows the result of one read from the selected receiver. **Saved values match the review** means its file contains the selected values. **Saved values differ from the review** means you should compare again before retrying. If the device identity cannot be verified or the read fails, the readback shows **Unavailable**. An already staged newer revision stays available for its own review. If the aircraft has moved to another address, open **Fleet → Enrollment → Review address**.
+
 If the project preset changes, select the new revision for this aircraft and review it again. A replacement aircraft requires its own enrollment review. The project backup carries the preferences. Each station keeps its own aircraft assignments.
 
 ![Project preset staged for one offline aircraft with Review staged preset as the next action](../assets/operator-workspaces/node-project-preset.png)
