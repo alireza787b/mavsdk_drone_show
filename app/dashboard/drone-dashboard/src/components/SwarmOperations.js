@@ -1,3 +1,4 @@
+import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import SwarmHeightAdvisory from './SwarmHeightAdvisory';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FaArrowUp, FaPlay, FaPause, FaEllipsisH, FaLayerGroup, FaLink } from 'react-icons/fa';
@@ -195,6 +196,9 @@ export default function SwarmOperations() {
   const status = previewError ? 'Telemetry delayed' : heldScope
     ? `Hold · ${holdConfirmed}/${members.length} confirmed` : runtimeLabel
       || (members.length ? `${airborne}/${members.length} airborne` : preview ? 'Select formation' : 'Loading…');
+  const { value: displayStatus } = useBriefLossGrace({ status, warning: previewError || (runtimeLabel && runtimeAttention) },
+    previewError, String(cluster?.cluster_id || ''));
+  const { value: displayNodes } = useBriefLossGrace({ members, nodeStatuses }, previewError, String(cluster?.cluster_id || ''));
   useEffect(() => {
     if (holdReceipt && (newerMission || members.some((member) => ['Returning', 'Landing', 'Taking off'].includes(memberFlightState(member))))) {
       setHoldReceipt(null);
@@ -352,7 +356,7 @@ export default function SwarmOperations() {
             {clusters.map((c) => <option key={c.cluster_id} value={c.cluster_id}>Cluster {c.cluster_id} · {c.members.length} drones</option>)}
           </select>
         </label>}</div>
-        <StatusBadge tone={previewError || (runtimeLabel && runtimeAttention) ? 'warning' : 'neutral'}>{status}</StatusBadge>
+        <StatusBadge tone={displayStatus.warning ? 'warning' : 'neutral'}>{displayStatus.status}</StatusBadge>
         <button type="button" className="operator-button operator-button--ghost swarm-ops__overflow"
           aria-label="Other actions" title="Other actions" aria-expanded={advanced}
           onClick={() => setAdvanced(!advanced)}><FaEllipsisH aria-hidden="true" /></button>
@@ -385,12 +389,12 @@ export default function SwarmOperations() {
             setHoldReceipt(null);
           }} />
       </div>
-      <SwarmClusterDiagram members={members} links={links} selectedId={inspectedId} onSelect={setInspectedId}
+      <SwarmClusterDiagram members={displayNodes.members} links={links} selectedId={inspectedId} onSelect={setInspectedId}
         heightWarning={cluster?.altitude_warning} heightIds={commandScope.ids} heightReceivedAtMs={preview?.receivedAtMs}
-        statuses={Object.fromEntries(members.map((m) => {
-          const node = heldScope ? holdStatuses[m.hw_id] : nodeStatuses[m.hw_id];
+        statuses={Object.fromEntries(displayNodes.members.map((m) => {
+          const node = heldScope ? holdStatuses[m.hw_id] : displayNodes.nodeStatuses[m.hw_id];
           return [m.hw_id, { ...node,
-            label: `${heldScope ? '' : `${states[m.hw_id]}${node.tone === 'neutral' ? '' : ' · '}`}${node.tone === 'neutral' ? '' : node.label}${m.available && Number.isFinite(m.battery_remaining) ? ` · ${Math.round(m.battery_remaining)}%` : ''}` }];
+            label: `${heldScope ? '' : `${memberFlightState(m)}${node.tone === 'neutral' ? '' : ' · '}`}${node.tone === 'neutral' ? '' : node.label}${m.available && Number.isFinite(m.battery_remaining) ? ` · ${Math.round(m.battery_remaining)}%` : ''}` }];
         }))} />
       {inspected && <div className="swarm-ops__inspection" aria-label="Aircraft details">
         <strong>{memberLabel(inspected)}</strong><span>{movementSummary(inspected)}</span>

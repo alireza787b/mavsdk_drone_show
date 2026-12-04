@@ -112,3 +112,31 @@ async def test_reassignment_keeps_partial_page_without_replaying_cursor_to_a_dif
     saved = await collect_companion_evidence("5", {"start_utc_ms": start, "end_utc_ms": start + 1000})
     assert saved.status == "partial" and "address changed" in saved.reason
     assert [r.label for r in saved.events] == ["Hold decision"]
+
+
+def test_recovery_keeps_kill_switch_disarm_separate_from_a_completed_landing():
+    from mds_logging.ulog_timeline import recovery_observations
+    recording = SimpleNamespace(data_list=[
+        dataset('vehicle_status', 0, [100, 200], arming_state=[2, 1], latest_disarming_reason=[0, 8]),
+        dataset('action_request', 0, [150], action=[5], source=[0], mode=[2]),
+    ])
+    result = recovery_observations(recording)
+    assert result['terminal_state'] == 'Disarmed observed'
+    assert result['method'] == 'Pilot intervention recorded'
+    assert 'Kill-switch disarm recorded' in result['interventions']
+    assert result['assistance'] == 'Unassisted landing not established'
+    recording.data_list = [dataset('vehicle_status', 0, [200], arming_state=[1])]
+    assert recovery_observations(recording)['method'] == 'Method unknown'
+
+
+def test_timeline_preserves_home_estimate_and_request_as_separate_sources():
+    recording = SimpleNamespace(start_timestamp=1_000_000, msg_info_dict={}, data_list=[
+        dataset('home_position', 0, [1_000_000, 2_000_000], alt=[150, 152], valid_alt=[1, 0]),
+        dataset('vehicle_local_position', 0, [1_000_000, 2_000_000], z=[-5, -2.5], z_reset_counter=[0, 1], delta_z=[0, 2.5]),
+        dataset('trajectory_setpoint', 0, [1_000_000], **{'position[2]': [np.nan], 'velocity[2]': [.2]}),
+    ])
+    result = build_ulog_timeline(recording, SimpleNamespace(complete=True, last_data_timestamp_us=2_000_000))
+    assert {'Home elevation changed', 'Estimate reset observed'} <= {r['label'] for r in result['events']}
+    request = next(r for r in result['events'] if r['source'] == 'PX4 vertical request')
+    assert request['metrics']['velocity[2]'] == .2 and 'position[2]' not in request['metrics']
+    assert request['metrics']['upstream_intent'] == 'Unknown'

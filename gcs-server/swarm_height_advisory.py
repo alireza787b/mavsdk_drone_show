@@ -80,6 +80,7 @@ def build_height_advisory(members, telemetry, now_ms):
         "comparison_spread_m": round(spread, 2) if spread is not None else None,
         "spread_m": round(max(heights) - min(heights), 2) if len(heights) >= 2 else None,
         "threshold_m": HEIGHT_REVIEW_THRESHOLD_M, "max_age_ms": ALTITUDE_STALE_AFTER_MS,
+        "leader_id": next((row["hw_id"] for row in members if row["follow"] == "0"), None),
         "reference": "fused_global_msl", "observed_at_ms": now_ms,
         "valid_count": len(valid), "expected_count": len(samples), "samples": samples,
         "members": [{"hw_id": s["hw_id"], "altitude_m": round(s["altitude_m"], 2)} for s in valid],

@@ -1,6 +1,9 @@
 """Copy-on-read heartbeat metadata, independent of FC telemetry pull backoff."""
 from contextlib import nullcontext
 from copy import deepcopy
+import time
+
+from src.telemetry_display import refresh_altitude_report
 
 from presence import build_presence_snapshot, resolve_presence_thresholds
 
@@ -14,7 +17,12 @@ def fleet_telemetry_snapshot(deps):
     # Never nest the heartbeat lock inside the telemetry lock.
     getter = getattr(deps, 'get_all_heartbeats', None)
     heartbeats = getter() if callable(getter) else {}
+    now_ms = time.time_ns() // 1_000_000
     for key, row in rows.items():
+        if isinstance(row.get('altitude_report'), dict):
+            row['altitude_report'] = refresh_altitude_report(row['altitude_report'], now_ms)
+            row['altitude_display_m'] = row['altitude_report']['display_m']
+            row['altitude_source'] = row['altitude_report']['source']
         hw_id = str(row.get('hw_id', key))
         heartbeat = heartbeats.get(hw_id)
         if not heartbeat:

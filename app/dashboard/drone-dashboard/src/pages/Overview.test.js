@@ -155,7 +155,8 @@ describe('Overview explicit aircraft workflow', () => {
     useFleetResources.mockReturnValue({ ...snapshot, nowMs: NOW + 11000 });
     view.rerender(tree());
     expect(recipient('1')).toBeInTheDocument();
-    expect(inspect('1').closest('article')).toHaveAttribute('data-availability', 'stale');
+    expect(inspect('1').closest('article')).toHaveAttribute('data-observed-availability', 'stale');
+    expect(inspect('1').closest('article')).toHaveAttribute('data-availability', 'fresh');
     useFleetResources.mockReturnValue({ ...snapshot, nowMs: NOW + 65000, telemetry: { ...snapshot.telemetry, error: new Error('network') } });
     view.rerender(tree());
     expect(recipient('1')).not.toBeInTheDocument();

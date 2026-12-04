@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 
+import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import useNormalizedTelemetry from '../hooks/useNormalizedTelemetry';
 import { GCS_ROUTE_KEYS } from '../services/gcsApiService';
 import { getDroneRuntimeStatus } from '../utilities/droneRuntimeStatus';
@@ -28,7 +29,7 @@ const CommandPreflightSummary = ({
   const [activeExceptionGroup, setActiveExceptionGroup] = useState(null);
   const [exceptionsExpanded, setExceptionsExpanded] = useState(false);
 
-  const summary = useMemo(() => {
+  const rawSummary = useMemo(() => {
     const roster = new Map();
     drones.forEach((drone) => {
       const hwId = normalizeId(drone?.[FIELD_NAMES.HW_ID]);
@@ -145,6 +146,10 @@ const CommandPreflightSummary = ({
     };
   }, [drones, gitStatusResponse, referenceNowMs, targetDroneIds, targetMode]);
 
+  const { value: summary } = useBriefLossGrace(rawSummary,
+    rawSummary.counts.unavailable > 0 || rawSummary.counts.degraded > 0,
+    JSON.stringify([targetMode, targetDroneIds, drones.map(row => row?.[FIELD_NAMES.HW_ID])]));
+
   const gitReadyCount = summary.counts.configured - summary.git.unknown;
   const metricExceptionCounts = useMemo(() => summary.exceptions.reduce((accumulator, exception) => {
     const key = exception.group || 'other';
@@ -164,7 +169,7 @@ const CommandPreflightSummary = ({
       value: `${summary.counts.online}/${summary.counts.configured}`,
       detail: `${summary.counts.degraded} delayed · ${summary.counts.unavailable} unavailable`,
       state: !summary.counts.configured ? 'neutral' : summary.counts.unavailable > 0 ? 'danger' : summary.counts.degraded > 0 ? 'warning' : 'good',
-      tooltip: `${summary.counts.online} targets have fresh telemetry, ${summary.counts.degraded} are delayed, and ${summary.counts.unavailable} are currently unavailable.`,
+      tooltip: `${summary.counts.online} targets have observed telemetry, ${summary.counts.degraded} are delayed, and ${summary.counts.unavailable} are currently unavailable.`,
       exceptionCount: metricExceptionCounts.link || 0,
     },
     {

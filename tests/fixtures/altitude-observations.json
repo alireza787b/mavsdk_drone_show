@@ -1,0 +1,58 @@
+[
+  {
+    "name": "missing",
+    "value": null,
+    "timestamp_offset_ms": 0,
+    "expected": null,
+    "fresh": false
+  },
+  {
+    "name": "blank",
+    "value": " ",
+    "timestamp_offset_ms": 0,
+    "expected": null,
+    "fresh": false
+  },
+  {
+    "name": "zero",
+    "value": 0,
+    "timestamp_offset_ms": 0,
+    "expected": 0,
+    "fresh": true
+  },
+  {
+    "name": "negative",
+    "value": -2.5,
+    "timestamp_offset_ms": -100,
+    "expected": -2.5,
+    "fresh": true
+  },
+  {
+    "name": "delayed",
+    "value": 6,
+    "timestamp_offset_ms": -5000,
+    "expected": 6,
+    "fresh": false
+  },
+  {
+    "name": "boolean",
+    "value": false,
+    "timestamp_offset_ms": 0,
+    "expected": null,
+    "fresh": false
+  },
+  {
+    "name": "nonfinite",
+    "value": "NaN",
+    "timestamp_offset_ms": 0,
+    "expected": null,
+    "fresh": false
+  },
+  {
+    "name": "future",
+    "value": 6,
+    "timestamp_offset_ms": 60000,
+    "expected": 6,
+    "fresh": false
+  }
+]

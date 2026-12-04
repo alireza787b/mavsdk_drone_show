@@ -2,7 +2,7 @@ import { DRONE_RUNTIME_CLOCK_PROP } from '../../constants/fieldMappings';
 import { getDroneRuntimeStatus, getDroneReferenceNowMs } from '../../utilities/droneRuntimeStatus';
 import { getBatteryPresentation } from '../../utilities/batteryPresentation';
 import { getDroneDisplayIdentity } from '../../utilities/dronePresentation';
-import { resolveMslAltitude } from '../../utilities/telemetryAltitude';
+import { resolveCommonAltitude } from '../../utilities/telemetryAltitude';
 import { px4LandedState } from '../../utilities/px4LandedState';
 import { classifyNodeBootStatus } from '../../utilities/fleetOpsViewModel';
 import { getFlightModeName } from '../../constants/px4FlightModes';
@@ -29,26 +29,8 @@ function sampleIsCurrent(drone, prefix, nowMs) {
   const receivedAt = numberOrNull(drone[DRONE_RUNTIME_CLOCK_PROP]?.receivedAtMs);
   const elapsed = receivedAt === null ? 0 : Math.max(0, nowMs - receivedAt);
   if (age !== null && (age < 0 || age + elapsed > SAMPLE_CURRENT_MS)) return false;
-  if (timestamp !== null && (timestamp <= 0 || getDroneReferenceNowMs(drone, nowMs) - timestamp > SAMPLE_CURRENT_MS)) return false;
+  if (timestamp !== null && (timestamp <= 0 || timestamp > getDroneReferenceNowMs(drone, nowMs) || getDroneReferenceNowMs(drone, nowMs) - timestamp > SAMPLE_CURRENT_MS)) return false;
   return true;
-}
-
-// The legacy altitude helper accepts null/empty as zero. Sanitize at this boundary
-// without altering its other consumers or discarding genuine zero measurements.
-function altitudeEvidence(drone) {
-  const safe = { ...drone };
-  ['position_alt', 'altitude', 'gps_raw_altitude_m', 'local_position_down'].forEach((key) => {
-    safe[key] = numberOrNull(drone[key]) ?? undefined;
-  });
-  if (drone.altitude_report && typeof drone.altitude_report === 'object') {
-    safe.altitude_report = {
-      ...drone.altitude_report,
-      display_m: numberOrNull(drone.altitude_report.display_m) ?? undefined,
-    };
-  }
-  const altitude = resolveMslAltitude(safe);
-  if (altitude.source === 'unavailable') return { ...altitude, value: null, trustedForMap: false };
-  return altitude;
 }
 
 /** Pure presentation only. No displayed state grants command admission. */
@@ -73,7 +55,7 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
   const battery = getBatteryPresentation(drone);
   const batteryAvailable = battery.remaining !== null || (battery.voltage !== null && battery.voltage > 0);
   const batteryCurrent = current && sampleIsCurrent(drone, 'battery', nowMs);
-  const altitude = altitudeEvidence(drone);
+  const altitude = resolveCommonAltitude(drone);
   const reportAge = numberOrNull(altitude.report?.freshness_ms);
   const receivedAt = numberOrNull(drone[DRONE_RUNTIME_CLOCK_PROP]?.receivedAtMs);
   const reportElapsed = receivedAt === null ? 0 : Math.max(0, nowMs - receivedAt);
@@ -141,7 +123,7 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
       text: batteryAvailable ? battery.text : 'Unknown',
     },
     altitude: {
-      ...altitude, current: altitudeCurrent && altitude.value !== null,
+      ...altitude, ageMs: reportAge === null ? null : reportAge + reportElapsed, current: altitudeCurrent && altitude.value !== null,
       stale: altitude.value !== null && !altitudeCurrent,
       trustedForMap: Boolean(altitude.trustedForMap && positionCurrent && altitudeCurrent),
     },

@@ -4,7 +4,7 @@ import { getDroneShowStateName } from '../constants/droneStates';
 import { getPromotedMissionConfigField } from './missionConfigFields';
 import { normalizeDroneConfigData } from './missionIdentityUtils';
 import { getDroneRuntimeStatus } from './droneRuntimeStatus';
-import { resolveMslAltitude } from './telemetryAltitude';
+import { resolveCommonAltitude, resolveMslAltitude } from './telemetryAltitude';
 
 
 function toFiniteNumber(value, fallback = null) {
@@ -46,7 +46,8 @@ export function buildGlobeDroneViewModels(telemetryPayload = {}, configPayload =
       const latitude = toFiniteNumber(drone[FIELD_NAMES.POSITION_LAT], 0);
       const longitude = toFiniteNumber(drone[FIELD_NAMES.POSITION_LONG], 0);
       const altitudeReading = resolveMslAltitude(drone);
-      const altitude = altitudeReading.value ?? 0;
+      const altitude = altitudeReading.value;
+      const commonAltitude = resolveCommonAltitude(drone).value;
       const globalPositionValid = drone[FIELD_NAMES.GLOBAL_POSITION_VALID] === undefined
         ? hasNonZeroCoordinate(latitude, longitude)
         : Boolean(drone[FIELD_NAMES.GLOBAL_POSITION_VALID]) && hasNonZeroCoordinate(latitude, longitude);
@@ -60,8 +61,8 @@ export function buildGlobeDroneViewModels(telemetryPayload = {}, configPayload =
         ip: config.ip || drone.ip || null,
         operator_alias: operatorAlias,
         operator_alias_label: promotedField?.label || null,
-        position: [latitude, longitude, altitude],
-        noMapFix: !globalPositionValid || !trusted?.position.current,
+        position: [latitude, longitude, commonAltitude],
+        noMapFix: !globalPositionValid || !trusted?.position.current || commonAltitude === null,
         global_position_valid: globalPositionValid,
         global_position_age_ms: toFiniteNumber(drone[FIELD_NAMES.GLOBAL_POSITION_AGE_MS]),
         position_source: drone[FIELD_NAMES.POSITION_SOURCE] || 'unavailable',

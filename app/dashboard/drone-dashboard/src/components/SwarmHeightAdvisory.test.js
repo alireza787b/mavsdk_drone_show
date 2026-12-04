@@ -46,6 +46,7 @@ test('ages source observations using receipt time despite clock skew and expires
     render(<SwarmHeightAdvisory warning={skewed} targetIds={['1', '2']} receivedAtMs={local} />);
     expect(screen.getByText('5.0 m')).toBeInTheDocument();
     act(() => { jest.advanceTimersByTime(6000); });
+    act(() => { jest.advanceTimersByTime(3000); });
     expect(screen.getByText('UNKNOWN').closest('details')).toHaveTextContent('0/2');
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
     expect(screen.getByText('UNKNOWN').closest('details')).toHaveTextContent('0/2');
@@ -72,4 +73,15 @@ test('RTK duration uses observed fixes rather than the current clock', () => {
   const details = screen.getByText('2/2').closest('details');
   details.open = true; fireEvent(details, new Event('toggle', { bubbles: true }));
   expect(screen.getByText(/RTK fixed for 2 seconds/)).toBeInTheDocument();
+});
+
+
+test('a new observed height difference bypasses loss grace even if another member is missing', () => {
+  const ids = ['1', '2', '3'];
+  const initial = { ...warning, samples: [row('1', 100), row('2', 100), row('3', 100)] };
+  const view = render(<SwarmHeightAdvisory warning={initial} targetIds={ids} />);
+  expect(screen.getByText('OK')).toBeInTheDocument();
+  view.rerender(<SwarmHeightAdvisory warning={{ ...warning, samples: [row('1', 100), row('2', 103)] }} targetIds={ids} />);
+  expect(screen.getByText('CHECK')).toBeInTheDocument();
+  expect(screen.getByText('3.0 m')).toBeInTheDocument();
 });

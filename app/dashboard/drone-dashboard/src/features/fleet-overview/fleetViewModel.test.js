@@ -55,12 +55,12 @@ describe('fleet presentation truth', () => {
       .toMatchObject({ label: 'No GPS', current: false, stale: true });
   });
 
-  test('a selected home-relative report ages independently of current telemetry', () => {
+  test('common elevation ages independently of current telemetry', () => {
     const drone = attachDroneRuntimeClock(live('1', { altitude_report: {
-      display_m: 2, source: 'relative_home', label: 'REL', stale: false, freshness_ms: 2800,
+      display_m: 2, source: 'relative_home', label: 'REL', sources: { absolute_msl: { valid: true, value_m: 150, fresh: true, age_ms: 2800, timing_status: 'known' } },
     } }), { receivedAtMs: NOW, serverNowMs: NOW });
-    expect(build(drone).altitude).toMatchObject({ label: 'REL', current: true, trustedForMap: false });
-    expect(build(drone, NOW + 201).altitude).toMatchObject({ label: 'REL', current: false, stale: true });
+    expect(build(drone).altitude).toMatchObject({ label: 'AMSL', current: true });
+    expect(build(drone, NOW + 201).altitude).toMatchObject({ label: 'AMSL', current: false, stale: true });
   });
 
   test('preserves observed zero, distinguishes null/empty, and requires valid map coordinates', () => {

@@ -122,3 +122,59 @@ def test_gps_report_hides_mavlink_sentinel_values():
     assert report["hdop"] is None
     assert report["vdop"] is None
     assert report["fix_label"] == "No GPS"
+
+
+def test_shared_altitude_observation_fixture():
+    import json
+    from pathlib import Path
+    from swarm_height_advisory import build_height_advisory
+
+    now = 1700000000000
+    rows = json.loads((Path(__file__).parent / 'fixtures/altitude-observations.json').read_text())
+    for row in rows:
+        stamp = now + row['timestamp_offset_ms']
+        report = build_altitude_report(position={'alt': row['value']}, local_position_ned={},
+            home_position_set=True, global_position_timestamp_ms=stamp,
+            relative_altitude_m=row['value'], now_ms=now)
+        sample = report['sources']['absolute_msl']
+        assert sample['value_m'] == row['expected'], row['name']
+        assert sample['fresh'] is row['fresh'], row['name']
+        advice = build_height_advisory([{'hw_id': '1', 'follow': '0', 'offset_z': 0, 'available': True}],
+            {'1': {'position_alt': row['expected'], 'global_position_valid': True, 'global_position_timestamp_ms': stamp}}, now)
+        assert advice['valid_count'] == int(row['fresh']), row['name']
+    assert sample['age_ms'] is None and sample['timing_status'] == 'future'
+
+
+def test_stale_relative_reference_never_switches_to_fresh_pressure():
+    report = build_altitude_report(position={'alt': 150}, local_position_ned={},
+        home_position_set=True, relative_altitude_m=4, global_position_timestamp_ms=1000,
+        baro_altitude_m=151, baro_timestamp_ms=10000, now_ms=10000)
+    assert report['source'] == 'relative_home' and report['display_m'] == 4 and report['stale']
+
+
+def test_unknown_sample_clock_retains_observation_without_claiming_freshness():
+    report = build_altitude_report(position={'alt': 0}, global_position_valid=True,
+        local_position_ned={}, now_ms=10000)
+    assert report['msl_m'] == 0
+    assert report['sources']['absolute_msl']['timing_status'] == 'unknown'
+    assert report['stale']
+
+
+def test_invalid_or_unverified_home_altitude_is_not_promoted_to_a_known_reference():
+    report = build_altitude_report(position={'alt': 150}, local_position_ned={},
+        home_position_set=True, home_altitude_valid=False, relative_altitude_m=150,
+        global_position_timestamp_ms=1000, now_ms=1100)
+    assert report['relative_home_m'] is None
+    assert report['source'] == 'absolute_msl'
+    unknown = build_altitude_report(position={'alt': 150}, local_position_ned={},
+        home_position_set=True, relative_altitude_m=150, global_position_timestamp_ms=1000, now_ms=1100)
+    assert unknown['sources']['relative_home']['reference_status'] == 'unknown'
+
+
+def test_repeated_delivery_ages_the_source_and_leaves_the_cached_sample_immutable():
+    from src.telemetry_display import refresh_altitude_report
+    report = build_altitude_report(position={'alt': 150}, local_position_ned={},
+        global_position_timestamp_ms=1700000000000, now_ms=1700000000000)
+    delivered = refresh_altitude_report(report, 1700000005000)
+    assert delivered['freshness_ms'] == 5000 and delivered['stale']
+    assert report['freshness_ms'] == 0 and not report['stale']

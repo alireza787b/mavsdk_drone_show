@@ -72,7 +72,7 @@ function altitudeReference(altitude) {
   return ({
     relative_home: 'Height above this aircraft’s PX4 home, not terrain or a shared fleet datum.',
     local_ned: 'Height relative to this aircraft’s local NED origin.',
-    absolute_msl: 'Altitude above mean sea level.',
+    absolute_msl: 'Estimated elevation above mean sea level, shared by the fleet.',
     baro: 'Barometric altitude estimate.',
   })[altitude.source] || 'Altitude reference unknown.';
 }
@@ -92,6 +92,8 @@ function heartbeatText(availability) {
 }
 
 export const AircraftTile = memo(function AircraftTile({ item, selected, inspected, onInspect, onToggle, selectionDisabled = false, list = false }) {
+  const observation = item;
+  item = item.presentation || item;
   const hintId = useId();
   const issue = item.issues[0];
   const networkDetails = item.network.current ? ` · ${item.network.label}${item.network.percent !== null ? ` ${Math.round(item.network.percent)}%` : item.network.type === 'wifi' ? ' · signal unavailable' : ''}` : '';
@@ -99,7 +101,7 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
   const networkHelp = `${item.availability.label} heartbeat${networkDetails}${item.network.ssid ? ` · SSID ${item.network.ssid}${item.network.stale ? ' (last known)' : ''}` : ''}${item.network.interface ? ` · ${item.network.interface}` : ''}`;
   const batteryHelp = `${item.battery.text}${item.battery.stale ? ' · Last known' : ''} · ${item.battery.label || ''}`;
   return <article className={`fleet-aircraft ${list ? 'fleet-aircraft--row' : ''} ${selected ? 'is-selected' : ''} ${inspected ? 'is-inspected' : ''} ${item.availability.stale || item.availability.label === 'Offline' ? 'is-stale' : ''}`}
-    data-aircraft-id={item.id} data-current={item.current} data-flight-state={item.flightState.toLowerCase()} data-readiness={item.readiness.status} data-availability={item.availability.label.toLowerCase()} data-link-attention={item.linkAttention}>
+    data-aircraft-id={item.id} data-current={observation.current} data-observed-availability={observation.availability.label.toLowerCase()} data-flight-state={item.flightState.toLowerCase()} data-readiness={item.readiness.status} data-availability={item.availability.label.toLowerCase()} data-link-attention={item.linkAttention}>
     <label className="fleet-aircraft__recipient" title={`${selected ? 'Remove from' : 'Add to'} command recipients`}>
       <input type="checkbox" checked={selected} disabled={selectionDisabled}
         aria-label={`Include ${item.label} (H${item.id})`} onChange={() => onToggle(item.id)} />
@@ -177,6 +179,10 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore }) {
         <dt>Arming</dt><dd>{item.armed === null ? 'Unknown' : item.armed ? 'Armed' : 'Disarmed'}</dd>
         <dt>Battery</dt><dd>{item.battery.text}{item.battery.stale ? ' · last known' : ''}</dd>
         <dt>Altitude</dt><dd title={item.altitude.value != null ? altitudeReference(item.altitude) : undefined}>{altitudeText(item.altitude)}{item.altitude.stale ? ' · last known' : ''}</dd>
+        <dt>Height sample age</dt><dd>{item.altitude.ageMs == null ? 'Timing unknown' : `${(item.altitude.ageMs / 1000).toFixed(1)} s`}</dd>
+        <dt>Own-home height (REL)</dt><dd>{item.raw.altitude_report?.sources?.relative_home?.valid === true && item.raw.altitude_report.sources.relative_home.reference_status === 'verified'
+          ? `${item.raw.altitude_report.sources.relative_home.value_m} m REL · current PX4 home, not ground clearance` : 'Reference unknown'}</dd>
+        <dt>Ground clearance</dt><dd>Unavailable · no independent measurement</dd>
         <dt>GPS</dt><dd>{item.gps.label}{item.gps.fixedSeconds != null && ` · observed for ${item.gps.fixedSeconds} s`}{item.gps.stale ? ' · last known' : ''}</dd>
         <dt>Satellites</dt><dd>{item.gps.satellites ?? 'Unknown'}{item.gps.stale ? ' · last known' : ''}</dd>
         <dt>Position</dt><dd>{item.position.latitude == null ? 'Unavailable' : `${item.position.latitude.toFixed(6)}, ${item.position.longitude.toFixed(6)}${item.position.stale ? ' · last known' : ''}`}</dd>
@@ -195,6 +201,12 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore }) {
         <button type="button" disabled={!item.current || item.flightState !== 'Airborne'} onClick={() => onMove(item)}>Move</button>
         {onMore && <button type="button" onClick={() => onMore(item)}>More</button>}
       </section>
+      <details><summary>Altitude sources</summary><dl className="fleet-inspector__facts">
+        {Object.entries(item.raw.altitude_report?.sources || {}).map(([source, sample]) => <React.Fragment key={source}>
+          <dt>{source === 'relative_home' && sample.reference_status !== 'verified' ? 'Relative field · reference unknown' : sample.label}</dt>
+          <dd>{sample.valid && sample.value_m != null ? `${sample.value_m} m` : 'Unavailable'} · {sample.age_ms == null ? 'Timing unknown' : `${(sample.age_ms / 1000).toFixed(1)} s at last report`}</dd>
+        </React.Fragment>)}
+      </dl></details>
       <details><summary>Diagnostics</summary><dl className="fleet-inspector__facts">
         <dt>Heartbeat age</dt><dd>{heartbeatText(item.availability)}</dd>
         <dt>Network interface</dt><dd>{item.network.interface || 'Unknown'}{item.network.stale ? ' · last known' : ''}</dd>

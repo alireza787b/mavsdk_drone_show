@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { FaCheckCircle, FaChevronDown, FaExclamationTriangle, FaInfoCircle, FaRulerVertical, FaSearch } from 'react-icons/fa';
+import { toFiniteTelemetryNumber } from '../utilities/telemetryAltitude';
+import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import useObservationClock from '../hooks/useObservationClock';
 
 // These are display observations, never command admission or proof of clearance.
@@ -13,7 +15,7 @@ export function summarizeHeightReadings(warning, ids, nowMs = Date.now(), receiv
     && timestamp != null && sourceNow - Number(timestamp) >= 0 && sourceNow - Number(timestamp) <= maxAge;
   const byId = new Map(warning.samples.map(row => [String(row.hw_id), row]));
   const samples = scopedIds.map(id => byId.get(id) || { hw_id: id });
-  const valid = samples.filter(row => row.altitude_m != null && Number.isFinite(Number(row.altitude_m)) && fresh(row.altitude_timestamp_ms));
+  const valid = samples.filter(row => toFiniteTelemetryNumber(row.altitude_m) !== null && fresh(row.altitude_timestamp_ms));
   const planned = valid.length === samples.length && valid.every(row => fresh(row.landed_timestamp_ms)
     && (row.landed_state === 2 || row.landed_state === 'IN_AIR') && row.planned_height_m != null && Number.isFinite(Number(row.planned_height_m)));
   const spreadOf = values => values.length >= 2 ? Math.max(...values) - Math.min(...values) : null;
@@ -52,28 +54,32 @@ export default function SwarmHeightAdvisory({ warning, targetIds, referenceIds =
   const now = useObservationClock();
   const ids = [...new Set([...targetIds, ...referenceIds].map(String))];
   const summary = summarizeHeightReadings(warning, ids, now, receivedAtMs);
+  const display = useBriefLossGrace(summary, !summary || (summary.valid_count < summary.expected_count && !summary.active), ids.join(','));
   if (!summary || ids.length < 2) return null;
-  const { samples, valid, fresh, active: high, comparison_spread_m: spread, sourceNow } = summary;
+  const { samples, valid, fresh, comparison_spread_m: spread, sourceNow } = summary;
   const planned = summary.comparison === 'planned';
-  const incomplete = valid.length !== samples.length || spread == null;
-  const state = high ? 'CHECK' : incomplete ? 'UNKNOWN' : 'OK';
-  const fullState = high ? 'Height difference needs review' : incomplete ? 'Height observations incomplete' : 'Height observations available';
+  const shown = display.value || summary;
+  const shownIncomplete = shown.valid_count !== shown.expected_count || shown.comparison_spread_m == null;
+  const state = shown.active ? 'CHECK' : shownIncomplete ? 'UNKNOWN' : 'OK';
+  const fullState = shown.active ? 'Height difference needs review' : shownIncomplete ? 'Height observations incomplete' : 'Height observations available';
   const names = new Map(aircraft.map(row => [String(row.hw_id ?? row.hw_ID), row.callsign || row.name || `H${row.hw_id ?? row.hw_ID}`]));
   const filtered = samples.filter(row => `${names.get(String(row.hw_id)) || ''} H${row.hw_id}`.toLowerCase().includes(filter.trim().toLowerCase()));
   const referenceSet = new Set(referenceIds.map(String));
   const targetSet = new Set(targetIds.map(String));
+  const leaderId = String(warning.leader_id ?? samples.find(row => String(row.follow) === '0')?.hw_id ?? samples[0]?.hw_id ?? '');
+  const leader = valid.find(row => String(row.hw_id) === leaderId);
   const fixLabels = ['No GPS', 'No fix', '2D fix', '3D fix', 'DGPS', 'RTK float', 'RTK fixed'];
   const age = timestamp => `${Math.max(0, Math.floor((sourceNow - Number(timestamp)) / 1000))} s`;
   const gpsKnown = samples.filter(row => row.gps_fix_type != null && fresh(row.gps_timestamp_ms)).length;
-  return <div className={`swarm-height-advisory${high ? ' swarm-height-advisory--warning' : ''}${incomplete ? ' swarm-height-advisory--unknown' : ''}`}>
+  return <div className={`swarm-height-advisory${shown.active ? ' swarm-height-advisory--warning' : ''}${shownIncomplete ? ' swarm-height-advisory--unknown' : ''}`}>
     {announce && <span className="swarm-height-advisory__announcement" role="status">{fullState}</span>}
     <details open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary aria-label={`${fullState}. ${spread == null ? 'Height difference unknown' : `${spread.toFixed(1)} metres`}. ${valid.length} of ${samples.length} reports current`}>
-        <span className="swarm-height-advisory__icon"><HeightIcon incomplete={incomplete} high={high} /></span>
+        <span className="swarm-height-advisory__icon"><HeightIcon incomplete={shownIncomplete} high={shown.active} /></span>
         <strong>HEIGHT</strong>
         <span className="swarm-height-advisory__state">{state}</span>
-        <span className="swarm-height-advisory__value">{spread == null ? '—' : `${spread.toFixed(1)} m`}</span>
-        <span className="swarm-height-advisory__count">{valid.length}/{samples.length}</span>
+        <span className="swarm-height-advisory__value">{shown.comparison_spread_m == null ? '—' : `${shown.comparison_spread_m.toFixed(1)} m`}</span>
+        <span className="swarm-height-advisory__count">{shown.valid_count}/{shown.expected_count}</span>
         <FaChevronDown className="swarm-height-advisory__chevron" aria-hidden="true" />
       </summary>
       <div className="swarm-height-advisory__details">
@@ -82,11 +88,15 @@ export default function SwarmHeightAdvisory({ warning, targetIds, referenceIds =
           <span>{valid.length}/{samples.length} current</span>
           <span>{gpsKnown}/{samples.length} GPS</span>
         </div>
-        <p className="swarm-height-advisory__note">MSL estimate · {planned ? 'planned spacing applied' : 'spacing not applied'} · advisory only</p>
+        <p className="swarm-height-advisory__note">AMSL estimate · {planned ? 'planned spacing applied' : 'spacing not applied'} · advisory only</p>
+        <p className="swarm-height-advisory__note">Top leader: {names.get(leaderId) || `H${leaderId}`} · differences are estimates. Ground clearance unavailable.</p>
         {samples.length > 30 && <label className="swarm-height-advisory__search"><FaSearch aria-hidden="true" /><span className="swarm-visually-hidden">Find aircraft</span><input aria-label="Find aircraft" value={filter} placeholder="Find" onChange={event => { setFilter(event.target.value); setLimit(30); }} /></label>}
         <ul aria-label="Height and GPS observations">{filtered.slice(0, limit).map(row => <li key={row.hw_id}>
           <strong>{names.get(String(row.hw_id)) || `H${row.hw_id}`}</strong>
           {referenceSet.has(String(row.hw_id)) && !targetSet.has(String(row.hw_id)) && <span className="swarm-height-advisory__reference">REF</span>}
+          {String(row.hw_id) === leaderId && <span>LEADER</span>}
+          <span title="Estimated vertical difference from the top leader">{leader && valid.includes(row)
+            ? `${(Number(row.altitude_m) - Number(leader.altitude_m)).toFixed(1)} m vs leader` : 'Comparison unavailable'}</span>
           <span className="swarm-height-advisory__reading">{valid.includes(row) ? `${Number(row.altitude_m).toFixed(1)} m` : '—'}</span>
           <span className="swarm-height-advisory__age">{valid.includes(row) ? `${age(row.altitude_timestamp_ms)}` : row.altitude_timestamp_ms != null && sourceNow >= Number(row.altitude_timestamp_ms) ? `stale ${age(row.altitude_timestamp_ms)}` : 'unknown'}</span>
           <span className="swarm-height-advisory__fix">{row.gps_fix_type != null && fresh(row.gps_timestamp_ms) ? (fixLabels[Number(row.gps_fix_type)] || 'GPS') : 'GPS —'}</span>

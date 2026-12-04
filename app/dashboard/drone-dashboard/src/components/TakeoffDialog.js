@@ -1,3 +1,4 @@
+import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import SwarmHeightAdvisory from './SwarmHeightAdvisory';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmDialog } from './ui';
@@ -68,6 +69,9 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
     return { id, name, selected, status: unsupported ? 'blocked' : native?.status || 'checking',
       reason: unsupported ? 'Software update required for coordinated takeoff' : native?.reason };
   });
+  const { value: displayRows } = useBriefLossGrace(rows,
+    rows.some(row => ['unavailable', 'checking'].includes(row.status)) && !rows.some(row => row.status === 'blocked'),
+    JSON.stringify([roster, targets, waitForAll]));
   const ready = targets.length > 0 && rows.filter((row) => row.selected).every((row) => row.status === 'ready');
   const inProgress = Boolean(attemptStarted || submitted || uncertain);
   const phase = coordination?.phase;
@@ -221,7 +225,9 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
         </div>}
       </div>
       <ul className="takeoff-review__aircraft" aria-label="Takeoff aircraft">
-        {rows.map((row) => {
+        {displayRows.map((displayRow) => {
+          const rawRow = rows.find(current => current.id === displayRow.id);
+          const row = { ...displayRow, selected: rawRow.selected, px4Report: rawRow.px4Report };
           const execution = coordination?.targets?.[row.id];
           const final = finalState(row.id);
           const recoveryState = final?.armed === false ? 'disarmed'

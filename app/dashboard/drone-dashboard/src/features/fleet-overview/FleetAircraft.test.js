@@ -216,7 +216,7 @@ test('inspector uses current model identity for every action and retains decoded
   expect(props.onMore).toHaveBeenLastCalledWith(updated);
 });
 
-test('home-relative altitude explains its individual datum', () => {
+test('a home-only observation is unavailable in the common elevation instrument', () => {
   tile(aircraft({ altitude_report: { display_m: 5, source: 'relative_home', label: 'REL' } }));
-  expect(screen.getByLabelText('Altitude: 5.0 m REL')).toHaveAttribute('title', expect.stringContaining('PX4 home, not terrain or a shared fleet datum'));
+  expect(screen.getByLabelText('Altitude: Unknown')).toBeInTheDocument();
 });
