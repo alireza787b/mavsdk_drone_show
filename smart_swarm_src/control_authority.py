@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 
 
@@ -36,19 +37,35 @@ class ControlAuthority:
         self.handoff_unconfirmed = False
         self.releasing = False
         self._stop_setpoint_sender = stop_setpoint_sender
+        self._sender_primed = False
+        self._sender_stopped = False
         self._mode_updated = asyncio.Event()
         self.setpoint_lock = asyncio.Lock()
 
     def relinquish_unconfirmed(self, reason):
         if not self.takeover_reason:
-            had_sender = self.follower_owned or self.pending_mode == "OFFBOARD"
+            self._sender_primed = self._sender_primed or self.follower_owned or self.internal_hold or self.pending_mode == "OFFBOARD"
             self.pending_mode = None
             self.follower_owned = self.internal_hold = False
             self.handoff_unconfirmed = True
             self.takeover_reason = reason
-            if self._stop_setpoint_sender and had_sender:
-                self._stop_setpoint_sender()
+            self._stop_sender()
         self._mode_updated.set()
+
+    def prime_sender(self):
+        """The SDK can repeat a setpoint before Offboard entry is accepted."""
+        self._sender_primed = True
+
+    def _stop_sender(self):
+        if (not self._sender_stopped and self._stop_setpoint_sender
+                and (self._sender_primed or self.follower_owned or self.internal_hold
+                     or self.pending_mode == "OFFBOARD")):
+            self._sender_stopped = True
+            try:
+                self._stop_setpoint_sender()
+            except Exception:
+                self.handoff_unconfirmed = True
+                logging.getLogger(__name__).exception("Pilot authority latched; stopping the external sender failed")
 
     async def next_mode(self, timeout=MODE_OBSERVATION_TIMEOUT_SEC):
         """Authorize a mode change only from a report received after this decision."""
@@ -102,13 +119,12 @@ class ControlAuthority:
             self.internal_hold = False
 
     def preserve_external(self, reason):
-        pending_start = self.pending_mode == "OFFBOARD"
+        self._sender_primed = self._sender_primed or self.follower_owned or self.internal_hold or self.pending_mode == "OFFBOARD"
         self.pending_mode = None
-        self.follower_owned = self.internal_hold = self.handoff_unconfirmed = False
-        self.takeover_reason = reason
+        self.follower_owned = self.internal_hold = False
+        self.takeover_reason = self.takeover_reason or reason
         self._mode_updated.set()
-        if pending_start and self._stop_setpoint_sender:
-            self._stop_setpoint_sender()
+        self._stop_sender()
 
     def has_fresh_mode(self, *, now=None):
         now = time.monotonic() if now is None else now

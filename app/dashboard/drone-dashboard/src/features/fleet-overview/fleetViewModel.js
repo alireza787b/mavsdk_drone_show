@@ -59,6 +59,13 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
   const reportAge = numberOrNull(altitude.report?.freshness_ms);
   const receivedAt = numberOrNull(drone[DRONE_RUNTIME_CLOCK_PROP]?.receivedAtMs);
   const reportElapsed = receivedAt === null ? 0 : Math.max(0, nowMs - receivedAt);
+  const altitudeSources = Object.fromEntries(Object.entries(drone.altitude_report?.sources || {}).map(([source, sample]) => {
+    const value = sample?.valid === true ? numberOrNull(sample.value_m) : null;
+    const age = numberOrNull(sample?.age_ms);
+    const stale = value !== null && (!current || sample.fresh !== true || sample.stale === true
+      || ['unknown', 'future'].includes(sample.timing_status) || age === null || age < 0 || age + reportElapsed > 3000);
+    return [source, { ...sample, value, stale }];
+  }));
   const altitudeCurrent = current && !altitude.stale
     && (reportAge === null || reportAge + reportElapsed <= 3000) && (
     altitude.source !== 'absolute_msl' || sampleIsCurrent(drone, altitude.trustedForMap ? 'global_position' : 'gps_raw', nowMs)
@@ -127,6 +134,7 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
       stale: altitude.value !== null && !altitudeCurrent,
       trustedForMap: Boolean(altitude.trustedForMap && positionCurrent && altitudeCurrent),
     },
+    altitudeSources,
     gps: {
       fixType,
       fixedSeconds: gpsCurrent && fixType === 6 && Number(drone.rtk_fixed_observed_since_ms) > 0

@@ -289,7 +289,9 @@ requires fresh review plus explicit confirmation to submit again. Ambiguous
 - `POST /api/v1/swarm/runtime/sequential-return`: start or recover an idempotent
   interval-based return queue (202). Body: `target_drone_ids` in dispatch order,
   `delay_sec` (default 10, 1–300 seconds), `idempotency_key`.
-- `GET /api/v1/swarm/runtime/sequential-return`: latest queue, or `null`.
+- `GET /api/v1/swarm/runtime/sequential-return`: latest queue, or `null`. Optional
+  `idempotency_key` queries the matching retained request or returns 404; this
+  lookup never submits or resumes an action.
 - `GET /api/v1/swarm/runtime/sequential-return/{return_id}`: queue status.
 - `POST /api/v1/swarm/runtime/sequential-return/{return_id}/cancel`: cancel
   commands not yet issued; already-issued commands continue.
@@ -303,6 +305,10 @@ control-release evidence, not just a failed/missing execution receipt; it is not
 collision avoidance or authority over external/untracked controllers. If initial
 Hold fails, the status identifies unavailable/rejected targets and reports that
 no RTL commands were sent. An uncertain RTL submission is not labelled unsent.
+`hold_confirmation.delivery_at_stop` preserves each aircraft’s delivery evidence
+when the sequence stopped. Later Hold receipts do not rewrite that result.
+The command status `superseded_by` map names newer per-aircraft GCS intent; it
+does not prove delivery to an unreachable target or native control transfer.
 Hold and per-aircraft RTL use the canonical command lifecycle; their command IDs
 are returned in `hold_command_id` and `commands`. Queue states are `holding`,
 `dispatching`, `waiting`, `dispatched`, `cancelled`, `interrupted`, `failed`.

@@ -2103,6 +2103,9 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                 launch = mission_requires_launch_armability_probe(command.mission_type)
                 if not swarm and not launch:
                     continue
+                superseded = command.params.setdefault("_superseded_by", {})
+                for hw_id in targets.intersection(command.target_drones):
+                    superseded[hw_id] = recovery_command_id
                 if swarm:
                     command.params["_swarm_stop_requested"] = True
                 if command.params.get('_coordinated_takeoff'):
@@ -2119,7 +2122,8 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                     self._stats['cancelled_commands'] += 1
                 command.updated_at = int(time.time() * 1000)
                 await self._persist_command_locked(command, event_type="recovery_intent_fenced",
-                    event_data={"recovery_command_id": recovery_command_id})
+                    event_data={"recovery_command_id": recovery_command_id,
+                                "target_hw_ids": sorted(targets.intersection(command.target_drones))})
                 changed += 1
         return changed
 
@@ -2673,6 +2677,7 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
             'mission_type': command.mission_type,
             'mission_name': command.mission_name,
             'target_drones': list(command.target_drones),  # Copy list too
+            'superseded_by': dict(command.params.get('_superseded_by', {})),
             'params': {key: value for key, value in command.params.items() if key != '_coordinated_takeoff'},
             'coordinated_takeoff': takeoff_snapshot(command),
             'swarm_runtime': runtime_summary(command.params, command.target_drones,

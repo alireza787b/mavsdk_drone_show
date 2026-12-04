@@ -107,6 +107,12 @@ class SequentialReturnService:
     def latest(self):
         return copy.deepcopy(next(reversed(self.jobs.values()), None))
 
+    def lookup(self, idempotency_key):
+        for job in self.jobs.values():
+            if job["idempotency_key"] == idempotency_key:
+                return copy.deepcopy(job)
+        raise HTTPException(404, "Sequential return request not found")
+
     def get(self, return_id):
         if return_id not in self.jobs:
             raise HTTPException(404, "Sequential return not found")
@@ -136,6 +142,7 @@ class SequentialReturnService:
             stopped_at_ms=stored.get("stopped_at_ms"),
             confirmed_at_stop=stored.get("confirmed_at_stop"),
             pending_at_stop=stored.get("pending_at_stop"),
+            delivery_at_stop=stored.get("delivery_at_stop"),
             confirmed_now=confirmed,
             pending_now=pending,
         )
@@ -147,9 +154,15 @@ class SequentialReturnService:
         stopped_at = int(time.time() * 1000)
         confirmed, pending = hold_receipt_targets(job, self._hold_status)
         deadline = (self._hold_status or {}).get("timeout_at")
+        acknowledgements = (self._hold_status or {}).get("acks", {}).get("details", {})
+        delivery = {hw: {"category": acknowledgements.get(hw, {}).get("category")
+                        or acknowledgements.get(hw, {}).get("status") or "unknown",
+                        "message": acknowledgements.get(hw, {}).get("message")}
+                    for hw in job["target_drone_ids"]}
         self._update(job, state=state, next_hw_id=None, next_dispatch_at_ms=None, message=message,
                      hold_confirmation=dict(deadline_at_ms=deadline, stopped_at_ms=stopped_at,
-                                            confirmed_at_stop=confirmed, pending_at_stop=pending))
+                                            confirmed_at_stop=confirmed, pending_at_stop=pending,
+                                            delivery_at_stop=delivery))
         logger.warning(
             "Sequential return %s stopped: %s (state=%s, hold_command_id=%s, "
             "hold_deadline_ms=%s, hold_confirmed=%s/%d, rtl_receipts=%d, uncertain_rtl_target=%s)",

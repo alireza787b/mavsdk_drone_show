@@ -42,12 +42,14 @@ packet upstream of that sender; native source-time capture is required there.
 A brief loss retains the previous presentation for **three seconds** in Overview
 cards, Takeoff rows, preflight observations, Swarm status and height summaries.
 Recovery of routine link attention settles for two seconds. Details keep the raw
-source and age; command eligibility, recipients, acknowledgments, actual readings
+source and its last-known status; command eligibility, recipients, acknowledgments, actual readings
 and current PX4 denials use their existing native evidence immediately. A grace
 period never renews a sample or smooths a real height change.
 
-The inspector exposes common-elevation age, own-home REL and unavailable ground
-clearance. Post-flight Flight logs separate fused/local estimates, pressure,
+The inspector shows one telemetry age, common elevation, own-home REL and PX4
+local altitude (LCL), even without a common elevation. LCL is relative to its own
+local NED origin; ground clearance remains unavailable. Stale source values are
+marked last known. Post-flight Flight logs separate fused/local estimates, pressure,
 reported home changes and validity, native reset counters and vertical requests
 with NED sign and units. Missing position targets and upstream intent remain
 unknown. Terminal arming state and recorded RC/kill-switch intervention are

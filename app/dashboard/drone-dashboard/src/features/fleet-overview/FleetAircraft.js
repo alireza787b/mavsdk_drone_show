@@ -81,6 +81,10 @@ function altitudeText(altitude) {
   return altitude.value == null ? 'Unknown' : `${Number(altitude.value).toFixed(1)} m ${altitude.label}`;
 }
 
+function altitudeSourceText(sample, label = '') {
+  return sample?.value == null ? 'Unavailable' : `${sample.value} m${label ? ` ${label}` : ''}${sample.stale ? ' · last known' : ''}`;
+}
+
 function compactAltitude(altitude) {
   if (altitude.value == null) return '—';
   const value = Number(altitude.value);
@@ -163,25 +167,29 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore }) {
     return () => { element.close?.(); if (previous?.isConnected) previous.focus(); };
   }, []);
   const mission = item.mission.value;
+  const presentation = item.presentation || item;
+  const additionalAltitudeSources = Object.entries(item.altitudeSources).filter(([source, sample]) =>
+    !['absolute_msl', 'local_ned'].includes(source) && !(source === 'relative_home' && sample.reference_status === 'verified'));
   const detailedIssues = Array.from(new Map([...(item.rawIssues || []), ...item.issues].map(issue => [issue.key, issue])).values());
   return <dialog ref={dialog} className="fleet-inspector" aria-labelledby="fleet-inspector-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="fleet-inspector__body">
       <header><div><small>AIRCRAFT · H{item.id}{item.raw.pos_id != null ? ` · P${item.raw.pos_id}` : ''}</small><h2 id="fleet-inspector-title">{item.label}</h2></div>
         <button type="button" onClick={onClose} aria-label="Close aircraft details"><FaTimes /></button></header>
-      <div className="fleet-inspector__state"><AircraftSymbol item={item} /><div><strong>{item.flightState === 'Unknown' ? 'Flight state unknown' : item.flightState}</strong>
-        <p>{item.current ? 'Live telemetry' : `${item.runtime.label} · current flight state unavailable`}</p></div></div>
-      {item.lastKnown && <p className="fleet-inline-warning">Measurements below are last known, not current.</p>}
+      <div className="fleet-inspector__state"><AircraftSymbol item={presentation} /><div><strong>{presentation.flightState === 'Unknown' ? 'Flight state unknown' : presentation.flightState}</strong>
+        <p>{presentation.current ? 'Live telemetry' : `${item.runtime.label} · current flight state unavailable`}</p></div></div>
+      {item.lastKnown && !item.presentation && <p className="fleet-inline-warning">Measurements below are last known, not current.</p>}
       {!!detailedIssues.length && <section aria-label="Aircraft alerts"><h3 className="fleet-inspector__alert-title">Aircraft alerts <small>{detailedIssues.length}</small></h3>
         <ul className="fleet-inspector__issues">{detailedIssues.map((issue) => <li className={`tone-${issue.tone}`} key={issue.key}><FaExclamationTriangle aria-hidden="true" />{issue.label}</li>)}</ul></section>}
       <dl className="fleet-inspector__facts">
         <dt>Configured IP</dt><dd><code>{normalizeRuntimeIp(item.raw.ip) || 'Unknown'}</code></dd>
+        <dt>Telemetry age</dt><dd>{item.runtime.telemetryAgeSec == null ? 'Never seen' : `${item.runtime.telemetryAgeSec}s ago`}</dd>
         <dt>Arming</dt><dd>{item.armed === null ? 'Unknown' : item.armed ? 'Armed' : 'Disarmed'}</dd>
         <dt>Battery</dt><dd>{item.battery.text}{item.battery.stale ? ' · last known' : ''}</dd>
         <dt>Altitude</dt><dd title={item.altitude.value != null ? altitudeReference(item.altitude) : undefined}>{altitudeText(item.altitude)}{item.altitude.stale ? ' · last known' : ''}</dd>
-        <dt>Height sample age</dt><dd>{item.altitude.ageMs == null ? 'Timing unknown' : `${(item.altitude.ageMs / 1000).toFixed(1)} s`}</dd>
-        <dt>Own-home height (REL)</dt><dd>{item.raw.altitude_report?.sources?.relative_home?.valid === true && item.raw.altitude_report.sources.relative_home.reference_status === 'verified'
-          ? `${item.raw.altitude_report.sources.relative_home.value_m} m REL · current PX4 home, not ground clearance` : 'Reference unknown'}</dd>
+        <dt>Own-home height (REL)</dt><dd title="Relative to this aircraft’s PX4 home, not ground clearance">{item.altitudeSources.relative_home?.reference_status === 'verified'
+          ? altitudeSourceText(item.altitudeSources.relative_home, 'REL') : 'Reference unknown'}</dd>
+        <dt>Local altitude (LCL)</dt><dd title="Relative to this aircraft’s PX4 local NED origin, not ground clearance">{altitudeSourceText(item.altitudeSources.local_ned, 'LCL')}</dd>
         <dt>Ground clearance</dt><dd>Unavailable · no independent measurement</dd>
         <dt>GPS</dt><dd>{item.gps.label}{item.gps.fixedSeconds != null && ` · observed for ${item.gps.fixedSeconds} s`}{item.gps.stale ? ' · last known' : ''}</dd>
         <dt>Satellites</dt><dd>{item.gps.satellites ?? 'Unknown'}{item.gps.stale ? ' · last known' : ''}</dd>
@@ -201,16 +209,15 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore }) {
         <button type="button" disabled={!item.current || item.flightState !== 'Airborne'} onClick={() => onMove(item)}>Move</button>
         {onMore && <button type="button" onClick={() => onMore(item)}>More</button>}
       </section>
-      <details><summary>Altitude sources</summary><dl className="fleet-inspector__facts">
-        {Object.entries(item.raw.altitude_report?.sources || {}).map(([source, sample]) => <React.Fragment key={source}>
+      {!!additionalAltitudeSources.length && <details><summary>Additional altitude sources</summary><dl className="fleet-inspector__facts">
+        {additionalAltitudeSources.map(([source, sample]) => <React.Fragment key={source}>
           <dt>{source === 'relative_home' && sample.reference_status !== 'verified' ? 'Relative field · reference unknown' : sample.label}</dt>
-          <dd>{sample.valid && sample.value_m != null ? `${sample.value_m} m` : 'Unavailable'} · {sample.age_ms == null ? 'Timing unknown' : `${(sample.age_ms / 1000).toFixed(1)} s at last report`}</dd>
+          <dd>{altitudeSourceText(sample)}</dd>
         </React.Fragment>)}
-      </dl></details>
+      </dl></details>}
       <details><summary>Diagnostics</summary><dl className="fleet-inspector__facts">
         <dt>Heartbeat age</dt><dd>{heartbeatText(item.availability)}</dd>
         <dt>Network interface</dt><dd>{item.network.interface || 'Unknown'}{item.network.stale ? ' · last known' : ''}</dd>
-        <dt>Telemetry age</dt><dd>{item.runtime.telemetryAgeSec == null ? 'Never seen' : `${item.runtime.telemetryAgeSec}s ago`}</dd>
         <dt>HDOP / VDOP</dt><dd>{item.gps.hdop ?? '—'} / {item.gps.vdop ?? '—'}</dd>
         <dt>Link evidence</dt><dd>{item.runtime.tooltip}</dd>
         <dt>Battery source</dt><dd>{item.battery.help}</dd>

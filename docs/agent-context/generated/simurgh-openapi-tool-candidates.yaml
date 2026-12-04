@@ -4942,7 +4942,18 @@ candidates:
     - recovery queue status is dashboard-scoped until a reviewed read contract exists
   has_request_body: false
   id: candidate.gcs.get.api.v1.swarm.runtime.sequential.return
-  parameters: []
+  parameters:
+  - description: ''
+    in: query
+    name: idempotency_key
+    required: false
+    schema:
+      anyOf:
+      - maxLength: 200
+        minLength: 1
+        type: string
+      - type: 'null'
+      title: Idempotency Key
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -11021,7 +11032,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: e2cabe122008ef1fb9f8d565599ce4e94ff3361f1e4e8279fe27d6da26db5fcc
+  openapi_sha256: 031df0b061787dd6036f402cdc7dc22c9c556dce23d9454c101e8bd60fa96ede
   title: GCS Server API
   version: '5.5'
 summary:

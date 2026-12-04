@@ -6,6 +6,31 @@ import { fetchGcsResource, postGcsResource } from '../services/gcsApiService';
 
 const ROUTE = '/api/v1/swarm/runtime/sequential-return';
 const ACTIVE = new Set(['holding', 'dispatching', 'waiting']);
+const PENDING_KEY = 'mds:managed-return:pending';
+function savedRequest() {
+  try {
+    const request = JSON.parse(sessionStorage.getItem(PENDING_KEY));
+    return request?.idempotency_key && Array.isArray(request.target_drone_ids) && request.target_drone_ids.length
+      && request.target_drone_ids.every(id => typeof id === 'string' && /^[1-9]\d*$/.test(id))
+      && Number.isFinite(request.delay_sec) && request.delay_sec >= 1 && request.delay_sec <= 300 ? request : null;
+  } catch (_) { return null; }
+}
+function forgetRequest(request) {
+  try {
+    if (JSON.parse(sessionStorage.getItem(PENDING_KEY))?.idempotency_key === request?.idempotency_key) sessionStorage.removeItem(PENDING_KEY);
+  } catch (_) { /* A confirmed receipt remains confirmed. */ }
+}
+function returnLabel(job) {
+  const noRtlSent = job.rtl_dispatched_count === 0 || (!Object.prototype.hasOwnProperty.call(job, 'rtl_dispatched_count')
+    && /No RTL commands sent\b/i.test(String(job.message || '')));
+  if (!ACTIVE.has(job.state) && noRtlSent && !job.uncertain_dispatch_hw_id) {
+    const delivery = job.hold_confirmation?.delivery_at_stop;
+    const unreachable = delivery ? Object.entries(delivery).filter(([, outcome]) => outcome.category === 'offline')
+      .map(([id]) => id) : [...String(job.message || '').matchAll(/Drone (\d+): (?:unavailable|unreachable)/g)].map(match => match[1]);
+    return `No RTL sent${unreachable.length ? ` · ${unreachable.map(id => `H${id}`).join(', ')} unreachable` : job.state === 'failed' ? ' · Hold unconfirmed' : ` · ${LABELS[job.state] || job.state}`}`;
+  }
+  return LABELS[job.state] || job.state;
+}
 const LABELS = {
   holding: 'Establishing Hold', dispatching: 'Sending RTL', waiting: 'Waiting',
   dispatched: 'RTL commands started', cancelled: 'Queue cancelled',
@@ -23,12 +48,27 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
   const [notice, setNotice] = useState(null);
   const [showOtherQueue, setShowOtherQueue] = useState(false);
   const observedJob = useRef(null);
+  const pendingRequest = useRef(savedRequest());
+  const [unconfirmed, setUnconfirmed] = useState(Boolean(pendingRequest.current));
+  const submissionLock = useRef(false);
   const pollInitialized = useRef(false);
+  const pollFailureSince = useRef(null);
   const acceptJob = useCallback((next, submitted = false) => {
     const previous = observedJob.current;
+    if (previous && next && previous.return_id !== next.return_id
+      && Number(previous.created_at_ms || 0) > Number(next.created_at_ms || 0)) return false;
     // An incomplete reply cannot erase a known running queue or imply success.
-    if ((next && (!next.return_id || !Array.isArray(next.commands) || !Array.isArray(next.target_drone_ids)))
+    if ((submitted && !next) || (next && (!next.return_id || !Array.isArray(next.commands) || !Array.isArray(next.target_drone_ids)))
         || (!next && ACTIVE.has(previous?.state))) throw new Error('Return status unavailable');
+    if (previous && next && previous.return_id === next.return_id
+      && ((!ACTIVE.has(previous.state) && ACTIVE.has(next.state))
+        || Number(previous.updated_at_ms || 0) > Number(next.updated_at_ms || 0))) return false;
+    if (pendingRequest.current && next?.idempotency_key === pendingRequest.current.idempotency_key) {
+      forgetRequest(pendingRequest.current);
+      pendingRequest.current = null;
+      setUnconfirmed(false);
+      setError('');
+    }
     const changed = next && (previous?.return_id !== next.return_id || previous?.state !== next.state);
     if (next && !ACTIVE.has(next.state) && (submitted || (pollInitialized.current && changed)
         || (!pollInitialized.current && ['failed', 'interrupted'].includes(next.state)))) {
@@ -37,22 +77,27 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
     observedJob.current = next;
     pollInitialized.current = true;
     setJob(next);
+    return true;
   }, []);
-  // Retain request identity if the POST response is lost; retry recovers it.
-  const pendingRequest = useRef(null);
 
   useEffect(() => {
     let stopped = false;
     let timer;
     const poll = async () => {
       try {
-        const response = await fetchGcsResource(ROUTE);
+        const request = pendingRequest.current;
+        const response = await fetchGcsResource(ROUTE, ...(request ? [{ params: { idempotency_key: request.idempotency_key } }] : []));
+        if (request && response.data?.idempotency_key !== request.idempotency_key) throw new Error('Return receipt unavailable');
         if (!stopped) {
           acceptJob(response.data);
           setPollError(false);
+          pollFailureSince.current = null;
         }
       } catch (_) {
-        if (!stopped) setPollError(true);
+        if (!stopped) {
+          if (pollFailureSince.current === null) pollFailureSince.current = Date.now();
+          if (Date.now() - pollFailureSince.current >= 3000) setPollError(true);
+        }
       } finally {
         if (!stopped) timer = setTimeout(poll, 1500);
       }
@@ -76,7 +121,20 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
   const hold = job?.hold_confirmation;
   const validDelay = Number.isFinite(Number(delay)) && Number(delay) >= 1 && Number(delay) <= 300;
 
+  const recover = async () => {
+    if (submissionLock.current || !pendingRequest.current) return;
+    const request = pendingRequest.current;
+    submissionLock.current = true; setBusy(true); setError('');
+    try {
+      const response = await fetchGcsResource(ROUTE, { params: { idempotency_key: request.idempotency_key } });
+      if (!response.data || response.data.idempotency_key !== request.idempotency_key) throw new Error('Unconfirmed');
+      if (!acceptJob(response.data, true) && pendingRequest.current) throw new Error('Unconfirmed');
+    } catch (_) { if (pendingRequest.current) setError('Unconfirmed · receipt unavailable. Check again; no Return will be resent.'); }
+    finally { submissionLock.current = false; setBusy(false); }
+  };
+
   const start = async () => {
+    if (submissionLock.current || pendingRequest.current) return;
     const reviewed = confirmation;
     if (!reviewed || !Number.isFinite(reviewed.delay) || reviewed.delay < 1 || reviewed.delay > 300) return;
     setConfirmation(null);
@@ -85,29 +143,49 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
       return;
     }
     const payload = { target_drone_ids: reviewed.targetIds, delay_sec: reviewed.delay };
-    const fingerprint = JSON.stringify(payload);
-    if (pendingRequest.current?.fingerprint !== fingerprint) {
-      pendingRequest.current = {
-        fingerprint,
-        payload: { ...payload, idempotency_key: `return-${Date.now()}-${Math.random().toString(36).slice(2)}` },
-      };
-    }
+    submissionLock.current = true;
     setBusy(true);
     setError('');
     try {
       if (validateReview) await validateReview();
-      const response = await postGcsResource(ROUTE, pendingRequest.current.payload);
-      acceptJob(response.data, true);
-      pendingRequest.current = null;
+      const existing = savedRequest();
+      if (existing) { pendingRequest.current = existing; throw new Error('An unconfirmed Return already exists. Check its receipt.'); }
+      const request = { ...payload, idempotency_key: `return-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+      const serialized = JSON.stringify(request);
+      try {
+        sessionStorage.setItem(PENDING_KEY, serialized);
+        if (sessionStorage.getItem(PENDING_KEY) !== serialized) throw new Error('not saved');
+      } catch (_) { throw new Error('Return not sent: this browser cannot save its recovery identity.'); }
+      pendingRequest.current = request;
+      const response = await postGcsResource(ROUTE, request);
+      if (response.data?.idempotency_key && response.data.idempotency_key !== request.idempotency_key) throw new Error('Unconfirmed');
+      if (!acceptJob(response.data, true)) {
+        if (observedJob.current?.idempotency_key === request.idempotency_key) return;
+        throw new Error('Return receipt not current. Check the saved request.');
+      }
+      if (pendingRequest.current?.idempotency_key === request.idempotency_key) {
+        forgetRequest(request);
+        pendingRequest.current = null;
+        setUnconfirmed(false);
+      }
     } catch (exc) {
       const detail = exc?.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : 'Return not confirmed. Retry to recover its status.');
+      if (exc?.response?.status >= 400 && exc.response.status < 500 && exc.response.status !== 408) {
+        forgetRequest(pendingRequest.current);
+        pendingRequest.current = null;
+      }
+      setUnconfirmed(Boolean(pendingRequest.current));
+      setError(typeof detail === 'string' ? detail : pendingRequest.current
+        ? 'Unconfirmed · check the saved receipt. No Return will be resent.' : exc.message || 'Return not sent.');
     } finally {
+      submissionLock.current = false;
       setBusy(false);
     }
   };
 
   const cancel = async () => {
+    if (submissionLock.current) return;
+    submissionLock.current = true;
     setBusy(true);
     setError('');
     try {
@@ -116,6 +194,7 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
     } catch (_) {
       setError('Cancellation not confirmed. Check the connection and retry.');
     } finally {
+      submissionLock.current = false;
       setBusy(false);
     }
   };
@@ -132,20 +211,23 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
           </span>
         </label>}
         <button type="button" className={compact ? 'operator-button operator-button--ghost' : 'swarm-runtime-action warning'}
-          disabled={disabled || busy || active || targetIds.length === 0 || !validDelay || pollError}
-          onClick={() => setConfirmation({ targetIds: [...targetIds], targetNames: [...targetNames], delay: Number(delay), contextKey })}>
+          disabled={busy || (!unconfirmed && (disabled || active || targetIds.length === 0 || !validDelay))}
+          onClick={() => unconfirmed ? recover() : setConfirmation({ targetIds: [...targetIds], targetNames: [...targetNames], delay: Number(delay), contextKey })}>
           <FaHome aria-hidden="true" />
-          {compact ? buttonLabel : <span className="swarm-runtime-action__copy"><strong>Managed Return</strong>
+          {unconfirmed ? 'Check return' : compact ? buttonLabel : <span className="swarm-runtime-action__copy"><strong>Managed Return</strong>
             <small>RTL in the displayed order, {delay || '—'} s apart</small></span>}
         </button>
       </div>
+      {busy && <p role="status">{unconfirmed ? 'Checking receipt…' : 'Sending…'}</p>}
+      {unconfirmed && !busy && <p role="status">Unconfirmed · saved Return receipt</p>}
       {visible && !inScope && !showOtherQueue && <button type="button" className="operator-button operator-button--ghost"
         onClick={() => setShowOtherQueue(true)}>Return {active ? 'active' : 'stopped'} for other aircraft · Details</button>}
       {job && visible && (inScope || showOtherQueue) && (
         <div className="swarm-sequential-return__status">
           <span role="status"><StatusBadge tone={job.state === 'failed' || job.state === 'interrupted' ? 'warning' : 'info'}>
-            {LABELS[job.state] || job.state}
+            {returnLabel(job)}
           </StatusBadge></span>
+          <details><summary>Return details</summary>
           <span className="swarm-sequential-return__dispatch-count" title={Number.isInteger(job.rtl_dispatched_count)
             ? `${job.rtl_dispatched_count}/${job.target_drone_ids.length} RTL dispatches started`
             : `${job.commands.length}/${job.target_drone_ids.length} RTL commands tracked`}>
@@ -155,6 +237,10 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
               ? `${job.rtl_dispatched_count}/${job.target_drone_ids.length} RTL dispatches started`
               : `${job.commands.length}/${job.target_drone_ids.length} RTL commands tracked`}</span>
           </span>
+          {hold?.delivery_at_stop && <ul className="swarm-return-evidence">{job.target_drone_ids.map(id => <li key={id}>
+            H{id} · Hold {hold.delivery_at_stop[id]?.category === 'offline' ? 'unreachable' : hold.delivery_at_stop[id]?.category || 'unknown'} at stop
+            {hold.delivery_at_stop[id]?.message && ` · ${hold.delivery_at_stop[id].message}`}
+          </li>)}</ul>}
           {job.uncertain_dispatch_hw_id && <span>RTL submission for H{job.uncertain_dispatch_hw_id} is unconfirmed; check its command result.</span>}
           {hold && Array.isArray(hold.pending_at_stop) && <details>
             <summary aria-label={`Hold at queue stop: ${hold.confirmed_at_stop?.length ?? 'Unknown'} confirmed, ${hold.pending_at_stop.length} unconfirmed`}>
@@ -166,11 +252,12 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
             {Array.isArray(hold.pending_now) && <p>Latest Hold receipts: {hold.confirmed_now?.length ?? 'Unknown'} confirmed · {hold.pending_now.length} unconfirmed. Later confirmation does not restart the queue.</p>}
           </details>}
           {job.next_hw_id && <span>Next: {job.next_hw_id}</span>}
+          {['failed', 'cancelled', 'interrupted'].includes(job.state) && <p>{job.message}</p>}
+          </details>
           {onReviewImmediateReturn && inScope && (active || ['failed', 'interrupted'].includes(job.state) || job.uncertain_dispatch_hw_id) &&
             <button type="button" className="operator-button operator-button--ghost swarm-sequential-return__review" aria-label={`Review Immediate RTL for current To (${targetIds.length})`} title="Review Immediate RTL for current To" disabled={disabled} onClick={onReviewImmediateReturn}><FaHome aria-hidden="true" /><span aria-hidden="true">Review RTL</span></button>}
           {active && <button type="button" className="operator-button operator-button--ghost" disabled={busy} onClick={cancel}>Cancel remaining</button>}
           {active && <small>Issued RTL continues.</small>}
-          {['failed', 'cancelled', 'interrupted'].includes(job.state) && <span>{job.message}</span>}
           {!active && ['failed', 'interrupted'].includes(job.state) && <button type="button" className="operator-button operator-button--ghost"
             onClick={() => setNotice(null)}>Dismiss notice</button>}
         </div>

@@ -30,6 +30,7 @@ API Documentation:
 
 import math
 import os
+import sqlite3
 import time
 import subprocess
 import socket
@@ -195,6 +196,7 @@ from src.px4_param_models import (
     Px4ParamValueResponse,
 )
 from src.px4_params.service import Px4ParamService
+from src.node_command_history import NodeCommandHistory
 from src.ulog_service import (
     OnboardUlogService,
     UlogCreateRejectedError,
@@ -1036,6 +1038,7 @@ class DroneAPIServer:
         self._command_state_transaction_lock = shared_state_lock
         self._command_idempotency_lock = threading.RLock()
         self._command_idempotency_records: OrderedDict[str, _NodeCommandRecord] = OrderedDict()
+        self._command_history = NodeCommandHistory(drone_config.hw_id)
         self._command_idempotency_ttl_sec = self._bounded_numeric_param(
             "COMMAND_IDEMPOTENCY_HISTORY_SEC",
             default=1800.0,
@@ -2595,7 +2598,7 @@ class DroneAPIServer:
                         detail=conflict_detail or "Canonical command payload differs.",
                         timestamp=timestamp,
                     )
-                if idempotency_classification == "capacity":
+                if idempotency_classification in {"capacity", "unavailable"}:
                     logger.error(
                         "Command idempotency registry is at protected capacity; rejecting command_id=%s",
                         command_id,
@@ -2608,10 +2611,12 @@ class DroneAPIServer:
                         current_state=current_state,
                         mission_type=mission_type,
                         trigger_time=trigger_time,
-                        message="Node command history is temporarily at protected capacity",
+                        message=("Node command history is unavailable; no command was installed"
+                                 if idempotency_classification == "unavailable" else
+                                 "Node command history is temporarily at protected capacity"),
                         error_code=CommandErrorCode.INTERNAL_ERROR.value,
                         error_detail=(
-                            "No terminal idempotency record can be evicted safely; retry this same "
+                            conflict_detail or "No terminal idempotency record can be evicted safely; retry this same "
                             "command ID after an active command reaches a terminal state."
                         ),
                         command_phase="terminal",
@@ -4014,6 +4019,32 @@ class DroneAPIServer:
                             f"requested mission_type={mission_type}, trigger_time={trigger_time}."
                         ),
                     )
+
+            if known_command is None and not self._make_command_idempotency_room_locked(protected_ids):
+                return "capacity", None, None
+            try:
+                previous = self._command_history.reserve(normalized_command_id, semantic_identity.fingerprint)
+            except (OSError, ValueError, sqlite3.Error):
+                logger.exception("Cannot durably reserve command_id=%s; no command installed", normalized_command_id)
+                return "unavailable", None, "Durable replay protection could not be established; no actuation was requested."
+            if previous is not None:
+                if previous["fingerprint"] != semantic_identity.fingerprint:
+                    return "conflict", None, "Command identity was consumed with a different payload before restart."
+                phase = previous["phase"]
+                response = json.loads(previous["response"]) if previous["response"] else None
+                if phase not in {"completed", "failed", "superseded", "rejected"}:
+                    phase = "outcome_unknown"
+                    response = {**(response or {}), "status": "delivery_unknown", "command_id": normalized_command_id,
+                                "message": "Command identity was already consumed; execution is unknown and will not be replayed"}
+                record = _NodeCommandRecord(command_id=normalized_command_id, semantic_identity=semantic_identity,
+                    mission_type=mission_type, trigger_time=trigger_time, phase=phase,
+                    outcome="unknown" if phase == "outcome_unknown" else phase, response=response,
+                    created_at_monotonic=now_monotonic, last_seen_monotonic=now_monotonic)
+                if self._make_command_idempotency_room_locked(protected_ids):
+                    self._command_idempotency_records[normalized_command_id] = record
+                return "replay", record, None
+
+            if known_command is not None:
                 record = _NodeCommandRecord(
                     command_id=normalized_command_id,
                     semantic_identity=semantic_identity,
@@ -4088,6 +4119,12 @@ class DroneAPIServer:
             record.outcome = public_outcome
             record.response = response.model_dump(mode="json")
             record.last_seen_monotonic = time.monotonic()
+            try:
+                self._command_history.save(record.command_id, phase, record.response)
+            except (OSError, ValueError, sqlite3.Error):
+                # The durable pre-mutation claim still fences this ID; restart
+                # recovery will report unknown rather than execute it again.
+                logger.exception("Command response could not be saved for restart recovery: %s", record.command_id)
             if record.command_id in self._command_idempotency_records:
                 self._command_idempotency_records.move_to_end(record.command_id)
         return response
@@ -4162,12 +4199,18 @@ class DroneAPIServer:
                     detail = dict(record.response or {})
                     detail.update(
                         {
+                            "status": "delivery_unknown",
+                            "command_id": record.command_id,
+                            "hw_id": hw_id, "pos_id": pos_id,
+                            "current_state": current_state,
+                            "mission_type": mission_type, "trigger_time": trigger_time,
                             "replayed": True,
                             "command_phase": "outcome_unknown",
                             "command_outcome": "unknown",
                             "timestamp": timestamp,
                         }
                     )
+                    detail.pop("new_state", None)
                     raise HTTPException(status_code=503, detail=detail)
                 logger.warning(
                     "Resolved uncertain command delivery from authoritative scheduler lifecycle evidence: "
@@ -4189,12 +4232,18 @@ class DroneAPIServer:
             detail = dict(record.response or {})
             detail.update(
                 {
+                    "status": "delivery_unknown",
+                    "command_id": record.command_id,
+                    "hw_id": hw_id, "pos_id": pos_id,
+                    "current_state": current_state,
+                    "mission_type": mission_type, "trigger_time": trigger_time,
                     "replayed": True,
                     "command_phase": "outcome_unknown",
                     "command_outcome": "unknown",
                     "timestamp": timestamp,
                 }
             )
+            detail.pop("new_state", None)
             raise HTTPException(status_code=503, detail=detail)
 
         public_phase, public_outcome = self._public_command_lifecycle(phase, outcome)

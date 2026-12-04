@@ -223,6 +223,10 @@ Readiness fields:
 
 **Description:** Receive command from GCS
 
+Identified commands are durably consumed before installation. Restart recovery
+returns retained terminal evidence or an unknown outcome without reinstalling
+the command. See [authority and restart boundaries](../guides/pilot-authority-and-recovery.md).
+
 **Request Body:**
 ```json
 {

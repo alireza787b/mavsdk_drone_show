@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { LeaderLinkDetails, readLeaderLink } from './SwarmLinkObservation';
 import SwarmClusterDiagram from './SwarmClusterDiagram';
 
@@ -38,4 +38,29 @@ test('current leader data and continued Hold are distinct observations', () => {
   render(<LeaderLinkDetails follow="1" holding observation={{ ...follower.link_observation, state: 'fresh' }} />);
   expect(screen.getByText('Leader data restored · aircraft still holding. Following has not resumed.')).toBeVisible();
   expect(screen.getByText('Receiving updates')).toBeVisible();
+});
+
+
+test('link detail retains brief unknown state, ages its original sample and expires once', () => {
+  jest.useFakeTimers();
+  try {
+    const observation = { state: 'fresh', observed_at_ms: Date.now(), position_age_ms: 100, heading_age_ms: 100 };
+    const view = render(<LeaderLinkDetails follow="1" observation={observation} holding />);
+    view.rerender(<LeaderLinkDetails follow="1" observation={{ state: 'unknown' }} holding={null} />);
+    act(() => jest.advanceTimersByTime(1500));
+    expect(screen.getByText('Receiving updates')).toBeInTheDocument();
+    expect(screen.getByText(/Following has not resumed/)).toBeInTheDocument();
+    expect(screen.getAllByText('1.6 s')).toHaveLength(2);
+    act(() => jest.advanceTimersByTime(1500));
+    expect(screen.getByText('Unknown')).toBeInTheDocument();
+    expect(screen.queryByText(/Following has not resumed/)).not.toBeInTheDocument();
+  } finally { jest.useRealTimers(); }
+});
+
+
+test('a confirmed native change clears the holding explanation inside link grace', () => {
+  const view = render(<LeaderLinkDetails follow="1" observation={{ state: 'fresh' }} holding />);
+  view.rerender(<LeaderLinkDetails follow="1" observation={{ state: 'unknown' }} holding={false} />);
+  expect(screen.getByText('Receiving updates')).toBeInTheDocument();
+  expect(screen.queryByText(/Following has not resumed/)).not.toBeInTheDocument();
 });
