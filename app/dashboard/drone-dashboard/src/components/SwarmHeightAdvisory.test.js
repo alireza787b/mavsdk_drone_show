@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import SwarmHeightAdvisory from './SwarmHeightAdvisory';
+import SwarmHeightAdvisory, { summarizeHeightReadings } from './SwarmHeightAdvisory';
 
 const now = Date.now();
 const row = (id, altitude, extra = {}) => ({ hw_id: id, altitude_m: altitude, altitude_timestamp_ms: now,
@@ -84,4 +84,12 @@ test('a new observed height difference bypasses loss grace even if another membe
   view.rerender(<SwarmHeightAdvisory warning={{ ...warning, samples: [row('1', 100), row('2', 103)] }} targetIds={ids} />);
   expect(screen.getByText('CHECK')).toBeInTheDocument();
   expect(screen.getByText('3.0 m')).toBeInTheDocument();
+});
+
+test('elapsed browser time cannot validate a source stamp beyond the advisory observation', () => {
+  const local = now + 3600000;
+  const future = { ...warning, observed_at_ms: now, samples: [row('1', 42, { altitude_timestamp_ms: now + 100 })] };
+  expect(summarizeHeightReadings(future, ['1'], local + 200, local).valid_count).toBe(0);
+  expect(summarizeHeightReadings({ ...future, observed_at_ms: now + 200,
+    samples: [row('1', 43, { altitude_timestamp_ms: now + 150 })] }, ['1'], local + 200, local + 200).valid_count).toBe(1);
 });

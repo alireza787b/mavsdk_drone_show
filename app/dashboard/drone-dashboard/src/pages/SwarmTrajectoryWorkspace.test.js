@@ -3,9 +3,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import Workspace from './SwarmTrajectoryWorkspace';
 import useGcsResourcePolling from '../hooks/useGcsResourcePolling';
+import { fetchGcsResource } from '../services/gcsApiService';
 import { sendDroneCommand } from '../services/droneApiService';
 
 jest.mock('../hooks/useGcsResourcePolling');
+jest.mock('../services/gcsApiService', () => ({ ...jest.requireActual('../services/gcsApiService'), fetchGcsResource: jest.fn() }));
 jest.mock('../services/droneApiService', () => ({ sendDroneCommand: jest.fn(), createCommandIdempotencyKey: () => 'request-123' }));
 jest.mock('./SwarmTrajectory', () => () => <div>Route editor</div>);
 jest.mock('../components/trajectory/TrajectoryRouteReview', () => (props) => <div data-testid="mission-map"
@@ -62,9 +64,17 @@ test('unconfirmed start survives refresh and recovers only the same request', as
   first.unmount();
   mount();
   expect(sendDroneCommand).toHaveBeenCalledTimes(1);
+  fetchGcsResource.mockRejectedValueOnce({ response: { status: 404 } });
   fireEvent.click(screen.getByRole('button', { name: 'Recover receipt' }));
-  await waitFor(() => expect(sendDroneCommand).toHaveBeenCalledTimes(2));
-  expect(sendDroneCommand.mock.calls[1][0]).toEqual(original);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Recover receipt' })).toBeEnabled());
+  expect(sendDroneCommand).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(sessionStorage.getItem('mds.trajectory.pending.v1'))['SITL.start'].command).toEqual(original);
+  fetchGcsResource.mockResolvedValueOnce({ data: { accepted_for_tracking: true, command_id: 'cmd-1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Recover receipt' }));
+  await screen.findByText('Command accepted. Aircraft execution is monitored below.');
+  expect(sendDroneCommand).toHaveBeenCalledTimes(1);
+  expect(fetchGcsResource).toHaveBeenCalledWith('/api/v1/commands/lookup', { params: { idempotency_key: original.idempotency_key } });
+  expect(screen.queryByText('Start receipt unconfirmed')).not.toBeInTheDocument();
 });
 
 test('Plan does not dispatch and Hold describes terminal route behavior', () => {

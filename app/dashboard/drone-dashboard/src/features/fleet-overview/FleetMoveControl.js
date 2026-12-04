@@ -41,7 +41,7 @@ export default function FleetMoveControl({ targetId, targetLabel, runtimeMode, o
   const hold = (command, options) => submit('hold', command, options);
   const showRecovery = recovering.current || Boolean(dispatch.error) || !matchesScope() || !dispatch.enabled;
   if (showRecovery) return <ConfirmDialog open appearance="console" title="Precision Move status"
-    busy={dispatch.busy} onCancel={close} cancelLabel="Close"
+    busyLabel={dispatch.checkingAction ? 'Checking receipt…' : undefined} busy={dispatch.busy} onCancel={close} cancelLabel="Close"
     confirmLabel={pendingKeys.length ? 'Check receipt' : 'Back to move'}
     confirmDisabled={!matchesScope() || !dispatch.enabled}
     onConfirm={() => pendingKeys.length ? dispatch.recover(pendingKeys[0]) : dispatch.clearError()}

@@ -81,6 +81,7 @@ describe('commandLifecycleFeedback', () => {
       area_clear: true,
     };
 
+    const onReceiptChecking = jest.fn();
     await submitCommandWithLifecycleFeedback({
       mission_type: 100,
       trigger_time: 0,
@@ -90,7 +91,7 @@ describe('commandLifecycleFeedback', () => {
         operatorLabel: 'Arm/Disarm Ground Test',
         confirmationMessage: 'frontend-only',
       },
-    });
+    }, { onReceiptChecking });
 
     expect(sendDroneCommand).toHaveBeenCalledWith({
       mission_type: 100,
@@ -101,7 +102,7 @@ describe('commandLifecycleFeedback', () => {
         operatorLabel: 'Arm/Disarm Ground Test',
         confirmationMessage: 'frontend-only',
       },
-    });
+    }, { onReceiptChecking });
   });
 
   it('tracks a recovered command that is still preparing without claiming acceptance', async () => {

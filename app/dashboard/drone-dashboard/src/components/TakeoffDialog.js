@@ -1,3 +1,4 @@
+import useConnectionCheck from '../hooks/useConnectionCheck';
 import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import SwarmHeightAdvisory from './SwarmHeightAdvisory';
 import React, { useEffect, useId, useRef, useState } from 'react';
@@ -46,6 +47,7 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
   const [coordination, setCoordination] = useState(null);
   const [executionDetails, setExecutionDetails] = useState({});
   const [busy, setBusy] = useState(false);
+  const [checkingReceipt, setCheckingReceipt] = useState(false);
   const [uncertain, setUncertain] = useState(Boolean(restored));
   const [attemptStarted, setAttemptStarted] = useState(Boolean(restored));
   const [error, setError] = useState('');
@@ -69,11 +71,19 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
     return { id, name, selected, status: unsupported ? 'blocked' : native?.status || 'checking',
       reason: unsupported ? 'Software update required for coordinated takeoff' : native?.reason };
   });
-  const { value: displayRows } = useBriefLossGrace(rows,
+  const { value: displayRows, retained: holdingRows } = useBriefLossGrace(rows,
     rows.some(row => ['unavailable', 'checking'].includes(row.status)) && !rows.some(row => row.status === 'blocked'),
     JSON.stringify([roster, targets, waitForAll]));
   const ready = targets.length > 0 && rows.filter((row) => row.selected).every((row) => row.status === 'ready');
   const inProgress = Boolean(attemptStarted || submitted || uncertain);
+  const selectedRows = rows.filter(row => row.selected);
+  const canCheckConnection = !inProgress && validHeight && !ready && selectedRows.length > 0
+    && selectedRows.every(row => ['ready', 'unavailable', 'checking'].includes(row.status));
+  const connection = useConnectionCheck(canCheckConnection, JSON.stringify([targets, waitForAll]));
+  const checkLabel = connection.state === 'checking' ? 'Checking connection…'
+    : connection.state === 'expired' ? 'Check again'
+      : canCheckConnection && !(holdingRows && displayRows.filter(row => row.selected).every(row => row.status === 'ready'))
+        ? 'Check connection' : null;
   const phase = coordination?.phase;
   // An abort is a decision, not proof that motor/flight cleanup finished.
   const terminal = snapshot?.isTerminal === true;
@@ -146,7 +156,7 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
   const submit = async () => {
     if (submitLock.current || (!uncertain && (!validHeight || !ready || inProgress))) return;
     submitLock.current = true;
-    setBusy(true); setAttemptStarted(true); setError('');
+    setBusy(true); setCheckingReceipt(uncertain); setAttemptStarted(true); setError('');
     try {
       if (uncertain) {
         const { data } = await fetchGcsResource('/api/v1/commands/lookup', { params: { idempotency_key: submittedPayload.current.idempotency_key } });
@@ -165,15 +175,18 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
       submittedPayload.current = payload;
       rememberPending(payload);
       await beforeSubmit?.(payload);
-      const response = await submitCommandWithLifecycleFeedback(payload, lifecycle);
+      const response = await submitCommandWithLifecycleFeedback(payload, {
+        ...lifecycle,
+        onReceiptChecking: () => { if (mounted.current) setCheckingReceipt(true); },
+      });
       rememberPending(null);
       if (mounted.current) setSubmitted(response);
       try { onAccepted?.(payload, response); } catch (_) { /* bookkeeping cannot invalidate a confirmed receipt */ }
     } catch (exc) {
       if (isAmbiguousSubmissionTransportFailure(exc)) {
-        if (mounted.current) { setUncertain(true); setError('Receipt unconfirmed. Check this launch before trying again.'); }
+        if (mounted.current) { setUncertain(true); setError(''); }
       } else if (uncertain) {
-        if (mounted.current) setError('Receipt unavailable. Check this launch again before retrying.');
+        if (mounted.current) setError('Receipt still unavailable.');
       } else {
         rememberPending(null);
         submittedPayload.current = null;
@@ -182,7 +195,7 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
       }
     } finally {
       submitLock.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) { setBusy(false); setCheckingReceipt(false); }
     }
   };
   const cancelLaunch = async () => {
@@ -199,16 +212,16 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
   const finalState = (id) => executionDetails[id]?.action_result?.final_vehicle_state;
   const allDisarmed = targets.every((id) => finalState(id)?.armed === false);
   const progress = phase === 'aborted' ? (!terminal ? 'Cancelling' : allDisarmed ? 'Launch cancelled' : 'Check aircraft')
-    : PHASES[phase] || (uncertain ? 'Checking receipt'
+    : PHASES[phase] || (checkingReceipt ? 'Checking receipt' : uncertain ? 'Receipt unconfirmed' : busy ? 'Sending'
     : terminal ? (snapshot?.outcome === 'completed' ? 'Airborne' : snapshot?.progress?.label || 'Check aircraft')
       : ['executing', 'finishing'].includes(snapshot?.progress?.stage) ? 'Taking off' : 'Checking');
   const progressCount = phase === 'arming' ? ` ${coordination.armed_count ?? 0}/${coordination.total ?? targets.length}` : '';
 
   return <ConfirmDialog open appearance="console" title="Takeoff"
-    confirmLabel={uncertain ? 'Check command' : !inProgress ? `Arm & take off · ${targets.length} aircraft` : terminal ? 'Done' : canCancel ? 'Cancel launch' : progress}
-    confirmDisabled={(!inProgress && (!ready || !validHeight)) || (inProgress && !uncertain && !terminal && !canCancel)} busy={busy} allowDismissWhileBusy
+    confirmLabel={uncertain ? 'Check command' : !inProgress ? (checkLabel || `Arm & take off · ${targets.length} aircraft`) : terminal ? 'Done' : canCancel ? 'Cancel launch' : progress}
+    confirmDisabled={(!inProgress && ((!ready && !canCheckConnection) || !validHeight)) || (inProgress && !uncertain && !terminal && !canCancel)} busy={busy} busyLabel={checkingReceipt ? 'Checking receipt…' : attemptStarted && !submitted ? 'Sending…' : undefined} allowDismissWhileBusy
     cancelLabel={inProgress ? 'Close' : 'Cancel'} onCancel={onClose}
-    onConfirm={inProgress && !uncertain ? (canCancel ? cancelLaunch : onClose) : submit}
+    onConfirm={canCheckConnection ? connection.start : inProgress && !uncertain ? (canCancel ? cancelLaunch : onClose) : submit}
     message={<div className="takeoff-review">
       {!inProgress ? <>
         <label className="takeoff-review__height">Takeoff height <span><input aria-label="Takeoff height" type="number" min="0.1" step="1"

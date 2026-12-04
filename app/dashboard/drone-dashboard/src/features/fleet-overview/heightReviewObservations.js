@@ -40,7 +40,9 @@ export function fleetHeightReviews(clusters, drones, policy, nowMs) {
       const row = byId.get(member.hw_id);
       if (!row || row.telemetry_available === false) return member;
       return { ...member, altitude_m: row.global_position_valid === true ? row.position_alt : null,
-        altitude_timestamp_ms: row.global_position_timestamp_ms, gps_fix_type: row.gps_fix_type,
+        altitude_timestamp_ms: row.altitude_report?.sources?.absolute_msl?.timing_status === 'future'
+          ? null : row.global_position_timestamp_ms,
+        gps_fix_type: row.gps_fix_type,
         gps_timestamp_ms: row.gps_raw_timestamp_ms, rtk_fixed_observed_since_ms: row.rtk_fixed_observed_since_ms,
         landed_state: row.landed_state, landed_timestamp_ms: row.landed_state_timestamp_ms };
     });

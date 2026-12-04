@@ -34,7 +34,7 @@ function forget(store, action, command) {
 }
 
 // One transaction boundary for mission workspaces and immediate aircraft moves.
-// Recovery is GET-only and explicit; reconnect/re-render never executes commands.
+// Receipt recovery is GET-only; reconnect/re-render never executes commands.
 export default function useCommandDispatch(namespace, runtimeMode, operatorId = '') {
   const { commandLifecycleCallbacks } = useCommandActivity();
   const store = `mds.command-intents.v1:${buildGcsUrl('/api/v1/commands')}:${runtimeMode}:${operatorId}:${namespace}`;
@@ -65,6 +65,7 @@ export default function useCommandDispatch(namespace, runtimeMode, operatorId = 
       let receipt;
       if (recovering) {
         if (!request) throw new Error('No saved request to recover.');
+        update({ busy: true, error: '', checkingAction: action });
         const response = await fetchGcsResource('/api/v1/commands/lookup', {
           params: { idempotency_key: request.command.idempotency_key },
         });
@@ -84,7 +85,9 @@ export default function useCommandDispatch(namespace, runtimeMode, operatorId = 
         } catch (_) { throw new Error('Command not sent: this browser cannot save its recovery identity.'); }
         if (isCurrent()) refresh(value => value + 1);
         posted = true;
-        receipt = await sendDroneCommand(request.command, { recoverAmbiguousSubmission: false });
+        receipt = await sendDroneCommand(request.command, {
+          onReceiptChecking: () => update({ busy: true, error: '', checkingAction: action }),
+        });
       }
       if (receipt?.accepted_for_tracking !== true || !receipt.command_id) {
         throw Object.assign(new Error('Receipt unconfirmed'), { code: 'COMMAND_RECEIPT_UNCONFIRMED' });
@@ -112,7 +115,7 @@ export default function useCommandDispatch(namespace, runtimeMode, operatorId = 
     } finally {
       inFlight.current = false;
       if (isCurrent()) {
-        setStatus(previous => ({ ...previous, busy: false }));
+        setStatus(previous => ({ ...previous, busy: false, checkingAction: null }));
         refresh(value => value + 1);
       }
     }
@@ -120,6 +123,7 @@ export default function useCommandDispatch(namespace, runtimeMode, operatorId = 
   return {
     pending: journal.pending,
     busy: status.epoch === epoch && status.busy,
+    checkingAction: status.epoch === epoch ? status.checkingAction : null,
     error: journal.error || (status.epoch === epoch ? status.error : ''),
     enabled: ['real', 'sitl'].includes(runtimeMode) && !journal.error,
     clearError: () => update({ busy: false, error: '' }),

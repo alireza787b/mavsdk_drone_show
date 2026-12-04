@@ -30,7 +30,9 @@ post-flight evidence and must never be invented in the live display.
 Missing, blank, nonfinite and boolean values are unavailable. A measured zero
 and a negative reading remain measurements. Source age uses the source's
 recorded timestamp, never a repeated HTTP/WS delivery. A future or missing clock
-has unknown age and cannot be fresh. The GCS recomputes cached altitude reports
+has unknown age and cannot be fresh. Once observed ahead of the clock, the
+same altitude sample stays historical across repeat polls and dashboard refreshes.
+A distinct valid sample from the configured endpoint can restore freshness. The GCS recomputes cached altitude reports
 and fences duplicate/older source observations within the configured endpoint.
 Native sample receipt clocks cannot establish the age of an already-delayed
 packet upstream of that sender; native source-time capture is required there.

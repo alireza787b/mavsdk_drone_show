@@ -63,6 +63,14 @@ describe('fleet presentation truth', () => {
     expect(build(drone, NOW + 201).altitude).toMatchObject({ label: 'AMSL', current: false, stale: true });
   });
 
+  test('a previously future global sample stays historical on the map', () => {
+    const drone = live('1', { global_position_timestamp_ms: NOW, altitude_report: {
+      sources: { absolute_msl: { valid: true, value_m: 150, fresh: false, timing_status: 'future' } },
+    } });
+    expect(build(drone, NOW + 100).position.current).toBe(false);
+    expect(build(drone, NOW + 100).altitude).toMatchObject({ value: 150, current: false });
+  });
+
   test('preserves observed zero, distinguishes null/empty, and requires valid map coordinates', () => {
     const aircraft = build(live('1', { gps_fix_type: 0, satellites_visible: 0, hdop: 0, vdop: 0, battery_remaining_percent: 0, position_alt: 0 }));
     expect(aircraft.gps).toMatchObject({ fixType: 0, satellites: 0, hdop: 0, vdop: 0 });

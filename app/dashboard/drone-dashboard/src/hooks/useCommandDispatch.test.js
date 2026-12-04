@@ -44,6 +44,24 @@ test('lookup miss retains uncertainty, runtime modes are fenced, and definitive 
   expect(result.current.error).toBe('Native readiness rejected');
 });
 
+test('shows checking state without releasing saved identity until receipt is confirmed', async () => {
+  let finish;
+  sendDroneCommand.mockImplementation((payload, { onReceiptChecking }) => {
+    onReceiptChecking();
+    return new Promise(resolve => { finish = resolve; });
+  });
+  const { result } = renderHook(() => useCommandDispatch('checking', 'sitl'));
+  let work;
+  act(() => { work = result.current.submit('launch', command); });
+  expect(result.current.checkingAction).toBe('launch');
+  expect(result.current.pending.launch.command).toEqual(sendDroneCommand.mock.calls[0][0]);
+  expect(result.current.busy).toBe(true);
+  await act(async () => { finish({ accepted_for_tracking: true, command_id: 'checked' }); await work; });
+  expect(result.current.pending).toEqual({});
+  expect(result.current.checkingAction).toBeNull();
+  expect(sendDroneCommand).toHaveBeenCalledTimes(1);
+});
+
 test('serialization freezes nested data and persists the exact API payload before POST', async () => {
   const original = { ...command, target_drone_ids: ['2'], precision_move: { frame: 'body' }, uiMeta: { operatorLabel: 'Move' } };
   let finish;
