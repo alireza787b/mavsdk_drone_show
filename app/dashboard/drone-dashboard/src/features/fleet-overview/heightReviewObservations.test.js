@@ -24,3 +24,11 @@ test('an intentionally stepped airborne formation and unrelated aircraft do not 
   }));
   expect(fleetHeightReviews(clusters, fleet, policy, now)[0]).toMatchObject({ active: false, complete: true });
 });
+
+test('a clock advance cannot promote a cached future AMSL observation', () => {
+  const fleet = [row('199', 100), { ...row('200', 110),
+    altitude_report: { sources: { absolute_msl: { timing_status: 'future' } } } }];
+  expect(fleetHeightReviews(clusters, fleet, policy, now + 100)[0]).toMatchObject({ active: false, complete: false });
+  fleet[1] = { ...row('200', 110), global_position_timestamp_ms: now + 90 };
+  expect(fleetHeightReviews(clusters, fleet, policy, now + 100)[0]).toMatchObject({ active: true, complete: true });
+});

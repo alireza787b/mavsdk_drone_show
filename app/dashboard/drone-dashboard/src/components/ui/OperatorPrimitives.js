@@ -371,6 +371,7 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   tone = 'neutral',
   busy = false,
+  busyLabel = 'Working...',
   allowDismissWhileBusy = false,
   appearance = 'default',
   size = 'default',
@@ -480,7 +481,7 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={busy || confirmDisabled}
           >
-            {busy ? 'Working...' : confirmLabel}
+            {busy ? busyLabel : confirmLabel}
           </button>
         </footer>
       </section>
@@ -496,6 +497,7 @@ ConfirmDialog.propTypes = {
   title: PropTypes.string.isRequired,
   message: PropTypes.node.isRequired,
   confirmLabel: PropTypes.string,
+  busyLabel: PropTypes.string,
   cancelLabel: PropTypes.string,
   tone: PropTypes.oneOf(['neutral', 'danger']),
   busy: PropTypes.bool,

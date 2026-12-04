@@ -7,6 +7,7 @@ import TrajectoryFormationPanel from '../components/trajectory/TrajectoryFormati
 import SequentialReturnControl from '../components/SequentialReturnControl';
 import { ConfirmDialog, OperatorNotice, PageShell, StatusBadge } from '../components/ui';
 import useGcsResourcePolling from '../hooks/useGcsResourcePolling';
+import { fetchGcsResource } from '../services/gcsApiService';
 import { sendDroneCommand, createCommandIdempotencyKey } from '../services/droneApiService';
 import { DRONE_ACTION_TYPES } from '../constants/droneConstants';
 import '../styles/SwarmTrajectoryWorkspace.css';
@@ -33,6 +34,7 @@ export default function SwarmTrajectoryWorkspace() {
   const [delay, setDelay] = useState(15);
   const [review, setReview] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [checkingReceipt, setCheckingReceipt] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(readPending);
@@ -67,14 +69,23 @@ export default function SwarmTrajectoryWorkspace() {
   const execute = async (recover = false) => {
     const action = recover ? 'start' : review?.action;
     if (!action || busy) return;
-    if (!recover && (review.scopeKey !== scopeKey || (action === 'start' && (!ready || !snapshotsFresh())))) {
+    const checkingSaved = recover || review?.recovering;
+    if (!recover && (review.scopeKey !== scopeKey || (!checkingSaved && action === 'start' && (!ready || !snapshotsFresh())))) {
       setReview(null); setError('Mission or aircraft state changed. Review again.'); return;
     }
     setBusy(true); setError(''); setNotice('');
     const key = `${mode}.${action}`;
     try {
       let request = pending[key];
-      if (!request) {
+      let receipt;
+      if (request) {
+        setCheckingReceipt(true);
+        const { data } = await fetchGcsResource('/api/v1/commands/lookup', {
+          params: { idempotency_key: request.command.idempotency_key },
+        });
+        receipt = data;
+      } else {
+        if (checkingSaved) throw new Error('No saved receipt to check.');
         const targetIds = review.ids;
         const referenceMs = operation.timestamp + performance.now() - operationState.receivedAt;
         const command = { mission_type: action === 'start' ? 4 : action === 'hold'
@@ -90,8 +101,8 @@ export default function SwarmTrajectoryWorkspace() {
         const next = { ...pending, [key]: request };
         // Preserve identity before the request, including across a page reload.
         sessionStorage.setItem(STORE, JSON.stringify(next)); setPending(next);
+        receipt = await sendDroneCommand(request.command, { onReceiptChecking: () => setCheckingReceipt(true) });
       }
-      const receipt = await sendDroneCommand(request.command, { recoverAmbiguousSubmission: false });
       if (receipt?.accepted_for_tracking !== true || !receipt.command_id) throw new Error('Receipt unconfirmed');
       const next = { ...readPending() }; delete next[key];
       sessionStorage.setItem(STORE, JSON.stringify(next)); setPending(next);
@@ -99,7 +110,7 @@ export default function SwarmTrajectoryWorkspace() {
       setNotice('Command accepted. Aircraft execution is monitored below.');
     } catch (e) {
       setError(e.response?.data?.detail || e.message || 'Command unconfirmed. Check aircraft status.');
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setCheckingReceipt(false); }
   };
 
   return <PageShell title="Swarm Trajectory" docsRoute="/swarm-trajectory" className="trajectory-console operator-console"
@@ -115,9 +126,9 @@ export default function SwarmTrajectoryWorkspace() {
       {(!connected && !workspaceState.loading) && <OperatorNotice tone="warning" title="Connection unavailable">Refresh mission and aircraft state before starting.</OperatorNotice>}
       {error && <OperatorNotice tone="warning" title="Check command status">{error}</OperatorNotice>}
       {notice && <p className="trajectory-console__notice" role="status">{notice}</p>}
-      {pendingStart && <OperatorNotice tone="warning" title="Start receipt unconfirmed"
+      {pendingStart && <OperatorNotice tone="warning" title={checkingReceipt ? "Checking receipt…" : "Start receipt unconfirmed"}
         action={<button type="button" className="operator-button" disabled={busy || !workspace} onClick={() => execute(true)}>Recover receipt</button>}>
-        Check aircraft state. Retry uses the original request identity and start time.
+        Check aircraft state. Checking the saved receipt does not resend the command.
       </OperatorNotice>}
       <section className="trajectory-console__command-rail" aria-label="Flight controls">
         <label>Cluster<select aria-label="Mission cluster" value={cluster?.leader_id || ''} disabled={active || busy}
@@ -164,12 +175,12 @@ export default function SwarmTrajectoryWorkspace() {
     <ConfirmDialog appearance="console" open={Boolean(review)} title={review?.recovering
       ? `Recover ${LABELS[review.action]} receipt` : LABELS[review?.action] || 'Review mission'}
       message={review ? <div><p>{names(review.ids).join(' · ')}</p>
-        <p>{review.recovering ? 'Retry the original unconfirmed request for these aircraft.'
+        <p>{review.recovering ? 'Check the original unconfirmed receipt for these aircraft. No command will be resent.'
           : review.action === 'start' ? `Launch from the ground in ${delay}s and execute the planned routes.`
           : review.action === 'hold' ? 'Hold all mission aircraft. This ends the current route; coordinated resume is not enabled yet.'
             : 'Hand control to each aircraft’s native Return. Return paths may overlap.'}</p></div> : null}
-      confirmDisabled={!review || review.scopeKey !== scopeKey || (review.action === 'start' && !ready)}
-      confirmLabel={LABELS[review?.action] || 'Confirm'}
-      busy={busy} onCancel={() => setReview(null)} onConfirm={() => execute()} />
+      confirmDisabled={!review || review.scopeKey !== scopeKey || (!review.recovering && review.action === 'start' && !ready)}
+      confirmLabel={review?.recovering ? 'Check receipt' : LABELS[review?.action] || 'Confirm'}
+      busyLabel={checkingReceipt ? 'Checking receipt…' : undefined} busy={busy} onCancel={() => setReview(null)} onConfirm={() => execute()} />
   </PageShell>;
 }

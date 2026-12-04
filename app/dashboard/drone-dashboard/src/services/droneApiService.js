@@ -9,6 +9,7 @@ import {
   createSwarmTrajectoryProcessJobResponse,
   deleteGcsResource,
   fetchBlobGcsResource,
+  fetchGcsResource,
   getActiveCommandsResponse,
   getCommandStatusResponse,
   getRecentCommandsResponse,
@@ -129,28 +130,45 @@ export const isAmbiguousSubmissionTransportFailure = (error) => {
   );
 };
 
+const hasCommandReceipt = data => data?.accepted_for_tracking === true && Boolean(data?.command_id);
+
 export const sendDroneCommand = async (commandData, config = {}) => {
   const swarmStart = commandData?.smart_swarm_start;
   const payload = swarmStart || serializeCommandSubmission(commandData);
   const {
     recoverAmbiguousSubmission = true,
+    onReceiptChecking,
     ...requestConfig
   } = config;
-  const submit = () => (swarmStart ? startSmartSwarmRuntime : submitCommandResponse)(payload, {
+
+  try {
+    const response = await (swarmStart ? startSmartSwarmRuntime : submitCommandResponse)(payload, {
       timeout: COMMAND_SUBMIT_TIMEOUT_MS,
       ...requestConfig,
     });
-
-  try {
-    const response = await submit();
+    if (!hasCommandReceipt(response?.data)) {
+      throw Object.assign(new Error('Command receipt unconfirmed'), { code: 'COMMAND_RECEIPT_UNCONFIRMED' });
+    }
     return response.data;
   } catch (error) {
-    if (recoverAmbiguousSubmission && isAmbiguousSubmissionTransportFailure(error)) {
-      // The server binds this key before slow launch preparation. Replaying the
-      // exact payload recovers the tracked command without creating a second
-      // flight action when the first HTTP response was lost or timed out.
-      const replay = await submit();
-      return replay.data;
+    if (recoverAmbiguousSubmission && payload.idempotency_key && isAmbiguousSubmissionTransportFailure(error)) {
+      // Never repeat a write whose delivery is uncertain. Check only its saved receipt.
+      try { onReceiptChecking?.(); } catch (_) { /* Presentation cannot change the delivery evidence. */ }
+      for (let attempt = 0; attempt < 3 && !requestConfig.signal?.aborted; attempt += 1) {
+        if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 500));
+        if (requestConfig.signal?.aborted) break;
+        try {
+          const { data } = await fetchGcsResource('/api/v1/commands/lookup', {
+            params: { idempotency_key: payload.idempotency_key },
+            timeout: 1500,
+            ...(requestConfig.signal ? { signal: requestConfig.signal } : {}),
+          });
+          if (hasCommandReceipt(data)) return data;
+        } catch (lookupError) {
+          if (![404, 429].includes(lookupError.response?.status)
+            && !isAmbiguousSubmissionTransportFailure(lookupError)) break;
+        }
+      }
     }
     throw error;
   }

@@ -20,6 +20,7 @@ import {
   clearProcessedSwarmTrajectoriesResponse,
   createSwarmTrajectoryProcessJobResponse,
   getRecentCommandsResponse,
+  fetchGcsResource,
   getSwarmLeadersResponse,
   getSwarmTrajectoryElevationBatchResponse,
   getSwarmTrajectoryPreviewResponse,
@@ -40,6 +41,7 @@ jest.mock('./gcsApiService', () => ({
   createSwarmTrajectoryProcessJobResponse: jest.fn(),
   getActiveCommandsResponse: jest.fn(),
   getCommandStatusResponse: jest.fn(),
+  fetchGcsResource: jest.fn(),
   getRecentCommandsResponse: jest.fn(),
   getSwarmLeadersResponse: jest.fn(),
   getSwarmTrajectoryElevationBatchResponse: jest.fn(),
@@ -61,13 +63,15 @@ describe('droneApiService', () => {
 
   it('recovers a lost Smart Swarm start response with the exact same session key', async () => {
     const request = { cluster_id: '1', revision: 'abc', excluded_hw_ids: [], idempotency_key: 'stable' };
-    startSmartSwarmRuntime.mockRejectedValueOnce({ code: 'ERR_NETWORK', request: {} })
-      .mockResolvedValueOnce({ data: { command_id: 'one-command', replayed: true } });
+    startSmartSwarmRuntime.mockRejectedValueOnce({ code: 'ERR_NETWORK', request: {} });
+    fetchGcsResource.mockResolvedValueOnce({ data: { accepted_for_tracking: true, command_id: 'one-command' } });
     const result = await sendDroneCommand({ smart_swarm_start: request });
     expect(result.command_id).toBe('one-command');
-    expect(startSmartSwarmRuntime).toHaveBeenCalledTimes(2);
+    expect(startSmartSwarmRuntime).toHaveBeenCalledTimes(1);
     expect(startSmartSwarmRuntime.mock.calls[0][0]).toBe(request);
-    expect(startSmartSwarmRuntime.mock.calls[1][0]).toBe(request);
+    expect(fetchGcsResource).toHaveBeenCalledWith('/api/v1/commands/lookup', {
+      params: { idempotency_key: 'stable' }, timeout: 1500,
+    });
   });
 
   it('delegates command submission to the centralized GCS service', async () => {
@@ -91,6 +95,7 @@ describe('droneApiService', () => {
       { timeout: COMMAND_SUBMIT_TIMEOUT_MS },
     );
     expect(result).toEqual({ accepted_for_tracking: true, command_id: 'cmd-1' });
+    expect(fetchGcsResource).not.toHaveBeenCalled();
   });
 
   it('uses the browser UUID source for a stable first-party idempotency key', () => {
@@ -176,23 +181,73 @@ describe('droneApiService', () => {
     });
   });
 
-  it('replays an ambiguous timeout once with the same idempotency key', async () => {
+  it('checks an ambiguous timeout using only GET with the same idempotency key', async () => {
     const timeoutError = Object.assign(new Error('timeout of 12000ms exceeded'), {
       code: 'ECONNABORTED',
       request: {},
     });
-    submitCommandResponse
-      .mockRejectedValueOnce(timeoutError)
-      .mockResolvedValueOnce({ data: { accepted_for_tracking: true, command_id: 'cmd-recovered', replayed: true } });
-
-    const result = await sendDroneCommand({ mission_type: 10, target_drone_ids: ['1'] });
+    submitCommandResponse.mockRejectedValueOnce(timeoutError);
+    fetchGcsResource.mockRejectedValueOnce({ response: { status: 404 } })
+      .mockRejectedValueOnce({ code: 'ERR_NETWORK' })
+      .mockResolvedValueOnce({ data: { accepted_for_tracking: true, command_id: 'cmd-recovered' } });
+    const onReceiptChecking = jest.fn();
+    const result = await sendDroneCommand({ mission_type: 10, target_drone_ids: ['1'] }, { onReceiptChecking });
 
     expect(result.command_id).toBe('cmd-recovered');
-    expect(submitCommandResponse).toHaveBeenCalledTimes(2);
-    const firstPayload = submitCommandResponse.mock.calls[0][0];
-    const secondPayload = submitCommandResponse.mock.calls[1][0];
-    expect(firstPayload.idempotency_key).toMatch(/^dashboard-/);
-    expect(secondPayload.idempotency_key).toBe(firstPayload.idempotency_key);
+    expect(submitCommandResponse).toHaveBeenCalledTimes(1);
+    expect(onReceiptChecking).toHaveBeenCalledTimes(1);
+    const key = submitCommandResponse.mock.calls[0][0].idempotency_key;
+    expect(key).toMatch(/^dashboard-/);
+    expect(fetchGcsResource).toHaveBeenCalledTimes(3);
+    fetchGcsResource.mock.calls.forEach(([path, config]) => {
+      expect(path).toBe('/api/v1/commands/lookup');
+      expect(config).toEqual({ params: { idempotency_key: key }, timeout: 1500 });
+    });
+  });
+
+  it('preserves original ambiguous failure when lookup is exhausted', async () => {
+    const timeoutError = Object.assign(new Error('Network error'), { code: 'ERR_NETWORK' });
+    submitCommandResponse.mockRejectedValueOnce(timeoutError);
+    fetchGcsResource.mockRejectedValue({ response: { status: 404 } });
+    await expect(sendDroneCommand({ mission_type: 10, target_drone_ids: ['1'] })).rejects.toBe(timeoutError);
+    expect(submitCommandResponse).toHaveBeenCalledTimes(1);
+    expect(fetchGcsResource).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops lookup on a definitive lookup rejection without replacing original ambiguity', async () => {
+    const timeoutError = Object.assign(new Error('Network error'), { code: 'ERR_NETWORK' });
+    submitCommandResponse.mockRejectedValueOnce(timeoutError);
+    fetchGcsResource.mockRejectedValueOnce({ response: { status: 403 } });
+    await expect(sendDroneCommand({ mission_type: 10, target_drone_ids: ['1'] })).rejects.toBe(timeoutError);
+    expect(submitCommandResponse).toHaveBeenCalledTimes(1);
+    expect(fetchGcsResource).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks a missing receipt after a successful HTTP response', async () => {
+    submitCommandResponse.mockResolvedValueOnce({ data: {} });
+    const receipt = { accepted_for_tracking: true, command_id: 'cmd' };
+    fetchGcsResource.mockResolvedValueOnce({ data: receipt });
+    await expect(sendDroneCommand({ mission_type: 10, target_drone_ids: ['1'] })).resolves.toEqual(receipt);
+    expect(submitCommandResponse).toHaveBeenCalledTimes(1);
+    expect(fetchGcsResource).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not check or repeat a definitive submission rejection', async () => {
+    const error = { response: { status: 503, data: { detail: { dispatched: false } } } };
+    submitCommandResponse.mockRejectedValueOnce(error);
+    const onReceiptChecking = jest.fn();
+    await expect(sendDroneCommand({ mission_type: 10, target_drone_ids: ['1'] }, { onReceiptChecking })).rejects.toBe(error);
+    expect(submitCommandResponse).toHaveBeenCalledTimes(1);
+    expect(fetchGcsResource).not.toHaveBeenCalled();
+    expect(onReceiptChecking).not.toHaveBeenCalled();
+  });
+
+  it('preserves explicit opt-out from automatic lookup', async () => {
+    const error = { code: 'ERR_NETWORK' };
+    submitCommandResponse.mockRejectedValueOnce(error);
+    await expect(sendDroneCommand({ mission_type: 10, target_drone_ids: ['1'] }, { recoverAmbiguousSubmission: false })).rejects.toBe(error);
+    expect(submitCommandResponse).toHaveBeenCalledTimes(1);
+    expect(fetchGcsResource).not.toHaveBeenCalled();
   });
 
   it('delegates recent command filtering to the centralized GCS service', async () => {

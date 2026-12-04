@@ -44,6 +44,24 @@ test('a known rejection never tells the workspace that a different scope was acc
   expect(onAccepted).not.toHaveBeenCalled();
 });
 
+test('clicking during loss gives feedback, and reconnecting never sends the earlier click', async () => {
+  jest.useFakeTimers();
+  try {
+    const props = { open: true, command, aircraft, onClose: jest.fn() };
+    const view = render(<TakeoffDialog {...props} />);
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
+    fetchGcsResource.mockRejectedValueOnce(new Error('Offline'));
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+    expect(screen.getByRole('button', { name: 'Checking connection…' })).toBeEnabled();
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
+    expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+    view.unmount();
+  } finally { jest.useRealTimers(); }
+});
+
 test('review is read-only and multi-aircraft defaults to the armed barrier', async () => {
   await ready();
   expect(screen.getByRole('radio', { name: 'All armed first' })).toBeChecked();
@@ -67,12 +85,14 @@ test('blocked aircraft remains visible and prevents group confirmation', async (
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
-test('unavailable evidence never becomes green or actionable', async () => {
+test('unavailable observations offer a read-only connection check', async () => {
   fetchGcsResource.mockRejectedValue(new Error('Offline'));
   render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
   await waitFor(() => expect(fetchGcsResource).toHaveBeenCalled());
   expect(screen.getAllByText('Checking')).toHaveLength(2);
-  expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
+  expect(screen.getByRole('button', { name: 'Checking connection…' })).toBeEnabled();
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
 test('native probe processing is not subtracted twice from the returned freshness lease', async () => {
@@ -200,7 +220,11 @@ test('short native lease does not flicker review; stalled preview still expires'
     expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
     expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
     await act(async () => { jest.advanceTimersByTime(3100); });
-    expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
+    const check = screen.getByRole('button', { name: /^(Arm & take off|Check connection)/ });
+    expect(check).toBeEnabled();
+    fireEvent.click(check);
+    expect(screen.getByRole('button', { name: 'Checking connection…' })).toBeEnabled();
+    expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
     expect(screen.getAllByText('Ready')).toHaveLength(2);
     await act(async () => { jest.advanceTimersByTime(3100); });
     expect(screen.queryAllByText('Ready')).toHaveLength(0);

@@ -33,3 +33,12 @@
 .takeoff-review > [role=status]:not(.takeoff-review__progress) { font-size:.85rem; }
 .takeoff-review > button { margin-top:.75rem; }
 @media(max-width:480px) { .takeoff-review__height input { font-size:16px; } .takeoff-review__aircraft li { gap:.5rem; } }
+
+.takeoff-review__announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

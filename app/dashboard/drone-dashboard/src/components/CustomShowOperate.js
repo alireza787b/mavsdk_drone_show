@@ -100,7 +100,7 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
     </section>
     {!active && operation?.command_id && <details className="custom-show-operate__history"><summary>Last run · {SHOW_OPERATION_PHASES[operation.phase] || 'Recorded'}</summary>{progress}</details>}
     <ConfirmDialog appearance="console" open={Boolean(review)} title={LABELS[review?.action] || 'Review command'}
-      confirmLabel={LABELS[review?.action] || 'Confirm'} busy={dispatch.busy} onCancel={() => setReview(null)} onConfirm={execute}
+      confirmLabel={LABELS[review?.action] || 'Confirm'} busyLabel={dispatch.checkingAction ? 'Checking receipt…' : undefined} busy={dispatch.busy} onCancel={() => setReview(null)} onConfirm={execute}
       confirmDisabled={!review || review.scopeKey !== scopeKey || Boolean(dispatch.pending[review?.action]) || !dispatch.enabled || (review.action === 'launch' && !ready)}
       message={review && <div><p>{names(review.command.target_drone_ids)}</p>
         {review.action === 'launch' ? <><p>Local frame · {formatShowStart(review.command.trigger_time)}</p>
