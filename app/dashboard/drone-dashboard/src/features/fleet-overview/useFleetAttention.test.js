@@ -72,3 +72,25 @@ test('provider rerenders with equivalent resource wrappers cannot restart the pr
   expect(view.result.current.state.links.get('1').since).toBe(original.state.links.get('1').since);
   act(()=>view.rerender({now:NOW+3000}));expect(view.result.current.model.aircraft[0].attention).toBe(true);
 });
+
+test('brief telemetry gaps retain card presentation while raw state and new native conditions remain inspectable', () => {
+  const normal = step(null, []);
+  const missing = step(normal, [link, critical], 1000);
+  const item = missing.model.aircraft[0];
+  expect(item.current).toBe(false);
+  expect(item.presentation.current).toBe(true);
+  expect(item.presentation.issues).toEqual([critical]);
+  expect(step(missing, [link], 4000).model.aircraft[0].presentation).toBeNull();
+});
+
+
+test('brief loss does not flicker the visible airborne count while raw aircraft state remains unknown', () => {
+  const live = model(); live.aircraft[0].flightState = 'Airborne';
+  const first = fleetAttentionSnapshot(null, live, resources());
+  const lost = model([link], false); lost.aircraft[0].flightState = 'Unknown';
+  const brief = fleetAttentionSnapshot(first.state, lost, resources(NOW + 1000));
+  expect(brief.model.summary.airborne).toBe(1);
+  expect(brief.model.aircraft[0].flightState).toBe('Unknown');
+  const sustained = fleetAttentionSnapshot(brief.state, lost, resources(NOW + 4000));
+  expect(sustained.model.summary.airborne).toBe(0);
+});

@@ -17,7 +17,7 @@ ALTITUDE_STALE_AFTER_MS = 3000
 
 
 def _finite_float(value: Any) -> Optional[float]:
-    if value is None:
+    if isinstance(value, bool) or value is None:
         return None
     try:
         parsed = float(value)
@@ -35,6 +35,8 @@ def build_altitude_report(
     home_position_set: Any = False,
     gps_fix_type: Any = 0,
     global_position_timestamp_ms: Any = 0,
+    global_position_valid: Any = None,
+    home_altitude_valid: Any = None,
     relative_altitude_m: Any = None,
     baro_altitude_m: Any = None,
     baro_timestamp_ms: Any = 0,
@@ -66,7 +68,8 @@ def build_altitude_report(
     local_up_m = -local_down_m if local_time_boot_ms > 0 and local_down_m is not None else None
     baro_m = _finite_float(baro_altitude_m)
 
-    has_global_position = global_position_timestamp_ms > 0
+    has_global_position = (global_position_valid is True if isinstance(global_position_valid, bool)
+                           else global_position_timestamp_ms > 0)
     has_px4_home = home_position_set is True
     sources = {
         "relative_home": _altitude_source_entry(
@@ -76,7 +79,7 @@ def build_altitude_report(
             timestamp_ms=global_position_timestamp_ms,
             now_ms=now_ms,
             requires_global_position=True,
-            valid=has_global_position and has_px4_home and relative_home_m is not None,
+            valid=has_global_position and has_px4_home and home_altitude_valid is not False and relative_home_m is not None,
         ),
         "local_ned": _altitude_source_entry(
             value_m=local_up_m,
@@ -108,21 +111,17 @@ def build_altitude_report(
         ),
     }
 
+    sources["relative_home"]["reference_status"] = (
+        "verified" if has_px4_home and home_altitude_valid is True else "unknown")
+
     selected_source = "unavailable"
     selected = None
     for candidate in ("relative_home", "local_ned", "baro", "absolute_msl"):
         source_entry = sources[candidate]
-        if source_entry["valid"] and not source_entry["stale"]:
+        if source_entry["valid"]:
             selected_source = candidate
             selected = source_entry
             break
-    if selected is None:
-        for candidate in ("relative_home", "local_ned", "baro", "absolute_msl"):
-            source_entry = sources[candidate]
-            if source_entry["valid"]:
-                selected_source = candidate
-                selected = source_entry
-                break
 
     display_m = selected["value_m"] if selected else None
     frame = selected["frame"] if selected else "unavailable"
@@ -139,6 +138,7 @@ def build_altitude_report(
         "valid": bool(selected and selected["valid"]),
         "stale": bool(selected and selected["stale"]),
         "freshness_ms": selected["age_ms"] if selected else None,
+        "timing_status": selected["timing_status"] if selected else "unknown",
         "sources": sources,
         "msl_m": sources["absolute_msl"]["value_m"] if sources["absolute_msl"]["valid"] else None,
         "relative_home_m": sources["relative_home"]["value_m"] if sources["relative_home"]["valid"] else None,
@@ -162,16 +162,10 @@ def _altitude_source_entry(
     requires_global_position: bool,
     valid: bool,
 ) -> Dict[str, Any]:
-    age_ms = None
-    fresh = None
-    stale = False
-    if valid and timestamp_ms > 0:
-        age_ms = max(0, now_ms - timestamp_ms)
-        fresh = age_ms <= ALTITUDE_STALE_AFTER_MS
-        stale = not fresh
-    elif valid:
-        fresh = False
-        stale = True
+    age_ms = now_ms - timestamp_ms if timestamp_ms > 0 and timestamp_ms <= now_ms else None
+    timing_status = "known" if age_ms is not None else "future" if timestamp_ms > now_ms else "unknown"
+    fresh = bool(valid and age_ms is not None and age_ms <= ALTITUDE_STALE_AFTER_MS)
+    stale = bool(valid and not fresh)
     return {
         "valid": bool(valid),
         "value_m": value_m if valid else None,
@@ -181,9 +175,29 @@ def _altitude_source_entry(
         "timestamp_ms": timestamp_ms or None,
         "time_boot_ms": time_boot_ms or None,
         "age_ms": age_ms,
+        "timing_status": timing_status,
         "fresh": fresh,
         "stale": stale,
     }
+
+
+def refresh_altitude_report(report: Dict[str, Any], now_ms: int) -> Dict[str, Any]:
+    """Age a cached report on delivery without renewing any observation clock."""
+    sources = report.get("sources") or {}
+    absolute = sources.get("absolute_msl") or {}
+    local = sources.get("local_ned") or {}
+    relative = sources.get("relative_home") or {}
+    pressure = sources.get("baro") or {}
+    return build_altitude_report(
+        position={"alt": absolute.get("value_m")},
+        global_position_valid=absolute.get("valid") is True,
+        global_position_timestamp_ms=absolute.get("timestamp_ms"),
+        local_position_ned={"z": -local["value_m"] if local.get("value_m") is not None else None,
+            "time_boot_ms": local.get("time_boot_ms"), "timestamp_ms": local.get("timestamp_ms")},
+        home_position_set=report.get("home_position_set") is True,
+        home_altitude_valid=True if relative.get("reference_status") == "verified" else None,
+        relative_altitude_m=relative.get("value_m"), baro_altitude_m=pressure.get("value_m"),
+        baro_timestamp_ms=pressure.get("timestamp_ms"), gps_fix_type=report.get("gps_fix_type"), now_ms=now_ms)
 
 
 def build_gps_report(

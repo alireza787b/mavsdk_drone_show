@@ -35,15 +35,20 @@ export function fleetAttentionSnapshot(previous, model, resources) {
     const issue = item.issues.find(row => row.key === 'telemetry');
     const link = settleLinkCondition(old?.links.get(item.id), Boolean(issue), now, issue?.tone === 'danger');
     const heartbeat = settleLinkCondition(old?.links.get(item.id)?.heartbeat, Boolean(item.availability?.stale), now);
-    links.set(item.id, { ...link, heartbeat });
+    const lastDisplay = item.current ? item : old?.links.get(item.id)?.lastDisplay;
+    links.set(item.id, { ...link, heartbeat, lastDisplay });
     const issues = item.issues.filter(row => row.key !== 'telemetry' || link.active);
     if (link.phase === 'recovering') issues.push({ key: 'telemetry', tone: 'warning', label: 'Link recovering' });
     return { ...item, issues, rawIssues: item.issues,
+      presentation: link.phase === 'pending' && lastDisplay ? { ...lastDisplay, issues, preflight: item.preflight } : null,
       linkAttention: link.phase === 'clear' ? heartbeat.phase : link.phase, attention: issues.length > 0 };
   });
   return { state: { at: now, telemetry, config, links }, telemetry, config,
     model: { ...model, aircraft, byId: new Map(aircraft.map(item => [item.id, item])),
-      summary: { ...model.summary, attention: aircraft.filter(item => item.attention).length } } };
+      summary: { ...model.summary,
+        airborne: aircraft.filter(item => (item.presentation || item).flightState === 'Airborne').length,
+        grounded: aircraft.filter(item => (item.presentation || item).flightState === 'Grounded').length,
+        attention: aircraft.filter(item => item.attention).length } } };
 }
 
 export default function useFleetAttention(model, resources) {

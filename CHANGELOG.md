@@ -9,6 +9,10 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Fleet observations use common AMSL estimates and name the top leader; own-home REL and sample age remain in aircraft details. Missing height stays unavailable, and future clocks cannot establish freshness.
+- Short telemetry gaps retain presentation for three seconds across Overview, Takeoff and Swarm. Raw evidence, native PX4 denials and command review keep their existing authority.
+- Retained flight logs distinguish home changes, estimate resets, pressure and vertical requests, and show observed terminal state and recorded pilot intervention separately from command completion.
+
 - Finished flight-log notices can be dismissed from the dashboard and reopened in Flight logs. Sign-in uses MDS aircraft artwork and supports saved credentials. Startup and page changes show a compact loading indicator, with a retry if the first connection fails.
 
 - Fleet Ops previews software updates by aircraft identity, restores verification progress after navigation, and reports partial results. Node access, Wi-Fi and MAVLink tools are grouped under Maintenance.

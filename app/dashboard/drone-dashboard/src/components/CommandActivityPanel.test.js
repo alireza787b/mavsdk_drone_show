@@ -166,3 +166,18 @@ test('mission links remain available for failed and uncertain terminal outcomes'
   expect(screen.getByRole('link', { name: /^Open mission workspace/ })).toHaveAttribute('href', '/custom-show');
   expect(screen.getByRole('button', { name: 'Dismiss Drone Show' })).toBeInTheDocument();
 });
+
+test('an inspected command keeps its disclosure and focus across progress updates', () => {
+  provide([snapshot()]);
+  const view = renderPanel();
+  openActivity();
+  const summary = screen.getByText('Aircraft & details');
+  summary.parentElement.open = true;
+  summary.focus();
+  provide([snapshot({ progress: { stage: 'executing', label: 'Updated', message: 'Progress updated' } })]);
+  view.rerender(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><CommandActivityPanel /></MemoryRouter>);
+  expect(screen.getByText('Aircraft & details')).toBe(summary);
+  expect(summary).toHaveFocus();
+  expect(screen.getByText('command-1')).toBeVisible();
+  expect(screen.getByText('Progress updated')).toBeVisible();
+});

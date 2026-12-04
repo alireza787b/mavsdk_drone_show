@@ -341,7 +341,15 @@ class UlogTimelineEvent(FlightEvidenceEvent):
     instance: NonNegativeUlogInt
 
 
+class UlogRecoveryObservation(_StrictUlogSummaryModel):
+    terminal_state: BoundedUlogName
+    method: BoundedUlogName
+    interventions: list[BoundedUlogName] = Field(default_factory=list, max_length=8)
+    assistance: BoundedUlogName
+
+
 class UlogTimeline(_StrictUlogSummaryModel):
+    recovery: UlogRecoveryObservation | None = None
     start_utc_ms: NonNegativeUlogInt | None = None
     end_utc_ms: NonNegativeUlogInt | None = None
     events: list[UlogTimelineEvent] = Field(default_factory=list, max_length=256)

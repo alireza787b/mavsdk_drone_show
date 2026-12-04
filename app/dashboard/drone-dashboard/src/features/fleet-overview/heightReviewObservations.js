@@ -44,7 +44,7 @@ export function fleetHeightReviews(clusters, drones, policy, nowMs) {
         gps_timestamp_ms: row.gps_raw_timestamp_ms, rtk_fixed_observed_since_ms: row.rtk_fixed_observed_since_ms,
         landed_state: row.landed_state, landed_timestamp_ms: row.landed_state_timestamp_ms };
     });
-    const warning = { samples, threshold_m: policy.height_review_threshold_m,
+    const warning = { leader_id: cluster.id, samples, threshold_m: policy.height_review_threshold_m,
       max_age_ms: policy.height_sample_max_age_ms, observed_at_ms: getDroneReferenceNowMs(source, nowMs) };
     const summary = summarizeHeightReadings(warning, ids, nowMs, nowMs);
     reviews.push({ id: cluster.id, ids, warning, receivedAtMs: nowMs, active: summary.active,

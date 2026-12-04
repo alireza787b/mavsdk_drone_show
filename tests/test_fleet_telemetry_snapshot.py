@@ -48,3 +48,16 @@ def test_snapshot_releases_telemetry_lock_before_loading_heartbeat_and_legacy_ti
         return {'1':{'timestamp':1700000000000}}
     deps.get_all_heartbeats=heartbeats
     assert fleet_telemetry_snapshot(deps)['1']['heartbeat_last_seen']==1700000000000
+
+
+def test_a_new_snapshot_never_renews_a_cached_altitude_observation(monkeypatch):
+    import fleet_telemetry_snapshot as module
+    from src.telemetry_display import build_altitude_report
+    deps = fixture()
+    report = build_altitude_report(position={'alt': 0}, local_position_ned={},
+        global_position_timestamp_ms=1700000000000, now_ms=1700000000000)
+    deps.telemetry_data_all_drones['1']['altitude_report'] = report
+    monkeypatch.setattr(module.time, 'time_ns', lambda: 1700000005000 * 1000000)
+    sample = fleet_telemetry_snapshot(deps)['1']['altitude_report']
+    assert sample['display_m'] == 0 and sample['freshness_ms'] == 5000 and sample['stale']
+    assert report['freshness_ms'] == 0
