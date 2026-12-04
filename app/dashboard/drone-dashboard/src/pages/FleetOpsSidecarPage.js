@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FaBroadcastTower,
   FaCheckCircle,
@@ -277,8 +278,8 @@ function driftSummary(state, itemKind) {
 }
 
 function Modal({ title, icon: Icon = FaInfoCircle, children, onClose }) {
-  return (
-    <div className="fleet-sidecar__modal-backdrop" role="presentation" onMouseDown={onClose}>
+  return createPortal(
+    <div className="operator-confirm-dialog" role="presentation" onMouseDown={onClose}>
       <section
         className="fleet-sidecar__modal"
         role="dialog"
@@ -297,7 +298,8 @@ function Modal({ title, icon: Icon = FaInfoCircle, children, onClose }) {
         </header>
         {children}
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

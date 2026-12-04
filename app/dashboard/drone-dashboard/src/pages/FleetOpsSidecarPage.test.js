@@ -187,6 +187,7 @@ describe('FleetOpsSidecarPage', () => {
       'http://198.51.100.11:9080/'
     );
     expect(screen.getByText('Node Wi-Fi Differences')).toBeInTheDocument();
+    expect(screen.getByRole('dialog').parentElement.parentElement).toBe(document.body);
     expect(screen.getByText('Fleet Wi-Fi Baseline')).toBeInTheDocument();
     expect(screen.getByText('Demo Field Local')).toBeInTheDocument();
     expect(screen.getByText('Demo Recovery')).toBeInTheDocument();

@@ -316,17 +316,6 @@
   text-align: center;
 }
 
-.fleet-sidecar__modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--spacing-md);
-  background: var(--modal-backdrop-color);
-}
-
 .fleet-sidecar__modal {
   width: min(760px, 100%);
   max-height: min(82vh, 760px);

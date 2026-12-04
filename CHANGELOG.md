@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Fleet Ops profile dialogs open above the expanded sidebar at tablet and desktop widths.
+
 - Fresh managed ground stations keep Fleet Ops sidecar baselines and saved policies in private station storage. Existing installations can preview and verify a stopped migration before switching paths.
 
 - Fleet Ops sidecar details show the saved station policy and last companion report separately. The station recovery guide identifies the connectivity files to back up.
