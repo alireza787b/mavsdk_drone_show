@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- During a telemetry interruption, the Takeoff button can check the connection. A lost submission response triggers a bounded lookup of the original receipt. Cached future-dated heights remain historical until a distinct valid sample arrives.
+
 - Fleet observations use common AMSL estimates and name the top leader; own-home REL and sample age remain in aircraft details. Missing height stays unavailable, and future clocks cannot establish freshness.
 - Short telemetry gaps retain presentation for three seconds across Overview, Takeoff and Swarm. Raw evidence, native PX4 denials and command review keep their existing authority.
 - Retained flight logs distinguish home changes, estimate resets, pressure and vertical requests, and show observed terminal state and recorded pilot intervention separately from command completion.

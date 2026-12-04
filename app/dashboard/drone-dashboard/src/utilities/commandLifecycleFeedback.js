@@ -1023,7 +1023,7 @@ async function trackCommandLifecycle(
 }
 
 export async function submitCommandWithLifecycleFeedback(commandData, options = {}) {
-  const response = await sendDroneCommand(commandData);
+  const response = await sendDroneCommand(commandData, { onReceiptChecking: options.onReceiptChecking });
   return trackCommandReceipt(commandData, response, options);
 }
 

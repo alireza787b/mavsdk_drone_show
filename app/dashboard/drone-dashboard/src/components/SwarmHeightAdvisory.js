@@ -12,7 +12,8 @@ export function summarizeHeightReadings(warning, ids, nowMs = Date.now(), receiv
   const sourceNow = Number.isFinite(receivedAtMs) && Number.isFinite(Number(warning.observed_at_ms)) && warning.observed_at_ms != null
     ? Number(warning.observed_at_ms) + Math.max(0, nowMs - receivedAtMs) : nowMs;
   const fresh = timestamp => Number.isFinite(maxAge) && maxAge > 0 && Number.isFinite(Number(timestamp))
-    && timestamp != null && sourceNow - Number(timestamp) >= 0 && sourceNow - Number(timestamp) <= maxAge;
+    && timestamp != null && (warning.observed_at_ms == null || Number(timestamp) <= warning.observed_at_ms)
+    && sourceNow - Number(timestamp) >= 0 && sourceNow - Number(timestamp) <= maxAge;
   const byId = new Map(warning.samples.map(row => [String(row.hw_id), row]));
   const samples = scopedIds.map(id => byId.get(id) || { hw_id: id });
   const valid = samples.filter(row => toFiniteTelemetryNumber(row.altitude_m) !== null && fresh(row.altitude_timestamp_ms));

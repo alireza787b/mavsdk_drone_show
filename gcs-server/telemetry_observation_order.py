@@ -10,16 +10,27 @@ _GROUPS = {
     'gps_raw_timestamp_ms': ('gps_fix_type', 'gps_raw_valid', 'gps_raw_altitude_m', 'satellites_visible', 'hdop', 'vdop'),
 }
 
+_ALTITUDE_SOURCES = {
+    'global_position_timestamp_ms': 'absolute_msl',
+    'local_position_timestamp_ms': 'local_ned',
+    'baro_timestamp_ms': 'baro',
+}
+
 
 def preserve_observation_order(record, previous, now_ms):
-    if previous.get('ip') != record.get('ip'):
+    if previous.get('_observation_endpoint', previous.get('ip')) != record.get('_observation_endpoint', record.get('ip')):
         return record
     for clock, fields in _GROUPS.items():
         prior, incoming = previous.get(clock), record.get(clock)
-        if type(prior) not in (int, float) or not math.isfinite(prior) or not 0 < prior <= now_ms:
-            continue
-        if (type(incoming) in (int, float) and math.isfinite(incoming) and incoming > prior):
-            continue
+        prior_sample = ((previous.get('altitude_report') or {}).get('sources') or {}).get(_ALTITUDE_SOURCES.get(clock)) or {}
+        if prior_sample.get('timing_status') == 'future':
+            if type(incoming) in (int, float) and math.isfinite(incoming) and incoming > 0 and incoming != prior:
+                continue
+        else:
+            if type(prior) not in (int, float) or not math.isfinite(prior) or not 0 < prior <= now_ms:
+                continue
+            if type(incoming) in (int, float) and math.isfinite(incoming) and incoming > prior:
+                continue
         for key in (clock, *fields):
             if key in previous:
                 record[key] = previous[key]

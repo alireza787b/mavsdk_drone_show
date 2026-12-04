@@ -57,9 +57,10 @@ def build_height_advisory(members, telemetry, now_ms):
                 or not math.isfinite(height) or not member["available"]):
             height = None
         gps_fix = row.get("gps_fix_type") if member["available"] else None
+        absolute = ((row.get("altitude_report") or {}).get("sources") or {}).get("absolute_msl") or {}
         sample = {
             "hw_id": hw_id, "planned_height_m": planned[hw_id],
-            "altitude_m": height, "altitude_timestamp_ms": _timestamp(row, "global_position_timestamp_ms"),
+            "altitude_m": height, "altitude_timestamp_ms": None if absolute.get("timing_status") == "future" else _timestamp(row, "global_position_timestamp_ms"),
             "gps_fix_type": gps_fix, "gps_timestamp_ms": _timestamp(row, "gps_raw_timestamp_ms"),
             "rtk_fixed_observed_since_ms": row.get("rtk_fixed_observed_since_ms") if gps_fix == 6 else None,
             "landed_state": row.get("landed_state") if member["available"] else None,

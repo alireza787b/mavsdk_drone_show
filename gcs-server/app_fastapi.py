@@ -102,7 +102,7 @@ from git_status import git_status_data_all_drones, data_lock_git_status, trackin
 from command_tracker import get_command_tracker, init_command_tracker
 from command_submission_coordinator import CommandSubmissionCoordinator
 from src import __version__ as MDS_VERSION
-from src.telemetry_display import build_altitude_report
+from src.telemetry_display import build_altitude_report, retain_future_altitude_timing
 
 
 # One lifespan-owned async transport keeps fleet fan-out off the ASGI event
@@ -396,6 +396,7 @@ class BackgroundServices:
             hw_id, ip = str(drone['hw_id']), drone['ip']
             with telemetry_lock:
                 existing = telemetry_data_all_drones.get(hw_id) or {}
+                previous_endpoint = existing.get('_observation_endpoint', existing.get('ip'))
                 telemetry_data_all_drones[hw_id] = (
                     _build_background_telemetry_record(hw_id, ip, data) if data is not None
                     else _build_background_unavailable_record(
@@ -403,12 +404,13 @@ class BackgroundServices:
                         error_message=error, existing=existing,
                     )
                 )
+                telemetry_data_all_drones[hw_id]['_observation_endpoint'] = ip if data is not None else previous_endpoint
                 now_ms = time.time_ns() // 1_000_000
                 if data is not None:
                     record = telemetry_data_all_drones[hw_id]
                     preserve_observation_order(record, existing, now_ms)
                     _ensure_position_quality_fields(record, now_ms)
-                    _ensure_altitude_policy_fields(record, now_ms)
+                    _ensure_altitude_policy_fields(record, now_ms, existing if previous_endpoint == ip else None)
                 update_observed_rtk_fix(telemetry_data_all_drones[hw_id], existing, now_ms)
         while self.running:
             poller = FleetTelemetryPoller(Params, lambda: list(self.drones), publish)
@@ -673,7 +675,7 @@ def _first_update_timestamp_ms(record: Dict[str, Any], *keys: str) -> int:
     return 0
 
 
-def _ensure_altitude_policy_fields(record: Dict[str, Any], now_ms: int) -> Dict[str, Any]:
+def _ensure_altitude_policy_fields(record: Dict[str, Any], now_ms: int, previous=None) -> Dict[str, Any]:
     # Recompute age from the observation, never from a cached verdict or packet receipt.
     global_timestamp_ms = _first_update_timestamp_ms(record, "global_position_timestamp_ms")
     local_timestamp_ms = _first_update_timestamp_ms(record, "local_position_timestamp_ms")
@@ -694,6 +696,8 @@ def _ensure_altitude_policy_fields(record: Dict[str, Any], now_ms: int) -> Dict[
         baro_timestamp_ms=_first_update_timestamp_ms(record, "baro_timestamp_ms"),
         now_ms=now_ms,
     )
+    retain_future_altitude_timing(report, record.get("altitude_report"))
+    retain_future_altitude_timing(report, (previous or {}).get("altitude_report"))
     record["altitude_report"] = report
     record["altitude_display_m"] = report.get("display_m")
     record["altitude_source"] = report.get("source")
@@ -790,7 +794,7 @@ def _build_background_unavailable_record(
         record["telemetry_last_update_age_ms"] = max(0, now_ms - update_time_ms)
 
     _ensure_position_quality_fields(record, now_ms)
-    return _ensure_altitude_policy_fields(record, now_ms)
+    return _ensure_altitude_policy_fields(record, now_ms, existing)
 
 
 def _build_background_telemetry_record(hw_id: Any, ip: str, data: Dict[str, Any]) -> Dict[str, Any]:

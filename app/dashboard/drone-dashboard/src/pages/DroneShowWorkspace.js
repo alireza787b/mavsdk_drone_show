@@ -209,7 +209,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
       </div>}
     </section>
     <ConfirmDialog appearance="console" open={Boolean(review)} title={ACTIONS[review?.action] || 'Review command'}
-      confirmLabel={ACTIONS[review?.action] || 'Confirm'} busy={busy} onCancel={() => setReview(null)} onConfirm={execute}
+      confirmLabel={ACTIONS[review?.action] || 'Confirm'} busyLabel={dispatch.checkingAction ? 'Checking receipt…' : undefined} busy={busy} onCancel={() => setReview(null)} onConfirm={execute}
       confirmDisabled={!review || review.scopeKey !== scopeKey || Boolean(dispatch.pending[review?.action]) || !dispatch.enabled || (review.action === 'launch' && !ready)}
       message={review ? <div className="swarm-confirm-summary"><p>{review.ids.map((id) => fleet.find((d) => d.hw_id === id)?.name || `HW ${id}`).join(' · ')}</p>
         {review.action === 'launch' ? <><p>{selectedMode.label} · {formatShowStart(review.command.trigger_time)}</p>

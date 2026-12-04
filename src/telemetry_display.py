@@ -181,6 +181,20 @@ def _altitude_source_entry(
     }
 
 
+def retain_future_altitude_timing(report, previous):
+    """Keep a known-bad source clock attached to its observation across deliveries."""
+    sources = previous.get("sources") if isinstance(previous, dict) else None
+    if not isinstance(sources, dict):
+        return report
+    for name, sample in report["sources"].items():
+        old = sources.get(name)
+        if isinstance(old, dict) and old.get("timing_status") == "future" and old.get("timestamp_ms") == sample["timestamp_ms"]:
+            sample.update(timing_status="future", age_ms=None, fresh=False, stale=sample["valid"])
+            if name == report["source"]:
+                report.update(timing_status="future", freshness_ms=None, stale=True)
+    return report
+
+
 def refresh_altitude_report(report: Dict[str, Any], now_ms: int) -> Dict[str, Any]:
     """Age a cached report on delivery without renewing any observation clock."""
     sources = report.get("sources") or {}
@@ -188,7 +202,7 @@ def refresh_altitude_report(report: Dict[str, Any], now_ms: int) -> Dict[str, An
     local = sources.get("local_ned") or {}
     relative = sources.get("relative_home") or {}
     pressure = sources.get("baro") or {}
-    return build_altitude_report(
+    refreshed = build_altitude_report(
         position={"alt": absolute.get("value_m")},
         global_position_valid=absolute.get("valid") is True,
         global_position_timestamp_ms=absolute.get("timestamp_ms"),
@@ -198,6 +212,7 @@ def refresh_altitude_report(report: Dict[str, Any], now_ms: int) -> Dict[str, An
         home_altitude_valid=True if relative.get("reference_status") == "verified" else None,
         relative_altitude_m=relative.get("value_m"), baro_altitude_m=pressure.get("value_m"),
         baro_timestamp_ms=pressure.get("timestamp_ms"), gps_fix_type=report.get("gps_fix_type"), now_ms=now_ms)
+    return retain_future_altitude_timing(refreshed, report)
 
 
 def build_gps_report(

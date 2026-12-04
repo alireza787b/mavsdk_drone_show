@@ -75,7 +75,7 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
     && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
   const globalValid = coordinatesValid && drone.global_position_valid !== false
     && (drone.global_position_valid === true || latitude !== 0 || longitude !== 0);
-  const positionCurrent = current && globalValid && sampleIsCurrent(drone, 'global_position', nowMs);
+  const positionCurrent = current && globalValid && altitude.report?.timing_status !== 'future' && sampleIsCurrent(drone, 'global_position', nowMs);
 
   const issues = [];
   if (!current && boot.ageSec !== null && (boot.active || boot.state === 'error')) {
