@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 273
+candidate_count: 274
 candidates:
 - callable: false
   classification:
@@ -215,6 +215,53 @@ candidates:
     summary: Remove Leader Trajectory
     tags:
     - Swarm Trajectories
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - keyword:delete
+    - non_get_method
+    - private project configuration and backups managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.delete.api.v1.system.projects.current.settings.preset.receiver.by.hw.id
+  parameters:
+  - description: ''
+    in: path
+    name: hw_id
+    required: true
+    schema:
+      title: Hw Id
+      type: string
+  - description: Quoted stage ID returned by the receiver preset review.
+    in: header
+    name: If-Match
+    required: true
+    schema:
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/StageView'
+  review_status: needs_review
+  source:
+    method: DELETE
+    operation_id: remove_staged_settings_api_v1_system_projects_current_settings_preset_receiver__hw_id__delete
+    path: /api/v1/system/projects/current/settings-preset/receiver/{hw_id}
+    summary: Remove Staged Settings
+    tags:
+    - Project library
 - callable: false
   classification:
     default_registry_exposure: exclude
@@ -11032,7 +11079,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 1f32f0e850c3608d3e3d188ae1b64cc309921473be1fa0e056a092847d6f6a7f
+  openapi_sha256: c4d1d3ab0396856b6a86d7a23f3e4b5fe4677db9d48fe7890a2c3e40c0689056
   title: GCS Server API
   version: '5.5'
 summary:

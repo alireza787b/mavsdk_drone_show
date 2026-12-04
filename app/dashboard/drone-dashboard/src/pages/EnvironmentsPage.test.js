@@ -10,6 +10,7 @@ jest.mock('../contexts/ObservationContext', () => ({
 const mockGetProjectSettingsPreset = jest.fn();
 const mockGetReceiverSettingsPreset = jest.fn();
 const mockStageReceiverSettingsPreset = jest.fn();
+const mockRemoveReceiverSettingsPreset = jest.fn();
 const mockListFleetCandidates = jest.fn();
 jest.mock('../services/fleetEnrollmentApiService', () => ({
   listFleetCandidates: (...args) => mockListFleetCandidates(...args),
@@ -27,6 +28,7 @@ jest.mock('../services/gcsApiService', () => ({
   getProjectSettingsPreset: (...args) => mockGetProjectSettingsPreset(...args),
   getReceiverSettingsPreset: (...args) => mockGetReceiverSettingsPreset(...args),
   stageReceiverSettingsPreset: (...args) => mockStageReceiverSettingsPreset(...args),
+  removeReceiverSettingsPreset: (...args) => mockRemoveReceiverSettingsPreset(...args),
   saveProjectSettingsPreset: (...args) => mockSaveProjectSettingsPreset(...args),
   getEnvRegistryResponse: (...args) => mockGetEnvRegistryResponse(...args),
   getGcsEnvResponse: (...args) => mockGetGcsEnvResponse(...args),
@@ -284,6 +286,7 @@ describe('EnvironmentsPage', () => {
     mockListFleetCandidates.mockResolvedValue({ data: { candidates: [] } });
     mockGetReceiverSettingsPreset.mockRejectedValue(new Error('Unavailable'));
     mockStageReceiverSettingsPreset.mockReset();
+    mockRemoveReceiverSettingsPreset.mockReset();
     URL.createObjectURL = jest.fn(() => 'blob:env-profile');
     URL.revokeObjectURL = jest.fn();
     HTMLAnchorElement.prototype.click = jest.fn();
@@ -381,6 +384,15 @@ describe('EnvironmentsPage', () => {
       expect(screen.queryByRole('button', { name: 'Stage project preset' })).not.toBeInTheDocument();
       return unmount;
     }
+
+    test('removes a pending preset while the companion is offline', async () => {
+      await stageOffline();
+      mockRemoveReceiverSettingsPreset.mockResolvedValue({ data: { ...view, staged: null } });
+      fireEvent.click(screen.getByRole('button', { name: 'Remove staged preset' }));
+      expect(await screen.findByRole('button', { name: 'Stage project preset' })).toBeVisible();
+      expect(mockRemoveReceiverSettingsPreset).toHaveBeenCalledWith('2', staged.stage_id, expect.any(AbortSignal));
+      expect(mockPatchFleetNodeEnvResponse).not.toHaveBeenCalled();
+    });
 
     async function openReviewWithLostSaveReply() {
       mockGetFleetNodeEnvResponse.mockResolvedValue({ data: node });

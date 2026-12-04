@@ -1587,6 +1587,7 @@ def test_enrolled_receiver_staging_and_reviewed_dispatch(storage, monkeypatch, t
     guest.app.include_router(management.create_management_router(deps))
     assert guest.get(url).status_code == 403
     assert guest.put(url, json={}).status_code == 403
+    assert guest.delete(url).status_code == 403
     project = _create(storage).json()["project"]["project_id"]
     _select_project(client, project)
     key = "MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES"
@@ -1667,6 +1668,18 @@ def test_enrolled_receiver_staging_and_reviewed_dispatch(storage, monkeypatch, t
         assert in_flight.result().status_code == 200
     assert client.get(url).json()["staged"] == newest
     body.update(staged_preset=newest, updates={key: "10"})
+    assert client.delete(url).status_code == 428
+    assert client.delete(url, headers={"If-Match": f'"{latest["stage_id"]}"'}).status_code == 409
+    assert client.get(url).json()["staged"] == newest
+    cleared = client.delete(url, headers={"If-Match": f'"{newest["stage_id"]}"'})
+    assert cleared.status_code == 200 and cleared.json()["staged"] is None
+    assert client.patch(proxy, json=body).status_code == 409
+    with closing(ProjectCatalog(storage.catalog.path)) as reopened:
+        restarted = _client(SimpleNamespace(**(vars(deps) | {"get_project_service": lambda **kw: ProjectService(reopened, storage.assets)})))
+        assert restarted.get(url).json()["staged"] is None
+    restaged = client.put(url, json=dict(stage, expected_stage_id=None)).json()["staged"]
+    assert restaged["stage_id"] != newest["stage_id"]
+    body["staged_preset"] = restaged
     other_project = _create(storage).json()["project"]["project_id"]
     _select_project(client, other_project)
     _select_project(client, project)

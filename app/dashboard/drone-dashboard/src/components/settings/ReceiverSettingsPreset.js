@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { getProjectSettingsPreset, getReceiverSettingsPreset, stageReceiverSettingsPreset } from '../../services/gcsApiService';
-import { FaSyncAlt } from 'react-icons/fa';
+import { getProjectSettingsPreset, getReceiverSettingsPreset, removeReceiverSettingsPreset, stageReceiverSettingsPreset } from '../../services/gcsApiService';
+import { FaSyncAlt, FaTimes } from 'react-icons/fa';
 import { ActionIconButton, OperatorNotice } from '../ui';
 import { settingValue } from '../../utilities/environmentSettings';
 import { validateSnapshot } from './ProjectSettingsPreset';
@@ -112,6 +112,28 @@ export default function ReceiverSettingsPreset({ hwId, label, busy, connected, o
     }
   };
 
+  const remove = async () => {
+    const signal = active.current.signal;
+    setWorking(true);
+    setNotice(null);
+    try {
+      const { data } = await removeReceiverSettingsPreset(hwId, view.staged.stage_id, signal);
+      if (signal.aborted) return;
+      if (data?.staged !== null || !sameReceiver(data.receiver, view.receiver) || !sameRevision(data, view)) {
+        await refresh();
+        return;
+      }
+      setView(data);
+    } catch {
+      if (signal.aborted) return;
+      setView(null);
+      setPreset(null);
+      setNotice('Removal unconfirmed or changed. Refresh to check.');
+    } finally {
+      if (!signal.aborted) setWorking(false);
+    }
+  };
+
   const staged = view?.staged;
   const currentStage = !!staged?.stage_id && sameRevision(staged, view) && sameReceiver(staged.receiver, view.receiver);
   const entries = preset ? preset.profile.entries : {};
@@ -131,11 +153,12 @@ export default function ReceiverSettingsPreset({ hwId, label, busy, connected, o
         {hasEntries && <dl className="environments-page__review">{preset.settings.filter(entry => Object.hasOwn(entries, entry.name)).map(entry => (
           <div key={entry.name}><dt>{entry.title}</dt><dd>{settingValue(entries[entry.name], entry)}</dd></div>
         ))}</dl>}
-        {hasEntries && <div className="environments-page__actions">
-          {currentStage
+        {(hasEntries || staged) && <div className="environments-page__actions">
+          {hasEntries && (currentStage
             ? <button type="button" className="operator-button operator-button--primary" disabled={busy || working} onClick={compare}>Review staged preset</button>
-            : <button type="button" className="operator-button operator-button--primary" disabled={busy || working} onClick={stage}>Stage project preset</button>}
-          {!connected && <small>{currentStage ? 'Connect the receiver to review.' : 'Can stage while offline.'}</small>}
+            : <button type="button" className="operator-button operator-button--primary" disabled={busy || working} onClick={stage}>Stage project preset</button>)}
+          {staged && <ActionIconButton icon={<FaTimes />} label="Remove staged preset" title="Remove staged preset" disabled={busy || working} onClick={remove} />}
+          {!connected && hasEntries && <small>{currentStage ? 'Connect the receiver to review.' : 'Can stage while offline.'}</small>}
         </div>}
         <details>
           <summary>Details</summary>

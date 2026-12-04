@@ -66,7 +66,7 @@ def _save_stage(db, save, actor, receiver, identity, head, staged, entries):
                         revision=revision, receiver=receiver)
 
 
-def _snapshot(deps, hw_id, *, save=None, actor=None, reviewed=None, updates=None):
+def _snapshot(deps, hw_id, *, save=None, actor=None, remove_tag=None, reviewed=None, updates=None):
     """Check station intent at dispatch. Native PATCH fences identity and file baseline at publication."""
     try:
         service = deps.get_project_service(create=False)
@@ -75,7 +75,7 @@ def _snapshot(deps, hw_id, *, save=None, actor=None, reviewed=None, updates=None
         catalog = service.catalog
         enrollment = deps.fleet_candidate_registry.enrolled_receiver(
             hw_id, runtime_mode=deps.project_mode, load_config=deps.load_config)
-        with enrollment as (candidate, configured), catalog._transaction(write=save is not None):
+        with enrollment as (candidate, configured), catalog._transaction(write=save is not None or remove_tag is not None):
             receiver = Receiver(hw_id=hw_id, candidate_id=candidate.candidate_id,
                                 node_uuid=candidate.node_uuid, runtime_mode=candidate.runtime_mode)
             generation, project_id = selection(catalog)
@@ -91,6 +91,11 @@ def _snapshot(deps, hw_id, *, save=None, actor=None, reviewed=None, updates=None
             staged = StagedPreset(receiver=receiver, **dict(row)) if row else None
             if save is not None:
                 staged = _save_stage(catalog._db, save, actor, receiver, identity, head, staged, entries)
+            if remove_tag is not None:
+                if staged is None or remove_tag != f'"{staged.stage_id}"':
+                    raise HTTPException(409, "The staged aircraft preset changed. Reload and review.")
+                catalog._db.execute("DELETE FROM receiver_settings_presets WHERE stage_id=?", (staged.stage_id,))
+                staged = None
             if reviewed is not None:
                 reviewed_head = (reviewed.project_id, reviewed.workspace_generation, reviewed.revision)
                 if (staged != reviewed or reviewed_head != head or not updates
@@ -127,3 +132,15 @@ def add_receiver_settings_routes(router, deps, actor, read_body):
         response.headers["Cache-Control"] = "no-store"
         view, _ = await run_in_threadpool(_snapshot, deps, hw_id, save=save, actor=user)
         return view
+
+    @router.delete(path, response_model=StageView, openapi_extra={"parameters": [{
+        "name": "If-Match", "in": "header", "required": True, "schema": {"type": "string"},
+        "description": "Quoted stage ID returned by the receiver preset review.",
+    }]})
+    def remove_staged_settings(hw_id: str, request: Request, response: Response):
+        actor(request)
+        tag = request.headers.get("If-Match")
+        if not tag:
+            raise HTTPException(428, "Reload the staged preset before removing it.")
+        response.headers["Cache-Control"] = "no-store"
+        return _snapshot(deps, hw_id, remove_tag=tag)[0]
