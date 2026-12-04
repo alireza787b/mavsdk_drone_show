@@ -2346,13 +2346,13 @@ Each row includes:
   route endpoints when reported
 
 #### `GET /api/v1/fleet/sidecars/{sidecar}/baseline`
-Return the redacted repo baseline summary and desired hash. Preferred baseline
-paths are:
-
-- `config/fleet-profiles/smart-wifi-manager/config.json`
-- `config/fleet-profiles/mavlink-anywhere/profile.json`
-
-Legacy deployment paths may be read for compatibility.
+Return the redacted fleet baseline summary and desired hash. A configured
+baseline in managed storage reports the logical path
+`fleet-sidecars/<sidecar>.json`. Its hash uses the existing sanitized payload
+semantics. JSON `null` in the stored baseline means the baseline is absent.
+A missing or invalid managed record is a storage error. Older stations without
+the binding continue to report checkout-relative baseline paths.
+[Fleet baseline locations](../features/fleet-sidecar-profiles.md#fleet-baseline-locations)
 
 Baseline responses include sanitized Smart Wi-Fi `profiles` or MAVLink
 `endpoints`. MAVLink baseline endpoints intentionally exclude node hardware
@@ -2365,8 +2365,8 @@ sanitized `sources` and `endpoints`. Credentials, tokens, private keys,
 secret-file paths, and raw profile bodies are not returned.
 
 #### `POST /api/v1/fleet/sidecars/{sidecar}/promote-draft`
-Generate a sanitized reference draft from one selected node. This does not
-replace the repo baseline and does not mutate the selected node.
+Generate a sanitized reference draft from one selected node for review.
+The response retains `mutated_repo_baseline: false`.
 
 #### `POST /api/v1/fleet/sidecars/{sidecar}/reconcile/dry-run`
 Build a reconcile plan for selected nodes. No mutation.

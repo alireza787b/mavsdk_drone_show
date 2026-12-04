@@ -66,35 +66,31 @@ supports inline passwords and password-file references. Recommended policy:
 - public repo or public demo: never commit real SSIDs/passwords; use
   placeholders or node-local profile files.
 - private fleet repo: a repo-owned Smart Wi-Fi profile may contain inline
-  passwords only when the repo access policy is acceptable for the operator;
-  roll it out through Fleet Ops Wi-Fi dry-run/apply.
+  passwords only when the repo access policy is acceptable for the operator.
 - highest-security fleet: commit SSIDs and use node-local password files so the
   repo does not contain credentials.
 
 Ad-hoc field credentials can also be applied node-local through the Smart Wi-Fi
-dashboard. That is safer while recovering one board, but it is not a fleet-wide
-source of truth until the profile is intentionally committed to the private repo.
+dashboard. A fleet rollout uses the baseline installed on the GCS.
 The default policy mode is `fleet-merge`, so node-local field profiles remain in
 the Smart Wi-Fi config and Fleet Ops reports drift instead of silently pruning
 the operator's temporary network. Use `fleet-strict` only after advanced
-confirmation when you intentionally want the repo baseline to be authoritative.
+confirmation when you intentionally want the fleet baseline to be authoritative.
 
 ## Rollout Workflow
 
 1. Set fleet defaults in `deployment/defaults.env`.
 2. Bootstrap or sync real nodes so they receive `/etc/mds/local.env`.
-3. If using Smart Wi-Fi Manager, commit or update the approved private fleet
-   baseline at `config/fleet-profiles/smart-wifi-manager/config.json`.
+3. If using Smart Wi-Fi Manager, install the approved baseline at the active
+   [Fleet Ops baseline location](../features/fleet-sidecar-profiles.md#fleet-baseline-locations).
 4. In Fleet Ops Wi-Fi, dry-run reconcile for selected drones, review drift, then
    confirm apply.
 5. Confirm Fleet Ops shows matching desired/applied profile hashes and healthy
    sidecar status.
 
-If Fleet Ops reports `Profile missing`, the node does not have the configured
-repo-owned profile file yet. This is expected on public/demo repos that do not
-commit real Wi-Fi credentials. In a private fleet repo, add or import
-`config/fleet-profiles/smart-wifi-manager/config.json`, then dry-run/apply the
-Wi-Fi reconcile in Fleet Ops.
+If Fleet Ops reports `Profile missing`, check the companion’s configured native
+profile source. Open **Baseline** in the Fleet Ops Wi-Fi table to review the
+separate GCS baseline used for reconcile.
 
 For an existing field node, enable Smart Wi-Fi Manager only while a known-good
 management path is still available, such as Ethernet or a stable NetBird route.

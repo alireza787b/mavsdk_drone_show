@@ -189,8 +189,8 @@ network topology requires deterministic device-side push.
 | Management mode | Endpoint source of truth | How to change a push route |
 | --- | --- | --- |
 | `local` (default) | The node-local MAVLink Anywhere configuration; the effective router file is `/etc/mavlink-router/main.conf`. | Use the node-local dashboard/wizard. Record or export the endpoint before disabling it; re-add the same stable name, address, and port to restore it. |
-| `fleet-merge` | `config/fleet-profiles/mavlink-anywhere/profile.json` in the active fleet repo. Node hardware input remains local, and differently named local output endpoints are preserved. | Change the named endpoint's `enabled` value, then use Fleet Ops dry-run and confirmed apply. |
-| `fleet-strict` | The same repo baseline, with non-baseline output endpoints pruned. | Advanced/lab use only. Include every required output in the baseline before applying. |
+| `fleet-merge` | [GCS fleet baseline](../features/fleet-sidecar-profiles.md#fleet-baseline-locations). Node hardware input and differently named local output endpoints remain local. | Change the named endpoint's `enabled` value, then use Fleet Ops dry-run and confirmed apply. |
+| `fleet-strict` | GCS fleet baseline, with non-baseline output endpoints pruned. | Advanced/lab use only. Include every required output in the baseline before applying. |
 
 `deployment/defaults.env` owns the sidecar checkout, pinned ref, install path,
 and default management mode; it is not an endpoint list. Bootstrap flags create

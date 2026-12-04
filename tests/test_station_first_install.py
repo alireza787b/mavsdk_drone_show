@@ -179,6 +179,8 @@ bash -eu -c '
     test -f "$MDS_DATA_ROOT/$MDS_MODE/station/active.sqlite3"
     test "$MDS_GCS_RUNTIME_DIR" = "$MDS_DATA_ROOT/runtime"
     test -f "$MDS_GCS_RUNTIME_DIR/fleet_candidates.json"
+    test "$MDS_FLEET_SIDECAR_DIR" = "$MDS_DATA_ROOT/fleet-sidecars"
+    test -f "$MDS_FLEET_SIDECAR_DIR/smart-wifi-manager.policy.json"
     test "$MDS_LOG_DIR" = "$MDS_GCS_RUNTIME_DIR/logs/sessions"
     test "$MDS_QUICKSCOUT_DB_PATH" = "$MDS_GCS_RUNTIME_DIR/quickscout/quickscout.sqlite3"
     test "$MDS_AGENT_ASSISTANT_HISTORY_FILE" = "$MDS_GCS_RUNTIME_DIR/simurgh/assistant_turns.jsonl"

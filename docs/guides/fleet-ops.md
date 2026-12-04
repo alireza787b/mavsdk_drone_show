@@ -129,12 +129,10 @@ not expected and missing service state is not a failure. If a Smart Wi-Fi
 backend is configured, service and profile status are shown as node compliance
 signals.
 
-`Profile missing` means the sidecar is installed/reported, but the repo-owned
-fleet profile source configured for that node does not exist on the node
-checkout. For private fleets, commit a sanitized or approved private baseline at
-`config/fleet-profiles/smart-wifi-manager/config.json`, then use Fleet Ops
-Wi-Fi profile preview/apply. For public demos, keep the backend `none`, use
-sanitized placeholder profiles, or use a host-local profile source outside git.
+`Profile missing` means the companion reports that its configured native
+profile source is missing. In the Fleet Ops Wi-Fi table, separately open
+**Baseline** to check whether the GCS has a fleet baseline for reconcile.
+[Fleet baseline locations](../features/fleet-sidecar-profiles.md#fleet-baseline-locations)
 
 When Smart Wi-Fi Manager is configured, Fleet Ops shows the resolved profile
 hash plus desired/applied config hashes. Hashes are shortened in the UI for
@@ -150,7 +148,7 @@ detail view as the details icon. Baseline, node detail, promote-draft,
 reconcile, and policy-mode changes are all dialog-based.
 
 The Wi-Fi detail view shows Pos ID and HW ID as separate fields, the same Wi-Fi
-Manager dashboard icon near the node facts, the repo baseline profiles, and node
+Manager dashboard icon near the node facts, the fleet baseline profiles, and node
 Wi-Fi differences. Exact baseline matches are hidden from the node-difference
 section to avoid duplicate rows, but same profile IDs with changed sanitized
 fields remain visible so `local_extra` never appears unexplained. Operators may
@@ -163,13 +161,13 @@ Open the node details to compare **Station policy** with **Last companion report
 companion did not report a policy. Check **Presence** for the last contact time.
 
 `local_extra` drift in Wi-Fi `fleet-merge` means the node has local profiles in
-addition to the repo baseline. Fleet Ops keeps those profiles because they may
+addition to the fleet baseline. Fleet Ops keeps those profiles because they may
 be field/emergency connectivity. To make a connected drone the new baseline,
 open its redacted node summary, promote a sanitized reference draft, review the
-draft with the operator, commit the approved baseline to
-`config/fleet-profiles/smart-wifi-manager/config.json`, then run reconcile
-preview and apply for selected drones. Do not copy raw passwords from node
-profiles into docs, tickets, public repos, or screenshots.
+draft with the operator, and have a station administrator install the approved
+baseline. Run reconcile preview and apply for selected drones. Keep raw
+passwords out of docs, tickets, public repos, and screenshots.
+[Fleet baseline locations](../features/fleet-sidecar-profiles.md#fleet-baseline-locations)
 
 Fleet Ops MAVLink profile controls live at `/fleet-ops/mavlink` and use the
 same operator model. The fleet baseline owns shared endpoint policy; hardware
@@ -178,7 +176,7 @@ node-local unless an operator deliberately changes them through node-local
 MAVLink Anywhere tooling.
 
 The MAVLink detail view shows Pos ID and HW ID as separate fields, sanitized
-node-local input sources, node MAVLink endpoint differences, and the repo
+node-local input sources, node MAVLink endpoint differences, and the fleet
 MAVLink endpoint baseline, with a compact MAVLink Anywhere dashboard icon near
 the node facts. Exact baseline matches are hidden from the node-difference
 section; changed same-name endpoints remain visible. The dashboard icon links to
@@ -186,8 +184,8 @@ the board-local MAVLink Anywhere dashboard on that node's sidecar port. This is
 for quick operator inspection; SITL routing remains separate and real-node
 hardware sources are not overwritten by `fleet-merge`.
 
-Promote Draft generates a sanitized reference draft only. It does not replace a
-repo baseline or alter any node profile.
+**Promote Draft** generates a sanitized reference for review. A station
+administrator installs the approved baseline separately.
 
 ## Dashboard Links
 

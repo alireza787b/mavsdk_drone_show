@@ -22,7 +22,7 @@ const wifiTable = {
   sidecar: 'smart-wifi-manager',
   baseline: {
     present: true,
-    path: 'config/fleet-profiles/smart-wifi-manager/config.json',
+    path: 'fleet-sidecars/smart-wifi-manager.json',
     hash: 'abcdef1234567890',
     hash_semantics: 'sha256:canonical-sanitized-payload:12',
     profile_count: 1,
@@ -89,7 +89,7 @@ const mavlinkTable = {
   sidecar: 'mavlink-anywhere',
   baseline: {
     present: true,
-    path: 'config/fleet-profiles/mavlink-anywhere/profile.json',
+    path: 'fleet-sidecars/mavlink-anywhere.json',
     hash: 'fedcba9876543210',
     hash_semantics: 'sha256:canonical-sanitized-payload:12',
     profile_count: 1,
@@ -161,13 +161,13 @@ describe('FleetOpsSidecarPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /baseline/i }));
 
-    expect(screen.getByRole('dialog', { name: /repo wi-fi baseline/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /fleet wi-fi baseline/i })).toBeInTheDocument();
     expect(screen.getByText('Demo Field')).toBeInTheDocument();
     expect(screen.getByText('password stored')).toBeInTheDocument();
     expect(screen.queryByText(/redacted-demo-value/i)).not.toBeInTheDocument();
   });
 
-  test('node detail dialog shows sanitized local and repo Wi-Fi profile detail', async () => {
+  test('node detail dialog shows sanitized local and fleet Wi-Fi profile detail', async () => {
     render(<FleetOpsSidecarPage config={SMART_WIFI_SIDECAR_CONFIG} />);
 
     await screen.findByRole('heading', { name: /wi-fi sidecar profiles/i });
@@ -187,7 +187,7 @@ describe('FleetOpsSidecarPage', () => {
       'http://198.51.100.11:9080/'
     );
     expect(screen.getByText('Node Wi-Fi Differences')).toBeInTheDocument();
-    expect(screen.getByText('Repo Wi-Fi Baseline')).toBeInTheDocument();
+    expect(screen.getByText('Fleet Wi-Fi Baseline')).toBeInTheDocument();
     expect(screen.getByText('Demo Field Local')).toBeInTheDocument();
     expect(screen.getByText('Demo Recovery')).toBeInTheDocument();
     expect(screen.getAllByText('Demo Field').length).toBeGreaterThan(0);
@@ -195,7 +195,7 @@ describe('FleetOpsSidecarPage', () => {
     expect(screen.queryByText(/redacted-demo-value/i)).not.toBeInTheDocument();
   });
 
-  test('node Wi-Fi differences hide profiles that match the repo-visible fields', async () => {
+  test('node Wi-Fi differences hide profiles that match the baseline fields', async () => {
     getFleetSidecarResponse.mockResolvedValue({
       data: {
         ...wifiTable,
@@ -238,12 +238,12 @@ describe('FleetOpsSidecarPage', () => {
 
     expect(screen.getByText('Node Wi-Fi Differences')).toBeInTheDocument();
     expect(screen.getByText('0 profiles')).toBeInTheDocument();
-    expect(screen.getByText('No node differences beyond repo baseline.')).toBeInTheDocument();
-    expect(screen.getByText('Repo Wi-Fi Baseline')).toBeInTheDocument();
+    expect(screen.getByText('No node differences beyond the fleet baseline.')).toBeInTheDocument();
+    expect(screen.getByText('Fleet Wi-Fi Baseline')).toBeInTheDocument();
     expect(screen.getByText('Demo Field')).toBeInTheDocument();
   });
 
-  test('mavlink detail dialog shows node sources, node endpoints, and repo endpoints', async () => {
+  test('MAVLink detail dialog shows node sources, node endpoints, and fleet endpoints', async () => {
     getFleetSidecarResponse.mockResolvedValue({ data: mavlinkTable });
 
     render(<FleetOpsSidecarPage config={MAVLINK_SIDECAR_CONFIG} />);
@@ -258,7 +258,7 @@ describe('FleetOpsSidecarPage', () => {
       'http://198.51.100.11:9070/'
     );
     expect(screen.getByText('Node MAVLink Differences')).toBeInTheDocument();
-    expect(screen.getByText('Repo MAVLink Baseline')).toBeInTheDocument();
+    expect(screen.getByText('Fleet MAVLink Baseline')).toBeInTheDocument();
     expect(screen.getByText('MAVLink input sources')).toBeInTheDocument();
     expect(screen.getByText('px4')).toBeInTheDocument();
     expect(screen.getByText('/dev/ttyS0 @ 921600')).toBeInTheDocument();
@@ -344,7 +344,7 @@ describe('FleetOpsSidecarPage', () => {
     expect(dryRunFleetSidecarReconcileResponse).not.toHaveBeenCalled();
   });
 
-  test('promote draft is confirmation-gated and does not mutate repo baseline', async () => {
+  test('promote draft requires confirmation and leaves the fleet baseline intact', async () => {
     promoteFleetSidecarDraftResponse.mockResolvedValue({
       data: {
         schema: 'mds.sidecar_profile.v1',
@@ -379,7 +379,7 @@ describe('FleetOpsSidecarPage', () => {
         { node_id: '1' }
       );
     });
-    expect(await screen.findByText(/repo baseline mutated/i)).toBeInTheDocument();
+    expect(await screen.findByText('Fleet baseline changed')).toBeInTheDocument();
     expect(screen.getByText('no')).toBeInTheDocument();
   });
 

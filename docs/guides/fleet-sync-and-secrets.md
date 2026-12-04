@@ -252,22 +252,20 @@ This is a controlled secret event, not a normal config save.
 
 ## 6. Smart Wi-Fi Manager And MAVLink Anywhere
 
-Existing installations can source shared baselines from the checkout. Portable
-project presets require a separate migration. In the existing profile workflow:
-
-- the installation’s configured baseline supplies shared profile values
-- host-specific override should stay local
-- secrets should stay separate
+Fleet Ops reads its shared baselines and saved policies from the station’s
+configured storage. The GCS can use a managed external directory or its legacy
+checkout paths. Companion bootstrap and sync use their configured native
+sources. Keep host-specific overrides and secrets local.
+[Fleet Ops storage](runtime-config-sources.md#fleet-ops-sidecar-storage)
 
 ### Smart Wi-Fi Manager
 
-Current checkout-backed profile flow:
+Companion profile flow:
 
 - the configured baseline supplies shared connectivity settings
 - nodes apply that profile unless they have a justified local override
-- Fleet Ops can import a repo-owned profile into
-  `deployment/connectivity/smart-wifi-manager/profile.json`
-- node sync/reconcile rolls that profile out to managed real nodes
+- node sync/reconcile uses the companion’s configured profile source
+- Fleet Ops preview and confirmed apply use the active GCS baseline
 - Fleet Ops and node runtime status compare hashes without exposing profile
   secrets
 
@@ -316,7 +314,7 @@ Current expectation:
 - read-only node/private SITL auth through `MDS_GIT_AUTH_TOKEN_FILE`
 - write-capable GCS git flow
 - optional connectivity-backend foundation in runtime/bootstrap code
-- Fleet Ops Smart Wi-Fi profile import/status using secret-safe hashes
+- Fleet Ops Smart Wi-Fi reconcile and status using secret-safe hashes
 - node sync/reconcile applies repo-owned Smart Wi-Fi profiles to managed real nodes
   with merge as the default import behavior, preserving field-added local SSIDs
   unless an operator explicitly uses replace/reset semantics

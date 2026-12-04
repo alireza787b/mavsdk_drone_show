@@ -121,6 +121,9 @@ prepare_gcs_station_data() {
     [[ "$runtime_dir" == "$data_root/runtime" ]] || { log_error "Could not verify the prepared GCS runtime path"; return 1; }
     GCS_STATION_ENV=$(printf 'MDS_ACTIVE_CONFIG_BACKEND=sqlite\nMDS_DATA_ROOT=%s\nMDS_GCS_RUNTIME_DIR=%s\nMDS_LOG_DIR=%s\nMDS_GCS_RUNTIME_USER=%s' \
         "$(gcs_env_literal "$data_root")" "$(gcs_env_literal "$runtime_dir")" "$(gcs_env_literal "$runtime_dir/logs/sessions")" "$runtime_user")
+    "${as_user[@]}" "$GCS_INSTALL_DIR/venv/bin/python" "$GCS_INSTALL_DIR/tools/mds_station_data.py" \
+        prepare-sidecars --data-root "$data_root" --station-root "$GCS_INSTALL_DIR" --first-install >/dev/null || return 1
+    GCS_STATION_ENV+=$'\n'"MDS_FLEET_SIDECAR_DIR=$(gcs_env_literal "$data_root/fleet-sidecars")"
     local quickscout history
     quickscout=$(gcs_history_binding MDS_QUICKSCOUT_DB_PATH quickscout/quickscout.sqlite3 "$runtime_dir") || return 1
     history=$(gcs_history_binding MDS_AGENT_ASSISTANT_HISTORY_FILE simurgh/assistant_turns.jsonl "$runtime_dir") || return 1
@@ -137,13 +140,14 @@ verify_first_station_config() {
         as_user=(runuser -u "$MDS_GCS_RUNTIME_USER" --)
     fi
     "${as_user[@]}" bash -eu -c '
-        unset MDS_ACTIVE_CONFIG_BACKEND MDS_DATA_ROOT MDS_MODE MDS_GCS_RUNTIME_USER MDS_GCS_RUNTIME_DIR
+        unset MDS_ACTIVE_CONFIG_BACKEND MDS_DATA_ROOT MDS_MODE MDS_GCS_RUNTIME_USER MDS_GCS_RUNTIME_DIR MDS_FLEET_SIDECAR_DIR
         set -a
         source "$1"
         set +a
         [[ "$MDS_MODE" == "$3" && "$MDS_ACTIVE_CONFIG_BACKEND" == sqlite &&
            "$MDS_DATA_ROOT" == "$(realpath -m -- "$4")" && "$MDS_GCS_RUNTIME_USER" == "$(id -un)" &&
-           "$MDS_GCS_RUNTIME_DIR" == "$MDS_DATA_ROOT/runtime" ]]
+           "$MDS_GCS_RUNTIME_DIR" == "$MDS_DATA_ROOT/runtime" &&
+           "$MDS_FLEET_SIDECAR_DIR" == "$MDS_DATA_ROOT/fleet-sidecars" ]]
         exec "$2/venv/bin/python" "$2/tools/mds_station_data.py" verify-config
     ' -- "$GCS_CONFIG_FILE" "$GCS_INSTALL_DIR" "$GCS_INITIAL_MODE" "$MDS_DATA_ROOT"
 }

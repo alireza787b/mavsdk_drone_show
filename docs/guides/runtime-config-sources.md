@@ -29,6 +29,7 @@ handled separately from normal desired state, see
 | SITL Docker image | `MDS_DOCKER_IMAGE` or `MDS_DEFAULT_DOCKER_IMAGE` | Host override first; otherwise git-tracked deployment default |
 | SITL active fleet and formation | SITL station database | Older file-backed GCS installations use `config_sitl.json` and `swarm_sitl.json`. |
 | GCS host runtime overrides | `/etc/mds/gcs.env` | Repo/branch/auth/launcher behavior for the GCS host |
+| Fleet Ops baselines and saved station policies | `MDS_FLEET_SIDECAR_DIR` | Fresh managed installations use `<MDS_DATA_ROOT>/fleet-sidecars`. Existing stations can migrate their checkout-backed records. |
 | GCS command lifecycle state | `MDS_GCS_COMMAND_STATE_DIR` | Host-local SQLite/WAL journal and callback key; persistent and never git-tracked |
 | GCS dashboard/API auth | `/etc/mds/gcs.env` + `/etc/mds/auth/*` | Config flags in env; user/token/session secrets in root-owned local files |
 | Supervisor-safe launcher home | `MDS_USER_HOME` process override | Optional fallback only when a minimal supervisor does not provide a trustworthy `HOME`; resolved paths stay shell-local and are not another persisted setting |
@@ -75,6 +76,20 @@ On a fresh managed station the installer records two paths in `gcs.env`. Both mo
 An existing installation continues using its configured paths. With either key unset or empty, that reader keeps its historical checkout-relative default under `runtime_data`. A fresh configuration that finds a pre-existing store keeps its location. If both locations contain distinct stores, supply the intended path during setup. These bindings also work with previous GCS releases that support the same keys.
 
 **Move an existing history.** Stop all writers, confirm the expected volumes are mounted and back up the source. Use an empty, private destination owned by the GCS service account. For QuickScout use SQLite's backup operation or copy the closed database together with its SQLite sidecars as one stopped snapshot. Open the copy, run `PRAGMA integrity_check` and compare the operation and finding IDs. For Simurgh copy the JSONL file with restricted permissions and compare its SHA-256. Set the two keys in `gcs.env` to the verified absolute paths. Start the GCS and reopen a known operation and an original operator's turn history. The station keeps its configured time and count retention. To roll back before accepting new records, stop the GCS and restore its previous bindings. Preserve and reconcile any records written after switching. [Station backup and restore](station-recovery.md)
+
+### Fleet Ops sidecar storage
+
+On a clean first install, the GCS installer prepares `<MDS_DATA_ROOT>/fleet-sidecars` and sets `MDS_FLEET_SIDECAR_DIR` in `gcs.env`. An existing station without the binding continues to use its checkout-backed records. These records belong to the station across REAL and SITL modes. Each companion owns its installed profile, service configuration and credentials.
+
+1. As the GCS service account, preview the migration with the current checkout as the legacy station root. The command reads the source and reports what it would prepare.
+
+   ```sh
+   python tools/mds_station_data.py prepare-sidecars --station-root /path/to/legacy-checkout --data-root /path/to/station-data
+   ```
+
+2. Stop the GCS and other processes that write the source or destination. Take a verified private station backup, then run the same command with `--services-stopped`. The command stages and verifies both baselines and both saved policy records before publishing the directory. [Station backup and restore](station-recovery.md#recover-connectivity-records)
+3. Set `MDS_FLEET_SIDECAR_DIR` in `gcs.env` to the absolute path of the prepared `fleet-sidecars` directory. Restart the GCS and compare the baseline hashes and saved station policies in Fleet Ops with the source. A missing or invalid record in a bound directory raises an error and needs recovery from the verified station copy.
+4. For rollback to an older release, stop the GCS and restore the older software together with the pre-upgrade station snapshot and its bindings. Preserve any records written after cutover for review before rolling back.
 
 ### What moves to another GCS
 
@@ -366,9 +381,8 @@ Do not expect Fleet Enrollment to rewrite swarm topology automatically.
 3. use Fleet Enrollment to add real nodes into `config.json`
 4. manage swarm relationships through `swarm.json` or the GCS swarm UI/APIs
 5. commit repo-wide repo/branch/network default changes in `deployment/defaults.env`
-6. if you intentionally want repo-driven Wi-Fi rollout, commit an approved
-   private baseline at `config/fleet-profiles/smart-wifi-manager/config.json`
-   and use Fleet Ops Wi-Fi dry-run/apply for selected drones
+6. for Fleet Ops Wi-Fi rollout, install an approved baseline at the active GCS
+   location and use dry-run/apply for selected drones. [Fleet baseline locations](../features/fleet-sidecar-profiles.md#fleet-baseline-locations)
 7. keep private read credentials in local secret files; do not put them in git
 
 ### SITL

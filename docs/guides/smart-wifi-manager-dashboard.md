@@ -158,8 +158,8 @@ and `smart-wifi-manager-dashboard.service`, then re-open the node URL.
 
 For many drones, prefer the MDS fleet profile workflow:
 
-1. Commit the approved private fleet baseline at
-   `config/fleet-profiles/smart-wifi-manager/config.json`.
+1. Have a station administrator install the approved baseline at the active
+   [Fleet Ops baseline location](../features/fleet-sidecar-profiles.md#fleet-baseline-locations).
 2. Open **Fleet Ops Wi-Fi**.
 3. Dry-run reconcile for selected drones.
 4. Confirm apply only after reviewing blocked nodes, drift, and local extras.
@@ -170,9 +170,8 @@ An imported bundle is a full configuration baseline. Merge keeps local extra
 networks, but can also change interface and switching settings. Review those
 candidate settings before Apply. For a single added network, use the local
 dashboard's Add Profile flow, which retains the current configuration.
-MDS defaults to merge-style Smart Wi-Fi rollout: the private repo profile is the
-fleet baseline, and node-local field networks remain available until an
-operator intentionally resets that node profile set.
+Fleet Ops defaults to merge-style Smart Wi-Fi rollout. The GCS supplies the
+fleet baseline and preserves node-local field networks.
 
 ## Troubleshooting
 

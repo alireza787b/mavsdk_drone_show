@@ -84,6 +84,28 @@
       "owner": "platform"
     },
     {
+      "name": "MDS_FLEET_SIDECAR_DIR",
+      "title": "Station Fleet Ops profile and policy directory",
+      "scope": "deployment",
+      "domain": "system",
+      "source_of_truth": "GCS process environment or host-local /etc/mds/gcs.env",
+      "value_type": "path",
+      "default": "",
+      "secret": false,
+      "editable": false,
+      "ui_visibility": "advanced",
+      "restart_required": "manual",
+      "apply_action": "manual",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": ["src/fleet_sidecar_store.py", "app/linux_dashboard_start.sh"],
+      "notes": "Fresh installations bind the private fleet-sidecars directory under MDS_DATA_ROOT. Existing stations keep their checkout paths until the stopped Fleet Ops migration is verified and this binding is set. Both modes share these installation records.",
+      "owner": "platform"
+    },
+    {
       "name": "MDS_SYNCHRONIZED_SHOW_PREPARATION_SEC",
       "title": "Synchronized show executor preparation lead (seconds)",
       "scope": "deployment",

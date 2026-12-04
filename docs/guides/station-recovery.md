@@ -20,12 +20,16 @@ Use a **project ZIP** to take a design to another station. Use a **private stati
 
 ### Recover connectivity records
 
-Include the GCS's effective Fleet Ops reference files and `data/fleet-sidecar-policy/`
-from its software checkout in the protected backup. Fleet Ops searches
-`config/fleet-profiles/`, `fleet_profiles/`, then the sidecar's packaged
-deployment profile. Save the selected site-specific reference and the policy
-files before replacing the software. After restore, open **Fleet Ops** and
-compare the baseline hash and saved policy with the source.
+For managed storage, include the whole directory bound by
+`MDS_FLEET_SIDECAR_DIR` in the same stopped, private station snapshot. Fresh
+installations place it under `MDS_DATA_ROOT`. If it lives elsewhere, include
+that location and its binding in the backup. Preserve both baseline and both
+policy files, including records that represent empty choices. On a
+checkout-backed station, include the effective baseline files and the
+`data/fleet-sidecar-policy/` directory. After restore, open **Fleet Ops** and
+compare the baseline hashes and saved station policies with the source.
+[Baseline locations](../features/fleet-sidecar-profiles.md#fleet-baseline-locations) ·
+[Move a checkout-backed station](runtime-config-sources.md#fleet-ops-sidecar-storage)
 
 Each companion owns its installed profile, service settings and secrets.
 Resolve its actual Smart Wi-Fi Manager configuration and MAVLink Router

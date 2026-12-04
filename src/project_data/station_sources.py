@@ -7,9 +7,7 @@ import io
 import json
 import os
 import re
-import stat
 from collections import Counter
-from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -18,7 +16,7 @@ from src.project_data.contracts import MAX_PAYLOAD_BYTES, canonical_bytes
 from src.project_data.resources import FleetEntry, FormationOrigin, configuration_schema_version, native_origin_fields, validate_resource
 from src.smart_swarm_contract import SwarmMember
 
-from .station_files import open_directory as _directory
+from .station_files import StationFileIssue as _Issue, open_directory as _directory, read_station_file as _read
 from .legacy_fields import DOCUMENTED_FLEET_FIELDS, review_flat_fields
 
 
@@ -52,35 +50,6 @@ class Inspection:
     @property
     def unsupported_fields(self):
         return _inventory(self.unknown)
-
-
-class _Issue(ValueError):
-    def __init__(self, state, detail):
-        super().__init__(detail)
-        self.state = state
-
-
-def _read(root, relative, *, byte_limit=MAX_PAYLOAD_BYTES):
-    path = Path(relative)
-    with _directory(path.parent, parent=root) as parent:
-        with ExitStack() as stack:
-            fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=parent)
-            stack.callback(os.close, fd)
-            before = os.fstat(fd)
-            if not stat.S_ISREG(before.st_mode):
-                raise _Issue("unsupported", "Only regular station files can be reviewed.")
-            if before.st_size > byte_limit:
-                raise _Issue("unsupported", f"File exceeds the {byte_limit}-byte station input limit.")
-            with open(fd, "rb", closefd=False) as stream:
-                raw = stream.read(byte_limit + 1)
-            try:
-                after = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
-            except FileNotFoundError:
-                raise _Issue("ambiguous", "File changed during review. Refresh the preview.") from None
-            if (len(raw) != before.st_size or before.st_dev != after.st_dev
-                    or before.st_ino != after.st_ino or before.st_ctime_ns != after.st_ctime_ns):
-                raise _Issue("ambiguous", "File changed during review. Refresh the preview.")
-    return raw
 
 
 def _unique_object(pairs):

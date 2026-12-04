@@ -82,6 +82,8 @@ The data directory defaults to `~/.local/share/mds` under the dashboard account.
 
 If interrupted, rerun the installer with `--resume`. The installer remembers the selected mode, backup path, data directory and account until setup finishes. Keep the original backup available during recovery. A complete matching store is reused. An incomplete destination or a conflicting backup produces an error identifying the station data to review. Before a host configuration exists, `--force` can start a new installer attempt with different choices. After setup finishes, use Mission Config for subsequent restores. Large projects can be reviewed and restored with the station CLI. [Transfer a large project](project-setup.md#transfer-a-large-project)
 
+Fresh managed installations also prepare Fleet Ops baselines and station policies at `<MDS_DATA_ROOT>/fleet-sidecars`. Existing stations keep their checkout-backed Fleet Ops records until the operator binds a prepared directory. Include the active records in the private station backup. [Fleet Ops storage and migration](runtime-config-sources.md#fleet-ops-sidecar-storage)
+
 For release maintainers, the versioned SITL starter is `assets/starter/sitl-project.zip`. To reproduce it after updating the shipped example, run `python tools/build_sitl_project.py /tmp/new-sitl-project.zip` with an unused output filename. Run the packaging tool in the GCS Python environment with its plotting dependencies. It reads the public fleet example and both stock shows. New installations read the verified bundle directly. Existing projects keep their saved revisions.
 
 ## Repository Options

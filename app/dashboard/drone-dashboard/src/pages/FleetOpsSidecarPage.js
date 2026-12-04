@@ -28,7 +28,7 @@ import '../styles/FleetOpsSidecarPage.css';
 export const SMART_WIFI_SIDECAR_CONFIG = {
   sidecar: 'smart-wifi-manager',
   title: 'Wi-Fi Sidecar Profiles',
-  baselineTitle: 'Repo Wi-Fi Baseline',
+  baselineTitle: 'Fleet Wi-Fi Baseline',
   nodeTitle: 'Node Wi-Fi Profile',
   baselineDescription: 'Secrets are summarized only; passwords and secret-file paths are not returned.',
   icon: FaWifi,
@@ -42,7 +42,7 @@ export const SMART_WIFI_SIDECAR_CONFIG = {
 export const MAVLINK_SIDECAR_CONFIG = {
   sidecar: 'mavlink-anywhere',
   title: 'MAVLink Sidecar Profiles',
-  baselineTitle: 'Repo MAVLink Baseline',
+  baselineTitle: 'Fleet MAVLink Baseline',
   nodeTitle: 'Node MAVLink Overlay',
   baselineDescription: 'Fleet policy excludes hardware input overlays; source devices stay node-local by default.',
   icon: FaBroadcastTower,
@@ -94,8 +94,8 @@ function isRowReadyForMutation(row) {
 function modeSummary(mode) {
   if (mode === 'observe') return 'Report only; no sidecar profile mutation.';
   if (mode === 'local') return 'Node-local dashboard and CLI remain authoritative.';
-  if (mode === 'fleet-strict') return 'Repo baseline authoritative; advanced confirmation required.';
-  return 'Repo baseline is applied while local additions are preserved.';
+  if (mode === 'fleet-strict') return 'Enforces the fleet baseline after advanced confirmation.';
+  return 'Applies the fleet baseline and preserves local additions.';
 }
 
 function isReconcileMode(mode) {
@@ -266,14 +266,14 @@ function driftSummary(state, itemKind) {
   if (state === 'local_extra') {
     return itemKind === 'mavlink'
       ? 'Node-local MAVLink overlay differs from the fleet endpoint baseline and is preserved in fleet-merge.'
-      : 'Node-local Wi-Fi profiles exist beyond the repo baseline and are preserved in fleet-merge.';
+      : 'Fleet-merge preserves node-local Wi-Fi profiles beyond the fleet baseline.';
   }
   if (state === 'missing_fleet_baseline') return 'A fleet baseline is required before reconcile can apply safely.';
   if (state === 'outdated') return 'Node-local/applied profile hash differs from the desired fleet baseline.';
   if (state === 'unmanaged') return 'This sidecar is inspect-only unless policy is changed with preview/apply.';
   if (state === 'unreachable') return 'The node has no fresh sidecar profile report.';
   if (state === 'in_sync') return 'Node profile posture matches the active policy.';
-  return 'Use the detail dialog for node-local and repo baseline context.';
+  return 'Compare the node report with the fleet baseline below.';
 }
 
 function Modal({ title, icon: Icon = FaInfoCircle, children, onClose }) {
@@ -578,10 +578,10 @@ function SidecarProfileDialog({ config, table, dialog, closeDialog }) {
           title={config.itemKind === 'mavlink' ? 'Node MAVLink Differences' : 'Node Wi-Fi Differences'}
           source={nodeDifferenceSource}
           itemKind={config.itemKind}
-          emptyLabel={config.itemKind === 'mavlink' ? 'No node differences beyond repo baseline.' : 'No node differences beyond repo baseline.'}
+          emptyLabel="No node differences beyond the fleet baseline."
         />
         <ProfileDetailSection
-          title={config.itemKind === 'mavlink' ? 'Repo MAVLink Baseline' : 'Repo Wi-Fi Baseline'}
+          title={config.baselineTitle}
           source={table?.baseline}
           itemKind={config.itemKind}
           emptyLabel={config.emptyLabel}
@@ -972,7 +972,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
             ]}
           />
           <div className="fleet-sidecar__callout">
-            This generates a sanitized reference draft from the selected node. It does not write the repo baseline.
+            Generate a sanitized copy of the selected node’s profile for review.
           </div>
           <div className="fleet-sidecar__confirm">
             <label><input type="checkbox" checked={ack} onChange={(event) => setAck(event.target.checked)} /> Acknowledge reference selection</label>
@@ -989,7 +989,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
           <DetailGrid
             items={[
               ['Reference drone', droneLabel(dialog.row)],
-              ['Repo baseline mutated', dialog.draft?.mutated_repo_baseline ? 'yes' : 'no'],
+              ['Fleet baseline changed', dialog.draft?.mutated_repo_baseline ? 'yes' : 'no'],
               ['Draft hash', shortHash(dialog.draft?.draft?.summary?.hash || dialog.draft?.draft?.hash)],
               [itemKind === 'mavlink' ? 'Endpoints' : 'Profiles', dialog.draft?.draft?.summary?.profile_count || dialog.draft?.draft?.profile_count],
             ]}

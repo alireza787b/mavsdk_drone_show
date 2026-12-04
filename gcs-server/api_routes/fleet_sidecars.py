@@ -13,21 +13,21 @@ import os
 import re
 import time
 import uuid
+from contextlib import contextmanager
 from copy import deepcopy
-from pathlib import Path
 from typing import Any
 
 import requests
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from src.fleet_sidecar_store import POLICY_MODES, SIDECAR_SCHEMA, FleetSidecarStore
 
-SIDECAR_SCHEMA = "mds.sidecar_profile.v1"
+
 HASH_SEMANTICS = "sha256:canonical-sanitized-payload:12"
 FLEET_OPS_MUTATION_TOKEN_ENV = "MDS_FLEET_OPS_MUTATION_TOKEN"
 SIDECAR_PROFILE_TOKEN_ENV = "MDS_SIDECAR_PROFILE_TOKEN"
 JOB_TTL_MS = 5 * 60 * 1000
-POLICY_MODES = {"observe", "local", "fleet-merge", "fleet-strict"}
 RECONCILE_MODES = {"fleet-merge", "fleet-strict"}
 DRIFT_STATES = {
     "in_sync",
@@ -42,21 +42,11 @@ SIDECARS = {
     "smart-wifi-manager": {
         "runtime_key": "connectivity_runtime",
         "dashboard_port": 9080,
-        "baseline_paths": (
-            "config/fleet-profiles/smart-wifi-manager/config.json",
-            "fleet_profiles/smart-wifi-manager/config.json",
-            "deployment/connectivity/smart-wifi-manager/profile.json",
-        ),
         "default_mode": "fleet-merge",
     },
     "mavlink-anywhere": {
         "runtime_key": "mavlink_runtime",
         "dashboard_port": 9070,
-        "baseline_paths": (
-            "config/fleet-profiles/mavlink-anywhere/profile.json",
-            "fleet_profiles/mavlink-anywhere/profile.json",
-            "deployment/mavlink-anywhere/profile.json",
-        ),
         "default_mode": "local",
     },
 }
@@ -280,15 +270,10 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
         if not job or job.get("kind") != "policy-dry-run" or job.get("sidecar") != sidecar:
             raise HTTPException(status_code=404, detail="policy dry-run job not found")
         _validate_job_confirmation(job, request.confirmation)
-        policy_state = _load_policy_state(deps, sidecar)
-        node_modes = policy_state.setdefault("node_modes", {})
-        for node_id in job.get("node_ids", []):
-            node_modes[str(node_id)] = {
-                "mode": job.get("mode"),
-                "updated_at": int(time.time() * 1000),
-                "operator": request.confirmation.operator,
-            }
-        _save_policy_state(deps, sidecar, policy_state)
+        choice = {"mode": job["mode"], "updated_at": int(time.time() * 1000), "operator": request.confirmation.operator}
+        updates = {str(node_id): choice for node_id in job["node_ids"]}
+        with _station_records(deps) as store:
+            store.update_policy(sidecar, updates)
         job["applied"] = True
         job["applied_at"] = int(time.time() * 1000)
         return {
@@ -415,7 +400,8 @@ def _build_sidecar_table(deps: Any, sidecar: str) -> dict[str, Any]:
     runtime_key = definition["runtime_key"]
     git_data = _git_snapshot(deps)
     heartbeats = _safe_heartbeats(deps)
-    policy_state = _load_policy_state(deps, sidecar)
+    with _station_records(deps) as store:
+        policy_state = store.policy(sidecar)
     rows = []
     for drone in deps.load_config():
         hw_id = str(drone.get("hw_id"))
@@ -540,27 +526,12 @@ def _safe_heartbeats(deps: Any) -> dict[str, Any]:
     return {}
 
 
-def _policy_state_path(deps: Any, sidecar: str) -> Path:
-    return Path(deps.BASE_DIR) / "data" / "fleet-sidecar-policy" / f"{sidecar}.json"
-
-
-def _load_policy_state(deps: Any, sidecar: str) -> dict[str, Any]:
-    path = _policy_state_path(deps, sidecar)
+@contextmanager
+def _station_records(deps):
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {"schema": SIDECAR_SCHEMA, "sidecar": sidecar, "node_modes": {}}
-    return payload if isinstance(payload, dict) else {"schema": SIDECAR_SCHEMA, "sidecar": sidecar, "node_modes": {}}
-
-
-def _save_policy_state(deps: Any, sidecar: str, payload: dict[str, Any]) -> None:
-    path = _policy_state_path(deps, sidecar)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload["schema"] = SIDECAR_SCHEMA
-    payload["sidecar"] = sidecar
-    tmp_path = path.with_suffix(path.suffix + ".tmp")
-    tmp_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp_path, path)
+        yield FleetSidecarStore(deps.BASE_DIR)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Check the station's Fleet Ops files and permissions.") from exc
 
 
 def _presence(deps: Any, heartbeat: dict[str, Any]) -> dict[str, Any]:
@@ -609,29 +580,15 @@ def _port_from_listen(listen: Any) -> int | None:
     return None
 
 
-def _baseline_path(deps: Any, sidecar: str) -> Path | None:
-    repo_root = Path(deps.BASE_DIR).resolve()
-    for relative_path in SIDECARS[sidecar]["baseline_paths"]:
-        candidate = (repo_root / relative_path).resolve()
-        if candidate.exists():
-            return candidate
-    return None
-
-
 def _load_baseline_config(deps: Any, sidecar: str) -> dict[str, Any] | None:
-    path = _baseline_path(deps, sidecar)
-    if not path:
-        return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    return payload if isinstance(payload, dict) else None
+    with _station_records(deps) as store:
+        _, payload = store.baseline(sidecar)
+    return payload
 
 
 def _load_baseline_summary(deps: Any, sidecar: str) -> dict[str, Any]:
-    path = _baseline_path(deps, sidecar)
-    payload = _load_baseline_config(deps, sidecar)
+    with _station_records(deps) as store:
+        path, payload = store.baseline(sidecar)
     if not path or payload is None:
         return {
             "schema": SIDECAR_SCHEMA,
@@ -655,7 +612,7 @@ def _load_baseline_summary(deps: Any, sidecar: str) -> dict[str, Any]:
         "schema": SIDECAR_SCHEMA,
         "sidecar": sidecar,
         "present": True,
-        "path": str(path.relative_to(Path(deps.BASE_DIR).resolve())),
+        "path": path,
         "hash": _sanitized_hash(sidecar, payload),
         "hash_semantics": HASH_SEMANTICS,
         "profile_count": _baseline_profile_count(sidecar, payload),

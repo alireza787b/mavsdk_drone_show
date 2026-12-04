@@ -37,6 +37,8 @@ from src.project_data.station_sources import _csv_rows, _identity, _read, normal
 from src.project_data.service import ProjectService
 from src.project_data.workspace import choose_workspace, read_workspace
 from src.smart_swarm_contract import SwarmMember
+from src.fleet_sidecar_store import DIRECTORY_KEY, FleetSidecarStore
+from tools.mds_sidecar_storage import prepare_sidecars, verify_sidecar_directory
 from tools.mds_project_transfer import COMMANDS as PROJECT_COMMANDS, add_project_commands, run_project_command
 
 _DOMAINS = {"fleet": ("config", "drones"), "swarm": ("swarm", "assignments")}
@@ -423,6 +425,12 @@ def main(argv=None):
     legacy = runtime.add_mutually_exclusive_group()
     legacy.add_argument("--legacy-runtime", type=Path, help="copy enrollment and action history with GCS writers stopped")
     legacy.add_argument("--check-legacy-runtime", type=Path, help="require any detected legacy history to be migrated already")
+    sidecars = commands.add_parser("prepare-sidecars", help="review and stage the station's Fleet Ops records")
+    sidecars.add_argument("--data-root", type=Path, required=True)
+    sidecars.add_argument("--station-root", type=Path, default=CODE_ROOT, help="existing software checkout")
+    action = sidecars.add_mutually_exclusive_group()
+    action.add_argument("--services-stopped", action="store_true", help="copy the reviewed files with writers stopped")
+    action.add_argument("--first-install", action="store_true", help="initialize an empty fresh installation")
     initialize = commands.add_parser(
         "initialize",
         help="create a fresh external SQLite station and select a starter project",
@@ -446,6 +454,11 @@ def main(argv=None):
     add_project_commands(commands)
     args = parser.parse_args(argv)
     try:
+        if args.command == "prepare-sidecars":
+            report = prepare_sidecars(CODE_ROOT, args.station_root, args.data_root,
+                                      services_stopped=args.services_stopped, first_install=args.first_install)
+            print(json.dumps(report, indent=2))
+            return 0
         if args.command == "prepare-runtime":
             print(prepare_runtime(args.data_root, legacy_runtime=args.legacy_runtime, check_legacy_runtime=args.check_legacy_runtime))
             return 0
@@ -458,6 +471,8 @@ def main(argv=None):
             paths = ProjectPaths.resolve(code_root=CODE_ROOT, mode=station.mode)
             if "MDS_GCS_RUNTIME_DIR" in os.environ:
                 resolve_gcs_runtime_dir(code_root=CODE_ROOT)
+            if DIRECTORY_KEY in os.environ:
+                verify_sidecar_directory(FleetSidecarStore(CODE_ROOT).managed)
             report = _station_report(paths)
             print(f"{station.mode.upper()} storage verified: {report['project']}")
             return 0

@@ -32,7 +32,7 @@ Only these drift states are valid:
 | --- | --- |
 | `in_sync` | Sanitized desired and local/applied hashes match. |
 | `local_extra` | Local additions exist beyond the fleet baseline and are preserved. |
-| `missing_fleet_baseline` | Fleet policy is expected but no repo baseline is configured. |
+| `missing_fleet_baseline` | Fleet policy is expected but no fleet baseline is configured. |
 | `outdated` | A fleet baseline exists and the local/applied profile differs or is missing. |
 | `unmanaged` | The sidecar is absent, intentionally local-only, or not under Fleet Ops policy. |
 | `unreachable` | Fleet Ops cannot reach the node-local reporting surface. |
@@ -70,7 +70,7 @@ or raw profile bodies. Use exact language when reviewing UI: **profile source**
 means where the sidecar profile came from; **MAVLink input source** means the
 node-local serial/UDP/PX4 input overlay.
 
-To avoid repeated rows in node detail dialogs, Fleet Ops shows repo baseline
+To avoid repeated rows in node detail dialogs, Fleet Ops shows fleet baseline
 profiles separately from node differences. A profile or endpoint that exactly
 matches the baseline should not be listed twice in the same detail dialog. A
 same-ID profile or same-name endpoint with changed sanitized fields must remain
@@ -78,19 +78,32 @@ visible in node differences so drift is explainable.
 
 ## Fleet Baseline Locations
 
-Preferred repo baselines:
+On a managed GCS, `MDS_FLEET_SIDECAR_DIR` holds two records for each sidecar.
+Use `smart-wifi-manager` and `mavlink-anywhere` in place of `<sidecar>`.
 
-| Sidecar | Preferred baseline path |
+| Record | Contents |
+| --- | --- |
+| `<sidecar>.json` | Fleet baseline or JSON `null` if no baseline is configured. |
+| `<sidecar>.policy.json` | Saved station policy. An empty `node_modes` object records that there are no explicit choices. |
+
+The GCS reads all four records exclusively from the bound directory. Fleet Ops
+reports a storage error when a record is missing or invalid. When installing an
+approved baseline, keep it owned by the GCS service account with file permissions
+`0600`. Include the directory in the private station backup.
+[Setup and migration](../guides/runtime-config-sources.md#fleet-ops-sidecar-storage)
+
+When `MDS_FLEET_SIDECAR_DIR` is unset, the GCS continues to read the checkout.
+
+| Sidecar | Preferred checkout baseline |
 | --- | --- |
 | Smart Wi-Fi Manager | `config/fleet-profiles/smart-wifi-manager/config.json` |
 | MAVLink Anywhere | `config/fleet-profiles/mavlink-anywhere/profile.json` |
 
-Fleet Ops resolves the preferred path first, then falls back to legacy
-deployment paths such as
-`deployment/connectivity/smart-wifi-manager/profile.json` and
-`deployment/mavlink-anywhere/profile.json` for existing deployments. New public
-work should use `config/fleet-profiles/...`; private deployments may migrate at
-their own maintenance window as long as the active path is visible in Fleet Ops.
+The checkout workflow tries `config/fleet-profiles/`, `fleet_profiles/`, then
+the packaged paths `deployment/connectivity/smart-wifi-manager/profile.json`
+and `deployment/mavlink-anywhere/profile.json`. Saved station policies live
+under `data/fleet-sidecar-policy/`. Companion bootstrap and sync continue to
+use their configured native profile sources.
 
 ## Fleet Ops API
 
@@ -100,9 +113,9 @@ Canonical routes live under `/api/v1/fleet`.
 | --- | --- | --- |
 | `/api/v1/fleet/sidecars` | `GET` | Combined sidecar contract metadata and table data. |
 | `/api/v1/fleet/sidecars/{sidecar}` | `GET` | One sidecar table, where `{sidecar}` is `smart-wifi-manager` or `mavlink-anywhere`. |
-| `/api/v1/fleet/sidecars/{sidecar}/baseline` | `GET` | Redacted repo baseline summary and desired hash. |
+| `/api/v1/fleet/sidecars/{sidecar}/baseline` | `GET` | Redacted fleet baseline summary and desired hash. |
 | `/api/v1/fleet/sidecars/{sidecar}/nodes/{hw_id}` | `GET` | Redacted node-local profile summary and drift details. |
-| `/api/v1/fleet/sidecars/{sidecar}/promote-draft` | `POST` | Generate a sanitized reference draft from one selected node. Does not mutate the repo baseline. |
+| `/api/v1/fleet/sidecars/{sidecar}/promote-draft` | `POST` | Generate a sanitized reference draft from one selected node for review. |
 | `/api/v1/fleet/sidecars/{sidecar}/reconcile/dry-run` | `POST` | Build a reconcile plan for selected nodes. No mutation. |
 | `/api/v1/fleet/sidecars/{sidecar}/reconcile/apply` | `POST` | Apply a previously generated dry-run plan with explicit confirmation. |
 | `/api/v1/fleet/sidecars/{sidecar}/policy/dry-run` | `POST` | Preview sidecar policy-mode changes. |
@@ -133,28 +146,26 @@ can prune managed local drift.
 ## Wi-Fi Drift And Reference Workflow
 
 `local_extra` is expected in `fleet-merge` when a node has emergency,
-site-local, or operator-added Wi-Fi profiles that are not in the repo baseline.
+site-local, or operator-added Wi-Fi profiles beyond the fleet baseline.
 Fleet Ops preserves those additions and reports the drift instead of silently
 overwriting connectivity.
 
 To turn a connected node into the next fleet reference without exposing secrets:
 
 1. Open Fleet Ops Wi-Fi profiles and inspect the node summary for the selected
-   drone. The detail view shows sanitized node-local networks beside the repo
+   drone. The detail view shows sanitized node-local networks beside the fleet
    baseline and shows password state only.
-2. Use **Promote Draft** for that node. This creates a sanitized reference
-   draft; it does not mutate the repo baseline or any node.
+2. Use **Promote Draft** for that node to generate a sanitized reference for review.
 3. Review the draft with the operator. Keep only networks intended for the
-   fleet baseline; leave local/emergency networks node-local unless explicitly
-   approved for the private repo.
-4. Commit the approved baseline to
-   `config/fleet-profiles/smart-wifi-manager/config.json` in the private fleet
-   repo.
+   fleet baseline. Keep emergency networks on the node unless the operator
+   approves them for shared use.
+4. Have a station administrator install the approved baseline at the active
+   [fleet baseline location](#fleet-baseline-locations).
 5. Run Wi-Fi reconcile dry-run for selected drones in `fleet-merge`.
 6. Apply only after explicit confirmation.
 
 After apply, a node is `in_sync` only when its sanitized profile matches the
-repo baseline with no extra local profile material. If approved local profiles
+fleet baseline with no extra local profile material. If approved local profiles
 remain on that node, `fleet-merge` should continue to report `local_extra`;
 that state is actionable visibility, not by itself a failure.
 
