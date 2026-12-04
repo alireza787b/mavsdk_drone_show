@@ -255,8 +255,10 @@ h1, h2, h3, h4, h5, h6 {
   height: 1rem;
 }
 
+/* The closed trigger belongs to the reserved mobile header, not a floating
+   overlay across page content as the operator scrolls. */
 .mobile-shell-controls {
-  position: fixed;
+  position: absolute;
   top: 0.9rem;
   left: 0.9rem;
   display: inline-flex;
@@ -266,6 +268,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .mobile-shell-controls.is-open {
+  position: fixed;
   left: min(calc(82vw + 0.65rem), calc(320px + 0.65rem));
 }
 
