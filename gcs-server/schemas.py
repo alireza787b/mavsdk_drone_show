@@ -2428,6 +2428,8 @@ class CommandStatusResponse(BaseModel):
     mission_type: int = Field(..., description="Mission type code")
     mission_name: str = Field(..., description="Human-readable mission name")
     target_drones: List[str] = Field(..., description="Target drone hardware IDs")
+    superseded_by: Dict[str, str] = Field(default_factory=dict,
+        description="Per-aircraft newer GCS command intent; does not establish delivery or native handover")
     params: Dict[str, Any] = Field(default_factory=dict, description="Command parameters")
     swarm_runtime: Optional[Dict[str, Any]] = None
     coordinated_takeoff: Optional[Dict[str, Any]] = None

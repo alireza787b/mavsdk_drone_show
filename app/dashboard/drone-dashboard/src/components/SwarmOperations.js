@@ -156,6 +156,7 @@ export default function SwarmOperations() {
     raw: member, identity: { posId: member.pos_id }, availability: { available: member.available, label: member.available ? 'Available' : 'Telemetry delayed' } }));
   const states = Object.fromEntries(members.map((m) => [m.hw_id, memberFlightState(m)]));
   const inspected = members.find((m) => m.hw_id === inspectedId);
+  const { value: displayInspected } = useBriefLossGrace(inspected, inspected?.available === false, String(inspectedId || ''));
   const airborne = members.filter((m) => ['Airborne', 'Taking off', 'Returning', 'Landing'].includes(states[m.hw_id])).length;
   const monitor = commandMonitors.find((m) => m.missionType === 2
     && m.targetDrones?.length > 0 && m.targetDrones.every((id) => ids.includes(id)));
@@ -198,8 +199,8 @@ export default function SwarmOperations() {
     ? `Hold · ${holdConfirmed}/${members.length} confirmed` : runtimeLabel
       || (members.length ? `${airborne}/${members.length} airborne` : preview ? 'Select formation' : 'Loading…');
   const { value: displayStatus } = useBriefLossGrace({ status, warning: previewError || (runtimeLabel && runtimeAttention) },
-    previewError, String(cluster?.cluster_id || ''));
-  const { value: displayNodes } = useBriefLossGrace({ members, nodeStatuses }, previewError, String(cluster?.cluster_id || ''));
+    previewError || members.some(member => member.available === false), String(cluster?.cluster_id || ''));
+  const displayNodes = { members, nodeStatuses };
   useEffect(() => {
     if (holdReceipt && (newerMission || members.some((member) => ['Returning', 'Landing', 'Taking off'].includes(memberFlightState(member))))) {
       setHoldReceipt(null);
@@ -399,10 +400,10 @@ export default function SwarmOperations() {
         }))} />
       {inspected && <div className="swarm-ops__inspection" aria-label="Aircraft details">
         <strong>{memberLabel(inspected)}</strong><span>{movementSummary(inspected)}</span>
-        <p>PX4 mode: {inspected.available ? getFlightModeName(inspected.flight_mode) : 'Unknown'}</p>
+        <p>PX4 mode: {displayInspected?.available ? getFlightModeName(displayInspected.flight_mode) : 'Unknown'}</p>
         <p>{preview?.runtime_nodes?.[inspectedId]?.report?.detail || 'Following reason unknown'}</p>
         <LeaderLinkDetails follow={inspected.follow} observation={links[inspectedId]}
-          holding={inspected.available === true && inspected.armed === true && Number(inspected.flight_mode) === 0x03040000} />
+          holding={inspected.available === true ? inspected.armed === true && Number(inspected.flight_mode) === 0x03040000 : null} />
         {inspected.available && inspected.readiness_summary && <span>{inspected.readiness_summary}</span>}
         <button type="button" className="operator-button operator-button--ghost" onClick={() => setInspectedId(null)}>Close details</button>
       </div>}

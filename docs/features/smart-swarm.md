@@ -1,5 +1,8 @@
 # Smart Swarm Guide
 
+For pilot takeover, restart-safe command identities and the unresolved native
+in-flight request boundary, see [Pilot authority and recovery verification](../guides/pilot-authority-and-recovery.md).
+
 **Mission Type:** `2` (`SMART_SWARM`)  
 **Primary UI Surface:** `Smart Swarm` (`/swarm-design`), with `Operate` / `Design Swarm` tabs
 **Runtime Model:** live leader-follower formation with saved follow chains and in-flight reassignment

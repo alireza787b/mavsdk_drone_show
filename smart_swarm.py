@@ -23,6 +23,7 @@ import os
 import sys
 import logging
 import time
+import uuid
 import asyncio
 import math
 import csv
@@ -243,16 +244,20 @@ def _record_link_event(event, **details):
 
 
 async def _observe_mode_request(action, reason, operation):
-    _record_link_event("mode_requested", action=action, reason=reason)
+    request_id = str(uuid.uuid4())
+    details = dict(action=action, reason=reason, request_id=request_id,
+                   process_id=os.getpid(), requested_monotonic_ns=time.monotonic_ns(),
+                   command_id=getattr(RUNTIME_SESSION, "command_id", None))
+    _record_link_event("mode_requested", **details)
     try:
         value = await operation
     except (asyncio.CancelledError, Exception) as exc:
         outcome = ("cancelled" if isinstance(exc, asyncio.CancelledError) else
                    "timeout" if isinstance(exc, asyncio.TimeoutError) else "error")
-        _record_link_event("mode_result", action=action, reason=reason,
-                           outcome=outcome, error=type(exc).__name__)
+        _record_link_event("mode_result", **details,
+                           outcome=outcome, error=type(exc).__name__, completed_monotonic_ns=time.monotonic_ns())
         raise
-    _record_link_event("mode_result", action=action, reason=reason, outcome="accepted")
+    _record_link_event("mode_result", **details, outcome="accepted", completed_monotonic_ns=time.monotonic_ns())
     return value
 
 
@@ -578,6 +583,7 @@ async def ensure_offboard_active_for_follower(drone: System, logger, reason: str
             if not await authority.next_mode() or not authority.can_request_offboard():
                 return False
         origin = authority.mode_changes
+        authority.prime_sender()
         await asyncio.wait_for(drone.offboard.set_velocity_body(VelocityBodyYawspeed(0.0, 0.0, 0.0, 0.0)),
                                timeout=MODE_OBSERVATION_TIMEOUT_SEC)
         if not await authority.next_mode() or authority.releasing:
@@ -1128,12 +1134,13 @@ def stop_mavsdk_server(mavsdk_server, timeout_sec: float = 5.0):
             except subprocess.TimeoutExpired:
                 logger.warning("MAVSDK server did not terminate gracefully. Killing it.")
                 mavsdk_server.kill()
-                mavsdk_server.wait()
+                mavsdk_server.wait(timeout=max(0.01, float(timeout_sec)))
                 logger.info("MAVSDK server killed forcefully.")
         else:
             logger.debug("MAVSDK server has already terminated.")
     except Exception:
         logger.exception("Error stopping MAVSDK server")
+        raise
 
 
 async def update_swarm_config_periodically(drone):
@@ -1885,8 +1892,7 @@ async def execute_failsafe(
     def preserved():
         mode = authority.mode if authority.has_fresh_mode() and not authority.handoff_unconfirmed else None
         return VehicleHandoffResult(False, False, observed_mode=mode, control_preserved=(
-            not authority.handoff_unconfirmed and bool(authority.takeover_reason
-            or authority.never_requested_follower_control() or (mode and mode != "OFFBOARD"))))
+            not authority.handoff_unconfirmed and mode is not None and mode != "OFFBOARD"))
 
     if authority.takeover_reason or authority.never_requested_follower_control():
         return preserved()

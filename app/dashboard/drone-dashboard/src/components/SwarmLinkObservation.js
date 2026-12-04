@@ -1,4 +1,5 @@
 import React from 'react';
+import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import { FaArrowLeft, FaClock, FaQuestionCircle, FaUnlink } from 'react-icons/fa';
 
 const states = {
@@ -37,8 +38,13 @@ function milliseconds(value) {
   return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(1)} s`;
 }
 
-export function LeaderLinkDetails({ follow, observation, holding = false }) {
+export function LeaderLinkDetails({ follow, observation: currentObservation, holding: currentHolding = null }) {
+  const { value: display, retained } = useBriefLossGrace({ observation: currentObservation, holding: currentHolding, receivedAtMs: Date.now() },
+    !currentObservation || currentObservation.state === 'unknown', String(follow));
   if (String(follow) === '0') return null;
+  const { observation, holding: previousHolding } = display;
+  const holding = currentHolding === null ? previousHolding : currentHolding;
+  const retainedElapsed = retained ? Math.max(0, Date.now() - display.receivedAtMs) : 0;
   const state = observation?.state || 'unknown';
   const stamp = new Date(observation?.observed_at_ms);
   const sampledAt = state !== 'unknown' && Number.isFinite(observation?.observed_at_ms)
@@ -48,12 +54,12 @@ export function LeaderLinkDetails({ follow, observation, holding = false }) {
     ['Duplicate updates', observation?.duplicate], ['Fallback attempts', observation?.fallback_attempts],
   ].filter(([, value]) => Number.isFinite(value));
   return <section className="swarm-diagram__link-detail" aria-label="Leader link">
-    <h4>Link to H{follow} <small>{states[state].label}</small></h4>
+    <h4>Link to H{follow} <small>{(states[state] || states.unknown).label}</small></h4>
     {holding && state === 'fresh' && <p role="status">Leader data restored · aircraft still holding. Following has not resumed.</p>}
     {sampledAt && <time dateTime={sampledAt} title={sampledAt}>Sampled {sampledAt.slice(11, 19)} UTC</time>}
     {state !== 'unknown' && <dl>
-      <dt>Position age</dt><dd>{milliseconds(observation.position_age_ms)}</dd>
-      <dt>Heading age</dt><dd>{milliseconds(observation.heading_age_ms)}</dd>
+      <dt>Position age</dt><dd>{milliseconds(Number.isFinite(observation.position_age_ms) ? observation.position_age_ms + retainedElapsed : null)}</dd>
+      <dt>Heading age</dt><dd>{milliseconds(Number.isFinite(observation.heading_age_ms) ? observation.heading_age_ms + retainedElapsed : null)}</dd>
       <dt>Longest update gap</dt><dd>{milliseconds(observation.max_gap_ms)}</dd>
       <dt>Source</dt><dd>{{ ws: 'Live stream', 'http-fallback': 'HTTP fallback' }[observation.transport] || 'Unknown'}</dd>
     </dl>}

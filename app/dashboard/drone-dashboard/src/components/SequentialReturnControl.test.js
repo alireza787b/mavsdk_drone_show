@@ -15,6 +15,7 @@ const waiting = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  sessionStorage.clear();
   fetchGcsResource.mockResolvedValue({ data: null });
   postGcsResource.mockResolvedValue({ data: waiting });
 });
@@ -72,16 +73,27 @@ test('tracked RTL is displayed as zero dispatches until the existing poll confir
   } finally { jest.useRealTimers(); }
 });
 
-test('a lost response reuses the same request identity on retry', async () => {
-  postGcsResource.mockRejectedValueOnce(new Error('lost response')).mockResolvedValueOnce({ data: waiting });
+test('a lost response recovers read-only across double tap, unmount and reconnect', async () => {
+  let reject;
+  postGcsResource.mockReturnValue(new Promise((_, no) => { reject = no; }));
+  const first = render(<SequentialReturnControl {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: /managed return/i }));
+  const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Start return' });
+  fireEvent.click(confirm); fireEvent.click(confirm);
+  await waitFor(() => expect(postGcsResource).toHaveBeenCalledTimes(1));
+  const request = postGcsResource.mock.calls[0][1];
+  expect(screen.getByRole('status')).toHaveTextContent('Sending');
+  await act(async () => reject(new Error('network error')));
+  expect(screen.getByRole('status')).toHaveTextContent('Unconfirmed');
+  first.unmount();
+  fetchGcsResource.mockResolvedValue({ data: { ...waiting, idempotency_key: request.idempotency_key } });
   render(<SequentialReturnControl {...props} />);
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    fireEvent.click(screen.getByRole('button', { name: /managed return/i }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Start return' }));
-    await waitFor(() => expect(postGcsResource).toHaveBeenCalledTimes(attempt + 1));
-    if (attempt === 0) await screen.findByRole('alert');
-  }
-  expect(postGcsResource.mock.calls[0][1].idempotency_key).toBe(postGcsResource.mock.calls[1][1].idempotency_key);
+  expect(await screen.findByRole('button', { name: 'Cancel remaining' })).toBeInTheDocument();
+  expect(fetchGcsResource).toHaveBeenCalledWith('/api/v1/swarm/runtime/sequential-return', {
+    params: { idempotency_key: request.idempotency_key },
+  });
+  expect(postGcsResource).toHaveBeenCalledTimes(1);
+  expect(sessionStorage.getItem('mds:managed-return:pending')).toBeNull();
 });
 
 test('invalid interval cannot dispatch', async () => {
@@ -119,7 +131,7 @@ test.each([null, {}])('empty queue response %p does not render a queue or crash'
   await waitFor(() => expect(fetchGcsResource).toHaveBeenCalled());
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   if (data === null) expect(screen.getByRole('button', { name: 'Managed Return' })).toBeEnabled();
-  else expect(await screen.findByRole('alert')).toHaveTextContent('Return status unavailable');
+  else expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 test('active queue stays visible across poll failure and selection change offers explicit details', async () => {
@@ -129,6 +141,9 @@ test('active queue stays visible across poll failure and selection change offers
     const { rerender } = render(<SequentialReturnControl {...props} compact />);
     await act(async () => {});
     expect(screen.getByRole('button', { name: 'Cancel remaining' })).toBeInTheDocument();
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => { jest.advanceTimersByTime(1500); });
     await act(async () => { jest.advanceTimersByTime(1500); });
     expect(screen.getByRole('alert')).toHaveTextContent('Return status unavailable');
     expect(screen.getByRole('button', { name: 'Cancel remaining' })).toBeInTheDocument();
@@ -171,4 +186,101 @@ test('stopped return recovers stop and later Hold evidence and offers review wit
   fireEvent.click(screen.getByRole('button', { name: /Review Immediate RTL for current To/ }));
   expect(review).toHaveBeenCalledTimes(1);
   expect(postGcsResource).not.toHaveBeenCalled();
+});
+
+test('archived zero-RTL failure names H3 and a late Hold cannot make it successful or active', async () => {
+  jest.useFakeTimers();
+  try {
+    const failed = { return_id: '41bb4d93-5081-4c4f-b277-6516243045d9', state: 'failed',
+      target_drone_ids: ['1', '2', '3'], commands: [], rtl_dispatched_count: 0,
+      message: 'Hold not confirmed: Drone 3: unavailable. No RTL commands sent.',
+      updated_at_ms: 1796394902336,
+      hold_confirmation: { confirmed_at_stop: [], pending_at_stop: ['1', '2', '3'],
+        delivery_at_stop: { '1': { category: 'accepted' }, '2': { category: 'accepted' }, '3': { category: 'offline' } } } };
+    fetchGcsResource.mockResolvedValue({ data: failed });
+    const review = jest.fn();
+    render(<SequentialReturnControl targetIds={['1', '2', '3']} targetNames={['H1', 'H2', 'H3']} compact onReviewImmediateReturn={review} />);
+    await act(async () => {});
+    expect(screen.getByRole('status')).toHaveTextContent('No RTL sent · H3 unreachable');
+    expect(screen.getByText('Return details')).toBeInTheDocument();
+    fetchGcsResource.mockResolvedValue({ data: { ...failed, hold_confirmation: {
+      ...failed.hold_confirmation, confirmed_now: ['1', '2', '3'], pending_now: [] } } });
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(screen.getByRole('status')).toHaveTextContent('No RTL sent · H3 unreachable');
+    expect(screen.getByText(/Latest Hold receipts: 3 confirmed/)).toBeInTheDocument();
+    fetchGcsResource.mockResolvedValue({ data: { ...failed, state: 'holding', updated_at_ms: 1796394902000 } });
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(screen.queryByRole('button', { name: 'Cancel remaining' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('No RTL sent · H3 unreachable');
+    fireEvent.click(screen.getByRole('button', { name: /Review Immediate RTL/ }));
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(postGcsResource).not.toHaveBeenCalled();
+  } finally { jest.useRealTimers(); }
+});
+
+test('status loss retains presentation through grace and leaves the action available', async () => {
+  jest.useFakeTimers();
+  try {
+    fetchGcsResource.mockRejectedValue(new Error('offline'));
+    render(<SequentialReturnControl {...props} compact />);
+    await act(async () => {});
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Managed Return' })).toBeEnabled();
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Return status unavailable');
+    expect(screen.getByRole('button', { name: 'Managed Return' })).toBeEnabled();
+    expect(postGcsResource).not.toHaveBeenCalled();
+  } finally { jest.useRealTimers(); }
+});
+
+test('a late manual lookup cannot undo a receipt confirmed by the background poll', async () => {
+  jest.useFakeTimers();
+  try {
+    const request = { idempotency_key: 'saved-return', target_drone_ids: ['1', '2'], delay_sec: 10 };
+    sessionStorage.setItem('mds:managed-return:pending', JSON.stringify(request));
+    let rejectManual;
+    fetchGcsResource.mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectManual = reject; }))
+      .mockResolvedValue({ data: { ...waiting, idempotency_key: request.idempotency_key } });
+    render(<SequentialReturnControl {...props} compact />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Check return' }));
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    await act(async () => rejectManual(new Error('late network failure')));
+    expect(screen.queryByText('Unconfirmed · saved Return receipt')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel remaining' })).toBeInTheDocument();
+    expect(postGcsResource).not.toHaveBeenCalled();
+  } finally { jest.useRealTimers(); }
+});
+
+test.each([null, undefined])('an unknown dispatch count %p cannot imply zero RTL from empty command records', async count => {
+  const failed = { ...waiting, state: 'failed', commands: [], message: 'Hold not confirmed: Drone 3: unavailable. No RTL commands sent.',
+    rtl_dispatched_count: count };
+  fetchGcsResource.mockResolvedValue({ data: failed });
+  render(<SequentialReturnControl {...props} compact />);
+  expect(await screen.findByText('Return queue stopped')).toBeInTheDocument();
+  expect(screen.queryByText(/^No RTL sent/)).not.toBeInTheDocument();
+});
+
+test('only an explicit legacy no-RTL statement supports a missing dispatch-count field', async () => {
+  fetchGcsResource.mockResolvedValue({ data: { ...waiting, state: 'failed', commands: [],
+    message: 'Hold not confirmed: Drone 3: unavailable. No RTL commands sent.' } });
+  render(<SequentialReturnControl {...props} compact />);
+  expect(await screen.findByText('No RTL sent · H3 unreachable')).toBeInTheDocument();
+});
+
+test('a discarded older submission response preserves its pending recovery identity', async () => {
+  fetchGcsResource.mockResolvedValue({ data: { ...waiting, state: 'failed', created_at_ms: 200 } });
+  postGcsResource.mockImplementation((_, request) => Promise.resolve({ data: { ...waiting,
+    return_id: 'older-reply', created_at_ms: 100, idempotency_key: request.idempotency_key } }));
+  render(<SequentialReturnControl {...props} compact />);
+  await screen.findByText('Return queue stopped');
+  fireEvent.click(screen.getByRole('button', { name: 'Managed Return' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Start return' }));
+  await screen.findByText('Unconfirmed · saved Return receipt');
+  expect(JSON.parse(sessionStorage.getItem('mds:managed-return:pending')).idempotency_key)
+    .toBe(postGcsResource.mock.calls[0][1].idempotency_key);
+  expect(screen.getByRole('button', { name: 'Check return' })).toBeEnabled();
 });

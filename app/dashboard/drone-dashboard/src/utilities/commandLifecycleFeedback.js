@@ -545,6 +545,7 @@ function buildLifecycleSnapshot({
     missionName: response?.mission_name || status?.mission_name || commandLabel,
     targetDrones,
     swarmRuntime: status?.swarm_runtime || null,
+    supersededBy: status?.superseded_by || {},
     targetLabel: commandData?.uiMeta?.targetLabel || (targetDrones.length > 0
       ? `${targetDrones.length} selected drone${targetDrones.length === 1 ? '' : 's'}`
       : 'All configured drones'),

@@ -181,3 +181,13 @@ test('an inspected command keeps its disclosure and focus across progress update
   expect(screen.getByText('command-1')).toBeVisible();
   expect(screen.getByText('Progress updated')).toBeVisible();
 });
+
+
+test('newer request attribution names only its exact target without implying delivery', () => {
+  provide([snapshot({ target_drones: ['1', '3'], superseded_by: { '3': 'new-land-intent', '4': 'unrelated-intent' } })]);
+  renderPanel(); openActivity();
+  expect(screen.getByText('new-land-intent').closest('p')).toHaveTextContent('H3 · Newer request');
+  expect(screen.getByText('new-land-intent').closest('p')).toHaveTextContent('delivery unconfirmed by this record');
+  expect(screen.queryByText('unrelated-intent')).not.toBeInTheDocument();
+  expect(sendDroneCommand).not.toHaveBeenCalled();
+});

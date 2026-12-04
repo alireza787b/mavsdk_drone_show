@@ -1282,3 +1282,36 @@ async def test_committed_local_supersession_at_offboard_reentry_boundaries(
             drone.action.hold.assert_not_awaited()
         finally:
             runtime_session.close_reentry_context()
+
+
+@pytest.mark.asyncio
+async def test_old_takeover_latch_does_not_claim_pilot_mode_after_late_offboard(swarm_runtime, monkeypatch):
+    authority = ControlAuthority()
+    authority.update_armed(True)
+    authority.update_mode("LAND", leader=False)
+    authority.update_mode("OFFBOARD", leader=False)
+    monkeypatch.setattr(swarm_runtime, "CONTROL_AUTHORITY", authority)
+    drone = types.SimpleNamespace(offboard=types.SimpleNamespace(stop=AsyncMock()))
+    result = await swarm_runtime.execute_failsafe(drone, reason="late transported request")
+    assert result.observed_mode == "OFFBOARD"
+    assert not result.control_preserved and not result.completed
+    drone.offboard.stop.assert_not_awaited()
+
+
+@pytest.mark.parametrize("failure", ["terminate", "kill_wait"])
+def test_real_sender_stop_failure_remains_unconfirmed_and_waits_are_bounded(swarm_runtime, failure):
+    import subprocess
+    server = Mock()
+    server.poll.return_value = None
+    if failure == "terminate":
+        server.terminate.side_effect = OSError("cannot terminate")
+    else:
+        server.wait.side_effect = subprocess.TimeoutExpired("mavsdk", .1)
+    authority = ControlAuthority(stop_setpoint_sender=lambda: swarm_runtime.stop_mavsdk_server(server, timeout_sec=.1))
+    authority.prime_sender()
+    authority.update_mode("LAND", leader=False)
+    assert authority.takeover_reason and authority.handoff_unconfirmed
+    assert not authority.can_request_offboard()
+    if failure == "kill_wait":
+        assert server.wait.call_count == 2
+        assert all(call.kwargs["timeout"] == .1 for call in server.wait.call_args_list)
