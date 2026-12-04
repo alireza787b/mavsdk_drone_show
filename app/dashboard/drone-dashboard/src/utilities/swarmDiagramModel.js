@@ -35,6 +35,10 @@ export function swarmNodeStatus(member, node, { stale = false, hasSession = fals
     if (member.armed === false) return { label: 'Not following', tone: 'neutral', symbol: '—' };
     return { label: 'Unconfirmed', tone: 'warning', symbol: '?' };
   }
+  // Use the reason from the same aircraft report as the phase. Link counters update separately.
+  if (node.phase === 'tracking_degraded' && node.detail === 'Waiting for fresh leader position') {
+    return { label: 'Waiting for leader data', tone: 'warning', symbol: '…' };
+  }
   const phases = {
     active: ['Following', 'success', '✓'], tracking: ['Following', 'success', '✓'],
     acquiring: ['Joining', 'info', '↗'], settling: ['Settling', 'info', '↗'],

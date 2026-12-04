@@ -256,6 +256,50 @@ def _valid_global_sample(now_ms: int) -> dict:
     }
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("origin_source", ["px4", "local_api", "unavailable"])
+async def test_follower_start_uses_local_origin_without_reading_leader_home(swarm_runtime, monkeypatch, origin_source):
+    runtime = swarm_runtime
+    coords = {"latitude": 47.397742, "longitude": 8.545594, "altitude": 488.0}
+    origin = AsyncMock(return_value=types.SimpleNamespace(
+        latitude_deg=coords["latitude"], longitude_deg=coords["longitude"], altitude_m=coords["altitude"]))
+    if origin_source != "px4":
+        origin.side_effect = RuntimeError("origin telemetry unavailable")
+    drone = types.SimpleNamespace(telemetry=types.SimpleNamespace(get_gps_global_origin=origin))
+    local_api = Mock(return_value=coords if origin_source == "local_api" else None)
+    monkeypatch.setattr(runtime, "fetch_home_position", local_api)
+    monkeypatch.setattr(runtime.ConfigLoader, "get_hw_id", lambda: 2)
+    monkeypatch.setattr(runtime, "DRONE_CONFIG", {"1": {"ip": "leader.invalid"}, "2": {"ip": "follower.invalid"}})
+    monkeypatch.setattr(runtime, "SWARM_CONFIG", {"2": {"follow": 1, "offset_x": 0, "offset_y": 0, "offset_z": 0, "frame": "ned"}})
+    monkeypatch.setattr(runtime, "read_config", Mock())
+    monkeypatch.setattr(runtime, "read_swarm", Mock())
+    monkeypatch.setattr(runtime, "refresh_swarm_config_from_gcs", AsyncMock())
+    monkeypatch.setattr(runtime, "publish_runtime_assignment", Mock())
+    monkeypatch.setattr(runtime, "start_mavsdk_server", Mock())
+    monkeypatch.setattr(runtime, "initialize_drone", AsyncMock(return_value=drone))
+    monkeypatch.setattr(runtime, "watch_control_authority", AsyncMock())
+    monkeypatch.setattr(runtime.asyncio, "sleep", AsyncMock())
+
+    class StartupObserved(Exception):
+        pass
+
+    async def accept_motion(_drone, _logger, reason):
+        assert reason == "startup"
+        assert runtime.REFERENCE_POS == coords
+        assert runtime.apply_leader_state_sample(_valid_global_sample(int(time.time() * 1000)), "ws")
+        raise StartupObserved
+
+    monkeypatch.setattr(runtime, "ensure_follower_runtime", accept_motion)
+    lifecycle = types.SimpleNamespace()
+    with pytest.raises(SystemExit if origin_source == "unavailable" else StartupObserved):
+        await runtime.run_smart_swarm(lifecycle)
+    await lifecycle.authority_task
+    if origin_source == "px4":
+        local_api.assert_not_called()
+    else:
+        local_api.assert_called_once_with("127.0.0.1", runtime.Params.drone_api_port, runtime.Params.get_drone_gps_origin_URI)
+
+
 def test_apply_leader_state_sample_accepts_fresh_authoritative_global_motion(
     swarm_runtime,
     monkeypatch,
@@ -754,6 +798,7 @@ async def test_control_loop_fails_over_when_initial_leader_lock_never_arrives(
 
     async def failover(_drone, _logger, reason):
         failover_calls.append(reason)
+        assert swarm_runtime.RUNTIME_DETAIL == "Waiting for fresh leader position"
         swarm_runtime.IS_LEADER = True
 
     class _Offboard:

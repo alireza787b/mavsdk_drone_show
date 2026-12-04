@@ -123,8 +123,6 @@ OFFSETS = {'x': 0.0, 'y': 0.0, 'z': 0.0}  # Offsets from the leader
 FRAME = "ned"  # Coordinate frame for offsets: "ned" or "body"
 LEADER_HW_ID = None  # Hardware ID of the leader drone
 LEADER_IP = None  # IP address of the leader drone
-LEADER_HOME_POS = None  # Home position of the leader drone
-OWN_HOME_POS = None  # Home position of own drone
 REFERENCE_POS = None  # Reference position (latitude, longitude, altitude)
 
 
@@ -2051,7 +2049,7 @@ async def run_smart_swarm(lifecycle: SmartSwarmRuntimeLifecycle):
     """
     logger = logging.getLogger(__name__)
     global HW_ID, DRONE_CONFIG, SWARM_CONFIG, IS_LEADER, OFFSETS, FRAME, LEADER_HW_ID, LEADER_IP
-    global LEADER_HOME_POS, OWN_HOME_POS, REFERENCE_POS, RUNTIME_PHASE, RUNTIME_DETAIL
+    global REFERENCE_POS, RUNTIME_PHASE, RUNTIME_DETAIL
     global CONTROL_AUTHORITY
 
     # --------------------------- #
@@ -2138,51 +2136,23 @@ async def run_smart_swarm(lifecycle: SmartSwarmRuntimeLifecycle):
         logger.error("Failed to initialize drone.")
         sys.exit(1)
 
-    # --------------------------- #
-    #  Fetch Own Home Position    #
-    # --------------------------- #
-    # (Existing logic remains unchanged)
-    telemetry_origin = None
-    fallback_origin = None
-
+    # Express global leader measurements in this aircraft's local navigation frame.
     try:
         origin = await drone.telemetry.get_gps_global_origin()
-        telemetry_origin = {
+        REFERENCE_POS = {
             'latitude': origin.latitude_deg,
             'longitude': origin.longitude_deg,
-            'altitude': origin.altitude_m
+            'altitude': origin.altitude_m,
         }
-        logger.info(f"Retrieved GPS global origin from telemetry: {telemetry_origin}")
-    except Exception as e:
-        logger.warning(f"Telemetry GPS origin request failed: {e}")
-
-    if telemetry_origin is None:
-        fallback_origin = fetch_home_position('127.0.0.1', Params.drone_api_port, Params.get_drone_gps_origin_URI)
-
-    if telemetry_origin is not None:
-        OWN_HOME_POS = telemetry_origin
-        logger.info(f"Using telemetry GPS origin as primary: {OWN_HOME_POS}")
-    elif fallback_origin is not None:
-        OWN_HOME_POS = fallback_origin
-        logger.info(f"Using fallback API GPS origin: {OWN_HOME_POS}")
-    else:
-        logger.error("Both telemetry and fallback API failed to provide a valid GPS origin. Exiting.")
-        sys.exit(1)
-
-    REFERENCE_POS = {
-        'latitude': OWN_HOME_POS['latitude'],
-        'longitude': OWN_HOME_POS['longitude'],
-        'altitude': OWN_HOME_POS['altitude'],
-    }
-    logger.info(f"Reference position set to: {REFERENCE_POS}")
-
-    if not IS_LEADER:
-        leader_home_pos = fetch_home_position(LEADER_IP, Params.drone_api_port, Params.get_drone_home_URI)
-        if leader_home_pos is None:
-            logger.error("Failed to fetch leader's home position.")
+    except Exception as exc:
+        logger.warning("Telemetry GPS origin request failed: %s", exc)
+        local_origin = fetch_home_position('127.0.0.1', Params.drone_api_port, Params.get_drone_gps_origin_URI)
+        if local_origin is None:
+            logger.error("Local GPS origin unavailable from telemetry and the companion API.")
             sys.exit(1)
-        LEADER_HOME_POS = leader_home_pos
-        logger.info(f"Leader's home position: {LEADER_HOME_POS}")
+        REFERENCE_POS = {key: local_origin[key] for key in ('latitude', 'longitude', 'altitude')}
+
+    logger.info("Using local navigation origin: %s", REFERENCE_POS)
 
     # --------------------------- #
     #      Start Async Tasks      #

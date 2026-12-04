@@ -11,7 +11,7 @@ export default function AircraftDetail({ row, onClose }) {
     return () => { if (previous?.isConnected) previous.focus(); };
   }, []);
   const diagnostics = [['Access', row.auth], ['MAVLink', row.mavlink], ['Wi-Fi', row.connectivity]]
-    .filter(([, item]) => item.tone === 'warning' || item.tone === 'danger');
+    .filter(([, item]) => item.state === 'local' || item.tone === 'warning' || item.tone === 'danger');
   const section = diagnostics.some(([name]) => name !== 'Access') ? 'sidecars' : 'access';
   const lastCheck = Number(row.gitStatus?.last_check);
   const facts = [
