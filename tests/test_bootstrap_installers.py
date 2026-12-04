@@ -2742,6 +2742,10 @@ def test_reconcile_mavlink_runtime_uses_repo_ref_when_managed():
         repo_dir="$tmpdir/repo"
         mkdir -p "$repo_dir/tools"
         cp "{RECONCILE_MAVLINK_SCRIPT}" "$repo_dir/tools/reconcile_mavlink_runtime.sh"
+        mkdir -p "$repo_dir/tools/mds_init_lib"
+        cp "{REPO_ROOT / 'tools/mds_init_lib/manager_dashboard.sh'}" "$repo_dir/tools/mds_init_lib/"
+        # These fixtures mock the installer and systemd. The VM covers the live HTTP readback.
+        printf '%s\n' 'print("v9.9.9")' > "$repo_dir/tools/manager_dashboard_version.py"
         cp "{REPO_ROOT / 'tools' / 'load_deployment_profile.sh'}" "$repo_dir/tools/load_deployment_profile.sh"
         cat > "$repo_dir/deployment.defaults" <<'EOF'
 MDS_DEFAULT_MAVLINK_MANAGEMENT_MODE=fleet-merge
@@ -2818,6 +2822,10 @@ def test_reconcile_mavlink_runtime_updates_existing_runtime_with_safe_directory(
         install_dir="$tmpdir/ma"
         mkdir -p "$repo_dir/tools" "$install_dir/.git" "$install_dir/lib"
         cp "{RECONCILE_MAVLINK_SCRIPT}" "$repo_dir/tools/reconcile_mavlink_runtime.sh"
+        mkdir -p "$repo_dir/tools/mds_init_lib"
+        cp "{REPO_ROOT / 'tools/mds_init_lib/manager_dashboard.sh'}" "$repo_dir/tools/mds_init_lib/"
+        # These fixtures mock the installer and systemd. The VM covers the live HTTP readback.
+        printf '%s\n' 'print("v9.9.9")' > "$repo_dir/tools/manager_dashboard_version.py"
         cp "{REPO_ROOT / 'tools' / 'load_deployment_profile.sh'}" "$repo_dir/tools/load_deployment_profile.sh"
         cat > "$repo_dir/deployment.defaults" <<EOF
 MDS_DEFAULT_MAVLINK_MANAGEMENT_MODE=fleet-merge
@@ -2873,6 +2881,10 @@ def test_reconcile_mavlink_runtime_warns_but_succeeds_without_router_config():
         repo_dir="$tmpdir/repo"
         mkdir -p "$repo_dir/tools"
         cp "{RECONCILE_MAVLINK_SCRIPT}" "$repo_dir/tools/reconcile_mavlink_runtime.sh"
+        mkdir -p "$repo_dir/tools/mds_init_lib"
+        cp "{REPO_ROOT / 'tools/mds_init_lib/manager_dashboard.sh'}" "$repo_dir/tools/mds_init_lib/"
+        # These fixtures mock the installer and systemd. The VM covers the live HTTP readback.
+        printf '%s\n' 'print("v9.9.9")' > "$repo_dir/tools/manager_dashboard_version.py"
         cp "{REPO_ROOT / 'tools' / 'load_deployment_profile.sh'}" "$repo_dir/tools/load_deployment_profile.sh"
         cat > "$repo_dir/deployment.defaults" <<'EOF'
 MDS_DEFAULT_MAVLINK_MANAGEMENT_MODE=fleet-merge
@@ -2954,6 +2966,8 @@ runtime_present=true
 router_binary=present
 router_service=active
 dashboard_service=active
+ref=v3.1.1
+dashboard_version=v3.1.1
 skip_dashboard=false
 EOF
                 return 0
@@ -2964,6 +2978,18 @@ EOF
         """
     )
 
+    assert result.returncode == 0, result.stderr
+
+
+def test_git_sync_warning_cannot_be_promoted_by_a_stale_or_unconfirmed_dashboard():
+    result = run_bash(
+        f'''source "{GIT_SYNC_SCRIPT}"
+        base=$'ref=v3.1.1\nconfig_hash_match=true\nskip_dashboard=false'
+        ! managed_dashboard_report_matches "$base" || exit 1
+        ! managed_dashboard_report_matches "$base"$'\ndashboard_version=v3.0.10' || exit 1
+        managed_dashboard_report_matches "$base"$'\ndashboard_version=v3.1.1'
+        '''
+    )
     assert result.returncode == 0, result.stderr
 
 
@@ -2982,6 +3008,8 @@ runtime_present=true
 router_binary=present
 router_service=active
 dashboard_service=active
+ref=v3.1.1
+dashboard_version=v3.1.1
 skip_dashboard=false
 EOS
 fi
@@ -3011,6 +3039,8 @@ runtime_present=true
 router_binary=present
 router_service=active
 dashboard_service=active
+ref=v3.1.1
+dashboard_version=v3.1.1
 skip_dashboard=false
 EOF
                 return 0

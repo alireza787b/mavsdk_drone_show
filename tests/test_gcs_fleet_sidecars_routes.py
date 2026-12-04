@@ -70,6 +70,16 @@ def test_fleet_sidecar_table_uses_last_known_runtime(monkeypatch, tmp_path):
     assert row["presence"]["state"] == "online"
 
 
+def test_requested_ref_never_substitutes_for_running_dashboard(monkeypatch, tmp_path):
+    runtime = {"ref": "v2.2.4", "installed_ref": "v2.2.4", "dashboard_version": "v2.1.14"}
+    client = _client(_make_deps(tmp_path, runtime), monkeypatch)
+    url = "/api/v1/fleet/sidecars/smart-wifi-manager"
+    row = client.get(url).json()["rows"][0]
+    assert (row["requested_ref"], row["dashboard_version"]) == ("v2.2.4", "v2.1.14")
+    del runtime["dashboard_version"]
+    assert client.get(url).json()["rows"][0]["dashboard_version"] is None
+
+
 def test_fleet_sidecar_baseline_is_redacted(monkeypatch, tmp_path):
     baseline = tmp_path / "deployment/connectivity/smart-wifi-manager/profile.json"
     baseline.parent.mkdir(parents=True)

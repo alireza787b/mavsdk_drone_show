@@ -430,7 +430,9 @@ def _build_sidecar_table(deps: Any, sidecar: str) -> dict[str, Any]:
                 or runtime.get("router_service_status")
                 or runtime.get("status")
                 or ("unreachable" if not runtime else "unknown"),
-                "installed_ref": runtime.get("installed_ref") or runtime.get("ref"),
+                "installed_ref": runtime.get("installed_ref"),
+                "requested_ref": runtime.get("ref"),
+                "dashboard_version": runtime.get("dashboard_version"),
                 "mode": station_mode or reported_mode or definition["default_mode"],
                 "station_policy_mode": station_mode,
                 "reported_policy_mode": reported_mode,

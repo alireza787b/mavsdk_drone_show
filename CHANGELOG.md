@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Fleet Ops reports the requested and running management dashboard versions. Interrupted Wi-Fi and MAVLink dashboard upgrades remain pending for retry.
+
 - Document routine MDS mission control, confirmed cancellation before planned RC handover, and independent urgent pilot takeover; retain the unresolved native race and acceptance limits.
 
 - Observed follower takeover immediately stops primed and active SDK senders. Durable node command identities prevent re-execution after restart; Managed Return retains its request through navigation and reports zero-RTL failures per aircraft. Native pilot retention against an already-transmitted mode request remains unverified for flight and requires PX4 integration review.

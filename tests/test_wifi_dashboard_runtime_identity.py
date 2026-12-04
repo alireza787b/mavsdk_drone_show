@@ -23,6 +23,7 @@ def test_dashboard_identity_controls_skip_repair_and_success(tmp_path, initial_m
     local = tmp_path/'local.env'
     local.write_text(f'MDS_CONNECTIVITY_BACKEND=smart-wifi-manager\nMDS_SMART_WIFI_MANAGER_INSTALL_DIR={sidecar}\nMDS_SMART_WIFI_MANAGER_DASHBOARD_LISTEN=0.0.0.0:19080\n')
     scripts = {
+        repo/'tools/manager_dashboard_version.py': 'print("v9.9.9")\n',
         fakebin/'git': '''#!/bin/bash
 printf '%s\n' "$*" >> "$TMPDIR/git-calls"
 case "$*" in

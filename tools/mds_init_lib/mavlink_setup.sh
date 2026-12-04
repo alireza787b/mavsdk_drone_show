@@ -482,27 +482,8 @@ ensure_mavlink_dashboard_managed() {
         return 0
     fi
 
-    if [[ -f "${MAVLINK_ANYWHERE_DIR}/lib/dashboard.sh" ]]; then
-        (
-            cd "${MAVLINK_ANYWHERE_DIR}"
-            # shellcheck disable=SC1091
-            source "./lib/dashboard.sh"
-            install_dashboard_binary "${repo_ref}" || true
-            setup_dashboard_service "${dashboard_listen}"
-        )
-        return $?
-    fi
-
-    if [[ -x "${MAVLINK_ANYWHERE_DIR}/configure_mavlink_router.sh" ]]; then
-        (
-            cd "${MAVLINK_ANYWHERE_DIR}"
-            ./configure_mavlink_router.sh --install-dashboard --dashboard-listen "${dashboard_listen}"
-        )
-        return $?
-    fi
-
-    log_warn "mavlink-anywhere dashboard helper not found in ${MAVLINK_ANYWHERE_DIR}"
-    return 1
+    source "$(dirname "${BASH_SOURCE[0]}")/manager_dashboard.sh" || return 1
+    mds_install_router_dashboard "$MAVLINK_ANYWHERE_DIR" "$repo_ref" "$dashboard_listen"
 }
 
 # Clone or update mavlink-anywhere repository
@@ -631,7 +612,10 @@ verify_mavlink_service() {
     log_success "mavlink-router service is running"
 
     if is_mavlink_fleet_managed_mode "${MAVLINK_MANAGEMENT_MODE}"; then
-        ensure_mavlink_dashboard_managed || log_warn "Managed mavlink-anywhere dashboard reconcile did not complete cleanly"
+        ensure_mavlink_dashboard_managed || {
+            log_error "Managed MAVLink dashboard update incomplete"
+            return 1
+        }
         persist_mavlink_local_env
     fi
 

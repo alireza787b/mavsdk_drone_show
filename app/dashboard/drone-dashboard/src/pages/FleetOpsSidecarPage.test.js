@@ -42,7 +42,9 @@ const wifiTable = {
       ip: '198.51.100.11',
       presence: { state: 'online', age_seconds: 1 },
       service_state: 'active',
-      installed_ref: 'v2.1.11',
+      installed_ref: 'v2.2.4',
+      requested_ref: 'v2.2.4',
+      dashboard_version: 'v2.1.11',
       mode: 'fleet-merge',
       station_policy_mode: 'fleet-merge',
       reported_policy_mode: 'observe',
@@ -194,6 +196,8 @@ describe('FleetOpsSidecarPage', () => {
     expect(screen.getByText('Pos ID')).toBeInTheDocument();
     expect(screen.getByText('HW ID')).toBeInTheDocument();
     const details = within(screen.getByRole('dialog'));
+    expect(details.getByText('v2.1.11')).toBeInTheDocument();
+    expect(details.getByText('v2.2.4')).toBeInTheDocument();
     expect(details.getByText('Station policy')).toBeInTheDocument();
     expect(details.getByText('Keep aircraft additions')).toBeInTheDocument();
     expect(details.getByText('Last companion report')).toBeInTheDocument();

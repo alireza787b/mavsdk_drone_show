@@ -358,8 +358,12 @@ smart_wifi_dashboard_version_matches() {
     [[ "${MDS_SMART_WIFI_MANAGER_SKIP_DASHBOARD:-false}" == "true" ]] && return 0
     # Older/custom sidecars without this capability keep their existing path.
     [[ -x "${checker}" ]] || return 0
+    local ref
+    ref="$(resolve_smart_wifi_ref)"
+    python3 "${SCRIPT_DIR}/manager_dashboard_version.py" "$listen" /api/meta \
+        "${install_dir}/build/smart-wifi-manager-dashboard" "$ref" >/dev/null || return 1
     SMART_WIFI_MANAGER_DASHBOARD_URL="http://127.0.0.1:${listen##*:}/api/meta" \
-    SMART_WIFI_MANAGER_DASHBOARD_BINARY="${install_dir}/build/smart-wifi-manager-dashboard" \
+        SMART_WIFI_MANAGER_DASHBOARD_BINARY="${install_dir}/build/smart-wifi-manager-dashboard" \
         "${checker}" >/dev/null 2>&1
 }
 
@@ -387,8 +391,7 @@ ensure_smart_wifi_manager_runtime() {
             smart_wifi_git remote set-url origin "${repo_url}" >/dev/null 2>&1
             if smart_wifi_git fetch --depth 1 --tags origin "${repo_ref}" >/dev/null 2>&1; then
                 smart_wifi_git checkout -f FETCH_HEAD >/dev/null 2>&1 || return 1
-            elif [[ "$paths_match" == "true" && -x "${install_dir}/configure_smart_wifi_manager.sh" ]] && smart_wifi_dashboard_version_matches; then
-                log WARN "Smart Wi-Fi Manager runtime fetch failed; continuing with existing local runtime"
+            elif [[ "$current_ref" == "$repo_ref" && "$paths_match" == "true" ]] && smart_wifi_dashboard_version_matches; then
                 return 0
             else
                 return 1
@@ -411,10 +414,13 @@ ensure_smart_wifi_manager_runtime() {
     fi
 
     (cd "${install_dir}" && bash ./install.sh "${install_args[@]}" >/dev/null 2>&1) || return 1
-    if ! smart_wifi_dashboard_version_matches; then
-        log ERROR "Smart Wi-Fi dashboard version is not verified after installation"
-        return 1
-    fi
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        smart_wifi_dashboard_version_matches && return 0
+        [[ "$attempt" == 5 ]] || sleep 0.25
+    done
+    log ERROR "Smart Wi-Fi dashboard version is not verified after installation"
+    return 1
 }
 
 apply_smart_wifi_manager() {
@@ -528,6 +534,12 @@ show_status() {
 
         echo "repo_url=$(resolve_smart_wifi_repo_url)"
         echo "ref=$(resolve_smart_wifi_ref)"
+        if [[ -d "${MDS_SMART_WIFI_MANAGER_INSTALL_DIR:-/opt/smart-wifi-manager}/.git" ]]; then
+            echo "installed_ref=$(smart_wifi_git describe --tags --exact-match HEAD 2>/dev/null || smart_wifi_git rev-parse --short HEAD 2>/dev/null)"
+            if [[ "${MDS_SMART_WIFI_MANAGER_SKIP_DASHBOARD:-false}" != "true" ]]; then
+                echo "dashboard_version=$(python3 "${SCRIPT_DIR}/manager_dashboard_version.py" "${MDS_SMART_WIFI_MANAGER_DASHBOARD_LISTEN:-127.0.0.1:9080}" /api/meta || true)"
+            fi
+        fi
         echo "install_dir=${MDS_SMART_WIFI_MANAGER_INSTALL_DIR:-/opt/smart-wifi-manager}"
         echo "mode=${mode}"
         echo "config_path=${config_path}"

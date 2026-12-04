@@ -535,6 +535,7 @@ class DroneManagedMavlinkRuntimeResponse(BaseModel):
     repo_url: str
     ref: str
     installed_ref: Optional[str] = None
+    dashboard_version: Optional[str] = None
     repo_web_url: Optional[str] = None
     install_dir: str
     install_dir_present: bool
@@ -565,6 +566,7 @@ class DroneManagedConnectivityRuntimeResponse(BaseModel):
     repo_url: str
     ref: str
     installed_ref: Optional[str] = None
+    dashboard_version: Optional[str] = None
     repo_web_url: Optional[str] = None
     install_dir: str
     install_dir_present: bool

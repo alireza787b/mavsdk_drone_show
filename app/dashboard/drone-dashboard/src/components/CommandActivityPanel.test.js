@@ -44,6 +44,24 @@ beforeEach(() => {
   provide([]);
 });
 
+test('an open receipt keeps its details and keyboard focus when its stage changes', () => {
+  provide([snapshot()]);
+  const view = renderPanel();
+  openActivity();
+  const summary = screen.getByText('Aircraft & details');
+  summary.closest('details').open = true;
+  summary.focus();
+
+  provide([snapshot({ phase: 'terminal', outcome: 'completed' })]);
+  view.rerender(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <CommandActivityPanel />
+  </MemoryRouter>);
+  expect(screen.getByText('Aircraft & details')).toBe(summary);
+  expect(summary.closest('details')).toHaveAttribute('open');
+  expect(summary).toHaveFocus();
+});
+
+
 test('empty activity remains available without polling or creating commands', () => {
   renderPanel();
 

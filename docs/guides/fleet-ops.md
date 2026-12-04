@@ -122,6 +122,11 @@ fleet endpoints when the node has synced a release that reports them. These are
 safe status fields; they do not contain Wi-Fi passwords, tokens, private keys,
 secret-file paths, or raw profile bodies.
 
+In **Technical details**, **Requested version** shows the release the station asked for.
+**Dashboard version** shows the last version reported by the running Wi-Fi or MAVLink
+dashboard. **Unconfirmed** means MDS has no such report. An interrupted update can
+leave the previous dashboard serving. Retry the update and check the reported version.
+
 ### Connectivity
 
 If the fleet policy sets connectivity backend to `none`, Smart Wi-Fi Manager is

@@ -1082,6 +1082,15 @@ runtime_status_output() {
     sudo "${reconcile_script}" status 2>/dev/null || "${reconcile_script}" status 2>/dev/null || true
 }
 
+managed_dashboard_report_matches() {
+    local status_text="$1" requested running
+    [[ "$(status_value "$status_text" skip_dashboard)" == "true" ]] && return 0
+    requested="$(status_value "$status_text" ref)"
+    running="$(status_value "$status_text" dashboard_version)"
+    [[ -n "$requested" && -n "$running" ]] || return 1
+    [[ ! "$requested" =~ ^v?[0-9]+\.[0-9]+\. || "${requested#v}" == "${running#v}" ]]
+}
+
 connectivity_runtime_currently_healthy() {
     local reconcile_script="$1"
     local status_text backend config_match service_status
@@ -1093,9 +1102,10 @@ connectivity_runtime_currently_healthy() {
         smart-wifi-manager)
             config_match="$(status_value "${status_text}" "config_hash_match")"
             service_status="$(status_value "${status_text}" "service_status")"
-            [[ "${config_match}" == "true" ]] && [[ "${service_status}" == "active" || "${service_status}" == "enabled" ]]
+            managed_dashboard_report_matches "$status_text" &&
+                [[ "${config_match}" == "true" && ( "${service_status}" == "active" || "${service_status}" == "enabled" ) ]]
             ;;
-        none|manual|"")
+        none|manual)
             return 0
             ;;
         *)
@@ -1133,7 +1143,7 @@ mavlink_runtime_currently_healthy() {
         return 0
     fi
 
-    [[ "${dashboard_service}" == "active" || "${dashboard_service}" == "enabled" ]]
+    [[ "${dashboard_service}" == "active" ]] && managed_dashboard_report_matches "$status_text"
 }
 
 check_mavlink_runtime_updates() {

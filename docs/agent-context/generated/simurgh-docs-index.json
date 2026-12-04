@@ -3515,7 +3515,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "0979235d4b7f7e46af83d8cf0f4bf882a20e76b1181d3ed9d2a11c5f19c83cfb",
+      "content_hash": "f26fcdc9000958aafcfd56a2c8bc63978613b17fbd1e6d08cb1da8d24d4760a6",
       "heading": "MAVLink",
       "id": "mds.fleet_ops:007-01-mavlink",
       "links": [],
@@ -3528,7 +3528,7 @@
         "fleet",
         "operations"
       ],
-      "text": "### MAVLink\n\nFor real nodes, this reports managed `mavlink-anywhere` posture when the node\nprovides it. For SITL, managed `mavlink-anywhere` is not expected because SITL\ncontainers use embedded `mavlink-routerd`.\n\nFleet Ops treats `config_hash_match=false` as sidecar drift even when the\nrouter service is active. That means the service may be running, but the last\nrecorded reconcile does not match the current desired sidecar ownership inputs.\nThe node also reports normalized sidecar contract fields when available:\n`tool`, `mode`, `service_state`, `installed_ref`, `desired_hash`,\n`applied_hash`, `local_hash`, `drift_state`, `profile_summary`, and\n`last_apply_result`. Detail dialogs show sanitized MAVLink input sources and\nfleet endpoints when the node has synced a release that reports them. These are\nsafe status fields; they do not contain Wi-Fi passwords, tokens, private keys,\nsecret-file paths, or raw profile bodies.",
+      "text": "### MAVLink\n\nFor real nodes, this reports managed `mavlink-anywhere` posture when the node\nprovides it. For SITL, managed `mavlink-anywhere` is not expected because SITL\ncontainers use embedded `mavlink-routerd`.\n\nFleet Ops treats `config_hash_match=false` as sidecar drift even when the\nrouter service is active. That means the service may be running, but the last\nrecorded reconcile does not match the current desired sidecar ownership inputs.\nThe node also reports normalized sidecar contract fields when available:\n`tool`, `mode`, `service_state`, `installed_ref`, `desired_hash`,\n`applied_hash`, `local_hash`, `drift_state`, `profile_summary`, and\n`last_apply_result`. Detail dialogs show sanitized MAVLink input sources and\nfleet endpoints when the node has synced a release that reports them. These are\nsafe status fields; they do not contain Wi-Fi passwords, tokens, private keys,\nsecret-file paths, or raw profile bodies.\n\nIn **Technical details**, **Requested version** shows the release the station asked for.\n**Dashboard version** shows the last version reported by the running Wi-Fi or MAVLink\ndashboard. **Unconfirmed** means MDS has no such report. An interrupted update can\nleave the previous dashboard serving. Retry the update and check the reported version.",
       "title": "Fleet Ops guide"
     },
     {
@@ -18637,7 +18637,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "chunk_count": 13,
-      "content_hash": "274f45d214555205db10505f8418200f9f5159f01d266a004c358ccd7ed70fe5",
+      "content_hash": "ca7aa2a6d0b60b12a6c1e51165ac751eeda582be47f253a20cafad1d62db5d70",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",

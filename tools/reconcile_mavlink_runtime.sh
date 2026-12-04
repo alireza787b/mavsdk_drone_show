@@ -122,8 +122,12 @@ dashboard_ready() {
         return 1
     fi
 
-    systemctl is-enabled --quiet mavlink-anywhere-dashboard.service 2>/dev/null || \
-        [[ -f /etc/systemd/system/mavlink-anywhere-dashboard.service ]]
+    source "${SCRIPT_DIR}/mds_init_lib/manager_dashboard.sh" || return 1
+    mds_router_dashboard_current "$install_dir" "$(resolve_repo_ref)" "$(resolve_dashboard_listen)"
+}
+
+reported_dashboard_version() {
+    python3 "${SCRIPT_DIR}/manager_dashboard_version.py" "$(resolve_dashboard_listen)" /api/v1/status
 }
 
 mavlink_hash_input() {
@@ -148,9 +152,9 @@ ensure_runtime_checkout() {
 
     if [[ -d "${install_dir}/.git" ]]; then
         log INFO "Syncing managed mavlink-anywhere runtime (${repo_ref})"
-        runtime_git remote set-url origin "${repo_url}" >/dev/null 2>&1
-        runtime_git fetch --depth 1 origin "${repo_ref}" >/dev/null 2>&1
-        runtime_git checkout -f FETCH_HEAD >/dev/null 2>&1
+        runtime_git remote set-url origin "${repo_url}" >/dev/null 2>&1 || return 1
+        runtime_git fetch --depth 1 origin "${repo_ref}" >/dev/null 2>&1 || return 1
+        runtime_git checkout -f FETCH_HEAD >/dev/null 2>&1 || return 1
         return 0
     fi
 
@@ -192,26 +196,8 @@ ensure_dashboard_runtime() {
         return 0
     fi
 
-    if [[ -f "${install_dir}/lib/dashboard.sh" ]]; then
-        log INFO "Reconciling managed mavlink-anywhere dashboard (${repo_ref})"
-        (
-            cd "${install_dir}"
-            # shellcheck disable=SC1091
-            source "./lib/dashboard.sh"
-            install_dashboard_binary "${repo_ref}" || true
-            setup_dashboard_service "${dashboard_listen}"
-        )
-        return $?
-    fi
-
-    if [[ -x "${install_dir}/configure_mavlink_router.sh" ]]; then
-        log INFO "Installing/updating managed mavlink-anywhere dashboard"
-        (cd "${install_dir}" && bash ./configure_mavlink_router.sh --install-dashboard --dashboard-listen "${dashboard_listen}")
-        return $?
-    fi
-
-    log ERROR "No dashboard helper found in ${install_dir}"
-    return 1
+    source "${SCRIPT_DIR}/mds_init_lib/manager_dashboard.sh" || return 1
+    mds_install_router_dashboard "$install_dir" "$repo_ref" "$dashboard_listen"
 }
 
 apply_runtime() {
@@ -235,7 +221,10 @@ apply_runtime() {
 
     ensure_runtime_checkout || return 1
     install_router_if_needed || return 1
-    ensure_dashboard_runtime || log WARN "Managed dashboard reconcile did not complete cleanly"
+    ensure_dashboard_runtime || {
+        log ERROR "Dashboard update incomplete. Retry to apply the requested version."
+        return 1
+    }
 
     if [[ ! -f "${ROUTER_CONFIG_FILE}" ]]; then
         log WARN "Managed mavlink-anywhere runtime is installed, but ${ROUTER_CONFIG_FILE} is missing"
@@ -258,6 +247,12 @@ show_status() {
     echo "mode=${mode}"
     echo "repo_url=$(resolve_repo_url)"
     echo "ref=$(resolve_repo_ref)"
+    if runtime_present; then
+        echo "installed_ref=$(runtime_git describe --tags --exact-match HEAD 2>/dev/null || runtime_git rev-parse --short HEAD 2>/dev/null)"
+        if [[ "$(resolve_skip_dashboard)" != "true" ]]; then
+            echo "dashboard_version=$(reported_dashboard_version || true)"
+        fi
+    fi
     echo "install_dir=$(resolve_install_dir)"
     echo "dashboard_listen=$(resolve_dashboard_listen)"
     echo "skip_dashboard=$(resolve_skip_dashboard)"
