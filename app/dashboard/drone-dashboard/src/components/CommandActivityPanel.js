@@ -97,6 +97,9 @@ export default function CommandActivityPanel({ className = '' }) {
                 <summary>Aircraft & details{issueCount > 0 ? ` · ${issueCount} affected` : ''}</summary>
                 <p>Targets: {ids.length ? ids.join(', ') : 'Not reported'}</p>
                 <p>Command: <code>{monitor.commandId}</code></p>
+                {ids.filter(id => typeof monitor.supersededBy?.[id] === 'string').map(id => <p key={id}>
+                  H{id} · Newer request <code>{monitor.supersededBy[id]}</code> · delivery unconfirmed by this record
+                </p>)}
                 {monitor.progress?.message && <p>{monitor.progress.message}</p>}
                 {monitor.lateEvidence?.message && monitor.lateEvidence.message !== monitor.progress?.message
                   && <p>{monitor.lateEvidence.message}</p>}

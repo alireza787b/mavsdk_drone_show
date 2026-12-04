@@ -1,5 +1,5 @@
 {
-  "chunk_count": 896,
+  "chunk_count": 897,
   "chunks": [
     {
       "audience": "developer",
@@ -7363,7 +7363,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "e28092c03c1473fbd8746364d3b965c766e08867145b41050de8c5fbf93851ec",
+      "content_hash": "b6d17e04447e1ce6c8087b8179e11c489c6020ed8f6c375eb934875ca5935db2",
       "heading": "Runtime and return APIs",
       "id": "mds.gcs_api:020-03-runtime-and-return-apis",
       "links": [],
@@ -7376,7 +7376,26 @@
         "api",
         "gcs"
       ],
-      "text": "`GET /api/v1/commands/lookup?idempotency_key=...` performs read-only receipt\nrecovery (200 existing `CommandSubmissionReceipt`, 404 absent). It never\ncreates or dispatches a command. An absent receipt is not proof that an\nin-flight request cannot arrive; the UI retains the original identity and\nrequires fresh review plus explicit confirmation to submit again. Ambiguous\n5xx/invalid receipts remain unresolved unless nondispatch is authoritative.\n\n- `POST /api/v1/swarm/runtime/sequential-return`: start or recover an idempotent\n interval-based return queue (202). Body: `target_drone_ids` in dispatch order,\n `delay_sec` (default 10, 1–300 seconds), `idempotency_key`.\n- `GET /api/v1/swarm/runtime/sequential-return`: latest queue, or `null`.\n- `GET /api/v1/swarm/runtime/sequential-return/{return_id}`: queue status.\n- `POST /api/v1/swarm/runtime/sequential-return/{return_id}/cancel`: cancel\n commands not yet issued; already-issued commands continue.\n\nOne queue runs at a time. Reusing a key with different order/delay returns 409.\nTargets are explicit, not implicitly expanded to the cluster. Returning a source\nwhile omitting its tracked pending/active Smart Swarm followers returns 409 before\nHold; the check repeats before each RTL. Include those followers or explicitly\nstop them first. The check uses tracked session topology and matching native\ncontrol-release evidence, not just a failed/missing execution receipt; it is not\ncollision avoidance or authority over external/untracked controllers. If initial\nHold fails, the status identifies unavailable/rejected targets and reports that\nno RTL commands were sent. An uncertain RTL submission is not labelled unsent.\nHold and per-aircraft RTL use the canonical command lifecycle; their command IDs\nare returned in `hold_command_id` and `commands`. Queue states are `holding`,\n`dispatching`, `waiting`, `dispatched`, `cancelled`, `interrupted`, `failed`.\n`dispatched` means RTL commands started, not landings completed. GCS restarts\nnever resume pending dispatches. See [operator semantics](../features/smart-swarm.md#sequential-return).",
+      "text": "`GET /api/v1/commands/lookup?idempotency_key=...` performs read-only receipt\nrecovery (200 existing `CommandSubmissionReceipt`, 404 absent). It never\ncreates or dispatches a command. An absent receipt is not proof that an\nin-flight request cannot arrive; the UI retains the original identity and\nrequires fresh review plus explicit confirmation to submit again. Ambiguous\n5xx/invalid receipts remain unresolved unless nondispatch is authoritative.\n\n- `POST /api/v1/swarm/runtime/sequential-return`: start or recover an idempotent\n interval-based return queue (202). Body: `target_drone_ids` in dispatch order,\n `delay_sec` (default 10, 1–300 seconds), `idempotency_key`.\n- `GET /api/v1/swarm/runtime/sequential-return`: latest queue, or `null`. Optional\n `idempotency_key` queries the matching retained request or returns 404; this\n lookup never submits or resumes an action.\n- `GET /api/v1/swarm/runtime/sequential-return/{return_id}`: queue status.\n- `POST /api/v1/swarm/runtime/sequential-return/{return_id}/cancel`: cancel\n commands not yet issued; already-issued commands continue.",
+      "title": "GCS API server guide"
+    },
+    {
+      "audience": "developer",
+      "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
+      "content_hash": "fa7e535bbeb714586d70584c4de8c84459d72e4124df0033b5eacf5bbb34d861",
+      "heading": "Runtime and return APIs",
+      "id": "mds.gcs_api:020-04-runtime-and-return-apis",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/apis/gcs-api-server.md",
+      "resource_id": "mds.gcs_api",
+      "route_hint": null,
+      "summary": "GCS API surface and integration guide.",
+      "tags": [
+        "api",
+        "gcs"
+      ],
+      "text": "One queue runs at a time. Reusing a key with different order/delay returns 409.\nTargets are explicit, not implicitly expanded to the cluster. Returning a source\nwhile omitting its tracked pending/active Smart Swarm followers returns 409 before\nHold; the check repeats before each RTL. Include those followers or explicitly\nstop them first. The check uses tracked session topology and matching native\ncontrol-release evidence, not just a failed/missing execution receipt; it is not\ncollision avoidance or authority over external/untracked controllers. If initial\nHold fails, the status identifies unavailable/rejected targets and reports that\nno RTL commands were sent. An uncertain RTL submission is not labelled unsent.\n`hold_confirmation.delivery_at_stop` preserves each aircraft’s delivery evidence\nwhen the sequence stopped. Later Hold receipts do not rewrite that result.\nThe command status `superseded_by` map names newer per-aircraft GCS intent; it\ndoes not prove delivery to an unreachable target or native control transfer.\nHold and per-aircraft RTL use the canonical command lifecycle; their command IDs\nare returned in `hold_command_id` and `commands`. Queue states are `holding`,\n`dispatching`, `waiting`, `dispatched`, `cancelled`, `interrupted`, `failed`.\n`dispatched` means RTL commands started, not landings completed. GCS restarts\nnever resume pending dispatches. See [operator semantics](../features/smart-swarm.md#sequential-return).",
       "title": "GCS API server guide"
     },
     {
@@ -17844,8 +17863,8 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "chunk_count": 169,
-      "content_hash": "88da7a852c6dc22393612b4b51cce3ebb261d6a16b6a0da67c135682dab88055",
+      "chunk_count": 170,
+      "content_hash": "36561874be8bd1bb2dd58d00fa18e647672253f629bfffd6574d0eefc7a62dac",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",

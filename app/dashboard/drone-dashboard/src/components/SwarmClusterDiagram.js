@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import { FaRulerVertical } from 'react-icons/fa';
 import { memberLabel } from '../utilities/swarmOperationModel';
 import { swarmDiagramRows } from '../utilities/swarmDiagramModel';
@@ -20,21 +21,33 @@ export default function SwarmClusterDiagram({ members, selectedId, onSelect, sta
       const height = heightStatuses[id];
       const dirty = dirtyIds.includes(id);
       const heightDescriptionId = height ? `${diagramId}-height-${id}` : undefined;
+      const statusDescriptionId = status ? `${diagramId}-status-${id}` : undefined;
       const linkDescriptionId = leader ? undefined : `${diagramId}-link-${id}`;
-      return <li key={id} className={depth ? 'swarm-diagram__branch' : 'swarm-diagram__root'}
+      return <SwarmDiagramNode key={id} {...{ member, depth, leader, relay, status, height, dirty,
+        heightDescriptionId, statusDescriptionId, linkDescriptionId, onSelect }} observation={links[id]} selected={selectedId === id} />;
+    })}
+  </ul>;
+}
+
+
+function SwarmDiagramNode({ member: currentMember, status: currentStatus, observation: currentObservation,
+  depth, leader, relay, height, dirty, heightDescriptionId, statusDescriptionId, linkDescriptionId, onSelect, selected }) {
+  const { value: display } = useBriefLossGrace({ member: currentMember, status: currentStatus, observation: currentObservation },
+    currentMember.available === false, String(currentMember.hw_id));
+  const { member, status, observation } = display;
+  const id = String(currentMember.hw_id);
+  return <li className={depth ? 'swarm-diagram__branch' : 'swarm-diagram__root'}
         style={{ '--swarm-depth': Math.min(depth, 5) }}>
-        <button type="button" className={`swarm-diagram__node ${selectedId === id ? 'is-selected' : ''}`}
-          aria-pressed={selectedId === id} aria-describedby={[heightDescriptionId, linkDescriptionId].filter(Boolean).join(' ') || undefined} aria-label={`${memberLabel(member)}${dirty ? ', unsaved changes' : ''}`}
+        <button type="button" className={`swarm-diagram__node ${selected ? 'is-selected' : ''}`}
+          aria-pressed={selected} aria-describedby={[heightDescriptionId, linkDescriptionId].filter(Boolean).join(' ') || undefined} aria-label={`${memberLabel(member)}${dirty ? ', unsaved changes' : ''}`}
           onClick={() => onSelect(id)}>
           <span className="swarm-diagram__identity"><strong>{memberLabel(member)}</strong>
             <span>{leader ? 'Leader' : relay ? 'Follower · relay' : 'Follower'}{dirty && <span aria-label="Unsaved changes"> *</span>}</span>
           </span>
-          {!leader && <LeaderLinkMark id={linkDescriptionId} follow={member.follow} observation={links[id]} />}
+          {!leader && <LeaderLinkMark id={linkDescriptionId} follow={member.follow} observation={observation} />}
           {height && <><span className={`swarm-diagram__height is-${height.tone}`} title={height.ariaLabel} aria-hidden="true"><FaRulerVertical /> <b>{height.symbol}</b></span>
             <span id={heightDescriptionId} className="swarm-visually-hidden">{height.ariaLabel}</span></>}
-          {status && <span className={`swarm-diagram__state is-${status.tone}`}><span aria-hidden="true">{status.symbol}</span> {status.label}</span>}
+          {status && <span id={statusDescriptionId} className={`swarm-diagram__state is-${status.tone}`}><span aria-hidden="true">{status.symbol}</span> {status.label}</span>}
         </button>
       </li>;
-    })}
-  </ul>;
 }

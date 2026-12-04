@@ -636,6 +636,13 @@ def cleanup_async_tasks():
 
 
 @pytest.fixture(autouse=True)
+def isolate_node_command_history(tmp_path, monkeypatch):
+    """Restart tests share a path within a case, never the developer's node journal."""
+    monkeypatch.setattr("src.node_command_history.history_path",
+                        lambda hw_id: tmp_path / "node-commands" / f"{hw_id}.sqlite3")
+
+
+@pytest.fixture(autouse=True)
 def reset_runtime_env_preload_state():
     """Keep runtime-env preload state isolated across tests."""
     reset_deployment_profile_cache()

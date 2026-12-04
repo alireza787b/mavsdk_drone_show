@@ -107,7 +107,9 @@ test('fresh cards do not display ticking second counters; inspection shows the c
   render(<MemoryRouter><AircraftInspector item={model} onClose={jest.fn()} onAction={jest.fn()} onMove={jest.fn()} /></MemoryRouter>);
   expect(screen.getByText('192.0.2.7')).toBeInTheDocument();
   const age = screen.getByText('0s ago');
-  expect(age.closest('details')).not.toHaveAttribute('open');
+  expect(age.closest('details')).toBeNull();
+  expect(screen.getAllByText('Telemetry age')).toHaveLength(1);
+  expect(screen.queryByText('Height sample age')).not.toBeInTheDocument();
 });
 
 test.each([
@@ -219,4 +221,52 @@ test('inspector uses current model identity for every action and retains decoded
 test('a home-only observation is unavailable in the common elevation instrument', () => {
   tile(aircraft({ altitude_report: { display_m: 5, source: 'relative_home', label: 'REL' } }));
   expect(screen.getByLabelText('Altitude: Unknown')).toBeInTheDocument();
+});
+
+test.each([0, -2.5, 7.25])('inspector displays PX4 local altitude %s without common elevation and ages the cached sample', (value) => {
+  const data = { __runtimeClock: { receivedAtMs: NOW, referenceNowMs: NOW }, altitude_report: {
+    sources: { local_ned: { value_m: value, valid: true, fresh: true, age_ms: 1000, timing_status: 'known', label: 'LCL' } },
+  } };
+  const props = { item: aircraft(data), onClose: jest.fn(), onAction: jest.fn(), onMove: jest.fn() };
+  const { rerender } = render(<MemoryRouter><AircraftInspector {...props} /></MemoryRouter>);
+  const fact = label => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
+  expect(fact('Altitude')).toHaveTextContent('Unknown');
+  expect(fact('Local altitude (LCL)')).toHaveTextContent(`${value} m LCL`);
+  expect(fact('Local altitude (LCL)')).not.toHaveTextContent('last known');
+  expect(fact('Ground clearance')).toHaveTextContent('Unavailable');
+  rerender(<MemoryRouter><AircraftInspector {...props} item={aircraft(data, NOW + 2500)} /></MemoryRouter>);
+  expect(fact('Local altitude (LCL)')).toHaveTextContent(`${value} m LCL · last known`);
+  rerender(<MemoryRouter><AircraftInspector {...props} item={aircraft({ altitude_report: { sources: {} } })} /></MemoryRouter>);
+  expect(fact('Local altitude (LCL)')).toHaveTextContent('Unavailable');
+});
+
+test.each([
+  [{ fresh: false }, '2 m LCL · last known'],
+  [{ timing_status: 'future', age_ms: null }, '2 m LCL · last known'],
+  [{ timing_status: 'unknown', age_ms: null }, '2 m LCL · last known'],
+  [{ valid: false }, 'Unavailable'],
+  [{ value_m: null }, 'Unavailable'],
+  [{ value_m: false }, 'Unavailable'],
+])('inspector preserves local sample validity and timing (%j)', (sample, expected) => {
+  const model = aircraft({ altitude_report: { sources: {
+    local_ned: { value_m: 2, valid: true, fresh: true, age_ms: 0, timing_status: 'known', label: 'LCL', ...sample },
+    baro: { value_m: 20, valid: true, fresh: false, age_ms: 5000, label: 'BARO' },
+  } } });
+  render(<MemoryRouter><AircraftInspector item={model} onClose={jest.fn()} onAction={jest.fn()} onMove={jest.fn()} /></MemoryRouter>);
+  expect(screen.getByText('Local altitude (LCL)', { selector: 'dt' }).nextElementSibling).toHaveTextContent(expected);
+  expect(screen.getByText('BARO', { selector: 'dt' }).nextElementSibling).toHaveTextContent('20 m · last known');
+  expect(screen.queryByText(/at last report/)).not.toBeInTheDocument();
+  expect(screen.queryByText('LCL', { selector: 'dt' })).not.toBeInTheDocument();
+});
+
+
+test('inspection retains routine state in the display grace while native mode and raw age update', () => {
+  const prior = aircraft({ is_armed: true, landed_state: 2 });
+  const current = aircraft({ telemetry_available: false, flight_mode: 0x06040000 }, NOW + 1000);
+  current.presentation = prior;
+  render(<MemoryRouter><AircraftInspector item={current} onClose={jest.fn()} onAction={jest.fn()} onMove={jest.fn()} /></MemoryRouter>);
+  expect(screen.getByText('Live telemetry')).toBeInTheDocument();
+  expect(screen.getByText('Airborne', { selector: 'strong' })).toBeInTheDocument();
+  expect(screen.getByText('Telemetry age', { selector: 'dt' }).nextElementSibling).toHaveTextContent('1s ago');
+  expect(screen.getByText('Flight mode', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Land');
 });

@@ -245,6 +245,7 @@ async def test_legacy_stop_reports_current_evidence_without_inventing_history(tm
     assert 'hold_confirmation' not in job
     assert reported['hold_confirmation'] == dict(deadline_at_ms=6500, stopped_at_ms=None,
                                                   confirmed_at_stop=None, pending_at_stop=None,
+                                                  delivery_at_stop=None,
                                                   confirmed_now=['1'], pending_now=['2'])
 
 
@@ -464,14 +465,41 @@ async def test_routes_default_interval_and_retry(tmp_path, monkeypatch):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:
         route = "/api/v1/swarm/runtime/sequential-return"
         assert (await client.get(route)).json() is None
+        assert (await client.get(route, params={"idempotency_key": "missing"})).status_code == 404
         response = await client.post(route, json={"target_drone_ids": ["2", "1"], "idempotency_key": "api"})
         assert response.status_code == 202
         job = response.json()
+        recovered = await client.get(route, params={"idempotency_key": "api"})
+        assert recovered.json()["return_id"] == job["return_id"]
         assert job["delay_sec"] == 10
         detail = (await client.get(f"{route}/{job['return_id']}")).json()
         assert detail["target_drone_ids"] == ["2", "1"]
         assert detail["hold_confirmation"]["confirmed_at_stop"] is None
         assert (await client.post(f"{route}/{job['return_id']}/cancel")).json()["state"] == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_offline_delivery_at_stop_remains_historical_when_late_hold_arrives(tmp_path, monkeypatch):
+    service, calls, deps = make_service(tmp_path, monkeypatch)
+    tracker = deps.get_command_tracker()
+    now = int(time.time() * 1000)
+    status = {"status": "in_progress", "phase": "in_progress", "submitted_at": now,
+              "timeout_at": now + 60000, "executions": {"details": {}},
+              "acks": {"offline": 1, "details": {"1": {"category": "offline", "message": "unreachable"},
+                                                  "2": {"category": "accepted"}}}}
+    tracker.get_status.side_effect = lambda _: status
+    await service.start(request())
+    await service.task
+    stopped = service.latest()
+    assert len(calls) == 1 and not stopped["commands"]
+    assert stopped["hold_confirmation"]["delivery_at_stop"]["1"]["category"] == "offline"
+    status.update(status="completed", phase="terminal", executions={"details": {"1": {"success": True}, "2": {"success": True}}})
+    observed = await service.observe(service.latest())
+    assert observed["hold_confirmation"]["confirmed_now"] == ["2", "1"]
+    assert observed["hold_confirmation"]["delivery_at_stop"] == stopped["hold_confirmation"]["delivery_at_stop"]
+    assert observed["state"] == "failed" and observed["rtl_dispatched_count"] == 0
+    restored = SequentialReturnService(deps)
+    assert restored.lookup(request().idempotency_key)["hold_confirmation"]["delivery_at_stop"] == stopped["hold_confirmation"]["delivery_at_stop"]
 
 
 @pytest.mark.parametrize("changes", [

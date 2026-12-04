@@ -186,6 +186,31 @@ def test_idempotency_replay_after_restart_never_redispatches(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_supersession_names_only_covered_targets_and_late_success_stays_historical(tmp_path):
+    state_dir = str(tmp_path / "target-supersession")
+    tracker = CommandTracker(state_dir=state_dir)
+    old = await tracker.create_or_replay_command(mission_type=Mission.SMART_SWARM.value,
+        target_drones=["1", "2"], idempotency_key="old-start", request_fingerprint="start")
+    newer = await tracker.create_or_replay_command(mission_type=Mission.LAND.value,
+        target_drones=["2"], idempotency_key="new-land", request_fingerprint="land")
+    capabilities = await tracker.get_callback_capabilities(old.command_id)
+    await tracker.supersede_pending_flight_commands(newer.command_id, ["2"])
+    await tracker.record_ack(newer.command_id, "2", category="offline", message="unreachable")
+    await tracker.record_execution(old.command_id, "2", True, callback_capability=capabilities["2"])
+    status = await tracker.get_status(old.command_id)
+    assert status["superseded_by"] == {"2": newer.command_id}
+    assert status["target_drones"] == ["1", "2"]
+    assert status["phase"] == "terminal" and status["outcome"] == "superseded"
+    assert status["late_reports"]["executions"]["details"]["2"]["success"] is True
+    tracker.close()
+    restored = CommandTracker(state_dir=state_dir)
+    recovered = await restored.get_status(old.command_id)
+    assert recovered["superseded_by"] == status["superseded_by"]
+    assert recovered["outcome"] == "superseded"
+    restored.close()
+
+
+@pytest.mark.asyncio
 async def test_restart_mid_fanout_marks_only_missing_targets_delivery_unknown(tmp_path):
     state_dir = tmp_path / "command-state"
     first_tracker = CommandTracker(state_dir=str(state_dir))

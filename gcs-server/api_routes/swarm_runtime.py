@@ -46,9 +46,10 @@ def create_swarm_runtime_router(deps):
         return await start_cluster(deps, request)
 
     @router.get("/api/v1/swarm/runtime/sequential-return")
-    async def latest_return():
+    async def latest_return(idempotency_key: str | None = Query(default=None, min_length=1, max_length=200)):
         service = deps.sequential_return_service
-        return await service.observe(service.latest())
+        job = service.lookup(idempotency_key) if idempotency_key is not None else service.latest()
+        return await service.observe(job)
 
     @router.post("/api/v1/swarm/runtime/sequential-return", status_code=202)
     async def sequential_return(request: SequentialReturnRequest):
