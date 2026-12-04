@@ -22,14 +22,14 @@ If the icon is disabled or the URL does not open, check that the node reports
 device can reach the node over the local network or VPN.
 
 For direct field/VPN browser use, provision the sidecar's browser login once.
-MDS pins Smart Wi-Fi Manager **v2.1.14**, which supports browser login and the
+MDS pins Smart Wi-Fi Manager **v2.2.4**, which supports browser login and the
 bundled CSRF header. Port/firewall access alone does not authorize Save or Remove.
 
 On the grounded node, from its configured Smart Wi-Fi installation directory:
 
 ```bash
 sudo ./install.sh --dashboard-listen 0.0.0.0:9080 \
-  --dashboard-version v2.1.14 \
+  --dashboard-version v2.2.4 \
   --dashboard-auth-user field-operator --dashboard-auth-prompt
 ```
 
@@ -43,7 +43,7 @@ a duplicate MDS password store or security-mode switch.
 Reload the node dashboard, sign in and use its normal profile controls. Use an
 encrypted VPN such as NetBird or HTTPS: HTTP Basic login does not itself encrypt
 the transport. Keep known-good network profiles and another recovery path.
-See the [upstream board setup](https://github.com/alireza787b/smart-wifi-manager/blob/v2.1.14/docs/BOARD_SETUP.md).
+See the [upstream board setup](https://github.com/alireza787b/smart-wifi-manager/blob/v2.2.4/docs/BOARD_SETUP.md).
 
 An older dashboard or an unprovisioned remote login can still return:
 

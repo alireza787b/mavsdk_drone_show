@@ -6,6 +6,8 @@ applicable.
 
 **Observe** keeps the saved networks on the device. MDS sets the service to Observe before installation starts it. You can inspect the effective Wi-Fi configuration path and mode with the connectivity status command. A file supplied with `--smart-wifi-config` is an import source. The service uses its own private file, or the destination selected by `MDS_SMART_WIFI_MANAGER_CONFIG_FILE`.
 
+For an exact rollback, restore the pre-upgrade copies of both manager configurations and both dashboard environment files with their private permissions, then restart the services. Downgrading the packages alone can leave a dashboard listen-address entry written by the newer installer. Keep these backup files with the station credentials.
+
 ## Operator Model
 
 MDS treats networking as an optional node-side capability:
@@ -113,7 +115,7 @@ reporting `127.0.0.1:9080`; use SSH tunneling or change the listen address
 through the node-local env workflow.
 
 Remote Smart Wi-Fi dashboard mutation is intentionally authenticated. The pinned
-v2.1.14 supports normal browser login plus its bundled CSRF header; machine
+v2.2.4 supports normal browser login plus its bundled CSRF header; machine
 clients may use `SMART_WIFI_MANAGER_API_TOKEN`. MDS's node-local proxy uses
 loopback. Provision the sidecar browser login once using its own installer;
 MDS updates preserve that root-local authentication. Port access is not edit

@@ -222,7 +222,7 @@ MDS_GCS_IP=192.168.1.100
 
 # Keep mavlink-anywhere node-local, but pin this node to a specific release
 MDS_MAVLINK_MANAGEMENT_MODE=local
-MDS_MAVLINK_ANYWHERE_REF=v3.0.10
+MDS_MAVLINK_ANYWHERE_REF=v3.1.1
 
 # Enable debug logging
 MDS_LOG_LEVEL=DEBUG
