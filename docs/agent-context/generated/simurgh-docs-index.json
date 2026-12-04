@@ -6645,7 +6645,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "3cc0b89e49ef8cccae32a312b8b3408642d7506092eaa88378b76a0e75ab79ae",
+      "content_hash": "7370722358a75ff80264c4f8fc8c602fa32628ff4310afdce1ce9e0e6523c7d4",
       "heading": "Check the aircraft",
       "id": "mds.dashboard_operator:002-01-check-the-aircraft",
       "links": [],
@@ -6659,7 +6659,7 @@
         "operations",
         "selection"
       ],
-      "text": "## Check the aircraft\n\n1. Confirm **REAL** or **SITL** at the top of the page.\n2. Check the available-aircraft and attention counts.\n3. Open an aircraft card to inspect current measurements\n and any issue. Inspection does not select it for commands.\n\n**Available** is the initial filter: an accepted heartbeat in the last minute.\nAfter ten seconds without a heartbeat the card dims and shows a clock; after\none minute it leaves Available. **All aircraft** still includes it, and\n**Command aircraft** finds recipients even when no longer available.\nThese display windows are configurable; they are not flight-readiness checks.\n\n**Board** is the initial view. **List** compares aircraft in compact rows;\n**Map** shows current trusted positions. Switching views keeps the same targets.\nAircraft without current positions remain in the list; the map provides a link\nto find them. A map marker opens inspection, not command selection.\n\n![Overview with explicit aircraft targets and general controls](../assets/operator-overview/overview-3-1440-dark.png)\n\nCallsigns are shown when configured; **H1**, **H2**, etc. identify the physical\naircraft even when names are duplicated. **P1**, **P2**, etc. identify position\nslots. Each card pairs an aircraft schematic with a small phase marker for\ngrounded, airborne, taking off, landing or unknown. The illustration is not an\nairframe footprint, heading or proof that motors stopped. Phase, named flight\nmode and ground readiness sit together beside it. One fixed strip below shows\nGNSS fix, altitude/datum, transport and battery in that order, in Board and List.\nA dash in the GNSS slot means there is no receiver observation. A previous report\ncan be marked last known. Open the aircraft to inspect the altitude reference.\nREL is the height above that aircraft’s current PX4 home. Aircraft can have\ndifferent homes even when they take off from the same field.",
+      "text": "## Check the aircraft\n\n1. Confirm **REAL** or **SITL** at the top of the page.\n2. Check the available-aircraft and attention counts.\n3. Open an aircraft card to inspect current measurements\n and any issue. Inspection does not select it for commands.\n\n**Available** is the initial filter: an accepted heartbeat in the last minute.\nAfter ten seconds without a heartbeat the card dims and shows a clock; after\none minute it leaves Available. **All aircraft** still includes it, and\n**Command aircraft** finds recipients even when no longer available.\nThese display windows are configurable; they are not flight-readiness checks.\n\n**Board** is the initial view. **List** compares aircraft in compact rows;\n**Map** shows current trusted positions. Switching views keeps the same targets.\nAircraft without current positions remain in the list; the map provides a link\nto find them. A map marker opens inspection, not command selection.\n\n![Overview with explicit aircraft targets and general controls](../assets/operator-overview/overview-3-1440-dark.png)\n\nCallsigns are shown when configured; **H1**, **H2**, etc. identify the physical\naircraft even when names are duplicated. **P1**, **P2**, etc. identify position\nslots. Each card pairs an aircraft schematic with a small phase marker for\ngrounded, airborne, taking off, landing or unknown. The illustration is not an\nairframe footprint, heading or proof that motors stopped. Phase, named flight\nmode and ground readiness sit together beside it. One fixed strip below shows\nGNSS fix, altitude/datum, transport and battery in that order, in Board and List.\nThe GNSS slot shows **Unknown** until a receiver observation is available. A previous report\ncan be marked last known. Open the aircraft to inspect the altitude reference.\nREL is the height above that aircraft’s current PX4 home. Aircraft can have\ndifferent homes even when they take off from the same field.",
       "title": "Overview operator guide"
     },
     {
@@ -17807,7 +17807,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "chunk_count": 14,
-      "content_hash": "fa1c7643a57deb9a1ecd3d80cd803d87507924e4de871ef2bc1ed9f477f737ef",
+      "content_hash": "01b4f3ae4f31fa733f181c0702d5d367620426bfb27697a9c7e22ae98a4fac93",
       "id": "mds.dashboard_operator",
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",

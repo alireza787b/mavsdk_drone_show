@@ -34,7 +34,7 @@ grounded, airborne, taking off, landing or unknown. The illustration is not an
 airframe footprint, heading or proof that motors stopped. Phase, named flight
 mode and ground readiness sit together beside it. One fixed strip below shows
 GNSS fix, altitude/datum, transport and battery in that order, in Board and List.
-A dash in the GNSS slot means there is no receiver observation. A previous report
+The GNSS slot shows **Unknown** until a receiver observation is available. A previous report
 can be marked last known. Open the aircraft to inspect the altitude reference.
 REL is the height above that aircraft’s current PX4 home. Aircraft can have
 different homes even when they take off from the same field.
