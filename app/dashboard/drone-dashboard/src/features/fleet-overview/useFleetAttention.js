@@ -45,7 +45,10 @@ export function fleetAttentionSnapshot(previous, model, resources) {
   });
   return { state: { at: now, telemetry, config, links }, telemetry, config,
     model: { ...model, aircraft, byId: new Map(aircraft.map(item => [item.id, item])),
-      summary: { ...model.summary, attention: aircraft.filter(item => item.attention).length } } };
+      summary: { ...model.summary,
+        airborne: aircraft.filter(item => (item.presentation || item).flightState === 'Airborne').length,
+        grounded: aircraft.filter(item => (item.presentation || item).flightState === 'Grounded').length,
+        attention: aircraft.filter(item => item.attention).length } } };
 }
 
 export default function useFleetAttention(model, resources) {
