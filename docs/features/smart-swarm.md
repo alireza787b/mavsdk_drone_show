@@ -829,18 +829,27 @@ times are measured from the last usable leader observation.
 |---|---|
 | Up to 2.5 s | Keeps full confidence in the last accepted observation. Position and heading prediction is capped at 2.5 s from that sample. An observation older than 1.5 s is not newly accepted, but the retained sample continues to drive motion without an age slowdown. |
 | 2.5 s to 5.0 s | Holds the same predicted target while scaling the complete requested motion linearly to zero. The aircraft still needs time to brake; this is not a guarantee of separation. |
-| At 5.0 s | Requests PX4 Hold and starts a 10 s recovery window. Time spent waiting for PX4 to confirm Hold counts toward those 10 s. |
+| At 5.0 s | Requests PX4 Hold and waits for stable data from the same assigned leader. Default recovery does not expire after 10 s. |
 
 To resume automatically, PX4 must confirm the follower is airborne, armed
 and in the Hold that MDS requested. The same leader's position and heading
 and the follower's own motion data must be fresh for one continuous second
-before the window expires. A single packet cannot restart following.
+with advancing position and heading samples. A single cached packet cannot restart following. Default recovery keeps waiting beyond the configured election wait, including after a long interruption.
 
 A due flight-control override accepted by the aircraft, including Hold,
 Return or Land, cancels recovery of that session. A dashboard submission
-alone cannot confirm delivery. If the window expires, later data leaves
-following paused and the saved formation intact. To follow again, use
-**Stop Swarm**, then **Start Smart Swarm**, and check the new session receipt.
+alone cannot confirm delivery. A pilot mode change, disarm, landing, lost control
+authority or formation change also cancels this recovery. No saved roles change.
+**Hold all** deliberately ends following; returned data cannot undo that command.
+After a cancelled or unconfirmed recovery, use **Stop Swarm**, then
+**Start Smart Swarm** when ready and check the new session receipt.
+
+Operate shows **Data restored · Holding** while current leader data is back and
+the follower is still checking recovery. Open the aircraft for the current PX4
+mode and link sample time. Receiving updates is distinct from confirmed Offboard
+entry or measured aircraft motion. Brief telemetry losses retain the existing
+three-second presentation grace; current overrides and confirmed transitions
+remain immediate.
 
 Leader-loss handling now treats both cases as degraded leader health:
 
@@ -850,7 +859,7 @@ Leader-loss handling now treats both cases as degraded leader health:
 
 Available policy values in [params.py](../../src/params.py):
 
-- `hold_recover` - default, bounded recovery without promotion
+- `hold_recover` - default, stable-data rejoin in the same session without a time cutoff or promotion
 - `upstream_or_hold` - opt-in ancestor recovery with composed NED offsets;
   if no usable upstream leader exists, self-promote locally and Hold
 - `hold` - legacy self-promotion and Hold, not automatic rejoin

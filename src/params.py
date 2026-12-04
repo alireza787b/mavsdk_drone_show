@@ -288,8 +288,8 @@ class Params:
 
     # minimum seconds between successive elections
     SMART_SWARM_LEADER_ELECTION_COOLDOWN_SEC = 30.0
-    # Safe default: retain the assigned leader through a bounded Hold/recovery
-    # window, then remain paused. Legacy election is an explicit opt-in.
+    # Retain the assigned leader in Hold until stable data permits same-session
+    # rejoin. The wait setting bounds opt-in election, not default rejoining.
     SMART_SWARM_LEADER_LOSS_STRATEGY = os.getenv(
         "MDS_SMART_SWARM_LEADER_LOSS_STRATEGY", "hold_recover"
     ).strip().lower()

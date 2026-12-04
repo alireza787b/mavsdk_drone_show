@@ -33,3 +33,26 @@ def test_takeover_wins_over_simultaneous_recovery():
 def test_invalid_timing_is_rejected(wait, stable):
     with pytest.raises(ValueError):
         LeaderRecoveryWindow(started_at=100, wait_sec=wait, stable_sec=stable)
+
+
+def test_late_same_session_data_rejoins_only_after_stability_and_advancing_samples():
+    w = LeaderRecoveryWindow(started_at=100, wait_sec=10, stable_sec=1, keep_waiting=True)
+    assert w.observe(now=110.854, ready=True, sample_time=(110.854, 110.854)) == 'waiting'
+    assert w.observe(now=111.9, ready=True, sample_time=(110.854, 110.854)) == 'waiting'
+    assert w.observe(now=112, ready=True, sample_time=(112, 112)) == 'recovered'
+
+
+def test_intermittent_data_restarts_stability_even_after_long_hold():
+    w = LeaderRecoveryWindow(started_at=100, wait_sec=10, stable_sec=1, keep_waiting=True)
+    assert w.observe(now=170, ready=True, sample_time=(170, 170)) == 'waiting'
+    assert w.observe(now=170.8, ready=False) == 'waiting'
+    assert w.observe(now=171, ready=True, sample_time=(171, 171)) == 'waiting'
+    assert w.observe(now=171.9, ready=True, sample_time=(171.9, 171.9)) == 'waiting'
+    assert w.observe(now=172.01, ready=True, sample_time=(172, 172)) == 'recovered'
+
+
+def test_override_cancels_long_hold_even_when_new_data_arrives():
+    w = LeaderRecoveryWindow(started_at=100, wait_sec=10, stable_sec=1, keep_waiting=True)
+    assert w.observe(now=170, ready=True, sample_time=(170, 170)) == 'waiting'
+    assert w.observe(now=172, ready=True, cancelled=True, sample_time=(172, 172)) == 'cancelled'
+    assert w.observe(now=173, ready=True, sample_time=(173, 173)) == 'cancelled'

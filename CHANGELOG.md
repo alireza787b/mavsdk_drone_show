@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Smart Swarm's default leader-loss Hold keeps waiting beyond the election window and rejoins the same leader after stable, advancing data. Pilot takeover and newer flight commands still cancel recovery. Operate distinguishes restored data from continued Hold.
+
 - During a telemetry interruption, the Takeoff button can check the connection. A lost submission response triggers a bounded lookup of the original receipt. Cached future-dated heights remain historical until a distinct valid sample arrives.
 
 - Fleet observations use common AMSL estimates and name the top leader; own-home REL and sample age remain in aircraft details. Missing height stays unavailable, and future clocks cannot establish freshness.

@@ -33,3 +33,9 @@ test('the existing aircraft inspector carries the link and accepts an explicit r
   expect(screen.getByText('HTTP fallback')).toBeVisible();
   expect(readLeaderLink(leader, 'run', 1)).toBeNull();
 });
+
+test('current leader data and continued Hold are distinct observations', () => {
+  render(<LeaderLinkDetails follow="1" holding observation={{ ...follower.link_observation, state: 'fresh' }} />);
+  expect(screen.getByText('Leader data restored · aircraft still holding. Following has not resumed.')).toBeVisible();
+  expect(screen.getByText('Receiving updates')).toBeVisible();
+});

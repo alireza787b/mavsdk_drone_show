@@ -37,7 +37,7 @@ function milliseconds(value) {
   return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(1)} s`;
 }
 
-export function LeaderLinkDetails({ follow, observation }) {
+export function LeaderLinkDetails({ follow, observation, holding = false }) {
   if (String(follow) === '0') return null;
   const state = observation?.state || 'unknown';
   const stamp = new Date(observation?.observed_at_ms);
@@ -49,6 +49,7 @@ export function LeaderLinkDetails({ follow, observation }) {
   ].filter(([, value]) => Number.isFinite(value));
   return <section className="swarm-diagram__link-detail" aria-label="Leader link">
     <h4>Link to H{follow} <small>{states[state].label}</small></h4>
+    {holding && state === 'fresh' && <p role="status">Leader data restored · aircraft still holding. Following has not resumed.</p>}
     {sampledAt && <time dateTime={sampledAt} title={sampledAt}>Sampled {sampledAt.slice(11, 19)} UTC</time>}
     {state !== 'unknown' && <dl>
       <dt>Position age</dt><dd>{milliseconds(observation.position_age_ms)}</dd>

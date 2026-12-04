@@ -801,7 +801,7 @@ async def test_control_loop_fails_over_when_initial_leader_lock_never_arrives(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('scenario', ['recover', 'lost', 'own_stale', 'takeover', 'changed_mode', 'election'])
+@pytest.mark.parametrize('scenario', ['recover', 'lost', 'own_stale', 'takeover', 'changed_mode', 'election', 'late_recover', 'flapping', 'override'])
 async def test_leader_recovery_holds_without_rewriting_roles(swarm_runtime, monkeypatch, scenario):
     runtime = swarm_runtime
     clock = {'now': 100.0}
@@ -829,9 +829,13 @@ async def test_leader_recovery_holds_without_rewriting_roles(swarm_runtime, monk
             updated_monotonic=0 if scenario == 'own_stale' else now,
             yaw_updated_monotonic=now)
         authority.update_mode('HOLD', leader=False, now=now)
-        if now >= 100.5 and scenario not in {'lost', 'election'}:
+        if now >= (104 if scenario in {'late_recover', 'flapping', 'override'} else 100.5) and scenario not in {'lost', 'election'}:
             runtime.LEADER_STATE['update_time'] = now
             runtime.LEADER_STATE['attitude_update_time'] = now
+        if scenario == 'flapping' and 104.5 <= now < 106:
+            runtime.LEADER_STATE['update_time'] = 0
+        if now >= 104 and scenario in {'lost', 'own_stale', 'override'}:
+            authority.preserve_external('Newer local Hold')
         if now >= 100.8 and scenario in {'takeover', 'changed_mode'}:
             authority.update_mode('RTL' if scenario == 'takeover' else 'POSITION', leader=False, now=now)
     async def sleep(seconds):
@@ -841,7 +845,7 @@ async def test_leader_recovery_holds_without_rewriting_roles(swarm_runtime, monk
     samples()
     monkeypatch.setattr(runtime.asyncio, 'sleep', sleep)
     result = await runtime.handle_leader_unavailability(object(), logging.getLogger(__name__), 'test loss')
-    assert result is (scenario in {'recover', 'election'})
+    assert result is (scenario in {'recover', 'election', 'late_recover', 'flapping'})
     hold.assert_awaited_once()
     assert elect.await_count == (1 if scenario == 'election' else 0)
     assert runtime.LEADER_HW_ID == '1'
@@ -849,7 +853,7 @@ async def test_leader_recovery_holds_without_rewriting_roles(swarm_runtime, monk
     assert not runtime.LEADER_FAILOVER_IN_PROGRESS
     if scenario in {'lost', 'own_stale'}:
         assert runtime.RUNTIME_PHASE == 'holding'
-        assert 'Stop Swarm' in runtime.RUNTIME_DETAIL
+        assert 'waiting' in runtime.RUNTIME_DETAIL.lower() or 'stability' in runtime.RUNTIME_DETAIL
 
 
 class _AwaitableTaskProbe:
