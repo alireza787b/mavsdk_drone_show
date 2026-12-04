@@ -478,14 +478,22 @@ apply_smart_wifi_manager() {
         return 0
     fi
 
+    local previous_invocation current_invocation
+    if [[ "$mode" == "observe" ]]; then
+        previous_invocation="$(systemctl show -p InvocationID --value smart-wifi-manager.service 2>/dev/null || true)"
+    fi
     ensure_smart_wifi_manager_runtime "$config_path" "$paths_match" || {
         log ERROR "Failed to install or update Smart Wi-Fi Manager runtime"
         return 1
     }
 
     if [[ "$mode" == "observe" ]]; then
-        # A current service may still have the prior policy in memory.
-        systemctl restart smart-wifi-manager.service || return 1
+        # The native installer restarts the core with the prepared Observe configuration.
+        current_invocation="$(systemctl show -p InvocationID --value smart-wifi-manager.service 2>/dev/null || true)"
+        if [[ -z "$current_invocation" || "$current_invocation" == "$previous_invocation" ]] ||
+            ! systemctl is-active --quiet smart-wifi-manager.service; then
+            systemctl restart smart-wifi-manager.service || return 1
+        fi
     elif [[ ! -x "${configure_script}" ]]; then
         log ERROR "Smart Wi-Fi Manager config helper not found at ${configure_script}"
         return 1
