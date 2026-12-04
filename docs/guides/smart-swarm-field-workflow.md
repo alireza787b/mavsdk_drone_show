@@ -203,6 +203,36 @@ show one selector. Large recipient summaries collapse to a count, while To and
 the aircraft details retain exact identities. Scrolling the roster selects no
 aircraft and dispatches nothing.
 
+## Operator briefing and planned RC handover
+
+For an otherwise authorized test, brief one source of routine mission control.
+After initial positioning and the agreed start phase, use MDS commands while
+Smart Swarm is active. Avoid routine RC mode changes mixed with automatic
+following. Keep the pilot's radio available throughout the mission.
+
+For a **planned** transfer to RC, request cancellation of the current Smart
+Swarm operation for the reviewed aircraft first. Confirm the per-aircraft
+outcome and that the software controller has stopped before changing to RC
+control. Cancellation alone is not proof of Hold, landing or native handover.
+Closing a review, deselecting a target, a fresh connection, or a GCS-only
+cancellation notice does not establish that the aircraft received the request.
+An unreachable or unconfirmed aircraft remains unconfirmed. **Hold all** is a
+separate whole-cluster stop-following/Hold request; a connection-loss protective
+Hold can still have automatic rejoin armed.
+
+For an **urgent pilot takeover**, RC intervention remains independent of the
+networked Cancel request. Do not require the pilot to wait for an unreachable
+GCS or an unconfirmed cancellation. A distinct new mode-switch selection may
+request takeover again; holding the switch in one position does not continually
+resend that selection. Brief and verify the actual radio mapping and native
+response on the motor-disabled bench.
+
+This operating procedure reduces overlapping routine inputs. It does not
+resolve the known delayed-mode-request race or replace native/physical-RC
+acceptance. A request already in transport may still arrive after takeover.
+Briefing, cancellation or a second pilot action must not be reported as a
+verified fix. See [pilot authority and recovery limits](pilot-authority-and-recovery.md).
+
 ## Pause and resume
 
 Select **Hold all** to request Hold for the complete displayed cluster,
