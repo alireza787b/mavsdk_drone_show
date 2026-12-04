@@ -7,6 +7,8 @@ import argparse
 import getpass
 import json
 import os
+import pwd
+import stat
 import sys
 from pathlib import Path
 
@@ -16,20 +18,13 @@ for candidate in [REPO_ROOT, REPO_ROOT / "src"]:
         sys.path.insert(0, str(candidate))
 
 from src.security.auth import AuthService, AuthSettings  # noqa: E402
+from src.settings.env_files import env_assignments  # noqa: E402
 
 
 def _load_gcs_env(path: Path) -> dict[str, str]:
     if not path.is_file():
         return {}
-    values: dict[str, str] = {}
-    with path.open(encoding="utf-8") as handle:
-        for raw_line in handle:
-            line = raw_line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, value = line.split("=", 1)
-            values[key.strip()] = value.strip().strip('"').strip("'")
-    return values
+    return env_assignments(path.read_text(encoding="utf-8"), strict=False)
 
 
 def _write_gcs_env(path: Path, updates: dict[str, str]) -> None:
@@ -67,6 +62,8 @@ def _service() -> AuthService:
 
 
 def _read_password(args) -> str:
+    if hasattr(args, "_password"):
+        return args._password
     if args.password_file:
         return Path(args.password_file).read_text(encoding="utf-8").strip()
     if args.password_stdin:
@@ -80,6 +77,8 @@ def _read_password(args) -> str:
 
 def cmd_status(args) -> int:
     service = _service()
+    _check_storage(service.settings.users_file, "read")
+    _check_storage(service.settings.tokens_file, "read")
     payload = {
         "dashboard_auth_enabled": service.settings.dashboard_auth_enabled,
         "api_auth_enabled": service.settings.api_auth_enabled,
@@ -91,6 +90,47 @@ def cmd_status(args) -> int:
     }
     print(json.dumps(payload, indent=2, sort_keys=True))
     return 0
+
+
+def cmd_prepare_storage(args) -> int:
+    """Validate the installed storage as the service account, without changing records."""
+    config = Path(os.environ.get("MDS_GCS_SYSTEM_CONFIG", "/etc/mds/gcs.env"))
+    if not config.is_file() or not os.access(config, os.R_OK):
+        raise SystemExit(f"Cannot read auth settings: {config}")
+    settings = _settings()
+    for path in (settings.users_file, settings.tokens_file):
+        _check_storage(path, "atomic")
+    for path in (settings.session_secret_file, settings.csrf_secret_file):
+        _check_storage(path, "secret")
+    return 0
+
+
+def _check_storage(path: Path, access: str) -> None:
+    try:
+        try:
+            if not stat.S_ISREG(path.stat().st_mode) or not os.access(path, os.R_OK):
+                raise PermissionError(path)
+            exists = True
+        except FileNotFoundError:
+            if path.is_symlink():
+                raise PermissionError(path)
+            exists = False
+        if access == "read":
+            return
+        if exists and access != "atomic":
+            # A nonempty externally provisioned signing key is read-only input.
+            if access == "secret" and path.read_text(encoding="utf-8").strip():
+                return
+            if not os.access(path, os.W_OK):
+                raise PermissionError(path)
+            return
+        # JSON writers replace the entire file; they need access to the parent,
+        # not write permission on an existing readable record.
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not os.access(path.parent, os.W_OK | os.X_OK):
+            raise PermissionError(path.parent)
+    except OSError as exc:
+        raise SystemExit(f"Auth storage is inaccessible to service account: {path}: {exc}") from exc
 
 
 def cmd_enable_disable(args) -> int:
@@ -107,6 +147,7 @@ def cmd_enable_disable(args) -> int:
 
 def cmd_add_user(args) -> int:
     service = _service()
+    _check_storage(service.settings.users_file, "atomic")
     password = _read_password(args)
     user = service.store.upsert_user(
         args.username,
@@ -121,6 +162,7 @@ def cmd_add_user(args) -> int:
 
 def cmd_set_password(args) -> int:
     service = _service()
+    _check_storage(service.settings.users_file, "atomic")
     password = _read_password(args)
     user = service.store.set_password(args.username, password, force_password_change=args.force_password_change)
     print(json.dumps({"user": user, "message": "Password updated"}, indent=2, sort_keys=True))
@@ -129,6 +171,7 @@ def cmd_set_password(args) -> int:
 
 def cmd_create_token(args) -> int:
     service = _service()
+    _check_storage(service.settings.tokens_file, "atomic")
     ttl_seconds = args.ttl_hours * 3600 if args.ttl_hours else None
     token = service.store.create_token(
         args.name,
@@ -143,6 +186,7 @@ def cmd_create_token(args) -> int:
 
 def cmd_revoke_token(args) -> int:
     service = _service()
+    _check_storage(service.settings.tokens_file, "atomic")
     token = service.store.revoke_token(args.token_id)
     print(json.dumps({"token": token, "message": "Token revoked"}, indent=2, sort_keys=True))
     return 0
@@ -152,7 +196,10 @@ def cmd_rotate_session_secret(args) -> int:
     service = _service()
     secret_path = service.settings.session_secret_file
     backup_path = secret_path.with_suffix(f"{secret_path.suffix}.bak")
+    _check_storage(secret_path, "write")
+    _check_storage(service.settings.csrf_secret_file, "secret")
     if secret_path.exists():
+        _check_storage(backup_path, "write")
         backup_path.write_text(secret_path.read_text(encoding="utf-8"), encoding="utf-8")
     secret_path.write_text("", encoding="utf-8")
     service = AuthService(_settings())
@@ -167,6 +214,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     status = sub.add_parser("status")
     status.set_defaults(func=cmd_status)
+
+    prepare = sub.add_parser("prepare-storage")
+    prepare.set_defaults(func=cmd_prepare_storage)
 
     for name, enable in [("enable-dashboard", True), ("disable-dashboard", False), ("enable-api", True), ("disable-api", False)]:
         command = sub.add_parser(name)
@@ -207,6 +257,28 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.func is not cmd_enable_disable:
+        config = Path(os.environ.get("MDS_GCS_SYSTEM_CONFIG", "/etc/mds/gcs.env"))
+        runtime_user = _load_gcs_env(config).get("MDS_GCS_RUNTIME_USER")
+        if runtime_user:
+            try:
+                account = pwd.getpwnam(runtime_user)
+            except KeyError as exc:
+                raise SystemExit(f"Unknown GCS runtime account: {runtime_user}") from exc
+            if os.geteuid() == 0 and account.pw_uid != 0:
+                if args.func in (cmd_add_user, cmd_set_password):
+                    # Read the explicitly supplied credential before dropping access
+                    # to a root-only file or the caller's terminal.
+                    args._password = _read_password(args)
+                os.initgroups(account.pw_name, account.pw_gid)
+                os.setgid(account.pw_gid)
+                os.setuid(account.pw_uid)
+                os.environ.update(HOME=account.pw_dir, USER=account.pw_name, LOGNAME=account.pw_name)
+            elif os.geteuid() != account.pw_uid:
+                raise SystemExit(f"Run auth store commands as the configured GCS runtime account: {runtime_user}")
+            if not os.access(config, os.R_OK):
+                raise SystemExit(f"Cannot read auth settings as the service account: {config}")
+        os.umask(0o077)
     return int(args.func(args))
 
 

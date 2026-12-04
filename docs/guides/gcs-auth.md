@@ -118,6 +118,14 @@ renewed login, not repeated radio reconnects. See the
 Use the CLI when the browser session is broken, a password is lost, or the first
 admin user was not created during bootstrap.
 
+On a station configured with a non-root `MDS_GCS_RUNTIME_USER`, the CLI runs
+auth-store commands as that account, even when invoked using `sudo`. The
+installer and CLI can read an explicitly supplied root-only password file
+before dropping privilege. Configuration toggles still run as the invoking
+administrator. Restored auth stores and their containing directories must be
+accessible to the configured account: if they are not, the command stops
+rather than replacing unreadable records or changing their ownership.
+
 ```bash
 sudo python3 tools/mds_auth_admin.py status
 sudo python3 tools/mds_auth_admin.py add-user admin --role admin

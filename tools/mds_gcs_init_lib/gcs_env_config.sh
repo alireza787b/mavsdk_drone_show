@@ -114,8 +114,9 @@ configure_gcs_initial_admin_user() {
     local admin_user="$3"
     local password_file="$4"
     local prompted_password="${5:-}"
+    local api_auth_enabled="${6:-false}"
 
-    if [[ "$auth_enabled" != "true" ]]; then
+    if [[ "$auth_enabled" != "true" && "$api_auth_enabled" != "true" ]]; then
         return 0
     fi
 
@@ -133,12 +134,35 @@ configure_gcs_initial_admin_user() {
     local python_bin
     python_bin=$(gcs_auth_python_bin "$install_dir")
 
+    # The default secret directory is beneath a system-owned directory. Only
+    # provision it when absent; never recursively change restored ownership.
+    local key owner
+    for key in MDS_AUTH_USERS_FILE MDS_API_TOKENS_FILE MDS_AUTH_SESSION_SECRET_FILE MDS_AUTH_CSRF_SECRET_FILE; do
+        if [[ "$(get_existing_gcs_env_value "$key")" == /etc/mds/auth/* && ! -e /etc/mds/auth && ! -L /etc/mds/auth ]]; then
+            if [[ "$(find /etc/mds -maxdepth 0 -type d -uid 0 ! -perm /022 -print)" != /etc/mds ]]; then
+                log_error "Cannot prepare default auth storage in an untrusted /etc/mds directory."
+                return 1
+            fi
+            owner=$(get_existing_gcs_env_value MDS_GCS_RUNTIME_USER || true)
+            owner="${owner:-$(gcs_git_sync_service_user)}"
+            install -d -m 0700 -o "$owner" /etc/mds/auth || return 1
+        fi
+    done
+    local -a auth_command=(run_as_gcs_dashboard_user env MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" "$python_bin" "$auth_tool")
+    if ! "${auth_command[@]}" prepare-storage; then
+        log_error "Auth storage must be readable and writable by the configured GCS runtime account."
+        return 1
+    fi
+    if [[ "$auth_enabled" != "true" ]]; then
+        return 0
+    fi
+
     if [[ -n "$password_file" ]]; then
         if [[ ! -r "$password_file" ]]; then
             log_error "Auth admin password file is not readable: ${password_file}"
             return 1
         fi
-        if ! MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" "$python_bin" "$auth_tool" add-user "$admin_user" --role admin --password-file "$password_file" >/dev/null; then
+        if ! "${auth_command[@]}" add-user "$admin_user" --role admin --password-stdin < "$password_file" >/dev/null; then
             log_error "Failed to configure dashboard auth admin user. Check ${auth_tool} dependencies and ${GCS_CONFIG_FILE}."
             return 1
         fi
@@ -147,7 +171,7 @@ configure_gcs_initial_admin_user() {
     fi
 
     if [[ -n "$prompted_password" ]]; then
-        if ! printf '%s\n' "$prompted_password" | MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" "$python_bin" "$auth_tool" add-user "$admin_user" --role admin --password-stdin >/dev/null; then
+        if ! printf '%s\n' "$prompted_password" | "${auth_command[@]}" add-user "$admin_user" --role admin --password-stdin >/dev/null; then
             log_error "Failed to configure dashboard auth admin user. Check ${auth_tool} dependencies and ${GCS_CONFIG_FILE}."
             return 1
         fi
@@ -157,7 +181,7 @@ configure_gcs_initial_admin_user() {
 
     log_warn "Dashboard auth is enabled, but no admin password was supplied."
     echo -e "  ${DIM}Create or reset the first admin with:${NC}"
-    echo -e "  ${GREEN}sudo ${python_bin} ${auth_tool} add-user ${admin_user} --role admin${NC}"
+    echo -e "  ${GREEN}Run ${python_bin} ${auth_tool} add-user ${admin_user} --role admin as the configured GCS runtime account.${NC}"
     return 0
 }
 
@@ -385,7 +409,7 @@ DEFAULTS
     if [[ -f "$GCS_CONFIG_FILE" ]]; then
         if [[ "$config_matches" == "true" ]]; then
             log_info "GCS configuration already matches requested repo, branch, ports, and runtime mode"
-            configure_gcs_initial_admin_user "$auth_enabled" "$install_dir" "$auth_admin_user" "$auth_admin_password_file" "$prompted_auth_password" || return 1
+            configure_gcs_initial_admin_user "$auth_enabled" "$install_dir" "$auth_admin_user" "$auth_admin_password_file" "$prompted_auth_password" "$api_auth_enabled" || return 1
             return 0
         fi
 
@@ -462,7 +486,7 @@ EOF
         return 1
     fi
     log_success "GCS system configuration created: ${GCS_CONFIG_FILE}"
-    configure_gcs_initial_admin_user "$auth_enabled" "$install_dir" "$auth_admin_user" "$auth_admin_password_file" "$prompted_auth_password" || return 1
+    configure_gcs_initial_admin_user "$auth_enabled" "$install_dir" "$auth_admin_user" "$auth_admin_password_file" "$prompted_auth_password" "$api_auth_enabled" || return 1
     if [[ "$git_auto_push" == "false" ]]; then
         log_info "Automatic Git publication is disabled on this station."
     fi

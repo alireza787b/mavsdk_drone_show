@@ -3464,6 +3464,7 @@ EOF
 def test_configure_gcs_env_persists_optional_auth_and_first_admin():
     result = run_bash(
         f"""
+        set -e
         tmpdir="$(mktemp -d)"
         GCS_CONFIG_FILE="$tmpdir/gcs.env"
         GCS_INSTALL_DIR="{REPO_ROOT}"
@@ -3495,7 +3496,17 @@ def test_configure_gcs_env_persists_optional_auth_and_first_admin():
         }}
         source "{REPO_ROOT / 'tools' / 'mds_gcs_init_lib' / 'gcs_common.sh'}"
         source "{REPO_ROOT / 'tools' / 'mds_gcs_init_lib' / 'gcs_env_config.sh'}"
+        # The root-only input file must be opened before crossing the runtime
+        # privilege boundary, rather than passed as an argument to the helper.
+        chmod 600 "$AUTH_ADMIN_PASSWORD_FILE"
+        run_as_gcs_dashboard_user() {{
+            [[ " $* " != *" --password-file "* ]] || return 92
+            printf '%s\\n' "$*" >> "$tmpdir/runtime-invocations"
+            "$@"
+        }}
         configure_gcs_env
+        grep -q 'prepare-storage' "$tmpdir/runtime-invocations"
+        grep -q 'add-user admin --role admin --password-stdin' "$tmpdir/runtime-invocations"
         grep -q '^MDS_AUTH_ENABLED=true$' "$GCS_CONFIG_FILE"
         grep -q '^MDS_API_AUTH_ENABLED=false$' "$GCS_CONFIG_FILE"
         grep -q "^MDS_AUTH_USERS_FILE=$tmpdir/users.json$" "$GCS_CONFIG_FILE"
@@ -3507,6 +3518,10 @@ assert users[0]["username"] == "admin"
 assert users[0]["role"] == "admin"
 assert "password_hash" in users[0]
 PY
+        cp "$tmpdir/users.json" "$tmpdir/expected-users.json"
+        unset AUTH_ADMIN_PASSWORD_FILE
+        configure_gcs_env
+        cmp "$tmpdir/users.json" "$tmpdir/expected-users.json"
         """
     )
 

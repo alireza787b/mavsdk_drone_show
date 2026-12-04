@@ -139,6 +139,141 @@ def test_auth_admin_status_redacts_password_hashes(monkeypatch, tmp_path):
     assert "password_hash" not in payload["users"][0]
 
 
+def test_auth_admin_prepare_storage_preserves_configured_paths(tmp_path):
+    import shlex
+
+    store = tmp_path / "private $ auth"
+    store.mkdir(mode=0o700)
+    users = store / "users.json"
+    users.write_text('{"users": []}\n', encoding="utf-8")
+    users.chmod(0o600)
+    config = tmp_path / "gcs.env"
+    config.write_text("\n".join(
+        f"{key}={shlex.quote(str(store / name))}"
+        for key, name in [("MDS_AUTH_USERS_FILE", "users.json"),
+                          ("MDS_API_TOKENS_FILE", "tokens.json"),
+                          ("MDS_AUTH_SESSION_SECRET_FILE", "session"),
+                          ("MDS_AUTH_CSRF_SECRET_FILE", "csrf")]
+    ) + "\n", encoding="utf-8")
+    env = {"PATH": os.environ["PATH"], "MDS_GCS_SYSTEM_CONFIG": str(config)}
+    command = [sys.executable, str(REPO_ROOT / "tools" / "mds_auth_admin.py"), "prepare-storage"]
+    subprocess.run(command, env=env, check=True, capture_output=True)
+    assert list(store.iterdir()) == [users]
+    assert users.read_text() == '{"users": []}\n'
+    assert users.stat().st_mode & 0o777 == 0o600
+    if os.geteuid() != 0:
+        users.chmod(0o000)
+        failed = subprocess.run(command, env=env, capture_output=True, text=True)
+        assert failed.returncode != 0
+        assert "Auth storage is inaccessible" in failed.stderr
+        users.chmod(0o600)
+        assert users.read_text() == '{"users": []}\n'
+    (store / "csrf").mkdir()
+    failed = subprocess.run(command, env=env, capture_output=True, text=True)
+    assert failed.returncode != 0
+    assert "Auth storage is inaccessible" in failed.stderr
+
+
+def test_auth_admin_manual_root_command_drops_to_installed_account(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from tools import mds_auth_admin as admin
+
+    monkeypatch.setattr(admin.os, "environ", os.environ.copy())
+    store = tmp_path / "private $ auth"
+    config = tmp_path / "gcs.env"
+    password_file = tmp_path / "root-password"
+    password_file.write_text("manual-test-password\n", encoding="utf-8")
+    password_file.chmod(0o600)
+    settings = {
+        "MDS_GCS_RUNTIME_USER": "service-user",
+        "MDS_AUTH_ENABLED": "false",
+        "MDS_AUTH_USERS_FILE": str(store / "users.json"),
+        "MDS_API_TOKENS_FILE": str(store / "tokens.json"),
+        "MDS_AUTH_SESSION_SECRET_FILE": str(store / "session"),
+        "MDS_AUTH_CSRF_SECRET_FILE": str(store / "csrf"),
+    }
+    config.write_text("".join(f"{key}='{value}'\n" for key, value in settings.items()), encoding="utf-8")
+    for key in settings:
+        monkeypatch.delenv(key, raising=False)
+    for key in ("HOME", "USER", "LOGNAME"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(config))
+    account = SimpleNamespace(pw_uid=1234, pw_gid=2345, pw_name="service-user", pw_dir=str(tmp_path))
+    events = []
+    monkeypatch.setattr(admin.pwd, "getpwnam", lambda name: account)
+    monkeypatch.setattr(admin.os, "geteuid", lambda: 1234 if ("uid", 1234) in events else 0)
+    monkeypatch.setattr(admin.os, "initgroups", lambda user, gid: events.append((user, gid)))
+    monkeypatch.setattr(admin.os, "setgid", lambda gid: events.append(("gid", gid)))
+    monkeypatch.setattr(admin.os, "setuid", lambda uid: events.append(("uid", uid)))
+    monkeypatch.setattr(admin.os, "umask", lambda mode: None)
+    original_read = Path.read_text
+
+    def read_text(path, *args, **kwargs):
+        if path == password_file:
+            assert admin.os.geteuid() == 0
+            events.append("password-read")
+        return original_read(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    assert admin.main(["enable-dashboard"]) == 0
+    assert not events
+    assert "MDS_AUTH_ENABLED=true" in config.read_text()
+    assert admin.main(["add-user", "admin", "--role", "admin", "--password-file", str(password_file)]) == 0
+    assert events == ["password-read", ("service-user", 2345), ("gid", 2345), ("uid", 1234)]
+    users = json.loads((store / "users.json").read_text())["users"]
+    assert verify_password("manual-test-password", users[0]["password_hash"])
+
+
+def test_auth_admin_accepts_read_only_signing_keys_and_checks_atomic_parent(tmp_path):
+    import pwd
+    import shlex
+
+    records = tmp_path / "records"
+    signing = tmp_path / "external-keys"
+    signing.mkdir()
+    for name in ("session", "csrf"):
+        key = signing / name
+        key.write_text("externally supplied test key\n", encoding="utf-8")
+        key.chmod(0o400)
+    signing.chmod(0o500)
+    config = tmp_path / "gcs.env"
+    settings = {
+        "MDS_GCS_RUNTIME_USER": pwd.getpwuid(os.getuid()).pw_name,
+        "MDS_AUTH_USERS_FILE": str(records / "users.json"),
+        "MDS_API_TOKENS_FILE": str(records / "tokens.json"),
+        "MDS_AUTH_SESSION_SECRET_FILE": str(signing / "session"),
+        "MDS_AUTH_CSRF_SECRET_FILE": str(signing / "csrf"),
+    }
+    config.write_text("".join(f"{key}={shlex.quote(value)}\n" for key, value in settings.items()), encoding="utf-8")
+    env = {"PATH": os.environ["PATH"], "MDS_GCS_SYSTEM_CONFIG": str(config)}
+    command = [sys.executable, str(REPO_ROOT / "tools" / "mds_auth_admin.py")]
+    try:
+        subprocess.run([*command, "status"], env=env, check=True, capture_output=True)
+        assert not records.exists()
+        subprocess.run([*command, "prepare-storage"], env=env, check=True, capture_output=True)
+        users_file = records / "users.json"
+        users_file.write_text('{"users": []}\n', encoding="utf-8")
+        users_file.chmod(0o400)
+        add = [*command, "add-user", "admin", "--password-stdin"]
+        subprocess.run(add, env=env, check=True, capture_output=True, text=True, input="test-password\n")
+        users = users_file.read_bytes()
+        assert json.loads(users)["users"][0]["username"] == "admin"
+        assert signing.stat().st_mode & 0o777 == 0o500
+        assert (signing / "session").stat().st_mode & 0o777 == 0o400
+        assert (signing / "session").read_text() == "externally supplied test key\n"
+        if os.geteuid() != 0:
+            records.chmod(0o500)
+            subprocess.run([*command, "status"], env=env, check=True, capture_output=True)
+            failed = subprocess.run(add, env=env, capture_output=True, text=True, input="new-password\n")
+            assert failed.returncode != 0
+            assert "Auth storage is inaccessible" in failed.stderr
+            assert users_file.read_bytes() == users
+    finally:
+        signing.chmod(0o700)
+        if records.exists():
+            records.chmod(0o700)
+
+
 def test_auth_disabled_keeps_existing_api_open(monkeypatch, tmp_path):
     _set_auth_env(monkeypatch, tmp_path, dashboard=False, api=False)
     client = TestClient(_make_app())

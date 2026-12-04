@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Authenticated GCS installs and account maintenance write private records as the configured service account, including when an administrator runs setup with sudo.
+
 - Optional management dashboards now use Smart Wi-Fi Manager v2.2.4 and MAVLink Anywhere v3.1.1 by default.
 
 - Wi-Fi setup honors Observe on first start, keeps local networks in Observe, and uses the selected private configuration path across reinstalls.
