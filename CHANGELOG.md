@@ -9,6 +9,10 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Fleet observations use common AMSL estimates and name the top leader; own-home REL and sample age remain in aircraft details. Missing height stays unavailable, and future clocks cannot establish freshness.
+- Short telemetry gaps retain presentation for three seconds across Overview, Takeoff and Swarm. Raw evidence, native PX4 denials and command review keep their existing authority.
+- Retained flight logs distinguish home changes, estimate resets, pressure and vertical requests, and show observed terminal state and recorded pilot intervention separately from command completion.
+
 - Authenticated GCS installs and account maintenance write private records as the configured service account, including when an administrator runs setup with sudo.
 
 - Optional management dashboards now use Smart Wi-Fi Manager v2.2.4 and MAVLink Anywhere v3.1.1 by default.

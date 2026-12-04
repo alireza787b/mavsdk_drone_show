@@ -201,7 +201,9 @@ test('short native lease does not flicker review; stalled preview still expires'
     expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
     await act(async () => { jest.advanceTimersByTime(3100); });
     expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
-    expect(screen.queryByText('Ready')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Ready')).toHaveLength(2);
+    await act(async () => { jest.advanceTimersByTime(3100); });
+    expect(screen.queryAllByText('Ready')).toHaveLength(0);
   } finally { jest.useRealTimers(); }
 });
 

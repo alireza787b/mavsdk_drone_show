@@ -29,6 +29,7 @@ import sqlite3
 
 import httpx
 from swarm_height_advisory import update_observed_rtk_fix
+from telemetry_observation_order import preserve_observation_order
 from fleet_git_poll import GIT_STATUS_POLL_INTERVAL_KEY, git_status_poll_interval, poll_git_reports
 from fleet_telemetry import FleetTelemetryPoller
 from typing import Optional, List, Dict, Any
@@ -402,7 +403,13 @@ class BackgroundServices:
                         error_message=error, existing=existing,
                     )
                 )
-                update_observed_rtk_fix(telemetry_data_all_drones[hw_id], existing, time.time_ns() // 1_000_000)
+                now_ms = time.time_ns() // 1_000_000
+                if data is not None:
+                    record = telemetry_data_all_drones[hw_id]
+                    preserve_observation_order(record, existing, now_ms)
+                    _ensure_position_quality_fields(record, now_ms)
+                    _ensure_altitude_policy_fields(record, now_ms)
+                update_observed_rtk_fix(telemetry_data_all_drones[hw_id], existing, now_ms)
         while self.running:
             poller = FleetTelemetryPoller(Params, lambda: list(self.drones), publish)
             try:
@@ -639,7 +646,7 @@ def _ensure_position_quality_fields(record: Dict[str, Any], now_ms: int) -> Dict
     record["global_position_valid"] = valid_global
     record.setdefault("global_position_timestamp_ms", 0)
     global_ts = _normalize_update_time_ms(record.get("global_position_timestamp_ms"))
-    record["global_position_age_ms"] = max(0, now_ms - global_ts) if global_ts is not None else None
+    record["global_position_age_ms"] = now_ms - global_ts if global_ts is not None and global_ts <= now_ms else None
 
     try:
         gps_fix_type = int(record.get("gps_fix_type", 0) or 0)
@@ -648,7 +655,7 @@ def _ensure_position_quality_fields(record: Dict[str, Any], now_ms: int) -> Dict
     record.setdefault("gps_raw_valid", gps_fix_type >= 3)
     record.setdefault("gps_raw_timestamp_ms", 0)
     gps_ts = _normalize_update_time_ms(record.get("gps_raw_timestamp_ms"))
-    record["gps_raw_age_ms"] = max(0, now_ms - gps_ts) if gps_ts is not None else None
+    record["gps_raw_age_ms"] = now_ms - gps_ts if gps_ts is not None and gps_ts <= now_ms else None
     record.setdefault("position_source", "global_position_int" if valid_global else "unavailable")
     record["position_unavailable_reason"] = None if valid_global else (
         record.get("position_unavailable_reason") or _position_unavailable_reason(record)
@@ -667,30 +674,9 @@ def _first_update_timestamp_ms(record: Dict[str, Any], *keys: str) -> int:
 
 
 def _ensure_altitude_policy_fields(record: Dict[str, Any], now_ms: int) -> Dict[str, Any]:
-    existing_report = record.get("altitude_report")
-    if isinstance(existing_report, dict) and record.get("home_position_set") is True:
-        record["altitude_display_m"] = existing_report.get("display_m")
-        record["altitude_source"] = existing_report.get("source")
-        record["relative_altitude_m"] = existing_report.get("relative_home_m")
-        record["baro_altitude_m"] = existing_report.get("baro_m")
-        return record
-
-    global_timestamp_ms = 0
-    if bool(record.get("global_position_valid")):
-        global_timestamp_ms = _first_update_timestamp_ms(
-            record,
-            "global_position_timestamp_ms",
-            "telemetry_timestamp_ms",
-            "update_time",
-            "timestamp",
-        )
-    local_timestamp_ms = _first_update_timestamp_ms(
-        record,
-        "local_position_timestamp_ms",
-        "telemetry_timestamp_ms",
-        "update_time",
-        "timestamp",
-    )
+    # Recompute age from the observation, never from a cached verdict or packet receipt.
+    global_timestamp_ms = _first_update_timestamp_ms(record, "global_position_timestamp_ms")
+    local_timestamp_ms = _first_update_timestamp_ms(record, "local_position_timestamp_ms")
     report = build_altitude_report(
         position={"alt": record.get("position_alt")},
         local_position_ned={
@@ -699,11 +685,13 @@ def _ensure_altitude_policy_fields(record: Dict[str, Any], now_ms: int) -> Dict[
             "timestamp_ms": local_timestamp_ms,
         },
         home_position_set=record.get("home_position_set") is True,
+        home_altitude_valid=record.get("home_altitude_valid"),
         gps_fix_type=record.get("gps_fix_type", 0),
         global_position_timestamp_ms=global_timestamp_ms,
+        global_position_valid=record.get("global_position_valid"),
         relative_altitude_m=record.get("relative_altitude_m"),
         baro_altitude_m=record.get("baro_altitude_m"),
-        baro_timestamp_ms=_first_update_timestamp_ms(record, "baro_timestamp_ms", "telemetry_timestamp_ms", "update_time", "timestamp"),
+        baro_timestamp_ms=_first_update_timestamp_ms(record, "baro_timestamp_ms"),
         now_ms=now_ms,
     )
     record["altitude_report"] = report
@@ -764,6 +752,11 @@ def _build_background_unavailable_record(
         "gps_raw_valid": bool(existing.get("gps_raw_valid", False)),
         "gps_raw_timestamp_ms": existing.get("gps_raw_timestamp_ms", 0),
         "gps_raw_age_ms": existing.get("gps_raw_age_ms"),
+        "relative_altitude_m": existing.get("relative_altitude_m"),
+        "home_altitude_valid": existing.get("home_altitude_valid"),
+        "baro_altitude_m": existing.get("baro_altitude_m"),
+        "baro_timestamp_ms": existing.get("baro_timestamp_ms", 0),
+        "local_position_timestamp_ms": existing.get("local_position_timestamp_ms", 0),
         "local_position_ok": bool(existing.get("local_position_ok", False)),
         "local_position_north": existing.get("local_position_north"),
         "local_position_east": existing.get("local_position_east"),

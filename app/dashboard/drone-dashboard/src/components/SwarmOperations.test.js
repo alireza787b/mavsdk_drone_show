@@ -311,6 +311,9 @@ test('failed preview keeps formation but does not present cached flight or prefl
     expect(screen.getAllByText(/Heading estimate unstable/).length).toBeGreaterThan(0);
     fetchGcsResource.mockRejectedValue(new Error('Telemetry request timed out'));
     await act(async () => { jest.advanceTimersByTime(2500); });
+    expect(screen.queryByText('Telemetry delayed')).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Grounded/)).toHaveLength(2);
+    await act(async () => { jest.advanceTimersByTime(3000); });
     expect(screen.getByText('Telemetry delayed')).toBeInTheDocument();
     expect(screen.getAllByText(/Unknown · Telemetry delayed/)).toHaveLength(2);
     expect(screen.queryByText(/Grounded|Disarmed|Airborne/)).not.toBeInTheDocument();

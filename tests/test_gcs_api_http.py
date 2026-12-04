@@ -3116,3 +3116,17 @@ class TestAPIV1Aliases:
         assert "network_status" in data
         assert "reachable_count" in data
         assert "timestamp" in data
+
+
+def test_altitude_policy_rebuilds_cached_verdict_and_does_not_invent_source_time():
+    import app_fastapi
+    record = {'global_position_valid': True, 'position_alt': 150, 'home_position_set': True,
+        'relative_altitude_m': 5, 'global_position_timestamp_ms': 1700000001000, 'update_time': 10,
+        'altitude_report': {'display_m': 5, 'source': 'relative_home', 'relative_home_m': 5, 'stale': False}}
+    app_fastapi._ensure_altitude_policy_fields(record, 1700000010000)
+    assert record['altitude_report']['stale']
+    assert record['altitude_report']['freshness_ms'] == 9000
+    record.pop('global_position_timestamp_ms')
+    app_fastapi._ensure_altitude_policy_fields(record, 1700000010000)
+    assert record['altitude_report']['freshness_ms'] is None
+    assert record['altitude_report']['timing_status'] == 'unknown'

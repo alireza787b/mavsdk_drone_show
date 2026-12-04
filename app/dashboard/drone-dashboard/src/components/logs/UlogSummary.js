@@ -21,6 +21,12 @@ export default function UlogSummary({ summary, label }) {
       <dt>File metadata time</dt><dd>{recordTime(summary.source?.date_utc)} · not flight-time proof</dd>
     </dl>;
   return <section className="logs-ulog-summary" aria-label="Flight log summary">{label && <h3>{label}</h3>}
+    {summary.timeline && <dl className="logs-facts" aria-label="Recovery observations">
+      <dt>Terminal state</dt><dd>{summary.timeline.recovery?.terminal_state || 'Terminal state unknown'}</dd>
+      <dt>Recovery method</dt><dd>{summary.timeline.recovery?.method || 'Method unknown'}</dd>
+      <dt>Recorded intervention</dt><dd>{summary.timeline.recovery?.interventions?.join(' · ') || 'Not recorded'}</dd>
+      <dt>Assistance</dt><dd>Unassisted landing not established</dd>
+    </dl>}
     <UlogTimeline timeline={summary.timeline} companion={summary.companion_evidence} />
     {hasTimeline && parsed ? <details><summary>Flight measurements <FiChevronDown aria-hidden="true" /></summary>{measures}</details> : measures}
     {!!summary.parser?.observability_warnings?.length && <ul>{summary.parser.observability_warnings.map(note => <li key={note}>{note}</li>)}</ul>}

@@ -3,6 +3,7 @@ import { FIELD_NAMES } from '../constants/fieldMappings';
 const ZERO_ALTITUDE_EPSILON_M = 0.001;
 
 export function toFiniteTelemetryNumber(value) {
+  if (!['number', 'string'].includes(typeof value) || String(value).trim() === '') return null;
   const numeric = Number(value);
   return Number.isFinite(numeric) ? numeric : null;
 }
@@ -10,7 +11,8 @@ export function toFiniteTelemetryNumber(value) {
 export function resolveMslAltitude(drone = {}) {
   const report = drone?.altitude_report;
   if (report && typeof report === 'object') {
-    const value = toFiniteTelemetryNumber(report.display_m);
+    const value = report.available === false || report.valid === false || report.source === 'unavailable'
+      ? null : toFiniteTelemetryNumber(report.display_m);
     const source = String(report.source || 'unavailable');
     const label = report.label || ({
       relative_home: 'REL',
@@ -23,7 +25,7 @@ export function resolveMslAltitude(drone = {}) {
       source,
       label,
       trustedForMap: source === 'absolute_msl' && drone?.[FIELD_NAMES.GLOBAL_POSITION_VALID] !== false,
-      stale: Boolean(report.stale),
+      stale: Boolean(report.stale) || ['unknown', 'future'].includes(report.timing_status),
       sources: report.sources || {},
       report,
     };
@@ -81,4 +83,21 @@ export function formatAltitudeMeters(value, label = 'MSL', fallback = 'Alt n/a')
   }
   const formatted = Math.abs(numeric) >= 10 ? numeric.toFixed(0) : numeric.toFixed(1);
   return `${formatted} m ${label}`.trim();
+}
+
+// Fleet elevations share one datum; an aircraft's own home is never a fleet zero.
+export function resolveCommonAltitude(drone = {}) {
+  const report = drone.altitude_report;
+  if (!report || typeof report !== 'object') {
+    const legacy = resolveMslAltitude(drone);
+    return legacy.source === 'absolute_msl' ? legacy : { value: null, source: 'unavailable', label: 'AMSL', trustedForMap: false };
+  }
+  const sample = report.sources?.absolute_msl;
+  const value = sample?.valid === true ? toFiniteTelemetryNumber(sample.value_m) : null;
+  return {
+    value, source: value === null ? 'unavailable' : 'absolute_msl', label: 'AMSL',
+    trustedForMap: value !== null && drone.global_position_valid === true,
+    stale: sample?.fresh !== true, sources: report.sources || {},
+    report: { ...report, freshness_ms: sample?.age_ms ?? null, timing_status: sample?.timing_status || 'unknown' },
+  };
 }

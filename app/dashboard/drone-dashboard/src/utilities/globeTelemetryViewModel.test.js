@@ -59,7 +59,7 @@ describe('globeTelemetryViewModel', () => {
 
     expect(result[0]).toMatchObject({
       hw_id: '1',
-      position: [0, 0, 0],
+      position: [0, 0, null],
       noMapFix: true,
       global_position_valid: false,
       position_unavailable_reason: 'GPS fix present, waiting for valid PX4 global position.',
@@ -114,10 +114,20 @@ describe('globeTelemetryViewModel', () => {
   it('uses the same receipt clock and current-position aging as Overview during silence', () => {
     const server = 1800000000000, browser = server + 3600000;
     const row = attachDroneRuntimeClock({ hw_id: '1', update_time: server / 1000,
-      position_lat: 35, position_long: 51, global_position_valid: true,
+      position_lat: 35, position_long: 51, position_alt: 0, global_position_valid: true,
       global_position_age_ms: 0, global_position_timestamp_ms: server },
     { receivedAtMs: browser, serverNowMs: server });
     expect(buildGlobeDroneViewModels({ 1: row }, [], browser)[0].noMapFix).toBe(false);
     expect(buildGlobeDroneViewModels({ 1: row }, [], browser + 11000)[0].noMapFix).toBe(true);
   });
+});
+
+
+test('missing altitude remains null in both the readout and 3D position', () => {
+  const [row] = buildGlobeDroneViewModels({1: {hw_id: '1', position_lat: 35, position_long: 51,
+    altitude_report: {available: false, display_m: null, source: 'unavailable'}}});
+  expect(row.altitude).toBeNull();
+  expect(row.position[2]).toBeNull();
+  expect(row.altitude_available).toBe(false);
+  expect(row.noMapFix).toBe(true);
 });

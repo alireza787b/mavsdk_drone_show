@@ -72,3 +72,13 @@ test('provider rerenders with equivalent resource wrappers cannot restart the pr
   expect(view.result.current.state.links.get('1').since).toBe(original.state.links.get('1').since);
   act(()=>view.rerender({now:NOW+3000}));expect(view.result.current.model.aircraft[0].attention).toBe(true);
 });
+
+test('brief telemetry gaps retain card presentation while raw state and new native conditions remain inspectable', () => {
+  const normal = step(null, []);
+  const missing = step(normal, [link, critical], 1000);
+  const item = missing.model.aircraft[0];
+  expect(item.current).toBe(false);
+  expect(item.presentation.current).toBe(true);
+  expect(item.presentation.issues).toEqual([critical]);
+  expect(step(missing, [link], 4000).model.aircraft[0].presentation).toBeNull();
+});
