@@ -17,8 +17,8 @@ function open(route) {
 }
 test('maintenance exposes working profile routes and scoped repository diagnostics', () => {
   open('/maintenance?hw_id=41');
-  expect(screen.getByRole('link', { name: 'Wi-Fi profiles' })).toHaveAttribute('href', '/fleet-ops/wifi');
-  expect(screen.getByRole('link', { name: 'MAVLink routing' })).toHaveAttribute('href', '/fleet-ops/mavlink');
+  expect(screen.getByRole('link', { name: 'Wi-Fi networks' })).toHaveAttribute('href', '/fleet-ops/wifi');
+  expect(screen.getByRole('link', { name: 'MAVLink connections' })).toHaveAttribute('href', '/fleet-ops/mavlink');
   fireEvent.click(screen.getByRole('link', { name: 'Repository access' }));
   expect(screen.getByRole('rowheader', { name: 'P2 · H41' })).toBeInTheDocument();
   expect(screen.queryByText('P1 · H42')).not.toBeInTheDocument();

@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Fleet Ops Wi-Fi and MAVLink show aircraft status and fleet settings together. Open details for the reported mode, versions and hashes. Copying an aircraft’s settings creates a review draft.
+
 - Fleet Ops profile dialogs open above the expanded sidebar at tablet and desktop widths.
 
 - Fresh managed ground stations keep Fleet Ops sidecar baselines and saved policies in private station storage. Existing installations can preview and verify a stopped migration before switching paths.

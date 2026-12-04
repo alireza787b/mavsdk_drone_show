@@ -152,43 +152,58 @@ describe('FleetOpsSidecarPage', () => {
   test('renders redacted baseline and disables unreachable nodes by default', async () => {
     render(<FleetOpsSidecarPage config={SMART_WIFI_SIDECAR_CONFIG} />);
 
-    expect(await screen.findByRole('heading', { name: /wi-fi sidecar profiles/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /wi-fi networks/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /sidecar profile guide/i })).toHaveAttribute(
       'href',
       expect.stringContaining('docs/features/fleet-sidecar-profiles.md'),
     );
     expect(await screen.findByLabelText(/select P2\|H2/i)).toBeDisabled();
+    expect(screen.queryByRole('button', {name: /review mode/i})).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /baseline/i }));
+    fireEvent.click(screen.getByRole('button', { name: /fleet settings/i }));
 
-    expect(screen.getByRole('dialog', { name: /fleet wi-fi baseline/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /saved wi-fi networks/i })).toBeInTheDocument();
     expect(screen.getByText('Demo Field')).toBeInTheDocument();
     expect(screen.getByText('password stored')).toBeInTheDocument();
+    const disclosure = screen.getByText('Technical details');
+    expect(screen.getByText('Reference hash')).not.toBeVisible();
+    fireEvent.click(disclosure);
+    expect(screen.getByText('Reference hash')).toBeVisible();
     expect(screen.queryByText(/redacted-demo-value/i)).not.toBeInTheDocument();
+  });
+
+  test('an online aircraft can report a failed or local-only manager', async () => {
+    getFleetSidecarResponse.mockResolvedValue({data: { ...wifiTable, rows: [{
+      ...wifiTable.rows[0], service_state: 'failed', dashboard: { access_mode: 'local_only', port: 9080 },
+    }] }});
+    render(<FleetOpsSidecarPage />);
+    expect(await screen.findByText('Manager failed')).toBeVisible();
+    expect(screen.getByText('Local only')).toBeVisible();
+    expect(screen.queryByRole('link', {name: /Wi-Fi Manager dashboard/i})).toBeNull();
   });
 
   test('node detail dialog shows sanitized local and fleet Wi-Fi profile detail', async () => {
     render(<FleetOpsSidecarPage config={SMART_WIFI_SIDECAR_CONFIG} />);
 
-    await screen.findByRole('heading', { name: /wi-fi sidecar profiles/i });
-    const driftButtons = await screen.findAllByRole('button', { name: /local_extra/i });
+    await screen.findByRole('heading', { name: /wi-fi networks/i });
+    const driftButtons = await screen.findAllByRole('button', { name: /Local additions/i });
     fireEvent.click(driftButtons[0]);
 
-    expect(screen.getByRole('dialog', { name: /node wi-fi profile: P1\|H1/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /aircraft wi-fi: P1\|H1/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Technical details'));
     expect(screen.getByText('Pos ID')).toBeInTheDocument();
     expect(screen.getByText('HW ID')).toBeInTheDocument();
     const details = within(screen.getByRole('dialog'));
     expect(details.getByText('Station policy')).toBeInTheDocument();
-    expect(details.getByText('fleet-merge')).toBeInTheDocument();
+    expect(details.getByText('Keep aircraft additions')).toBeInTheDocument();
     expect(details.getByText('Last companion report')).toBeInTheDocument();
-    expect(details.getByText('observe')).toBeInTheDocument();
+    expect(details.getByText('View only')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /open P1\|H1 wi-fi manager dashboard/i })[0]).toHaveAttribute(
       'href',
       'http://198.51.100.11:9080/'
     );
-    expect(screen.getByText('Node Wi-Fi Differences')).toBeInTheDocument();
-    expect(screen.getByRole('dialog').parentElement.parentElement).toBe(document.body);
-    expect(screen.getByText('Fleet Wi-Fi Baseline')).toBeInTheDocument();
+    expect(screen.getByText('Aircraft differences')).toBeInTheDocument();
+    expect(screen.getByText('Saved Wi-Fi networks')).toBeInTheDocument();
     expect(screen.getByText('Demo Field Local')).toBeInTheDocument();
     expect(screen.getByText('Demo Recovery')).toBeInTheDocument();
     expect(screen.getAllByText('Demo Field').length).toBeGreaterThan(0);
@@ -234,13 +249,13 @@ describe('FleetOpsSidecarPage', () => {
 
     render(<FleetOpsSidecarPage config={SMART_WIFI_SIDECAR_CONFIG} />);
 
-    await screen.findByRole('heading', { name: /wi-fi sidecar profiles/i });
+    await screen.findByRole('heading', { name: /wi-fi networks/i });
     fireEvent.click(await screen.findByRole('button', { name: /view P1\|H1 profile details/i }));
 
-    expect(screen.getByText('Node Wi-Fi Differences')).toBeInTheDocument();
+    expect(screen.getByText('Aircraft differences')).toBeInTheDocument();
     expect(screen.getByText('0 profiles')).toBeInTheDocument();
-    expect(screen.getByText('No node differences beyond the fleet baseline.')).toBeInTheDocument();
-    expect(screen.getByText('Fleet Wi-Fi Baseline')).toBeInTheDocument();
+    expect(screen.getByText('No differences reported.')).toBeInTheDocument();
+    expect(screen.getByText('Saved Wi-Fi networks')).toBeInTheDocument();
     expect(screen.getByText('Demo Field')).toBeInTheDocument();
   });
 
@@ -249,18 +264,18 @@ describe('FleetOpsSidecarPage', () => {
 
     render(<FleetOpsSidecarPage config={MAVLINK_SIDECAR_CONFIG} />);
 
-    await screen.findByRole('heading', { name: /mavlink sidecar profiles/i });
+    await screen.findByRole('heading', { name: /mavlink connections/i });
     expect(await screen.findByRole('link', { name: /open P1\|H1 mavlink anywhere dashboard/i })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: /view P1\|H1 profile details/i }));
 
-    expect(screen.getByRole('dialog', { name: /node mavlink overlay: P1\|H1/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /aircraft mavlink: P1\|H1/i })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /open P1\|H1 mavlink anywhere dashboard/i })[0]).toHaveAttribute(
       'href',
       'http://198.51.100.11:9070/'
     );
-    expect(screen.getByText('Node MAVLink Differences')).toBeInTheDocument();
-    expect(screen.getByText('Fleet MAVLink Baseline')).toBeInTheDocument();
-    expect(screen.getByText('MAVLink input sources')).toBeInTheDocument();
+    expect(screen.getByText('Aircraft differences')).toBeInTheDocument();
+    expect(screen.getByText('Saved MAVLink connections')).toBeInTheDocument();
+    expect(screen.getByText('Inputs on aircraft')).toBeInTheDocument();
     expect(screen.getByText('px4')).toBeInTheDocument();
     expect(screen.getByText('/dev/ttyS0 @ 921600')).toBeInTheDocument();
     expect(screen.getByText('gcs_vpn')).toBeInTheDocument();
@@ -295,9 +310,9 @@ describe('FleetOpsSidecarPage', () => {
 
     render(<FleetOpsSidecarPage config={SMART_WIFI_SIDECAR_CONFIG} />);
 
-    await screen.findByRole('heading', { name: /wi-fi sidecar profiles/i });
+    await screen.findByRole('heading', { name: /wi-fi networks/i });
     fireEvent.click(await screen.findByLabelText(/select P1\|H1/i));
-    fireEvent.click(screen.getByRole('button', { name: /preview reconcile/i }));
+    fireEvent.click(screen.getByRole('button', { name: /review settings/i }));
 
     await waitFor(() => {
       expect(dryRunFleetSidecarReconcileResponse).toHaveBeenCalledWith(
@@ -305,9 +320,9 @@ describe('FleetOpsSidecarPage', () => {
         { node_ids: ['1'], mode: 'fleet-merge' }
       );
     });
-    expect(await screen.findByRole('dialog', { name: /reconcile-dry-run/i })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: /review settings changes/i })).toBeInTheDocument();
 
-    const applyButton = screen.getByRole('button', { name: /apply reconcile/i });
+    const applyButton = screen.getByRole('button', { name: /apply settings/i });
     expect(applyButton).toBeDisabled();
     fireEvent.click(screen.getByLabelText(/acknowledge risks/i));
     fireEvent.change(screen.getByLabelText(/type preview confirmation token/i), {
@@ -330,18 +345,21 @@ describe('FleetOpsSidecarPage', () => {
         }
       );
     });
+    const receipt = within(await screen.findByRole('dialog', { name: 'Settings results' }));
+    expect(receipt.getByText('Applied')).toBeVisible();
+    expect(receipt.queryByText('Confirmation token')).toBeNull();
   });
 
   test('keeps observe and local modes inspect-only for reconcile', async () => {
     render(<FleetOpsSidecarPage config={SMART_WIFI_SIDECAR_CONFIG} />);
 
-    await screen.findByRole('heading', { name: /wi-fi sidecar profiles/i });
+    await screen.findByRole('heading', { name: /wi-fi networks/i });
     fireEvent.click(await screen.findByLabelText(/select P1\|H1/i));
     fireEvent.change(screen.getByLabelText(/^mode$/i), { target: { value: 'local' } });
 
-    const reconcileButton = screen.getByRole('button', { name: /preview reconcile/i });
+    const reconcileButton = screen.getByRole('button', { name: /review settings/i });
     expect(reconcileButton).toBeDisabled();
-    expect(reconcileButton).toHaveAttribute('title', expect.stringContaining('inspect-only'));
+    expect(reconcileButton).toHaveAttribute('title', expect.stringContaining('Review mode'));
     expect(dryRunFleetSidecarReconcileResponse).not.toHaveBeenCalled();
   });
 
@@ -364,14 +382,12 @@ describe('FleetOpsSidecarPage', () => {
 
     render(<FleetOpsSidecarPage config={SMART_WIFI_SIDECAR_CONFIG} />);
 
-    await screen.findByRole('heading', { name: /wi-fi sidecar profiles/i });
+    await screen.findByRole('heading', { name: /wi-fi networks/i });
     fireEvent.click(await screen.findByLabelText(/select P1\|H1/i));
-    fireEvent.click(screen.getByRole('button', { name: /promote draft/i }));
+    fireEvent.click(screen.getByRole('button', { name: /copy from aircraft/i }));
 
-    expect(screen.getByRole('dialog', { name: /promote reference draft/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /generate draft/i })).toBeDisabled();
-    fireEvent.click(screen.getByLabelText(/acknowledge reference selection/i));
-    fireEvent.change(screen.getByLabelText(/type promote/i), { target: { value: 'PROMOTE' } });
+    expect(screen.getByRole('dialog', { name: /copy from aircraft/i })).toBeInTheDocument();
+    expect(promoteFleetSidecarDraftResponse).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /generate draft/i }));
 
     await waitFor(() => {
@@ -380,7 +396,7 @@ describe('FleetOpsSidecarPage', () => {
         { node_id: '1' }
       );
     });
-    expect(await screen.findByText('Fleet baseline changed')).toBeInTheDocument();
+    expect(await screen.findByText('Fleet settings changed')).toBeInTheDocument();
     expect(screen.getByText('no')).toBeInTheDocument();
   });
 
@@ -390,6 +406,7 @@ describe('FleetOpsSidecarPage', () => {
 
     render(<FleetOpsSidecarPage config={SMART_WIFI_SIDECAR_CONFIG} />);
 
+    fireEvent.click(await screen.findByText('Advanced'));
     const tokenInput = await screen.findByLabelText(/fleet ops mutation token/i);
     expect(tokenInput).toHaveValue('session-token');
     fireEvent.change(tokenInput, { target: { value: '' } });

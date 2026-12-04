@@ -8,8 +8,8 @@ import { classifyGitAuth, formatRepoAccessMode } from '../utilities/fleetOpsView
 import '../styles/MaintenancePage.css';
 
 const tools = [
-  { to: '/fleet-ops/wifi', title: 'Wi-Fi profiles', Icon: FaWifi },
-  { to: '/fleet-ops/mavlink', title: 'MAVLink routing', Icon: FaSatelliteDish },
+  { to: '/fleet-ops/wifi', title: 'Wi-Fi networks', Icon: FaWifi },
+  { to: '/fleet-ops/mavlink', title: 'MAVLink connections', Icon: FaSatelliteDish },
   { to: '?section=access', title: 'Repository access', Icon: FaKey },
   { to: '?section=sidecars', title: 'Aircraft services', Icon: FaTools },
   { to: '/runtime-admin', title: 'GCS runtime', Icon: FaServer },

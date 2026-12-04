@@ -155,7 +155,7 @@ To turn a connected node into the next fleet reference without exposing secrets:
 1. Open Fleet Ops Wi-Fi profiles and inspect the node summary for the selected
    drone. The detail view shows sanitized node-local networks beside the fleet
    baseline and shows password state only.
-2. Use **Promote Draft** for that node to generate a sanitized reference for review.
+2. Use **Copy from aircraft** for that node to generate a sanitized reference for review.
 3. Review the draft with the operator. Keep only networks intended for the
    fleet baseline. Keep emergency networks on the node unless the operator
    approves them for shared use.

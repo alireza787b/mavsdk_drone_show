@@ -89,7 +89,7 @@ confirmation when you intentionally want the fleet baseline to be authoritative.
    sidecar status.
 
 If Fleet Ops reports `Profile missing`, check the companion’s configured native
-profile source. Open **Baseline** in the Fleet Ops Wi-Fi table to review the
+profile source. Open **Fleet settings** in the Fleet Ops Wi-Fi table to review the
 separate GCS baseline used for reconcile.
 
 For an existing field node, enable Smart Wi-Fi Manager only while a known-good

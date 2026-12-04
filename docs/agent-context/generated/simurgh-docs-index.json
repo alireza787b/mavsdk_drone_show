@@ -1,5 +1,5 @@
 {
-  "chunk_count": 936,
+  "chunk_count": 937,
   "chunks": [
     {
       "audience": "developer",
@@ -3492,7 +3492,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "43d113dbe09e0dad1d1383009b1ef7c20c577bd17a5a06535b8b14baf6839116",
+      "content_hash": "590c9476262d68826ca3a4ea53a96ff98d308c161f1e2f7e687191341bfd2f96",
       "heading": "Connectivity",
       "id": "mds.fleet_ops:008-01-connectivity",
       "links": [],
@@ -3505,13 +3505,13 @@
         "fleet",
         "operations"
       ],
-      "text": "### Connectivity\n\nIf the fleet policy sets connectivity backend to `none`, Smart Wi-Fi Manager is\nnot expected and missing service state is not a failure. If a Smart Wi-Fi\nbackend is configured, service and profile status are shown as node compliance\nsignals.\n\n`Profile missing` means the companion reports that its configured native\nprofile source is missing. In the Fleet Ops Wi-Fi table, separately open\n**Baseline** to check whether the GCS has a fleet baseline for reconcile.\n[Fleet baseline locations](../features/fleet-sidecar-profiles.md#fleet-baseline-locations)\n\nWhen Smart Wi-Fi Manager is configured, Fleet Ops shows the resolved profile\nhash plus desired/applied config hashes. Hashes are shortened in the UI for\noperator readability; raw profile content and secrets are not displayed.\n\nFleet Ops Wi-Fi profile controls live at `/fleet-ops/wifi`. The table shows the\ndrone as `P{pos}|H{hw}`, presence, service state, installed ref, mode, profile\nsource, desired hash, local/applied hash, drift state, profile count, a compact\nWi-Fi Manager dashboard icon, and last apply result. The dashboard icon links to\nthe board-local Wi-Fi Manager dashboard on that node's sidecar port. The table\nis intentionally compact; drift and last-apply values open the same reusable\ndetail view as the details icon. Baseline, node detail, promote-draft,\nreconcile, and policy-mode changes are all dialog-based.\n\nThe Wi-Fi detail view shows Pos ID and HW ID as separate fields, the same Wi-Fi\nManager dashboard icon near the node facts, the fleet baseline profiles, and node\nWi-Fi differences. Exact baseline matches are hidden from the node-difference\nsection to avoid duplicate rows, but same profile IDs with changed sanitized\nfields remain visible so `local_extra` never appears unexplained. Operators may\nsee SSIDs, profile IDs, priority, disabled/autoconnect posture, and password\nstate values such as `stored`, `missing`, `external file`, or `redacted`.\nOperators must not see raw passwords or local secret-file paths.",
+      "text": "### Connectivity\n\nIf the fleet policy sets connectivity backend to `none`, Smart Wi-Fi Manager is\nnot expected and missing service state is not a failure. If a Smart Wi-Fi\nbackend is configured, service and profile status are shown as node compliance\nsignals.\n\n`Profile missing` means the companion reports that its configured native\nprofile source is missing. In the Fleet Ops Wi-Fi table, separately open\n**Fleet settings** to check whether the GCS has a fleet baseline for reconcile.\n[Fleet baseline locations](../features/fleet-sidecar-profiles.md#fleet-baseline-locations)\n\nWhen Smart Wi-Fi Manager is configured, Fleet Ops shows the resolved profile\nhash plus desired/applied config hashes. Hashes are shortened in the UI for\noperator readability; raw profile content and secrets are not displayed.\n\nOpen **Fleet Ops → Wi-Fi networks** to see aircraft presence, fleet settings status and the reported network count. Choose **Fleet settings** to inspect the shared networks. Select the status or details icon beside an aircraft to compare its report. **Technical details** contains identifiers, source, hashes and the last apply result. The manager icon opens the individual dashboard when available.\n\nSelect an aircraft to **Copy from aircraft** and generate a review draft. Select one or more aircraft to **Review settings** or **Review mode**. Check the recipients and results before applying. **Advanced** holds the operator token and the offline selection option.\n\n![Wi-Fi networks in Fleet Ops with saved settings and the aircraft roster](../assets/fleet-ops/wifi-networks.png)",
       "title": "Fleet Ops guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "6b507abf62d53377e66ca9e7e9b1640de983701d88748d8ecf294d32bba8753e",
+      "content_hash": "5f0a5c2afb66b9377c37d68b7799c3bc6352e9edcebf465f3988fe594d356e11",
       "heading": "Connectivity",
       "id": "mds.fleet_ops:008-02-connectivity",
       "links": [],
@@ -3524,7 +3524,26 @@
         "fleet",
         "operations"
       ],
-      "text": "Open the node details to compare **Station policy** with **Last companion report**.\n**Inherited** means the station has no saved choice. **Unknown** means the\ncompanion did not report a policy. Check **Presence** for the last contact time.\n\n`local_extra` drift in Wi-Fi `fleet-merge` means the node has local profiles in\naddition to the fleet baseline. Fleet Ops keeps those profiles because they may\nbe field/emergency connectivity. To make a connected drone the new baseline,\nopen its redacted node summary, promote a sanitized reference draft, review the\ndraft with the operator, and have a station administrator install the approved\nbaseline. Run reconcile preview and apply for selected drones. Keep raw\npasswords out of docs, tickets, public repos, and screenshots.\n[Fleet baseline locations](../features/fleet-sidecar-profiles.md#fleet-baseline-locations)\n\nFleet Ops MAVLink profile controls live at `/fleet-ops/mavlink` and use the\nsame operator model. The fleet baseline owns shared endpoint policy; hardware\nsource settings such as UART device, baud, UDP input source, and PX4 port stay\nnode-local unless an operator deliberately changes them through node-local\nMAVLink Anywhere tooling.\n\nThe MAVLink detail view shows Pos ID and HW ID as separate fields, sanitized\nnode-local input sources, node MAVLink endpoint differences, and the fleet\nMAVLink endpoint baseline, with a compact MAVLink Anywhere dashboard icon near\nthe node facts. Exact baseline matches are hidden from the node-difference\nsection; changed same-name endpoints remain visible. The dashboard icon links to\nthe board-local MAVLink Anywhere dashboard on that node's sidecar port. This is\nfor quick operator inspection; SITL routing remains separate and real-node\nhardware sources are not overwritten by `fleet-merge`.\n\n**Promote Draft** generates a sanitized reference for review. A station\nadministrator installs the approved baseline separately.",
+      "text": "The Wi-Fi detail view shows Pos ID and HW ID as separate fields, the same Wi-Fi\nManager dashboard icon near the node facts, the fleet baseline profiles, and node\nWi-Fi differences. Exact baseline matches are hidden from the node-difference\nsection to avoid duplicate rows, but same profile IDs with changed sanitized\nfields remain visible so `local_extra` never appears unexplained. Operators may\nsee SSIDs, profile IDs, priority, disabled/autoconnect posture, and password\nstate values such as `stored`, `missing`, `external file`, or `redacted`.\nOperators must not see raw passwords or local secret-file paths.\n\nOpen the node details to compare **Station policy** with **Last companion report**.\n**Inherited** means the station has no saved choice. **Unknown** means the\ncompanion did not report a policy. Check **Presence** for the last contact time.\n\n`local_extra` drift in Wi-Fi `fleet-merge` means the node has local profiles in\naddition to the fleet baseline. Fleet Ops keeps those profiles because they may\nbe field/emergency connectivity. To make a connected drone the new baseline,\nopen its redacted node summary, promote a sanitized reference draft, review the\ndraft with the operator, and have a station administrator install the approved\nbaseline. Use **Review settings**, check the selected aircraft, then choose **Apply settings**. Keep raw\npasswords out of docs, tickets, public repos, and screenshots.\n[Fleet baseline locations](../features/fleet-sidecar-profiles.md#fleet-baseline-locations)\n\nFleet Ops MAVLink profile controls live at `/fleet-ops/mavlink` and use the\nsame operator model. The fleet baseline owns shared endpoint policy; hardware\nsource settings such as UART device, baud, UDP input source, and PX4 port stay\nnode-local unless an operator deliberately changes them through node-local\nMAVLink Anywhere tooling.",
+      "title": "Fleet Ops guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
+      "content_hash": "c74f266d19015bab53019c314b1a35db3e42737cb95de85392717a6359e044b6",
+      "heading": "Connectivity",
+      "id": "mds.fleet_ops:008-03-connectivity",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/fleet-ops.md",
+      "resource_id": "mds.fleet_ops",
+      "route_hint": "/fleet-ops",
+      "summary": "Fleet operations, status, sync, and sidecar workflows.",
+      "tags": [
+        "fleet",
+        "operations"
+      ],
+      "text": "The MAVLink detail view shows Pos ID and HW ID as separate fields, sanitized\nnode-local input sources, node MAVLink endpoint differences, and the fleet\nMAVLink endpoint baseline, with a compact MAVLink Anywhere dashboard icon near\nthe node facts. Exact baseline matches are hidden from the node-difference\nsection; changed same-name endpoints remain visible. The dashboard icon links to\nthe board-local MAVLink Anywhere dashboard on that node's sidecar port. This is\nfor quick operator inspection; SITL routing remains separate and real-node\nhardware sources are not overwritten by `fleet-merge`.\n\n**Copy from aircraft** generates a sanitized reference for review. A station\nadministrator installs the approved baseline separately.",
       "title": "Fleet Ops guide"
     },
     {
@@ -18537,8 +18556,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "chunk_count": 12,
-      "content_hash": "232f8b68a20af986059d556929ff3aeaa775c53c28996fa293b35d3247f9d22c",
+      "chunk_count": 13,
+      "content_hash": "274f45d214555205db10505f8418200f9f5159f01d266a004c358ccd7ed70fe5",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",

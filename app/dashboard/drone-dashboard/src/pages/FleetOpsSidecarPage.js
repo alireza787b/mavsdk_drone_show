@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   FaBroadcastTower,
   FaCheckCircle,
@@ -7,11 +6,9 @@ import {
   FaEye,
   FaExternalLinkAlt,
   FaFileExport,
-  FaInfoCircle,
   FaListUl,
   FaProjectDiagram,
   FaRedo,
-  FaTimes,
   FaWifi,
 } from 'react-icons/fa';
 import {
@@ -23,35 +20,44 @@ import {
   promoteFleetSidecarDraftResponse,
 } from '../services/gcsApiService';
 import InfoHint from '../components/InfoHint';
-import { DocsLink } from '../components/ui';
+import { ConfirmDialog, DocsLink } from '../components/ui';
+import { formatCompactDroneIdentity } from '../utilities/missionIdentityUtils';
 import '../styles/FleetOpsSidecarPage.css';
 
 export const SMART_WIFI_SIDECAR_CONFIG = {
   sidecar: 'smart-wifi-manager',
-  title: 'Wi-Fi Sidecar Profiles',
-  baselineTitle: 'Fleet Wi-Fi Baseline',
-  nodeTitle: 'Node Wi-Fi Profile',
-  baselineDescription: 'Secrets are summarized only; passwords and secret-file paths are not returned.',
+  title: 'Wi-Fi networks',
+  baselineTitle: 'Saved Wi-Fi networks',
+  nodeTitle: 'Aircraft Wi-Fi',
+  baselineDescription: 'The station shows whether a password is available. Passwords stay private.',
   icon: FaWifi,
   defaultMode: 'fleet-merge',
   docsRoute: '/fleet-ops/wifi',
   modes: ['fleet-merge', 'observe', 'local', 'fleet-strict'],
   itemKind: 'wifi',
-  emptyLabel: 'No Wi-Fi profiles reported.',
+  emptyLabel: 'No Wi-Fi networks reported.',
 };
 
 export const MAVLINK_SIDECAR_CONFIG = {
   sidecar: 'mavlink-anywhere',
-  title: 'MAVLink Sidecar Profiles',
-  baselineTitle: 'Fleet MAVLink Baseline',
-  nodeTitle: 'Node MAVLink Overlay',
-  baselineDescription: 'Fleet policy excludes hardware input overlays; source devices stay node-local by default.',
+  title: 'MAVLink connections',
+  baselineTitle: 'Saved MAVLink connections',
+  nodeTitle: 'Aircraft MAVLink',
+  baselineDescription: 'The station stores shared destinations. Each aircraft keeps its own input connection.',
   icon: FaBroadcastTower,
   defaultMode: 'local',
   docsRoute: '/fleet-ops/mavlink',
   modes: ['local', 'observe', 'fleet-merge', 'fleet-strict'],
   itemKind: 'mavlink',
   emptyLabel: 'No MAVLink endpoints reported.',
+};
+
+const MODE_LABELS = {
+  observe: 'View only', local: 'Manage on aircraft', 'fleet-merge': 'Keep aircraft additions', 'fleet-strict': 'Replace with fleet settings',
+};
+const STATUS_LABELS = {
+  in_sync: 'Matches', local_extra: 'Local additions', missing_fleet_baseline: 'No fleet settings',
+  outdated: 'Different', unmanaged: 'Managed locally', unreachable: 'Unreachable',
 };
 
 const EMPTY_ROWS = [];
@@ -93,10 +99,10 @@ function isRowReadyForMutation(row) {
 }
 
 function modeSummary(mode) {
-  if (mode === 'observe') return 'Report only; no sidecar profile mutation.';
-  if (mode === 'local') return 'Node-local dashboard and CLI remain authoritative.';
-  if (mode === 'fleet-strict') return 'Enforces the fleet baseline after advanced confirmation.';
-  return 'Applies the fleet baseline and preserves local additions.';
+  if (mode === 'observe') return 'View the last report from the aircraft.';
+  if (mode === 'local') return 'Manage settings on the aircraft.';
+  if (mode === 'fleet-strict') return 'Replace managed settings on the selected aircraft.';
+  return 'Apply fleet settings and keep local additions.';
 }
 
 function isReconcileMode(mode) {
@@ -133,16 +139,7 @@ function profileCollection(source, key) {
 }
 
 function droneLabel(row) {
-  const pos = row?.pos_id ?? row?.position_id ?? row?.hw_id ?? '?';
-  const hw = row?.hw_id ?? row?.id ?? '?';
-  return `P${pos}|H${hw}`;
-}
-
-function sidecarDashboardUrl(row, itemKind) {
-  if (row?.dashboard?.url) return row.dashboard.url;
-  if (!row?.ip) return null;
-  const port = row.dashboard?.port || (itemKind === 'mavlink' ? 9070 : 9080);
-  return `http://${row.ip}:${port}/`;
+  return formatCompactDroneIdentity(row?.pos_id ?? row?.position_id, row?.hw_id ?? row?.id);
 }
 
 function comparableProfileId(item, itemKind, collectionKind) {
@@ -256,50 +253,30 @@ function profileCountLabel(config, source) {
   if (config.itemKind === 'mavlink') {
     const endpoints = profileCollection(source, 'endpoints').length;
     const sources = profileCollection(source, 'sources').length;
-    if (sources && endpoints) return `${endpoints} endpoints · ${sources} sources`;
-    if (sources) return `${sources} sources`;
-    return `${source?.profile_count ?? endpoints} endpoints`;
+    if (sources && endpoints) return `${endpoints} out · ${sources} in`;
+    if (sources) return `${sources} in`;
+    return String(source?.profile_count ?? endpoints);
   }
-  return `${source?.profile_count ?? profileCollection(source, 'profiles').length ?? 0} profiles`;
+  return String(source?.profile_count ?? profileCollection(source, 'profiles').length);
 }
 
 function driftSummary(state, itemKind) {
-  if (state === 'local_extra') {
-    return itemKind === 'mavlink'
-      ? 'Node-local MAVLink overlay differs from the fleet endpoint baseline and is preserved in fleet-merge.'
-      : 'Fleet-merge preserves node-local Wi-Fi profiles beyond the fleet baseline.';
+  switch (state) {
+    case 'local_extra':
+      return itemKind === 'wifi' ? 'The aircraft has additional Wi-Fi settings.' : 'The aircraft has additional connection settings.';
+    case 'missing_fleet_baseline': return 'No fleet settings have been saved.';
+    case 'outdated': return 'The aircraft settings differ from the saved fleet settings.';
+    case 'unmanaged': return 'Settings are managed on the aircraft.';
+    case 'unreachable': return 'No recent report from the aircraft.';
+    case 'in_sync': return 'The aircraft matches its assigned settings.';
+    default: return 'Compare the last aircraft report with the saved fleet settings.';
   }
-  if (state === 'missing_fleet_baseline') return 'A fleet baseline is required before reconcile can apply safely.';
-  if (state === 'outdated') return 'Node-local/applied profile hash differs from the desired fleet baseline.';
-  if (state === 'unmanaged') return 'This sidecar is inspect-only unless policy is changed with preview/apply.';
-  if (state === 'unreachable') return 'The node has no fresh sidecar profile report.';
-  if (state === 'in_sync') return 'Node profile posture matches the active policy.';
-  return 'Compare the node report with the fleet baseline below.';
 }
 
-function Modal({ title, icon: Icon = FaInfoCircle, children, onClose }) {
-  return createPortal(
-    <div className="operator-confirm-dialog" role="presentation" onMouseDown={onClose}>
-      <section
-        className="fleet-sidecar__modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <header className="fleet-sidecar__modal-head">
-          <div>
-            <Icon aria-hidden="true" />
-            <h2>{title}</h2>
-          </div>
-          <button type="button" className="fleet-sidecar__icon-button" onClick={onClose} aria-label="Close dialog">
-            <FaTimes />
-          </button>
-        </header>
-        {children}
-      </section>
-    </div>,
-    document.body,
+function Modal({ title, children, onClose }) {
+  return (
+    <ConfirmDialog open appearance="console" title={title} message={children}
+      cancelLabel="Close" onCancel={onClose} />
   );
 }
 
@@ -334,8 +311,8 @@ function ProfileList({
 }) {
   if (itemKind === 'mavlink') {
     const groups = [
-      ['MAVLink input sources', sources],
-      ['Fleet endpoints', endpoints],
+      ['Inputs on aircraft', sources],
+      ['Destinations', endpoints],
     ].filter(([, items]) => items.length);
     if (!groups.length) {
       return <div className="fleet-sidecar__empty">{emptyLabel}</div>;
@@ -351,7 +328,7 @@ function ProfileList({
                   <strong>{item.name || (item.role === 'source' ? 'source' : 'endpoint')}</strong>
                   <span>{item.type || 'endpoint'} · {item.category || item.role || 'policy'}</span>
                 </div>
-                <span className={`fleet-sidecar__badge ${item.enabled === false ? 'warn' : ''}`}>{item.mode || 'normal'}</span>
+                <span className={`fleet-sidecar__badge ${item.enabled === false ? 'warn' : ''}`}>{item.enabled === false ? 'Disabled' : item.mode || 'normal'}</span>
                 <span aria-label={`MAVLink address ${mavlinkEndpointAddress(item)}`}>{mavlinkEndpointAddress(item)}</span>
               </div>
             ))}
@@ -373,7 +350,7 @@ function ProfileList({
             <span>{item.id || item.connection_name || 'no id'}</span>
           </div>
           <span className="fleet-sidecar__badge">password {item.secret_status || 'missing'}</span>
-          <span>{item.disabled ? 'disabled' : `prio ${item.priority ?? 0}`}</span>
+          <span>{item.disabled ? 'Disabled' : `Priority ${item.priority ?? 0}`}</span>
         </div>
       ))}
     </div>
@@ -402,9 +379,10 @@ function ProfileDetailSection({ title, source, itemKind, emptyLabel }) {
 }
 
 function SidecarDashboardLink({ row, itemKind, withLabel = false }) {
-  const href = sidecarDashboardUrl(row, itemKind);
+  const dashboard = row?.dashboard;
+  const href = !['local_only', 'disabled'].includes(dashboard?.access_mode) && dashboard?.url;
   if (!href) {
-    return <span className="fleet-sidecar__muted">n/a</span>;
+    return <span className="fleet-sidecar__muted">{dashboard?.access_mode === 'local_only' ? 'Local only' : 'Unavailable'}</span>;
   }
   const label = itemKind === 'mavlink' ? 'MAVLink Anywhere dashboard' : 'Wi-Fi Manager dashboard';
   return (
@@ -430,17 +408,10 @@ export function SidecarStatusTable({ rows, selected, includeUnreachable, itemKin
           <tr>
             <th>Select</th>
             <th>Drone</th>
-            <th>Presence</th>
-            <th>Service</th>
-            <th>Ref</th>
-            <th>Mode</th>
-            <th>Source</th>
-            <th>Desired</th>
-            <th>{itemKind === 'mavlink' ? 'Applied' : 'Local'}</th>
-            <th>Drift</th>
-            <th>{itemKind === 'mavlink' ? 'Routes' : 'Profiles'}</th>
-            <th>Dashboard</th>
-            <th>Apply</th>
+            <th>Connection</th>
+            <th>Fleet settings</th>
+            <th>{itemKind === 'mavlink' ? 'Connections' : 'Networks'}</th>
+            <th>Manager</th>
             <th></th>
           </tr>
         </thead>
@@ -460,43 +431,30 @@ export function SidecarStatusTable({ rows, selected, includeUnreachable, itemKin
                   />
                 </td>
                 <td data-label="Drone">{droneLabel(row)}</td>
-                <td data-label="Presence">
+                <td data-label="Connection">
                   <span className="fleet-sidecar__status-cell">
                     <span className={`fleet-sidecar__badge ${statusClass(row.presence?.state)}`}>
                       {row.presence?.state || 'unknown'}
                     </span>
                     <small>{formatAge(row.presence)}</small>
+                    {row.presence?.state === 'online' && ['failed', 'unreachable', 'inactive', 'stopped'].includes(row.service_state) && (
+                      <small className="fleet-sidecar__service-alert">Manager {row.service_state}</small>
+                    )}
                   </span>
                 </td>
-                <td data-label="Service"><span className={`fleet-sidecar__badge ${statusClass(row.service_state)}`}>{row.service_state || 'unknown'}</span></td>
-                <td data-label="Ref">{installedRefLabel(row.installed_ref)}</td>
-                <td data-label="Mode">{row.mode}</td>
-                <td data-label="Source">{row.profile_source || 'n/a'}</td>
-                <td data-label="Desired">{shortHash(row.desired_hash)}</td>
-                <td data-label="Local">{shortHash(row.local_hash || row.applied_hash)}</td>
-                <td data-label="Drift">
+                <td data-label="Fleet settings">
                   <button
                     type="button"
                     className={`fleet-sidecar__badge fleet-sidecar__badge-button ${statusClass(row.drift_state)}`}
                     onClick={() => onOpenNode(row, 'drift')}
                     title={driftSummary(row.drift_state, itemKind)}
                   >
-                    {row.drift_state}
+                    {STATUS_LABELS[row.drift_state] || row.drift_state || 'Unknown'}
                   </button>
                 </td>
-                <td data-label={itemKind === 'mavlink' ? 'Routes' : 'Profiles'}>{profileCountLabel({ itemKind }, row)}</td>
-                <td data-label="Dashboard">
+                <td data-label={itemKind === 'mavlink' ? 'Connections' : 'Networks'}>{row.presence?.state === 'online' && row.drift_state !== 'unreachable' ? profileCountLabel({ itemKind }, row) : '—'}</td>
+                <td data-label="Manager">
                   <SidecarDashboardLink row={row} itemKind={itemKind} />
-                </td>
-                <td data-label="Apply">
-                  <button
-                    type="button"
-                    className="fleet-sidecar__link-button"
-                    onClick={() => onOpenNode(row, 'apply')}
-                    title="Show last apply and profile detail"
-                  >
-                    {formatLastApplyResult(row.last_apply_result)}
-                  </button>
                 </td>
                 <td data-label="Details">
                   <button
@@ -514,7 +472,7 @@ export function SidecarStatusTable({ rows, selected, includeUnreachable, itemKin
           })}
           {!rows.length && (
             <tr>
-              <td colSpan="14" className="fleet-sidecar__empty">No drones reported by Fleet Ops.</td>
+              <td colSpan="7" className="fleet-sidecar__empty">No drones reported by Fleet Ops.</td>
             </tr>
           )}
         </tbody>
@@ -524,25 +482,24 @@ export function SidecarStatusTable({ rows, selected, includeUnreachable, itemKin
 }
 
 function SidecarProfileDialog({ config, table, dialog, closeDialog }) {
-  const Icon = config.icon;
   if (dialog?.type === 'baseline') {
     return (
-      <Modal title={config.baselineTitle} icon={Icon} onClose={closeDialog}>
-        <div className="fleet-sidecar__callout">{config.baselineDescription}</div>
-        <DetailGrid
-          items={[
-            ['Configured', table?.baseline?.present ? 'yes' : 'no'],
-            ['Hash', shortHash(table?.baseline?.hash)],
-            [config.itemKind === 'mavlink' ? 'Endpoints' : 'Profiles', table?.baseline?.profile_count],
-          ]}
-        />
+      <Modal title={config.baselineTitle} onClose={closeDialog}>
         <ProfileList
           profiles={table?.baseline?.profiles || []}
           endpoints={table?.baseline?.endpoints || []}
           sources={table?.baseline?.sources || []}
           itemKind={config.itemKind}
-          emptyLabel={config.emptyLabel}
+          emptyLabel={table?.baseline?.present ? config.emptyLabel : 'No fleet settings saved.'}
         />
+        <details className="fleet-sidecar__more">
+          <summary>Technical details</summary>
+          <DetailGrid items={[
+            ['Source', table?.baseline?.path],
+            ['Reference hash', shortHash(table?.baseline?.hash)],
+          ]} />
+          <p>{config.baselineDescription}</p>
+        </details>
       </Modal>
     );
   }
@@ -550,26 +507,11 @@ function SidecarProfileDialog({ config, table, dialog, closeDialog }) {
   if (dialog?.type === 'node') {
     const nodeDifferenceSource = nodeDifferenceProfileSource(dialog.row, table?.baseline, config.itemKind);
     return (
-      <Modal title={`${config.nodeTitle}: ${droneLabel(dialog.row)}`} icon={FaInfoCircle} onClose={closeDialog}>
-        <DetailGrid
-          items={[
-            ['Pos ID', dialog.row.pos_id],
-            ['HW ID', dialog.row.hw_id],
-            ['Presence', `${dialog.row.presence?.state || 'unknown'} (${formatAge(dialog.row.presence)})`],
-            ['Service', dialog.row.service_state],
-            ['Installed ref', installedRefLabel(dialog.row.installed_ref)],
-            ...('reported_policy_mode' in dialog.row ? [
-              ['Station policy', dialog.row.station_policy_mode || 'Inherited'],
-              ['Last companion report', dialog.row.reported_policy_mode || 'Unknown'],
-            ] : [['Mode', dialog.row.mode]]),
-            ['Profile source', dialog.row.profile_source],
-            ['Desired hash', shortHash(dialog.row.desired_hash)],
-            ['Local/applied hash', shortHash(dialog.row.local_hash || dialog.row.applied_hash)],
-            ['Drift', dialog.row.drift_state],
-            [config.itemKind === 'mavlink' ? 'Routes' : 'Profiles', profileCountLabel(config, dialog.row)],
-            ['Last apply', formatLastApplyResult(dialog.row.last_apply_result)],
-          ]}
-        />
+      <Modal title={`${config.nodeTitle}: ${droneLabel(dialog.row)}`} onClose={closeDialog}>
+        <DetailGrid items={'reported_policy_mode' in dialog.row ? [
+          ['Station policy', MODE_LABELS[dialog.row.station_policy_mode] || dialog.row.station_policy_mode || 'Inherited'],
+          ['Last companion report', MODE_LABELS[dialog.row.reported_policy_mode] || dialog.row.reported_policy_mode || 'Unknown'],
+        ] : [['Mode', MODE_LABELS[dialog.row.mode] || dialog.row.mode]]} />
         <div className="fleet-sidecar__modal-actions">
           <SidecarDashboardLink row={dialog.row} itemKind={config.itemKind} withLabel />
         </div>
@@ -577,10 +519,10 @@ function SidecarProfileDialog({ config, table, dialog, closeDialog }) {
           {dialog.row.operator_state?.summary || driftSummary(dialog.row.drift_state, config.itemKind)}
         </div>
         <ProfileDetailSection
-          title={config.itemKind === 'mavlink' ? 'Node MAVLink Differences' : 'Node Wi-Fi Differences'}
+          title="Aircraft differences"
           source={nodeDifferenceSource}
           itemKind={config.itemKind}
-          emptyLabel="No node differences beyond the fleet baseline."
+          emptyLabel="No differences reported."
         />
         <ProfileDetailSection
           title={config.baselineTitle}
@@ -588,6 +530,24 @@ function SidecarProfileDialog({ config, table, dialog, closeDialog }) {
           itemKind={config.itemKind}
           emptyLabel={config.emptyLabel}
         />
+        <details className="fleet-sidecar__more">
+          <summary>Technical details</summary>
+          <DetailGrid
+            items={[
+              ['Pos ID', dialog.row.pos_id],
+              ['HW ID', dialog.row.hw_id],
+              ['Presence', `${dialog.row.presence?.state || 'unknown'} (${formatAge(dialog.row.presence)})`],
+              ['Service', dialog.row.service_state],
+              ['Installed ref', installedRefLabel(dialog.row.installed_ref)],
+              ['Profile source', dialog.row.profile_source],
+              ['Desired hash', shortHash(dialog.row.desired_hash)],
+              ['Local/applied hash', shortHash(dialog.row.local_hash || dialog.row.applied_hash)],
+              ['Drift', dialog.row.drift_state],
+              [config.itemKind === 'mavlink' ? 'Routes' : 'Profiles', profileCountLabel(config, dialog.row)],
+              ['Last apply', formatLastApplyResult(dialog.row.last_apply_result)],
+            ]}
+          />
+        </details>
       </Modal>
     );
   }
@@ -600,7 +560,7 @@ function PolicyModeDialog({ mode, setMode, modes }) {
     <div>
       <label htmlFor="fleet-sidecar-mode">Mode</label>
       <select id="fleet-sidecar-mode" value={mode} onChange={(event) => setMode(event.target.value)}>
-        {modes.map((item) => <option key={item} value={item}>{item}</option>)}
+        {modes.map((item) => <option key={item} value={item}>{MODE_LABELS[item] || item}</option>)}
       </select>
       <InfoHint content={modeSummary(mode)} label="Mode guidance" />
     </div>
@@ -624,35 +584,40 @@ function DryRunApplyDialog({
   onApplyPolicy,
   closeDialog,
 }) {
+  const isPreview = job.kind === 'policy-dry-run' || job.kind === 'reconcile-dry-run';
+  const isPolicy = job.kind === 'policy-dry-run' || job.kind === 'policy-result';
+  const title = isPreview
+    ? (isPolicy ? 'Review mode change' : 'Review settings changes')
+    : (isPolicy ? 'Mode saved on station' : 'Settings results');
   const canConfirmApply = ack
     && confirmText === job?.confirmation_token
     && (!job || job.mode !== 'fleet-strict' || advancedAck)
     && (!blockedResults.length || allowPartial);
 
   return (
-    <Modal title={job.kind || 'Fleet Ops Job'} icon={FaClipboardCheck} onClose={closeDialog}>
+    <Modal title={title} onClose={closeDialog}>
       {modalError && <div className="fleet-sidecar__alert in-modal">{modalError}</div>}
       <DetailGrid
         items={[
-          ['Job', job.job_id],
-          ['Mode', job.mode],
-          ['Applied', job.applied ? 'yes' : 'no'],
-          ['Confirmation token', job.confirmation_token],
-          ['Baseline hash', shortHash(job.baseline_hash)],
+          ['Mode', MODE_LABELS[job.mode] || job.mode],
+          ...(isPreview ? [['Confirmation token', job.confirmation_token]] : []),
           ['Drones', (job.node_ids || Object.keys(job.results || {})).join(', ')],
-          ['Blocked', blockedResults.length],
-          ['Created', job.created_at],
+          ...(blockedResults.length ? [['Blocked', blockedResults.length]] : []),
         ]}
       />
+      <details className="fleet-sidecar__more">
+        <summary>Technical details</summary>
+        <DetailGrid items={[['Job', job.job_id], ['Reference hash', shortHash(job.baseline_hash)], ['Created', job.created_at]]} />
+      </details>
       <div className="fleet-sidecar__job-results">
         {getJobResults(job).map(([nodeId, result]) => {
           const plan = result?.result || {};
           return (
             <div className="fleet-sidecar__job-row" key={nodeId}>
               <span>{nodeId}</span>
-              <span className={`fleet-sidecar__badge ${result.ok ? 'ok' : 'bad'}`}>{result.ok ? 'ready' : 'blocked'}</span>
+              <span className={`fleet-sidecar__badge ${result.ok ? 'ok' : 'bad'}`}>{result.ok ? (isPreview ? 'Ready' : 'Applied') : (isPreview ? 'Blocked' : 'Failed')}</span>
               <span className="fleet-sidecar__result-detail">
-                <span>{plan.diff?.drift_state || result.error || plan.dry_run_id || 'n/a'}</span>
+                <span>{result.error || STATUS_LABELS[plan.diff?.drift_state] || plan.diff?.drift_state}</span>
                 {(result.error || plan.dry_run_id) ? (
                   <InfoHint
                     content={result.error || plan.dry_run_id}
@@ -664,23 +629,20 @@ function DryRunApplyDialog({
             </div>
           );
         })}
-        {!getJobResults(job).length && <div className="fleet-sidecar__empty">No per-node results.</div>}
+        {!isPolicy && !getJobResults(job).length && <div className="fleet-sidecar__empty">No aircraft results reported.</div>}
       </div>
-      {(job.kind === 'reconcile-dry-run' || job.kind === 'policy-dry-run') && (
+      {isPreview && (
         <div className="fleet-sidecar__confirm">
           <label><input type="checkbox" checked={ack} onChange={(event) => setAck(event.target.checked)} /> Acknowledge risks</label>
           {job.mode === 'fleet-strict' && (
-            <label><input type="checkbox" checked={advancedAck} onChange={(event) => setAdvancedAck(event.target.checked)} /> Advanced strict ack</label>
+            <label><input type="checkbox" checked={advancedAck} onChange={(event) => setAdvancedAck(event.target.checked)} /> Allow replacement of aircraft settings</label>
           )}
           {blockedResults.length > 0 && (
-            <label><input type="checkbox" checked={allowPartial} onChange={(event) => setAllowPartial(event.target.checked)} /> Confirm partial apply</label>
+            <label><input type="checkbox" checked={allowPartial} onChange={(event) => setAllowPartial(event.target.checked)} /> Apply to ready aircraft only</label>
           )}
           <input value={confirmText} onChange={(event) => setConfirmText(event.target.value)} placeholder="Preview token" aria-label="Type preview confirmation token" />
-          <button type="button" onClick={onApplyReconcile} disabled={loading || job.kind !== 'reconcile-dry-run' || !canConfirmApply}>
-            <FaCheckCircle aria-hidden="true" /> Apply Reconcile
-          </button>
-          <button type="button" onClick={onApplyPolicy} disabled={loading || job.kind !== 'policy-dry-run' || !canConfirmApply}>
-            <FaCheckCircle aria-hidden="true" /> Apply Policy
+          <button type="button" onClick={job.kind === 'policy-dry-run' ? onApplyPolicy : onApplyReconcile} disabled={loading || !canConfirmApply}>
+            <FaCheckCircle aria-hidden="true" /> {job.kind === 'policy-dry-run' ? 'Save mode' : 'Apply settings'}
           </button>
         </div>
       )}
@@ -780,15 +742,15 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
     ));
   };
 
-  const runAction = async (handler) => {
+  const runAction = async (handler, receiptKind) => {
     setLoading(true);
     setError('');
     setModalError('');
     try {
       const response = await handler();
       const result = response?.data || response;
-      setJob(result);
-      setDialog({ type: 'job', job: result });
+      setJob(receiptKind ? { ...result, kind: receiptKind, mode: result.mode ?? job?.mode } : result);
+      setDialog({ type: 'job' });
       resetConfirmation();
       await load();
     } catch (err) {
@@ -824,7 +786,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
       throw new Error('Acknowledge risks and type the preview confirmation token before applying.');
     }
     if (jobBlockedResults(job).length && !allowPartial) {
-      throw new Error('Preview has blocked nodes. Confirm partial apply before continuing.');
+      throw new Error('Preview has blocked nodes. Apply to ready aircraft only before continuing.');
     }
     return applyFleetSidecarReconcileResponse(sidecar, {
       dry_run_id: job.job_id,
@@ -835,7 +797,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
         operator: 'dashboard',
       },
     });
-  });
+  }, 'settings-result');
 
   const dryRunPolicy = () => runAction(async () => {
     requireSelection();
@@ -858,7 +820,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
         operator: 'dashboard',
       },
     });
-  });
+  }, 'policy-result');
 
   const openPromoteDialog = () => {
     if (selected.length !== 1) {
@@ -873,10 +835,6 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
   const confirmPromoteDraft = async () => {
     if (!dialog?.row?.hw_id) {
       setModalError('Select exactly one reference drone.');
-      return;
-    }
-    if (!ack || confirmText !== 'PROMOTE') {
-      setModalError('Acknowledge risks and type PROMOTE before generating the draft.');
       return;
     }
     setLoading(true);
@@ -913,43 +871,45 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
 
       {error && <div className="fleet-sidecar__alert">{error}</div>}
 
-      <section className="fleet-sidecar__toolbar">
-        <PolicyModeDialog mode={mode} setMode={setMode} modes={modes} />
-        <button type="button" onClick={() => setDialog({ type: 'baseline' })}><FaEye aria-hidden="true" /> Baseline</button>
-        <button type="button" onClick={openPromoteDialog} disabled={loading || selected.length !== 1}><FaFileExport aria-hidden="true" /> Promote Draft</button>
-        <button
-          type="button"
-          onClick={dryRunReconcile}
-          disabled={reconcileDisabled}
-          title={isReconcileMode(mode) ? 'Preview selected node reconcile' : 'Observe/local modes are inspect-only; use policy preview to change posture.'}
-        >
-          <FaProjectDiagram aria-hidden="true" /> Preview Reconcile
-        </button>
-        <button type="button" onClick={dryRunPolicy} disabled={loading || !selected.length}><FaClipboardCheck aria-hidden="true" /> Preview Policy</button>
-        <input
-          className="fleet-sidecar__token-input"
-          type="password"
-          value={opsToken}
-          onChange={(event) => updateOpsToken(event.target.value)}
-          placeholder="Ops token"
-          aria-label="Fleet Ops mutation token"
-        />
-        <label className="fleet-sidecar__inline-check">
+      <section className="fleet-sidecar__toolbar" aria-label="Fleet settings and selection">
+        <button type="button" onClick={() => setDialog({ type: 'baseline' })}><FaEye aria-hidden="true" /> Fleet settings</button>
+        {selectedRows.length > 0 && <>
+          <PolicyModeDialog mode={mode} setMode={setMode} modes={modes} />
+          <button type="button" onClick={openPromoteDialog} disabled={loading || selected.length !== 1}><FaFileExport aria-hidden="true" /> Copy from aircraft</button>
+          <button
+            type="button"
+            onClick={dryRunReconcile}
+            disabled={reconcileDisabled}
+            title={isReconcileMode(mode) ? 'Review settings for selected aircraft' : 'Use Review mode to allow fleet changes.'}
+          >
+            <FaProjectDiagram aria-hidden="true" /> Review settings
+          </button>
+          <button type="button" onClick={dryRunPolicy} disabled={loading || !selected.length}><FaClipboardCheck aria-hidden="true" /> Review mode</button>
+        </>}
+        <details className="fleet-sidecar__more">
+          <summary>Advanced</summary>
           <input
-            type="checkbox"
-            checked={includeUnreachable}
-            onChange={(event) => setIncludeUnreachable(event.target.checked)}
+            className="fleet-sidecar__token-input"
+            type="password"
+            value={opsToken}
+            onChange={(event) => updateOpsToken(event.target.value)}
+            placeholder="Ops token"
+            aria-label="Fleet Ops mutation token"
           />
-          Include unreachable
-        </label>
+          <label className="fleet-sidecar__inline-check">
+            <input
+              type="checkbox"
+              checked={includeUnreachable}
+              onChange={(event) => setIncludeUnreachable(event.target.checked)}
+            />
+            Include offline aircraft
+          </label>
+        </details>
       </section>
 
-      <section className="fleet-sidecar__summary">
-        <div><strong>Baseline</strong><span>{table?.baseline?.present ? shortHash(table.baseline.hash) : 'not configured'}</span></div>
-        <div><strong>Selected</strong><span>{selectedRows.length}</span></div>
-        <div><strong>Drones</strong><span>{rows.length}</span></div>
-      </section>
-
+      <div className="fleet-sidecar__summary" aria-live="polite">
+        {rows.length} aircraft{selectedRows.length > 0 && ` · ${selectedRows.length} selected`}
+      </div>
       <SidecarStatusTable
         rows={rows}
         selected={selected}
@@ -962,7 +922,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
       <SidecarProfileDialog config={config} table={table} dialog={dialog} closeDialog={closeDialog} />
 
       {dialog?.type === 'promote-confirm' && (
-        <Modal title="Promote Reference Draft" icon={FaFileExport} onClose={closeDialog}>
+        <Modal title="Copy from aircraft" onClose={closeDialog}>
           {modalError && <div className="fleet-sidecar__alert in-modal">{modalError}</div>}
           <DetailGrid
             items={[
@@ -973,13 +933,8 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
               [itemKind === 'mavlink' ? 'Endpoints' : 'Profiles', dialog.row?.profile_count],
             ]}
           />
-          <div className="fleet-sidecar__callout">
-            Generate a sanitized copy of the selected node’s profile for review.
-          </div>
           <div className="fleet-sidecar__confirm">
-            <label><input type="checkbox" checked={ack} onChange={(event) => setAck(event.target.checked)} /> Acknowledge reference selection</label>
-            <input value={confirmText} onChange={(event) => setConfirmText(event.target.value)} placeholder="PROMOTE" aria-label="Type PROMOTE" />
-            <button type="button" onClick={confirmPromoteDraft} disabled={loading || !ack || confirmText !== 'PROMOTE'}>
+            <button type="button" onClick={confirmPromoteDraft} disabled={loading}>
               <FaFileExport aria-hidden="true" /> Generate Draft
             </button>
           </div>
@@ -987,13 +942,13 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
       )}
 
       {dialog?.type === 'promote-result' && (
-        <Modal title="Reference Draft Generated" icon={FaFileExport} onClose={closeDialog}>
+        <Modal title="Settings draft" onClose={closeDialog}>
           <DetailGrid
             items={[
               ['Reference drone', droneLabel(dialog.row)],
-              ['Fleet baseline changed', dialog.draft?.mutated_repo_baseline ? 'yes' : 'no'],
+              ['Fleet settings changed', dialog.draft?.mutated_repo_baseline ? 'yes' : 'no'],
               ['Draft hash', shortHash(dialog.draft?.draft?.summary?.hash || dialog.draft?.draft?.hash)],
-              [itemKind === 'mavlink' ? 'Endpoints' : 'Profiles', dialog.draft?.draft?.summary?.profile_count || dialog.draft?.draft?.profile_count],
+              [itemKind === 'mavlink' ? 'Endpoints' : 'Profiles', dialog.draft?.draft?.summary?.profile_count ?? dialog.draft?.draft?.profile_count],
             ]}
           />
           <ProfileList

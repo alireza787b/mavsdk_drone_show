@@ -131,21 +131,18 @@ signals.
 
 `Profile missing` means the companion reports that its configured native
 profile source is missing. In the Fleet Ops Wi-Fi table, separately open
-**Baseline** to check whether the GCS has a fleet baseline for reconcile.
+**Fleet settings** to check whether the GCS has a fleet baseline for reconcile.
 [Fleet baseline locations](../features/fleet-sidecar-profiles.md#fleet-baseline-locations)
 
 When Smart Wi-Fi Manager is configured, Fleet Ops shows the resolved profile
 hash plus desired/applied config hashes. Hashes are shortened in the UI for
 operator readability; raw profile content and secrets are not displayed.
 
-Fleet Ops Wi-Fi profile controls live at `/fleet-ops/wifi`. The table shows the
-drone as `P{pos}|H{hw}`, presence, service state, installed ref, mode, profile
-source, desired hash, local/applied hash, drift state, profile count, a compact
-Wi-Fi Manager dashboard icon, and last apply result. The dashboard icon links to
-the board-local Wi-Fi Manager dashboard on that node's sidecar port. The table
-is intentionally compact; drift and last-apply values open the same reusable
-detail view as the details icon. Baseline, node detail, promote-draft,
-reconcile, and policy-mode changes are all dialog-based.
+Open **Fleet Ops → Wi-Fi networks** to see aircraft presence, fleet settings status and the reported network count. Choose **Fleet settings** to inspect the shared networks. Select the status or details icon beside an aircraft to compare its report. **Technical details** contains identifiers, source, hashes and the last apply result. The manager icon opens the individual dashboard when available.
+
+Select an aircraft to **Copy from aircraft** and generate a review draft. Select one or more aircraft to **Review settings** or **Review mode**. Check the recipients and results before applying. **Advanced** holds the operator token and the offline selection option.
+
+![Wi-Fi networks in Fleet Ops with saved settings and the aircraft roster](../assets/fleet-ops/wifi-networks.png)
 
 The Wi-Fi detail view shows Pos ID and HW ID as separate fields, the same Wi-Fi
 Manager dashboard icon near the node facts, the fleet baseline profiles, and node
@@ -165,7 +162,7 @@ addition to the fleet baseline. Fleet Ops keeps those profiles because they may
 be field/emergency connectivity. To make a connected drone the new baseline,
 open its redacted node summary, promote a sanitized reference draft, review the
 draft with the operator, and have a station administrator install the approved
-baseline. Run reconcile preview and apply for selected drones. Keep raw
+baseline. Use **Review settings**, check the selected aircraft, then choose **Apply settings**. Keep raw
 passwords out of docs, tickets, public repos, and screenshots.
 [Fleet baseline locations](../features/fleet-sidecar-profiles.md#fleet-baseline-locations)
 
@@ -184,7 +181,7 @@ the board-local MAVLink Anywhere dashboard on that node's sidecar port. This is
 for quick operator inspection; SITL routing remains separate and real-node
 hardware sources are not overwritten by `fleet-merge`.
 
-**Promote Draft** generates a sanitized reference for review. A station
+**Copy from aircraft** generates a sanitized reference for review. A station
 administrator installs the approved baseline separately.
 
 ## Dashboard Links
