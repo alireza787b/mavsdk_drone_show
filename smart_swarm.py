@@ -675,11 +675,7 @@ async def ensure_follower_runtime(drone: System, logger, reason: str) -> bool:
 
 
 async def handle_leader_unavailability(drone: System, logger, reason: str):
-    """Protective Hold, bounded reacquisition, then explicit opt-in failover.
-
-    False leaves the caller paused until Stop/Start or pilot takeover. Merely
-    receiving a late packet must not silently resume an expired session.
-    """
+    """Hold and rejoin the same session on stable data; explicit overrides win."""
     global LEADER_FAILOVER_IN_PROGRESS, RUNTIME_PHASE, RUNTIME_DETAIL
 
     if CONTROL_AUTHORITY is not None and CONTROL_AUTHORITY.takeover_reason:
@@ -695,6 +691,7 @@ async def handle_leader_unavailability(drone: System, logger, reason: str):
             started_at=time.monotonic(),
             wait_sec=float(Params.SMART_SWARM_LEADER_RECOVERY_WAIT_SEC),
             stable_sec=float(Params.SMART_SWARM_LEADER_RECOVERY_STABLE_SEC),
+            keep_waiting=Params.SMART_SWARM_LEADER_LOSS_STRATEGY == "hold_recover",
         )
         await execute_failsafe(drone, reason=reason, operation_timeout_sec=2.0)
         target_version = FORMATION_CONFIG_VERSION
@@ -718,10 +715,17 @@ async def handle_leader_unavailability(drone: System, logger, reason: str):
                 and authority.has_fresh_mode(now=now) and authority.mode == "HOLD"
                 and authority.armed is True and authority.landed == "IN_AIR"
             )
+            source_fresh = 0 <= leader_age <= float(Params.SMART_SWARM_SOURCE_MAX_AGE_SEC)
+            detail = ("Leader data restored — holding while checking stability" if source_fresh
+                      else "Holding — waiting for fresh leader data; automatic rejoin armed")
+            if RUNTIME_DETAIL != detail:
+                RUNTIME_DETAIL = detail
+                _record_link_event("recovery_state", reason=reason, detail=detail)
             outcome = window.observe(
                 now=now,
                 ready=(hold_confirmed and own_valid
-                       and 0 <= leader_age <= float(Params.SMART_SWARM_SOURCE_MAX_AGE_SEC)),
+                       and source_fresh),
+                sample_time=(LEADER_STATE.get("update_time"), LEADER_STATE.get("attitude_update_time")),
                 cancelled=bool(
                     authority is None or authority.takeover_reason
                     or FORMATION_CONFIG_VERSION != target_version

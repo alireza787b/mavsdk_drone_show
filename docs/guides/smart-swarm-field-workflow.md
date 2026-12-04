@@ -245,6 +245,22 @@ remain authoritative. See [PX4 estimator documentation](https://docs.px4.io/main
 
 ![Synthetic example of height observations and a stopped return](../assets/smart-swarm/height-advisory-1440.png)
 
+## Automatic rejoin after leader-data loss
+
+When Smart Swarm itself requests protective Hold for stale leader data, its
+current session keeps waiting for the same leader, including after a longer
+interruption. It requires fresh own navigation, confirmed armed/airborne native
+Hold and one continuous second of fresh, advancing leader position and heading
+before bounded formation reacquisition. Intermittent/stale data resets that
+stability check. This does not change speeds, offsets or saved roles.
+
+**Hold all**, a newer local Hold/Land/Return, pilot takeover, disarm, landing or a
+changed formation cancels this automatic recovery. A stopped or cancelled
+session still needs an explicit new Start. Open the follower details to compare
+**Receiving updates** with actual **PX4 mode**. **Data restored · Holding** means
+data is back while following has not yet resumed. A mode transition alone does
+not prove tracking or physical movement.
+
 ## Inspect a follower’s link
 
 In **Operate**, the mark beside the leader ID shows the follower’s last reported
