@@ -269,8 +269,9 @@ verify_smart_wifi_manager() {
         local mode="unknown"
         local connected_ssid=""
 
-        if [[ -f /etc/smart-wifi-manager/config.json ]] && command -v jq &>/dev/null; then
-            mode=$(jq -r '.mode // "unknown"' /etc/smart-wifi-manager/config.json 2>/dev/null || echo "unknown")
+        local config_file="${SMART_WIFI_MANAGER_CONFIG_FILE:-/etc/smart-wifi-manager/config.json}"
+        if [[ -f "$config_file" ]] && command -v jq &>/dev/null; then
+            mode=$(jq -r '.mode // "unknown"' "$config_file" 2>/dev/null || echo "unknown")
         fi
 
         if [[ -f /run/smart-wifi-manager/status.json ]] && command -v jq &>/dev/null; then

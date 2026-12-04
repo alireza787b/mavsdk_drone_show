@@ -30,7 +30,7 @@ case "$*" in
   *'fetch --depth 1'*) test "$TEST_OFFLINE" != 1;;
 esac
 ''',
-        fakebin/'systemctl': '#!/bin/sh\nexit 0\n',
+        fakebin/'systemctl': '#!/bin/sh\nprintf "%s\\n" "{ argv[]=manager --config /etc/smart-wifi-manager/config.json --listen local ; }"\n',
         sidecar/'scripts/check_dashboard_version.sh': '''#!/bin/bash
 test "$SMART_WIFI_MANAGER_DASHBOARD_URL" = http://127.0.0.1:19080/api/meta || exit 9
 test "$SMART_WIFI_MANAGER_DASHBOARD_BINARY" = "$TEST_SIDECAR/build/smart-wifi-manager-dashboard" || exit 9

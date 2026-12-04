@@ -4,6 +4,8 @@ This guide covers the MDS connectivity environment variables used by real
 companion nodes. SITL nodes normally report connectivity management as not
 applicable.
 
+**Observe** keeps the saved networks on the device. MDS sets the service to Observe before installation starts it. You can inspect the effective Wi-Fi configuration path and mode with the connectivity status command. A file supplied with `--smart-wifi-config` is an import source. The service uses its own private file, or the destination selected by `MDS_SMART_WIFI_MANAGER_CONFIG_FILE`.
+
 ## Operator Model
 
 MDS treats networking as an optional node-side capability:

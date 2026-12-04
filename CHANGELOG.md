@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Wi-Fi setup honors Observe on first start, keeps local networks in Observe, and uses the selected private configuration path across reinstalls.
+
 - Fleet Ops Wi-Fi and MAVLink show aircraft status and fleet settings together. Open details for the reported mode, versions and hashes. Copying an aircraft’s settings creates a review draft.
 
 - Fleet Ops profile dialogs open above the expanded sidebar at tablet and desktop widths.

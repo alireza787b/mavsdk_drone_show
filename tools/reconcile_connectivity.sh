@@ -95,6 +95,7 @@ smart_wifi_service_mode() {
 }
 
 resolve_profile_path() {
+    [[ "${1:-}" == "observe" ]] && return 0
     local source="${MDS_SMART_WIFI_MANAGER_PROFILE_SOURCE:-}"
     local default_relative="${MDS_DEFAULT_SMART_WIFI_MANAGER_PROFILE_PATH:-deployment/connectivity/smart-wifi-manager/profile.json}"
 
@@ -119,6 +120,65 @@ resolve_profile_path() {
             printf '%s\n' "${source}"
             ;;
     esac
+}
+
+smart_wifi_unit_config_path() {
+    local unit="$1" command
+    command="$(systemctl show --property=ExecStart --value "$unit" 2>/dev/null)" || return 1
+    [[ "$command" =~ [[:space:]]--config[[:space:]]([^[:space:]]+)[[:space:]] ]] || return 1
+    printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+smart_wifi_unit_paths_match() {
+    local config_path="$1"
+    [[ "$(smart_wifi_unit_config_path smart-wifi-manager.service)" == "$config_path" ]] || return 1
+    [[ "${MDS_SMART_WIFI_MANAGER_SKIP_DASHBOARD:-false}" == "true" ]] ||
+        [[ "$(smart_wifi_unit_config_path smart-wifi-manager-dashboard.service)" == "$config_path" ]]
+}
+
+smart_wifi_read_config_mode() {
+    python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("mode", "unknown"))' "$1" 2>/dev/null
+}
+
+prepare_smart_wifi_observe_config() {
+    # The native installer starts the service before returning. Publish only
+    # the policy change before it can load a managed config or its template.
+    python3 - "$1" <<'PY'
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+path = Path(sys.argv[1]).resolve()
+try:
+    with path.open(encoding="utf-8") as source:
+        config = json.load(source)
+        metadata = os.fstat(source.fileno())
+except FileNotFoundError:
+    config = {"version": 1, "profiles": []}
+    metadata = None
+
+if not isinstance(config, dict):
+    sys.exit("Smart Wi-Fi Manager configuration must be a JSON object")
+if config.get("mode") == "observe":
+    if metadata.st_mode & 0o077:
+        path.chmod(0o600)
+    sys.exit(0)
+
+config["mode"] = "observe"
+path.parent.mkdir(parents=True, exist_ok=True)
+with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as target:
+    try:
+        if metadata is not None:
+            os.fchown(target.fileno(), metadata.st_uid, metadata.st_gid)
+        json.dump(config, target, indent=2)
+        target.write("\n")
+        target.close()
+        os.replace(target.name, path)
+    finally:
+        Path(target.name).unlink(missing_ok=True)
+PY
 }
 
 resolve_smart_wifi_repo_url() {
@@ -234,20 +294,23 @@ PY
 
 smart_wifi_hash_input() {
     local profile_path="$1"
+    local config_path="$2"
     local install_dir="${MDS_SMART_WIFI_MANAGER_INSTALL_DIR:-/opt/smart-wifi-manager}"
-    local mode service_mode
+    local mode
     local import_mode="${MDS_SMART_WIFI_MANAGER_IMPORT_MODE:-merge}"
     local dashboard_listen="${MDS_SMART_WIFI_MANAGER_DASHBOARD_LISTEN:-127.0.0.1:9080}"
     local repo_url repo_ref skip_dashboard
-    mode="$(normalize_smart_wifi_mode "${MDS_SMART_WIFI_MANAGER_MODE:-fleet-merge}")" || return 1
+    mode="$(normalize_smart_wifi_mode "${MDS_SMART_WIFI_MANAGER_MODE:-${MDS_DEFAULT_SMART_WIFI_MANAGER_MODE:-fleet-merge}}")" || return 1
     repo_url="$(resolve_smart_wifi_repo_url)"
     repo_ref="$(resolve_smart_wifi_ref)"
     skip_dashboard="${MDS_SMART_WIFI_MANAGER_SKIP_DASHBOARD:-false}"
     local payload
-    payload="mode=${mode};import_mode=${import_mode};install_dir=${install_dir};dashboard=${dashboard_listen};repo=${repo_url};ref=${repo_ref};skip_dashboard=${skip_dashboard}"
+    payload="mode=${mode};import_mode=${import_mode};install_dir=${install_dir};config=${config_path};dashboard=${dashboard_listen};repo=${repo_url};ref=${repo_ref};skip_dashboard=${skip_dashboard}"
 
     if [[ -n "${profile_path}" && -f "${profile_path}" ]]; then
-        payload="${payload};profile=$(smart_wifi_profile_hash "${profile_path}")"
+        local profile_hash
+        profile_hash="$(smart_wifi_profile_hash "${profile_path}")" || return 1
+        payload="${payload};profile=${profile_hash}"
     else
         payload="${payload};profile=none"
     fi
@@ -263,7 +326,7 @@ smart_wifi_service_profile_path() {
         return 0
     fi
     temp_path="$(mktemp "${TMPDIR:-/tmp}/mds-smart-wifi-profile.XXXXXX.json")" || return 1
-    python3 - "${profile_path}" "${temp_path}" <<'PY'
+    if ! python3 - "${profile_path}" "${temp_path}" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -281,6 +344,10 @@ if isinstance(payload, dict):
         payload["mode"] = "disabled"
 target.write_text(json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
 PY
+    then
+        rm -f "${temp_path}"
+        return 1
+    fi
     printf '%s\n' "${temp_path}"
 }
 
@@ -297,6 +364,8 @@ smart_wifi_dashboard_version_matches() {
 }
 
 ensure_smart_wifi_manager_runtime() {
+    local config_path="$1"
+    local paths_match="$2"
     local install_dir="${MDS_SMART_WIFI_MANAGER_INSTALL_DIR:-/opt/smart-wifi-manager}"
     local dashboard_listen="${MDS_SMART_WIFI_MANAGER_DASHBOARD_LISTEN:-127.0.0.1:9080}"
     local skip_dashboard="${MDS_SMART_WIFI_MANAGER_SKIP_DASHBOARD:-false}"
@@ -306,36 +375,39 @@ ensure_smart_wifi_manager_runtime() {
     repo_ref="$(resolve_smart_wifi_ref)"
 
     if [[ -d "${install_dir}/.git" ]]; then
-        if [[ -x "${install_dir}/configure_smart_wifi_manager.sh" ]]; then
-            local current_ref=""
-            current_ref="$(smart_wifi_git describe --tags --exact-match HEAD 2>/dev/null || true)"
-            if [[ "${current_ref}" == "${repo_ref}" ]] && smart_wifi_dashboard_version_matches; then
-                log INFO "Smart Wi-Fi Manager runtime already at ${repo_ref}; skipping runtime fetch"
+        local current_ref
+        current_ref="$(smart_wifi_git describe --tags --exact-match HEAD 2>/dev/null || true)"
+        if [[ -x "${install_dir}/configure_smart_wifi_manager.sh" && "${current_ref}" == "${repo_ref}" ]] && smart_wifi_dashboard_version_matches; then
+            if [[ "$paths_match" == "true" ]]; then
                 return 0
             fi
-        fi
-        log INFO "Syncing Smart Wi-Fi Manager runtime (${repo_ref})"
-        smart_wifi_git remote set-url origin "${repo_url}" >/dev/null 2>&1
-        if ! smart_wifi_git fetch --depth 1 --tags origin "${repo_ref}" >/dev/null 2>&1; then
-            if [[ -x "${install_dir}/configure_smart_wifi_manager.sh" ]] && smart_wifi_dashboard_version_matches; then
+            log INFO "Updating the service configuration path"
+        else
+            log INFO "Syncing Smart Wi-Fi Manager runtime (${repo_ref})"
+            smart_wifi_git remote set-url origin "${repo_url}" >/dev/null 2>&1
+            if smart_wifi_git fetch --depth 1 --tags origin "${repo_ref}" >/dev/null 2>&1; then
+                smart_wifi_git checkout -f FETCH_HEAD >/dev/null 2>&1 || return 1
+            elif [[ "$paths_match" == "true" && -x "${install_dir}/configure_smart_wifi_manager.sh" ]] && smart_wifi_dashboard_version_matches; then
                 log WARN "Smart Wi-Fi Manager runtime fetch failed; continuing with existing local runtime"
                 return 0
+            else
+                return 1
             fi
-            return 1
         fi
-        smart_wifi_git checkout -f FETCH_HEAD >/dev/null 2>&1
     else
         if [[ -e "${install_dir}" && ! -d "${install_dir}/.git" ]]; then
             log WARN "Replacing non-git Smart Wi-Fi Manager install at ${install_dir}"
             rm -rf "${install_dir}"
         fi
         log INFO "Installing Smart Wi-Fi Manager runtime (${repo_ref})"
-        git clone --depth 1 --branch "${repo_ref}" "${repo_url}" "${install_dir}" >/dev/null 2>&1
+        git clone --depth 1 --branch "${repo_ref}" "${repo_url}" "${install_dir}" >/dev/null 2>&1 || return 1
     fi
 
-    install_args=("--dashboard-listen" "${dashboard_listen}" "--dashboard-version" "${repo_ref}")
+    install_args=("--config" "${config_path}")
     if [[ "${skip_dashboard}" == "true" ]]; then
-        install_args=("--skip-dashboard")
+        install_args+=("--skip-dashboard")
+    else
+        install_args+=("--dashboard-listen" "${dashboard_listen}" "--dashboard-version" "${repo_ref}")
     fi
 
     (cd "${install_dir}" && bash ./install.sh "${install_args[@]}" >/dev/null 2>&1) || return 1
@@ -349,15 +421,16 @@ apply_smart_wifi_manager() {
     local install_dir="${MDS_SMART_WIFI_MANAGER_INSTALL_DIR:-/opt/smart-wifi-manager}"
     local configure_script="${install_dir}/configure_smart_wifi_manager.sh"
     local config_path="${MDS_SMART_WIFI_MANAGER_CONFIG_FILE:-/etc/smart-wifi-manager/config.json}"
-    local mode
+    local mode service_mode
     local import_mode="${MDS_SMART_WIFI_MANAGER_IMPORT_MODE:-merge}"
     local profile_path=""
     local import_profile_path=""
     local new_hash=""
     local old_hash=""
     local runtime_present="false"
+    local paths_match="false"
 
-    if ! mode="$(normalize_smart_wifi_mode "${MDS_SMART_WIFI_MANAGER_MODE:-fleet-merge}")"; then
+    if ! mode="$(normalize_smart_wifi_mode "${MDS_SMART_WIFI_MANAGER_MODE:-${MDS_DEFAULT_SMART_WIFI_MANAGER_MODE:-fleet-merge}}")"; then
         log ERROR "Unsupported Smart Wi-Fi Manager mode: ${MDS_SMART_WIFI_MANAGER_MODE:-}"
         return 1
     fi
@@ -366,8 +439,13 @@ apply_smart_wifi_manager() {
         return 1
     fi
 
-    profile_path="$(resolve_profile_path)"
-    new_hash="$(smart_wifi_hash_input "${profile_path}")"
+    if [[ "$config_path" != /* || "$config_path" =~ [[:space:]] ]]; then
+        log ERROR "Smart Wi-Fi Manager config path must be absolute and contain no whitespace"
+        return 1
+    fi
+
+    profile_path="$(resolve_profile_path "$mode")"
+    new_hash="$(smart_wifi_hash_input "${profile_path}" "${config_path}")" || return 1
 
     if [[ -f "${STATE_FILE}" ]]; then
         old_hash="$(tr -d '\r\n' < "${STATE_FILE}")"
@@ -377,40 +455,52 @@ apply_smart_wifi_manager() {
         runtime_present="true"
     fi
 
-    if [[ "${FORCE}" != "true" && -n "${old_hash}" && "${old_hash}" == "${new_hash}" && "${runtime_present}" == "true" ]] && smart_wifi_dashboard_version_matches; then
+    if smart_wifi_unit_paths_match "$config_path"; then
+        paths_match="true"
+    fi
+
+    local previous_mode
+    previous_mode="$(smart_wifi_read_config_mode "$config_path" || true)"
+    if [[ "$mode" == "observe" ]]; then
+        # Repair permissions even on an otherwise unchanged installation.
+        prepare_smart_wifi_observe_config "$config_path" || return 1
+    fi
+
+    if [[ "${FORCE}" != "true" && "${old_hash}" == "${new_hash}" && "${runtime_present}" == "true" && "$paths_match" == "true" ]] &&
+        [[ "$previous_mode" == "$service_mode" ]] && smart_wifi_dashboard_version_matches; then
         log INFO "Connectivity profile unchanged; skipping Smart Wi-Fi Manager reconcile"
         return 0
     fi
 
-    ensure_smart_wifi_manager_runtime || {
+    ensure_smart_wifi_manager_runtime "$config_path" "$paths_match" || {
         log ERROR "Failed to install or update Smart Wi-Fi Manager runtime"
         return 1
     }
 
-    if [[ ! -x "${configure_script}" ]]; then
+    if [[ "$mode" == "observe" ]]; then
+        # A current service may still have the prior policy in memory.
+        systemctl restart smart-wifi-manager.service || return 1
+    elif [[ ! -x "${configure_script}" ]]; then
         log ERROR "Smart Wi-Fi Manager config helper not found at ${configure_script}"
         return 1
-    fi
-
-    local cmd=("${configure_script}" --headless --config "${config_path}" --mode "${service_mode}")
-    if [[ -n "${profile_path}" ]]; then
-        if [[ ! -f "${profile_path}" ]]; then
-            log ERROR "Configured Smart Wi-Fi Manager profile not found: ${profile_path}"
-            return 1
+    else
+        local cmd=("${configure_script}" --headless --config "${config_path}" --mode "${service_mode}")
+        if [[ -n "${profile_path}" ]]; then
+            if [[ ! -f "${profile_path}" ]]; then
+                log ERROR "Configured Smart Wi-Fi Manager profile not found: ${profile_path}"
+                return 1
+            fi
+            import_profile_path="$(smart_wifi_service_profile_path "${profile_path}")" || return 1
+            cmd+=(--import "${import_profile_path}" --import-mode "${import_mode}")
         fi
-        import_profile_path="$(smart_wifi_service_profile_path "${profile_path}")" || return 1
-        cmd+=(--import "${import_profile_path}" --import-mode "${import_mode}")
-    fi
 
-    log INFO "Applying Smart Wi-Fi Manager configuration"
-    if ! "${cmd[@]}"; then
+        local result=0
+        log INFO "Applying Smart Wi-Fi Manager configuration"
+        (umask 077; "${cmd[@]}") || result=$?
         if [[ -n "${import_profile_path}" && "${import_profile_path}" != "${profile_path}" ]]; then
             rm -f "${import_profile_path}"
         fi
-        return 1
-    fi
-    if [[ -n "${import_profile_path}" && "${import_profile_path}" != "${profile_path}" ]]; then
-        rm -f "${import_profile_path}"
+        [[ "$result" == "0" ]] || return "$result"
     fi
 
     mkdir -p "${STATE_DIR}"
@@ -420,11 +510,15 @@ apply_smart_wifi_manager() {
 
 show_status() {
     local backend profile_path desired_hash applied_hash="" profile_hash="" mode=""
+    local config_path="${MDS_SMART_WIFI_MANAGER_CONFIG_FILE:-/etc/smart-wifi-manager/config.json}"
+    local service_config_path=""
     backend="$(normalize_backend "${MDS_CONNECTIVITY_BACKEND:-none}" || echo "unknown")"
     echo "backend=${backend}"
     if [[ "${backend}" == "smart-wifi-manager" ]]; then
-        profile_path="$(resolve_profile_path)"
-        desired_hash="$(smart_wifi_hash_input "${profile_path}")"
+        mode="$(normalize_smart_wifi_mode "${MDS_SMART_WIFI_MANAGER_MODE:-${MDS_DEFAULT_SMART_WIFI_MANAGER_MODE:-fleet-merge}}" || echo "unknown")"
+        profile_path="$(resolve_profile_path "$mode")"
+        desired_hash="$(smart_wifi_hash_input "${profile_path}" "${config_path}")"
+        service_config_path="$(smart_wifi_unit_config_path smart-wifi-manager.service || true)"
         if [[ -f "${STATE_FILE}" ]]; then
             applied_hash="$(tr -d '\r\n' < "${STATE_FILE}")"
         fi
@@ -435,8 +529,10 @@ show_status() {
         echo "repo_url=$(resolve_smart_wifi_repo_url)"
         echo "ref=$(resolve_smart_wifi_ref)"
         echo "install_dir=${MDS_SMART_WIFI_MANAGER_INSTALL_DIR:-/opt/smart-wifi-manager}"
-        mode="$(normalize_smart_wifi_mode "${MDS_SMART_WIFI_MANAGER_MODE:-fleet-merge}" || echo "unknown")"
         echo "mode=${mode}"
+        echo "config_path=${config_path}"
+        echo "service_config_path=${service_config_path}"
+        echo "service_config_mode=$(smart_wifi_read_config_mode "$service_config_path" || echo "unknown")"
         echo "import_mode=${MDS_SMART_WIFI_MANAGER_IMPORT_MODE:-merge}"
         echo "profile_path=${profile_path}"
         echo "profile_hash=${profile_hash:-unknown}"

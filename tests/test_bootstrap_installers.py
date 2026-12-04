@@ -2654,6 +2654,29 @@ EOF
     assert result.returncode == 0, result.stderr
 
 
+def test_connectivity_bootstrap_preserves_installed_choices_and_environment_override(tmp_path):
+    settings = tmp_path / "local.env"
+    settings.write_text(
+        "MDS_CONNECTIVITY_BACKEND=smart-wifi-manager\n"
+        "MDS_SMART_WIFI_MANAGER_MODE=observe\n"
+        "MDS_SMART_WIFI_MANAGER_CONFIG_FILE=/etc/station/wifi.json\n"
+        "MDS_SMART_WIFI_MANAGER_REF=private-tag\n"
+    )
+    result = run_bash(f"""
+        set -eu
+        unset MDS_CONNECTIVITY_BACKEND MDS_SMART_WIFI_MANAGER_REF MDS_SMART_WIFI_MANAGER_CONFIG_FILE
+        MDS_LOCAL_ENV="{settings}"
+        MDS_SMART_WIFI_MANAGER_MODE=local
+        source "{REPO_ROOT}/tools/mds_init_lib/identity.sh"
+        source "{REPO_ROOT}/tools/mds_init_lib/connectivity.sh"
+        [[ "$MDS_CONNECTIVITY_BACKEND" == smart-wifi-manager ]]
+        [[ "$SMART_WIFI_MANAGER_MODE" == local ]]
+        [[ "$SMART_WIFI_MANAGER_CONFIG_FILE" == /etc/station/wifi.json ]]
+        [[ "$SMART_WIFI_MANAGER_REF" == private-tag && "$SMART_WIFI_MANAGER_REF_EXPLICIT" == true ]]
+    """)
+    assert result.returncode == 0, result.stderr
+
+
 def test_connectivity_persistence_keeps_repo_ref_in_defaults_layer_unless_explicit():
     result = run_bash(
         f"""
