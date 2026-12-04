@@ -34,6 +34,11 @@ grounded, airborne, taking off, landing or unknown. The illustration is not an
 airframe footprint, heading or proof that motors stopped. Phase, named flight
 mode and ground readiness sit together beside it. One fixed strip below shows
 GNSS fix, altitude/datum, transport and battery in that order, in Board and List.
+A dash in the GNSS slot means there is no receiver observation. A previous report
+can be marked last known. Open the aircraft to inspect the altitude reference.
+REL is the height above that aircraft’s current PX4 home. Aircraft can have
+different homes even when they take off from the same field.
+
 Battery percentage remains readable inside the smaller gauge. Exact
 heartbeat age and Fresh/Stale labels remain in the link hint and inspector
 diagnostics. The card uses measured Wi-Fi strength arcs, or the actual Ethernet/
@@ -104,6 +109,10 @@ not changed by this presentation update. A single bounded inspector serves the
 Expanded details scroll inside it instead of clipping behind the map boundary.
 
 ![Bounded aircraft inspector, using synthetic aircraft and an offline grid rather than a surveyed basemap](../assets/operator-overview/map-inspector-desktop-dark.png)
+
+Overview Map fits the first available positions. Pan or zoom freely as updates
+arrive. **Fit aircraft** frames the current positions again. **3D / Globe**
+opens the existing view in a separate tab and keeps your Overview selections.
 
 ## Select command targets
 
