@@ -74,13 +74,19 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
   const batteryAvailable = battery.remaining !== null || (battery.voltage !== null && battery.voltage > 0);
   const batteryCurrent = current && sampleIsCurrent(drone, 'battery', nowMs);
   const altitude = altitudeEvidence(drone);
-  const altitudeCurrent = current && !altitude.stale && (
+  const reportAge = numberOrNull(altitude.report?.freshness_ms);
+  const receivedAt = numberOrNull(drone[DRONE_RUNTIME_CLOCK_PROP]?.receivedAtMs);
+  const reportElapsed = receivedAt === null ? 0 : Math.max(0, nowMs - receivedAt);
+  const altitudeCurrent = current && !altitude.stale
+    && (reportAge === null || reportAge + reportElapsed <= 3000) && (
     altitude.source !== 'absolute_msl' || sampleIsCurrent(drone, altitude.trustedForMap ? 'global_position' : 'gps_raw', nowMs)
   );
-  const rawFixType = numberOrNull(drone.gps_fix_type);
+  // GPS_RAW_INT fields default to zero before a real sample arrives.
+  const gpsObserved = numberOrNull(drone.gps_raw_timestamp_ms) > 0;
+  const rawFixType = gpsObserved ? numberOrNull(drone.gps_fix_type) : null;
   const fixType = Number.isInteger(rawFixType) && rawFixType >= 0 && rawFixType < GPS_LABELS.length ? rawFixType : null;
-  const satellites = numberOrNull(drone.satellites_visible);
-  const gpsCurrent = current && sampleIsCurrent(drone, 'gps_raw', nowMs);
+  const satellites = gpsObserved ? numberOrNull(drone.satellites_visible) : null;
+  const gpsCurrent = gpsObserved && current && sampleIsCurrent(drone, 'gps_raw', nowMs);
   const latitude = numberOrNull(drone.position_lat);
   const longitude = numberOrNull(drone.position_long);
   const coordinatesValid = latitude !== null && longitude !== null
@@ -146,7 +152,8 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
         ? Math.floor((drone.gps_raw_timestamp_ms - drone.rtk_fixed_observed_since_ms) / 1000) : null,
       label: GPS_LABELS[fixType] || 'Unknown',
       satellites: Number.isInteger(satellites) && satellites >= 0 && satellites < 255 ? satellites : null,
-      hdop: numberOrNull(drone.hdop), vdop: numberOrNull(drone.vdop),
+      hdop: gpsObserved ? numberOrNull(drone.hdop) : null,
+      vdop: gpsObserved ? numberOrNull(drone.vdop) : null,
       current: gpsCurrent && fixType !== null, stale: !gpsCurrent && fixType !== null,
     },
     position: {

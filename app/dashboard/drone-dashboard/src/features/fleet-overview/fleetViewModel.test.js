@@ -7,7 +7,7 @@ const live = (id = '1', extra = {}) => ({
   hw_id: id, update_time: NOW / 1000, telemetry_available: true,
   is_armed: false, landed_state: 1,
   position_lat: 35.7, position_long: 51.4, global_position_valid: true,
-  position_alt: 1200, gps_fix_type: 3, satellites_visible: 12,
+  position_alt: 1200, gps_fix_type: 3, gps_raw_timestamp_ms: NOW, satellites_visible: 12,
   hdop: 0.8, vdop: 1.1, battery_remaining_percent: 80, battery_voltage: 16.1,
   ...extra,
 });
@@ -43,6 +43,24 @@ describe('fleet presentation truth', () => {
     expect(aircraft.current).toBe(true);
     expect(aircraft.gps).toMatchObject({ fixType: null, satellites: null, hdop: null, vdop: null });
     expect(aircraft.altitude.value).toBeNull();
+  });
+
+  test('a zero or missing raw GPS timestamp never turns placeholder defaults into No GPS', () => {
+    for (const stamp of [0, null, undefined]) {
+      expect(build(live('1', { gps_raw_timestamp_ms: stamp, gps_fix_type: 0, satellites_visible: 0 })).gps)
+        .toMatchObject({ label: 'Unknown', fixType: null, satellites: null, hdop: null, vdop: null, stale: false, current: false });
+    }
+    expect(build(live('1', { gps_fix_type: 0 })).gps).toMatchObject({ label: 'No GPS', current: true });
+    expect(build(live('1', { gps_raw_timestamp_ms: NOW - 12000, gps_fix_type: 0 })).gps)
+      .toMatchObject({ label: 'No GPS', current: false, stale: true });
+  });
+
+  test('a selected home-relative report ages independently of current telemetry', () => {
+    const drone = attachDroneRuntimeClock(live('1', { altitude_report: {
+      display_m: 2, source: 'relative_home', label: 'REL', stale: false, freshness_ms: 2800,
+    } }), { receivedAtMs: NOW, serverNowMs: NOW });
+    expect(build(drone).altitude).toMatchObject({ label: 'REL', current: true, trustedForMap: false });
+    expect(build(drone, NOW + 201).altitude).toMatchObject({ label: 'REL', current: false, stale: true });
   });
 
   test('preserves observed zero, distinguishes null/empty, and requires valid map coordinates', () => {

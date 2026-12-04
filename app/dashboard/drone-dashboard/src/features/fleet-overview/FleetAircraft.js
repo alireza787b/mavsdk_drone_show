@@ -68,6 +68,15 @@ function Metric({ kind, label, value, displayValue = value, stale = false, tone 
   </span>;
 }
 
+function altitudeReference(altitude) {
+  return ({
+    relative_home: 'Height above this aircraft’s PX4 home, not terrain or a shared fleet datum.',
+    local_ned: 'Height relative to this aircraft’s local NED origin.',
+    absolute_msl: 'Altitude above mean sea level.',
+    baro: 'Barometric altitude estimate.',
+  })[altitude.source] || 'Altitude reference unknown.';
+}
+
 function altitudeText(altitude) {
   return altitude.value == null ? 'Unknown' : `${Number(altitude.value).toFixed(1)} m ${altitude.label}`;
 }
@@ -115,7 +124,8 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
       <span className="fleet-aircraft__instruments">
         <Metric kind="gnss" label="GNSS" value={`${item.gps.label} · ${item.gps.satellites ?? '—'} sats`}
           displayValue={item.gps.label} stale={item.gps.stale} />
-        <Metric kind="altitude" label="Altitude" value={altitudeText(item.altitude)} displayValue={compactAltitude(item.altitude)} stale={item.altitude.stale} />
+        <Metric kind="altitude" label="Altitude" value={altitudeText(item.altitude)} displayValue={compactAltitude(item.altitude)} stale={item.altitude.stale}
+          help={item.altitude.value != null ? `${altitudeText(item.altitude)} · ${altitudeReference(item.altitude)}${item.altitude.stale ? ' · Last known' : ''}` : 'Altitude unavailable'} />
         <Metric kind="link" label="Link" value={linkText} displayValue={null} help={networkHelp}
           icon={item.availability.label === 'Fresh' ? NETWORK_ICONS[item.network.type] || FaBroadcastTower : item.availability.stale ? FaRegClock : item.availability.label === 'Offline' ? FaUnlink : FaQuestionCircle}
           tone={item.linkAttention === 'pending' ? 'muted' : item.availability.label === 'Fresh' ? '' : item.availability.tone}>
@@ -166,7 +176,7 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore }) {
         <dt>Configured IP</dt><dd><code>{normalizeRuntimeIp(item.raw.ip) || 'Unknown'}</code></dd>
         <dt>Arming</dt><dd>{item.armed === null ? 'Unknown' : item.armed ? 'Armed' : 'Disarmed'}</dd>
         <dt>Battery</dt><dd>{item.battery.text}{item.battery.stale ? ' · last known' : ''}</dd>
-        <dt>Altitude</dt><dd>{altitudeText(item.altitude)}{item.altitude.stale ? ' · last known' : ''}</dd>
+        <dt>Altitude</dt><dd title={item.altitude.value != null ? altitudeReference(item.altitude) : undefined}>{altitudeText(item.altitude)}{item.altitude.stale ? ' · last known' : ''}</dd>
         <dt>GPS</dt><dd>{item.gps.label}{item.gps.fixedSeconds != null && ` · observed for ${item.gps.fixedSeconds} s`}{item.gps.stale ? ' · last known' : ''}</dd>
         <dt>Satellites</dt><dd>{item.gps.satellites ?? 'Unknown'}{item.gps.stale ? ' · last known' : ''}</dd>
         <dt>Position</dt><dd>{item.position.latitude == null ? 'Unavailable' : `${item.position.latitude.toFixed(6)}, ${item.position.longitude.toFixed(6)}${item.position.stale ? ' · last known' : ''}`}</dd>

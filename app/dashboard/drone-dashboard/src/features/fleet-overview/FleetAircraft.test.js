@@ -11,7 +11,7 @@ const aircraft = (extra = {}, now = NOW) => buildAircraftViewModel({
   heartbeat_last_seen: NOW / 1000, heartbeat_network_info: { wifi: { signal_strength_percent: 72 } },
   is_armed: false, landed_state: 1, flight_mode: 0x03040000, mission: DRONE_MISSION_TYPES.SMART_SWARM,
   battery_remaining_percent: 80, battery_voltage: 16.1, position_alt: 1200,
-  gps_fix_type: 6, satellites_visible: 18, ...extra,
+  gps_fix_type: 6, gps_raw_timestamp_ms: NOW, satellites_visible: 18, ...extra,
 }, now);
 
 function tile(item = aircraft()) {
@@ -214,4 +214,9 @@ test('inspector uses current model identity for every action and retains decoded
   expect(props.onAction).toHaveBeenLastCalledWith('TAKE_OFF', updated);
   fireEvent.click(inspector.getByRole('button', { name: 'More' }));
   expect(props.onMore).toHaveBeenLastCalledWith(updated);
+});
+
+test('home-relative altitude explains its individual datum', () => {
+  tile(aircraft({ altitude_report: { display_m: 5, source: 'relative_home', label: 'REL' } }));
+  expect(screen.getByLabelText('Altitude: 5.0 m REL')).toHaveAttribute('title', expect.stringContaining('PX4 home, not terrain or a shared fleet datum'));
 });
