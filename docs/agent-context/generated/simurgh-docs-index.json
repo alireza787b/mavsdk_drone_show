@@ -1,5 +1,5 @@
 {
-  "chunk_count": 940,
+  "chunk_count": 941,
   "chunks": [
     {
       "audience": "developer",
@@ -2325,9 +2325,30 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
+      "content_hash": "c4cbf50eaa60a0812c7a00991974c5c98bda8dde24afa7d665d553db313c2c7a",
+      "heading": "Operator briefing and planned RC handover",
+      "id": "mds.smart_swarm_operator_workflow:008-01-operator-briefing-and-planned-rc-handover",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/smart-swarm-field-workflow.md",
+      "resource_id": "mds.smart_swarm_operator_workflow",
+      "route_hint": null,
+      "summary": "Planned or visually captured formation, Geographic (NED) and Leader-relative (Body), following, Hold, explicit role changes and independent-aircraft return.",
+      "tags": [
+        "swarm",
+        "operator",
+        "formation",
+        "capture"
+      ],
+      "text": "## Operator briefing and planned RC handover\n\nFor an otherwise authorized test, brief one source of routine mission control.\nAfter initial positioning and the agreed start phase, use MDS commands while\nSmart Swarm is active. Avoid routine RC mode changes mixed with automatic\nfollowing. Keep the pilot's radio available throughout the mission.\n\nFor a **planned** transfer to RC, request cancellation of the current Smart\nSwarm operation for the reviewed aircraft first. Confirm the per-aircraft\noutcome and that the software controller has stopped before changing to RC\ncontrol. Cancellation alone is not proof of Hold, landing or native handover.\nClosing a review, deselecting a target, a fresh connection, or a GCS-only\ncancellation notice does not establish that the aircraft received the request.\nAn unreachable or unconfirmed aircraft remains unconfirmed. **Hold all** is a\nseparate whole-cluster stop-following/Hold request; a connection-loss protective\nHold can still have automatic rejoin armed.\n\nFor an **urgent pilot takeover**, RC intervention remains independent of the\nnetworked Cancel request. Do not require the pilot to wait for an unreachable\nGCS or an unconfirmed cancellation. A distinct new mode-switch selection may\nrequest takeover again; holding the switch in one position does not continually\nresend that selection. Brief and verify the actual radio mapping and native\nresponse on the motor-disabled bench.\n\nThis operating procedure reduces overlapping routine inputs. It does not\nresolve the known delayed-mode-request race or replace native/physical-RC\nacceptance. A request already in transport may still arrive after takeover.\nBriefing, cancellation or a second pilot action must not be reported as a\nverified fix. See [pilot authority and recovery limits](pilot-authority-and-recovery.md).",
+      "title": "Smart Swarm operator workflow"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "ca44056572a688868bde243c267cf0a69f0415b57bb3885921881dabbb2cad7e",
       "heading": "Pause and resume",
-      "id": "mds.smart_swarm_operator_workflow:008-01-pause-and-resume",
+      "id": "mds.smart_swarm_operator_workflow:009-01-pause-and-resume",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2348,7 +2369,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "05782eceb0ce4c56abc734816461ef3fc7d4a42a27caf30efbcc6a7d92a23f15",
       "heading": "Change spacing or roles",
-      "id": "mds.smart_swarm_operator_workflow:009-01-change-spacing-or-roles",
+      "id": "mds.smart_swarm_operator_workflow:010-01-change-spacing-or-roles",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2369,7 +2390,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "c54297d04c90b3d2b0dd64c6c94cdf31e6e513dcb6ed1a2283e7f9cc17c6bb7c",
       "heading": "Review height observations",
-      "id": "mds.smart_swarm_operator_workflow:010-01-review-height-observations",
+      "id": "mds.smart_swarm_operator_workflow:011-01-review-height-observations",
       "links": [
         "https://docs.px4.io/main/en/advanced_config/tuning_the_ecl_ekf"
       ],
@@ -2392,7 +2413,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "48aecf42fbfb0a8da52ea2e177a4ab47ddbded67ce432b1dfc34c0831e4d9e3f",
       "heading": "Automatic rejoin after leader-data loss",
-      "id": "mds.smart_swarm_operator_workflow:011-01-automatic-rejoin-after-leader-data-loss",
+      "id": "mds.smart_swarm_operator_workflow:012-01-automatic-rejoin-after-leader-data-loss",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2413,7 +2434,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "76ea6d2b1d2062fe18cc30f7e41e98a10514971831b1af86a10a0c06490e892a",
       "heading": "Inspect a follower’s link",
-      "id": "mds.smart_swarm_operator_workflow:012-01-inspect-a-follower-s-link",
+      "id": "mds.smart_swarm_operator_workflow:013-01-inspect-a-follower-s-link",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2434,7 +2455,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "e461726314abb135bc63cadd5e7845804c432f9431ea9fdb84a34cc02fcc6a01",
       "heading": "Return and land",
-      "id": "mds.smart_swarm_operator_workflow:013-01-return-and-land",
+      "id": "mds.smart_swarm_operator_workflow:014-01-return-and-land",
       "links": [
         "https://docs.px4.io/main/en/flight_modes/return"
       ],
@@ -2457,7 +2478,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "074490de28647ee989c5677de5c923b81a4e3f5021ba4e490be585a9e08f726a",
       "heading": "Resolve a blocked step",
-      "id": "mds.smart_swarm_operator_workflow:014-01-resolve-a-blocked-step",
+      "id": "mds.smart_swarm_operator_workflow:015-01-resolve-a-blocked-step",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -18580,8 +18601,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "chunk_count": 17,
-      "content_hash": "90d186a459dd35c9d6bd40991db08c6dba58f7747327140bea18c9fa059cc027",
+      "chunk_count": 18,
+      "content_hash": "2cfe8efa55bc00c6555127a62960ef5ca61ca69a9c22a741b03644d94ec6de98",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",

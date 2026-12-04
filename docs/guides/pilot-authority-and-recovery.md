@@ -7,6 +7,12 @@ has been primed, is tracking, is holding internally or has an entry request
 pending. Later acknowledgements or reconnects do not clear the latch. A new
 deliberate operator command creates a new operation; status lookup never does.
 
+For routine operation, use the [operator briefing and planned RC handover](smart-swarm-field-workflow.md#operator-briefing-and-planned-rc-handover):
+after the initial phase, use MDS for mission commands and cancel the software
+operation before a planned RC transfer, with aircraft confirmation. Emergency
+RC intervention remains independent of GCS cancellation. This briefing is an
+operational instruction, not native pilot-retention acceptance.
+
 ## Native transport boundary
 
 Stopping an application or cancelling an RPC cannot recall a MAVLink mode
