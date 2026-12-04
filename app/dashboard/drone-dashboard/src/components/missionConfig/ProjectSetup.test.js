@@ -448,6 +448,10 @@ it('shows how many named routes and PX4 profiles a backup will restore', async (
   } });
   fireEvent.change(screen.getByLabelText('Project backup ZIP'), { target: { files: [file] } });
   const review = within(await screen.findByRole('dialog', { name: 'Restore this backup?' }));
+  expect(review.getByText('Ground station project')).toBeVisible();
+  expect(review.getByText('Aircraft definitions')).toBeVisible();
+  expect(review.getByText('Aircraft readback')).toBeVisible();
+  expect(review.getByText('Unverified')).toBeVisible();
   expect(review.getByText('3 routes')).toBeVisible();
   expect(review.getByText('PX4 parameter profiles')).toBeVisible();
   expect(review.getByText('4')).toBeVisible();

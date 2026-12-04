@@ -101,6 +101,8 @@ async function openInstallation(snapshot = installation, design = managedDesign)
 }
 test('installation reviews the station and project copies, sends only reviewed identity and refreshes both views', async () => {
   const dialog = await openInstallation();
+  expect(dialog.getByText('Aircraft copies')).toBeVisible();
+  expect(dialog.getByText('Unverified')).toBeVisible();
   expect(dialog.getByText('project.csv')).toBeVisible();
   expect(dialog.getByText('station.csv')).toBeVisible();
   expect(dialog.getByText('35 s')).toBeVisible();

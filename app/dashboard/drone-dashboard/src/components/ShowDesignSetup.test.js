@@ -41,6 +41,8 @@ test('reviews both Skybrush copies without inventing duration for the legacy sta
   render(view());
   expect(fetchGcsResource).not.toHaveBeenCalled();
   const dialog = await openReview();
+  expect(dialog.getByText('Aircraft copies')).toBeVisible();
+  expect(dialog.getByText('Unverified')).toBeVisible();
   expect(fetchGcsResource).toHaveBeenCalledWith(GCS_ROUTE_KEYS.skybrushShowInstallation, { timeout: 120000 });
   expect(dialog.getByText('show.zip')).toBeVisible();
   expect(dialog.getByText('5 slots · 0:32')).toBeVisible();

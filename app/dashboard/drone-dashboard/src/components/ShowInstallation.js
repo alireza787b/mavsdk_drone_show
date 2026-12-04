@@ -139,6 +139,7 @@ export default function ShowInstallation({ target, onRefresh, format = 'custom' 
             <CopyRow label={`Project ${kind}`} copy={review.project} skybrush={skybrush} />
             <CopyRow label={`Station ${kind}`} copy={review.station} skybrush={skybrush} />
             {canRollback && <CopyRow label="Previous station copy" copy={review.previous} skybrush={skybrush} />}
+            <div><dt>Aircraft copies</dt><dd>Unverified</dd></div>
           </dl>
           {review.matches && <p role="status">Station matches the project.</p>}
           <fieldset disabled={busy || Boolean(changed)}>
@@ -149,7 +150,7 @@ export default function ShowInstallation({ target, onRefresh, format = 'custom' 
               onChange={() => setAction('rollback')} /> {!canRollback ? 'No previous copy' : review.previous ? 'Restore previous copy' : 'Restore empty station'}</label>
           </fieldset>
           {action === 'rollback' && !review.previous && <p>The installed {kind} will be removed.</p>}
-          <p>Only the station copy changes. The saved project is unchanged.</p>
+          <p>Changes the ground station copy.</p>
         </> : busy ? <p role="status">Reading station copy…</p> :
           <button type="button" className="operator-button" onClick={() => openReview(false)}>Retry</button>}
       </div>} />

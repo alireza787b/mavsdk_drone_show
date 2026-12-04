@@ -183,9 +183,11 @@ export default function ProjectImport({
               <dl className="project-restore-review">
                 <dt>{previous ? 'Previous setup' : 'Backup'}</dt>
                 <dd>{previous ? station.previous.name : file.name}</dd>
+                <dt>Scope</dt>
+                <dd>Ground station project</dd>
                 {review && (
                   <>
-                    <dt>Aircraft</dt>
+                    <dt>Aircraft definitions</dt>
                     <dd>{review.aircraft_count}</dd>
                     {review.standard_show && <>
                       <dt>Skybrush show</dt>
@@ -226,6 +228,8 @@ export default function ProjectImport({
                     <dd>{station.project.name}</dd>
                   </>
                 )}
+                <dt>Aircraft readback</dt>
+                <dd>Unverified</dd>
               </dl>
               {station.project && <p>The current setup will be kept for recovery.</p>}
             </>

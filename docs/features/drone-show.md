@@ -42,6 +42,8 @@ The station records one rollback target per show format and operating mode. An o
 
 Installing here changes the GCS copy. Each aircraft has its own installed CSV.
 
+Both Station copy dialogs show **Aircraft copies · Unverified**. Their receipts describe ground-station content.
+
 ![Station copy review showing the project and station filenames and elapsed times](../assets/operator-workspaces/custom-show-station-copy.png)
 
 ![Backup review showing the custom path filename and sample count](../assets/operator-workspaces/project-custom-restore-review.png)

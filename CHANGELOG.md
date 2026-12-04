@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Project backup and show-copy reviews identify the ground-station scope and unverified aircraft copies.
+
 - Fleet Ops reports the requested and running management dashboard versions. Interrupted Wi-Fi and MAVLink dashboard upgrades remain pending for retry.
 
 - Document routine MDS mission control, confirmed cancellation before planned RC handover, and independent urgent pilot takeover; retain the unresolved native race and acceptance limits.

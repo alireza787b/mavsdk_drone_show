@@ -7073,7 +7073,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "f6d65899f145f581397cf11d37168216cba31a5d8ccabfe18de675136071753a",
+      "content_hash": "4c6813be5fce22c8aef42866213f32578cccf0f9702fa8a850d388e9076775da",
       "heading": "Export or restore",
       "id": "mds.project_setup:005-01-export-or-restore",
       "links": [],
@@ -7086,7 +7086,7 @@
         "project",
         "configuration"
       ],
-      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\nAfter a restore, open **Design / Setup** in **Drone Show** or **Custom Show** to review that saved design. In **Station copy**, compare the project and station, then choose **Install on station** to change what **Operate** shows on this GCS. Each format has its own previous copy to restore. [Standard show walkthrough](../features/drone-show.md#save-or-restore-a-standard-project-show) · [Custom Show walkthrough](../features/drone-show.md#save-or-transfer-a-custom-path)\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nIf the backup includes authored PX4 parameter profiles, the restore review shows their count. Open **PX4 Params → Profiles** on the destination to inspect the restored collection. [Transfer a single profile](px4-parameter-operator.md#save-or-transfer-a-project-profile)",
+      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\nAfter a restore, open **Design / Setup** in **Drone Show** or **Custom Show** to review that saved design. In **Station copy**, compare the project and station, then choose **Install on station** to change what **Operate** shows on this GCS. Each format has its own previous copy to restore. [Standard show walkthrough](../features/drone-show.md#save-or-restore-a-standard-project-show) · [Custom Show walkthrough](../features/drone-show.md#save-or-transfer-a-custom-path)\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThe restore review labels the scope **Ground station project**. **Aircraft definitions** counts the saved records. **Aircraft readback · Unverified** identifies the limit of this review.\n\nIf the backup includes authored PX4 parameter profiles, the restore review shows their count. Open **PX4 Params → Profiles** on the destination to inspect the restored collection. [Transfer a single profile](px4-parameter-operator.md#save-or-transfer-a-project-profile)",
       "title": "Mission Config"
     },
     {
@@ -11225,7 +11225,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
-      "content_hash": "ca5191acba9ed40d6d42a91a260d67687be08507f288090e61714cc34eefd86b",
+      "content_hash": "e51a169061147c57b2183afaf1cff0305de3c2244c2697293f24b3181bd20b8b",
       "heading": "Save or transfer a custom path",
       "id": "mds.drone_show:004-01-save-or-transfer-a-custom-path",
       "links": [],
@@ -11239,7 +11239,7 @@
         "skybrush",
         "mission"
       ],
-      "text": "## Save or transfer a custom path\n\n1. Open **Custom Show → Design / Setup**. On a SQLite station the header reads **Project CSV**. Choose **Choose CSV**, select a file, then **Save path**. When replacing a saved design, the button reads **Replace path**.\n2. Check the filename, measurements and plot. Select a measurement for its reference or the plot to zoom. **Download CSV** returns the original file, including extra columns. Open **CSV format** for required columns. A project path can contain up to 250,000 samples and its CSV may be up to 16 MiB.\n3. To move the entire setup, export through **Mission Config → Backup**. On the receiving GCS choose the ZIP. Check **Custom path** and its sample count before selecting **Restore**. Open **Custom Show → Design / Setup** to see the restored design. The backup can contain a Skybrush show as well.\n4. To use the restored path on this ground station, open **Station copy**. Compare the project and station filenames and elapsed times, then choose **Install on station**. Open **Operate** to see the selected path and its previews. The selection survives a station restart.\n5. To undo the installation, open **Station copy**, select **Restore previous copy** and confirm. If the station began empty, choose **Restore empty station**. For a change to the saved project itself, use **Mission Config → Backup → Restore previous setup**.\n\nInstalling here changes the GCS copy. Each aircraft has its own installed CSV.\n\n![Station copy review showing the project and station filenames and elapsed times](../assets/operator-workspaces/custom-show-station-copy.png)\n\n![Backup review showing the custom path filename and sample count](../assets/operator-workspaces/project-custom-restore-review.png)\n\nOlder file-backed stations label the editor **Station CSV**. **Validate & load** updates the installed path on those stations.",
+      "text": "## Save or transfer a custom path\n\n1. Open **Custom Show → Design / Setup**. On a SQLite station the header reads **Project CSV**. Choose **Choose CSV**, select a file, then **Save path**. When replacing a saved design, the button reads **Replace path**.\n2. Check the filename, measurements and plot. Select a measurement for its reference or the plot to zoom. **Download CSV** returns the original file, including extra columns. Open **CSV format** for required columns. A project path can contain up to 250,000 samples and its CSV may be up to 16 MiB.\n3. To move the entire setup, export through **Mission Config → Backup**. On the receiving GCS choose the ZIP. Check **Custom path** and its sample count before selecting **Restore**. Open **Custom Show → Design / Setup** to see the restored design. The backup can contain a Skybrush show as well.\n4. To use the restored path on this ground station, open **Station copy**. Compare the project and station filenames and elapsed times, then choose **Install on station**. Open **Operate** to see the selected path and its previews. The selection survives a station restart.\n5. To undo the installation, open **Station copy**, select **Restore previous copy** and confirm. If the station began empty, choose **Restore empty station**. For a change to the saved project itself, use **Mission Config → Backup → Restore previous setup**.\n\nInstalling here changes the GCS copy. Each aircraft has its own installed CSV.\n\nBoth Station copy dialogs show **Aircraft copies · Unverified**. Their receipts describe ground-station content.\n\n![Station copy review showing the project and station filenames and elapsed times](../assets/operator-workspaces/custom-show-station-copy.png)\n\n![Backup review showing the custom path filename and sample count](../assets/operator-workspaces/project-custom-restore-review.png)\n\nOlder file-backed stations label the editor **Station CSV**. **Validate & load** updates the installed path on those stations.",
       "title": "Drone Show guide"
     },
     {
@@ -18718,7 +18718,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 10,
-      "content_hash": "8583214d3fdaf2b2017880d1928e473507a1671302ebccdb499b6920aafc32e9",
+      "content_hash": "746c101b34595e1f1d15b4d8a1e13e04201ebda2285ffe0d797c499172e71c93",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -18805,7 +18805,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "chunk_count": 23,
-      "content_hash": "d13942d908ac4754572bebd8e1ff03eacbc723297a54f6b1a8b49111163be7a7",
+      "content_hash": "5cce482e111a09e0377d6c1802df4dd2eb691ee99b8fbebebccfb23d17125722",
       "id": "mds.drone_show",
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
