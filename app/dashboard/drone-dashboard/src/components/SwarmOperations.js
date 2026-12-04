@@ -20,6 +20,7 @@ import CommandAircraftControl from '../features/fleet-overview/CommandAircraftCo
 import CommandAircraftPicker from '../features/fleet-overview/CommandAircraftPicker';
 import useSwarmCommandScope from '../features/fleet-overview/useSwarmCommandScope';
 import { swarmReferenceIds, swarmStartQuery, swarmReviewEvidence, swarmNamesSummary } from '../utilities/swarmCommandScope';
+import { getFlightModeName } from '../constants/px4FlightModes';
 import { swarmNodeStatus } from '../utilities/swarmDiagramModel';
 import { swarmStartReadiness, swarmStartValidUntil } from '../utilities/swarmStartReadiness';
 import { formationReferenceLabel } from '../utilities/swarmDesignPresentation';
@@ -398,7 +399,10 @@ export default function SwarmOperations() {
         }))} />
       {inspected && <div className="swarm-ops__inspection" aria-label="Aircraft details">
         <strong>{memberLabel(inspected)}</strong><span>{movementSummary(inspected)}</span>
-        <LeaderLinkDetails follow={inspected.follow} observation={links[inspectedId]} />
+        <p>PX4 mode: {inspected.available ? getFlightModeName(inspected.flight_mode) : 'Unknown'}</p>
+        <p>{preview?.runtime_nodes?.[inspectedId]?.report?.detail || 'Following reason unknown'}</p>
+        <LeaderLinkDetails follow={inspected.follow} observation={links[inspectedId]}
+          holding={inspected.available === true && inspected.armed === true && Number(inspected.flight_mode) === 0x03040000} />
         {inspected.available && inspected.readiness_summary && <span>{inspected.readiness_summary}</span>}
         <button type="button" className="operator-button operator-button--ghost" onClick={() => setInspectedId(null)}>Close details</button>
       </div>}

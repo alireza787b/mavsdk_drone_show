@@ -76,7 +76,7 @@
     },
     {
       "name": "MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC",
-      "title": "Follower recovery window (seconds)",
+      "title": "Leader election wait (seconds)",
       "scope": "node",
       "domain": "runtime",
       "source_of_truth": "/etc/mds/local.env",
@@ -95,7 +95,7 @@
       "consumers": [
         "src/params.py"
       ],
-      "notes": "Maximum wait after stale-data Hold; expiration requires explicit Stop/Start. Configure while grounded.",
+      "notes": "Wait before optional leader election. The default hold_recover policy keeps waiting for stable same-leader data without expiring; explicit overrides cancel recovery. Configure while grounded.",
       "owner": "flight-runtime"
     },
     {
