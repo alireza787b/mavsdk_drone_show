@@ -171,7 +171,7 @@ sudo ./configure_mavlink_router.sh --install-dashboard \
 Use these ownership rules:
 
 1. `config.json` / `swarm.json`
-   Fleet membership and swarm topology on GCS.
+   Legacy file-backed fleet membership and swarm topology. See [runtime configuration sources](runtime-config-sources.md) for station storage ownership.
 
 2. `deployment/defaults.env`
    Repo-owned deployment defaults for repo/branch/GCS/connectivity selection.
@@ -186,10 +186,7 @@ Use these ownership rules:
 
 ### Fleet-Wide Changes
 
-To change the real fleet manifest:
-1. Edit `config.json` / `swarm.json` on GCS, or use the dashboard / Fleet Enrollment workflow
-2. `git commit && git push` if auto-push is disabled
-3. Sync the affected nodes so their local repo state matches the GCS manifest
+Mission Config saves the project on the station. Use project backup to transfer saved definitions. See the [project setup guide](project-setup.md) for what a save covers and how to verify applied state.
 
 ### Per-Node Runtime Changes
 

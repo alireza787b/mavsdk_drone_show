@@ -93,7 +93,7 @@ Welcome to the MDS documentation. This index routes operators, maintainers, and 
 
 - **[Advanced SITL Guide](guides/advanced-sitl.md)** - custom runtime env vars, debug-oriented SITL tuning, and mutable boot-sync behavior
 - **[Dashboard Operator Guide](guides/dashboard-operator.md)** - main dashboard status model, dispatch scope behavior, and SITL/REAL safety reminders
-- **[Custom SITL Auth Guide](guides/custom-sitl-auth.md)** - official/public/private repo auth split for GCS write access, SITL read access, and image-prep credentials
+- **[Custom SITL Auth Guide](guides/custom-sitl-auth.md)** - repository read access for the GCS, SITL and image preparation
 - **[Smart Wi-Fi Manager Dashboard](guides/smart-wifi-manager-dashboard.md)** - node-local Wi-Fi profile add/edit/remove workflow and field-safe recovery guidance
 - **[SITL Control Guide](guides/sitl-control.md)** - dashboard-based local SITL lifecycle control, image save flow, and operator-focused container management
 - **[Mapbox Setup](guides/mapbox-setup.md)** - optional Mapbox token setup and fallback behavior for map views
@@ -121,7 +121,7 @@ Welcome to the MDS documentation. This index routes operators, maintainers, and 
 | **[Runtime Evidence Reporting](guides/runtime-evidence-reporting.md)** | Customer-neutral report/PDF package generation from accepted run summaries, metrics, visuals, and logs | Maintainers / evaluators |
 | **[SITL Control](guides/sitl-control.md)** | Dashboard-driven local SITL lifecycle control, reconcile, logs, and image save workflow | Operators / maintainers |
 | **[Custom Repo Workflow](guides/custom-repo-workflow.md)** | Customer repo/branch selection across GCS, drones, and SITL | Advanced users |
-| **[Custom SITL Auth](guides/custom-sitl-auth.md)** | GCS write credential, SITL read credential, and image-prep auth split for public/private repos | Advanced users / AI agents |
+| **[Custom SITL Auth](guides/custom-sitl-auth.md)** | Read credentials for the GCS, SITL and image preparation | Advanced users / AI agents |
 | **[Advanced SITL](guides/advanced-sitl.md)** | Custom configuration, environment variables, production deployments | Advanced users |
 | **[SITL Custom Release Workflow](guides/sitl-custom-release-workflow.md)** | Fork maintenance, clean image rebuilds, package/archive distribution | Advanced users |
 
@@ -173,7 +173,6 @@ MDS supports environment variable overrides for advanced configuration:
 | `MDS_BRANCH` | Custom git branch | `main` |
 | `MDS_GIT_AUTH_TOKEN_FILE` | Preferred read-only GitHub HTTPS token file for private SITL/image-prep/GCS read setups | unset |
 | `MDS_GIT_SSH_KEY_FILE` | Optional SSH private key file for private GitHub SSH runtime sync | unset |
-| `MDS_GIT_AUTO_PUSH` | Allow dashboard saves/imports to commit + push on the GCS | `true` in writable setups |
 | `MDS_DEFAULT_DOCKER_IMAGE` | Git-tracked deployment default SITL image from `deployment/defaults.env` | `mavsdk-drone-show-sitl:latest` |
 | `MDS_DOCKER_IMAGE` | Host-local SITL image override | deployment profile image |
 | `MDS_SITL_GIT_SYNC` | Pull/reset SITL repo on container startup (`true` = mutable latest-on-boot mode) | `true` |

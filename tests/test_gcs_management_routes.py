@@ -668,6 +668,25 @@ def test_management_router_env_registry_and_gcs_env(monkeypatch, tmp_path):
     assert agent_entry["ui_visibility"] == "operator"
 
 
+@pytest.mark.parametrize("legacy_value", ["false", "true"])
+def test_gcs_retained_setting_is_informational(monkeypatch, tmp_path, legacy_value):
+    config = tmp_path / "gcs.env"
+    original = f"MDS_GIT_AUTO_PUSH={legacy_value}\n"
+    config.write_text(original)
+    monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(config))
+    app = FastAPI()
+    app.include_router(create_management_router(_make_deps()))
+    with TestClient(app) as client:
+        response = client.get("/api/v1/system/env/gcs")
+        assert response.status_code == 200
+        assert response.json()["deprecated_keys"] == ["MDS_GIT_AUTO_PUSH"]
+        assert response.json()["warnings"] == []
+        assert config.read_text() == original
+        config.write_text(original + "GCS_PORT=5030\n")
+        response = client.get("/api/v1/system/env/gcs")
+        assert any("MDS_GCS_API_PORT" in warning for warning in response.json()["warnings"])
+
+
 def test_management_router_gcs_env_update_validates_and_persists(monkeypatch, tmp_path):
     deps = _make_deps()
     app = FastAPI()

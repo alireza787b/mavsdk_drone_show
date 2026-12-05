@@ -33,6 +33,7 @@ export default function SettingsReview({ plan, busy, onConfirm, onClose }) {
             <p>{groundStationPreset ? 'Ground station preferences' : 'Aircraft preferences'}</p>
           </>}
           {plan.skipped > 0 && <p>{plan.skipped} unsupported {plan.skipped === 1 ? 'setting' : 'settings'} skipped.</p>}
+          {plan.retiredKeys?.length > 0 && <p>{plan.retiredKeys.length} retired {plan.retiredKeys.length === 1 ? 'setting' : 'settings'} skipped.</p>}
           {plan.changes.map(({ name, before, before_present, after, entry, restart_pending }) => (
             <section key={name} aria-label={name}>
               <label>
@@ -58,6 +59,7 @@ export default function SettingsReview({ plan, busy, onConfirm, onClose }) {
           ))}
           <details>
             <summary>Details</summary>
+            {plan.retiredKeys?.length > 0 && <p>Retired · {plan.retiredKeys.join(', ')}</p>}
             {plan.projectId && <p>{groundStationPreset
               ? 'Saved with this project. Use Restart GCS from Ground station settings to load the changes.'
               : 'Saved with this project. Apply to a companion from Fleet nodes.'}</p>}

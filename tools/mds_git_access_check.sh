@@ -37,7 +37,7 @@ Usage:
 Modes:
   sitl-read   Validate read access for disposable SITL containers
   image-prep  Validate read access before custom SITL image preparation
-  gcs-write   Validate GCS repo reachability before write-capable setup
+  gcs-write   Legacy mode name for the GCS repository read check
 
 Auth inputs:
   MDS_GIT_AUTH_TOKEN_FILE  HTTPS token file

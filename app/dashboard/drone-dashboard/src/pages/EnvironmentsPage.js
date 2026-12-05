@@ -773,7 +773,8 @@ export default function EnvironmentsPage() {
     } else {
       setNotice({ tone: 'info', title: 'No changes to save', detail: target.aircraftLabel
         ? `The proposed values already match the saved settings for ${target.aircraftLabel}.`
-        : 'The proposed values already match the saved settings.' });
+        : target.retiredKeys?.length ? 'Current settings already match. Retired entries were skipped.'
+          : 'The proposed values already match the saved settings.' });
     }
   };
 
@@ -921,7 +922,19 @@ export default function EnvironmentsPage() {
     reader.onload = async () => {
       try {
         if (target.epoch !== targetEpoch.current) return;
-        await reviewUpdates(parseEnvProfile(String(reader.result || ''), targetScope), target);
+        const updates = parseEnvProfile(String(reader.result || ''), targetScope);
+        if (targetScope === 'gcs' && gcsEnv?.registry_hash && registry?.registry_hash === gcsEnv.registry_hash) {
+          const retired = (registry.entries || []).filter(entry =>
+            entry.scope === 'gcs' && entry.deprecated && entry.replacement === null && entry.secret === false &&
+            Object.prototype.hasOwnProperty.call(updates, entry.name));
+          for (const entry of retired) delete updates[entry.name];
+          if (retired.length && !Object.keys(updates).length) {
+            setNotice({ tone: 'info', title: 'No current settings in this profile', detail: 'The saved options are retired.' });
+            return;
+          }
+          target.retiredKeys = retired.map(entry => entry.name);
+        }
+        await reviewUpdates(updates, target);
       } catch (error) {
         await handleReviewError(error, 'Profile import rejected', target);
       } finally {
@@ -990,6 +1003,8 @@ export default function EnvironmentsPage() {
             <div className="environments-page__info">
               <dl>
                 {scope === 'gcs' && <div><dt>Ground station settings file</dt><dd>{configPath}{gcsEnv?.config_present === false && ' (missing)'}</dd></div>}
+                {scope === 'gcs' && gcsEnv?.deprecated_keys?.length > 0 &&
+                  <div><dt>Retired settings</dt><dd>{gcsEnv.deprecated_keys.join(', ')}</dd></div>}
                 <div><dt>Station registry</dt><dd>v{registry?.version || gcsEnv?.registry_version || '?'} · {compactHash(registryHash)}</dd></div>
                 {scope === 'nodes' && nodeWorkflow === 'single' && selectedNode && (
                   <>
@@ -1038,10 +1053,9 @@ export default function EnvironmentsPage() {
       {scope === 'gcs' && gcsEnv?.warnings?.length ? (
         <OperatorNotice tone="warning" title="Registry warnings" icon={<FaExclamationTriangle />}>
           <span>{gcsEnv.warnings.join(' ')}</span>
-          {gcsEnv.unknown_keys?.length || gcsEnv.deprecated_keys?.length ? (
+          {gcsEnv.unknown_keys?.length ? (
             <span className="environments-page__warning-keys">
               {(gcsEnv.unknown_keys || []).map((key) => <StatusBadge key={`unknown-${key}`} tone="warning">{key}</StatusBadge>)}
-              {(gcsEnv.deprecated_keys || []).map((key) => <StatusBadge key={`retired-${key}`} tone="muted">{key} retired</StatusBadge>)}
             </span>
           ) : null}
         </OperatorNotice>

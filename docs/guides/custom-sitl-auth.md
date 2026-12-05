@@ -4,9 +4,8 @@
 
 Use this guide whenever MDS runs against a fork, customer repo, private repo, or custom SITL image.
 
-The rule is simple:
+The GCS needs repository read access for software updates. Dashboard project edits are saved on the station.
 
-- GCS may need write access.
 - Disposable SITL containers need read access only.
 - Image preparation needs temporary read access only.
 - No token or SSH private key should be baked into a final SITL image.
@@ -17,43 +16,16 @@ This guide is the source of truth for custom SITL and private-repo authenticatio
 
 | Mode | Repo visibility | GCS access | SITL container access | Recommended use |
 |------|-----------------|------------|-----------------------|-----------------|
-| Official public demo | public official repo | maintainer/team write on trusted GCS only | no auth, public HTTPS read | public demos and normal evaluation |
-| Public fork/custom repo | public fork | write access on GCS if dashboard saves should push | no auth, public HTTPS read | open custom demos and public forks |
-| Private customer repo | private repo | host-only write credential on GCS | read-only token/key mounted into containers | customer deployments |
-| Pinned private image | private repo baked into image | host-only write credential on GCS | no runtime auth if `MDS_SITL_GIT_SYNC=false` | repeatable demos, large fleets |
+| Official public demo | public official repo | public HTTPS read | no auth, public HTTPS read | public demos and normal evaluation |
+| Public fork/custom repo | public fork | public HTTPS read | no auth, public HTTPS read | open custom demos and public forks |
+| Private customer repo | private repo | host-local read credential | read-only token/key mounted into containers | customer deployments |
+| Pinned private image | private repo baked into image | host-local read credential | no runtime auth if `MDS_SITL_GIT_SYNC=false` | repeatable demos, large fleets |
 
 ## Credential Split
 
-### GCS Write Access
+### GCS software access
 
-Use this only on the trusted GCS host when dashboard save/import workflows must commit and push.
-
-Recommended:
-
-```text
-SSH deploy key with write access, scoped to one repo
-```
-
-Store it on the GCS host only, for example:
-
-```text
-/root/.mds/keys/customer_gcs_write_key
-```
-
-Do not mount this write key into SITL containers.
-Do not bake it into Docker images.
-
-This is a repository-scoped deploy key, not a personal-account SSH key.
-For GitHub App alternatives, maintenance-key separation and migration rules,
-use the [fleet credential matrix](fleet-sync-and-secrets.md#recommended-private-repo-credential-matrix).
-
-If the GCS is intentionally read-only, set:
-
-```env
-MDS_GIT_AUTO_PUSH=false
-```
-
-In read-only mode, dashboard edits may still be useful for demo/local inspection, but they are not a durable repo write-back workflow.
+Public repositories work over HTTPS without a credential. For private software, use a repository-scoped read credential on the station. Keep software developer credentials separate. [Fleet credential guide](fleet-sync-and-secrets.md#recommended-private-repo-credential-matrix)
 
 ### SITL Container Read Access
 
@@ -144,7 +116,6 @@ This avoids one remote git fetch per container and gives every container the sam
 |----------|-------|---------|
 | `MDS_REPO_URL` | GCS, drones, SITL, image prep | Repo URL to clone/fetch |
 | `MDS_BRANCH` | GCS, drones, SITL, image prep | Branch to follow |
-| `MDS_GIT_AUTO_PUSH` | GCS | Whether dashboard git save/import can push |
 | `MDS_GIT_AUTH_TOKEN_FILE` | SITL/image prep/GCS HTTPS read setups | Required read-only token file for HTTPS token auth |
 | `MDS_GIT_AUTH_USERNAME` | HTTPS token auth | Usually `x-access-token` |
 | `MDS_GIT_SSH_KEY_FILE` | SITL/image prep SSH read setups | Read-only SSH key file |
@@ -175,7 +146,7 @@ Modes:
 ```text
 sitl-read   read access for disposable SITL containers
 image-prep  read access before a flattened image build
-gcs-write   GCS repo reachability context; write validation remains setup-specific
+gcs-write   legacy mode name for a repository read check
 ```
 
 `multiple_sitl/create_dockers.sh`, `tools/build_custom_image.sh`, and `tools/release_sitl_image.sh` run this check automatically unless `MDS_SKIP_GIT_ACCESS_PREFLIGHT=true`.
@@ -200,12 +171,10 @@ export MDS_REPO_URL="https://github.com/YOURORG/mavsdk_drone_show.git"
 export MDS_BRANCH="customer-demo"
 ```
 
-If the GCS must push to the public fork, configure GCS write access separately. SITL containers still do not need write access.
-
 ## Private Repo Operator Flow
 
 1. Decide customer repo and branch.
-2. Give the GCS host write access only if dashboard save/import must push.
+2. Give the GCS a repository-scoped read credential.
 3. Create a separate read-only credential for SITL and image prep.
 4. Export `MDS_REPO_URL`, `MDS_BRANCH`, and the read credential file path.
 5. Run `tools/mds_git_access_check.sh`.
@@ -217,9 +186,8 @@ If the GCS must push to the public fork, configure GCS write access separately. 
 Before changing a custom/private setup:
 
 - Confirm whether the repo is public or private.
-- Confirm whether GCS should be write-capable or read-only.
 - Never put credentials in `MDS_REPO_URL`.
-- Never copy a GCS write key into SITL containers.
+- Never copy a software developer key into SITL containers.
 - Use `MDS_GIT_AUTH_TOKEN_FILE`; raw token environment variables are intentionally unsupported.
 - Run `tools/mds_git_access_check.sh` before launching containers or image prep.
 - Check `MDS_SITL_GIT_SYNC=false` for pinned release images and large fleets.
@@ -283,17 +251,9 @@ Check the operation log or container `startup_sitl.log`. Most failures are one o
 
 Run the preflight check on the host before recreating the fleet.
 
-### Dashboard can save locally but cannot push
+### Transfer a saved project to another station
 
-The GCS is read-only or lacks write access.
-
-Fix one of:
-
-```env
-MDS_GIT_AUTO_PUSH=false
-```
-
-or configure a dedicated GCS write key on the GCS host.
+Use **Backup** in Mission Config to export the project and review it on the receiving station. [Project setup guide](project-setup.md)
 
 ## Related Guides
 

@@ -15,7 +15,7 @@ This guide is about the **Docker SITL image workflow**. It does not replace the 
 
 If you are aligning GCS, drones, and SITL around the same customer repo/branch, read [Custom Repo Workflow](custom-repo-workflow.md) first.
 
-For public/private repo authentication, read [Custom SITL Auth Guide](custom-sitl-auth.md). It is the source of truth for keeping GCS write credentials separate from read-only SITL/image-prep credentials.
+For public/private repo authentication, read [Custom SITL Auth Guide](custom-sitl-auth.md). It covers repository read access for the GCS, SITL and image preparation.
 
 ## Choose The Right Workflow
 

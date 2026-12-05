@@ -465,7 +465,7 @@
       "consumers": [
         "src/settings/deployment_profile.py"
       ],
-      "notes": "Write-capable GCS deployments usually use SSH with a scoped deploy key.",
+      "notes": "SSH software access uses a repository-scoped read credential.",
       "owner": "platform"
     },
     {

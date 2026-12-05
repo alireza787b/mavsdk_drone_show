@@ -17,6 +17,8 @@ variable metadata.
 
 ## Policy
 
+Ground station profile import skips recognized retired settings that have no replacement and shows the remaining changes for review. Unknown keys and settings with a named replacement still require review of the profile. Retained keys appear under **Settings information**.
+
 - Active operator-facing keys use canonical `MDS_*` names.
 - Operator-editable or persisted runtime keys must be represented in
   `mds_env_registry.json`.

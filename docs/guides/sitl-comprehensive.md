@@ -127,7 +127,7 @@ After extraction you should have:
 > - If you already downloaded the `.7z` in a browser, skip `mega-get` and continue with `7z t`, `7z x`, and `docker load`.
 > - If MEGA free-tier throttling blocks the public download, sign in and retry with `mega-login`.
 > - The public link may change over time, but the archive filename stays stable.
-> - The official HTTPS/demo bootstrap path keeps `MDS_GIT_AUTO_PUSH=false` by default, so first-time imports/config saves stay clean on read-only evaluation setups.
+> - The official demo reads software over public HTTPS. Imported project data is saved on the station.
 
 ### Docker Installation
 

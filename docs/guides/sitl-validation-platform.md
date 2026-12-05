@@ -448,7 +448,7 @@ without affecting execution.
 
 The `configuration` validator is intentionally mutation-safe for live systems:
 
-- fleet-config and swarm-config round-trip saves use `commit=false`, so a live GCS with `git_auto_push=true` does not create accidental commits during validation
+- fleet-config and swarm-config round-trip saves use station storage. The validator sends `commit=false` for compatibility with older servers
 - the validator snapshots and restores the exact local `data/origin.json` presence/content, so a host that normally relies on the packaged SITL default origin does not get left with an unintended runtime override file
 - the operator regression template inserts a protective `reset_before_drone_show` after the configuration gate, so any temporary config/origin writes cannot contaminate later Drone Show launch geometry
 

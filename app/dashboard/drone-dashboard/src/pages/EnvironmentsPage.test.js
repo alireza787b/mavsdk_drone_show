@@ -1122,6 +1122,42 @@ describe('EnvironmentsPage', () => {
     ]);
   });
 
+  test('reviews an older GCS profile without sending its retired publication option', async () => {
+    mockGetEnvRegistryResponse.mockResolvedValue({ data: { ...registryPayload, entries: [{
+      name: 'MDS_GIT_AUTO_PUSH', scope: 'gcs', deprecated: true, replacement: null, secret: false,
+    }] } });
+    renderPage();
+    await importProfile({ MDS_GIT_AUTO_PUSH: 'true', MDS_ULOG_PROXY_TIMEOUT_SEC: 45 });
+    const review = await screen.findByRole('dialog', { name: 'Review ground station settings' });
+    expect(within(review).getByText(/1 retired setting skipped/i)).toBeInTheDocument();
+    fireEvent.click(within(review).getByRole('button', { name: 'Save selected changes' }));
+    await screen.findByText(/apply pending/i);
+    expect(mockUpdateGcsEnvResponse.mock.calls).toEqual([
+      [{ updates: { MDS_ULOG_PROXY_TIMEOUT_SEC: 45 }, dry_run: true, expected_revision: envPayload.revision }],
+      [{ updates: { MDS_ULOG_PROXY_TIMEOUT_SEC: '45.0' }, expected_revision: envPayload.revision }],
+    ]);
+
+    await importProfile({ MDS_GIT_AUTO_PUSH: 'false' });
+    await screen.findByText('No current settings in this profile');
+    expect(mockUpdateGcsEnvResponse).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    [registryPayload.registry_hash, { replacement: 'MDS_GCS_API_PORT' }],
+    [registryPayload.registry_hash, { secret: true }],
+    ['older-registry', {}],
+  ])('does not drop an unverified, sensitive or replaced profile entry', async (hash, overrides) => {
+    mockGetEnvRegistryResponse.mockResolvedValueOnce({ data: {
+      ...registryPayload, registry_hash: hash, entries: [{
+        name: 'OLD_KEY', scope: 'gcs', deprecated: true, replacement: null, secret: false, ...overrides,
+      }],
+    } });
+    renderPage();
+    await importProfile({ OLD_KEY: 'example', MDS_ULOG_PROXY_TIMEOUT_SEC: 45 });
+    await screen.findByText(/OLD_KEY cannot be edited/);
+    expect(mockUpdateGcsEnvResponse).not.toHaveBeenCalled();
+  });
+
   test('invalidates a stale confirmation and requires a fresh revision and review', async () => {
     renderPage();
     await importProfile({ MDS_MODE: 'real' });

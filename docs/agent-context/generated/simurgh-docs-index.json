@@ -2637,7 +2637,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "983b1024aee3a6be5d235be2dd1c7abec2711a2289b55747a80c4a2e4ca5af37",
+      "content_hash": "c7a5196d0a110b48d35187c1c85f7177cc90acc8ce2a53ba49afff4115c4ccf9",
       "heading": "Commission a new board without changing a working fleet",
       "id": "mds.init_setup:007-02-commission-a-new-board-without-changing-a-working-fleet",
       "links": [],
@@ -2651,7 +2651,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "1. **Access:** record the human/admin SSH login, reachable LAN/VPN address and\n sudo access. A VPN device name is not necessarily its Linux login. Confirm\n the board model, OS, architecture, free storage and stable power before install.\n2. **Identity:** reserve a unique hardware ID on GCS. A hostname, callsign,\n position slot and leader/follower role are different settings. Do not copy\n another aircraft's `node_identity.json`, credentials or complete SD image.\n3. **Install:** use the public wrapper below; supply the intended GCS address\n and repo/branch. Keep an already-working VPN with `--skip-netbird`. Private\n repositories need a separately authorized **read-only** node credential,\n never the GCS write key. Preview an existing checkout with `--dry-run` before\n resuming or changing it; do not treat wrapper bootstrap as a no-write preview.\n4. **Enroll the aircraft.** Open the detected entry in **Enrollment**.\n **Link aircraft** reuses its Mission Config definition. **Enroll aircraft**\n creates a definition for a new entry when the station has a current project.\n Check the roster in **Mission Config** and the node’s reported state in **Fleet Ops**.\n5. **Connect the flight controller:** MDS runs on the Linux companion; PX4\n normally runs on the separate flight controller. A companion with no FC can\n be provisioned, but cannot pass aircraft readiness. Confirm the actual\n carrier-board wiring, serial device and baud rate rather than copying\n settings from a different board. Missing FC telemetry is not a reason to\n relax preflight checks or install PX4 SITL on real hardware.\n6. **Verify:** confirm services, current repo commit, native telemetry, home and\n RC/failsafe state. Review the complete formation while all aircraft are\n landed/disarmed; confirm offsets and frame, then verify all affected nodes\n received the same saved plan. Check unattended sync once more after a\n planned restart before field testing. Do not arm from this installation guide.",
+      "text": "1. **Access:** record the human/admin SSH login, reachable LAN/VPN address and\n sudo access. A VPN device name is not necessarily its Linux login. Confirm\n the board model, OS, architecture, free storage and stable power before install.\n2. **Identity:** reserve a unique hardware ID on GCS. A hostname, callsign,\n position slot and leader/follower role are different settings. Do not copy\n another aircraft's `node_identity.json`, credentials or complete SD image.\n3. **Install:** use the public wrapper below; supply the intended GCS address\n and repo/branch. Keep an already-working VPN with `--skip-netbird`. Private\n repositories need a separately authorized **read-only** node credential. Preview an existing checkout with `--dry-run` before\n resuming or changing it; do not treat wrapper bootstrap as a no-write preview.\n4. **Enroll the aircraft.** Open the detected entry in **Enrollment**.\n **Link aircraft** reuses its Mission Config definition. **Enroll aircraft**\n creates a definition for a new entry when the station has a current project.\n Check the roster in **Mission Config** and the node’s reported state in **Fleet Ops**.\n5. **Connect the flight controller:** MDS runs on the Linux companion; PX4\n normally runs on the separate flight controller. A companion with no FC can\n be provisioned, but cannot pass aircraft readiness. Confirm the actual\n carrier-board wiring, serial device and baud rate rather than copying\n settings from a different board. Missing FC telemetry is not a reason to\n relax preflight checks or install PX4 SITL on real hardware.\n6. **Verify:** confirm services, current repo commit, native telemetry, home and\n RC/failsafe state. Review the complete formation while all aircraft are\n landed/disarmed; confirm offsets and frame, then verify all affected nodes\n received the same saved plan. Check unattended sync once more after a\n planned restart before field testing. Do not arm from this installation guide.",
       "title": "MDS init setup"
     },
     {
@@ -2859,7 +2859,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "e392aa96f71ba604b0581e9eb111064f26c9961947859742a566d642afcf5562",
+      "content_hash": "89a65e42276130dfe8eff8a63a22131c02ec3660a010d3fe0c7943452232de59",
       "heading": "Private Repo Deploy-Key Checklist",
       "id": "mds.init_setup:016-01-private-repo-deploy-key-checklist",
       "links": [],
@@ -2873,7 +2873,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "### Private Repo Deploy-Key Checklist\n\nFor private customer repositories, provision repo access before expecting reboot\nsync to work unattended:\n\n1. Generate a separate read-only SSH key on each drone after imaging; do not\n include a shared private Git key in a reusable board image.\n2. Add the public key under GitHub repository **Settings -> Deploy keys** without\n write access.\n3. Put the private key on the node with owner `droneshow` and mode `0600`.\n4. Set `MDS_GIT_SSH_KEY_FILE=/home/droneshow/.ssh/<key-name>` in\n `/etc/mds/local.env` or pass `--git-ssh-key-file` during init.\n5. Test from the service account:\n\n```bash\nsudo -u droneshow -H bash -lc 'GIT_SSH_COMMAND=\"ssh -i /home/droneshow/.ssh/<key-name> -o IdentitiesOnly=yes\" git ls-remote git@github.com:yourorg/customer-mds.git HEAD'\n```\n\nIf GitHub does not let the repository owner add deploy keys, the organization or\nenterprise may restrict them. Ask the org owner to check **Organization Settings\n-> Member privileges -> Deploy keys**. If that policy should remain disabled,\nuse a GitHub App or approved machine-user/token model instead.\n\nThe GCS may use a separate write-capable credential when it must publish changes.\nNever copy the GCS write credential onto drone nodes.\n\nWith an explicit GCS API URL for candidate announce:\n\n```bash\nsudo ./tools/mds_node_init.sh -d 1 \\\n --gcs-api-url https://gcs.example/api \\\n -y\n```",
+      "text": "### Private Repo Deploy-Key Checklist\n\nFor private customer repositories, provision repo access before expecting reboot\nsync to work unattended:\n\n1. Generate a separate read-only SSH key on each drone after imaging; do not\n include a shared private Git key in a reusable board image.\n2. Add the public key under GitHub repository **Settings -> Deploy keys** without\n write access.\n3. Put the private key on the node with owner `droneshow` and mode `0600`.\n4. Set `MDS_GIT_SSH_KEY_FILE=/home/droneshow/.ssh/<key-name>` in\n `/etc/mds/local.env` or pass `--git-ssh-key-file` during init.\n5. Test from the service account:\n\n```bash\nsudo -u droneshow -H bash -lc 'GIT_SSH_COMMAND=\"ssh -i /home/droneshow/.ssh/<key-name> -o IdentitiesOnly=yes\" git ls-remote git@github.com:yourorg/customer-mds.git HEAD'\n```\n\nIf GitHub does not let the repository owner add deploy keys, the organization or\nenterprise may restrict them. Ask the org owner to check **Organization Settings\n-> Member privileges -> Deploy keys**. If that policy should remain disabled,\nuse a GitHub App or approved machine-user/token model instead.\n\nThe GCS uses read access for software updates. Keep developer credentials with the software maintainers.\n\nWith an explicit GCS API URL for candidate announce:\n\n```bash\nsudo ./tools/mds_node_init.sh -d 1 \\\n --gcs-api-url https://gcs.example/api \\\n -y\n```",
       "title": "MDS init setup"
     },
     {
@@ -3829,7 +3829,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.raspberry_pi_services/markdown",
-      "content_hash": "5cbb519990d3098855d6ce2d823a7bedaa7b9d53000da603c5906977bb8d7b63",
+      "content_hash": "48f0c4c18c6b7f378a6bb29b534cd973c7e0df530380cb7d7a192ee00c7a0bd1",
       "heading": "Source Of Truth",
       "id": "mds.raspberry_pi_services:011-01-source-of-truth",
       "links": [],
@@ -3843,13 +3843,13 @@
         "companion",
         "services"
       ],
-      "text": "### Source Of Truth\n\nUse these ownership rules:\n\n1. `config.json` / `swarm.json`\n Fleet membership and swarm topology on GCS.\n\n2. `deployment/defaults.env`\n Repo-owned deployment defaults for repo/branch/GCS/connectivity selection.\n\n3. `/etc/mds/local.env`\n Per-node runtime overrides such as `MDS_HW_ID`, `MDS_GCS_IP`,\n `MDS_CONNECTIVITY_BACKEND`, optional Smart Wi-Fi Manager settings, and\n managed MAVLink Anywhere ownership settings.\n\n4. `src/params.py`\n Runtime fallback policy only. Do not treat it as the normal customization layer.",
+      "text": "### Source Of Truth\n\nUse these ownership rules:\n\n1. `config.json` / `swarm.json`\n Legacy file-backed fleet membership and swarm topology. See [runtime configuration sources](runtime-config-sources.md) for station storage ownership.\n\n2. `deployment/defaults.env`\n Repo-owned deployment defaults for repo/branch/GCS/connectivity selection.\n\n3. `/etc/mds/local.env`\n Per-node runtime overrides such as `MDS_HW_ID`, `MDS_GCS_IP`,\n `MDS_CONNECTIVITY_BACKEND`, optional Smart Wi-Fi Manager settings, and\n managed MAVLink Anywhere ownership settings.\n\n4. `src/params.py`\n Runtime fallback policy only. Do not treat it as the normal customization layer.",
       "title": "Raspberry Pi services guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.raspberry_pi_services/markdown",
-      "content_hash": "6dda824c436c8f4e72b244046123e1185f1421565b1153b65305c2a995fd5b5c",
+      "content_hash": "2e49c8b0cb9142c164ae7509d0e910b669c7e4605dbd7502c3890182895a5186",
       "heading": "Fleet-Wide Changes",
       "id": "mds.raspberry_pi_services:012-01-fleet-wide-changes",
       "links": [],
@@ -3863,7 +3863,7 @@
         "companion",
         "services"
       ],
-      "text": "### Fleet-Wide Changes\n\nTo change the real fleet manifest:\n1. Edit `config.json` / `swarm.json` on GCS, or use the dashboard / Fleet Enrollment workflow\n2. `git commit && git push` if auto-push is disabled\n3. Sync the affected nodes so their local repo state matches the GCS manifest",
+      "text": "### Fleet-Wide Changes\n\nMission Config saves the project on the station. Use project backup to transfer saved definitions. See the [project setup guide](project-setup.md) for what a save covers and how to verify applied state.",
       "title": "Raspberry Pi services guide"
     },
     {
@@ -4288,7 +4288,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
-      "content_hash": "6c44fdfb4ca702b7e5b8eccd11a72e38b0eb48185e72c70b88ce23fe176eed47",
+      "content_hash": "06a80c1e029d05e457b095c8724016d1c9d21023be4f79c22edfef6c99b43c85",
       "heading": "Overview",
       "id": "mds.advanced_sitl:002-01-overview",
       "links": [],
@@ -4301,7 +4301,7 @@
         "sitl",
         "simulation"
       ],
-      "text": "## Overview\n\nThis guide is for advanced users who want to use their own forked or customer-owned repository and custom Docker images with MDS SITL.\n\nIf you need a full release-maintenance workflow instead of just runtime overrides, also read [SITL Custom Release Workflow](sitl-custom-release-workflow.md). That guide covers the clean path for validated custom images, packaging, archive distribution, and large-fleet pinned deployments.\n\nIf the repo/branch must also work on GCS and real drones, start with [Custom Repo Workflow](custom-repo-workflow.md) first. This guide focuses only on the SITL side.\n\nFor private/public repo auth rules, use [Custom SITL Auth Guide](custom-sitl-auth.md). That guide is the source of truth for the GCS write credential, disposable SITL read credential, and image-prep credential split.\n\n> **⚠️ Prerequisites Required:**\n> - Good understanding of Git, Docker, and Linux\n> - Experience with environment variables and bash commands\n> - Ability to maintain forked repositories\n> - `p7zip-full` for working with the distributed `.7z` image archives\n> - `pv` if you want progress output while exporting large Docker images\n> - Official `MEGAcmd` if you plan to upload authenticated MEGA artifacts for your own distribution workflow\n\n> **⚠️ Important Warning:**\n> Using custom repositories disconnects you from automatic MDS updates. You'll need to manually sync your repo with upstream changes.\n\n---",
+      "text": "## Overview\n\nThis guide is for advanced users who want to use their own forked or customer-owned repository and custom Docker images with MDS SITL.\n\nIf you need a full release-maintenance workflow instead of just runtime overrides, also read [SITL Custom Release Workflow](sitl-custom-release-workflow.md). That guide covers the clean path for validated custom images, packaging, archive distribution, and large-fleet pinned deployments.\n\nIf the repo/branch must also work on GCS and real drones, start with [Custom Repo Workflow](custom-repo-workflow.md) first. This guide focuses only on the SITL side.\n\nFor private/public repo auth rules, use [Custom SITL Auth Guide](custom-sitl-auth.md). It covers read access for the GCS, disposable SITL instances and image preparation.\n\n> **⚠️ Prerequisites Required:**\n> - Good understanding of Git, Docker, and Linux\n> - Experience with environment variables and bash commands\n> - Ability to maintain forked repositories\n> - `p7zip-full` for working with the distributed `.7z` image archives\n> - `pv` if you want progress output while exporting large Docker images\n> - Official `MEGAcmd` if you plan to upload authenticated MEGA artifacts for your own distribution workflow\n\n> **⚠️ Important Warning:**\n> Using custom repositories disconnects you from automatic MDS updates. You'll need to manually sync your repo with upstream changes.\n\n---",
       "title": "Advanced SITL guide"
     },
     {
@@ -6030,7 +6030,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.sitl_comprehensive/markdown",
-      "content_hash": "66e50eb1d2c907946d46f63b8efdebc47e88827bf0d655f482db9d8237144899",
+      "content_hash": "fd3e74d4c17fbc9253286a688a4897a249bb65508c20f44d73c1e6d06a274936",
       "heading": "Extraction also takes time on large images.",
       "id": "mds.sitl_comprehensive:015-01-extraction-also-takes-time-on-large-images",
       "links": [],
@@ -6043,7 +6043,7 @@
         "sitl",
         "simulation"
       ],
-      "text": "# Extraction also takes time on large images.\n7z x mavsdk-drone-show-sitl-image.7z\n```\n\nAfter extraction you should have:\n- `mavsdk-drone-show-sitl-image.7z` - compressed archive from Mega\n- `mavsdk-drone-show-sitl-image.tar` - Docker image tar produced by `7z`\n\n> **Notes**\n> - This guide standardizes on the official `MEGAcmd` client for both public downloads and authenticated archive operations.\n> - If you already downloaded the `.7z` in a browser, skip `mega-get` and continue with `7z t`, `7z x`, and `docker load`.\n> - If MEGA free-tier throttling blocks the public download, sign in and retry with `mega-login`.\n> - The public link may change over time, but the archive filename stays stable.\n> - The official HTTPS/demo bootstrap path keeps `MDS_GIT_AUTO_PUSH=false` by default, so first-time imports/config saves stay clean on read-only evaluation setups.",
+      "text": "# Extraction also takes time on large images.\n7z x mavsdk-drone-show-sitl-image.7z\n```\n\nAfter extraction you should have:\n- `mavsdk-drone-show-sitl-image.7z` - compressed archive from Mega\n- `mavsdk-drone-show-sitl-image.tar` - Docker image tar produced by `7z`\n\n> **Notes**\n> - This guide standardizes on the official `MEGAcmd` client for both public downloads and authenticated archive operations.\n> - If you already downloaded the `.7z` in a browser, skip `mega-get` and continue with `7z t`, `7z x`, and `docker load`.\n> - If MEGA free-tier throttling blocks the public download, sign in and retry with `mega-login`.\n> - The public link may change over time, but the archive filename stays stable.\n> - The official demo reads software over public HTTPS. Imported project data is saved on the station.",
       "title": "SITL comprehensive guide"
     },
     {
@@ -12553,7 +12553,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "ac686511eacc073dfe068b48c30f3e5ec1bcfbac3751f7c3fec05b583b3e117d",
+      "content_hash": "88199e4f37544790b0197103008464bee9f31c0b3abb6e274bcde976e04c9343",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-01-generated-mds-environment-registry",
       "links": [],
@@ -12566,7 +12566,7 @@
         "environment",
         "config"
       ],
-      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `71cf4af579ec793f67b1af84b6b1ffa96b9066ddd651967268521581e1247f5e`",
+      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `225e9f14a1fc763b12e8f0ced7ffd35b850f4c12878092652d8e2e63d7a54d06`",
       "title": "MDS environment registry reference"
     },
     {
@@ -14067,7 +14067,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "74132f51a30d1a6648fdef7d91843d920cfc7c643611c778be35c843f6e10399",
+      "content_hash": "b7e1489a6d7c825d166aa8bbda9c5bf52eaa0fae9ba618e30f3fdae4434185ac",
       "heading": "`MDS_DEFAULT_REPO_URL_SSH`",
       "id": "mds.environment_registry:060-01-mds-default-repo-url-ssh",
       "links": [],
@@ -14080,7 +14080,7 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_DEFAULT_REPO_URL_SSH`\n\n- Title: Default SSH repo URL\n- Scope: `deployment`\n- Domain: `git`\n- Type: `string`\n- Default: `git@github.com:alireza787b/mavsdk_drone_show.git`\n- Editable: no\n- Restart: `manual`\n- Source of truth: `deployment/defaults.env`\n- Apply action: `manual`\n- Docs: [guide](../guides/fleet-sync-and-secrets.md)\n- Notes: Write-capable GCS deployments usually use SSH with a scoped deploy key.\n\n<a id=\"env-mds-ulog-download-max-bytes\"></a>",
+      "text": "### `MDS_DEFAULT_REPO_URL_SSH`\n\n- Title: Default SSH repo URL\n- Scope: `deployment`\n- Domain: `git`\n- Type: `string`\n- Default: `git@github.com:alireza787b/mavsdk_drone_show.git`\n- Editable: no\n- Restart: `manual`\n- Source of truth: `deployment/defaults.env`\n- Apply action: `manual`\n- Docs: [guide](../guides/fleet-sync-and-secrets.md)\n- Notes: SSH software access uses a repository-scoped read credential.\n\n<a id=\"env-mds-ulog-download-max-bytes\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -18620,7 +18620,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 44,
-      "content_hash": "f8b36a589d64f4406cc1ddf704f842009d37c77bbff6b06b37a28da8244dac0c",
+      "content_hash": "3fbb5bad7505d0cb68d4f78160ce33868ba4ca234cb1bbe7722bd77d27d0fc22",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -18653,7 +18653,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.raspberry_pi_services/markdown",
       "chunk_count": 32,
-      "content_hash": "fd1d53423a83bd2742fd6376180cf5a47040527dd165ec97877e736c5979859b",
+      "content_hash": "e0bc28ea6cf2c9b133e419fa3fa0e2814ff88867982a35c0cd5f4e55e4911d15",
       "id": "mds.raspberry_pi_services",
       "mime_type": "text/markdown",
       "path": "docs/guides/raspberry-pi-services.md",
@@ -18670,7 +18670,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
       "chunk_count": 78,
-      "content_hash": "5f56805cbdf3670bfe5be8e590ecaccaade23ce2326ccf5e02c027720d8ed979",
+      "content_hash": "177c5d1bee68f43f88974e7c2409b4fd0054ceefbc1ce951f82ac3b6bcb275eb",
       "id": "mds.advanced_sitl",
       "mime_type": "text/markdown",
       "path": "docs/guides/advanced-sitl.md",
@@ -18686,7 +18686,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.sitl_comprehensive/markdown",
       "chunk_count": 54,
-      "content_hash": "8fdeceec5b65ae1d6ef38df2fcacaf8c0dd31cd840f6a77a3459156fa6bcb2dc",
+      "content_hash": "17d3f2af6427422bd0bc9a80d83a1abd2e4f4b46033cdd1be94bb90ac5c0edb8",
       "id": "mds.sitl_comprehensive",
       "mime_type": "text/markdown",
       "path": "docs/guides/sitl-comprehensive.md",
@@ -18859,7 +18859,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "chunk_count": 220,
-      "content_hash": "a54f963542e2f51d9a8bb110cf4ab128272ae7e05e707ca39fba92fabfdb9fac",
+      "content_hash": "8ed56040c00e50709dc601c297ce901c6794fee62fdcd32478c0227525a18be9",
       "id": "mds.environment_registry",
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",

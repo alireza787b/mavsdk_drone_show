@@ -49,8 +49,7 @@ Use this order for a first board or an additional aircraft:
    another aircraft's `node_identity.json`, credentials or complete SD image.
 3. **Install:** use the public wrapper below; supply the intended GCS address
    and repo/branch. Keep an already-working VPN with `--skip-netbird`. Private
-   repositories need a separately authorized **read-only** node credential,
-   never the GCS write key. Preview an existing checkout with `--dry-run` before
+   repositories need a separately authorized **read-only** node credential. Preview an existing checkout with `--dry-run` before
    resuming or changing it; do not treat wrapper bootstrap as a no-write preview.
 4. **Enroll the aircraft.** Open the detected entry in **Enrollment**.
    **Link aircraft** reuses its Mission Config definition. **Enroll aircraft**
@@ -299,8 +298,7 @@ enterprise may restrict them. Ask the org owner to check **Organization Settings
 -> Member privileges -> Deploy keys**. If that policy should remain disabled,
 use a GitHub App or approved machine-user/token model instead.
 
-The GCS may use a separate write-capable credential when it must publish changes.
-Never copy the GCS write credential onto drone nodes.
+The GCS uses read access for software updates. Keep developer credentials with the software maintainers.
 
 With an explicit GCS API URL for candidate announce:
 

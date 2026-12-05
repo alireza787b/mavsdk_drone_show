@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Ground station Settings accepts older profiles that include a retired publication option. Its presence in the installed file is available under Settings information.
+
 - Remove the unused automatic Git publication helper. Legacy auto-push values are retained in existing files for rollback compatibility, reported as disabled, and no longer editable or restart-triggering.
 
 - A fresh GCS fetches official software over public HTTPS. Re-running setup keeps the installed software source and branch. Updates preserve unpublished commits and report when the station cannot fast-forward.

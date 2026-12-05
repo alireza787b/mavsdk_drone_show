@@ -8,7 +8,7 @@ If you need a full release-maintenance workflow instead of just runtime override
 
 If the repo/branch must also work on GCS and real drones, start with [Custom Repo Workflow](custom-repo-workflow.md) first. This guide focuses only on the SITL side.
 
-For private/public repo auth rules, use [Custom SITL Auth Guide](custom-sitl-auth.md). That guide is the source of truth for the GCS write credential, disposable SITL read credential, and image-prep credential split.
+For private/public repo auth rules, use [Custom SITL Auth Guide](custom-sitl-auth.md). It covers read access for the GCS, disposable SITL instances and image preparation.
 
 > **⚠️ Prerequisites Required:**
 > - Good understanding of Git, Docker, and Linux

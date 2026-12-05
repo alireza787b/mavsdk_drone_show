@@ -179,8 +179,10 @@ def _build_gcs_env_response() -> GCSRuntimeEnvResponse:
         warnings.append(
             "This GCS env file contains unregistered keys. They are ignored by the env control plane until registered or removed."
         )
-    if classified["deprecated"]:
-        warnings.append("This GCS env file contains deprecated keys. Review the listed entries.")
+    for key in classified["deprecated"]:
+        replacement = registry.require(key).replacement
+        if replacement:
+            warnings.append(f"Use {replacement} in place of {key}.")
 
     return GCSRuntimeEnvResponse(
         config_path=str(config_path),
