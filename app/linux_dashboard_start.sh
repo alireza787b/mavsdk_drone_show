@@ -229,8 +229,9 @@ ensure_nodejs_in_path() {
         [[ -n "$latest_node_dir" ]] && candidate_dirs+=("$latest_node_dir/bin")
     fi
 
-    if [[ -d "$HOME/.nvm/versions/node" ]]; then
-        latest_node_dir=$(ls -d "$HOME"/.nvm/versions/node/v* 2>/dev/null | sort -V | tail -1 || true)
+    local nvm_dir="${NVM_DIR:-$HOME/.nvm}"
+    if [[ -d "$nvm_dir/versions/node" ]]; then
+        latest_node_dir=$(ls -d "$nvm_dir"/versions/node/v* 2>/dev/null | sort -V | tail -1 || true)
         [[ -n "$latest_node_dir" ]] && candidate_dirs+=("$latest_node_dir/bin")
     fi
 

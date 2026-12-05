@@ -28,6 +28,8 @@ escape_unit_path() {
 }
 unit_dir=$(escape_unit_path "$install_dir")
 unit_config=$(escape_unit_path "$config")
+installer_home=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)
+unit_nvm=$(escape_unit_path "$installer_home/.nvm")
 unit=$(mktemp /etc/systemd/system/mds-gcs.XXXXXX)
 trap 'rm -f -- "$unit"' EXIT
 cat > "$unit" <<EOF
@@ -41,6 +43,7 @@ Type=simple
 User=root
 Environment=MDS_GCS_SYSTEMD_UNIT=mds-gcs.service
 Environment="MDS_GCS_SYSTEM_CONFIG=$unit_config"
+Environment="NVM_DIR=$unit_nvm"
 ExecStart=/bin/bash "$unit_dir/app/linux_dashboard_start.sh" --prod
 Restart=always
 RestartSec=5
