@@ -54,6 +54,14 @@ The registry records which auth keys are editable, which require GCS restart,
 and which values are secrets. Raw token/password values must not be exposed
 through the dashboard, API payloads, Docker images, or git-tracked files.
 
+In **Settings → Ground station**, open **Sign-in duration (hours)** to review
+and save a whole number from 1 to 720 (default 12). The editor shows the saved
+value and the duration currently used by authentication. Restart the station
+to apply a saved change. A shorter running duration also expires existing
+sessions whose age exceeds that duration. The receiving station retains this
+policy, its accounts and signing keys when a project backup is restored.
+Ground station profile import/export can carry an explicit saved duration.
+
 ## Bootstrap
 
 Interactive GCS setup asks whether to enable dashboard login and, if enabled,

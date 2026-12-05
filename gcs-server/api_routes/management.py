@@ -62,6 +62,7 @@ from src.settings.runtime import resolve_runtime_mode
 from src.sitl_control_service import SitlControlService
 from src.ulog_proxy_policy import drone_ulog_proxy_timeout_readback
 from src.project_data.settings_preset import current_gcs_overrides
+from src.security.auth import AuthSettings
 from fleet_git_poll import git_status_poll_interval
 
 _PROCESS_START_MONOTONIC = time.monotonic()
@@ -124,6 +125,9 @@ def _build_gcs_env_entry_response(entry: EnvRegistryEntry, values: dict[str, str
     if entry.name == "MDS_ULOG_PROXY_TIMEOUT_SEC" and not entry.secret:
         timeout, effective_source = drone_ulog_proxy_timeout_readback()
         effective_value = str(timeout)
+    elif entry.name == "MDS_AUTH_SESSION_TTL_HOURS" and not entry.secret:
+        effective_value = str(AuthSettings.from_env().session_ttl_hours)
+        effective_source = "process"
     return GCSRuntimeEnvEntryResponse(
         effective_value=effective_value,
         effective_source=effective_source,

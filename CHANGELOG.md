@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Show the running sign-in duration in ground station Settings. Validate new durations against the existing whole-hour range of 1–720 and handle decimal installer values without octal or overflow errors.
+
 - Ground station Settings accepts older profiles that include a retired publication option. Its presence in the installed file is available under Settings information.
 
 - Remove the unused automatic Git publication helper. Legacy auto-push values are retained in existing files for rollback compatibility, reported as disabled, and no longer editable or restart-triggering.

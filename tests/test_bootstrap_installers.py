@@ -3584,6 +3584,20 @@ EOF
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("", "12"), ("bad", "12"), ("0", "1"), ("1", "1"), ("7", "7"),
+    ("008", "8"), ("720", "720"), ("721", "720"), ("18446744073709551616", "720"),
+])
+def test_gcs_installer_sign_in_duration(raw, expected):
+    result = run_bash(f"""
+        source "{REPO_ROOT / 'tools/mds_gcs_init_lib/gcs_env_config.sh'}"
+        clamp_auth_ttl_hours '{raw}'
+    """)
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert result.stdout.strip() == expected
+
+
 def test_configure_gcs_env_persists_optional_auth_and_first_admin():
     result = run_bash(
         f"""

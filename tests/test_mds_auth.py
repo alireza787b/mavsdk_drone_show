@@ -3,9 +3,12 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from http.cookies import SimpleCookie
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from itsdangerous import TimestampSigner
 
 from api_routes.auth import create_auth_router
 from auth_runtime import MDSAuthMiddleware
@@ -327,6 +330,45 @@ def test_api_auth_only_reports_setup_required_without_users(monkeypatch, tmp_pat
     login = client.post("/api/v1/auth/login", json={"username": "admin", "password": "test-password"})
     assert login.status_code == 503
     assert login.json()["detail"]["error"] == "setup_required"
+
+
+@pytest.mark.parametrize(("raw", "hours"), [(None, 12), ("bad", 12), ("1", 1), ("7", 7), ("720", 720), ("0", 1), ("721", 720), ("008", 8)])
+def test_sign_in_duration_compatibility(monkeypatch, tmp_path, raw, hours):
+    _set_auth_env(monkeypatch, tmp_path)
+    if raw is None:
+        monkeypatch.delenv("MDS_AUTH_SESSION_TTL_HOURS")
+    else:
+        monkeypatch.setenv("MDS_AUTH_SESSION_TTL_HOURS", raw)
+    assert AuthSettings.from_env().session_ttl_hours == hours
+    assert TestClient(_make_app()).get("/api/v1/auth/status").json()["session_ttl_hours"] == hours
+
+
+def test_shorter_sign_in_duration_applies_to_existing_session(monkeypatch, tmp_path):
+    _set_auth_env(monkeypatch, tmp_path)
+    service = AuthService(AuthSettings.from_env())
+    service.store.upsert_user("review", password="test-password", role="admin")
+    now = 1_800_000_000
+    monkeypatch.setattr(TimestampSigner, "get_timestamp", lambda self: now)
+    with TestClient(_make_app()) as client:
+        login = client.post("/api/v1/auth/login", json={"username": "review", "password": "test-password"})
+        assert login.status_code == 200
+        cookies = SimpleCookie()
+        for header in login.headers.get_list("set-cookie"):
+            cookies.load(header)
+        for name in ("mds_session", "mds_csrf"):
+            assert cookies[name]["max-age"] == "43200"
+        now += 2 * 3600
+        assert client.get("/api/protected").status_code == 200
+        monkeypatch.setenv("MDS_AUTH_SESSION_TTL_HOURS", "1")
+        assert client.get("/api/protected").status_code == 401
+        assert client.get("/api/v1/auth/status").json()["session_ttl_hours"] == 1
+        login = client.post("/api/v1/auth/login", json={"username": "review", "password": "test-password"})
+        assert login.status_code == 200
+        cookies = SimpleCookie()
+        for header in login.headers.get_list("set-cookie"):
+            cookies.load(header)
+        assert all(cookies[name]["max-age"] == "3600" for name in ("mds_session", "mds_csrf"))
+        assert client.get("/api/protected").status_code == 200
 
 
 def test_logout_remains_available_to_clear_stale_sessions(monkeypatch, tmp_path):

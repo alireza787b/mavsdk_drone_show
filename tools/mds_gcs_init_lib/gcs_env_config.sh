@@ -88,10 +88,13 @@ clamp_auth_ttl_hours() {
         echo "12"
         return 0
     fi
-    if (( ttl < 1 )); then
-        echo "1"
-    elif (( ttl > 720 )); then
+    # Normalize decimal text before arithmetic to avoid octal and overflow.
+    ttl="${ttl#"${ttl%%[!0]*}"}"
+    ttl="${ttl:-0}"
+    if (( ${#ttl} > 3 )) || (( ttl > 720 )); then
         echo "720"
+    elif (( ttl < 1 )); then
+        echo "1"
     else
         echo "$ttl"
     fi

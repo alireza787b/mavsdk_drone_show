@@ -1025,6 +1025,46 @@ def test_gcs_settings_review_distinguishes_saved_default_effective_and_partial_s
         assert noop["changes"] == [] and not noop["restart_required"]
 
 
+def test_sign_in_duration_review_and_running_readback(monkeypatch, tmp_path):
+    url = "/api/v1/system/env/gcs"
+    key = "MDS_AUTH_SESSION_TTL_HOURS"
+    config = tmp_path / "gcs.env"
+    original = f"# Existing station\n{key}=721\n"
+    config.write_text(original)
+    monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(config))
+    monkeypatch.setenv(key, "721")
+    app = FastAPI()
+    app.include_router(create_management_router(_make_deps()))
+    with TestClient(app) as client:
+        def read():
+            data = client.get(url).json()
+            return next(row for row in data["values"] if row["name"] == key), data["revision"]
+
+        legacy, revision = read()
+        for value in (0, 721, 1.5, None, "", True):
+            for dry_run in (True, False):
+                response = client.put(url, json=dict(updates={key: value}, dry_run=dry_run, expected_revision=revision))
+                assert response.status_code == 422
+                assert config.read_text() == original
+        assert legacy["value"] == "721" and legacy["effective_value"] == "720"
+        assert (legacy["minimum"], legacy["maximum"], legacy["default"]) == (1, 720, 12)
+        for value in (1, 7, 720):
+            response = client.put(url, json=dict(updates={key: value}, dry_run=True, expected_revision=revision))
+            assert response.status_code == 200 and response.json()["restart_required"]
+        assert config.read_text() == original
+        saved = client.put(url, json=dict(updates={key: 7}, expected_revision=revision))
+        assert saved.status_code == 200 and saved.json()["changed_keys"] == [key]
+        current, new_revision = read()
+        assert current["value"] == "7" and current["effective_value"] == "720"
+        assert new_revision != revision
+        stale = client.put(url, json=dict(updates={key: 8}, expected_revision=revision))
+        assert stale.status_code == 409 and config.read_text() == f"# Existing station\n{key}=7\n"
+        monkeypatch.setenv(key, "7")
+        assert read()[0]["effective_value"] == "7"
+        monkeypatch.delenv(key)
+        assert read()[0]["effective_value"] == "12"
+
+
 def test_stale_station_reviews_never_write_across_file_mode_or_station_changes(monkeypatch, tmp_path):
     url = "/api/v1/system/env/gcs"
     first = tmp_path / "one.env"

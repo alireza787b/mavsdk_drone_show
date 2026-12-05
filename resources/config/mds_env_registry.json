@@ -1962,12 +1962,14 @@
     },
     {
       "name": "MDS_AUTH_SESSION_TTL_HOURS",
-      "title": "Session TTL hours",
+      "title": "Sign-in duration (hours)",
       "scope": "gcs",
       "domain": "auth",
       "source_of_truth": "/etc/mds/gcs.env",
       "value_type": "duration_hours",
       "default": 12,
+      "minimum": 1,
+      "maximum": 720,
       "secret": false,
       "editable": true,
       "ui_visibility": "operator",
@@ -1981,7 +1983,7 @@
       "consumers": [
         "src/security/auth.py"
       ],
-      "notes": "Clamped by auth runtime to a safe operational range.",
+      "notes": "New sessions use the running duration. After restart, a shorter duration also expires older sessions that exceed it. Existing out-of-range values are clamped by the auth service.",
       "owner": "security"
     },
     {
