@@ -687,6 +687,30 @@ def test_gcs_retained_setting_is_informational(monkeypatch, tmp_path, legacy_val
         assert any("MDS_GCS_API_PORT" in warning for warning in response.json()["warnings"])
 
 
+def test_reserved_auth_settings_are_not_editable(monkeypatch, tmp_path):
+    keys = ("MDS_AUTH_ALLOWED_CIDRS", "MDS_AUTH_TRUSTED_PROXY_CIDRS")
+    file = tmp_path / "gcs.env"
+    original = "\n".join(f"{key}=192.0.2.0/24" for key in keys) + "\n"
+    file.write_text(original)
+    monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(file))
+    app = FastAPI()
+    app.include_router(create_management_router(_make_deps()))
+    with TestClient(app) as client:
+        endpoint = "/api/v1/system/env/gcs"
+        data = client.get(endpoint).json()
+        assert set(data["deprecated_keys"]) == set(keys)
+        assert all(row["name"] not in keys for row in data["values"])
+        assert len(data["warnings"]) == 1
+        assert "deployment" in data["warnings"][0]
+        for key in keys:
+            for dry_run in (True, False):
+                response = client.put(endpoint, json={"dry_run": dry_run, "updates": {key: "192.0.2.0/24"}})
+                assert response.status_code == 422
+        assert file.read_text() == original
+        file.write_text("\n".join(f"{key}=" for key in keys) + "\n")
+        assert client.get(endpoint).json()["warnings"] == []
+
+
 def test_management_router_gcs_env_update_validates_and_persists(monkeypatch, tmp_path):
     deps = _make_deps()
     app = FastAPI()

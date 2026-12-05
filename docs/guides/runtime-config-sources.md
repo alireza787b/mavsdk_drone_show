@@ -337,8 +337,10 @@ Dashboard/API auth flags are host-local and belong in `/etc/mds/gcs.env`:
 - `MDS_AUTH_SESSION_TTL_HOURS`
 - `MDS_AUTH_SECURE_COOKIES`
 - `MDS_AUTH_CSRF_ENABLED`
-- `MDS_AUTH_ALLOWED_CIDRS`
-- `MDS_AUTH_TRUSTED_PROXY_CIDRS`
+
+Older station files may also hold reserved authentication network settings.
+These values remain for compatibility. Manage network restrictions and proxy
+trust at the deployment boundary.
 
 The referenced files under `/etc/mds/auth` are not git-tracked. See
 [GCS Auth Guide](gcs-auth.md) for bootstrap, UI management, token, and recovery

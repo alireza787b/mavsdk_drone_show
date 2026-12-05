@@ -187,6 +187,10 @@ def _build_gcs_env_response() -> GCSRuntimeEnvResponse:
         replacement = registry.require(key).replacement
         if replacement:
             warnings.append(f"Use {replacement} in place of {key}.")
+    if any(values.get(key, "").strip() for key in (
+        "MDS_AUTH_ALLOWED_CIDRS", "MDS_AUTH_TRUSTED_PROXY_CIDRS",
+    )):
+        warnings.append("Review network access protection in the deployment. Reserved authentication settings do not enforce it.")
 
     return GCSRuntimeEnvResponse(
         config_path=str(config_path),

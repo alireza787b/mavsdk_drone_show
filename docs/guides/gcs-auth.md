@@ -35,8 +35,6 @@ MDS_AUTH_CSRF_SECRET_FILE=/etc/mds/auth/csrf_secret
 MDS_AUTH_SESSION_TTL_HOURS=12
 MDS_AUTH_SECURE_COOKIES=false
 MDS_AUTH_CSRF_ENABLED=true
-MDS_AUTH_ALLOWED_CIDRS=
-MDS_AUTH_TRUSTED_PROXY_CIDRS=
 ```
 
 Secret state stays under `/etc/mds/auth/`. The user store contains password
@@ -328,9 +326,11 @@ Full API auth should only be enabled when:
 
 ## Network Restriction
 
-`MDS_AUTH_ALLOWED_CIDRS` and `MDS_AUTH_TRUSTED_PROXY_CIDRS` are reserved for
-network-level hardening. Keep them empty unless the GCS is deployed behind a
-known VPN/proxy topology and the deployment has been tested end to end.
+Manage network access restrictions and proxy trust in the deployment's network
+and reverse-proxy configuration. The historical reserved settings
+`MDS_AUTH_ALLOWED_CIDRS` and `MDS_AUTH_TRUSTED_PROXY_CIDRS` are retained for
+compatibility. They have no enforcement behavior in this release. Settings
+reports configured reserved values and omits them from new station profiles.
 
 For public HTTPS/domain deployments, put MDS behind a maintained reverse proxy
 such as Caddy or nginx and set:
