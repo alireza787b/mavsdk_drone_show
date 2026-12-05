@@ -1,14 +1,14 @@
 # SITL Control
 
-Open **System → SITL** to manage simulators on this GCS.
+Open **Diagnose → SITL** to manage simulators on this GCS.
 
-1. Start the GCS and sign in. Open **System → GCS Runtime**. Under **Mode**, choose **SITL**, then select **Save + restart**. When the dashboard returns, verify the mode says **SITL**.
+1. Start the GCS and sign in. Open **Diagnose → Runtime**. Under **Mode**, choose **SITL**, then select **Save + restart**. When the dashboard returns, verify the mode says **SITL**.
 2. On a new station, prepare Docker and load the verified simulator image on the GCS using the [release image instructions](sitl-comprehensive.md#downloading-the-official-sitl-docker-image). Open SITL Control and confirm **Image ready**. Refresh the inventory if you loaded it while the page was open.
 3. Choose **Add aircraft → Add next**. Wait for the operation to finish and for the row to show **Live telemetry**. Select **Add aircraft** again for the second simulator. A saved aircraft definition in Mission Config is separate from the simulator process and its live telemetry.
 4. Open **Overview** and check that both simulator rows report live telemetry. Return to SITL Control to view an individual simulator’s controls.
 5. For a fleet-only transfer, open **Mission Config → Transfer fleet → Export fleet**. To restore those aircraft, choose the exported JSON and confirm **Import fleet**. Matching hardware IDs are replaced. Use **Backup** there for a full project transfer.
 6. After landing and disarming any simulated aircraft, open a simulator row. **Stop** halts the container. **Restart** starts it again. **Remove** deletes the container and preserves the saved aircraft definition. Open **Operations** for details if an action fails.
-7. To return to hardware mode, open **GCS Runtime**, choose **REAL** and select **Save + restart**. In REAL, SITL Control can still remove leftover containers.
+7. To return to hardware mode, open **Diagnose → Runtime**, choose **REAL** and select **Save + restart**. In REAL, SITL Control can still remove leftover containers.
 
 ### Release image and advanced operation
 
@@ -69,7 +69,7 @@ reconciliation instruction. This prevents a drone from acting while the
 operator card waits for execution callbacks that can never reach its tracker
 and eventually times out.
 
-Use `System -> SITL Control -> Reconcile fleet` (or the typed CLI) to recreate
+Use `Diagnose -> SITL -> Advanced setup -> Reconcile` (or the typed CLI) to recreate
 the fleet from the GCS instance that will dispatch the next test. Do not
 restart or remove an armed/in-flight container. First put the vehicle into a
 safe landed/disarmed state, then reconcile the fleet and verify that every
