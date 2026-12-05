@@ -9,6 +9,10 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Check GCS installer connectivity over HTTPS on hosts that filter ICMP. Document the first signed-in dashboard and restart.
+- Give SITL Control a direct add-aircraft workflow, show container and live telemetry state separately, and default dashboard-managed startup to the prepared image. Explicit station or operator sync settings still apply.
+- Transfer aircraft records as fleet JSON through Mission Config without replacing the project.
+
 - Ground station profile import preserves identical installed values, so an older blank sign-in setting can no longer block a change to another preference.
 
 - Show the running dashboard login, Secure cookies and CSRF policy alongside the saved settings.

@@ -22,39 +22,63 @@
 
 ## Quick Start
 
-### One-Line Installation (Recommended)
+### Install and open your first station
 
-For a fresh Ubuntu VPS, the standard installer downloads public MDS software over HTTPS. You can use it without a GitHub account, fork or deploy key. Your station keeps its own project and accounts.
+Use a fresh Ubuntu server. For the first setup, allow SSH to the server and keep dashboard access through the SSH tunnel below. You need a server login with `sudo` and Internet access for the installer. Public MDS software downloads over HTTPS.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_gcs.sh | sudo bash
-```
+1. Connect to the server from your computer. Replace the example address and username with the values from your host.
 
-By default the wrapper clones into `~/mavsdk_drone_show` for the invoking user.
-Override that wrapper-level default with `MDS_INSTALL_DIR` if your host layout
-requires a different checkout path:
+   ```bash
+   ssh ubuntu@YOUR_SERVER_IP
+   ```
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_gcs.sh | \
-  sudo env MDS_INSTALL_DIR=/srv/customer-mds bash
-```
+2. On the server, set the password for the MDS dashboard account **admin**. The terminal does not display what you type.
 
-When you run the wrapper from a local checkout instead of the raw GitHub URL, it
-also loads repo defaults from `deployment/defaults.env` before applying any
-environment overrides.
+   ```bash
+   read -rsp 'MDS admin password: ' mds_admin_password
+   printf '\n'
+   sudo install -m 600 /dev/null /root/mds-admin.pass
+   printf '%s\n' "$mds_admin_password" | sudo tee /root/mds-admin.pass >/dev/null
+   unset mds_admin_password
+   ```
 
-This script will:
-- Detect your system and validate prerequisites
-- Install all required dependencies (Python, Node.js, etc.)
-- Clone the repository
-- Set up the virtual environment
-- Install npm dependencies
-- Configure firewall rules
-- Create system configuration files
+3. Run the installer. Watch for the completion summary before continuing.
 
-If Node.js is installed through `nvm`, the dashboard launcher now discovers that toolchain automatically on headless VPS hosts. You do not need to manually source `nvm.sh` before running `app/linux_dashboard_start.sh`.
+   ```bash
+   set -o pipefail
+   curl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_gcs.sh | \
+     sudo bash -s -- --auth --auth-admin-password-file /root/mds-admin.pass -y
+   ```
 
-If you run this installer over non-interactive SSH, it now detects the missing TTY and switches to safe defaults automatically instead of prompting through `/dev/tty`.
+4. Start the dashboard.
+
+   ```bash
+   cd ~/mavsdk_drone_show
+   sudo ./app/linux_dashboard_start.sh --real
+   ```
+
+5. Open a second terminal **on your computer** and leave this tunnel running.
+
+   ```bash
+   ssh -N -L 3030:127.0.0.1:3030 -L 5030:127.0.0.1:5030 ubuntu@YOUR_SERVER_IP
+   ```
+
+   Open [http://127.0.0.1:3030](http://127.0.0.1:3030) in your browser. Sign in as **admin**. The Overview opens in **REAL**. Open **Mission Config** to see your new aircraft roster.
+
+6. To verify a saved change after restart, use **Mission Config** to add and save an aircraft definition. Then run the launcher again on the server and reopen Mission Config. The saved row should still be there.
+
+   ```bash
+   cd ~/mavsdk_drone_show
+   sudo ./app/linux_dashboard_start.sh
+   ```
+
+For simulation, continue with [SITL Control](sitl-control.md). For an installation that starts on reboot, see [Managing the Services](#managing-the-services).
+
+#### Installer options
+
+The wrapper defaults to `~/mavsdk_drone_show` for the user who invoked `sudo`. An advanced installation can override that location with `sudo env MDS_INSTALL_DIR=/srv/customer-mds bash` in the installer pipeline. A wrapper started from a checkout also reads `deployment/defaults.env`.
+
+If setup stops, see the first failed phase and follow [Troubleshooting](#troubleshooting). Keep the same installation directory and runtime account when resuming.
 
 ---
 

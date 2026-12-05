@@ -1,122 +1,34 @@
 # SITL Control
 
-The dashboard now includes a dedicated `System -> SITL Control` page for
-temporary local SITL hosts.
+Open **System → SITL** to manage simulators on this GCS.
 
-When the GCS is running in `REAL` mode, the page stays available in a
-cleanup-only posture:
+1. Start the GCS and sign in. Open **System → GCS Runtime**. Under **Mode**, choose **SITL**, then select **Save + restart**. When the dashboard returns, verify the mode says **SITL**.
+2. On a new station, prepare Docker and load the verified simulator image on the GCS using the [release image instructions](sitl-comprehensive.md#downloading-the-official-sitl-docker-image). Open SITL Control and confirm **Image ready**. Refresh the inventory if you loaded it while the page was open.
+3. Choose **Add aircraft → Add next**. Wait for the operation to finish and for the row to show **Live telemetry**. Select **Add aircraft** again for the second simulator. A saved aircraft definition in Mission Config is separate from the simulator process and its live telemetry.
+4. Open **Overview** and check that both simulator rows report live telemetry. Return to SITL Control to view an individual simulator’s controls.
+5. For a fleet-only transfer, open **Mission Config → Transfer fleet → Export fleet**. To restore those aircraft, choose the exported JSON and confirm **Import fleet**. Matching hardware IDs are replaced. Use **Backup** there for a full project transfer.
+6. After landing and disarming any simulated aircraft, open a simulator row. **Stop** halts the container. **Restart** starts it again. **Remove** deletes the container and preserves the saved aircraft definition. Open **Operations** for details if an action fails.
+7. To return to hardware mode, open **GCS Runtime**, choose **REAL** and select **Save + restart**. In REAL, SITL Control can still remove leftover containers.
 
-- local SITL inventory still loads
-- instance log tails still work
-- remove actions stay available so leftover local containers can be cleaned up
-- create / reconcile / restart / image-save actions stay blocked until the GCS
-  returns to `SITL` mode
+### Release image and advanced operation
 
-Use it when you want to:
+The dashboard uses the prepared image and the station’s startup policy. By default, dashboard-managed simulators use the code and dependencies baked into the image. **Advanced setup** lets developers enable Git or dependency sync explicitly, select another image, choose an exact slot, or reconcile a range. Reconcile recreates its requested range and prunes containers outside it. Use **Add aircraft** to grow an existing fleet one simulator at a time.
 
-- inspect local SITL Docker images prepared for MDS
-- see which `drone-N` containers are running now
-- open the live repo/tag selectors for the current SITL image set
-- reconcile the local fleet to a target count
-- add one new SITL container without pruning the rest of the fleet
-- add one exact-slot SITL container for sparse test layouts
-- restart a single SITL instance
-- remove a single SITL instance
-- restart or remove the current filtered visible scope
-- save a fresh flattened SITL image with optional tags and archive export
-- inspect tracked reconcile/restart/remove operations
-- tail recent container logs for one selected instance
-
-## Scope
-
-This page is intentionally a local supervisor, not a generic Docker console.
-
-It does:
-
-- use the canonical `multiple_sitl/create_dockers.sh` launcher
-- respect the selected Docker image and basic startup overrides
-- track lifecycle operations inside MDS instead of sending operators to shell
-- present compact image/instance state in the dashboard, while keeping
-  secondary sections folded behind explicit operator intent
-- show minimal host resource facts and warn when CPU, RAM, or disk are tight
-- expose a Portainer quick link when Portainer is already installed and running
-- use auto-populated image repository/tag selectors for normal operation, with
-  a folded manual image-ref override for advanced cases
-- keep automatic inventory refresh quiet instead of visually resetting the page
-- keep all instance rows collapsed by default and expand the selected one
-  inline when clicked
-- expose the same lifecycle through a headless API/CLI path for validators,
-  AI agents, and future MCP tools
-
-It does not do in V1:
-
-- provide a browser shell or host terminal
-- expose arbitrary Docker operations outside the MDS SITL scope
-- replace the documented image build/release workflow with ad hoc `docker commit`
-
-## Operator Workflow
-
-1. Open `System -> SITL Control`.
-2. Confirm Docker is available on the host.
-3. Confirm the intended image repository and tag are present.
-4. Set `Desired instances`.
-5. Optionally open `Advanced` and override:
-   - full image ref
-   - start ID
-   - start IP
-   - subnet
-   - Docker network name
-   - Git sync on boot
-   - requirements sync on boot
-6. Click `Reconcile fleet`.
-7. Watch the tracked operation until it reaches `succeeded` or `failed`.
-8. Review the `Instances` section and select a container for details.
-9. Use `Restart` or `Remove` only on the selected instance.
-10. Use `Batch` only when you intentionally want the current filtered visible
-    scope restarted or removed together.
-
-If the GCS is already back in `REAL` mode but the host still has leftover local
-SITL containers:
-
-1. Open `System -> SITL Control`.
-2. Confirm the page shows `Cleanup only`.
-3. Select the stale container(s).
-4. Use `Remove` or `Batch -> Remove visible`.
-5. Leave `REAL` mode active; do not switch back to `SITL` just to perform local cleanup.
-
-For ad hoc fleet growth tests, use `Add next` or `Custom`:
-
-- it creates exactly one new `drone-N`
-- it does not prune the rest of the fleet
-- the default ID/IP is the next free slot
-- `Custom` lets you confirm an exact slot and IP last octet for sparse or
-  non-sequential test layouts such as `drone-10`
-
-For image release:
-
-- open `Images`
-- open `Save image`
-- confirm the source repo/tag
-- confirm the output repo and default Docker tag
-  - the default tag is the current MDS commit ID
-- leave `also tag latest` and `also tag current commit` enabled for the normal path
-- leave `export archive` and `compress` off unless you explicitly need an
-  exported package
-- confirm the action and watch the operation log until it completes
+The first image download and verification take place on the GCS. The saved image can be used again for ordinary starts and restarts. **Images** contains local image details and release tools. **Operations** contains receipts and progress logs. **Host** contains Docker and resource details.
 
 ## Advanced Overrides
 
 The page defaults to normal beginner-safe values:
 
-- image repo/tag: first detected MDS SITL Docker repo/tag or policy default
+- image repo/tag: configured image if loaded, otherwise the available local image
 - target count: current instance count, or `3` when empty
 - start ID: `1`
 - start IP: `2`
 - Docker network: policy default, normally `drone-network`
-- Git sync: enabled
-- requirements sync: enabled
+- Git sync: follows station policy, off by default
+- requirements sync: follows station policy, off by default
 
-Advanced fields are folded behind `Advanced` so routine use stays simple.
+Advanced fields are folded behind `Advanced setup` so routine use stays simple.
 
 `Add next` and `Custom` are intentionally grouped:
 

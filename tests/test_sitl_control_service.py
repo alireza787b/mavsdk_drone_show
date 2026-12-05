@@ -154,6 +154,7 @@ class _ImmediateOperationService(SitlControlService):
 
 def test_build_policy_and_host_summary_report_live_environment(tmp_path, monkeypatch):
     monkeypatch.delenv("MDS_SITL_GIT_SYNC", raising=False)
+    monkeypatch.delenv("MDS_SITL_REQUIREMENTS_SYNC", raising=False)
     monkeypatch.delenv("MDS_SITL_USE_HOST_STARTUP_SCRIPT", raising=False)
     service = _make_service(tmp_path)
 
@@ -166,8 +167,10 @@ def test_build_policy_and_host_summary_report_live_environment(tmp_path, monkeyp
     assert policy.features.cleanup_removals is True
     assert policy.features.image_release is True
     assert policy.docker.daemon_reachable is True
-    assert policy.defaults.default_use_host_startup_script is True
-    assert policy.defaults.default_startup_script_source == "host_override"
+    assert policy.defaults.default_git_sync is False
+    assert policy.defaults.default_requirements_sync is False
+    assert policy.defaults.default_use_host_startup_script is False
+    assert policy.defaults.default_startup_script_source == "image_baked"
     assert host.host.docker.server_version == "28.0.0"
     assert host.host.disk_path == str(tmp_path)
     assert host.host.cpu_count_logical >= 0
@@ -501,6 +504,29 @@ def test_restart_instance_operation_completes_immediately_with_test_runner(tmp_p
     assert result.status == "succeeded"
     assert result.metadata["monitor_timeout_seconds"] == 123.0
     assert drone.restart_calls == 1
+
+
+def test_stop_instance_retains_container_for_restart(tmp_path):
+    from unittest.mock import Mock
+
+    image = _FakeImage("sha256:official", ["mavsdk-drone-show-sitl:latest"])
+    container = _FakeContainer(name="drone-1", image=image, env={"MDS_BASE_DIR": "/root/mavsdk_drone_show"})
+    container.stop = Mock()
+    socket_path = tmp_path / "docker.sock"
+    socket_path.touch()
+    service = _ImmediateOperationService(
+        params=SimpleNamespace(sim_mode=True),
+        docker_socket_path=str(socket_path),
+        client_factory=lambda: _FakeClient([container], [image]),
+        repo_root=str(tmp_path),
+    )
+
+    operation = service.instance_action(SitlControlInstanceActionRequest(action="stop", instance_names=["drone-1"]))
+    receipt = service.get_operation(operation.operation_id)
+
+    assert receipt.status == "succeeded"
+    container.stop.assert_called_once_with()
+    assert container.remove_calls == 0
 
 
 def test_remove_instance_operation_completes_immediately_with_test_runner(tmp_path):

@@ -1,6 +1,11 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import SitlControlPage from './SitlControlPage';
+jest.mock('../features/fleet-overview/useFleetResources', () => () => ({
+  drones: [{ hw_ID: '1', update_time: 1760000000, telemetry_available: true }],
+  nowMs: 1760000000000,
+}));
+
 import { GIT_COMMIT } from '../version';
 import {
   createSitlInstance,
@@ -184,11 +189,12 @@ describe('SitlControlPage', () => {
     render(<SitlControlPage />);
 
     expect(await screen.findByText('SITL Control')).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Fleet' })).toBeInTheDocument();
-    expect(await screen.findByText('Docker')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Simulators' })).toBeInTheDocument();
+    expect(await screen.findByText('Image ready')).toBeInTheDocument();
     expect(await screen.findByLabelText(/image repository/i)).toHaveValue('mavsdk-drone-show-sitl');
     expect(await screen.findByLabelText(/image tag/i)).toHaveValue('latest');
     expect(await screen.findByText('drone-1')).toBeInTheDocument();
+    expect(screen.getByText('Live telemetry')).toBeInTheDocument();
     expect(screen.queryByText('Logs')).not.toBeInTheDocument();
     expect(getSitlControlInstanceLogs).not.toHaveBeenCalled();
     expect(screen.queryByText('Waiting for readiness')).not.toBeInTheDocument();
@@ -215,6 +221,14 @@ describe('SitlControlPage', () => {
   });
 
   test('reconcile and add-next require confirmation before queuing actions', async () => {
+    getSitlControlOperation.mockImplementation(async id => ({
+      operation_id: id, operation_type: 'reconcile_fleet', status: 'succeeded',
+      summary: 'Fleet ready', detail: '', affected_instances: [], log_lines: [],
+    }));
+    getSitlControlOperations.mockResolvedValue({
+      operations: [{ operation_id: 'sitl-op-2', operation_type: 'reconcile_fleet',
+        status: 'succeeded', summary: 'Fleet ready', affected_instances: [], log_lines: [] }],
+    });
     render(<SitlControlPage />);
 
     expect(await screen.findByRole('button', { name: /^reconcile$/i })).toBeInTheDocument();
@@ -227,7 +241,8 @@ describe('SitlControlPage', () => {
       expect(reconcileSitlFleet).toHaveBeenCalledWith(expect.objectContaining({ target_count: 4 }));
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /^next$/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^add aircraft$/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /^add aircraft$/i }));
     expect(await screen.findByText(/add next sitl container/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^add next$/i }));
 
@@ -241,10 +256,10 @@ describe('SitlControlPage', () => {
   test('operations remain collapsed until opened explicitly', async () => {
     render(<SitlControlPage />);
 
-    expect(await screen.findByText('Ops')).toBeInTheDocument();
+    expect(await screen.findByText('Operations')).toBeInTheDocument();
     expect(screen.queryByText('Waiting for readiness')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /ops/i }));
+    fireEvent.click(screen.getByRole('button', { name: /operations/i }));
 
     expect(await screen.findByText('Reconciling SITL fleet')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /reconciling sitl fleet/i }));
@@ -253,6 +268,26 @@ describe('SitlControlPage', () => {
       expect(getSitlControlOperation).toHaveBeenCalledWith('sitl-op-1');
       expect(screen.getByText('Waiting for readiness')).toBeInTheDocument();
     });
+  });
+
+  test('uses the station startup policy and retains an explicit override', async () => {
+    const policy = await getSitlControlPolicy();
+    getSitlControlPolicy.mockResolvedValue({
+      ...policy,
+      defaults: { ...policy.defaults, default_git_sync: false, default_requirements_sync: false },
+    });
+    render(<SitlControlPage />);
+    const gitSync = await screen.findByRole('checkbox', { name: 'Git sync on boot', hidden: true });
+    const requirementsSync = screen.getByRole('checkbox', { name: 'Requirements sync on boot', hidden: true });
+    expect(gitSync).not.toBeChecked();
+    expect(requirementsSync).not.toBeChecked();
+    fireEvent.click(gitSync);
+    fireEvent.click(screen.getByRole('button', { name: 'Add aircraft' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Add next' }));
+    await waitFor(() => expect(createSitlInstance).toHaveBeenCalledWith(expect.objectContaining({
+      git_sync_enabled: true,
+      requirements_sync_enabled: false,
+    })));
   });
 
   test('host resources stay collapsed until opened explicitly', async () => {
@@ -303,7 +338,7 @@ describe('SitlControlPage', () => {
   test('batch actions operate on the filtered visible scope', async () => {
     render(<SitlControlPage />);
 
-    expect(await screen.findByRole('heading', { name: 'Instances' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Simulators' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/search sitl instances/i), { target: { value: 'drone-2' } });
     fireEvent.click(screen.getByRole('button', { name: /batch/i }));
 

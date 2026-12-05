@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { FaArchive, FaCheck, FaPen, FaPlus, FaSave, FaSearch } from 'react-icons/fa';
+import { FaArchive, FaCheck, FaExchangeAlt, FaPen, FaPlus, FaSave, FaSearch } from 'react-icons/fa';
 import {
   getCurrentProject,
   getSavedConfiguration,
@@ -8,6 +8,7 @@ import {
 } from '../../services/gcsApiService';
 import { catalogRehearsalEnabled } from '../../features/fleet-ops/ReconnectRehearsalContext';
 import ProjectImport from './ProjectImport';
+import ProjectFleetTransfer from './ProjectFleetTransfer';
 import ProjectMembership from './ProjectMembership';
 import ProjectOrigin from './ProjectOrigin';
 import ProjectBenchAssignment from './ProjectBenchAssignment';
@@ -30,6 +31,7 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
   const [expanded, setExpanded] = useState(aircraftId);
   const [filter, setFilter] = useState('');
   const [backup, setBackup] = useState(false);
+  const [transfer, setTransfer] = useState(false);
   const [compare, setCompare] = useState(false);
   const [origin, setOrigin] = useState(false);
   const [membership, setMembership] = useState(null);
@@ -268,6 +270,11 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
             {dirty ? 'Unsaved' : 'Saved'}
           </span>
           {toolbarAction()}
+          <button type="button" className="project-action"
+            disabled={!!busy || dirty || needsReview || !snapshot.editable || replaced}
+            onClick={() => { setMessage(''); setTransfer(true); }}>
+            <FaExchangeAlt aria-hidden="true" /> Transfer fleet
+          </button>
           <button
             type="button"
             className="project-action"
@@ -281,7 +288,7 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
           </button>
         </div>
       </header>
-      {message && !backup && !membership && !origin && (
+      {message && !backup && !membership && !origin && !transfer && (
         <p className="project-feedback" role="status">
           {message}
         </p>
@@ -399,6 +406,17 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
             setMessage('');
           }}
           onSave={(config, selected) => perform('save', config, selected)}
+        />
+      )}
+      {transfer && (
+        <ProjectFleetTransfer fleet={rows} busy={Boolean(busy)} message={message} blocked={needsReview || replaced}
+          onClose={() => setTransfer(false)}
+          onApply={async fleet => {
+            if (await perform('save', { ...snapshot.config, fleet })) {
+              setTransfer(false);
+              setMessage('Fleet imported.');
+            }
+          }}
         />
       )}
       {backup && (

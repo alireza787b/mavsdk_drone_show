@@ -99,6 +99,23 @@ it('keeps the complete project and original revision when saving a callsign', as
   expect(field).toHaveValue('Bravo');
 });
 
+it('imports a reviewed fleet record without replacing the other aircraft or configuration', async () => {
+  saveProjectConfiguration.mockImplementation((unused, payload) => Promise.resolve(response(payload, '"rev-2"')));
+  editor();
+  fireEvent.click(await screen.findByRole('button', { name: 'Transfer fleet' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Transfer fleet' }));
+  const record = { ...base.fleet[0], callsign: 'Rehearsal One' };
+  const upload = { size: 1024, text: async () => JSON.stringify({ version: 1, drones: [record] }) };
+  fireEvent.change(dialog.getByLabelText('Fleet JSON'), { target: { files: [upload] } });
+  await dialog.findByText(/Import 1 aircraft/);
+  expect(saveProjectConfiguration).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole('button', { name: 'Import fleet' }));
+  await waitFor(() => expect(saveProjectConfiguration).toHaveBeenCalledWith(
+    id, { ...base, fleet: [record, base.fleet[1]] }, '"rev-1"',
+  ));
+  expect(await screen.findByText('Fleet imported.')).toBeInTheDocument();
+});
+
 it('discloses a legacy GCS address and preserves it when the aircraft connection changes', async () => {
   const aircraft = { ...base.fleet[0], ip: '192.0.2.11', gcs_ip: 'station.example.test' };
   const config = { ...base, fleet: [aircraft, base.fleet[1]] };

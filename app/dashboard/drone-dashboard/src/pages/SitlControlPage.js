@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  FaCube,
   FaDocker,
   FaExclamationTriangle,
-  FaInfoCircle,
   FaLayerGroup,
   FaLink,
   FaPlay,
@@ -12,15 +10,16 @@ import {
   FaSave,
   FaSearch,
   FaStop,
-  FaStream,
   FaSyncAlt,
   FaTimes,
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import InfoHint from '../components/InfoHint';
-import { ConfirmDialog, EmptyState } from '../components/ui';
+import { ConfirmDialog, EmptyState, OperatorNotice, PageShell, StatusBadge } from '../components/ui';
+import useFleetResources from '../features/fleet-overview/useFleetResources';
+import { buildAircraftViewModel } from '../features/fleet-overview/fleetViewModel';
 import { GIT_COMMIT } from '../version';
-import { formatCompactDroneIdentity } from '../utilities/missionIdentityUtils';
+import { formatCompactDroneIdentity, normalizeComparableId } from '../utilities/missionIdentityUtils';
 import { clearThrottledToast, toastErrorThrottled } from '../utilities/toastFeedback';
 import {
   createSitlInstance,
@@ -148,13 +147,6 @@ function formatTimestamp(value) {
   }).format(date);
 }
 
-function formatDockerTone(dockerState) {
-  if (!dockerState?.available || !dockerState?.daemon_reachable) {
-    return 'warning';
-  }
-  return 'good';
-}
-
 function formatInstanceTone(instance) {
   if (instance?.state === 'running') {
     return 'good';
@@ -187,21 +179,6 @@ function getPrimaryInstanceIp(instance, preferredNetworkName) {
   }
   const fallback = Object.values(instance.ip_addresses).find((value) => value);
   return fallback || 'No IP';
-}
-
-function SummaryCard({ icon: Icon, label, value, tone = 'default', detail = '' }) {
-  return (
-    <div className={`sitl-summary-card sitl-summary-card--${tone}`}>
-      <div className="sitl-summary-card__icon">
-        <Icon />
-      </div>
-      <div className="sitl-summary-card__body">
-        <span>{label}</span>
-        <strong>{value}</strong>
-        {detail ? <small>{detail}</small> : null}
-      </div>
-    </div>
-  );
 }
 
 function SectionHeader({ title, detail = '', action = null }) {
@@ -376,6 +353,7 @@ function SitlControlPage() {
   const [policy, setPolicy] = useState(null);
   const [host, setHost] = useState(null);
   const [images, setImages] = useState([]);
+  const [inventoryError, setInventoryError] = useState('');
   const [instances, setInstances] = useState([]);
   const [operations, setOperations] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -428,8 +406,8 @@ function SitlControlPage() {
     startIp: 2,
     subnet: '',
     dockerNetworkName: '',
-    gitSyncEnabled: true,
-    requirementsSyncEnabled: true,
+    gitSyncEnabled: null,
+    requirementsSyncEnabled: null,
   });
 
   useEffect(() => {
@@ -479,14 +457,11 @@ function SitlControlPage() {
           }
           return null;
         });
-        clearThrottledToast('sitl-control:inventory');
+        setInventoryError('');
         setHasLoadedOnce(true);
       } catch (error) {
         if (mounted) {
-          toastErrorThrottled(
-            'sitl-control:inventory',
-            `Failed to load SITL control inventory: ${error.message}`,
-          );
+          setInventoryError(error.message);
         }
       } finally {
         if (!mounted) {
@@ -511,20 +486,18 @@ function SitlControlPage() {
     };
   }, [hasLoadedOnce, refreshTick]);
 
+  const effectiveGitSync = reconcileForm.gitSyncEnabled ?? Boolean(policy?.defaults?.default_git_sync);
+  const effectiveRequirementsSync = reconcileForm.requirementsSyncEnabled ?? Boolean(policy?.defaults?.default_requirements_sync);
+
   useEffect(() => {
     setReconcileForm((current) => ({
       targetCount: current.targetCount || Math.max(instances.length, 3) || 3,
-      imageRef: current.imageRef || images[0]?.primary_tag || policy?.defaults?.default_image || '',
+      ...current,
+      imageRef: current.imageRef || '',
       startId: current.startId || 1,
       startIp: current.startIp || 2,
       subnet: current.subnet,
       dockerNetworkName: current.dockerNetworkName || policy?.defaults?.default_network_name || '',
-      gitSyncEnabled: typeof current.gitSyncEnabled === 'boolean'
-        ? current.gitSyncEnabled
-        : Boolean(policy?.defaults?.default_git_sync),
-      requirementsSyncEnabled: typeof current.requirementsSyncEnabled === 'boolean'
-        ? current.requirementsSyncEnabled
-        : Boolean(policy?.defaults?.default_requirements_sync),
     }));
   }, [images, instances.length, policy]);
 
@@ -687,32 +660,30 @@ function SitlControlPage() {
   const hostResourceState = useMemo(() => evaluateHostResources(host), [host]);
   const portainerUrl = useMemo(() => buildPortainerUrl(host), [host]);
 
-  const resolvedImageSelection = useMemo(() => {
-    const split = splitImageRef(reconcileForm.imageRef || policy?.defaults?.default_image || '');
-    const hasRepo = imageCatalog.some((item) => item.repo === split.repo);
-    if (hasRepo) {
-      return {
-        repo: split.repo,
-        tag: split.tag,
-      };
-    }
-    return {
-      repo: imageCatalog[0]?.repo || '',
-      tag: imageCatalog[0]?.tags[0] || '',
-    };
-  }, [imageCatalog, policy, reconcileForm.imageRef]);
+  const defaultImageRef = policy?.defaults?.default_image || '';
+  const fallbackImageRef = images.some(image => image.primary_tag === defaultImageRef || image.repo_tags?.includes(defaultImageRef))
+    ? defaultImageRef
+    : images[0]?.primary_tag || '';
+  const imageRef = reconcileForm.imageRef || fallbackImageRef;
+  const resolvedImageSelection = splitImageRef(imageRef);
+  const dockerReady = Boolean(dockerState?.daemon_reachable) && !inventoryError;
+  const canCreate = dockerReady && lifecycleMutationsEnabled && Boolean(imageRef);
+  const { drones, nowMs, displayPolicy } = useFleetResources(simModeEnabled ? 'sitl' : 'real');
+  const aircraftById = useMemo(() => new Map(drones.map(drone => [
+    normalizeComparableId(drone.hw_ID), buildAircraftViewModel(drone, nowMs, displayPolicy),
+  ])), [drones, nowMs, displayPolicy]);
 
   const availableImageTags = useMemo(() => (
     imageCatalog.find((item) => item.repo === resolvedImageSelection.repo)?.tags || []
   ), [imageCatalog, resolvedImageSelection.repo]);
 
   const selectedImageSummary = useMemo(() => {
-    const selectedRef = reconcileForm.imageRef || '';
+    const selectedRef = imageRef;
     return images.find((image) => (image.primary_tag || '') === selectedRef)
       || images.find((image) => splitImageRef(image.primary_tag || '').repo === resolvedImageSelection.repo
         && splitImageRef(image.primary_tag || '').tag === resolvedImageSelection.tag)
       || null;
-  }, [images, reconcileForm.imageRef, resolvedImageSelection.repo, resolvedImageSelection.tag]);
+  }, [images, imageRef, resolvedImageSelection.repo, resolvedImageSelection.tag]);
 
   const filteredInstances = useMemo(() => {
     const query = instanceQuery.trim().toLowerCase();
@@ -875,13 +846,13 @@ function SitlControlPage() {
     try {
       const operation = await reconcileSitlFleet({
         target_count: Number(reconcileForm.targetCount),
-        image_ref: reconcileForm.imageRef || null,
+        image_ref: imageRef || null,
         start_id: Number(reconcileForm.startId),
         start_ip: Number(reconcileForm.startIp),
         subnet: reconcileForm.subnet || null,
         docker_network_name: reconcileForm.dockerNetworkName || null,
-        git_sync_enabled: Boolean(reconcileForm.gitSyncEnabled),
-        requirements_sync_enabled: Boolean(reconcileForm.requirementsSyncEnabled),
+        git_sync_enabled: effectiveGitSync,
+        requirements_sync_enabled: effectiveRequirementsSync,
       });
       setSelectedOperationId(operation.operation_id);
       toast.success(operation.summary || 'SITL reconcile queued');
@@ -915,10 +886,10 @@ function SitlControlPage() {
     setCreatingInstance(true);
     try {
       const payload = {
-        image_ref: reconcileForm.imageRef || null,
+        image_ref: imageRef || null,
         docker_network_name: reconcileForm.dockerNetworkName || null,
-        git_sync_enabled: Boolean(reconcileForm.gitSyncEnabled),
-        requirements_sync_enabled: Boolean(reconcileForm.requirementsSyncEnabled),
+        git_sync_enabled: effectiveGitSync,
+        requirements_sync_enabled: effectiveRequirementsSync,
       };
       if (custom && addInstanceForm.instanceId) {
         payload.instance_id = Number(addInstanceForm.instanceId);
@@ -1067,7 +1038,7 @@ function SitlControlPage() {
     }
     openConfirmDialog({
       title: `Remove ${instance.name}?`,
-      message: 'This force-removes the selected local SITL container.',
+      message: 'Remove this simulator after landing and disarming it. Its Mission Config record stays saved.',
       facts: [
         formatCompactDroneIdentity(instance.pos_id_hint, instance.hw_id, instance.name),
         getPrimaryInstanceIp(instance, preferredNetworkName),
@@ -1078,15 +1049,15 @@ function SitlControlPage() {
     });
   };
 
-  const executeBatchInstanceAction = async (action) => {
+  const executeBatchInstanceAction = async (action, names = visibleInstanceNames) => {
     setSubmitting(true);
     try {
       const operation = await runSitlInstanceAction({
         action,
-        instance_names: visibleInstanceNames,
+        instance_names: names,
       });
       setSelectedOperationId(operation.operation_id);
-      toast.success(operation.summary || `Queued ${action} for ${visibleInstanceNames.length} instance(s)`);
+      toast.success(operation.summary || `Queued ${action} for ${names.length} instance(s)`);
       setBatchActionsExpanded(false);
       if (action === 'remove') {
         setSelectedInstance(null);
@@ -1094,7 +1065,7 @@ function SitlControlPage() {
       refreshVisibilityRef.current = 'auto';
       setRefreshTick((current) => current + 1);
     } catch (error) {
-      toast.error(`Failed to ${action} filtered instances: ${error.message}`);
+      toast.error(`Failed to ${action} selected aircraft: ${error.message}`);
     } finally {
       setSubmitting(false);
     }
@@ -1226,7 +1197,7 @@ function SitlControlPage() {
             type="button"
             className="sitl-action-button"
             onClick={() => handleRestartInstance(instance)}
-            disabled={submitting || Boolean(pendingAction) || !instanceRestartEnabled}
+            disabled={working || !dockerReady || Boolean(pendingAction) || !instanceRestartEnabled}
             data-help={instanceRestartEnabled
               ? 'Restart only this container and keep the rest of the fleet visible'
               : 'Restart is only available while the GCS is running in SITL mode'}
@@ -1234,11 +1205,22 @@ function SitlControlPage() {
             <FaSyncAlt />
             <span>{pendingAction === 'restart' ? 'Restarting…' : 'Restart'}</span>
           </button>
+          {instanceRestartEnabled && instance.state === 'running' && (
+            <button type="button" className="sitl-action-button" disabled={working || !dockerReady || Boolean(pendingAction)}
+              onClick={() => openConfirmDialog({
+                title: `Stop ${instance.name}?`,
+                message: 'Stop this simulator after landing and disarming it.',
+                confirmLabel: 'Stop',
+                run: () => executeBatchInstanceAction('stop', [instance.name]),
+              })}>
+              <FaStop aria-hidden="true" /> Stop
+            </button>
+          )}
           <button
             type="button"
             className="sitl-action-button sitl-action-button--danger"
             onClick={() => handleRemoveInstance(instance)}
-            disabled={submitting || Boolean(pendingAction) || !instanceRemoveEnabled}
+            disabled={working || !dockerReady || Boolean(pendingAction) || !instanceRemoveEnabled}
             data-help={instanceRemoveEnabled
               ? 'Remove only this container from the local SITL fleet'
               : 'Remove is not available on this runtime'}
@@ -1310,25 +1292,34 @@ function SitlControlPage() {
     );
   };
 
-  return (
-    <div className="sitl-control-page">
-      <SectionHeader
-        title="SITL Control"
-        detail="Local Docker SITL fleet supervisor."
-        action={(
-          <button
-            type="button"
-            className="sitl-action-button"
-            onClick={handleRefresh}
-            disabled={loading || refreshing}
-            data-help="Refresh host, image, instance, and operation inventory"
-          >
-            <FaRedoAlt />
-            <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
-          </button>
-        )}
-      />
+  const trackedOperation = selectedOperation?.operation_id === selectedOperationId
+    ? selectedOperation
+    : operations.find(operation => operation.operation_id === selectedOperationId);
+  const runningCount = instances.filter(instance => instance.state === 'running').length;
+  const working = submitting || creatingInstance || (selectedOperationId && (
+    !trackedOperation || !TERMINAL_OPERATION_STATES.has(trackedOperation.status)
+  ));
+  const imagePrepared = Boolean(selectedImageSummary);
 
+  return (
+    <PageShell
+      className="sitl-control-page"
+      title="SITL Control"
+      icon={<FaDocker />}
+      docsRoute="/sitl-control"
+      status={policy && (
+        <StatusBadge tone={simModeEnabled ? 'info' : 'neutral'}>
+          {simModeEnabled ? 'SITL' : 'REAL'}
+        </StatusBadge>
+      )}
+      actions={(
+        <button type="button" className="sitl-action-button" onClick={handleRefresh}
+          disabled={loading || refreshing} aria-label="Refresh SITL inventory">
+          <FaRedoAlt aria-hidden="true" />
+          <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
+        </button>
+      )}
+    >
       {loading ? (
         <div className="sitl-loading-shell" aria-live="polite">
           <div className="sitl-loading-shell__pulse" />
@@ -1339,702 +1330,270 @@ function SitlControlPage() {
 
       {!loading ? (
         <>
-          <div className="sitl-summary-grid">
-            <SummaryCard
-              icon={FaDocker}
-              label="Docker"
-              value={dockerState?.daemon_reachable ? 'Connected' : 'Unavailable'}
-              detail={dockerState?.error || dockerState?.server_version || dockerState?.socket_path || ''}
-              tone={formatDockerTone(dockerState)}
-            />
-            <SummaryCard
-              icon={FaInfoCircle}
-              label="Mode"
-              value={simModeEnabled ? 'SITL runtime' : cleanupOnlyMode ? 'Cleanup only' : 'Disabled on this GCS'}
-              detail={
-                simModeEnabled
-                  ? 'Inventory + lifecycle controls active'
-                  : cleanupOnlyMode
-                    ? 'REAL runtime; local SITL inventory + remove stay available'
-                    : 'Read-only'
-              }
-              tone={simModeEnabled ? 'good' : cleanupOnlyMode ? 'warning' : 'warning'}
-            />
-            <SummaryCard
-              icon={FaCube}
-              label="Images"
-              value={String(images.length)}
-              detail="Filtered to MDS SITL images"
-            />
-            <SummaryCard
-              icon={FaStream}
-              label="Instances"
-              value={String(instances.length)}
-              detail="Detected MDS SITL containers"
-            />
-          </div>
-
-          {!sitlControlUiEnabled ? (
-            <SitlEmptyState
-              title="SITL control is disabled on this runtime"
-              detail="This page is intended for GCS instances running in simulation mode."
-            />
-          ) : null}
+          {inventoryError && <OperatorNotice tone="warning" title="SITL inventory unavailable">
+            {inventoryError}
+          </OperatorNotice>}
+          {cleanupOnlyMode && <div className="sitl-mode-strip">
+            <span>Cleanup only</span><a href="/runtime-admin">Switch mode</a>
+          </div>}
+          {simModeEnabled && !inventoryError && !dockerReady && (
+            <OperatorNotice tone="warning" title="Docker unavailable">
+              Install or start Docker on the GCS, then refresh.
+            </OperatorNotice>
+          )}
+          {simModeEnabled && dockerReady && !imagePrepared && !reconcileForm.imageRef && (
+            <OperatorNotice tone="warning" title="Simulator image needed">
+              Load the release image on the GCS, then refresh. See the SITL Control guide.
+            </OperatorNotice>
+          )}
 
           {sitlControlUiEnabled ? (
             <>
-              <div className="sitl-host-health">
-                <div className="sitl-collapsible sitl-collapsible--tight">
-                  <button
-                    type="button"
-                    className="sitl-collapsible__toggle"
-                    onClick={() => setHostDetailsExpanded((current) => !current)}
-                    aria-expanded={hostDetailsExpanded}
-                  >
-                    <span>Host</span>
-                    <span className="sitl-inline-facts">
-                      {hostResourceState.badges.map((badge) => (
-                        <span key={`${badge.label}-${badge.value}`} className={`sitl-badge sitl-badge--${badge.tone || 'muted'}`}>
-                          {badge.label} {badge.value}
-                        </span>
-                      ))}
-                      {hostResourceState.warnings.length > 0 ? (
-                        <span className="sitl-badge sitl-badge--warning">
-                          <FaExclamationTriangle />
-                          <span>{hostResourceState.warnings.length}</span>
-                        </span>
-                      ) : null}
-                    </span>
-                  </button>
-                  {hostDetailsExpanded ? (
-                    <div className="sitl-host-details">
-                      {hostResourceState.warnings.length > 0 ? (
-                        <div className="sitl-inline-facts">
-                          {hostResourceState.warnings.map((warning) => (
-                            <span key={warning} className="sitl-badge sitl-badge--warning">
-                              <FaExclamationTriangle />
-                              <span>{warning}</span>
-                            </span>
-                          ))}
-                        </div>
-                      ) : null}
-                      <dl className="sitl-key-value-grid">
-                        {hostResourceState.detailRows.map((row) => (
-                          <div key={row.label}>
-                            <dt>{row.label}</dt>
-                            <dd>{row.value}</dd>
-                          </div>
-                        ))}
-                        <div>
-                          <dt>Portainer</dt>
-                          <dd>
-                            {portainerUrl ? (
-                              <a className="sitl-inline-link" href={portainerUrl} target="_blank" rel="noreferrer">
-                                <FaLink />
-                                <span>Open panel</span>
-                              </a>
-                            ) : host?.portainer_available ? 'Detected on this host' : 'Not detected'}
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-
-              {cleanupOnlyMode ? (
-                <div className="sitl-inline-note-banner" aria-live="polite">
-                  REAL runtime is active on this GCS. Local SITL create, reconcile, restart, and image-save flows stay blocked, but inventory and remove remain available so you can clean up leftover containers safely.
-                </div>
-              ) : null}
-
               {simModeEnabled ? (
                 <section className="sitl-section">
-                  <SectionHeader
-                    title="Fleet"
-                    detail=""
-                  />
-                <form className="sitl-reconcile-card" onSubmit={handleReconcileSubmit}>
-                  <div className="sitl-form-grid">
-                    <label className="sitl-field">
-                      <FieldLabel label="Count" hint="How many Docker SITL containers should exist after reconcile." />
-                      <input
-                        type="number"
-                        min="1"
-                        max="50"
-                        aria-label="Desired instances"
-                        value={reconcileForm.targetCount}
-                        onChange={(event) => handleReconcileFieldChange('targetCount', event.target.value)}
-                      />
-                    </label>
+                  <form className="sitl-reconcile-card" onSubmit={handleReconcileSubmit}>
+                    <div className="sitl-launch-strip">
+                      <div className="sitl-image-status">
+                        <strong>{imagePrepared ? getImageShortLabel(imageRef) : imageRef || 'No image loaded'}</strong>
+                        <span>{imagePrepared ? 'Image ready' : 'Simulator image'}</span>
+                      </div>
+                      <button type="button" className="sitl-action-button sitl-action-button--primary"
+                        disabled={!canCreate || working || !imagePrepared}
+                        onClick={() => handleAddInstance({ custom: false })}>
+                        <FaPlus aria-hidden="true" />
+                        <span>{creatingInstance ? 'Adding…' : 'Add aircraft'}</span>
+                      </button>
+                    </div>
 
-                    {imageCatalog.length > 0 ? (
-                      <>
+                    <details className="sitl-advanced-panel">
+                      <summary>Advanced setup</summary>
+                      <div className="sitl-form-grid">
                         <label className="sitl-field">
-                          <FieldLabel label="Repo" hint="Discovered SITL image repository." />
-                          <select
-                            aria-label="Image repository"
-                            value={resolvedImageSelection.repo}
-                            onChange={(event) => handleImageRepoChange(event.target.value)}
-                            data-help="Select a discovered SITL image repository"
-                          >
-                            {imageCatalog.map((image) => (
-                              <option key={image.repo} value={image.repo}>{image.repo}</option>
-                            ))}
-                          </select>
+                          <FieldLabel label="Count" hint="How many Docker SITL containers should exist after reconcile." />
+                          <input
+                            type="number"
+                            min="1"
+                            max="50"
+                            aria-label="Desired instances"
+                            value={reconcileForm.targetCount}
+                            onChange={(event) => handleReconcileFieldChange('targetCount', event.target.value)}
+                          />
                         </label>
-                        <label className="sitl-field">
-                          <FieldLabel label="Tag" hint="Discovered tag for the selected repository." />
-                          <select
-                            aria-label="Image tag"
-                            value={resolvedImageSelection.tag}
-                            onChange={(event) => handleImageTagChange(event.target.value)}
-                            data-help="Select a discovered tag for the chosen image repository"
-                          >
-                            {availableImageTags.map((tag) => (
-                              <option key={tag} value={tag}>{tag}</option>
-                            ))}
-                          </select>
-                        </label>
-                      </>
-                    ) : (
-                      <label className="sitl-field">
-                        <FieldLabel label="Image ref" hint="Manual full image reference when no discovered images are available." />
-                        <input
-                          type="text"
-                          aria-label="Manual image reference"
-                          placeholder={policy?.defaults?.default_image || 'mavsdk-drone-show-sitl:latest'}
-                          value={reconcileForm.imageRef}
-                          onChange={(event) => handleReconcileFieldChange('imageRef', event.target.value)}
-                        />
-                      </label>
-                    )}
-                  </div>
 
-                  <details className="sitl-advanced-panel">
-                    <summary>Advanced</summary>
-                    <div className="sitl-form-grid sitl-form-grid--advanced">
-                      <label className="sitl-field">
-                        <FieldLabel label="Custom image ref" hint="Override the discovered repo/tag with a full Docker image reference." />
-                        <input
-                          type="text"
-                          aria-label="Custom image reference"
-                          placeholder={policy?.defaults?.default_image || 'mavsdk-drone-show-sitl:latest'}
-                          value={reconcileForm.imageRef}
-                          onChange={(event) => handleReconcileFieldChange('imageRef', event.target.value)}
-                        />
-                      </label>
-                      <label className="sitl-field">
-                        <FieldLabel label="Start slot" hint="First slot/container ID in the reconciled range." />
-                        <input
-                          type="number"
-                          aria-label="Start slot"
-                          min="1"
-                          max="999"
-                          value={reconcileForm.startId}
-                          onChange={(event) => handleReconcileFieldChange('startId', event.target.value)}
-                        />
-                      </label>
-                      <label className="sitl-field">
-                        <FieldLabel label="Start IP" hint="Enter the last octet for the first container IP in the subnet." />
-                        <input
-                          type="number"
-                          aria-label="Start IP last octet"
-                          min="2"
-                          max="254"
-                          value={reconcileForm.startIp}
-                          onChange={(event) => handleReconcileFieldChange('startIp', event.target.value)}
-                        />
-                      </label>
-                      <label className="sitl-field">
-                        <FieldLabel label="Subnet" hint="Optional Docker subnet override, for example 172.18.0.0/24." />
-                        <input
-                          type="text"
-                          aria-label="Subnet override"
-                          placeholder="172.18.0.0/24"
-                          value={reconcileForm.subnet}
-                          onChange={(event) => handleReconcileFieldChange('subnet', event.target.value)}
-                        />
-                      </label>
-                      <label className="sitl-field">
-                        <FieldLabel label="Docker network" hint="Docker network name used for container IP allocation." />
-                        <input
-                          type="text"
-                          aria-label="Docker network name"
-                          placeholder={preferredNetworkName}
-                          value={reconcileForm.dockerNetworkName}
-                          onChange={(event) => handleReconcileFieldChange('dockerNetworkName', event.target.value)}
-                        />
-                      </label>
-                    </div>
-                    <div className="sitl-toggle-row">
-                      <label className="sitl-toggle">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(reconcileForm.gitSyncEnabled)}
-                          onChange={(event) => handleReconcileFieldChange('gitSyncEnabled', event.target.checked)}
-                        />
-                        <span>Git sync on boot</span>
-                      </label>
-                      <label className="sitl-toggle">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(reconcileForm.requirementsSyncEnabled)}
-                          onChange={(event) => handleReconcileFieldChange('requirementsSyncEnabled', event.target.checked)}
-                        />
-                        <span>Requirements sync on boot</span>
-                      </label>
-                    </div>
-                  </details>
-
-                  <div className="sitl-reconcile-card__actions">
-                    <div className="sitl-inline-actions">
-                      <button
-                        type="submit"
-                        className="sitl-action-button sitl-action-button--primary"
-                        disabled={!dockerState?.daemon_reachable || submitting}
-                        data-help="Recreate the requested range and prune extra containers outside that range"
-                      >
-                        <FaPlay />
-                        <span>{submitting ? 'Submitting…' : 'Reconcile'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="sitl-action-button"
-                        disabled={!dockerState?.daemon_reachable || creatingInstance}
-                        data-help={`Add one new SITL container using the next free ID/IP (${nextSuggestedInstance.instanceId} / ${nextSuggestedInstance.ipLastOctet})`}
-                        onClick={() => handleAddInstance({ custom: false })}
-                      >
-                        <FaPlus />
-                        <span>{creatingInstance ? 'Adding…' : 'Next'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`sitl-action-button ${customCreateExpanded ? 'sitl-action-button--active' : ''}`.trim()}
-                        disabled={!dockerState?.daemon_reachable || creatingInstance}
-                        onClick={() => setCustomCreateExpanded((current) => !current)}
-                        data-help="Create one exact slot/IP container without pruning the rest of the fleet"
-                      >
-                        <FaLayerGroup />
-                        <span>Custom</span>
-                      </button>
-                    </div>
-
-                    {customCreateExpanded ? (
-                      <div className="sitl-inline-create-card">
-                        <div className="sitl-inline-create-form">
-                          <label className="sitl-field">
-                            <FieldLabel label="Slot" hint={`Example: ${nextSuggestedInstance.instanceId}`} />
-                            <input
-                              type="number"
-                              aria-label="Custom slot"
-                              min="1"
-                              max="999"
-                              placeholder={String(nextSuggestedInstance.instanceId)}
-                              value={addInstanceForm.instanceId}
-                              onChange={(event) => setAddInstanceForm((current) => ({ ...current, instanceId: event.target.value }))}
-                            />
-                          </label>
-                          <label className="sitl-field">
-                            <FieldLabel label="IP" hint={`Enter only the last octet, for example ${nextSuggestedInstance.ipLastOctet}`} />
-                            <input
-                              type="number"
-                              aria-label="Custom IP last octet"
-                              min="2"
-                              max="254"
-                              placeholder={String(nextSuggestedInstance.ipLastOctet)}
-                              value={addInstanceForm.ipLastOctet}
-                              onChange={(event) => setAddInstanceForm((current) => ({ ...current, ipLastOctet: event.target.value }))}
-                            />
-                          </label>
-                        </div>
-                        <div className="sitl-inline-actions">
-                          <button
-                            type="button"
-                            className="sitl-action-button sitl-action-button--primary"
-                            disabled={!dockerState?.daemon_reachable || creatingInstance}
-                            onClick={() => handleAddInstance({ custom: true })}
-                            data-help="Create one exact-slot container without pruning the rest of the fleet"
-                          >
-                            <FaPlus />
-                            <span>{creatingInstance ? 'Adding…' : 'Add exact'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="sitl-action-button"
-                            onClick={() => {
-                              setCustomCreateExpanded(false);
-                              setAddInstanceForm({ instanceId: '', ipLastOctet: '' });
-                            }}
-                            disabled={creatingInstance}
-                          >
-                            <FaTimes />
-                            <span>Close</span>
-                          </button>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    <div className="sitl-inline-facts" aria-label="Fleet reconcile behavior">
-                      <span className="sitl-badge sitl-badge--muted" data-help="Reconcile recreates the requested range fresh">fresh</span>
-                      <span className="sitl-badge sitl-badge--muted" data-help="Reconcile removes extra containers outside the requested range">prune</span>
-                      {resolvedImageSelection.tag ? (
-                        <span className="sitl-badge sitl-badge--muted" data-help="Selected image tag">
-                          {resolvedImageSelection.tag}
-                        </span>
-                      ) : null}
-                      {selectedImageSummary?.commit ? (
-                        <span className="sitl-badge sitl-badge--muted" data-help="Selected image commit">
-                          {selectedImageSummary.commit.slice(0, 7)}
-                        </span>
-                      ) : null}
-                      <span className="sitl-badge sitl-badge--muted" data-help="Next free slot and IP">
-                        next {nextSuggestedInstance.instanceId}
-                      </span>
-                    </div>
-                  </div>
-                </form>
-                </section>
-              ) : null}
-
-              <section className="sitl-section">
-                <div className="sitl-collapsible">
-                  <button
-                    type="button"
-                    className="sitl-collapsible__toggle"
-                    onClick={() => setOperationsExpanded((current) => !current)}
-                    aria-expanded={operationsExpanded}
-                  >
-                    <span>Ops</span>
-                    <span className="sitl-inline-facts">
-                      <span className="sitl-badge sitl-badge--muted">{operations.length}</span>
-                      {activeOperationCount > 0 ? (
-                        <span className="sitl-badge sitl-badge--warning">{activeOperationCount} active</span>
-                      ) : null}
-                    </span>
-                  </button>
-                  {operationsExpanded ? (
-                    operations.length === 0 ? (
-                      <SitlEmptyState
-                        title="No SITL operations yet"
-                        detail="Run a reconcile, add, restart, remove, or image save action to populate this list."
-                      />
-                    ) : (
-                      <div className="sitl-compact-list">
-                        {operations.map((operation) => {
-                          const isSelected = selectedOperationId === operation.operation_id;
-                          const detailOperation = selectedOperation?.operation_id === operation.operation_id
-                            ? selectedOperation
-                            : operation;
-
-                          return (
-                            <div key={operation.operation_id} className="sitl-instance-stack">
-                              <button
-                                type="button"
-                                className={`sitl-compact-row ${isSelected ? 'is-active' : ''}`.trim()}
-                                onClick={() => toggleSelectedOperation(operation.operation_id)}
-                                data-help={operation.detail || operation.summary}
-                              >
-                                <div className="sitl-compact-row__main">
-                                  <strong>{operation.summary}</strong>
-                                  <span>{operation.affected_instances.join(', ') || operation.operation_type}</span>
-                                </div>
-                                <div className="sitl-compact-row__side">
-                                  <span className={`sitl-badge sitl-badge--${formatOperationTone(operation)}`}>
-                                    {operation.status}
-                                  </span>
-                                  <small>{formatTimestamp(operation.updated_at)}</small>
-                                </div>
-                              </button>
-                              {isSelected ? (
-                                <aside className="sitl-instance-detail sitl-instance-detail--inline">
-                                  <div className="sitl-instance-detail__header">
-                                    <div>
-                                      <h3>{detailOperation.summary}</h3>
-                                      <p>{detailOperation.detail || detailOperation.operation_type}</p>
-                                    </div>
-                                    <div className={`sitl-badge sitl-badge--${formatOperationTone(detailOperation)}`}>
-                                      {operationLoading && !TERMINAL_OPERATION_STATES.has(detailOperation.status)
-                                        ? 'updating…'
-                                        : detailOperation.status}
-                                    </div>
-                                  </div>
-
-                                  <dl className="sitl-key-value-grid">
-                                    <div>
-                                      <dt>Operation</dt>
-                                      <dd>{detailOperation.operation_type}</dd>
-                                    </div>
-                                    <div>
-                                      <dt>Targets</dt>
-                                      <dd>{detailOperation.affected_instances.join(', ') || '—'}</dd>
-                                    </div>
-                                    <div>
-                                      <dt>Created</dt>
-                                      <dd>{formatTimestamp(detailOperation.created_at)}</dd>
-                                    </div>
-                                    <div>
-                                      <dt>Updated</dt>
-                                      <dd>{formatTimestamp(detailOperation.updated_at)}</dd>
-                                    </div>
-                                  </dl>
-
-                                  <div className="sitl-log-panel">
-                                    <div className="sitl-log-panel__header">
-                                      <strong>Progress</strong>
-                                      <span className="sitl-inline-note">{detailOperation.log_lines.length} line(s)</span>
-                                    </div>
-                                    <div className="sitl-log-panel__body">
-                                      {detailOperation.log_lines.length === 0 ? (
-                                        <span className="sitl-log-panel__loading">No progress lines recorded yet.</span>
-                                      ) : (
-                                        <pre>{detailOperation.log_lines.join('\n')}</pre>
-                                      )}
-                                    </div>
-                                  </div>
-                                </aside>
-                              ) : null}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )
-                  ) : null}
-                </div>
-              </section>
-
-              {simModeEnabled ? (
-                <section className="sitl-section">
-                  <div className="sitl-collapsible">
-                    <button
-                      type="button"
-                      className="sitl-collapsible__toggle"
-                      onClick={() => setImagesExpanded((current) => !current)}
-                      aria-expanded={imagesExpanded}
-                    >
-                      <span>Images</span>
-                      <span className="sitl-inline-facts">
-                        <span className="sitl-badge sitl-badge--muted">{images.length}</span>
-                      </span>
-                    </button>
-                    {imagesExpanded ? (
-                      <>
-                      <div className="sitl-section-toolbar">
-                        <div className="sitl-inline-facts">
-                          <span className="sitl-badge sitl-badge--muted">source {imageReleaseForm.baseImageRef || '—'}</span>
-                        </div>
-                        <button
-                          type="button"
-                          className={`sitl-action-button ${imageReleaseExpanded ? 'sitl-action-button--active' : ''}`.trim()}
-                          onClick={toggleImageReleasePanel}
-                          disabled={!dockerState?.daemon_reachable || releasingImage || images.length === 0}
-                          data-help="Build and optionally export a fresh flattened SITL image"
-                        >
-                          <FaSave />
-                          <span>Save image</span>
-                        </button>
-                      </div>
-
-                      {imageReleaseExpanded ? (
-                        <div className="sitl-image-release-card">
-                          <div className="sitl-form-grid">
+                        {imageCatalog.length > 0 ? (
+                          <>
                             <label className="sitl-field">
-                              <FieldLabel label="Source repo" hint="Docker image repository used as the base for the saved image." />
+                              <FieldLabel label="Repo" hint="Discovered SITL image repository." />
                               <select
-                                aria-label="Source image repository"
-                                value={releaseSourceSelection.repo}
-                                onChange={(event) => handleReleaseSourceRepoChange(event.target.value)}
+                                aria-label="Image repository"
+                                value={resolvedImageSelection.repo}
+                                onChange={(event) => handleImageRepoChange(event.target.value)}
+                                data-help="Select a discovered SITL image repository"
                               >
                                 {imageCatalog.map((image) => (
                                   <option key={image.repo} value={image.repo}>{image.repo}</option>
                                 ))}
                               </select>
                             </label>
-                          <label className="sitl-field">
-                            <FieldLabel label="Source Docker tag" hint="Docker tag from the source image repository. This is not a Git branch or GitHub release." />
+                            <label className="sitl-field">
+                              <FieldLabel label="Tag" hint="Discovered tag for the selected repository." />
                               <select
-                                aria-label="Source image tag"
-                                value={releaseSourceSelection.tag}
-                                onChange={(event) => handleReleaseSourceTagChange(event.target.value)}
+                                aria-label="Image tag"
+                                value={resolvedImageSelection.tag}
+                                onChange={(event) => handleImageTagChange(event.target.value)}
+                                data-help="Select a discovered tag for the chosen image repository"
                               >
-                                {availableReleaseImageTags.map((tag) => (
+                                {availableImageTags.map((tag) => (
                                   <option key={tag} value={tag}>{tag}</option>
                                 ))}
                               </select>
                             </label>
-                            <label className="sitl-field">
-                              <FieldLabel label="Output repo" hint="Docker image repository to write after the save operation finishes." />
-                              <input
-                                type="text"
-                                aria-label="Output image repository"
-                                value={imageReleaseForm.imageRepo}
-                                onChange={(event) => handleReleaseFieldChange('imageRepo', event.target.value)}
-                                placeholder="mavsdk-drone-show-sitl"
-                              />
-                            </label>
+                          </>
+                        ) : (
                           <label className="sitl-field">
-                            <FieldLabel label="Output tag" hint="Docker image tag for the saved image, for example latest, v5.1, demo-20260414, or a short commit tag." />
-                              <input
-                                type="text"
-                                aria-label="Output Docker tag"
-                                value={imageReleaseForm.versionTag || resolvedReleaseVersionTag}
-                                onChange={(event) => handleReleaseFieldChange('versionTag', sanitizeTagValue(event.target.value, { fallback: '' }))}
-                                placeholder={resolvedReleaseVersionTag}
-                              />
-                            </label>
-                          </div>
+                            <FieldLabel label="Image ref" hint="Manual full image reference when no discovered images are available." />
+                            <input
+                              type="text"
+                              aria-label="Manual image reference"
+                              placeholder={policy?.defaults?.default_image || 'mavsdk-drone-show-sitl:latest'}
+                              value={reconcileForm.imageRef}
+                              onChange={(event) => handleReconcileFieldChange('imageRef', event.target.value)}
+                            />
+                          </label>
+                        )}
+                      </div>
 
-                          <div className="sitl-toggle-row">
-                            <label className="sitl-toggle">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(imageReleaseForm.tagLatest)}
-                                onChange={(event) => handleReleaseFieldChange('tagLatest', event.target.checked)}
-                              />
-                              <span>also tag latest</span>
-                            </label>
-                            <label className="sitl-toggle">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(imageReleaseForm.tagCommit)}
-                                onChange={(event) => handleReleaseFieldChange('tagCommit', event.target.checked)}
-                              />
-                              <span>also tag current commit</span>
-                            </label>
-                            <label className="sitl-toggle">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(imageReleaseForm.exportArchive)}
-                                onChange={(event) => handleReleaseFieldChange('exportArchive', event.target.checked)}
-                              />
-                              <span>export archive</span>
-                            </label>
-                            <label className="sitl-toggle">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(imageReleaseForm.compressArchive)}
-                                onChange={(event) => handleReleaseFieldChange('compressArchive', event.target.checked)}
-                                disabled={!imageReleaseForm.exportArchive}
-                              />
-                              <span>compress</span>
-                            </label>
-                          </div>
 
-                          <div className="sitl-inline-note sitl-inline-note--stacked">
-                            <div className="sitl-inline-note__row">
-                              <InfoHint
-                                label="Archive export guidance"
-                                content="Export and compression are optional and slower. Leave them off for the normal fast image-save path."
-                              />
-                              <span>
-                                Optional archive path:{' '}
-                                <code>{imageReleaseForm.outputDir || '.'}/{imageReleaseForm.archiveBasename || buildDefaultArchiveBasename(imageReleaseForm.imageRepo || releaseSourceSelection.repo)}.{imageReleaseForm.compressArchive ? '7z' : 'tar'}</code>
-                              </span>
+                        <div className="sitl-form-grid sitl-form-grid--advanced">
+                          <label className="sitl-field">
+                            <FieldLabel label="Custom image ref" hint="Override the discovered repo/tag with a full Docker image reference." />
+                            <input
+                              type="text"
+                              aria-label="Custom image reference"
+                              placeholder={policy?.defaults?.default_image || 'mavsdk-drone-show-sitl:latest'}
+                              value={reconcileForm.imageRef}
+                              onChange={(event) => handleReconcileFieldChange('imageRef', event.target.value)}
+                            />
+                          </label>
+                          <label className="sitl-field">
+                            <FieldLabel label="Start slot" hint="First slot/container ID in the reconciled range." />
+                            <input
+                              type="number"
+                              aria-label="Start slot"
+                              min="1"
+                              max="999"
+                              value={reconcileForm.startId}
+                              onChange={(event) => handleReconcileFieldChange('startId', event.target.value)}
+                            />
+                          </label>
+                          <label className="sitl-field">
+                            <FieldLabel label="Start IP" hint="Enter the last octet for the first container IP in the subnet." />
+                            <input
+                              type="number"
+                              aria-label="Start IP last octet"
+                              min="2"
+                              max="254"
+                              value={reconcileForm.startIp}
+                              onChange={(event) => handleReconcileFieldChange('startIp', event.target.value)}
+                            />
+                          </label>
+                          <label className="sitl-field">
+                            <FieldLabel label="Subnet" hint="Optional Docker subnet override, for example 172.18.0.0/24." />
+                            <input
+                              type="text"
+                              aria-label="Subnet override"
+                              placeholder="172.18.0.0/24"
+                              value={reconcileForm.subnet}
+                              onChange={(event) => handleReconcileFieldChange('subnet', event.target.value)}
+                            />
+                          </label>
+                          <label className="sitl-field">
+                            <FieldLabel label="Docker network" hint="Docker network name used for container IP allocation." />
+                            <input
+                              type="text"
+                              aria-label="Docker network name"
+                              placeholder={preferredNetworkName}
+                              value={reconcileForm.dockerNetworkName}
+                              onChange={(event) => handleReconcileFieldChange('dockerNetworkName', event.target.value)}
+                            />
+                          </label>
+                        </div>
+                        <div className="sitl-toggle-row">
+                          <label className="sitl-toggle">
+                            <input
+                              type="checkbox"
+                              checked={effectiveGitSync}
+                              onChange={(event) => handleReconcileFieldChange('gitSyncEnabled', event.target.checked)}
+                            />
+                            <span>Git sync on boot</span>
+                          </label>
+                          <label className="sitl-toggle">
+                            <input
+                              type="checkbox"
+                              checked={effectiveRequirementsSync}
+                              onChange={(event) => handleReconcileFieldChange('requirementsSyncEnabled', event.target.checked)}
+                            />
+                            <span>Requirements sync on boot</span>
+                          </label>
+                        </div>
+                      <div className="sitl-reconcile-card__actions">
+                        <div className="sitl-inline-actions">
+                          <button type="submit" className="sitl-action-button" disabled={!canCreate || working}>
+                            <FaPlay aria-hidden="true" /> Reconcile
+                          </button>
+                          <button
+                            type="button"
+                            className={`sitl-action-button ${customCreateExpanded ? 'sitl-action-button--active' : ''}`.trim()}
+                            disabled={!canCreate || working}
+                            onClick={() => setCustomCreateExpanded((current) => !current)}
+                            data-help="Create one exact slot/IP container without pruning the rest of the fleet"
+                          >
+                            <FaLayerGroup />
+                            <span>Custom</span>
+                          </button>
+                        </div>
+
+                        {customCreateExpanded ? (
+                          <div className="sitl-inline-create-card">
+                            <div className="sitl-inline-create-form">
+                              <label className="sitl-field">
+                                <FieldLabel label="Slot" hint={`Example: ${nextSuggestedInstance.instanceId}`} />
+                                <input
+                                  type="number"
+                                  aria-label="Custom slot"
+                                  min="1"
+                                  max="999"
+                                  placeholder={String(nextSuggestedInstance.instanceId)}
+                                  value={addInstanceForm.instanceId}
+                                  onChange={(event) => setAddInstanceForm((current) => ({ ...current, instanceId: event.target.value }))}
+                                />
+                              </label>
+                              <label className="sitl-field">
+                                <FieldLabel label="IP" hint={`Enter only the last octet, for example ${nextSuggestedInstance.ipLastOctet}`} />
+                                <input
+                                  type="number"
+                                  aria-label="Custom IP last octet"
+                                  min="2"
+                                  max="254"
+                                  placeholder={String(nextSuggestedInstance.ipLastOctet)}
+                                  value={addInstanceForm.ipLastOctet}
+                                  onChange={(event) => setAddInstanceForm((current) => ({ ...current, ipLastOctet: event.target.value }))}
+                                />
+                              </label>
+                            </div>
+                            <div className="sitl-inline-actions">
+                              <button
+                                type="button"
+                                className="sitl-action-button sitl-action-button--primary"
+                                disabled={!canCreate || working}
+                                onClick={() => handleAddInstance({ custom: true })}
+                                data-help="Create one exact-slot container without pruning the rest of the fleet"
+                              >
+                                <FaPlus />
+                                <span>{creatingInstance ? 'Adding…' : 'Add exact'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="sitl-action-button"
+                                onClick={() => {
+                                  setCustomCreateExpanded(false);
+                                  setAddInstanceForm({ instanceId: '', ipLastOctet: '' });
+                                }}
+                                disabled={creatingInstance}
+                              >
+                                <FaTimes />
+                                <span>Close</span>
+                              </button>
                             </div>
                           </div>
+                        ) : null}
 
-                          <details className="sitl-advanced-panel">
-                            <summary>Advanced</summary>
-                            <div className="sitl-form-grid sitl-form-grid--advanced">
-                              <label className="sitl-field">
-                                <FieldLabel label="Repo URL" hint="Optional Git repo override baked into the saved image." />
-                                <input
-                                  type="text"
-                                  aria-label="Image repo URL override"
-                                  value={imageReleaseForm.repoUrl}
-                                  onChange={(event) => handleReleaseFieldChange('repoUrl', event.target.value)}
-                                  placeholder="https://github.com/alireza787b/mavsdk_drone_show.git"
-                                />
-                              </label>
-                              <label className="sitl-field">
-                                <FieldLabel label="Branch" hint="Optional Git branch override baked into the saved image." />
-                                <input
-                                  type="text"
-                                  aria-label="Image branch override"
-                                  value={imageReleaseForm.branch}
-                                  onChange={(event) => handleReleaseFieldChange('branch', event.target.value)}
-                                  placeholder="main"
-                                />
-                              </label>
-                              <label className="sitl-field">
-                                <FieldLabel label="Output dir" hint="Directory used when exporting an image archive." />
-                                <input
-                                  type="text"
-                                  aria-label="Archive output directory"
-                                  value={imageReleaseForm.outputDir}
-                                  onChange={(event) => handleReleaseFieldChange('outputDir', event.target.value)}
-                                  placeholder="release_artifacts"
-                                  disabled={!imageReleaseForm.exportArchive}
-                                />
-                              </label>
-                              <label className="sitl-field">
-                                <FieldLabel label="Archive basename" hint="Archive file prefix used when exporting the image." />
-                                <input
-                                  type="text"
-                                  aria-label="Archive basename"
-                                  value={imageReleaseForm.archiveBasename}
-                                  onChange={(event) => handleReleaseFieldChange('archiveBasename', sanitizeTagValue(event.target.value, { fallback: '' }))}
-                                  placeholder="mavsdk-drone-show-sitl-image"
-                                  disabled={!imageReleaseForm.exportArchive}
-                                />
-                              </label>
-                            </div>
-                          </details>
-
-                          <div className="sitl-inline-actions">
-                            <button
-                              type="button"
-                              className="sitl-action-button sitl-action-button--primary"
-                              onClick={handleImageRelease}
-                              disabled={!dockerState?.daemon_reachable || releasingImage || images.length === 0}
-                            >
-                              <FaSave />
-                              <span>{releasingImage ? 'Saving…' : 'Save image'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="sitl-action-button"
-                              onClick={() => setImageReleaseExpanded(false)}
-                              disabled={releasingImage}
-                            >
-                              <FaTimes />
-                              <span>Close</span>
-                            </button>
-                          </div>
-                        </div>
-                      ) : null}
-
-                      {images.length === 0 ? (
-                        <SitlEmptyState
-                          title="No SITL images detected"
-                          detail="Build or load an MDS SITL image on this host before trying to reconcile a fleet."
-                        />
-                      ) : (
-                        <div className="sitl-compact-list">
-                          {images.map((image) => (
-                            <article key={image.image_id} className="sitl-compact-row sitl-compact-row--static">
-                              <div className="sitl-compact-row__main">
-                                <strong>{splitImageRef(image.primary_tag || image.image_id).repo || image.primary_tag || image.image_id}</strong>
-                                <span>{image.branch || 'branch —'} · {image.commit || 'commit —'}</span>
-                              </div>
-                              <div className="sitl-compact-row__side">
-                                <span className="sitl-badge" data-help="Tag">{splitImageRef(image.primary_tag || '').tag || 'untagged'}</span>
-                                <small>{formatBytes(image.size_bytes)}</small>
-                              </div>
-                            </article>
-                          ))}
-                        </div>
-                      )}
-                      </>
-                    ) : null}
-                  </div>
+                      </div>
+                    </details>
+                  </form>
                 </section>
               ) : null}
 
+              {selectedOperationId && (
+                <div className={`sitl-operation-receipt sitl-operation-receipt--${trackedOperation?.status || 'queued'}`}
+                  role="status">
+                  <strong>{trackedOperation?.summary || 'Waiting for operation status…'}</strong>
+                  {trackedOperation?.status === 'failed' && <span>{trackedOperation.detail}</span>}
+                  <button type="button" className="sitl-action-button"
+                    onClick={() => {
+                      setOperationsExpanded(true);
+                      document.getElementById('sitl-operations')?.scrollIntoView({ block: 'nearest' });
+                    }}>
+                    Details
+                  </button>
+                </div>
+              )}
+
               <section className="sitl-section">
                 <SectionHeader
-                  title="Instances"
-                  detail=""
+                  title="Simulators"
+                  detail={`${runningCount} running · ${instances.length} containers`}
+                  action={<a href="/mission-config">Mission Config</a>}
                 />
                 <div className="sitl-section-toolbar">
                   <label className="sitl-search-field">
@@ -2043,7 +1602,7 @@ function SitlControlPage() {
                       type="search"
                       value={instanceQuery}
                       onChange={(event) => setInstanceQuery(event.target.value)}
-                      placeholder="Search name, Pn|Hm, IP, branch"
+                      placeholder="Find aircraft"
                       aria-label="Search SITL instances"
                     />
                   </label>
@@ -2096,10 +1655,8 @@ function SitlControlPage() {
 
                 {instances.length === 0 ? (
                   <SitlEmptyState
-                    title={cleanupOnlyMode ? 'No local SITL leftovers detected' : 'No SITL containers detected'}
-                    detail={cleanupOnlyMode
-                      ? 'This REAL-mode host has no local SITL containers left to remove.'
-                      : 'Use Fleet Reconcile above to create a fresh local SITL fleet from the selected image.'}
+                    title={cleanupOnlyMode ? 'No local SITL leftovers detected' : 'No simulators running'}
+                    detail={cleanupOnlyMode ? undefined : 'Add aircraft to start a local simulator.'}
                   />
                 ) : (
                   <div className="sitl-compact-list sitl-compact-list--instances">
@@ -2110,12 +1667,15 @@ function SitlControlPage() {
                     </div>
                     {filteredInstances.map((instance) => {
                       const isSelected = selectedInstance?.name === instance.name;
+                      const aircraft = aircraftById.get(normalizeComparableId(instance.hw_id));
+                      const telemetryCurrent = simModeEnabled && instance.state === 'running' && aircraft?.current;
                       return (
                         <div key={instance.name} className="sitl-instance-stack">
                           <button
                             type="button"
                             className={`sitl-compact-row ${isSelected ? 'is-active' : ''}`.trim()}
                             onClick={() => toggleSelectedInstance(instance)}
+                            aria-expanded={isSelected}
                             data-help={`${formatCompactDroneIdentity(instance.pos_id_hint, instance.hw_id, instance.name)} · ${getPrimaryInstanceIp(instance, preferredNetworkName)}`}
                           >
                             <div className="sitl-compact-row__main">
@@ -2126,12 +1686,10 @@ function SitlControlPage() {
                               <span className={`sitl-badge sitl-badge--${formatInstanceTone(instance)}`}>
                                 {instance.state}
                               </span>
-                              <small data-help={`Repo ${getRepoLabel(instance.git_repo_url)} / ${instance.git_branch || 'branch —'}`}>
-                                {getRepoLabel(instance.git_repo_url)} · {instance.git_branch || '—'}
-                              </small>
-                              <small data-help={`Image ${instance.image_ref || 'not reported'}`}>
-                                {getImageShortLabel(instance.image_ref)}
-                              </small>
+                              {simModeEnabled && instance.state === 'running' &&
+                                <span className={telemetryCurrent ? 'sitl-telemetry-live' : 'sitl-telemetry-pending'}>
+                                  {telemetryCurrent ? 'Live telemetry' : aircraft?.runtime.telemetryAgeSec != null ? 'Telemetry stale' : 'Waiting for telemetry'}
+                                </span>}
                             </div>
                           </button>
                           {isSelected ? renderInstanceDetail(instance, { inline: true }) : null}
@@ -2141,6 +1699,401 @@ function SitlControlPage() {
                   </div>
                 )}
               </section>
+              <div className="sitl-secondary">
+                <section className="sitl-section" id="sitl-operations">
+                  <div className="sitl-collapsible">
+                    <button
+                      type="button"
+                      className="sitl-collapsible__toggle"
+                      onClick={() => setOperationsExpanded((current) => !current)}
+                      aria-expanded={operationsExpanded}
+                    >
+                      <span>Operations</span>
+                      <span className="sitl-inline-facts">
+                        <span className="sitl-badge sitl-badge--muted">{operations.length}</span>
+                        {activeOperationCount > 0 ? (
+                          <span className="sitl-badge sitl-badge--warning">{activeOperationCount} active</span>
+                        ) : null}
+                      </span>
+                    </button>
+                    {operationsExpanded ? (
+                      operations.length === 0 ? (
+                        <SitlEmptyState
+                          title="No SITL operations yet"
+                          detail="Run a reconcile, add, restart, remove, or image save action to populate this list."
+                        />
+                      ) : (
+                        <div className="sitl-compact-list">
+                          {operations.map((operation) => {
+                            const isSelected = selectedOperationId === operation.operation_id;
+                            const detailOperation = selectedOperation?.operation_id === operation.operation_id
+                              ? selectedOperation
+                              : operation;
+
+                            return (
+                              <div key={operation.operation_id} className="sitl-instance-stack">
+                                <button
+                                  type="button"
+                                  className={`sitl-compact-row ${isSelected ? 'is-active' : ''}`.trim()}
+                                  onClick={() => toggleSelectedOperation(operation.operation_id)}
+                                  data-help={operation.detail || operation.summary}
+                                >
+                                  <div className="sitl-compact-row__main">
+                                    <strong>{operation.summary}</strong>
+                                    <span>{operation.affected_instances.join(', ') || operation.operation_type}</span>
+                                  </div>
+                                  <div className="sitl-compact-row__side">
+                                    <span className={`sitl-badge sitl-badge--${formatOperationTone(operation)}`}>
+                                      {operation.status}
+                                    </span>
+                                    <small>{formatTimestamp(operation.updated_at)}</small>
+                                  </div>
+                                </button>
+                                {isSelected ? (
+                                  <aside className="sitl-instance-detail sitl-instance-detail--inline">
+                                    <div className="sitl-instance-detail__header">
+                                      <div>
+                                        <h3>{detailOperation.summary}</h3>
+                                        <p>{detailOperation.detail || detailOperation.operation_type}</p>
+                                      </div>
+                                      <div className={`sitl-badge sitl-badge--${formatOperationTone(detailOperation)}`}>
+                                        {operationLoading && !TERMINAL_OPERATION_STATES.has(detailOperation.status)
+                                          ? 'updating…'
+                                          : detailOperation.status}
+                                      </div>
+                                    </div>
+
+                                    <dl className="sitl-key-value-grid">
+                                      <div>
+                                        <dt>Operation</dt>
+                                        <dd>{detailOperation.operation_type}</dd>
+                                      </div>
+                                      <div>
+                                        <dt>Targets</dt>
+                                        <dd>{detailOperation.affected_instances.join(', ') || '—'}</dd>
+                                      </div>
+                                      <div>
+                                        <dt>Created</dt>
+                                        <dd>{formatTimestamp(detailOperation.created_at)}</dd>
+                                      </div>
+                                      <div>
+                                        <dt>Updated</dt>
+                                        <dd>{formatTimestamp(detailOperation.updated_at)}</dd>
+                                      </div>
+                                    </dl>
+
+                                    <div className="sitl-log-panel">
+                                      <div className="sitl-log-panel__header">
+                                        <strong>Progress</strong>
+                                        <span className="sitl-inline-note">{detailOperation.log_lines.length} line(s)</span>
+                                      </div>
+                                      <div className="sitl-log-panel__body">
+                                        {detailOperation.log_lines.length === 0 ? (
+                                          <span className="sitl-log-panel__loading">No progress lines recorded yet.</span>
+                                        ) : (
+                                          <pre>{detailOperation.log_lines.join('\n')}</pre>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </aside>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )
+                    ) : null}
+                  </div>
+                </section>
+
+                {simModeEnabled ? (
+                  <section className="sitl-section">
+                    <div className="sitl-collapsible">
+                      <button
+                        type="button"
+                        className="sitl-collapsible__toggle"
+                        onClick={() => setImagesExpanded((current) => !current)}
+                        aria-expanded={imagesExpanded}
+                      >
+                        <span>Images</span>
+                        <span className="sitl-inline-facts">
+                          <span className="sitl-badge sitl-badge--muted">{images.length}</span>
+                        </span>
+                      </button>
+                      {imagesExpanded ? (
+                        <>
+                        <div className="sitl-section-toolbar">
+                          <div className="sitl-inline-facts">
+                            <span className="sitl-badge sitl-badge--muted">source {imageReleaseForm.baseImageRef || '—'}</span>
+                          </div>
+                          <button
+                            type="button"
+                            className={`sitl-action-button ${imageReleaseExpanded ? 'sitl-action-button--active' : ''}`.trim()}
+                            onClick={toggleImageReleasePanel}
+                            disabled={!dockerState?.daemon_reachable || releasingImage || images.length === 0}
+                            data-help="Build and optionally export a fresh flattened SITL image"
+                          >
+                            <FaSave />
+                            <span>Save image</span>
+                          </button>
+                        </div>
+
+                        {imageReleaseExpanded ? (
+                          <div className="sitl-image-release-card">
+                            <div className="sitl-form-grid">
+                              <label className="sitl-field">
+                                <FieldLabel label="Source repo" hint="Docker image repository used as the base for the saved image." />
+                                <select
+                                  aria-label="Source image repository"
+                                  value={releaseSourceSelection.repo}
+                                  onChange={(event) => handleReleaseSourceRepoChange(event.target.value)}
+                                >
+                                  {imageCatalog.map((image) => (
+                                    <option key={image.repo} value={image.repo}>{image.repo}</option>
+                                  ))}
+                                </select>
+                              </label>
+                            <label className="sitl-field">
+                              <FieldLabel label="Source Docker tag" hint="Docker tag from the source image repository. This is not a Git branch or GitHub release." />
+                                <select
+                                  aria-label="Source image tag"
+                                  value={releaseSourceSelection.tag}
+                                  onChange={(event) => handleReleaseSourceTagChange(event.target.value)}
+                                >
+                                  {availableReleaseImageTags.map((tag) => (
+                                    <option key={tag} value={tag}>{tag}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="sitl-field">
+                                <FieldLabel label="Output repo" hint="Docker image repository to write after the save operation finishes." />
+                                <input
+                                  type="text"
+                                  aria-label="Output image repository"
+                                  value={imageReleaseForm.imageRepo}
+                                  onChange={(event) => handleReleaseFieldChange('imageRepo', event.target.value)}
+                                  placeholder="mavsdk-drone-show-sitl"
+                                />
+                              </label>
+                            <label className="sitl-field">
+                              <FieldLabel label="Output tag" hint="Docker image tag for the saved image, for example latest, v5.1, demo-20260414, or a short commit tag." />
+                                <input
+                                  type="text"
+                                  aria-label="Output Docker tag"
+                                  value={imageReleaseForm.versionTag || resolvedReleaseVersionTag}
+                                  onChange={(event) => handleReleaseFieldChange('versionTag', sanitizeTagValue(event.target.value, { fallback: '' }))}
+                                  placeholder={resolvedReleaseVersionTag}
+                                />
+                              </label>
+                            </div>
+
+                            <div className="sitl-toggle-row">
+                              <label className="sitl-toggle">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(imageReleaseForm.tagLatest)}
+                                  onChange={(event) => handleReleaseFieldChange('tagLatest', event.target.checked)}
+                                />
+                                <span>also tag latest</span>
+                              </label>
+                              <label className="sitl-toggle">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(imageReleaseForm.tagCommit)}
+                                  onChange={(event) => handleReleaseFieldChange('tagCommit', event.target.checked)}
+                                />
+                                <span>also tag current commit</span>
+                              </label>
+                              <label className="sitl-toggle">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(imageReleaseForm.exportArchive)}
+                                  onChange={(event) => handleReleaseFieldChange('exportArchive', event.target.checked)}
+                                />
+                                <span>export archive</span>
+                              </label>
+                              <label className="sitl-toggle">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(imageReleaseForm.compressArchive)}
+                                  onChange={(event) => handleReleaseFieldChange('compressArchive', event.target.checked)}
+                                  disabled={!imageReleaseForm.exportArchive}
+                                />
+                                <span>compress</span>
+                              </label>
+                            </div>
+
+                            <div className="sitl-inline-note sitl-inline-note--stacked">
+                              <div className="sitl-inline-note__row">
+                                <InfoHint
+                                  label="Archive export guidance"
+                                  content="Export and compression are optional and slower. Leave them off for the normal fast image-save path."
+                                />
+                                <span>
+                                  Optional archive path:{' '}
+                                  <code>{imageReleaseForm.outputDir || '.'}/{imageReleaseForm.archiveBasename || buildDefaultArchiveBasename(imageReleaseForm.imageRepo || releaseSourceSelection.repo)}.{imageReleaseForm.compressArchive ? '7z' : 'tar'}</code>
+                                </span>
+                              </div>
+                            </div>
+
+                            <details className="sitl-advanced-panel">
+                              <summary>Advanced</summary>
+                              <div className="sitl-form-grid sitl-form-grid--advanced">
+                                <label className="sitl-field">
+                                  <FieldLabel label="Repo URL" hint="Optional Git repo override baked into the saved image." />
+                                  <input
+                                    type="text"
+                                    aria-label="Image repo URL override"
+                                    value={imageReleaseForm.repoUrl}
+                                    onChange={(event) => handleReleaseFieldChange('repoUrl', event.target.value)}
+                                    placeholder="https://github.com/alireza787b/mavsdk_drone_show.git"
+                                  />
+                                </label>
+                                <label className="sitl-field">
+                                  <FieldLabel label="Branch" hint="Optional Git branch override baked into the saved image." />
+                                  <input
+                                    type="text"
+                                    aria-label="Image branch override"
+                                    value={imageReleaseForm.branch}
+                                    onChange={(event) => handleReleaseFieldChange('branch', event.target.value)}
+                                    placeholder="main"
+                                  />
+                                </label>
+                                <label className="sitl-field">
+                                  <FieldLabel label="Output dir" hint="Directory used when exporting an image archive." />
+                                  <input
+                                    type="text"
+                                    aria-label="Archive output directory"
+                                    value={imageReleaseForm.outputDir}
+                                    onChange={(event) => handleReleaseFieldChange('outputDir', event.target.value)}
+                                    placeholder="release_artifacts"
+                                    disabled={!imageReleaseForm.exportArchive}
+                                  />
+                                </label>
+                                <label className="sitl-field">
+                                  <FieldLabel label="Archive basename" hint="Archive file prefix used when exporting the image." />
+                                  <input
+                                    type="text"
+                                    aria-label="Archive basename"
+                                    value={imageReleaseForm.archiveBasename}
+                                    onChange={(event) => handleReleaseFieldChange('archiveBasename', sanitizeTagValue(event.target.value, { fallback: '' }))}
+                                    placeholder="mavsdk-drone-show-sitl-image"
+                                    disabled={!imageReleaseForm.exportArchive}
+                                  />
+                                </label>
+                              </div>
+                            </details>
+
+                            <div className="sitl-inline-actions">
+                              <button
+                                type="button"
+                                className="sitl-action-button sitl-action-button--primary"
+                                onClick={handleImageRelease}
+                                disabled={!dockerState?.daemon_reachable || releasingImage || images.length === 0}
+                              >
+                                <FaSave />
+                                <span>{releasingImage ? 'Saving…' : 'Save image'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="sitl-action-button"
+                                onClick={() => setImageReleaseExpanded(false)}
+                                disabled={releasingImage}
+                              >
+                                <FaTimes />
+                                <span>Close</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {images.length === 0 ? (
+                          <SitlEmptyState
+                            title="No SITL images detected"
+                            detail="Build or load an MDS SITL image on this host before trying to reconcile a fleet."
+                          />
+                        ) : (
+                          <div className="sitl-compact-list">
+                            {images.map((image) => (
+                              <article key={image.image_id} className="sitl-compact-row sitl-compact-row--static">
+                                <div className="sitl-compact-row__main">
+                                  <strong>{splitImageRef(image.primary_tag || image.image_id).repo || image.primary_tag || image.image_id}</strong>
+                                  <span>{image.branch || 'branch —'} · {image.commit || 'commit —'}</span>
+                                </div>
+                                <div className="sitl-compact-row__side">
+                                  <span className="sitl-badge" data-help="Tag">{splitImageRef(image.primary_tag || '').tag || 'untagged'}</span>
+                                  <small>{formatBytes(image.size_bytes)}</small>
+                                </div>
+                              </article>
+                            ))}
+                          </div>
+                        )}
+                        </>
+                      ) : null}
+                    </div>
+                  </section>
+                ) : null}
+
+                <div className="sitl-host-health">
+                  <div className="sitl-collapsible sitl-collapsible--tight">
+                    <button
+                      type="button"
+                      className="sitl-collapsible__toggle"
+                      onClick={() => setHostDetailsExpanded((current) => !current)}
+                      aria-expanded={hostDetailsExpanded}
+                    >
+                      <span>Host</span>
+                      <span className="sitl-inline-facts">
+                        {hostResourceState.badges.map((badge) => (
+                          <span key={`${badge.label}-${badge.value}`} className={`sitl-badge sitl-badge--${badge.tone || 'muted'}`}>
+                            {badge.label} {badge.value}
+                          </span>
+                        ))}
+                        {hostResourceState.warnings.length > 0 ? (
+                          <span className="sitl-badge sitl-badge--warning">
+                            <FaExclamationTriangle />
+                            <span>{hostResourceState.warnings.length}</span>
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                    {hostDetailsExpanded ? (
+                      <div className="sitl-host-details">
+                        {hostResourceState.warnings.length > 0 ? (
+                          <div className="sitl-inline-facts">
+                            {hostResourceState.warnings.map((warning) => (
+                              <span key={warning} className="sitl-badge sitl-badge--warning">
+                                <FaExclamationTriangle />
+                                <span>{warning}</span>
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                        <dl className="sitl-key-value-grid">
+                          {hostResourceState.detailRows.map((row) => (
+                            <div key={row.label}>
+                              <dt>{row.label}</dt>
+                              <dd>{row.value}</dd>
+                            </div>
+                          ))}
+                          <div>
+                            <dt>Portainer</dt>
+                            <dd>
+                              {portainerUrl ? (
+                                <a className="sitl-inline-link" href={portainerUrl} target="_blank" rel="noreferrer">
+                                  <FaLink />
+                                  <span>Open panel</span>
+                                </a>
+                              ) : host?.portainer_available ? 'Detected on this host' : 'Not detected'}
+                            </dd>
+                          </div>
+                        </dl>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
+              </div>
             </>
           ) : null}
         </>
@@ -2155,7 +2108,7 @@ function SitlControlPage() {
         onConfirm={handleConfirmDialog}
         busy={confirmBusy}
       />
-    </div>
+    </PageShell>
   );
 }
 

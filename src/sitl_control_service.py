@@ -101,7 +101,7 @@ def _resolve_host_startup_script_mode(env: dict[str, str] | None = None) -> tupl
         enabled = _env_flag(requested, False)
         return enabled, "host_override" if enabled else "image_baked"
 
-    effective_git_sync = _env_flag(env_map.get("MDS_SITL_GIT_SYNC"), True)
+    effective_git_sync = _env_flag(env_map.get("MDS_SITL_GIT_SYNC"), False)
     if effective_git_sync:
         return True, "host_override"
     return False, "image_baked"
@@ -155,8 +155,8 @@ class SitlControlService:
             defaults=SitlControlPolicyDefaults(
                 default_image=_default_sitl_image(),
                 default_network_name=os.environ.get("MDS_SITL_DOCKER_NETWORK", "drone-network"),
-                default_git_sync=_env_flag(os.environ.get("MDS_SITL_GIT_SYNC"), True),
-                default_requirements_sync=_env_flag(os.environ.get("MDS_SITL_REQUIREMENTS_SYNC"), True),
+                default_git_sync=_env_flag(os.environ.get("MDS_SITL_GIT_SYNC"), False),
+                default_requirements_sync=_env_flag(os.environ.get("MDS_SITL_REQUIREMENTS_SYNC"), False),
                 default_use_host_startup_script=use_host_startup_script,
                 default_startup_script_source=startup_script_source,
                 default_log_tail_lines=_DEFAULT_LOG_LIMIT,
@@ -471,7 +471,7 @@ class SitlControlService:
 
     def instance_action(self, request: SitlControlInstanceActionRequest) -> SitlControlOperationResponse:
         self._ensure_mutation_allowed(allow_cleanup_when_runtime_disabled=request.action == "remove")
-        action_label = "Restarting" if request.action == "restart" else "Removing"
+        action_label = {"restart": "Restarting", "stop": "Stopping", "remove": "Removing"}[request.action]
         operation = self._create_operation(
             operation_type=f"{request.action}_instances",
             summary=f"{action_label} {len(request.instance_names)} instance(s)",
@@ -732,9 +732,9 @@ class SitlControlService:
             pos_id_hint=pos_id_hint,
             git_repo_url=env.get("MDS_REPO_URL"),
             git_branch=env.get("MDS_BRANCH"),
-            git_sync_enabled=_env_flag(env.get("MDS_SITL_GIT_SYNC"), True) if "MDS_SITL_GIT_SYNC" in env else None,
+            git_sync_enabled=_env_flag(env.get("MDS_SITL_GIT_SYNC"), False) if "MDS_SITL_GIT_SYNC" in env else None,
             requirements_sync_enabled=(
-                _env_flag(env.get("MDS_SITL_REQUIREMENTS_SYNC"), True)
+                _env_flag(env.get("MDS_SITL_REQUIREMENTS_SYNC"), False)
                 if "MDS_SITL_REQUIREMENTS_SYNC" in env
                 else None
             ),
@@ -907,12 +907,12 @@ class SitlControlService:
         git_sync_enabled = (
             request.git_sync_enabled
             if request.git_sync_enabled is not None
-            else _env_flag(env.get("MDS_SITL_GIT_SYNC"), True)
+            else _env_flag(env.get("MDS_SITL_GIT_SYNC"), False)
         )
         requirements_sync_enabled = (
             request.requirements_sync_enabled
             if request.requirements_sync_enabled is not None
-            else _env_flag(env.get("MDS_SITL_REQUIREMENTS_SYNC"), True)
+            else _env_flag(env.get("MDS_SITL_REQUIREMENTS_SYNC"), False)
         )
         env["MDS_SITL_GIT_SYNC"] = "true" if git_sync_enabled else "false"
         env["MDS_SITL_REQUIREMENTS_SYNC"] = "true" if requirements_sync_enabled else "false"
@@ -1456,6 +1456,9 @@ class SitlControlService:
                     container.restart()
                     if hasattr(container, "reload"):
                         container.reload()
+                elif action == "stop":
+                    self._append_operation_log(operation_id, f"Stopping {instance_name}")
+                    container.stop()
                 elif action == "remove":
                     self._append_operation_log(operation_id, f"Removing {instance_name}")
                     container.remove(force=True)
@@ -1477,7 +1480,7 @@ class SitlControlService:
         finally:
             self._close_client(client)
 
-        verb = "Restarted" if action == "restart" else "Removed"
+        verb = {"restart": "Restarted", "stop": "Stopped", "remove": "Removed"}[action]
         detail = f"{verb} {len(completed)} instance(s)."
         if len(completed) != len(instance_names):
             detail = f"{detail} Requested {len(instance_names)}."

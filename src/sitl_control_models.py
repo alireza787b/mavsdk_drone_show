@@ -221,7 +221,7 @@ class SitlControlCreateInstanceRequest(BaseModel):
 class SitlControlInstanceActionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["restart", "remove"]
+    action: Literal["restart", "stop", "remove"]
     instance_names: List[str] = Field(..., min_length=1, description="Container names to act on")
 
     @field_validator("instance_names", mode="before")

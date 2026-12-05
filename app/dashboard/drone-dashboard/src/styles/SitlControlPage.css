@@ -1,9 +1,58 @@
 .sitl-control-page {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
-  padding: 1.25rem;
+  gap: var(--space-4, 1rem);
+  min-width: 0;
   color: var(--color-text-primary);
+}
+
+.sitl-launch-strip,
+.sitl-operation-receipt,
+.sitl-mode-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .75rem 0;
+}
+
+.sitl-operation-receipt {
+  border-block: 1px solid var(--color-border-primary);
+  padding-inline-start: .75rem;
+  border-inline-start: 3px solid var(--color-primary);
+}
+
+.sitl-operation-receipt--failed {
+  border-inline-start-color: var(--color-danger-dark);
+}
+
+.sitl-operation-receipt span {
+  flex: 1 1 16rem;
+  overflow-wrap: anywhere;
+}
+
+.sitl-image-status {
+  min-width: 0;
+  display: grid;
+  gap: .2rem;
+  overflow-wrap: anywhere;
+}
+
+.sitl-image-status span,
+.sitl-telemetry-pending {
+  color: var(--color-text-secondary);
+  font-size: .85rem;
+}
+
+.sitl-telemetry-live {
+  color: var(--color-success-dark);
+  font-size: .85rem;
+}
+
+.sitl-secondary {
+  display: grid;
+  gap: .75rem;
 }
 
 .sitl-control-page *,
@@ -41,7 +90,8 @@
   align-items: center;
   gap: 0.5rem;
   border: 1px solid var(--color-border-primary);
-  border-radius: 999px;
+  border-radius: 4px;
+  min-height: 2.75rem;
   background: var(--color-surface-raised);
   color: var(--color-text-primary);
   padding: 0.55rem 0.9rem;
@@ -159,7 +209,7 @@
   gap: 0.55rem;
   min-width: min(100%, 15rem);
   border: 1px solid var(--color-border-primary);
-  border-radius: 14px;
+  border-radius: 4px;
   background: var(--color-surface-raised);
   padding: 0.45rem 0.7rem;
 }
@@ -191,14 +241,14 @@
   gap: 0.85rem;
   width: 100%;
   border: 1px solid var(--color-border-primary);
-  border-radius: 16px;
+  border-radius: 4px;
   background: var(--color-surface-raised);
   padding: 0.85rem;
 }
 
 .sitl-inline-note-banner {
   margin-top: 0.85rem;
-  border-radius: 14px;
+  border-radius: 4px;
   width: 100%;
   line-height: 1.45;
 }
@@ -216,7 +266,6 @@
   gap: 0.5rem;
 }
 
-.sitl-summary-grid,
 .sitl-host-grid,
 .sitl-card-grid {
   display: grid;
@@ -224,22 +273,13 @@
   gap: 0.9rem;
 }
 
-.sitl-summary-card,
 .sitl-entity-card,
 .sitl-reconcile-card,
 .sitl-instance-detail,
 .sitl-empty-state {
   border: 1px solid var(--color-border-primary);
-  border-radius: 18px;
+  border-radius: 4px;
   background: var(--color-surface-raised);
-  box-shadow: 0 12px 28px var(--color-border-light);
-}
-
-.sitl-summary-card {
-  display: flex;
-  gap: 0.9rem;
-  padding: 1rem;
-  align-items: center;
 }
 
 .sitl-reconcile-card {
@@ -249,51 +289,11 @@
   padding: 1rem;
 }
 
-.sitl-summary-card__icon {
-  width: 2.5rem;
-  height: 2.5rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 14px;
-  background: var(--color-primary-light);
-  color: var(--color-primary);
-  flex-shrink: 0;
-}
-
-.sitl-summary-card__body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-}
-
-.sitl-summary-card__body span,
 .sitl-entity-card__meta span,
 .sitl-empty-state span,
 .sitl-log-panel__loading,
 .sitl-key-value-grid dt {
   color: var(--color-text-secondary);
-}
-
-.sitl-summary-card__body strong {
-  font-size: 1rem;
-}
-
-.sitl-summary-card__body small {
-  display: block;
-  line-height: 1.35;
-  word-break: break-word;
-}
-
-.sitl-summary-card--good .sitl-summary-card__icon {
-  background: var(--color-success-light);
-  color: var(--color-success);
-}
-
-.sitl-summary-card--warning .sitl-summary-card__icon {
-  background: var(--color-warning-light);
-  color: var(--color-warning-dark);
 }
 
 .sitl-form-grid {
@@ -416,7 +416,7 @@
 
 .sitl-collapsible {
   border: 1px solid var(--color-border-primary);
-  border-radius: 18px;
+  border-radius: 4px;
   background: var(--color-surface-raised);
   padding: 0.85rem 1rem;
 }
@@ -478,7 +478,7 @@
   width: 100%;
   padding: 0.8rem 0.95rem;
   border: 1px solid var(--color-border-primary);
-  border-radius: 16px;
+  border-radius: 4px;
   background: var(--color-surface-raised);
   text-align: left;
   cursor: pointer;
@@ -678,7 +678,7 @@
   min-height: 220px;
   max-height: 420px;
   overflow: auto;
-  border-radius: 14px;
+  border-radius: 4px;
   background: var(--color-surface-raised);
   padding: 0.85rem;
 }
@@ -704,7 +704,7 @@
 
 .sitl-loading-shell__pulse {
   height: 92px;
-  border-radius: 18px;
+  border-radius: 4px;
   background: linear-gradient(
     90deg,
     var(--color-border-light),
@@ -750,10 +750,6 @@
 }
 
 @media (max-width: 760px) {
-  .sitl-control-page {
-    padding: 1rem;
-  }
-
   .sitl-section-header {
     flex-direction: column;
   }
