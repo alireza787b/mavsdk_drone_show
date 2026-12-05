@@ -468,6 +468,16 @@
   gap: var(--spacing-base);
 }
 
+.operator-console .environments-page__review > details > summary {
+  display: list-item;
+  list-style: disclosure-closed inside;
+  padding-block: var(--spacing-sm);
+}
+
+.operator-console .environments-page__review > details[open] > summary {
+  list-style-type: disclosure-open;
+}
+
 .environments-page__review section {
   border-top: var(--operator-card-border);
   padding-top: var(--spacing-sm);
