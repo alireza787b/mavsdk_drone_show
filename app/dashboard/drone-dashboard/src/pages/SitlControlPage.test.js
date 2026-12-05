@@ -200,6 +200,15 @@ describe('SitlControlPage', () => {
     expect(screen.queryByText('Waiting for readiness')).not.toBeInTheDocument();
   });
 
+  test('accepts a loaded image when the station uses one of its other tags', async () => {
+    const { images } = await getSitlControlImages();
+    getSitlControlImages.mockResolvedValue({
+      images: [{ ...images[0], primary_tag: 'mavsdk-drone-show-sitl:v5' }],
+    });
+    render(<SitlControlPage />);
+    expect(await screen.findByRole('button', { name: 'Add aircraft' })).toBeEnabled();
+  });
+
   test('toggles instance detail open and closed and loads logs only when selected', async () => {
     render(<SitlControlPage />);
 

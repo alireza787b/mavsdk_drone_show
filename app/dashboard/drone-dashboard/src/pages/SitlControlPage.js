@@ -677,13 +677,7 @@ function SitlControlPage() {
     imageCatalog.find((item) => item.repo === resolvedImageSelection.repo)?.tags || []
   ), [imageCatalog, resolvedImageSelection.repo]);
 
-  const selectedImageSummary = useMemo(() => {
-    const selectedRef = imageRef;
-    return images.find((image) => (image.primary_tag || '') === selectedRef)
-      || images.find((image) => splitImageRef(image.primary_tag || '').repo === resolvedImageSelection.repo
-        && splitImageRef(image.primary_tag || '').tag === resolvedImageSelection.tag)
-      || null;
-  }, [images, imageRef, resolvedImageSelection.repo, resolvedImageSelection.tag]);
+  const selectedImageSummary = images.find(image => image.primary_tag === imageRef || image.repo_tags?.includes(imageRef));
 
   const filteredInstances = useMemo(() => {
     const query = instanceQuery.trim().toLowerCase();
@@ -1306,7 +1300,6 @@ function SitlControlPage() {
       className="sitl-control-page"
       title="SITL Control"
       icon={<FaDocker />}
-      docsRoute="/sitl-control"
       status={policy && (
         <StatusBadge tone={simModeEnabled ? 'info' : 'neutral'}>
           {simModeEnabled ? 'SITL' : 'REAL'}
