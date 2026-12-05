@@ -769,6 +769,10 @@ parse_arguments() {
     done
 }
 
+listening_pids() {
+    lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null || true
+}
+
 stop_services() {
     local stopped=false
     local port=""
@@ -784,7 +788,7 @@ stop_services() {
 
     if command -v lsof >/dev/null 2>&1; then
         for port in "$DEV_GCS_PORT" "$DEV_REACT_PORT"; do
-            pids="$(lsof -ti "tcp:${port}" 2>/dev/null || true)"
+            pids="$(listening_pids "$port")"
             if [[ -n "$pids" ]]; then
                 log_info "Stopping process(es) on port $port: $pids"
                 # shellcheck disable=SC2086
@@ -824,14 +828,15 @@ check_command_installed() {
 check_and_kill_port() {
     local port="$1"
     check_command_installed "lsof" "lsof"
-    local pids=$(lsof -t -i :"$port" 2>/dev/null || true)
+    local pids
+    pids="$(listening_pids "$port")"
     if [[ -n "$pids" ]]; then
         log_warn "Port $port is in use. Sending SIGTERM to processes: $pids"
         echo "$pids" | xargs -r kill
         sleep 2
 
         local remaining
-        remaining=$(lsof -t -i :"$port" 2>/dev/null || true)
+        remaining="$(listening_pids "$port")"
         if [[ -n "$remaining" ]]; then
             log_warn "Port $port is still busy. Escalating to SIGKILL: $remaining"
             echo "$remaining" | xargs -r kill -9

@@ -702,6 +702,21 @@ def test_dashboard_start_uses_canonical_runtime_mode_and_health_path():
     assert main_text.index("prepare_react_runtime") < main_text.index("start_services_in_tmux")
 
 
+def test_gcs_launcher_port_cleanup_excludes_ssh_tunnel_clients():
+    launcher = (REPO_ROOT / "app/linux_dashboard_start.sh").read_text()
+    helpers = launcher.split("listening_pids() {", 1)[1].split("load_virtualenv() {", 1)[0]
+    result = run_bash(f'''
+        set -eu
+        listening_pids() {{{helpers}
+        lsof() {{
+            [[ "$*" == "-nP -t -iTCP:5030 -sTCP:LISTEN" ]] || {{ printf '%s\\n' 111 222; return; }}
+            printf '%s\\n' 111
+        }}
+        [[ "$(listening_pids 5030)" == "111" ]]
+    ''')
+    assert result.returncode == 0, result.stderr
+
+
 def test_release_workflow_retains_exact_dashboard_build_artifact():
     workflow_text = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(
         encoding="utf-8"
