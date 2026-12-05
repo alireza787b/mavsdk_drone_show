@@ -306,6 +306,14 @@ Otherwise, make the best technical decision, document it, and continue.
   - `GEMINI.md`
 - Human-facing docs should link to agent instructions minimally, not duplicate them
 
+## Modernization handoff
+
+- Define one operator outcome for the slice. Record the source commit, the failing case, the fix and the smallest check that proves the outcome. Reopen a closed rehearsal when its inputs or behavior change.
+- Use the existing [frontend design system](docs/guides/frontend-design-system.md). Give the primary action a short label and a familiar icon. Keep essential consequences visible at confirmation. Put secondary detail behind a tap or keyboard-accessible control. Use one brief confirmation after a verified save or restore.
+- For a changed administrative workflow, exercise the normal entry point, an interrupted or conflicting operation where relevant, and the final state seen by the operator. Capture representative narrow and desktop screens. Verify persisted data independently of the visible feedback.
+- Pin all dependency inputs to the reviewed revision. Label the tested artifact, supplied fixtures, omitted services and the checks actually run. Save new evidence separately from earlier results.
+- Keep one current work order. Record local and published revisions separately. At periodic independent reviews, compare the code, operator-visible result and evidence against the same criteria regardless of model.
+
 ## Expected Output at Phase End
 
 At the end of a substantial phase, provide:

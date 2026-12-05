@@ -7073,7 +7073,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "4c6813be5fce22c8aef42866213f32578cccf0f9702fa8a850d388e9076775da",
+      "content_hash": "95bb57ba22f70c8ae74c95da0e2b01443bc753d1ddba9015b1c5ae518057f3b6",
       "heading": "Export or restore",
       "id": "mds.project_setup:005-01-export-or-restore",
       "links": [],
@@ -7086,7 +7086,7 @@
         "project",
         "configuration"
       ],
-      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\nAfter a restore, open **Design / Setup** in **Drone Show** or **Custom Show** to review that saved design. In **Station copy**, compare the project and station, then choose **Install on station** to change what **Operate** shows on this GCS. Each format has its own previous copy to restore. [Standard show walkthrough](../features/drone-show.md#save-or-restore-a-standard-project-show) · [Custom Show walkthrough](../features/drone-show.md#save-or-transfer-a-custom-path)\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThe restore review labels the scope **Ground station project**. **Aircraft definitions** counts the saved records. **Aircraft readback · Unverified** identifies the limit of this review.\n\nIf the backup includes authored PX4 parameter profiles, the restore review shows their count. Open **PX4 Params → Profiles** on the destination to inspect the restored collection. [Transfer a single profile](px4-parameter-operator.md#save-or-transfer-a-project-profile)",
+      "text": "## Export or restore\n\n1. In Mission Config open **Backup → Export backup** to save the current project ZIP.\n2. On the destination station choose **Backup → Choose backup ZIP**. Review the file, aircraft count and the setup it will replace. Choose **Restore**. A brief confirmation names the project that opened. Cancelling the review keeps the current setup.\n3. To undo a restore, open **Backup → Restore previous setup** and confirm. If the network drops during restore, **Check saved setup** checks the original receipt and selection. Reopen Mission Config to see the station’s current roster.\n\nAfter a restore, open **Design / Setup** in **Drone Show** or **Custom Show** to review that saved design. In **Station copy**, compare the project and station, then choose **Install on station** to change what **Operate** shows on this GCS. Each format has its own previous copy to restore. [Standard show walkthrough](../features/drone-show.md#save-or-restore-a-standard-project-show) · [Custom Show walkthrough](../features/drone-show.md#save-or-transfer-a-custom-path)\n\n![Reviewed backup replacement](../assets/operator-workspaces/project-setup-import.png)\n\nThe restore review labels the scope **Ground station project**. **Aircraft definitions** counts the saved records. **Aircraft readback · Unverified** identifies the limit of this review.\n\nIf the backup includes authored PX4 parameter profiles, the restore review shows their count. Open **PX4 Params → Profiles** on the destination to inspect the restored collection. [Transfer a single profile](px4-parameter-operator.md#save-or-transfer-a-project-profile)",
       "title": "Mission Config"
     },
     {
@@ -18718,7 +18718,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 10,
-      "content_hash": "746c101b34595e1f1d15b4d8a1e13e04201ebda2285ffe0d797c499172e71c93",
+      "content_hash": "94582fa6f3424cfa772835454eaaa1e272b605b9c13bf8d150fbcf9ce741b9a3",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",

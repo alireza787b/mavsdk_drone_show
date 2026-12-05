@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Mission Config briefly names the project opened after a confirmed backup restore or recovery.
+
 - Project backup and show-copy reviews identify the ground-station scope and unverified aircraft copies.
 
 - Fleet Ops reports the requested and running management dashboard versions. Interrupted Wi-Fi and MAVLink dashboard upgrades remain pending for retry.

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'react-toastify';
 import { FaFileImport, FaSatelliteDish } from 'react-icons/fa';
 import {
   buildGcsUrl,
@@ -92,11 +93,14 @@ export default function ProjectSetup({ mode, aircraftId, onStation }) {
     if (active.current) setPending(job);
   }
   const reloadWorkspace = useCallback(() => setReload(count => count + 1), []);
-  function finish(data) {
+  function finish(data, selectedId) {
     remember(null);
     if (active.current) {
       setWorkspace(data);
       setRestore(false);
+      if (selectedId && data.project?.project_id === selectedId) {
+        toast.success(`Opened ${data.project.name}`, { role: 'status' });
+      }
       setNotice('');
       setCandidate('');
     }
@@ -120,7 +124,7 @@ export default function ProjectSetup({ mode, aircraftId, onStation }) {
       if (recovery) {
         const current = checkedWorkspace(await getCurrentProject(), mode);
         if (current.project?.project_id === job.id) {
-          finish(current);
+          finish(current, job.id);
           return true;
         }
         if (current.etag !== job.tag) {
@@ -141,7 +145,7 @@ export default function ProjectSetup({ mode, aircraftId, onStation }) {
       if (!active.current) return false;
       const selected = checkedWorkspace(await selectCurrentProject(job.id, job.tag, job.candidateTag), mode);
       if (selected.project?.project_id !== job.id) throw new Error('Unconfirmed restore');
-      finish(selected);
+      finish(selected, job.id);
       return true;
     } catch (error) {
       if (!active.current) return false;

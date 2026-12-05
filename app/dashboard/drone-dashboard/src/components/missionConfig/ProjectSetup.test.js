@@ -1,5 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'react-toastify';
 import { MemoryRouter } from 'react-router-dom';
 import ProjectSetup from './ProjectSetup';
 import {
@@ -8,6 +9,7 @@ import {
   saveProjectConfiguration,
 } from '../../services/gcsApiService';
 
+jest.mock('react-toastify', () => ({ toast: { success: jest.fn() } }));
 jest.mock('../../services/gcsApiService', () => ({
   PROJECT_TRANSFER_LIMIT_MIB: jest.requireActual('../../services/gcsApiService').PROJECT_TRANSFER_LIMIT_MIB,
   GCS_ROUTE_KEYS: { projectLibrary: 'projectLibrary', originShowSlots: 'originShowSlots' },
@@ -483,6 +485,7 @@ it('previews a backup without writing, and restores using the reviewed file and 
   fireEvent.click(dialog.getByRole('button',{name:'Restore'}));
   await waitFor(()=>expect(selectCurrentProject).toHaveBeenCalledWith(importProjectCopy.mock.calls[0][0],workspace.etag,backupTag));
   expect(importProjectCopy).toHaveBeenCalledWith(expect.any(String),file,stationDigest);
+  expect(toast.success).toHaveBeenCalledWith('Opened Campus', { role: 'status' });
 });
 
 it('recovers a staged backup after reload using the same digest and original station tag',async()=>{
@@ -501,6 +504,7 @@ it('recovers a staged backup after reload using the same digest and original sta
   expect(dialog.queryByText('Swarm Trajectory')).not.toBeInTheDocument();
   fireEvent.click(dialog.getByRole('button',{name:'Restore'}));
   await screen.findByRole('dialog',{name:'Pending setup'});
+  expect(toast.success).not.toHaveBeenCalled();
   unmount();
   editor();
   dialog=within(await screen.findByRole('dialog',{name:'Pending setup'}));
@@ -509,6 +513,7 @@ it('recovers a staged backup after reload using the same digest and original sta
   expect(getProjectImport).toHaveBeenCalledWith(importId,stationDigest);
   expect(importProjectCopy).toHaveBeenCalledTimes(1);
   expect(window.sessionStorage.length).toBe(0);
+  expect(toast.success).toHaveBeenCalledWith('Opened Source', { role: 'status' });
 });
 
 it('never reselects an interrupted restore over a newer station edit',async()=>{
@@ -518,6 +523,7 @@ it('never reselects an interrupted restore over a newer station edit',async()=>{
   const dialog=within(await screen.findByRole('dialog',{name:'Pending setup'}));
   fireEvent.click(dialog.getByRole('button',{name:'Check saved setup'}));
   expect(await screen.findByText(/Mission Config changed/)).toBeVisible();
+  expect(toast.success).not.toHaveBeenCalled();
   expect(selectCurrentProject).not.toHaveBeenCalled();
   expect(getProjectImport).not.toHaveBeenCalled();
 });
@@ -534,6 +540,7 @@ it('restores the previous setup only after reviewing the replacement', async()=>
   expect(selectCurrentProject).not.toHaveBeenCalled();
   fireEvent.click(dialog.getByRole('button',{name:'Restore'}));
   await waitFor(()=>expect(selectCurrentProject).toHaveBeenCalledWith('older',workspace.etag,previous.etag));
+  expect(toast.success).toHaveBeenCalledWith('Opened Previous setup', { role: 'status' });
   expect(importProjectCopy).not.toHaveBeenCalled();
 });
 
