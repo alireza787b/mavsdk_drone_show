@@ -385,6 +385,15 @@ def verify_machine_credential(
     return dict(claims)
 
 
+def session_ttl_readback() -> tuple[int, str]:
+    """Return the session lifetime in hours and its effective source."""
+    try:
+        hours = int(os.environ["MDS_AUTH_SESSION_TTL_HOURS"])
+    except (KeyError, ValueError):
+        return 12, "default"
+    return max(1, min(hours, 24 * 30)), "process"
+
+
 @dataclass(frozen=True)
 class AuthSettings:
     dashboard_auth_enabled: bool
@@ -401,12 +410,6 @@ class AuthSettings:
 
     @classmethod
     def from_env(cls) -> "AuthSettings":
-        ttl_raw = os.environ.get("MDS_AUTH_SESSION_TTL_HOURS", "12")
-        try:
-            ttl_hours = max(1, min(int(ttl_raw), 24 * 30))
-        except ValueError:
-            ttl_hours = 12
-
         def _split_csv(name: str) -> tuple[str, ...]:
             raw = os.environ.get(name, "")
             return tuple(part.strip() for part in raw.split(",") if part.strip())
@@ -418,7 +421,7 @@ class AuthSettings:
             tokens_file=Path(os.environ.get("MDS_API_TOKENS_FILE", str(DEFAULT_TOKENS_FILE))),
             session_secret_file=Path(os.environ.get("MDS_AUTH_SESSION_SECRET_FILE", str(DEFAULT_SESSION_SECRET_FILE))),
             csrf_secret_file=Path(os.environ.get("MDS_AUTH_CSRF_SECRET_FILE", str(DEFAULT_CSRF_SECRET_FILE))),
-            session_ttl_hours=ttl_hours,
+            session_ttl_hours=session_ttl_readback()[0],
             secure_cookies=parse_bool(os.environ.get("MDS_AUTH_SECURE_COOKIES"), default=False),
             csrf_enabled=parse_bool(os.environ.get("MDS_AUTH_CSRF_ENABLED"), default=True),
             allowed_cidrs=_split_csv("MDS_AUTH_ALLOWED_CIDRS"),

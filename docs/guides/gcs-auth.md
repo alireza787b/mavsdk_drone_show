@@ -54,7 +54,8 @@ through the dashboard, API payloads, Docker images, or git-tracked files.
 
 In **Settings → Ground station**, open **Sign-in duration (hours)** to review
 and save a whole number from 1 to 720 (default 12). The editor shows the saved
-value and the duration currently used by authentication. Restart the station
+value and the duration currently used by authentication. A running value marked
+`default` means the service inherited 12 hours or fell back to it after an invalid value. Restart the station
 to apply a saved change. A shorter running duration also expires existing
 sessions whose age exceeds that duration. The receiving station retains this
 policy, its accounts and signing keys when a project backup is restored.
@@ -330,7 +331,8 @@ Manage network access restrictions and proxy trust in the deployment's network
 and reverse-proxy configuration. The historical reserved settings
 `MDS_AUTH_ALLOWED_CIDRS` and `MDS_AUTH_TRUSTED_PROXY_CIDRS` are retained for
 compatibility. They have no enforcement behavior in this release. Settings
-reports configured reserved values and omits them from new station profiles.
+shows one notice if either the saved file or the running service still contains a
+configured list. New station profiles omit both settings.
 
 For public HTTPS/domain deployments, put MDS behind a maintained reverse proxy
 such as Caddy or nginx and set:

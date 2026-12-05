@@ -689,6 +689,8 @@ def test_gcs_retained_setting_is_informational(monkeypatch, tmp_path, legacy_val
 
 def test_reserved_auth_settings_are_not_editable(monkeypatch, tmp_path):
     keys = ("MDS_AUTH_ALLOWED_CIDRS", "MDS_AUTH_TRUSTED_PROXY_CIDRS")
+    for key in keys:
+        monkeypatch.delenv(key, raising=False)
     file = tmp_path / "gcs.env"
     original = "\n".join(f"{key}=192.0.2.0/24" for key in keys) + "\n"
     file.write_text(original)
@@ -708,6 +710,13 @@ def test_reserved_auth_settings_are_not_editable(monkeypatch, tmp_path):
                 assert response.status_code == 422
         assert file.read_text() == original
         file.write_text("\n".join(f"{key}=" for key in keys) + "\n")
+        assert client.get(endpoint).json()["warnings"] == []
+        for key in keys:
+            with monkeypatch.context() as running:
+                running.setenv(key, "192.0.2.0/24")
+                warnings = client.get(endpoint).json()["warnings"]
+                assert warnings == data["warnings"]
+                assert "192.0.2.0/24" not in warnings[0]
         assert client.get(endpoint).json()["warnings"] == []
 
 
@@ -1083,10 +1092,13 @@ def test_sign_in_duration_review_and_running_readback(monkeypatch, tmp_path):
         assert new_revision != revision
         stale = client.put(url, json=dict(updates={key: 8}, expected_revision=revision))
         assert stale.status_code == 409 and config.read_text() == f"# Existing station\n{key}=7\n"
-        monkeypatch.setenv(key, "7")
-        assert read()[0]["effective_value"] == "7"
+        for raw, expected in (("7", ("7", "process")), ("12", ("12", "process")), ("invalid", ("12", "default"))):
+            monkeypatch.setenv(key, raw)
+            row, _ = read()
+            assert (row["effective_value"], row["effective_source"]) == expected
         monkeypatch.delenv(key)
-        assert read()[0]["effective_value"] == "12"
+        row, _ = read()
+        assert (row["effective_value"], row["effective_source"]) == ("12", "default")
 
 
 def test_stale_station_reviews_never_write_across_file_mode_or_station_changes(monkeypatch, tmp_path):
