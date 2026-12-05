@@ -269,42 +269,43 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
       return;
     }
 
-    const startedAt = Date.now();
-    const initialDelayMs = Math.max(Number(payload.restart_delay_ms || 0), 2000) + 2500;
-    const normalizedTargetMode = String(targetMode || effectiveConfiguredMode || '').trim().toLowerCase();
     setNotice(null);
     setRestartWatch({
-      targetMode: normalizedTargetMode,
-      message: payload.message || 'GCS restart scheduled. Waiting for the launcher to return healthy.',
+      targetMode: String(targetMode || effectiveConfiguredMode || '').trim().toLowerCase(),
+      firstCheckMs: Math.max(Number(payload.restart_delay_ms || 0), 2000) + 2500,
     });
+  };
+
+  useEffect(() => {
+    if (!restartWatch || restartWatch.timedOut) return undefined;
+    const startedAt = Date.now();
+    let timer;
+    let stopped = false;
 
     const poll = async () => {
       try {
         const response = await fetchGcsResource(GCS_ROUTE_KEYS.systemRuntimeStatus, { timeout: 4500 });
         const runningMode = String(response?.data?.mode || '').trim().toLowerCase();
-        if (!normalizedTargetMode || runningMode === normalizedTargetMode) {
-          if (typeof window.location?.reload === 'function') {
-            window.location.reload();
-          }
+        if (stopped) return;
+        if (runningMode && (!restartWatch.targetMode || runningMode === restartWatch.targetMode)) {
+          window.location.reload();
           return;
         }
       } catch (error) {
         // Expected while the launcher recycles the API process.
       }
 
-      if (Date.now() - startedAt < 120000) {
-        window.setTimeout(poll, 2500);
-        return;
+      if (stopped) return;
+      if (Date.now() - startedAt >= 120000) {
+        setRestartWatch({ ...restartWatch, timedOut: true });
+      } else {
+        timer = window.setTimeout(poll, 2500);
       }
-
-      setRestartWatch((current) => current ? {
-        ...current,
-        message: 'GCS restart is taking longer than expected. Keep this page open or refresh after backend health returns.',
-      } : current);
     };
 
-    window.setTimeout(poll, initialDelayMs);
-  };
+    timer = window.setTimeout(poll, restartWatch.firstCheckMs);
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [restartWatch]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -478,7 +479,16 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
         </OperatorNotice>
       ) : null}
 
-      {restartWatch ? (
+      {restartWatch?.timedOut ? (
+        <OperatorNotice tone="warning" title="Restart unconfirmed" action={(
+          <button type="button" className="runtime-admin-page__action-btn"
+            onClick={() => setRestartWatch({ targetMode: restartWatch.targetMode, firstCheckMs: 0 })}>
+            <FaRedoAlt aria-hidden="true" /> Check again
+          </button>
+        )}>
+          The station hasn’t confirmed the new runtime yet.
+        </OperatorNotice>
+      ) : restartWatch ? (
         <OperatorNotice tone="info" title="GCS reconnecting" icon={<FaRedoAlt />}>
           <span>{restartWatch.targetMode ? `Waiting for ${restartWatch.targetMode.toUpperCase()}` : 'Waiting for the station'}</span>
           <progress className="operator-progress" aria-label="Station reconnecting" />

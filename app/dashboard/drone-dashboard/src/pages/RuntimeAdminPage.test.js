@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const mockSaveGcsConfigResponse = jest.fn();
@@ -354,6 +354,31 @@ describe('RuntimeAdminPage', () => {
     await waitFor(() => {
       expect(screen.getByRole('progressbar', { name: 'Station reconnecting' })).toBeVisible();
     });
+  });
+
+  test('presents a status retry when the station restart remains unconfirmed', async () => {
+    jest.useFakeTimers();
+    try {
+      mockSaveGcsConfigResponse.mockResolvedValue({ data: {
+        success: true, configured_mode: 'sitl', restart_required: true,
+      } });
+      mockApplyGcsConfigResponse.mockResolvedValue({ data: {
+        status: 'scheduled', scheduled: true, target_mode: 'sitl',
+      } });
+      render(<MemoryRouter future={routerFuture}>
+        <RuntimeAdminPage runtimeOverride={baseRuntimeStatus} gitInfoOverride={baseGitInfo} />
+      </MemoryRouter>);
+      fireEvent.click(screen.getByRole('button', { name: 'Set runtime mode to SITL' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Apply runtime changes and restart GCS' }));
+      expect(await screen.findByRole('progressbar', { name: 'Station reconnecting' })).toBeVisible();
+      await act(async () => { jest.advanceTimersByTime(125000); });
+      expect(screen.getByText('Restart unconfirmed')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      expect(screen.getByRole('progressbar', { name: 'Station reconnecting' })).toBeVisible();
+      expect(mockApplyGcsConfigResponse).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('warns when switching toward REAL while local SITL containers still exist', () => {
