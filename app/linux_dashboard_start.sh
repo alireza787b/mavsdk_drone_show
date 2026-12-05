@@ -1440,6 +1440,11 @@ prepare_react_runtime() {
         elif [[ "$FORCE_REBUILD" == "true" ]]; then
             options+=(--force)
         fi
+        if [[ "$REQUIRE_PREBUILT_DASHBOARD" != "true" ]] &&
+           { [[ "$FORCE_REBUILD" == "true" ]] ||
+             ! python3 -B "$PROJECT_ROOT/tools/managed_dashboard.py" locate >/dev/null 2>&1; }; then
+            ensure_nodejs_in_path
+        fi
         BUILD_DIR="$(python3 -B "$PROJECT_ROOT/tools/managed_dashboard.py" prepare "${options[@]}")" || return 1
         log_success "Using managed dashboard at $BUILD_DIR"
         return 0
