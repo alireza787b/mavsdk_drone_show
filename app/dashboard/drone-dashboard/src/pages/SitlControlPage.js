@@ -1,18 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  FaChevronDown,
+  FaCube,
   FaDocker,
   FaExclamationTriangle,
   FaLayerGroup,
   FaLink,
+  FaListAlt,
   FaPlay,
   FaPlus,
   FaRedoAlt,
   FaSave,
   FaSearch,
   FaStop,
+  FaServer,
+  FaSignal,
   FaSyncAlt,
   FaTimes,
 } from 'react-icons/fa';
+import { TbDrone } from 'react-icons/tb';
+import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import InfoHint from '../components/InfoHint';
 import { ConfirmDialog, EmptyState, OperatorNotice, PageShell, StatusBadge } from '../components/ui';
@@ -186,7 +193,7 @@ function SectionHeader({ title, detail = '', action = null }) {
     <div className="sitl-section-header">
       <div>
         <h2>{title}</h2>
-        {detail ? <p>{detail}</p> : null}
+        {detail ? <div className="sitl-section-header__detail">{detail}</div> : null}
       </div>
       {action}
     </div>
@@ -1294,6 +1301,8 @@ function SitlControlPage() {
     !trackedOperation || !TERMINAL_OPERATION_STATES.has(trackedOperation.status)
   ));
   const imagePrepared = Boolean(selectedImageSummary);
+  const liveCount = simModeEnabled ? instances.filter(instance => instance.state === 'running'
+    && aircraftById.get(normalizeComparableId(instance.hw_id))?.current).length : 0;
 
   return (
     <PageShell
@@ -1306,10 +1315,10 @@ function SitlControlPage() {
         </StatusBadge>
       )}
       actions={(
-        <button type="button" className="sitl-action-button" onClick={handleRefresh}
+        <button type="button" className="sitl-action-button sitl-refresh" onClick={handleRefresh}
           disabled={loading || refreshing} aria-label="Refresh SITL inventory">
           <FaRedoAlt aria-hidden="true" />
-          <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
+          <span className="sitl-refresh__label">{refreshing ? 'Refreshing…' : 'Refresh'}</span>
         </button>
       )}
     >
@@ -1327,7 +1336,7 @@ function SitlControlPage() {
             {inventoryError}
           </OperatorNotice>}
           {cleanupOnlyMode && <div className="sitl-mode-strip">
-            <span>Cleanup only</span><a href="/runtime-admin">Switch mode</a>
+            <span>Cleanup only</span><Link to="/runtime-admin">Switch mode</Link>
           </div>}
           {simModeEnabled && !inventoryError && !dockerReady && (
             <OperatorNotice tone="warning" title="Docker unavailable">
@@ -1347,8 +1356,11 @@ function SitlControlPage() {
                   <form className="sitl-reconcile-card" onSubmit={handleReconcileSubmit}>
                     <div className="sitl-launch-strip">
                       <div className="sitl-image-status">
-                        <strong>{imagePrepared ? getImageShortLabel(imageRef) : imageRef || 'No image loaded'}</strong>
-                        <span>{imagePrepared ? 'Image ready' : 'Simulator image'}</span>
+                        <FaCube aria-hidden="true" />
+                        <div>
+                          <strong>{imagePrepared ? 'Image ready' : 'No image loaded'}</strong>
+                          {imageRef && <small>{getImageShortLabel(imageRef)}</small>}
+                        </div>
                       </div>
                       <button type="button" className="sitl-action-button sitl-action-button--primary"
                         disabled={!canCreate || working || !imagePrepared}
@@ -1585,8 +1597,11 @@ function SitlControlPage() {
               <section className="sitl-section">
                 <SectionHeader
                   title="Simulators"
-                  detail={`${runningCount} running · ${instances.length} containers`}
-                  action={<a href="/mission-config">Mission Config</a>}
+                  detail={<div className="sitl-instruments" aria-label="Simulator status">
+                    <span><FaPlay aria-hidden="true" /> {runningCount} running</span>
+                    {simModeEnabled && <span><FaSignal aria-hidden="true" /> {liveCount} live</span>}
+                  </div>}
+                  action={<Link className="sitl-inline-link" to="/mission-config">Mission Config</Link>}
                 />
                 <div className="sitl-section-toolbar">
                   <label className="sitl-search-field">
@@ -1649,15 +1664,9 @@ function SitlControlPage() {
                 {instances.length === 0 ? (
                   <SitlEmptyState
                     title={cleanupOnlyMode ? 'No local SITL leftovers detected' : 'No simulators running'}
-                    detail={cleanupOnlyMode ? undefined : 'Add aircraft to start a local simulator.'}
                   />
                 ) : (
                   <div className="sitl-compact-list sitl-compact-list--instances">
-                    <div className="sitl-inline-facts">
-                      <span className="sitl-badge sitl-badge--muted">
-                        {filteredInstances.length} of {instances.length}
-                      </span>
-                    </div>
                     {filteredInstances.map((instance) => {
                       const isSelected = selectedInstance?.name === instance.name;
                       const aircraft = aircraftById.get(normalizeComparableId(instance.hw_id));
@@ -1666,24 +1675,29 @@ function SitlControlPage() {
                         <div key={instance.name} className="sitl-instance-stack">
                           <button
                             type="button"
-                            className={`sitl-compact-row ${isSelected ? 'is-active' : ''}`.trim()}
+                            className={`sitl-compact-row sitl-aircraft-row ${isSelected ? 'is-active' : ''}`.trim()}
                             onClick={() => toggleSelectedInstance(instance)}
                             aria-expanded={isSelected}
                             data-help={`${formatCompactDroneIdentity(instance.pos_id_hint, instance.hw_id, instance.name)} · ${getPrimaryInstanceIp(instance, preferredNetworkName)}`}
                           >
                             <div className="sitl-compact-row__main">
-                              <strong>{instance.name}</strong>
-                              <span>{formatCompactDroneIdentity(instance.pos_id_hint, instance.hw_id, instance.name)} · {getPrimaryInstanceIp(instance, preferredNetworkName)}</span>
+                              <TbDrone aria-hidden="true" />
+                              <div>
+                                <strong>{instance.name}</strong>
+                                <span>{formatCompactDroneIdentity(instance.pos_id_hint, instance.hw_id, instance.name)}</span>
+                              </div>
                             </div>
                             <div className="sitl-compact-row__side">
                               <span className={`sitl-badge sitl-badge--${formatInstanceTone(instance)}`}>
-                                {instance.state}
+                                {instance.state === 'exited' ? 'Stopped' : instance.state}
                               </span>
                               {simModeEnabled && instance.state === 'running' &&
                                 <span className={telemetryCurrent ? 'sitl-telemetry-live' : 'sitl-telemetry-pending'}>
+                                  {telemetryCurrent ? <FaSignal aria-hidden="true" /> : <FaExclamationTriangle aria-hidden="true" />}
                                   {telemetryCurrent ? 'Live telemetry' : aircraft?.runtime.telemetryAgeSec != null ? 'Telemetry stale' : 'Waiting for telemetry'}
                                 </span>}
                             </div>
+                            <FaChevronDown className="sitl-aircraft-chevron" aria-hidden="true" />
                           </button>
                           {isSelected ? renderInstanceDetail(instance, { inline: true }) : null}
                         </div>
@@ -1701,7 +1715,7 @@ function SitlControlPage() {
                       onClick={() => setOperationsExpanded((current) => !current)}
                       aria-expanded={operationsExpanded}
                     >
-                      <span>Operations</span>
+                      <span><FaListAlt aria-hidden="true" /> Operations</span>
                       <span className="sitl-inline-facts">
                         <span className="sitl-badge sitl-badge--muted">{operations.length}</span>
                         {activeOperationCount > 0 ? (
@@ -1808,7 +1822,7 @@ function SitlControlPage() {
                         onClick={() => setImagesExpanded((current) => !current)}
                         aria-expanded={imagesExpanded}
                       >
-                        <span>Images</span>
+                        <span><FaCube aria-hidden="true" /> Images</span>
                         <span className="sitl-inline-facts">
                           <span className="sitl-badge sitl-badge--muted">{images.length}</span>
                         </span>
@@ -2035,7 +2049,7 @@ function SitlControlPage() {
                       onClick={() => setHostDetailsExpanded((current) => !current)}
                       aria-expanded={hostDetailsExpanded}
                     >
-                      <span>Host</span>
+                      <span><FaServer aria-hidden="true" /> Host</span>
                       <span className="sitl-inline-facts">
                         {hostResourceState.badges.map((badge) => (
                           <span key={`${badge.label}-${badge.value}`} className={`sitl-badge sitl-badge--${badge.tone || 'muted'}`}>
@@ -2096,6 +2110,7 @@ function SitlControlPage() {
         title={confirmDialog?.title || 'Confirm SITL action'}
         message={buildConfirmDialogMessage(confirmDialog) || 'Confirm this SITL operation.'}
         confirmLabel={confirmDialog?.confirmLabel || 'Confirm'}
+        appearance="console"
         tone={confirmDialog?.tone === 'danger' ? 'danger' : 'neutral'}
         onCancel={closeConfirmDialog}
         onConfirm={handleConfirmDialog}

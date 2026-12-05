@@ -1,4 +1,5 @@
 import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import SitlControlPage from './SitlControlPage';
 jest.mock('../features/fleet-overview/useFleetResources', () => () => ({
@@ -186,7 +187,7 @@ describe('SitlControlPage', () => {
   });
 
   test('renders inventory with collapsed instance details by default', async () => {
-    render(<SitlControlPage />);
+    render(<SitlControlPage />, { wrapper: MemoryRouter });
 
     expect(await screen.findByText('SITL Control')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Simulators' })).toBeInTheDocument();
@@ -205,12 +206,12 @@ describe('SitlControlPage', () => {
     getSitlControlImages.mockResolvedValue({
       images: [{ ...images[0], primary_tag: 'mavsdk-drone-show-sitl:v5' }],
     });
-    render(<SitlControlPage />);
+    render(<SitlControlPage />, { wrapper: MemoryRouter });
     expect(await screen.findByRole('button', { name: 'Add aircraft' })).toBeEnabled();
   });
 
   test('toggles instance detail open and closed and loads logs only when selected', async () => {
-    render(<SitlControlPage />);
+    render(<SitlControlPage />, { wrapper: MemoryRouter });
 
     const row = await screen.findByRole('button', { name: /drone-1/i });
     fireEvent.click(row);
@@ -238,7 +239,7 @@ describe('SitlControlPage', () => {
       operations: [{ operation_id: 'sitl-op-2', operation_type: 'reconcile_fleet',
         status: 'succeeded', summary: 'Fleet ready', affected_instances: [], log_lines: [] }],
     });
-    render(<SitlControlPage />);
+    render(<SitlControlPage />, { wrapper: MemoryRouter });
 
     expect(await screen.findByRole('button', { name: /^reconcile$/i })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/desired instances/i), { target: { value: '4' } });
@@ -263,7 +264,7 @@ describe('SitlControlPage', () => {
   });
 
   test('operations remain collapsed until opened explicitly', async () => {
-    render(<SitlControlPage />);
+    render(<SitlControlPage />, { wrapper: MemoryRouter });
 
     expect(await screen.findByText('Operations')).toBeInTheDocument();
     expect(screen.queryByText('Waiting for readiness')).not.toBeInTheDocument();
@@ -285,7 +286,7 @@ describe('SitlControlPage', () => {
       ...policy,
       defaults: { ...policy.defaults, default_git_sync: false, default_requirements_sync: false },
     });
-    render(<SitlControlPage />);
+    render(<SitlControlPage />, { wrapper: MemoryRouter });
     const gitSync = await screen.findByRole('checkbox', { name: 'Git sync on boot', hidden: true });
     const requirementsSync = screen.getByRole('checkbox', { name: 'Requirements sync on boot', hidden: true });
     expect(gitSync).not.toBeChecked();
@@ -300,7 +301,7 @@ describe('SitlControlPage', () => {
   });
 
   test('host resources stay collapsed until opened explicitly', async () => {
-    render(<SitlControlPage />);
+    render(<SitlControlPage />, { wrapper: MemoryRouter });
 
     expect(await screen.findByRole('button', { name: /host/i })).toBeInTheDocument();
     expect(screen.queryByText('Docker API')).not.toBeInTheDocument();
@@ -312,7 +313,7 @@ describe('SitlControlPage', () => {
   });
 
   test('image save flow stays inside Images and uses explicit confirmation', async () => {
-    render(<SitlControlPage />);
+    render(<SitlControlPage />, { wrapper: MemoryRouter });
 
     fireEvent.click(await screen.findByRole('button', { name: /images/i }));
     fireEvent.click(screen.getByRole('button', { name: /save image/i }));
@@ -345,7 +346,7 @@ describe('SitlControlPage', () => {
   });
 
   test('batch actions operate on the filtered visible scope', async () => {
-    render(<SitlControlPage />);
+    render(<SitlControlPage />, { wrapper: MemoryRouter });
 
     expect(await screen.findByRole('heading', { name: 'Simulators' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/search sitl instances/i), { target: { value: 'drone-2' } });
@@ -387,7 +388,7 @@ describe('SitlControlPage', () => {
       },
     });
 
-    render(<SitlControlPage />);
+    render(<SitlControlPage />, { wrapper: MemoryRouter });
 
     expect(await screen.findByText('Cleanup only')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Fleet' })).not.toBeInTheDocument();
