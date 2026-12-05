@@ -562,10 +562,10 @@ clone_or_update_repo() {
 
     # Git run by systemd does not inherit sudo's trusted invoking UID.
     local target_user="${MDS_GCS_RUNTIME_USER:-}" target_group
-    if [[ -z "$target_user" ]]; then
+    if [[ -z "$target_user" ]] && declare -F get_existing_gcs_env_value >/dev/null; then
         target_user="$(get_existing_gcs_env_value MDS_GCS_RUNTIME_USER || true)"
     fi
-    target_user="${target_user:-$(gcs_git_sync_service_user)}"
+    target_user="${target_user:-$(id -un)}"
     if [[ "$(stat -c '%U' "$install_dir/.git")" != "$target_user" ]]; then
         target_group="$(id -gn "$target_user")" || return 1
         log_info "Setting checkout ownership for the GCS runtime account $target_user"
