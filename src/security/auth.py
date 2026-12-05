@@ -89,15 +89,18 @@ def utc_now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
-def parse_bool(value: Any, default: bool = False) -> bool:
-    if value is None:
-        return default
+def _parse_bool(value: Any) -> bool | None:
     normalized = str(value).strip().lower()
     if normalized in {"1", "true", "yes", "on", "enabled"}:
         return True
     if normalized in {"0", "false", "no", "off", "disabled"}:
         return False
-    return default
+    return None
+
+
+def parse_bool(value: Any, default: bool = False) -> bool:
+    parsed = _parse_bool(value)
+    return default if parsed is None else parsed
 
 
 def _normalize_username(username: str) -> str:
@@ -394,6 +397,21 @@ def session_ttl_readback() -> tuple[int, str]:
     return max(1, min(hours, 24 * 30)), "process"
 
 
+BROWSER_AUTH_FLAG_DEFAULTS = {
+    "MDS_AUTH_ENABLED": False,
+    "MDS_AUTH_SECURE_COOKIES": False,
+    "MDS_AUTH_CSRF_ENABLED": True,
+}
+
+
+def browser_auth_flag_readback(name: str) -> tuple[bool, str]:
+    """Return a browser authentication policy flag and its effective source."""
+    parsed = _parse_bool(os.environ.get(name))
+    if parsed is None:
+        return BROWSER_AUTH_FLAG_DEFAULTS[name], "default"
+    return parsed, "process"
+
+
 @dataclass(frozen=True)
 class AuthSettings:
     dashboard_auth_enabled: bool
@@ -415,15 +433,15 @@ class AuthSettings:
             return tuple(part.strip() for part in raw.split(",") if part.strip())
 
         return cls(
-            dashboard_auth_enabled=parse_bool(os.environ.get("MDS_AUTH_ENABLED"), default=False),
+            dashboard_auth_enabled=browser_auth_flag_readback("MDS_AUTH_ENABLED")[0],
             api_auth_enabled=parse_bool(os.environ.get("MDS_API_AUTH_ENABLED"), default=False),
             users_file=Path(os.environ.get("MDS_AUTH_USERS_FILE", str(DEFAULT_USERS_FILE))),
             tokens_file=Path(os.environ.get("MDS_API_TOKENS_FILE", str(DEFAULT_TOKENS_FILE))),
             session_secret_file=Path(os.environ.get("MDS_AUTH_SESSION_SECRET_FILE", str(DEFAULT_SESSION_SECRET_FILE))),
             csrf_secret_file=Path(os.environ.get("MDS_AUTH_CSRF_SECRET_FILE", str(DEFAULT_CSRF_SECRET_FILE))),
             session_ttl_hours=session_ttl_readback()[0],
-            secure_cookies=parse_bool(os.environ.get("MDS_AUTH_SECURE_COOKIES"), default=False),
-            csrf_enabled=parse_bool(os.environ.get("MDS_AUTH_CSRF_ENABLED"), default=True),
+            secure_cookies=browser_auth_flag_readback("MDS_AUTH_SECURE_COOKIES")[0],
+            csrf_enabled=browser_auth_flag_readback("MDS_AUTH_CSRF_ENABLED")[0],
             allowed_cidrs=_split_csv("MDS_AUTH_ALLOWED_CIDRS"),
             trusted_proxy_cidrs=_split_csv("MDS_AUTH_TRUSTED_PROXY_CIDRS"),
         )

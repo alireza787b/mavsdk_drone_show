@@ -61,6 +61,13 @@ sessions whose age exceeds that duration. The receiving station retains this
 policy, its accounts and signing keys when a project backup is restored.
 Ground station profile import/export can carry an explicit saved duration.
 
+Open **Dashboard login enabled**, **Secure cookies**, or **CSRF protection
+enabled** in the same Settings group to compare **Saved** with **Running**.
+The running value shows the station policy, including the default used when
+an installed value is missing or invalid. A change takes effect after a
+station restart. These choices belong to the receiving station and stay
+with it when restoring a project backup.
+
 ## Bootstrap
 
 Interactive GCS setup asks whether to enable dashboard login and, if enabled,

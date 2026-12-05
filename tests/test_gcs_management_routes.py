@@ -1101,6 +1101,57 @@ def test_sign_in_duration_review_and_running_readback(monkeypatch, tmp_path):
         assert (row["effective_value"], row["effective_source"]) == ("12", "default")
 
 
+@pytest.mark.parametrize(("key", "legacy_on", "legacy_off", "default"), [
+    ("MDS_AUTH_ENABLED", " YES ", "off", False),
+    ("MDS_AUTH_SECURE_COOKIES", "on", "disabled", False),
+    ("MDS_AUTH_CSRF_ENABLED", "enabled", "0", True),
+])
+def test_browser_auth_settings_report_saved_and_running_policy(monkeypatch, tmp_path, key, legacy_on, legacy_off, default):
+    endpoint = "/api/v1/system/env/gcs"
+    config = tmp_path / "gcs.env"
+    config.write_text(f"{key}='{legacy_on}'\n")
+    monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(config))
+    app = FastAPI()
+    app.include_router(create_management_router(_make_deps()))
+    with TestClient(app) as client:
+        def read():
+            response = client.get(endpoint)
+            assert response.status_code == 200
+            data = response.json()
+            return next(row for row in data["values"] if row["name"] == key), data["revision"]
+
+        for raw, value, source in (
+            (legacy_on, "true", "process"),
+            (legacy_off, "false", "process"),
+            ("invalid", str(default).lower(), "default"),
+            ("", str(default).lower(), "default"),
+            (None, str(default).lower(), "default"),
+        ):
+            if raw is None:
+                monkeypatch.delenv(key)
+            else:
+                monkeypatch.setenv(key, raw)
+            row, _ = read()
+            assert row["value"] == legacy_on
+            assert row["default"] is default
+            assert (row["effective_value"], row["effective_source"]) == (value, source)
+
+        monkeypatch.setenv(key, legacy_on)
+        _, revision = read()
+        payload = {"updates": {key: False}, "expected_revision": revision}
+        preview = client.put(endpoint, json={**payload, "dry_run": True})
+        assert preview.status_code == 200 and preview.json()["restart_required"]
+        assert config.read_text() == f"{key}='{legacy_on}'\n"
+        result = client.put(endpoint, json=payload)
+        assert result.status_code == 200 and result.json()["changed_keys"] == [key]
+        row, _ = read()
+        assert row["value"] == "false" and row["effective_value"] == "true"
+        assert config.read_text() == f"{key}=false\n"
+        monkeypatch.setenv(key, "false")
+        row, _ = read()
+        assert (row["effective_value"], row["effective_source"]) == ("false", "process")
+
+
 def test_stale_station_reviews_never_write_across_file_mode_or_station_changes(monkeypatch, tmp_path):
     url = "/api/v1/system/env/gcs"
     first = tmp_path / "one.env"

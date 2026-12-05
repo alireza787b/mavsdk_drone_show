@@ -62,7 +62,7 @@ from src.settings.runtime import resolve_runtime_mode
 from src.sitl_control_service import SitlControlService
 from src.ulog_proxy_policy import drone_ulog_proxy_timeout_readback
 from src.project_data.settings_preset import current_gcs_overrides
-from src.security.auth import session_ttl_readback
+from src.security.auth import BROWSER_AUTH_FLAG_DEFAULTS, browser_auth_flag_readback, session_ttl_readback
 from fleet_git_poll import git_status_poll_interval
 
 _PROCESS_START_MONOTONIC = time.monotonic()
@@ -128,6 +128,9 @@ def _build_gcs_env_entry_response(entry: EnvRegistryEntry, values: dict[str, str
     elif entry.name == "MDS_AUTH_SESSION_TTL_HOURS" and not entry.secret:
         hours, effective_source = session_ttl_readback()
         effective_value = str(hours)
+    elif entry.name in BROWSER_AUTH_FLAG_DEFAULTS and not entry.secret:
+        enabled, effective_source = browser_auth_flag_readback(entry.name)
+        effective_value = "true" if enabled else "false"
     return GCSRuntimeEnvEntryResponse(
         effective_value=effective_value,
         effective_source=effective_source,
