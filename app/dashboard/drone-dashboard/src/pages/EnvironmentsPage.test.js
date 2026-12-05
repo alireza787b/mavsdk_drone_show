@@ -1122,6 +1122,65 @@ describe('EnvironmentsPage', () => {
     ]);
   });
 
+  describe('station credential paths in profile review', () => {
+    const pathKeys = ['MDS_AUTH_USERS_FILE', 'MDS_API_TOKENS_FILE', 'MDS_AUTH_SESSION_SECRET_FILE', 'MDS_AUTH_CSRF_SECRET_FILE'];
+    const paths = Object.fromEntries(pathKeys.map((name) => [name, `/source/${name}.json`]));
+    const credentialRows = pathKeys.map(name => ({
+      ...envPayload.values.find(entry => entry.name === 'MDS_AUTH_USERS_FILE'),
+      name, title: name, value: `/destination/${name}.json`,
+    }));
+
+    beforeEach(() => {
+      mockGetGcsEnvResponse.mockResolvedValue({ data: {
+        ...envPayload, values: [...envPayload.values.filter(entry => !pathKeys.includes(entry.name)), ...credentialRows],
+      } });
+    });
+
+    test('keeps all four local paths and saves only the ordinary preference by default', async () => {
+      renderPage();
+      await importProfile({ ...paths, MDS_ULOG_PROXY_TIMEOUT_SEC: 45 });
+      const review = await screen.findByRole('dialog', { name: 'Review ground station settings' });
+      const group = within(review).getByText('Credential paths · Keep all 4');
+      expect(group.parentElement).not.toHaveAttribute('open');
+      fireEvent.click(group);
+      for (const name of pathKeys) {
+        expect(within(review).getByRole('checkbox', { name: `Include ${name}` })).not.toBeChecked();
+      }
+      expect(within(review).getByRole('checkbox', { name: 'Include MDS_ULOG_PROXY_TIMEOUT_SEC' })).toBeChecked();
+      fireEvent.click(within(review).getByRole('button', { name: 'Save selected changes' }));
+      await screen.findByText(/apply pending/i);
+      expect(mockUpdateGcsEnvResponse).toHaveBeenLastCalledWith({
+        updates: { MDS_ULOG_PROXY_TIMEOUT_SEC: '45.0' }, expected_revision: envPayload.revision,
+      });
+    });
+
+    test('requires an explicit selection for a paths-only profile and retains single-setting editing', async () => {
+      const name = pathKeys[0];
+      renderPage();
+      await importProfile(paths);
+      const review = await screen.findByRole('dialog', { name: 'Review ground station settings' });
+      const confirm = within(review).getByRole('button', { name: 'Save selected changes' });
+      expect(confirm).toBeDisabled();
+      fireEvent.click(within(review).getByText('Credential paths · Keep all 4'));
+      fireEvent.click(within(review).getByRole('checkbox', { name: `Include ${name}` }));
+      expect(confirm).toBeEnabled();
+      expect(within(review).getByText('Credential paths · 1 of 4 selected')).toBeInTheDocument();
+      fireEvent.click(confirm);
+      await screen.findByText(/apply pending/i);
+      expect(mockUpdateGcsEnvResponse).toHaveBeenLastCalledWith({
+        updates: { [name]: paths[name] }, expected_revision: envPayload.revision,
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+      fireEvent.click(await screen.findByRole('button', { name: `Edit ${name}` }));
+      const editor = await screen.findByRole('dialog', { name: `Edit ${name}` });
+      fireEvent.change(within(editor).getByLabelText('Value'), { target: { value: '/destination/new-users.json' } });
+      fireEvent.click(within(editor).getByRole('button', { name: 'Review changes' }));
+      const manual = await screen.findByRole('dialog', { name: 'Review ground station settings' });
+      expect(within(manual).getByRole('checkbox', { name: `Include ${name}` })).toBeChecked();
+      expect(within(manual).queryByText(/Credential paths ·/)).not.toBeInTheDocument();
+    });
+  });
+
   test('reviews an older GCS profile without sending its retired publication option', async () => {
     mockGetEnvRegistryResponse.mockResolvedValue({ data: { ...registryPayload, entries: [{
       name: 'MDS_GIT_AUTO_PUSH', scope: 'gcs', deprecated: true, replacement: null, secret: false,

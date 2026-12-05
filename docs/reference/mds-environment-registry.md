@@ -124,7 +124,7 @@ For example, search for **staged-job** and open **Raw ULog staged-job limit**. T
 ### Review a ground station profile
 
 1. Open **Settings**, select **Ground station**, then **Import**. Choose a JSON file exported as an `mds-env-profile` (version 1, scope `gcs`). A partial profile needs only the entries you want to review.
-2. In **Review ground station settings**, compare **Saved** with **Proposed**. Clear any row you want to keep. An absent override can be set explicitly, even when its value matches the default.
+2. In **Review ground station settings**, compare **Saved** with **Proposed**. Clear any row you want to keep. An absent override can be set explicitly, even when its value matches the default. The receiving station keeps its credential-file paths by default. Open **Credential paths** to compare and deliberately select a path change if the local store is ready.
 3. Choose **Save selected changes**. Reopen the setting to read the saved value. For the **ULog proxy timeout seconds** setting, search for `MDS_ULOG_PROXY_TIMEOUT_SEC`. Its details also show the timeout used by the running GCS and where that value came from. After a restart, reopen it to check the applied value.
 4. If another editor saved first, the page asks for a fresh review. Reopen the profile against the latest values.
 

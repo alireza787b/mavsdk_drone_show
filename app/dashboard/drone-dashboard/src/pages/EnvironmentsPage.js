@@ -916,7 +916,7 @@ export default function EnvironmentsPage() {
     event.target.value = '';
     if (!file || busy || loading || (targetScope === 'node' && (!verifiedNode || nodeWorkflow !== 'single'))) return;
 
-    const target = getTarget(targetScope);
+    const target = { ...getTarget(targetScope), stationProfile: targetScope === 'gcs' };
     setBusy(true);
     const reader = new FileReader();
     reader.onload = async () => {

@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Keep the receiving station's account, token and signing-file paths unselected when reviewing an imported ground station profile. Show their comparison under a compact disclosure and allow explicit selection.
+
 - Retire the reserved network access and proxy-trust controls from editable station settings. Retain installed values for compatibility and flag configured lists in either the saved file or running service.
 
 - Show the running sign-in duration and its effective source in ground station Settings. Validate new durations against the existing whole-hour range of 1–720 and handle decimal installer values without octal or overflow errors.
