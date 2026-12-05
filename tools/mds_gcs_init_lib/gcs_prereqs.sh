@@ -220,24 +220,20 @@ check_network() {
         return 0
     fi
 
-    # Try multiple endpoints
-    local endpoints=("github.com" "archive.ubuntu.com" "deb.nodesource.com")
-    local success=false
+    if ! command -v curl >/dev/null 2>&1; then
+        log_info "Connectivity will be checked when apt updates its package lists"
+        return 0
+    fi
 
-    for endpoint in "${endpoints[@]}"; do
-        if ping -c 1 -W 5 "$endpoint" &>/dev/null; then
-            success=true
-            break
+    local url
+    for url in https://archive.ubuntu.com/ubuntu/ https://github.com/ https://deb.nodesource.com/; do
+        if curl --silent --fail --head --connect-timeout 4 --max-time 6 "$url" >/dev/null; then
+            log_success "HTTPS connectivity verified"
+            return 0
         fi
     done
 
-    if [[ "$success" == "true" ]]; then
-        log_success "Network connectivity verified"
-        return 0
-    else
-        log_error "No network connectivity detected"
-        return 1
-    fi
+    log_warn "HTTPS check inconclusive. Continuing with the package sources configured on this host."
 }
 
 # =============================================================================

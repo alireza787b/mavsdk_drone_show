@@ -42,6 +42,20 @@ def run_bash(script: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def test_gcs_network_preflight_accepts_https_without_icmp():
+    result = run_bash("""
+        source tools/mds_gcs_init_lib/gcs_prereqs.sh
+        is_dry_run() { return 1; }
+        log_step() { :; }
+        log_success() { :; }
+        log_error() { echo "$*" >&2; }
+        ping() { return 1; }
+        curl() { [[ "$*" == *https://* ]]; }
+        check_network
+    """)
+    assert result.returncode == 0, result.stderr
+
+
 def test_node_sdk_phase_keeps_dispatch_and_resume_identity():
     node_init = (REPO_ROOT / "tools/mds_node_init.sh").read_text()
     phase_code = node_init.split("# Phase definitions", 1)[1].split("# Run all phases", 1)[0]
