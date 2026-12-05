@@ -886,8 +886,8 @@
   text-align: right;
 }
 
-.sitl-aircraft-row .sitl-compact-row__side > .sitl-telemetry-live {
-  color: var(--color-success-dark, #61cba0);
+.sitl-aircraft-row .sitl-telemetry-live svg {
+  color: var(--color-success);
 }
 
 .sitl-aircraft-row .sitl-badge {
