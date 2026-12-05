@@ -45,7 +45,7 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
   const [reviewed, setReviewed] = useState(false);
   const controller = useRef(null);
   const openRow = useRef(null);
-  const toolbar = useRef(null);
+  const saveButton = useRef(null);
   const inFlight = useRef(false);
   const dirty = edits.size > 0;
   const validation = useMemo(
@@ -84,7 +84,7 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
   useEffect(() => {
     if (!expanded || busy) return undefined;
     const dismiss = event => {
-      if (!openRow.current?.contains(event.target) && !toolbar.current?.contains(event.target)) setExpanded(null);
+      if (!openRow.current?.contains(event.target) && !saveButton.current?.contains(event.target)) setExpanded(null);
     };
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
@@ -237,6 +237,7 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
     if (dirty)
       return (
         <button
+          ref={saveButton}
           type="button"
           className="operator-button operator-button--primary"
           disabled={!!busy || !canSave}
@@ -259,7 +260,7 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
   }
   return (
     <section className="project-setup" aria-label="Mission configuration">
-      <header ref={toolbar} className="project-heading project-fleet-toolbar">
+      <header className="project-heading project-fleet-toolbar">
         <h2>
           Aircraft <small>{rows.length}</small>
         </h2>

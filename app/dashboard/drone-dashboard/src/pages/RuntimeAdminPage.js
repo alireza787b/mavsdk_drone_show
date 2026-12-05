@@ -555,7 +555,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             <div className="runtime-admin-page__control-actions">
               <button
                 type="button"
-                className="operator-button"
+                className="runtime-admin-page__action-btn"
                 onClick={handleSave}
                 disabled={!hasDraftChanges || saving || applying || Boolean(restartWatch)}
                 aria-label="Save runtime settings"
@@ -565,7 +565,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
               </button>
               <button
                 type="button"
-                className="operator-button operator-button--primary"
+                className="runtime-admin-page__action-btn runtime-admin-page__action-btn--primary"
                 onClick={handleApply}
                 disabled={(!effectiveRestartRequired && !hasDraftChanges) || saving || applying || Boolean(restartWatch)}
                 aria-label={hasDraftChanges ? 'Apply runtime changes and restart GCS' : 'Apply persisted runtime settings with restart'}

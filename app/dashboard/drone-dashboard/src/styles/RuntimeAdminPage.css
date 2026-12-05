@@ -254,7 +254,22 @@
 }
 
 .runtime-admin-page__facts--compact {
+  display: flex;
+  flex-wrap: wrap;
   margin-top: 0.2rem;
+}
+
+.runtime-admin-page__facts--compact div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.runtime-admin-page__facts--compact dt {
+  margin: 0;
 }
 
 .runtime-admin-page__facts dt {

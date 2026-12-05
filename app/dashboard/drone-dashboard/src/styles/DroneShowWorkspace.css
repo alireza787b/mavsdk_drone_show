@@ -151,7 +151,7 @@
   display: inline-flex; align-items: center; gap: .4rem;
 }
 .show-design__import { padding-block: 1rem; }
-.show-design__actions button { min-height: 44px; border-radius: 2px; }
+.show-design__actions button { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; border-radius: 2px; }
 .show-design__import p, .show-design__filename { color: var(--show-text-muted); overflow-wrap: anywhere; }
 .show-design__preview { margin: 0 0 .75rem; background: var(--show-surface); border-block: 1px solid var(--show-line); }
 .show-design__preview img { display: block; width: 100%; height: auto; max-height: min(43vh, 28rem); object-fit: contain; }
