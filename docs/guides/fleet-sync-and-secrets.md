@@ -29,8 +29,8 @@ MDS has three different kinds of state:
 
 Mission Config saves the planned aircraft, formation and origin in the current
 project. The GCS keeps their revisions in SQLite and includes them in the
-project ZIP. The active station still uses its mode’s fleet and swarm files
-for runtime consumers. The station’s installed connectivity baselines have
+project ZIP. The active GCS store is selected per installation. Fresh stations use SQLite.
+Older installations can still have file-backed fleet and swarm state. The station’s installed connectivity baselines have
 their own writers and readback. [Mission Config](project-setup.md)
 
 ### B. Applied host runtime state
@@ -55,7 +55,6 @@ Examples:
 
 - `MDS_GIT_AUTH_TOKEN_FILE`
 - `MDS_GIT_SSH_KEY_FILE`
-- write-capable GCS deploy key
 - private Wi-Fi password files
 - other customer secrets
 
@@ -108,29 +107,9 @@ not switch a private SSH URL to unauthenticated HTTPS after a failed probe.
 Check the actual boot sync result as well as the cached commit: serving the
 last known code is a recovery state, not confirmation of a successful fetch.
 
-Use the split below:
-
-- GCS:
-  - write-capable credential only on the GCS
-- drones / real hardware nodes:
-  - read-only credential only
-- disposable SITL:
-  - read-only credential only
-
-Recommended current practical model:
-
-- GCS:
-  - SSH write credential or GitHub App-backed automation credential when the GCS
-    must publish repo changes
-- drones / private SITL:
-  - read-only deploy key via `MDS_GIT_SSH_KEY_FILE`, or read-only token file via
-    `MDS_GIT_AUTH_TOKEN_FILE`
-
-Do not:
-
-- reuse the GCS write key on every node
-- embed raw credentials into repo URLs
-- store raw secrets in git
+Use repository-scoped read access on each station that fetches private software.
+Keep secrets in host-local files. Development and release credentials belong to
+the maintainers who publish software.
 
 ### Recommended private-repo credential matrix
 
@@ -148,16 +127,15 @@ authorizes its public half**, not the transport or the key filename:
   It is separate from Git access and must not be registered as a Git credential.
 
 For a small single-repository fleet, use per-aircraft read-only deploy keys and
-a separate repository-scoped GCS write credential only when publishing is
-required. For larger/multi-repository deployments, prefer a GitHub App, with a
+a separate read-only credential for the GCS. For larger/multi-repository deployments, prefer a GitHub App, with a
 tested token-renewal path; an App token file without renewal will eventually
-stop unattended sync. Public stock demos continue to use credential-free HTTPS.
+stop unattended sync. Public MDS software uses credential-free HTTPS.
 
 | Runtime | Access | Recommended credential | Notes |
 |---------|--------|------------------------|-------|
 | Drone / companion node | Read-only | Distinct per-node repository deploy key | Best current fit for one repo per fleet; private key stays on that node, not a reusable image. |
 | Private SITL / validation host | Read-only | Token file or read-only deploy key | Use disposable credentials for temporary CI/SITL hosts. |
-| GCS publishing host | Write, only if publish-from-GCS is enabled | Separate write-capable deploy key or GitHub App | Do not copy this credential to drones. |
+| GCS with private software | Read-only | Repository-scoped read key or token | Keep the credential on the station. |
 | Multi-repo / enterprise automation | Fine-grained read/write | GitHub App | Preferred long-term model when token lifecycle and repo scoping matter. |
 
 GitHub deploy-key facts to preserve in reviews:
@@ -238,7 +216,7 @@ This is a controlled secret event, not a normal config save.
 ### The GCS should
 
 - own fleet desired state
-- own write-capable git operations when enabled
+- fetch versions from its configured software source
 - expose health / sync status / rollout visibility
 - serve as the operational control point
 - surface node-local sidecar posture without becoming the direct owner of each
@@ -312,7 +290,7 @@ Current expectation:
 - repo/branch defaults through `deployment/defaults.env`
 - host-local runtime env in `/etc/mds/gcs.env` and `/etc/mds/local.env`
 - read-only node/private SITL auth through `MDS_GIT_AUTH_TOKEN_FILE`
-- write-capable GCS git flow
+- read-only GCS software updates
 - optional connectivity-backend foundation in runtime/bootstrap code
 - Fleet Ops Smart Wi-Fi reconcile and status using secret-safe hashes
 - node sync/reconcile applies repo-owned Smart Wi-Fi profiles to managed real nodes
@@ -379,20 +357,19 @@ runtime user today unless the deployment explicitly says otherwise.
 
 | If you need to change... | Put it here |
 |--------------------------|-------------|
-| fleet topology / swarm defaults | `config*.json`, `swarm*.json` |
+| authored fleet and formation | selected project in the GCS catalog |
 | default repo / branch / fleet channel | `deployment/defaults.env` |
 | actual host runtime selection | `/etc/mds/gcs.env`, `/etc/mds/local.env` |
 | node identity | `/etc/mds/node_identity.json`, `MDS_HW_ID` |
 | private repo read credential | local secret file + `MDS_GIT_SSH_KEY_FILE` or `MDS_GIT_AUTH_TOKEN_FILE` |
-| GCS write credential | local secret file / SSH key on the GCS only |
-| fleet default Wi-Fi profile | `deployment/connectivity/smart-wifi-manager/profile.json` in the fleet repo |
+| installed fleet Wi-Fi baseline | station-managed profile directory on a new installation |
 | board-specific MAVLink input path | host-local runtime override |
 
 ## 11. Bottom Line
 
 The scalable model is:
 
-- fleet desired state in git
+- authored project data in station storage
 - node runtime rendered locally
 - secrets handled separately
 - fleet defaults with explicit node overrides

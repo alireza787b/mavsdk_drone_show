@@ -265,10 +265,7 @@ configure_gcs_env() {
         return 1
     fi
     local install_dir="${GCS_INSTALL_DIR:-$(pwd)}"
-    local repo_url
-    repo_url=$(gcs_state_get_value "repo_url" "$GCS_DEFAULT_REPO_SSH")
-    local repo_branch
-    repo_branch=$(gcs_state_get_value "repo_branch" "$GCS_DEFAULT_BRANCH")
+    local repo_url repo_branch
     local gcs_api_port="${MDS_GCS_API_PORT:-${MDS_DEFAULT_GCS_API_PORT:-5030}}"
     local dashboard_port="${MDS_DASHBOARD_PORT:-${MDS_DEFAULT_DASHBOARD_PORT:-3030}}"
     local git_auth_token_file git_ssh_key_file
@@ -283,12 +280,7 @@ configure_gcs_env() {
     local auth_admin_user="${AUTH_ADMIN_USER:-${MDS_AUTH_ADMIN_USER:-admin}}"
     local auth_admin_password_file="${AUTH_ADMIN_PASSWORD_FILE:-${MDS_AUTH_ADMIN_PASSWORD_FILE:-}}"
     local prompted_auth_password=""
-    local access_method
-    access_method=$(gcs_state_get_value "access_method" "ssh")
-    local git_auto_push="true"
-    if [[ "$access_method" == "https" || -n "${GCS_STATION_ENV:-}" ]]; then
-        git_auto_push="false"
-    fi
+    local git_auto_push=false
 
     if can_prompt; then
         if confirm "Enable dashboard username/password login?" "$( [[ "$auth_enabled" == "true" ]] && echo "y" || echo "n" )"; then
@@ -338,8 +330,11 @@ DEFAULTS
     # Create /etc/mds directory if needed
     mkdir -p "$(dirname "$GCS_CONFIG_FILE")"
 
-    local existing_repo_url=""
-    local existing_repo_branch=""
+    local existing_repo_url existing_repo_branch
+    existing_repo_url=$(get_existing_gcs_env_value MDS_REPO_URL || true)
+    existing_repo_branch=$(get_existing_gcs_env_value MDS_BRANCH || true)
+    repo_url=$(gcs_state_get_value repo_url "${REPO_URL:-${existing_repo_url:-$GCS_DEFAULT_REPO}}")
+    repo_branch=$(gcs_state_get_value repo_branch "${BRANCH:-${existing_repo_branch:-$GCS_DEFAULT_BRANCH}}")
     local existing_git_auto_push=""
     local existing_git_auth_token_file=""
     local existing_git_ssh_key_file=""
@@ -359,8 +354,6 @@ DEFAULTS
         if grep -Eq '^(GCS_PORT|DASHBOARD_PORT|GCS_BACKEND|VENV_PATH)=' "$GCS_CONFIG_FILE"; then
             retired_keys_present="true"
         fi
-        existing_repo_url=$(get_existing_gcs_env_value "MDS_REPO_URL" "$GCS_CONFIG_FILE" || true)
-        existing_repo_branch=$(get_existing_gcs_env_value "MDS_BRANCH" "$GCS_CONFIG_FILE" || true)
         existing_git_auto_push=$(get_existing_gcs_env_value "MDS_GIT_AUTO_PUSH" "$GCS_CONFIG_FILE" || true)
         existing_git_auth_token_file=$(get_existing_gcs_env_value "MDS_GIT_AUTH_TOKEN_FILE" "$GCS_CONFIG_FILE" || true)
         existing_git_ssh_key_file=$(get_existing_gcs_env_value "MDS_GIT_SSH_KEY_FILE" "$GCS_CONFIG_FILE" || true)
@@ -368,11 +361,7 @@ DEFAULTS
         existing_mode=$(get_existing_gcs_env_value "MDS_MODE" "$GCS_CONFIG_FILE" || true)
         runtime_mode="${existing_mode:-real}"
         station_env=""  # Existing storage bindings are copied with the other host-managed keys.
-        case "$(get_existing_gcs_env_value MDS_ACTIVE_CONFIG_BACKEND)" in
-            sqlite|'"sqlite"'|"'sqlite'")
-                git_auto_push="${existing_git_auto_push:-false}"
-                ;;
-        esac
+        git_auto_push="${existing_git_auto_push:-false}"
         existing_gcs_api_port=$(get_existing_gcs_env_value "MDS_GCS_API_PORT" "$GCS_CONFIG_FILE" || true)
         existing_dashboard_port=$(get_existing_gcs_env_value "MDS_DASHBOARD_PORT" "$GCS_CONFIG_FILE" || true)
         gcs_api_port="${MDS_GCS_API_PORT:-${existing_gcs_api_port:-$gcs_api_port}}"

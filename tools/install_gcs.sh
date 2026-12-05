@@ -203,21 +203,14 @@ resolve_target_repo_url() {
     local selected_repo_path="${2:-}"
     local use_https_mode="${3:-false}"
 
-    if [[ -n "$explicit_repo_url" ]]; then
-        printf '%s\n' "$explicit_repo_url"
-        return 0
+    local repo_url="${explicit_repo_url:-$REPO_URL}"
+    if [[ -z "$explicit_repo_url" && -n "$selected_repo_path" ]]; then
+        repo_url="git@github.com:${selected_repo_path}.git"
     fi
-
-    if [[ -n "$selected_repo_path" ]]; then
-        if [[ "$use_https_mode" == "true" ]]; then
-            printf 'https://github.com/%s.git\n' "$selected_repo_path"
-        else
-            printf 'git@github.com:%s.git\n' "$selected_repo_path"
-        fi
-        return 0
+    if [[ "$use_https_mode" == true && "$repo_url" == git@github.com:* ]]; then
+        repo_url="https://github.com/${repo_url#git@github.com:}"
     fi
-
-    printf '%s\n' "$REPO_URL"
+    printf '%s\n' "$repo_url"
 }
 
 print_banner() {
@@ -331,7 +324,7 @@ display_wrapper_deploy_key_instructions() {
     fi
     echo "GitHub path: Settings -> Deploy keys -> Add deploy key"
     echo "Title: MDS GCS - $(hostname)"
-    echo "Allow write access: required if this GCS will commit/push."
+    echo "Leave 'Allow write access' unchecked."
     echo ""
 }
 
@@ -359,7 +352,7 @@ ensure_wrapper_repo_access() {
             prepare_wrapper_git_askpass
             log_success "Bootstrap HTTPS git auth configured"
         else
-            log_warn "No git auth token file configured. Public HTTPS repos will work, but private HTTPS repos require MDS_GIT_AUTH_TOKEN_FILE."
+            log_info "Using HTTPS for software updates."
         fi
         return 0
     fi
@@ -430,7 +423,7 @@ clone_repository() {
         log_info "Repository already exists, updating..."
         cd "$INSTALL_DIR"
         local current_remote
-        current_remote=$(git -C "$INSTALL_DIR" remote get-url origin 2>/dev/null || echo "")
+        current_remote=$(git -C "$INSTALL_DIR" config --get remote.origin.url 2>/dev/null || echo "")
         if [[ -n "$current_remote" && "$current_remote" != "$REPO_URL" ]]; then
             log_info "Updating repository remote to requested bootstrap target"
             run_git_as_root "$REPO_URL" -C "$INSTALL_DIR" remote set-url origin "$REPO_URL"
@@ -444,7 +437,11 @@ clone_repository() {
 
         run_git_as_root "$REPO_URL" -C "$INSTALL_DIR" fetch origin "$BRANCH"
         run_git_as_root "$REPO_URL" -C "$INSTALL_DIR" checkout "$BRANCH"
-        run_git_as_root "$REPO_URL" -C "$INSTALL_DIR" pull origin "$BRANCH"
+        if ! git -C "$INSTALL_DIR" merge-base --is-ancestor HEAD FETCH_HEAD; then
+            log_error "The installed branch has local commits. Its files have been preserved."
+            return 1
+        fi
+        git -C "$INSTALL_DIR" merge --ff-only FETCH_HEAD
     else
         mkdir -p "$(dirname "$INSTALL_DIR")"
         run_git_as_root "$REPO_URL" clone -b "$BRANCH" "$REPO_URL" "$INSTALL_DIR"
@@ -530,7 +527,7 @@ EXAMPLES:
     curl -fsSL ... | sudo bash -s -- --repo-url https://github.com/myorg/customer-mds.git --branch customer-demo --git-auth-token-file /root/.mds_git_read_token
 
     # Private SSH with an existing deploy or machine-user key
-    curl -fsSL ... | sudo bash -s -- --repo-url git@github.com:myorg/customer-mds.git --branch customer-demo --git-ssh-key-file /root/.ssh/customer_gcs_write_key
+    curl -fsSL ... | sudo bash -s -- --repo-url git@github.com:myorg/customer-mds.git --branch customer-demo --git-ssh-key-file /root/.ssh/customer_gcs_read_key
 
     # Custom branch
     curl -fsSL ... | sudo bash -s -- --branch develop
@@ -627,6 +624,18 @@ main() {
         esac
     done
 
+    if [[ -z "$explicit_repo_url" && -z "$selected_repo_path" && -z "${MDS_REPO_URL:-}" && -d "$INSTALL_DIR/.git" ]]; then
+        REPO_URL=$(git -C "$INSTALL_DIR" config --get remote.origin.url) || {
+            log_error "Choose the software repository with --repo-url."
+            return 1
+        }
+        if [[ -z "$explicit_branch${MDS_BRANCH:-}" ]]; then
+            BRANCH=$(git -C "$INSTALL_DIR" symbolic-ref --short HEAD) || {
+                log_error "Choose the software branch with --branch."
+                return 1
+            }
+        fi
+    fi
     config_repo_url="$(resolve_target_repo_url "$explicit_repo_url" "$selected_repo_path" "$use_https_mode")"
     REPO_URL="$config_repo_url"
 

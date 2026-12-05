@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- A fresh GCS fetches official software over public HTTPS. Re-running setup keeps the installed software source and branch. Updates preserve unpublished commits and report when the station cannot fast-forward.
+
 - Mission Config briefly names the project opened after a confirmed backup restore or recovery.
 
 - Project backup and show-copy reviews identify the ground-station scope and unverified aircraft copies.

@@ -64,7 +64,7 @@ Important rules:
 | Target | Recommended access | Why |
 |--------|--------------------|-----|
 | GCS with private software | host-only read access to the software repository | software updates can fetch the selected version |
-| GCS read-only evaluation | HTTPS + `MDS_GIT_AUTO_PUSH=false` | simplest safe demo path |
+| GCS with official software | public HTTPS | station records and assets live in station storage |
 | Real drones | SSH deploy key or HTTPS read-only | drones normally pull only |
 | SITL development, public repo | public HTTPS | easiest when many containers come and go |
 | SITL development, private GitHub repo | read-only `MDS_GIT_AUTH_TOKEN_FILE` or read-only `MDS_GIT_SSH_KEY_FILE` | containers pull only and should not receive write access |
@@ -77,8 +77,8 @@ for key ownership, maintenance-vs-Git separation and safe migration. An account
 SSH key inherits user permissions; using it only for pulls does not limit it
 to read-only access.
 
-- GCS: SSH write key only if it must push customer changes
-- GCS private read-only demo/evaluation: explicit `https://github.com/...git` plus `MDS_GIT_AUTO_PUSH=false`
+- GCS with public software: credential-free HTTPS
+- GCS with private software: repository-scoped read access
 - drones: SSH if customer wants private repo pull access, HTTPS if repo is public and read-only is fine
 - SITL: public HTTPS for public repos; read-only token/key for private repos; no write credentials in containers
 
@@ -86,8 +86,7 @@ Credential boundary rule:
 
 - the GCS does not distribute raw repo secrets to nodes through git
 - each node keeps its own local read credential
-- normal fleet config changes should propagate through git desired state without
-  re-touching node secrets
+- authored fleet records are saved in station storage; changing a record preserves node credentials
 
 Important GitHub note:
 - use a dedicated long-lived read-only GitHub credential file for documented private HTTPS bootstrap/runtime flows
@@ -117,9 +116,9 @@ GitHub behavior matters here:
 
 - GitHub keeps all forks in a fork network on the same visibility, so a fork of the public upstream stays public and cannot simply be flipped private later
 - that is fine for open collaboration or public demos
-- that is not the right answer when the customer needs confidential configs, UI changes, or mission assets
+- that is not the right answer when the customer needs confidential changes to the software itself
 
-For confidentiality-sensitive customers, prefer:
+For teams maintaining confidential software changes:
 
 1. keep `alireza787b/mavsdk_drone_show` as the public upstream
 2. create an org-owned private repo
@@ -379,9 +378,7 @@ Credential split:
   scripts stage token files only while preparing the image and remove them
   before flattening
 
-This keeps custom/private deployments scalable: the GCS can be a write-capable
-operator station, while each drone or SITL container only needs least-privilege
-read access to fetch the approved branch.
+The station needs read access to fetch the approved software branch. Maintainers publish software from their development environment.
 
 ## Upstream Sync Strategy
 

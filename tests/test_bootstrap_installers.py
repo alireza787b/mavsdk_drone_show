@@ -80,6 +80,7 @@ def test_gcs_bootstrap_wrapper_can_be_sourced_and_resolves_repo_urls():
         [[ "$(resolve_target_repo_url '' 'demo/customer-mds' false)" == "git@github.com:demo/customer-mds.git" ]]
         [[ "$(resolve_target_repo_url '' 'demo/customer-mds' true)" == "https://github.com/demo/customer-mds.git" ]]
         [[ "$(resolve_target_repo_url 'git@github.com:demo/explicit.git' '' false)" == "git@github.com:demo/explicit.git" ]]
+        [[ "$(resolve_target_repo_url 'git@github.com:demo/explicit.git' '' true)" == "https://github.com/demo/explicit.git" ]]
         """
     )
 
@@ -368,6 +369,98 @@ EOF
     )
 
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+def test_gcs_repository_phase_uses_public_https_without_a_key(tmp_path, interactive):
+    result = run_bash(
+        f"""
+        set -eu
+        source "{GCS_COMMON_LIB}"
+        source "{GCS_REPO_LIB}"
+        GCS_INSTALL_DIR="{tmp_path}"
+        unset REPO_URL MDS_GIT_AUTH_TOKEN_FILE MDS_GIT_SSH_KEY_FILE
+        USE_HTTPS=false
+        can_prompt() {{ {'return 0' if interactive else 'return 1'}; }}
+        confirm() {{ echo "unexpected repository prompt" >&2; exit 1; }}
+        print_phase_header() {{ :; }}
+        print_section() {{ :; }}
+        gcs_state_set_value() {{ :; }}
+        log_success() {{ :; }}
+        log_info() {{ :; }}
+        generate_ssh_key() {{ echo "unexpected SSH setup" >&2; return 1; }}
+        clone_or_update_repo() {{ [[ "$(get_repo_url)" == "$GCS_DEFAULT_REPO" ]]; }}
+        run_repository_phase
+        """
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("entry", ["wrapper", "initializer"])
+def test_gcs_update_preserves_software_source_and_local_commits(tmp_path, entry):
+    source = tmp_path / "source"
+    station = tmp_path / "station"
+    remote = "https://github.com/example/private-software.git"
+
+    def git(directory, *args):
+        return subprocess.check_output(["git", "-C", directory, *args], text=True).strip()
+
+    source.mkdir()
+    git(source, "init", "-q", "-b", "site-release")
+    commit = ("-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+              "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m")
+    git(source, *commit, "baseline")
+    git(tmp_path, "clone", "-q", str(source), str(station))
+    git(station, "remote", "set-url", "origin", remote)
+    git(source, *commit, "published update")
+    # Git reads the synthetic upstream from disk while the saved origin retains its HTTPS identity.
+    preamble = f"""
+        set -eu
+        unset MDS_REPO_URL MDS_BRANCH REPO_URL BRANCH SUDO_USER
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0=url.file://{source}.insteadOf
+        export GIT_CONFIG_VALUE_0={remote}
+    """
+    if entry == "wrapper":
+        command = f"""
+            source "{GCS_INSTALLER}"
+            check_root() {{ :; }}
+            install_git() {{ :; }}
+            ensure_wrapper_repo_access() {{ :; }}
+            print_banner() {{ :; }}
+            run_init_script() {{ :; }}
+            main --install-dir "{station}" --yes
+        """
+    else:
+        command = f"""
+            GCS_LOG_FILE="{tmp_path}/gcs.log"
+            source "{GCS_COMMON_LIB}"
+            source "{GCS_REPO_LIB}"
+            GCS_INSTALL_DIR="{station}"
+            can_prompt() {{ return 1; }}
+            start_progress() {{ :; }}
+            stop_progress() {{ :; }}
+            gcs_state_set_value() {{ :; }}
+            run_repository_phase
+        """
+    result = run_bash(preamble + command)
+    assert result.returncode == 0, result.stderr
+    assert git(station, "rev-parse", "HEAD") == git(source, "rev-parse", "HEAD")
+    assert git(station, "branch", "--show-current") == "site-release"
+    assert git(station, "config", "remote.origin.url") == remote
+
+    git(station, *commit, "local edit")
+    local_head = git(station, "rev-parse", "HEAD")
+    result = run_bash(preamble + command)
+    assert result.returncode != 0
+    assert "local commits" in result.stdout + result.stderr
+    assert git(station, "rev-parse", "HEAD") == local_head
+
+    source.rename(tmp_path / "unavailable")
+    result = run_bash(preamble + command)
+    assert result.returncode != 0
+    assert "Repository updated" not in result.stdout
+    assert git(station, "rev-parse", "HEAD") == local_head
 
 
 def test_gcs_repo_phase_prefers_https_for_noninteractive_private_https_repo_with_token_file():
@@ -3431,7 +3524,7 @@ def test_configure_gcs_env_persists_private_ssh_key_file():
         configure_gcs_env
         grep -q '^MDS_REPO_URL=git@github.com:example-org/private-mds.git$' "$GCS_CONFIG_FILE"
         grep -q '^MDS_BRANCH=customer-demo$' "$GCS_CONFIG_FILE"
-        grep -q '^MDS_GIT_AUTO_PUSH=true$' "$GCS_CONFIG_FILE"
+        grep -q '^MDS_GIT_AUTO_PUSH=false$' "$GCS_CONFIG_FILE"
         grep -q '^MDS_GIT_SSH_KEY_FILE=/root/.ssh/customer_gcs_write_key$' "$GCS_CONFIG_FILE"
         """
     )

@@ -3,7 +3,7 @@
 # MDS GCS Initialization Library: Repository Setup
 # =============================================================================
 # Version: 4.4.0
-# Description: Clone/update repository with SSH key management for WRITE access
+# Description: Fetch station software from the configured repository
 # Author: MDS Team
 # =============================================================================
 
@@ -19,7 +19,6 @@ source "${_GCS_REPO_RUNTIME_PATH_HELPER}"
 # CONSTANTS
 # =============================================================================
 
-readonly GCS_DEFAULT_PROJECT_NAME="${MDS_DEFAULT_REPO_SLUG##*/}"
 readonly GCS_DEFAULT_SSH_KEY_PATH="$(mds_resolve_user_home)/.ssh/mds_gcs_deploy_key"
 GCS_SSH_KEY_PATH=""
 GCS_SSH_KEY_PUB=""
@@ -90,7 +89,7 @@ reconcile_gcs_repo_checkout_remote() {
         return 0
     fi
 
-    current_remote=$(git -C "$repo_dir" remote get-url origin 2>/dev/null || echo "")
+    current_remote=$(git -C "$repo_dir" config --get remote.origin.url 2>/dev/null || echo "")
     if [[ -n "$current_remote" && "$current_remote" != "$repo_url" ]]; then
         log_info "Updating remote URL..."
         log_info "  From: $current_remote"
@@ -196,51 +195,9 @@ run_gcs_git_command() {
     fi
 }
 
-normalize_github_repo_path() {
-    local spec="${1:-}"
-
-    spec="${spec#https://github.com/}"
-    spec="${spec#git@github.com:}"
-    spec="${spec#github.com/}"
-    spec="${spec%.git}"
-    spec="${spec#/}"
-
-    if [[ -z "$spec" ]]; then
-        return 1
-    fi
-
-    if [[ "$spec" != */* ]]; then
-        spec="${spec}/${GCS_DEFAULT_PROJECT_NAME}"
-    fi
-
-    printf '%s\n' "$spec"
-}
-
 # =============================================================================
 # REPOSITORY SELECTION
 # =============================================================================
-
-# Display read-only warning for default repository
-display_readonly_warning() {
-    echo ""
-    echo -e "${YELLOW}┌────────────────────────────────────────────────────────────────────────────┐${NC}"
-    echo -e "${YELLOW}│${NC}  ${WHITE}⚠ DEFAULT REPOSITORY NOTICE${NC}"
-    echo -e "${YELLOW}├────────────────────────────────────────────────────────────────────────────┤${NC}"
-    echo -e "${YELLOW}│${NC}"
-    echo -e "${YELLOW}│${NC}  You're using the default MDS repository:"
-        echo -e "${YELLOW}│${NC}  ${DIM}github.com/${MDS_DEFAULT_REPO_SLUG}${NC}"
-    echo -e "${YELLOW}│${NC}"
-    echo -e "${YELLOW}│${NC}  ${WHITE}Unless you are the owner or a collaborator:${NC}"
-    echo -e "${YELLOW}│${NC}    • ${RED}NO write access${NC} - you cannot push changes"
-    echo -e "${YELLOW}│${NC}    • ${RED}NO custom git sync${NC} - drones pull official repo only"
-    echo -e "${YELLOW}│${NC}    • ${GREEN}SITL/testing${NC} - works fine for simulation and testing"
-    echo -e "${YELLOW}│${NC}    • ${GREEN}Drones can still pull${NC} - from official repo (not your changes)"
-    echo -e "${YELLOW}│${NC}"
-    echo -e "${YELLOW}│${NC}  ${WHITE}For custom configs/shows, fork the repository first.${NC}"
-    echo -e "${YELLOW}│${NC}"
-    echo -e "${YELLOW}└────────────────────────────────────────────────────────────────────────────┘${NC}"
-    echo ""
-}
 
 # Compare selected repo settings against the git-tracked deployment profile defaults
 verify_fork_config() {
@@ -270,7 +227,7 @@ verify_fork_config() {
         echo -e "  ${YELLOW}⚠ Repository override detected:${NC}"
         echo -e "    Configured (GCS): ${CYAN}${current_repo}${NC}"
         echo -e "    Profile default:  ${CYAN}${profile_repo}${NC}"
-        ((mismatches++))
+        mismatches=$((mismatches + 1))
     fi
 
     if [[ -n "$profile_branch" ]] && [[ "$profile_branch" != "$current_branch" ]]; then
@@ -278,7 +235,7 @@ verify_fork_config() {
         echo -e "  ${YELLOW}⚠ Branch override detected:${NC}"
         echo -e "    Configured (GCS): ${CYAN}${current_branch}${NC}"
         echo -e "    Profile default:  ${CYAN}${profile_branch}${NC}"
-        ((mismatches++))
+        mismatches=$((mismatches + 1))
     fi
 
     if [[ $mismatches -gt 0 ]]; then
@@ -299,57 +256,27 @@ verify_fork_config() {
     return 0
 }
 
-# Prompt user to select repository (default or custom fork)
-prompt_repository_selection() {
-    # Skip if non-interactive or already have a custom repo URL
-    if [[ "${NON_INTERACTIVE:-false}" == "true" ]]; then
-        log_info "Using default repository (non-interactive mode)"
-        log_info "Repository: ${MDS_DEFAULT_REPO_SLUG}"
-        log_info "Branch: ${BRANCH:-$GCS_DEFAULT_BRANCH}"
-        return 0
-    fi
-
-    # If REPO_URL is already set (via CLI or env), use it
-    if [[ -n "${REPO_URL:-}" ]]; then
-        log_info "Using provided repository: ${REPO_URL}"
-        log_info "Branch: ${BRANCH:-$GCS_DEFAULT_BRANCH}"
-        return 0
-    fi
-
-    echo ""
-    echo -e "${CYAN}+------------------------------------------------------------------------------+${NC}"
-    echo -e "${CYAN}|${NC}  ${WHITE}Repository Selection${NC}"
-    echo -e "${CYAN}+------------------------------------------------------------------------------+${NC}"
-    echo ""
-    echo -e "  Default: ${GREEN}github.com/${MDS_DEFAULT_REPO_SLUG}${NC}"
-    echo -e "  Branch:  ${CYAN}${BRANCH:-$GCS_DEFAULT_BRANCH}${NC}"
-    echo ""
-
-    if confirm "Use default repository?" "y"; then
-        log_info "Using: ${MDS_DEFAULT_REPO_SLUG} (${BRANCH:-$GCS_DEFAULT_BRANCH})"
-    else
-        echo ""
-        echo -e "  ${WHITE}Enter your custom GitHub repository:${NC}"
-        echo -e "  ${DIM}Examples: youruser   or   yourorg/customer-mds${NC}"
-        local repo_spec repo_path
-        read -p "  GitHub owner or owner/repo: " repo_spec </dev/tty
-
-        if [[ -n "$repo_spec" ]]; then
-            repo_path=$(normalize_github_repo_path "$repo_spec") || {
-                log_warn "Invalid repository value, using default repository"
-                echo ""
-                return 0
+# Retain the checkout on a rerun. A fresh station uses the public HTTPS source.
+select_gcs_software_source() {
+    local install_dir="$1"
+    if [[ -z "${REPO_URL:-}" && -d "$install_dir/.git" ]]; then
+        REPO_URL=$(git -C "$install_dir" config --get remote.origin.url) || {
+            log_error "Choose the software repository with --repo-url."
+            return 1
+        }
+        if [[ -z "${BRANCH:-}" ]]; then
+            BRANCH=$(git -C "$install_dir" symbolic-ref --short HEAD) || {
+                log_error "Choose the software branch with --branch."
+                return 1
             }
-            REPO_URL="https://github.com/${repo_path}.git"
-            export REPO_URL
-            echo ""
-            log_info "Repository: ${REPO_URL}"
-            log_info "Branch: ${BRANCH:-$GCS_DEFAULT_BRANCH}"
-        else
-            log_warn "No repository provided, using default repository"
         fi
     fi
-    echo ""
+    if [[ -z "${REPO_URL:-}" && -n "${MDS_GIT_SSH_KEY_FILE:-}" && "${USE_HTTPS:-false}" != true ]]; then
+        REPO_URL="$GCS_DEFAULT_REPO_SSH"
+    fi
+    REPO_URL="${REPO_URL:-$GCS_DEFAULT_REPO}"
+    BRANCH="${BRANCH:-$GCS_DEFAULT_BRANCH}"
+    export REPO_URL BRANCH
 }
 
 # =============================================================================
@@ -429,7 +356,7 @@ display_ssh_key_instructions() {
     echo -e "  2. Click ${CYAN}Settings${NC} → ${CYAN}Deploy keys${NC} → ${CYAN}Add deploy key${NC}"
     echo -e "  3. Title: ${GREEN}MDS GCS - $(hostname)${NC}"
     echo -e "  4. Paste the key above"
-    echo -e "  ${YELLOW}5. CHECK 'Allow write access' (REQUIRED for git sync features)${NC}"
+    echo -e "  ${YELLOW}5. Leave 'Allow write access' unchecked${NC}"
     echo -e "  6. Click ${CYAN}Add key${NC}"
     echo -e "  7. Verify: ${GREEN}ssh -i ${GCS_SSH_KEY_PATH} -o IdentitiesOnly=yes -T git@github.com${NC}"
     echo ""
@@ -498,7 +425,7 @@ wait_for_ssh_key() {
 
     while true; do
         echo ""
-        if confirm "Have you added the deploy key to GitHub with write access?" "n"; then
+        if confirm "Have you added the read-only deploy key to the repository?" "n"; then
             if test_ssh_connection; then
                 return 0
             else
@@ -569,12 +496,13 @@ clone_or_update_repo() {
 
         # Fetch and checkout branch
         start_progress "Fetching from remote" "depends on network speed"
-        run_gcs_git_command "$repo_url" fetch origin "$branch" >/dev/null 2>&1
-        local fetch_rc=$?
+        local fetch_rc=0
+        run_gcs_git_command "$repo_url" fetch origin "$branch" >/dev/null 2>&1 || fetch_rc=$?
         stop_progress
 
         if [[ $fetch_rc -ne 0 ]]; then
-            log_warn "Could not fetch from remote - check your access"
+            log_error "Could not fetch the requested software branch."
+            return 1
         fi
 
         # Check current branch
@@ -589,15 +517,12 @@ clone_or_update_repo() {
             }
         fi
 
-        # Pull latest changes
-        start_progress "Pulling latest changes"
-        run_gcs_git_command "$repo_url" pull origin "$branch" >/dev/null 2>&1
-        local pull_rc=$?
-        stop_progress
-
-        if [[ $pull_rc -ne 0 ]]; then
-            log_warn "Could not pull latest changes (may have local modifications)"
+        # Use the fetched revision. A site with unpublished commits needs an explicit decision.
+        if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+            log_error "The installed branch has local commits. Its files have been preserved."
+            return 1
         fi
+        git merge --ff-only FETCH_HEAD || return 1
 
         local commit
         commit=$(git rev-parse --short HEAD 2>/dev/null)
@@ -661,183 +586,22 @@ run_repository_phase() {
     fi
 
     local install_dir="${GCS_INSTALL_DIR:-$(pwd)}"
-    local current_remote current_branch current_commit
-
-    # Get current repo info if exists
-    if [[ -d "${install_dir}/.git" ]]; then
-        current_remote=$(cd "$install_dir" && git remote get-url origin 2>/dev/null || echo "unknown")
-        current_branch=$(cd "$install_dir" && git branch --show-current 2>/dev/null || echo "unknown")
-        current_commit=$(cd "$install_dir" && git rev-parse --short HEAD 2>/dev/null || echo "unknown")
-    fi
-
-    # =========================================================================
-    # STEP 1: Repository Selection (WHAT repo to use)
-    # =========================================================================
-    print_section "Step 1: Repository Selection"
-
-    # Track if using default repo for read-only warning
-    local using_default_repo="true"
-
-    if can_prompt && [[ -z "${REPO_URL:-}" ]]; then
-        echo ""
-        echo -e "${CYAN}┌────────────────────────────────────────────────────────────────────────────┐${NC}"
-        echo -e "${CYAN}│${NC}  ${WHITE}Do you have your own fork of the MDS repository?${NC}"
-        echo -e "${CYAN}├────────────────────────────────────────────────────────────────────────────┤${NC}"
-        echo -e "${CYAN}│${NC}"
-        echo -e "${CYAN}│${NC}  ${WHITE}[1]${NC} ${GREEN}No - Use default repository (Recommended for testing)${NC}"
-        echo -e "${CYAN}│${NC}      github.com/${MDS_DEFAULT_REPO_SLUG}"
-        echo -e "${CYAN}│${NC}      ${YELLOW}⚠ Limited: SITL/testing only unless you have collaborator access${NC}"
-        echo -e "${CYAN}│${NC}"
-        echo -e "${CYAN}│${NC}  ${WHITE}[2]${NC} Yes - I have my own fork"
-        echo -e "${CYAN}│${NC}      ${GREEN}✓ Full write access for production use${NC}"
-        echo -e "${CYAN}│${NC}      Requires: SSH deploy key setup"
-        echo -e "${CYAN}│${NC}"
-        echo -e "${CYAN}└────────────────────────────────────────────────────────────────────────────┘${NC}"
-        echo ""
-
-        local repo_choice
-        read -p "  Select [1/2]: " repo_choice </dev/tty
-        repo_choice=${repo_choice:-1}
-
-        if [[ "$repo_choice" == "2" ]]; then
-            using_default_repo="false"
-            echo ""
-            local github_user custom_branch
-            read -p "  Your GitHub username: " github_user </dev/tty
-
-            if [[ -n "$github_user" ]]; then
-                read -p "  Branch name [${GCS_DEFAULT_BRANCH}]: " custom_branch </dev/tty
-                custom_branch=${custom_branch:-$GCS_DEFAULT_BRANCH}
-
-                REPO_URL="https://github.com/${github_user}/${GCS_DEFAULT_PROJECT_NAME}.git"
-                BRANCH="$custom_branch"
-                export REPO_URL BRANCH
-
-                log_info "Using fork: ${github_user}/${GCS_DEFAULT_PROJECT_NAME}"
-                log_info "Branch: ${BRANCH}"
-
-                # Fork users need SSH for write access
-                echo ""
-                log_info "Fork selected - SSH access recommended for git sync features"
-            else
-                log_warn "No username provided, using official repository"
-                using_default_repo="true"
-            fi
-        else
-            log_info "Using official repository: ${MDS_DEFAULT_REPO_SLUG}"
-            log_info "Branch: ${BRANCH:-$GCS_DEFAULT_BRANCH}"
-
-            # Show read-only warning for default repo
-            display_readonly_warning
-
-            # Ask if they have SSH access (owner/collaborator)
-            if confirm "Do you have SSH write access to this repository? (owner/collaborator)" "n"; then
-                log_info "SSH access confirmed - enabling git sync features"
-                using_default_repo="false"  # Treat as having write access
-            else
-                log_info "Using HTTPS (read-only) - suitable for SITL and testing"
-                USE_HTTPS="true"
-                export USE_HTTPS
-            fi
-        fi
-        echo ""
-    else
-        # Non-interactive or REPO_URL already set
-        if [[ -n "${REPO_URL:-}" ]]; then
-            log_info "Repository: ${REPO_URL}"
-            using_default_repo="false"
-        else
-            log_info "Repository: ${MDS_DEFAULT_REPO_SLUG} (default)"
-        fi
-        log_info "Branch: ${BRANCH:-$GCS_DEFAULT_BRANCH}"
-        echo ""
-    fi
-
-    # Store repo type in state
-    if [[ "$using_default_repo" == "true" ]]; then
+    select_gcs_software_source "$install_dir" || return 1
+    if [[ "$REPO_URL" == "$GCS_DEFAULT_REPO" || "$REPO_URL" == "$GCS_DEFAULT_REPO_SSH" ]]; then
         gcs_state_set_value "repo_type" "default"
     else
         gcs_state_set_value "repo_type" "fork"
     fi
-
-    # Prompt for branch change (interactive mode, default repo only)
-    if can_prompt && [[ -z "${REPO_URL:-}" ]]; then
-        local current_branch_display="${BRANCH:-$GCS_DEFAULT_BRANCH}"
-        echo -e "  Current branch: ${CYAN}${current_branch_display}${NC}"
-        local new_branch=""
-        read -p "  Change branch? [branch name or Enter to keep]: " new_branch </dev/tty
-        if [[ -n "$new_branch" ]]; then
-            BRANCH="$new_branch"
-            export BRANCH
-            log_info "Branch changed to: ${BRANCH}"
-        fi
-        echo ""
+    if gcs_should_use_https_access "$REPO_URL"; then
+        USE_HTTPS=true
     fi
+    export USE_HTTPS
 
     # =========================================================================
-    # STEP 2: Access Mode (HOW to access the repo)
+    # Configure the private SSH transport when selected.
     # =========================================================================
-    # Skip if HTTPS was already selected in Step 1 (read-only default repo)
-    if [[ "${USE_HTTPS:-}" != "true" ]]; then
-        print_section "Step 2: Access Mode"
-
-        if can_prompt; then
-            echo ""
-            echo -e "${CYAN}┌────────────────────────────────────────────────────────────────────────────┐${NC}"
-            echo -e "${CYAN}│${NC}  ${WHITE}How do you want to access the repository?${NC}"
-            echo -e "${CYAN}├────────────────────────────────────────────────────────────────────────────┤${NC}"
-            echo -e "${CYAN}│${NC}"
-            echo -e "${CYAN}│${NC}  ${WHITE}[1]${NC} ${GREEN}HTTPS (Simpler setup)${NC}"
-            echo -e "${CYAN}│${NC}      - No SSH keys needed"
-            echo -e "${CYAN}│${NC}      - Pull updates anytime"
-            echo -e "${CYAN}│${NC}      - Push requires manual: git push"
-            echo -e "${CYAN}│${NC}"
-            echo -e "${CYAN}│${NC}  ${WHITE}[2]${NC} SSH with deploy key ${GREEN}(Recommended for production)${NC}"
-            echo -e "${CYAN}│${NC}      - Enables automatic git sync from dashboard"
-            echo -e "${CYAN}│${NC}      - Drones can pull updates automatically"
-            echo -e "${CYAN}│${NC}      - Requires adding deploy key to GitHub"
-            echo -e "${CYAN}│${NC}"
-            echo -e "${CYAN}└────────────────────────────────────────────────────────────────────────────┘${NC}"
-            echo ""
-
-            local access_choice
-            read -p "  Select access mode [2]: " access_choice </dev/tty
-            access_choice=${access_choice:-2}
-
-            if [[ "$access_choice" == "1" ]]; then
-                USE_HTTPS="true"
-                export USE_HTTPS
-                log_info "Using HTTPS access (simple setup)"
-            else
-                USE_HTTPS="false"
-                export USE_HTTPS
-                log_info "Using SSH access (will set up deploy key)"
-            fi
-            echo ""
-        else
-            if gcs_should_use_https_access "${REPO_URL:-}"; then
-                USE_HTTPS="true"
-                export USE_HTTPS
-                log_info "Access mode: HTTPS (non-interactive inferred from repository/auth settings)"
-            else
-                if [[ "${NON_INTERACTIVE:-false}" != "true" ]]; then
-                    log_warn "No interactive TTY detected; defaulting to SSH access mode"
-                fi
-                log_info "Access mode: SSH (non-interactive default)"
-            fi
-            echo ""
-        fi
-    else
-        log_info "Access mode: HTTPS (read-only, set in Step 1)"
-        gcs_state_set_value "access_method" "https"
-        echo ""
-    fi
-
-    # =========================================================================
-    # STEP 3: SSH Key Setup (only if SSH mode selected)
-    # =========================================================================
-    if [[ "${USE_HTTPS:-false}" != "true" ]]; then
-        print_section "Step 3: SSH Deploy Key Setup"
+    if is_github_ssh_repo_url "$(get_repo_url)"; then
+        print_section "SSH repository access"
         log_info "Setting up SSH key for repository access..."
         echo ""
 
@@ -850,7 +614,7 @@ run_repository_phase() {
     fi
 
     # =========================================================================
-    # STEP 4: Apply Configuration
+    # Apply the software source.
     # =========================================================================
     print_section "Applying Repository Configuration"
     clone_or_update_repo || return 1
@@ -863,9 +627,9 @@ run_repository_phase() {
     fi
 
     # =========================================================================
-    # STEP 5: Fork Verification (for custom repos)
+    # Verify a custom source.
     # =========================================================================
-    if [[ -n "${REPO_URL:-}" ]]; then
+    if [[ "$REPO_URL" != "$GCS_DEFAULT_REPO" && "$REPO_URL" != "$GCS_DEFAULT_REPO_SSH" || "$BRANCH" != "$GCS_DEFAULT_BRANCH" ]]; then
         print_section "Repo Configuration Check"
         verify_fork_config
     fi

@@ -134,7 +134,7 @@ MODE SELECTION:
 REPOSITORY OPTIONS:
     -r, --repo-url URL  Git repository URL
     -b, --branch BRANCH Git branch (default: main)
-    --https             Use HTTPS instead of SSH for git
+    --https             Use HTTPS for the software source (public default)
     --git-auth-token-file PATH
                         Preferred private HTTPS Git auth token file
     --git-ssh-key-file PATH
@@ -405,7 +405,6 @@ parse_arguments() {
     done
 
     # Set defaults
-    [[ -z "$BRANCH" ]] && BRANCH="$GCS_DEFAULT_BRANCH"
     [[ -z "$GCS_INSTALL_DIR" ]] && GCS_INSTALL_DIR="$(pwd)"
 
     if [[ -n "$GCS_INITIAL_MODE$GCS_RESTORE_BUNDLE" ]]; then

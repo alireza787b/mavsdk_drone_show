@@ -92,11 +92,11 @@ Use the official repository for standard MDS software. A team that maintains its
 
 | Software source | Installer option | Access needed for updates |
 | --- | --- | --- |
-| Public MDS | `--https` | Public HTTPS read access |
+| Public MDS | Default | Public HTTPS, no GitHub account or deploy key |
 | Private repository over HTTPS | `--repo-url URL --git-auth-token-file PATH` | A token with repository read access |
 | Private repository over SSH | `--repo-url URL --git-ssh-key-file PATH` | A key authorized to read that repository |
 
-A first-time non-interactive SSH installation needs an authorized key before cloning. The interactive installer can generate a deploy key. Grant write access only to an account that actually publishes software. A newly initialized station disables automatic Git publication for both SSH and HTTPS. Mission Config saves create local database revisions.
+A first-time non-interactive SSH installation needs an authorized key before cloning. The interactive installer can generate a deploy key. Leave the station’s deploy key read-only. A newly initialized station disables automatic Git publication for both SSH and HTTPS. Mission Config saves create local database revisions.
 
 For a full customer repo decision tree, see [Custom Repo Workflow](custom-repo-workflow.md).
 For a private GitHub repo over HTTPS, use `--git-auth-token-file /path/to/read_only_token`; plain HTTPS alone is not sufficient. For private GitHub repo access over SSH, use `--git-ssh-key-file /path/to/private_key` when you want to reuse an existing repo-scoped or machine-user key. For SITL/private image auth, use [Custom SITL Auth Guide](custom-sitl-auth.md).
@@ -136,7 +136,6 @@ For a private GitHub repo over HTTPS, use `--git-auth-token-file /path/to/read_o
    ```
 
 3. **Follow the interactive prompts to:**
-   - Configure SSH deploy key (for git sync features) or use HTTPS
    - Set up Python virtual environment
    - Install npm dependencies
    - Configure firewall rules
@@ -204,8 +203,8 @@ sudo ./tools/mds_gcs_init.sh --repo-url git@github.com:yourorg/customer-mds.git 
 # Explicit private HTTPS repo + token file
 sudo ./tools/mds_gcs_init.sh --repo-url https://github.com/yourorg/customer-mds.git --branch customer-demo --git-auth-token-file /root/.mds_git_read_token
 
-# Explicit private SSH repo + existing write-capable key
-sudo ./tools/mds_gcs_init.sh --repo-url git@github.com:yourorg/customer-mds.git --branch customer-demo --git-ssh-key-file /root/.ssh/customer_gcs_write_key
+# Explicit private SSH repo + existing read-only key
+sudo ./tools/mds_gcs_init.sh --repo-url git@github.com:yourorg/customer-mds.git --branch customer-demo --git-ssh-key-file /root/.ssh/customer_gcs_read_key
 
 # Dry run to preview changes
 sudo ./tools/mds_gcs_init.sh --dry-run
@@ -215,12 +214,6 @@ sudo ./tools/mds_gcs_init.sh --resume
 
 # Skip firewall changes (if using external firewall)
 sudo ./tools/mds_gcs_init.sh --skip-firewall
-
-# Customer/private repo with write-back
-sudo ./tools/mds_gcs_init.sh \
-  --repo-url git@github.com:yourorg/customer-mds.git \
-  --branch customer-demo \
-  --git-ssh-key-file /root/.ssh/customer_gcs_write_key
 
 # Optional dashboard login with a headless first-admin password file
 printf '%s\n' 'change-this-password' > /root/mds-admin.pass
@@ -416,7 +409,7 @@ cd ~/mavsdk_drone_show/app
 2. **Verify deploy key is added to GitHub:**
    - Go to repository Settings > Deploy keys
    - Ensure the key from `~/.ssh/mds_gcs_deploy_key.pub` is added
-   - Check "Allow write access" is enabled
+   - Leave "Allow write access" unchecked
 
 3. **Test SSH connection:**
    ```bash
