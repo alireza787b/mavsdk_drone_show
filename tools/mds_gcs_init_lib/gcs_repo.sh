@@ -560,13 +560,16 @@ clone_or_update_repo() {
     gcs_state_set_value "repo_branch" "$branch"
     gcs_state_set_value "install_dir" "$install_dir"
 
-    # Fix repository ownership when running as sudo
-    # Without this, venv/node_modules created later inherit root ownership
-    # and the invoking user gets permission errors at runtime
-    local target_user="${SUDO_USER:-}"
-    if [[ -n "$target_user" ]] && [[ "$target_user" != "root" ]]; then
-        log_info "Fixing repository ownership for user: $target_user"
-        chown -R "$target_user":"$target_user" "$install_dir" 2>/dev/null || true
+    # Git run by systemd does not inherit sudo's trusted invoking UID.
+    local target_user="${MDS_GCS_RUNTIME_USER:-}" target_group
+    if [[ -z "$target_user" ]]; then
+        target_user="$(get_existing_gcs_env_value MDS_GCS_RUNTIME_USER || true)"
+    fi
+    target_user="${target_user:-$(gcs_git_sync_service_user)}"
+    if [[ "$(stat -c '%U' "$install_dir/.git")" != "$target_user" ]]; then
+        target_group="$(id -gn "$target_user")" || return 1
+        log_info "Setting checkout ownership for the GCS runtime account $target_user"
+        chown -R -- "$target_user:$target_group" "$install_dir" || return 1
     fi
 
     return 0
