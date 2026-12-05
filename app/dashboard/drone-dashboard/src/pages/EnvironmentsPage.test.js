@@ -1116,9 +1116,22 @@ describe('EnvironmentsPage', () => {
     fireEvent.click(confirm);
     await screen.findByText(/apply pending/i);
     expect(mockUpdateGcsEnvResponse.mock.calls).toEqual([
-      [{ updates: { MDS_ULOG_PROXY_TIMEOUT_SEC: 45, MDS_MODE: 'real', MDS_AUTH_ENABLED: 'false' },
+      [{ updates: { MDS_ULOG_PROXY_TIMEOUT_SEC: 45, MDS_MODE: 'real' },
         dry_run: true, expected_revision: envPayload.revision }],
       [{ updates: { MDS_ULOG_PROXY_TIMEOUT_SEC: '45.0' }, expected_revision: envPayload.revision }],
+    ]);
+  });
+
+  test('checks the station revision even when a profile only repeats an installed blank boolean', async () => {
+    mockGetGcsEnvResponse.mockResolvedValue({ data: {
+      ...envPayload, values: envPayload.values.map(entry =>
+        entry.name === 'MDS_AUTH_ENABLED' ? { ...entry, value: '' } : entry),
+    } });
+    renderPage();
+    await importProfile({ MDS_AUTH_ENABLED: '' });
+    await screen.findByText('No changes to save');
+    expect(mockUpdateGcsEnvResponse.mock.calls).toEqual([
+      [{ updates: {}, dry_run: true, expected_revision: envPayload.revision }],
     ]);
   });
 

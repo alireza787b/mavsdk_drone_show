@@ -934,6 +934,14 @@ export default function EnvironmentsPage() {
           }
           target.retiredKeys = retired.map(entry => entry.name);
         }
+        if (target.stationProfile) {
+          // An identical stored value may use a legacy spelling the writer no longer accepts.
+          for (const entry of values) {
+            if (entry.value_present && entry.editable && !entry.secret && !entry.deprecated && updates[entry.name] === entry.value) {
+              delete updates[entry.name];
+            }
+          }
+        }
         await reviewUpdates(updates, target);
       } catch (error) {
         await handleReviewError(error, 'Profile import rejected', target);

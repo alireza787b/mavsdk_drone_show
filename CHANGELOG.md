@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Ground station profile import preserves identical installed values, so an older blank sign-in setting can no longer block a change to another preference.
+
 - Show the running dashboard login, Secure cookies and CSRF policy alongside the saved settings.
 
 - Keep the receiving station's account, token and signing-file paths unselected when reviewing an imported ground station profile. Show their comparison under a compact disclosure and allow explicit selection.

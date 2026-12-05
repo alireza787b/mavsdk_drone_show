@@ -19,6 +19,8 @@ variable metadata.
 
 Ground station profile import skips recognized retired settings that have no replacement and shows the remaining changes for review. Unknown keys and settings with a named replacement still require review of the profile. Retained keys appear under **Settings information**.
 
+An exact match with an editable value already saved on this station stays as written, including an older blank sign-in setting. The station still checks its revision and validates every proposed change. If an imported value is rejected, correct that entry in the source profile and review it again.
+
 - Active operator-facing keys use canonical `MDS_*` names.
 - Operator-editable or persisted runtime keys must be represented in
   `mds_env_registry.json`.
