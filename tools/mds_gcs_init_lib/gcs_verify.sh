@@ -250,6 +250,10 @@ verify_git_sync_service() {
         echo -e "    git_sync_mds.service: ${YELLOW}systemctl unavailable${NC}"
         return 0
     fi
+    if gcs_managed_without_boot_sync; then
+        log_info "Software updates are applied explicitly"
+        return 0
+    fi
 
     local enabled_state="disabled"
     local active_state="inactive"

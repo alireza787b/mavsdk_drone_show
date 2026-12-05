@@ -72,6 +72,8 @@ Use a fresh Ubuntu server. For the first setup, allow SSH to the server and keep
    sudo ./app/linux_dashboard_start.sh
    ```
 
+A new database-backed GCS uses explicit software updates through [GCS Runtime](#gcs-runtime) or the installer. Existing installations with a Git sync service retain that service.
+
 For simulation, continue with [SITL Control](sitl-control.md). For an installation that starts on reboot, see [Managing the Services](#managing-the-services).
 
 #### Installer options
@@ -316,7 +318,7 @@ for what belongs in `/etc/mds/gcs.env`, what belongs in `/etc/mds/local.env`,
 what belongs in repo files such as `deployment/defaults.env`, `config.json`,
 `swarm.json`, and what still remains runtime policy in `src/params.py`.
 
-`git_sync_mds.service` on the GCS host also reads `/etc/mds/gcs.env`, so repo,
+On older GCS installations with `git_sync_mds.service`, the unit also reads `/etc/mds/gcs.env`, so repo,
 branch, install-dir, and auth changes written by `mds_gcs_init.sh` are reused
 by later boot-time/runtime sync without requiring a second hidden env file.
 Fresh GCS bootstrap now reconciles that service as an explicit `services`

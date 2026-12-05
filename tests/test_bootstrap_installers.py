@@ -3739,6 +3739,22 @@ def test_gcs_init_help_mentions_services_phase_and_skip_flag():
     assert result.returncode == 0, result.stderr
 
 
+def test_managed_gcs_bootstrap_leaves_absent_companion_sync_service_uninstalled():
+    result = run_bash('''
+        source tools/mds_gcs_init_lib/gcs_services.sh
+        source tools/mds_gcs_init_lib/gcs_verify.sh
+        get_existing_gcs_env_value() { printf '%s\n' sqlite; }
+        systemctl() { printf '%s\n' not-found; }
+        log_info() { :; }
+        log_step() { :; }
+        print_phase_header() { :; }
+        is_dry_run() { return 1; }
+        install_gcs_git_sync_service() { return 13; }
+        run_services_phase && verify_git_sync_service
+    ''')
+    assert result.returncode == 0, result.stderr
+
+
 def test_run_gcs_services_phase_installs_git_sync_service_with_runtime_paths():
     result = run_bash(
         f"""
@@ -3800,6 +3816,7 @@ EOF
         log_success() {{ :; }}
         is_dry_run() {{ return 1; }}
         source "{REPO_ROOT / 'tools' / 'mds_gcs_init_lib' / 'gcs_common.sh'}"
+        source "{REPO_ROOT / 'tools' / 'mds_gcs_init_lib' / 'gcs_services.sh'}"
         source "{REPO_ROOT / 'tools' / 'mds_gcs_init_lib' / 'gcs_verify.sh'}"
         verify_git_sync_service > "$tmpdir/verify.out"
         grep -q '^    Enabled: ' "$tmpdir/verify.out"

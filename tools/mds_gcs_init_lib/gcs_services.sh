@@ -58,11 +58,20 @@ install_gcs_git_sync_service() {
         bash "$installer" "$runtime_user"
 }
 
+gcs_managed_without_boot_sync() {
+    [[ "$(get_existing_gcs_env_value MDS_ACTIVE_CONFIG_BACKEND 2>/dev/null)" == "sqlite" ]] &&
+        [[ "$(systemctl show --property=LoadState --value git_sync_mds.service 2>/dev/null)" == "not-found" ]]
+}
+
 run_services_phase() {
     print_phase_header "9" "Services" "10"
 
     if [[ "${SKIP_SERVICES:-false}" == "true" ]]; then
         log_info "Skipping services phase (--skip-services)"
+        return 0
+    fi
+    if gcs_managed_without_boot_sync; then
+        log_info "Software updates are applied explicitly in GCS Runtime or through the installer"
         return 0
     fi
 
