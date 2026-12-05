@@ -38,6 +38,7 @@ After=network-online.target
 
 [Service]
 Type=simple
+User=root
 Environment=MDS_GCS_SYSTEMD_UNIT=mds-gcs.service
 Environment="MDS_GCS_SYSTEM_CONFIG=$unit_config"
 ExecStart=/bin/bash "$unit_dir/app/linux_dashboard_start.sh" --prod
