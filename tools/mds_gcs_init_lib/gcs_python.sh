@@ -251,7 +251,7 @@ verify_python() {
 # =============================================================================
 
 run_python_phase() {
-    print_phase_header "2" "Python Installation" "9"
+    print_gcs_phase_header "2" "Python Installation"
 
     # Check skip flag
     if [[ "${SKIP_PYTHON:-false}" == "true" ]]; then

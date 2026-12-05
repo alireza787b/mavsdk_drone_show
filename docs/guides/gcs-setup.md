@@ -24,7 +24,7 @@
 
 ### Install and open your first station
 
-Use a fresh Ubuntu server. For the first setup, allow SSH to the server and keep dashboard access through the SSH tunnel below. You need a server login with `sudo` and Internet access for the installer. Public MDS software downloads over HTTPS.
+Use a fresh Ubuntu server with a `sudo` login and Internet access. For browser access through SSH, allow only SSH in the VPS provider’s firewall. The installer opens ports 3030 and 5030 in Ubuntu’s firewall by default.
 
 1. Connect to the server from your computer. Replace the example address and username with the values from your host.
 
@@ -32,17 +32,21 @@ Use a fresh Ubuntu server. For the first setup, allow SSH to the server and keep
    ssh ubuntu@YOUR_SERVER_IP
    ```
 
-2. On the server, set the password for the MDS dashboard account **admin**. The terminal does not display what you type.
+2. On the server, run this line on its own. Type the password you want to use for the MDS dashboard account **admin**, then press Enter. The terminal does not display what you type.
 
    ```bash
-   read -rsp 'MDS admin password: ' mds_admin_password
-   printf '\n'
+   read -rsp 'MDS admin password: ' mds_admin_password; printf '\n'
+   ```
+
+   Save it for the installer in the same terminal.
+
+   ```bash
    sudo install -m 600 /dev/null /root/mds-admin.pass
    printf '%s\n' "$mds_admin_password" | sudo tee /root/mds-admin.pass >/dev/null
    unset mds_admin_password
    ```
 
-3. Run the installer. Watch for the completion summary before continuing.
+3. Run the installer. It reads the dashboard password from the file in step 2. Wait for **All verifications passed** before continuing.
 
    ```bash
    set -o pipefail
@@ -57,13 +61,13 @@ Use a fresh Ubuntu server. For the first setup, allow SSH to the server and keep
    sudo ./app/linux_dashboard_start.sh --real
    ```
 
-5. Open a second terminal **on your computer** and leave this tunnel running.
+5. Open a second terminal **on your computer** and leave this tunnel running. The terminal stays quiet once connected.
 
    ```bash
    ssh -N -L 3030:127.0.0.1:3030 -L 5030:127.0.0.1:5030 ubuntu@YOUR_SERVER_IP
    ```
 
-   Open [http://127.0.0.1:3030](http://127.0.0.1:3030) in your browser. Sign in as **admin**. The Overview opens in **REAL**. Open **Mission Config** to see your new aircraft roster.
+   On the computer running the tunnel, open [http://127.0.0.1:3030](http://127.0.0.1:3030). Sign in as **admin** with the password from step 2. The Overview opens in **REAL**. Open **Mission Config** to see your new aircraft roster. For password recovery, see the [sign-in guide](gcs-auth.md).
 
 6. To verify a saved change after restart, use **Mission Config** to add and save an aircraft definition. Then run the launcher again on the server and reopen Mission Config. The saved row should still be there.
 
@@ -74,7 +78,7 @@ Use a fresh Ubuntu server. For the first setup, allow SSH to the server and keep
 
 A new database-backed GCS uses explicit software updates through [GCS Runtime](#gcs-runtime) or the installer. Existing installations with a Git sync service retain that service.
 
-For simulation, continue with [SITL Control](sitl-control.md). For an installation that starts on reboot, see [Managing the Services](#managing-the-services).
+For simulation, continue with [SITL Control](sitl-control.md). To start MDS at boot and keep it running, see [Start at boot](#start-at-boot).
 
 #### Installer options
 
@@ -652,31 +656,37 @@ When using the constrained GCS self-update path:
 - GCS Runtime will refuse those blocked updates and tell the operator to use
   the manual update workflow instead
 
-### Managing the Services
+### Start at boot
 
-On installed field/customer hosts, run the GCS under the persistent
-`mds-field-gcs.service` unit. It starts the dashboard and API after network
-availability and returns automatically after a VPS reboot:
+On a standard Ubuntu install, systemd can run the dashboard and API at boot and
+bring them back if either process exits. Run these commands on the server.
 
 ```bash
-sudo systemctl enable --now mds-field-gcs.service
-sudo systemctl status mds-field-gcs.service
-curl -fsS http://127.0.0.1:5030/health
+cd ~/mavsdk_drone_show
+sudo ./app/linux_dashboard_start.sh --stop
+sudo bash tools/install_gcs_service.sh
+sudo systemctl enable --now mds-gcs.service
+sudo systemctl status mds-gcs.service --no-pager
 ```
 
-The unit uses `/etc/mds/gcs.env` and the repository launcher as its single
-configuration source. Do not start a second gunicorn or dashboard process on
-the same ports. A transient `systemd-run` or tmux process is suitable only for
-temporary development/SITL sessions and will not provide reboot persistence.
+Open the dashboard through the same SSH tunnel. The service uses the mode saved
+in **Diagnose → Runtime**, and **Save + restart** restarts the service. View logs
+with `sudo journalctl -u mds-gcs.service -f`. Existing deployments with their own
+service units should continue using those units.
+
+### Managing the Services
+
+For a manual session, use the launcher from Quick Start. To return to manual
+operation after enabling auto-start, first run `sudo systemctl disable --now mds-gcs.service`.
 
 ```bash
-# View running services (tmux)
-tmux attach -t MDS-GCS
+# View running services started with sudo
+sudo tmux attach -t MDS-GCS
 
 # Detach from tmux: Ctrl+B, then D
 
 # Stop all services
-tmux kill-session -t MDS-GCS
+sudo tmux kill-session -t MDS-GCS
 ```
 
 ### Access Points

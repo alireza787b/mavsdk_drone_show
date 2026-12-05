@@ -960,7 +960,8 @@ describe('EnvironmentsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings information' }));
     const information = await screen.findByRole('dialog', { name: 'Settings information' });
     expect(within(information).getByText('/etc/mds/gcs.env')).toBeInTheDocument();
-    expect(within(information).getByRole('link', { name: 'Registry reference' })).toHaveAttribute('href');
+    expect(within(information).getByRole('link', { name: 'Find MDS parameters' })).toHaveAttribute('href');
+    expect(within(information).getByRole('link', { name: 'PX4 firmware parameters' })).toHaveAttribute('href', '/px4-parameters');
     expect(within(information).getByRole('link', { name: 'Variable reference' })).toHaveAttribute('href');
     fireEvent.keyDown(information, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

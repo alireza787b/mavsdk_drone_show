@@ -32,13 +32,21 @@ export default function useParameterWorkspace({ viewId, componentId = 1, storage
   const current = useRef({ viewId, storageKey });
   current.current = { viewId, storageKey };
   const readGeneration = useRef(0), reviewGeneration = useRef(0), lock = useRef(false), mounted = useRef(true);
+  const refreshedJobs = useRef(new Set());
   const receiptRef = useRef(receipts);
   receiptRef.current = receipts;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   useEffect(() => {
     setDraft(null); setReview(null); setSnapshots({}); setError(''); setSessionChanges({});
-    try { setReceipts(readParameterReceipts(storageKey)); setStorageError(''); }
+    refreshedJobs.current.clear();
+    try {
+      const saved = readParameterReceipts(storageKey);
+      for (const { job } of saved) {
+        if (job?.terminal) refreshedJobs.current.add(job.job_id);
+      }
+      setReceipts(saved); setStorageError('');
+    }
     catch (failure) { setReceipts([]); setStorageError(`${parameterError(failure)} Recovery storage must work before applying changes.`); }
     const update = event => {
       if (event.key !== storageKey) return;
@@ -67,6 +75,16 @@ export default function useParameterWorkspace({ viewId, componentId = 1, storage
     }
   }, [viewId, componentId, storageKey]);
   useEffect(() => { refresh(); return () => { readGeneration.current += 1; }; }, [refresh]);
+
+  useEffect(() => {
+    const completed = receipts.filter(({ job }) => job?.terminal === true
+      && !refreshedJobs.current.has(job.job_id)
+      && job.results?.some(target => String(target.hw_id) === viewId
+        && target.result?.results?.some(entry => entry.applied)));
+    if (!completed.length) return;
+    completed.forEach(({ job }) => refreshedJobs.current.add(job.job_id));
+    refresh();
+  }, [receipts, refresh, viewId]);
 
   const updateDraft = useCallback(update => {
     reviewGeneration.current += 1;

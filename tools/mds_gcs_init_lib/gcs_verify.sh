@@ -305,72 +305,13 @@ print_summary() {
     echo ""
 }
 
-# Print NetBird VPN info
-print_netbird_info() {
-    echo -e "${CYAN}+==============================================================================+${NC}"
-    echo -e "${CYAN}|${NC}  ${WHITE}VPN NETWORKING (NetBird)${NC}"
-    echo -e "${CYAN}+==============================================================================+${NC}"
-    echo ""
-    echo -e "  For drones to communicate with this GCS over the internet, both must"
-    echo -e "  be on the same VPN network (e.g., NetBird)."
-    echo ""
-    echo -e "  ${WHITE}Options:${NC}"
-    echo -e "    • Official NetBird Cloud: ${CYAN}https://netbird.io${NC}"
-    echo -e "    • Self-hosted NetBird server"
-    echo -e "    • NetBird server on this GCS machine"
-    echo ""
-    echo -e "  ${WHITE}After connecting this GCS to NetBird:${NC}"
-    echo -e "    1. Note your NetBird IP (typically ${CYAN}100.x.x.x${NC})"
-    echo -e "    2. Use this IP as GCS_IP when configuring drones"
-    echo -e "    3. Drones must also connect to the same NetBird network"
-    echo ""
-    echo -e "  ${DIM}See: docs/guides/netbird-setup.md${NC}"
-    echo ""
-    echo -e "${CYAN}+==============================================================================+${NC}"
-    echo ""
-}
-
-# Print next steps
 print_next_steps() {
     local install_dir="${GCS_INSTALL_DIR:-$(pwd)}"
 
-    echo -e "${CYAN}+==============================================================================+${NC}"
-    echo -e "${CYAN}|${NC}  ${WHITE}NEXT STEPS${NC}"
-    echo -e "${CYAN}+==============================================================================+${NC}"
-    echo ""
-
-    echo -e "  ${WHITE}1. Start the GCS Dashboard:${NC}"
-    echo ""
-    echo -e "     ${GREEN}cd ${install_dir}/app${NC}"
-    echo ""
-    echo -e "     # SITL mode (simulation) - default uses tmux:"
-    echo -e "     ${GREEN}./linux_dashboard_start.sh --sitl${NC}"
-    echo ""
-    echo -e "     # Real mode (hardware drones):"
-    echo -e "     ${GREEN}./linux_dashboard_start.sh --real${NC}"
-    echo ""
-    echo -e "     # Other options:"
-    echo -e "     ${DIM}--rebuild     Force rebuild React app${NC}"
-    echo -e "     ${DIM}--prod        Production mode (optimized)${NC}"
-    echo -e "     ${DIM}--status      Show current status${NC}"
-    echo -e "     ${DIM}--help        Show all options${NC}"
-    echo ""
-
-    echo -e "  ${WHITE}2. Access the Dashboard:${NC}"
-    echo ""
-    echo -e "     Frontend:    ${CYAN}http://<your-ip>:${MDS_DEFAULT_DASHBOARD_PORT:-3030}${NC}"
-    echo -e "     Backend API: ${CYAN}http://<your-ip>:${MDS_DEFAULT_GCS_API_PORT:-5030}${NC}"
-    echo -e "     Health:      ${CYAN}http://<your-ip>:${MDS_DEFAULT_GCS_API_PORT:-5030}/api/v1/system/health${NC}"
-    echo ""
-
-    echo -e "  ${WHITE}3. Useful Commands:${NC}"
-    echo ""
-    echo -e "     View tmux:   ${GREEN}tmux attach -t MDS-GCS${NC}"
-    echo -e "     Stop:        ${GREEN}tmux kill-session -t MDS-GCS${NC}"
-    echo ""
-
-    echo -e "${CYAN}+==============================================================================+${NC}"
-    echo ""
+    printf '\nStart the dashboard on this server\n  cd %q\n  sudo ./app/linux_dashboard_start.sh\n' "$install_dir"
+    printf '\nStart automatically at boot\n  sudo bash tools/install_gcs_service.sh\n  sudo systemctl enable --now mds-gcs.service\n'
+    printf '\nFor browser access through SSH, follow docs/guides/gcs-setup.md.\n'
+    printf 'Check the API on this server with curl -fsS http://127.0.0.1:%s/api/v1/system/health\n' "${MDS_DEFAULT_GCS_API_PORT:-5030}"
 }
 
 # =============================================================================
@@ -378,7 +319,7 @@ print_next_steps() {
 # =============================================================================
 
 run_verify_phase() {
-    print_phase_header "10" "Verification" "10"
+    print_gcs_phase_header "10" "Verification"
 
     print_section "Component Verification"
 
@@ -412,7 +353,6 @@ run_verify_phase() {
 
     print_summary
     print_next_steps
-    print_netbird_info
 
     echo ""
     log_success "GCS Initialization Complete!"

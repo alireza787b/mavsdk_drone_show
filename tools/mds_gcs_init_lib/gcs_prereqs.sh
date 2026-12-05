@@ -341,7 +341,7 @@ create_directories() {
 # =============================================================================
 
 run_prereqs_phase() {
-    print_phase_header "1" "Prerequisites" "9"
+    print_gcs_phase_header "1" "Prerequisites"
 
     # Check skip flag
     if [[ "${SKIP_PREREQS:-false}" == "true" ]]; then

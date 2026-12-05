@@ -28,12 +28,14 @@ export default function CustomShowDesign({ station, refreshKey, onRefresh }) {
       <h2>{noProject ? <Link to="/mission-config">Set up Mission Config</Link> : info.exists ? info.filename : 'Import a custom path'}</h2>
     </div>{project && <ShowInstallation target={target} onRefresh={onRefresh} />}</header>
     {!noProject && <>
-      {info.exists && <ShowMetrics custom={info} />}
       <ImportSection workspace={info} format="custom" onRefresh={onRefresh}>
         {info.exists && project && <a href={buildCustomShowSourceUrl(info)} download={info.filename}>
           <MdFileDownload aria-hidden="true" />Download CSV</a>}
       </ImportSection>
-      {info.exists && <CustomShowPreview info={info} refreshKey={refreshKey} onRefresh={onRefresh} />}
+      {info.exists && <div className="show-design__review">
+        <CustomShowPreview info={info} refreshKey={refreshKey} onRefresh={onRefresh} />
+        <ShowMetrics custom={info} />
+      </div>}
       <details className="show-design__disclosure"><summary>CSV format</summary>
         <p>One local path from each selected aircraft’s launch point.</p>
         <code>{(info.required_columns || COLUMNS).join(', ')}</code>

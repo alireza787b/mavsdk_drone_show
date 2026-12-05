@@ -627,11 +627,16 @@ def _schedule_gcs_restart(*, target_mode: str) -> bool:
             raise RuntimeError(f"GCS launcher not found at {start_script}")
 
         restart_log_path = Path(os.environ.get("MDS_GCS_RESTART_LOG", "/tmp/mds_gcs_restart.log"))
+        if os.environ.get("MDS_GCS_SYSTEMD_UNIT") == "mds-gcs.service":
+            restart_command = "systemctl --no-block restart mds-gcs.service"
+        else:
+            restart_command = (
+                f"cd {shlex.quote(str(_REPO_ROOT))} && "
+                f"{shlex.quote(str(start_script))} --prod --{shlex.quote(str(target_mode))}"
+            )
         shell_command = (
             f"sleep {max(1, int(_RESTART_DELAY_MS / 1000))}; "
-            f"cd {shlex.quote(str(_REPO_ROOT))} && "
-            f"{shlex.quote(str(start_script))} --prod --{shlex.quote(str(target_mode))} "
-            f">>{shlex.quote(str(restart_log_path))} 2>&1"
+            f"{{ {restart_command}; }} >>{shlex.quote(str(restart_log_path))} 2>&1"
         )
         with open(os.devnull, "rb") as devnull_in, open(os.devnull, "ab") as devnull_out:
             subprocess.Popen(

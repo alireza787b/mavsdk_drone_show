@@ -84,6 +84,7 @@ export default function ImportSection({ workspace, format = 'skybrush', onRefres
         </button>
       </> : children}
     </div>
+    {busy && <progress className="operator-progress" aria-label={`Processing ${spec.item}`} />}
     {(message || changed) && <p role="status">{changed ? `The current ${spec.item} changed. Choose the ${spec.fileType} again.` : message}</p>}
   </div>;
 }

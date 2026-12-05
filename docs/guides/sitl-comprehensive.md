@@ -131,7 +131,7 @@ After extraction you should have:
 
 ### Docker Installation
 
-Install Docker:
+On a fresh GCS server without Docker, install it in the server’s SSH terminal:
 
 ```bash
 sudo apt install -y docker.io
@@ -141,13 +141,13 @@ Load the extracted image into Docker:
 
 ```bash
 # Large image imports may take several minutes.
-docker load -i mavsdk-drone-show-sitl-image.tar
+sudo docker load -i mavsdk-drone-show-sitl-image.tar
 ```
 
 The archive already contains the official Docker tags. After `docker load`, confirm them with:
 
 ```bash
-docker image ls mavsdk-drone-show-sitl
+sudo docker image ls mavsdk-drone-show-sitl
 ```
 
 You should see the current official tags, including:
@@ -175,6 +175,32 @@ rm -f ~/mavsdk-drone-show-sitl-image.tar ~/mavsdk-drone-show-sitl-image.7z
 > **Large-fleet note:** for validated demo/production runs with many containers, prefer a rebuilt image plus `MDS_SITL_GIT_SYNC=false` and usually `MDS_SITL_REQUIREMENTS_SYNC=false` so startup does not fan out into one remote git fetch or Python re-sync per container.
 >
 > **Regression note:** the reusable all-mode operator regression on Hetzner is now validated in that pinned-image mode. For repeatable acceptance gates on a persistent VPS, rebuild the image for the target commit, recreate the fleet from that image, and keep both boot-sync flags off during the run.
+
+#### Use a local archive
+
+If the `.7z` file is on your computer, copy it from a **workstation terminal**. Replace the path and SSH address with yours.
+
+```bash
+scp /path/to/mavsdk-drone-show-sitl-image.7z ubuntu@YOUR_SERVER_IP:~/
+```
+
+Return to the **GCS server’s SSH terminal** before using `apt`, `7z` or Docker. The shell prompt should show the server’s hostname. If Docker is missing, follow [Docker Installation](#docker-installation). An existing Docker installation can load the archive directly.
+
+```bash
+sudo apt install -y p7zip-full
+```
+
+In the server’s home directory, substitute the full SHA-256 from the release information for your archive. The command stops before extraction if verification fails.
+
+```bash
+cd ~
+printf '%s  %s\n' 'REPLACE_WITH_RELEASE_SHA256' 'mavsdk-drone-show-sitl-image.7z' | sha256sum -c - && \
+  7z t mavsdk-drone-show-sitl-image.7z && \
+  7z x mavsdk-drone-show-sitl-image.7z && \
+  sudo docker load -i mavsdk-drone-show-sitl-image.tar
+```
+
+Return to [SITL Control](sitl-control.md) and check **Image ready**. The image’s installed tags identify which software revision is available locally.
 
 #### Image Features and Components
 

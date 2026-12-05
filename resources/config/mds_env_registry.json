@@ -15,6 +15,75 @@
   },
   "entries": [
     {
+      "name": "MDS_QUICKSCOUT_DB_PATH",
+      "title": "QuickScout database path",
+      "scope": "gcs",
+      "domain": "runtime",
+      "source_of_truth": "/etc/mds/gcs.env or process environment",
+      "value_type": "path",
+      "default": null,
+      "secret": false,
+      "editable": false,
+      "ui_visibility": "hidden",
+      "restart_required": "manual",
+      "apply_action": "manual",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": [
+        "gcs-server/sar/store.py"
+      ],
+      "notes": "Installation-owned setting."
+    },
+    {
+      "name": "MDS_LOG_DIR",
+      "title": "Session log directory",
+      "scope": "gcs",
+      "domain": "logging",
+      "source_of_truth": "/etc/mds/gcs.env or process environment",
+      "value_type": "path",
+      "default": null,
+      "secret": false,
+      "editable": false,
+      "ui_visibility": "hidden",
+      "restart_required": "manual",
+      "apply_action": "manual",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": [
+        "mds_logging"
+      ],
+      "notes": "Installation-owned setting."
+    },
+    {
+      "name": "MDS_GCS_RUNTIME_USER",
+      "title": "GCS service account",
+      "scope": "gcs",
+      "domain": "system",
+      "source_of_truth": "/etc/mds/gcs.env or process environment",
+      "value_type": "string",
+      "default": null,
+      "secret": false,
+      "editable": false,
+      "ui_visibility": "hidden",
+      "restart_required": "manual",
+      "apply_action": "manual",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": [
+        "app/linux_dashboard_start.sh"
+      ],
+      "notes": "Installation-owned setting."
+    },
+    {
       "name": "MDS_ACTIVE_CONFIG_BACKEND",
       "title": "Active station configuration storage",
       "scope": "deployment",

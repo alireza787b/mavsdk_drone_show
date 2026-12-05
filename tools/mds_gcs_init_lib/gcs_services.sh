@@ -64,7 +64,7 @@ gcs_managed_without_boot_sync() {
 }
 
 run_services_phase() {
-    print_phase_header "9" "Services" "10"
+    print_gcs_phase_header "9" "Services"
 
     if [[ "${SKIP_SERVICES:-false}" == "true" ]]; then
         log_info "Skipping services phase (--skip-services)"

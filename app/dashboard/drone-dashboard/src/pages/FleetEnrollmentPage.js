@@ -710,7 +710,7 @@ function EnrollmentQueue({ scope }) {
   return (
     <PageShell
       className="fleet-enrollment-page"
-      title="Fleet Enrollment"
+      title="Enrollment"
       icon={<FaSatelliteDish />}
       docsRoute="/fleet-enrollment"
       status={<StatusBadge tone={candidateError || !candidateResponse ? 'muted' : pageStatusTone}>{candidateError || !candidateResponse ? 'Queue unknown' : candidateCounts.active + ' active'}</StatusBadge>}
@@ -807,7 +807,7 @@ function EnrollmentQueue({ scope }) {
         </details>
       </section>}
           {candidateLoading ? (
-            <EmptyState title="Loading candidates" />
+            <EmptyState title="Checking for aircraft" />
           ) : candidateError ? (
             <EmptyState
               title="Candidate state unavailable"
@@ -815,7 +815,7 @@ function EnrollmentQueue({ scope }) {
               className="fleet-enrollment-empty-state--danger"
             />
           ) : filteredCandidates.length === 0 ? (
-            <EmptyState title={requestedAircraft ? "Waiting for " + formatDroneLabel(requestedAircraft) : (searchQuery || stateFilter !== 'active') ? "No matching aircraft" : "No aircraft awaiting review"} detail={requestedAircraft ? "Enrollment opens here when this aircraft is detected." : searchQuery || stateFilter !== 'active' ? "Change the search or filter." : "Detected aircraft appear here."} />
+            <EmptyState icon={<EnrollmentAircraftMark />} title={requestedAircraft ? "Waiting for " + formatDroneLabel(requestedAircraft) : (searchQuery || stateFilter !== 'active') ? "No matching aircraft" : "No aircraft awaiting review"} detail={requestedAircraft || searchQuery || stateFilter !== 'active' ? undefined : "A powered, connected aircraft appears here."} />
           ) : (
             filteredCandidates.map((candidate) => {
               const isSelected = candidate.candidate_id === selectedCandidateId;

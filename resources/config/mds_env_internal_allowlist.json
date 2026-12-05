@@ -293,10 +293,10 @@
       "reason": "GCS service runtime home override."
     },
     {
-      "name": "MDS_GCS_RUNTIME_USER",
+      "name": "MDS_GCS_SYSTEMD_UNIT",
       "domain": "system",
-      "scope": "launcher",
-      "reason": "GCS service runtime user override."
+      "scope": "process",
+      "reason": "Set by the standard GCS service for supervised startup and restart."
     },
     {
       "name": "MDS_GCS_TIMEOUT_SEC",
@@ -417,12 +417,6 @@
       "domain": "logging",
       "scope": "process",
       "reason": "Logging subsystem console formatter selection."
-    },
-    {
-      "name": "MDS_LOG_DIR",
-      "domain": "logging",
-      "scope": "process",
-      "reason": "Logging subsystem session directory."
     },
     {
       "name": "MDS_LOG_FILE",
@@ -579,12 +573,6 @@
       "domain": "sitl",
       "scope": "launcher",
       "reason": "Headless Qt platform override for PX4/Gazebo."
-    },
-    {
-      "name": "MDS_QUICKSCOUT_DB_PATH",
-      "domain": "runtime",
-      "scope": "server",
-      "reason": "QuickScout SQLite DB path."
     },
     {
       "name": "MDS_REACT_BUILD_MAX_OLD_SPACE_SIZE",

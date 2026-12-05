@@ -489,7 +489,7 @@ EOF
 # =============================================================================
 
 run_env_config_phase() {
-    print_phase_header "8" "Environment Configuration" "9"
+    print_gcs_phase_header "8" "Environment Configuration"
 
     # Check skip flag
     if [[ "${SKIP_ENV_CONFIG:-false}" == "true" ]]; then

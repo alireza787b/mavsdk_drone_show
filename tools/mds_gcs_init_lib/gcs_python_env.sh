@@ -86,8 +86,8 @@ upgrade_pip() {
 
     if [[ $rc -eq 0 ]]; then
         local pip_version
-        pip_version=$("$pip_cmd" --version 2>/dev/null | grep -oP '\d+\.\d+\.\d+' | head -1)
-        log_success "pip upgraded to $pip_version"
+        pip_version=$("$pip_cmd" --version 2>/dev/null | awk '{ print $2 }')
+        log_success "pip upgraded${pip_version:+ to $pip_version}"
         return 0
     else
         log_warn "Failed to upgrade pip (continuing anyway)"
@@ -191,7 +191,7 @@ verify_packages() {
 # =============================================================================
 
 run_python_env_phase() {
-    print_phase_header "6" "Python Environment" "9"
+    print_gcs_phase_header "6" "Python Environment"
 
     # Check skip flag
     if [[ "${SKIP_PYTHON_ENV:-false}" == "true" ]]; then

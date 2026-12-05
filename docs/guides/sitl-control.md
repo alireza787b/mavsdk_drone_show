@@ -3,7 +3,7 @@
 Open **Diagnose → SITL** to manage simulators on this GCS.
 
 1. Start the GCS and sign in. Open **Diagnose → Runtime**. Under **Mode**, choose **SITL**, then select **Save + restart**. When the dashboard returns, verify the mode says **SITL**.
-2. On a new station, prepare Docker and load the verified simulator image on the GCS using the [release image instructions](sitl-comprehensive.md#downloading-the-official-sitl-docker-image). Open SITL Control and confirm **Image ready**. Refresh the inventory if you loaded it while the page was open.
+2. Load the verified simulator image in the **GCS server’s SSH terminal**. Use the [public release](sitl-comprehensive.md#downloading-the-official-sitl-docker-image) or [copy an archive you already have](sitl-comprehensive.md#use-a-local-archive). Open **Diagnose → SITL** and confirm **Image ready**. Refresh if the page was already open.
 3. Choose **Add aircraft → Add next**. Wait for the operation to finish and for the row to show **Live telemetry**. Select **Add aircraft** again for the second simulator. A saved aircraft definition in Mission Config is separate from the simulator process and its live telemetry.
 4. Open **Overview** and check that both simulator rows report live telemetry. Return to SITL Control to view an individual simulator’s controls.
 5. For a fleet-only transfer, open **Mission Config → Transfer fleet → Export fleet**. To restore those aircraft, choose the exported JSON and confirm **Import fleet**. Matching hardware IDs are replaced. Use **Backup** there for a full project transfer.

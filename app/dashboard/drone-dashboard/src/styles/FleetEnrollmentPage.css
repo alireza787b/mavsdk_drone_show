@@ -6,9 +6,6 @@
   grid-auto-rows: max-content;
   gap: var(--spacing-base);
   color: var(--color-text-primary);
-  background:
-    radial-gradient(circle at top right, rgba(var(--color-primary-rgb), 0.08), transparent 28%),
-    linear-gradient(180deg, var(--color-bg-secondary) 0%, var(--color-bg-canvas) 100%);
 }
 
 .fleet-enrollment-panel,
@@ -82,11 +79,16 @@
 
 .fleet-enrollment-layout {
   display: grid;
-  grid-template-columns: minmax(17rem, .9fr) minmax(18rem, 1.25fr);
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr);
   gap: var(--spacing-base);
   align-items: start;
 }
-.fleet-enrollment-list, .fleet-enrollment-inspector { min-width: 0; }
+.fleet-enrollment-list, .fleet-enrollment-inspector {
+  min-width: 0;
+  border-block: 1px solid var(--color-border-primary);
+  border-inline: 0;
+  background: transparent;
+}
 .enrollment-list-title {
   display: flex;
   align-items: center;
@@ -379,9 +381,6 @@
   color: var(--color-text-secondary);
 }
 
-@media (max-width: 1050px) {
-  .fleet-enrollment-layout { grid-template-columns: minmax(15rem, .9fr) minmax(16rem, 1.1fr); }
-}
 @media (max-width: 760px) {
   .fleet-enrollment-layout { grid-template-columns: minmax(0, 1fr); }
   .fleet-enrollment-layout:not(.has-open-review) .fleet-enrollment-inspector,

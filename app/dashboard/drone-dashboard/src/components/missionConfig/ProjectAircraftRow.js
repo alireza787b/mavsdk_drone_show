@@ -75,6 +75,7 @@ export default function ProjectAircraftRow({
   onToggle,
   onRemove,
   onChangeIdentity,
+  rowRef,
   summaryRef,
   disableMembership,
 }) {
@@ -109,7 +110,7 @@ export default function ProjectAircraftRow({
     );
   }
   return (
-    <article className={'project-aircraft' + (open ? ' is-expanded' : '')}>
+    <article ref={rowRef} className={'project-aircraft' + (open ? ' is-expanded' : '')}>
       <button
         type="button"
         ref={summaryRef}

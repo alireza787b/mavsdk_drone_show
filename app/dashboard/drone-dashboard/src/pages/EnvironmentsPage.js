@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   FaCheckCircle,
   FaDownload,
@@ -1028,8 +1029,9 @@ export default function EnvironmentsPage() {
                 )}
               </dl>
               <nav aria-label="Settings documentation">
+                <DocsLink doc={{ label: 'Find MDS parameters', docPath: 'docs/reference/mds-environment-registry.md' }} />
+                <Link to="/px4-parameters">PX4 firmware parameters</Link>
                 <DocsLink route="/environments" label="Environment guide" />
-                <DocsLink doc={{ label: 'Registry reference', docPath: 'docs/reference/mds-environment-registry.md' }} />
                 <DocsLink doc={{ label: 'Variable reference', docPath: 'docs/reference/mds-environment-registry.generated.md' }} />
               </nav>
             </div>

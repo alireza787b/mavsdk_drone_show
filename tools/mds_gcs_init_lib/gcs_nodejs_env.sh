@@ -272,7 +272,7 @@ managed_installer_dashboard() {
 }
 
 run_nodejs_env_phase() {
-    print_phase_header "7" "Dashboard Software" "9"
+    print_gcs_phase_header "7" "Dashboard Software"
     if [[ "${SKIP_NODEJS_ENV:-false}" == true ]]; then
         log_info "Skipping dashboard preparation (--skip-nodejs-env)"
         return 0

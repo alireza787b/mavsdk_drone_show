@@ -75,6 +75,9 @@ test('starts with no inspection target and does not silently select or write', a
 
 test('uses explicit exact editing, a native review, and a persisted idempotent receipt before apply', async () => {
   renderPage(); await choose('1'); await stageEdit();
+  api.refreshPx4ParamSnapshots.mockResolvedValueOnce({ data: { snapshots: [{
+    ...snapshot('1'), rows: [{ ...rows[0], value: 9.123456789 }],
+  }], errors: [] } });
   expect(api.applyPx4ParamReview).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Prepare review' }));
   const apply = await screen.findByRole('button', { name: 'Apply 1 change to 1 aircraft' });
@@ -83,6 +86,8 @@ test('uses explicit exact editing, a native review, and a persisted idempotent r
   await waitFor(() => expect(api.applyPx4ParamReview).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(JSON.parse(localStorage.getItem(STORAGE))[0].job?.status).toBe('completed'));
   expect(api.applyPx4ParamReview).toHaveBeenCalledWith({ reviewId: 'review-1', reviewHash: 'hash-1', idempotencyKey: expect.any(String) });
+  expect(await within(screen.getByTestId('parameter-grid')).findByText('9.1235 m/s')).toBeInTheDocument();
+  expect(api.refreshPx4ParamSnapshots).toHaveBeenCalledTimes(2);
 });
 
 test('inspection changes and snapshot refresh never retarget or overwrite a draft', async () => {

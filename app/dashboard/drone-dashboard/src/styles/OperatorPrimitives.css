@@ -604,3 +604,10 @@
     grid-template-columns: 1fr;
   }
 }
+.operator-progress {
+  display: block;
+  width: min(100%, 16rem);
+  height: .3rem;
+  margin-block: .45rem .15rem;
+  accent-color: var(--color-primary);
+}

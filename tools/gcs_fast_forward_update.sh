@@ -54,4 +54,7 @@ updated_commit="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 log "Fast-forward complete new_commit=${updated_commit}; relaunching through canonical launcher"
 
 sleep "$RESTART_DELAY_SECONDS"
+if [[ "${MDS_GCS_SYSTEMD_UNIT:-}" == "mds-gcs.service" ]]; then
+    exec systemctl --no-block restart mds-gcs.service >> "$UPDATE_LOG" 2>&1
+fi
 exec "$START_SCRIPT" --prod --"$TARGET_MODE" >> "$UPDATE_LOG" 2>&1

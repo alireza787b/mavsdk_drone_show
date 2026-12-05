@@ -160,11 +160,13 @@ describe('RuntimeAdminPage', () => {
     );
 
     expect(screen.getByRole('heading', { level: 1, name: /gcs runtime/i })).toBeInTheDocument();
-    expect(screen.getByText(/gcs host/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Mode', exact: true })).toBeVisible();
     expect(screen.getByRole('link', { name: /open fleet ops/i })).toHaveAttribute('href', '/fleet-ops');
-    expect(screen.getByText(/config real/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Set runtime mode to REAL' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Software details').parentElement).not.toHaveAttribute('open');
+    expect(screen.getByText('Host details').parentElement).not.toHaveAttribute('open');
     expect(screen.getByText('/opt/demo-gcs')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /host capabilities/i })).toBeInTheDocument();
+    expect(screen.getByText('Host Capabilities')).toBeInTheDocument();
     expect(screen.queryByText('GCS read-only/demo')).not.toBeInTheDocument();
     expect(screen.getByText('Token file configured')).toBeInTheDocument();
     expect(screen.getByText('smart-wifi-manager')).toBeInTheDocument();
@@ -173,7 +175,6 @@ describe('RuntimeAdminPage', () => {
     expect(screen.queryByText('/root/.mds_git_read_token')).not.toBeInTheDocument();
     expect(screen.queryByText('/opt/demo-mavlink')).not.toBeInTheDocument();
     expect(screen.queryByText('/tmp/demo-profile.json')).not.toBeInTheDocument();
-    expect(screen.getByText(/use fleet ops for drone mavlink, smart wi-fi, git auth, profile drift, and sync actions/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /run controlled gcs update/i })).toBeEnabled();
     expect(screen.getByRole('link', { name: /bootstrap guide/i })).toHaveAttribute(
       'href',
@@ -271,7 +272,7 @@ describe('RuntimeAdminPage', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText(/gcs restart scheduled/i)).toBeInTheDocument();
+      expect(screen.getByRole('progressbar', { name: 'Station reconnecting' })).toBeVisible();
     });
   });
 
@@ -351,7 +352,7 @@ describe('RuntimeAdminPage', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText(/controlled gcs update scheduled/i)).toBeInTheDocument();
+      expect(screen.getByRole('progressbar', { name: 'Station reconnecting' })).toBeVisible();
     });
   });
 

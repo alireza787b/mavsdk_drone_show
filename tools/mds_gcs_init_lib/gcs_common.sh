@@ -100,15 +100,20 @@ readonly GCS_DEFAULT_REPO_OWNER="${GCS_DEFAULT_REPO_OWNER:-${MDS_DEFAULT_REPO_OW
 _PROGRESS_PID=""
 _PROGRESS_START=""
 
+print_gcs_phase_header() {
+    printf '\n[%s/%s] %s\n' "$1" "${#GCS_PHASES[@]}" "$2"
+}
+
 start_progress() {
     local message="$1"
     local hint="${2:-}"
 
-    # Don't start if not a terminal or already running
-    [[ ! -t 1 ]] && return 0
+    # Keep interactive feedback available when stdout is piped to tee.
+    [[ "${TERM:-dumb}" == dumb ]] && return 0
+    ( : >/dev/tty ) 2>/dev/null || return 0
     [[ -n "$_PROGRESS_PID" ]] && stop_progress 0
 
-    _PROGRESS_START=$(date +%s)
+    _PROGRESS_START=$SECONDS
 
     # Subshell inherits parent variables — use them directly
     (
@@ -118,8 +123,7 @@ start_progress() {
         local _sp_msg="$message"
         local _sp_hint="$hint"
         while true; do
-            local _sp_now=$(date +%s)
-            local _sp_elapsed=$(( _sp_now - _sp_start ))
+            local _sp_elapsed=$(( SECONDS - _sp_start ))
             local _sp_c="${_sp_chars:_sp_i%10:1}"
             local _sp_time="${_sp_elapsed}s"
             if [[ $_sp_elapsed -ge 60 ]]; then
@@ -146,7 +150,7 @@ stop_progress() {
         wait "$_PROGRESS_PID" 2>/dev/null
         _PROGRESS_PID=""
         # Clear the spinner line
-        printf "\r%-80s\r" "" >/dev/tty 2>/dev/null || true
+        printf '\r\033[K' >/dev/tty 2>/dev/null || true
     fi
 
     return "$exit_code"

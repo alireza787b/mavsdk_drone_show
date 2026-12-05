@@ -133,7 +133,14 @@
 .drone-show-workspace__layout-controls button[aria-pressed="true"] { border-color:var(--color-primary); color:var(--color-primary); }
 .drone-show-workspace__layout-controls a { margin-inline-start:auto; font-size:.8rem; }
 
-.show-design { max-width: 76rem; width: 100%; margin-inline: auto; }
+.show-design { width: 100%; min-width: 0; }
+.show-design__review { display: grid; gap: .75rem; min-width: 0; }
+.show-design__review > * { min-width: 0; }
+.show-design__disclosure code { overflow-wrap: anywhere; }
+@media (min-width: 1200px) {
+  .show-design__review { grid-template-columns: minmax(0, 1fr) minmax(16rem, 23rem); align-items: start; }
+  .show-design__review .show-instruments__strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .show-design__header, .show-design__actions, .show-design__links, .show-design__feedback {
   display: flex; align-items: center; gap: .75rem; flex-wrap: wrap;
 }

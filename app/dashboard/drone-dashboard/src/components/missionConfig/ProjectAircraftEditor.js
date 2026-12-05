@@ -44,6 +44,8 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
   const [needsReview, setNeedsReview] = useState(false);
   const [reviewed, setReviewed] = useState(false);
   const controller = useRef(null);
+  const openRow = useRef(null);
+  const toolbar = useRef(null);
   const inFlight = useRef(false);
   const dirty = edits.size > 0;
   const validation = useMemo(
@@ -78,6 +80,15 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
+
+  useEffect(() => {
+    if (!expanded || busy) return undefined;
+    const dismiss = event => {
+      if (!openRow.current?.contains(event.target) && !toolbar.current?.contains(event.target)) setExpanded(null);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [expanded, busy]);
 
   function edit(row, field, value) {
     setEdits(previous => {
@@ -133,7 +144,7 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
         setSnapshot(next);
         setMembership(null);
         setOrigin(false);
-        if (membership) setExpanded(select || null);
+        setExpanded(null);
         if (membership?.renaming && select) {
           focusAfterRename.current = select;
           setFilter('');
@@ -248,7 +259,7 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
   }
   return (
     <section className="project-setup" aria-label="Mission configuration">
-      <header className="project-heading project-fleet-toolbar">
+      <header ref={toolbar} className="project-heading project-fleet-toolbar">
         <h2>
           Aircraft <small>{rows.length}</small>
         </h2>
@@ -337,6 +348,7 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
               disabled={!!busy}
               reviewed={reviewed}
               open={expanded === String(row.hw_id)}
+              rowRef={expanded === String(row.hw_id) ? openRow : undefined}
               onToggle={() => setExpanded(expanded === String(row.hw_id) ? null : String(row.hw_id))}
               disableMembership={dirty || needsReview}
               onRemove={() => openMembership({ removing: row })}

@@ -62,18 +62,7 @@ function StatusPill({ tone = 'neutral', children }) {
   );
 }
 
-function formatAuthHealthTone(status) {
-  switch (status) {
-    case 'healthy':
-      return 'good';
-    case 'warning':
-      return 'warning';
-    case 'error':
-      return 'danger';
-    default:
-      return 'neutral';
-  }
-}
+
 
 function formatRepoSyncTone(status) {
   switch (status) {
@@ -146,7 +135,6 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
   const auth = useAuth();
 
   const runtimeTone = runtime.mode === 'real' ? 'real' : runtime.mode === 'sitl' ? 'sitl' : 'neutral';
-  const authHealthTone = formatAuthHealthTone(runtime.gitAuthHealth?.status);
   const repoSyncTone = formatRepoSyncTone(runtime.repoSyncStatus?.update_readiness);
   const docs = [
     { key: 'mds_init_setup', label: 'Bootstrap guide' },
@@ -462,9 +450,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
   return (
     <PageShell
       className="runtime-admin-page"
-      eyebrow="System"
       title="GCS Runtime"
-      subtitle="Host-local mode, update, and restart. Drone-node controls live in Fleet Ops."
       icon={<FaServer />}
       docsRoute="/runtime-admin"
       docsOptions={{
@@ -477,36 +463,25 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
           <span>Fleet Ops</span>
         </Link>
       )}
-      status={(
-        <div className="runtime-admin-page__status-pills">
-          <StatusPill tone="info">GCS host</StatusPill>
-          <StatusPill tone={runtimeTone}>{runtime.modeLabel}</StatusPill>
-          <StatusPill tone={effectiveConfiguredMode === 'real' ? 'real' : 'sitl'}>
-            Config {effectiveConfiguredModeLabel}
-          </StatusPill>
-          <StatusPill>{formatRepoAccessModeLabel(runtime.repoAccessMode)}</StatusPill>
-          <StatusPill tone={authHealthTone}>{runtime.gitAuthHealth?.status || 'unknown'} auth</StatusPill>
-          {auth.dashboardAuthEnabled ? <StatusPill tone="good">Login on</StatusPill> : <StatusPill>Login off</StatusPill>}
-          {effectiveRestartRequired ? <StatusPill tone="warning">Restart required</StatusPill> : null}
-        </div>
-      )}
+      status={<StatusPill tone={runtimeTone}>{runtime.error ? 'Mode unknown' : runtime.modeLabel}</StatusPill>}
     >
 
       {runtime.error ? (
         <OperatorNotice tone="warning" title="Runtime status unavailable">
-          Showing the last safe fallback only.
+          Check the station connection.
         </OperatorNotice>
       ) : null}
 
       {effectiveRestartRequired ? (
         <OperatorNotice tone="warning" title="Restart required">
-          Running GCS runtime and persisted host config do not match. Save final changes, then apply a clean restart.
+          Apply the saved mode.
         </OperatorNotice>
       ) : null}
 
       {restartWatch ? (
         <OperatorNotice tone="info" title="GCS reconnecting" icon={<FaRedoAlt />}>
-          {restartWatch.message} Target mode: {restartWatch.targetMode?.toUpperCase() || 'current'}.
+          <span>{restartWatch.targetMode ? `Waiting for ${restartWatch.targetMode.toUpperCase()}` : 'Waiting for the station'}</span>
+          <progress className="operator-progress" aria-label="Station reconnecting" />
         </OperatorNotice>
       ) : null}
 
@@ -545,12 +520,143 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
       <section className="runtime-admin-page__grid">
         <article className="runtime-admin-page__card runtime-admin-page__card--wide">
           <div className="runtime-admin-page__card-header">
-            <FaUserShield />
+            <FaRedoAlt />
             <div>
-              <h2>Security</h2>
-              <p>Operator login, roles, and API tokens. SSH CLI remains the recovery path.</p>
+              <h2>Mode</h2>
             </div>
           </div>
+
+          <div className="runtime-admin-page__controls">
+            <div className="runtime-admin-page__control-group">
+              <div className="runtime-admin-page__segmented">
+                <button
+                  type="button"
+                  className={`runtime-admin-page__segmented-btn ${draftMode === 'real' ? 'is-active is-real' : ''}`}
+                  onClick={() => setModeDraft('real')}
+                  aria-label="Set runtime mode to REAL"
+                  aria-pressed={draftMode === 'real'}
+                  disabled={saving || applying || Boolean(restartWatch)}
+                >
+                  REAL
+                </button>
+                <button
+                  type="button"
+                  className={`runtime-admin-page__segmented-btn ${draftMode === 'sitl' ? 'is-active is-sitl' : ''}`}
+                  onClick={() => setModeDraft('sitl')}
+                  aria-label="Set runtime mode to SITL"
+                  aria-pressed={draftMode === 'sitl'}
+                  disabled={saving || applying || Boolean(restartWatch)}
+                >
+                  SITL
+                </button>
+              </div>
+            </div>
+
+            <div className="runtime-admin-page__control-actions">
+              <button
+                type="button"
+                className="operator-button"
+                onClick={handleSave}
+                disabled={!hasDraftChanges || saving || applying || Boolean(restartWatch)}
+                aria-label="Save runtime settings"
+              >
+                <FaSave />
+                <span>{saving ? 'Saving...' : 'Save only'}</span>
+              </button>
+              <button
+                type="button"
+                className="operator-button operator-button--primary"
+                onClick={handleApply}
+                disabled={(!effectiveRestartRequired && !hasDraftChanges) || saving || applying || Boolean(restartWatch)}
+                aria-label={hasDraftChanges ? 'Apply runtime changes and restart GCS' : 'Apply persisted runtime settings with restart'}
+              >
+                <FaRedoAlt />
+                <span>{applying ? 'Scheduling...' : hasDraftChanges ? 'Save + restart' : 'Apply restart'}</span>
+              </button>
+            </div>
+          </div>
+
+          <dl className="runtime-admin-page__facts runtime-admin-page__facts--compact">
+            {effectiveRestartRequired && <div>
+              <dt>Saved mode</dt>
+              <dd>{effectiveConfiguredModeLabel}</dd>
+            </div>}
+            <div>
+              <dt>Local SITL containers</dt>
+              <dd>{sitlInstanceCount ?? 'Unknown'}</dd>
+            </div>
+          </dl>
+        </article>
+
+        <article className="runtime-admin-page__card runtime-admin-page__card--wide">
+          <div className="runtime-admin-page__card-header">
+            <FaServer />
+            <div>
+              <h2>Software</h2>
+            </div>
+          </div>
+          <details className="runtime-admin-page__disclosure">
+            <summary><FaCodeBranch aria-hidden="true" /> Software details</summary>
+            <dl className="runtime-admin-page__facts">
+            <div>
+              <dt>Mode source</dt>
+              <dd>{runtime.modeSource || 'Unknown'}</dd>
+            </div>
+            <div>
+              <dt>Repo</dt>
+              <dd>{gitInfo.repo}</dd>
+            </div>
+            <div>
+              <dt>Branch</dt>
+              <dd>{runtime.repoBranch || gitInfo.branch}</dd>
+            </div>
+            <div>
+              <dt>Commit</dt>
+              <dd>{gitInfo.commit || 'Unknown'}</dd>
+            </div>
+            <div>
+              <dt>Repo sync</dt>
+              <dd>
+                <StatusPill tone={repoSyncTone}>
+                  {formatRepoSyncLabel(runtime.repoSyncStatus?.update_readiness)}
+                </StatusPill>
+              </dd>
+            </div>
+            <div>
+              <dt>Tracking</dt>
+              <dd>{runtime.repoSyncStatus?.tracking_branch || 'Not configured'}</dd>
+            </div>
+            <div>
+              <dt>Sync summary</dt>
+              <dd>{runtime.repoSyncStatus?.update_summary || 'Not reported'}</dd>
+            </div>
+            <div>
+              <dt>Install dir</dt>
+              <dd>{runtime.installDir || 'Not reported'}</dd>
+            </div>
+            <div>
+              <dt>System config</dt>
+              <dd>{runtime.gcsConfigPath || 'Not reported'}</dd>
+            </div>
+            </dl>
+            <p className="runtime-admin-page__empty">{controlledUpdateHint}</p>
+          </details>
+          <div className="runtime-admin-page__control-actions runtime-admin-page__control-actions--inline">
+            <button
+              type="button"
+              className="runtime-admin-page__action-btn"
+              onClick={handleRuntimeUpdate}
+              disabled={!canRunControlledUpdate || saving || applying || updating}
+              aria-label="Run controlled GCS update"
+            >
+              <FaRedoAlt />
+              <span>{updating ? 'Scheduling...' : 'Update GCS'}</span>
+            </button>
+          </div>
+        </article>
+
+        <details className="runtime-admin-page__disclosure">
+          <summary><FaUserShield aria-hidden="true" /> Security</summary>
 
           <div className="runtime-admin-page__security-summary">
             <StatusPill tone={auth.dashboardAuthEnabled ? 'good' : 'neutral'}>
@@ -658,151 +764,11 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
               </section>
             </div>
           )}
-        </article>
+        </details>
 
-        <article className="runtime-admin-page__card runtime-admin-page__card--wide">
-          <div className="runtime-admin-page__card-header">
-            <FaRedoAlt />
-            <div>
-              <h2>Runtime Controls</h2>
-              <p>Persist host mode and relaunch through the canonical GCS launcher.</p>
-            </div>
-          </div>
-
-          <div className="runtime-admin-page__controls">
-            <div className="runtime-admin-page__control-group">
-              <span className="runtime-admin-page__control-label">Mode</span>
-              <div className="runtime-admin-page__segmented">
-                <button
-                  type="button"
-                  className={`runtime-admin-page__segmented-btn ${draftMode === 'real' ? 'is-active is-real' : ''}`}
-                  onClick={() => setModeDraft('real')}
-                  aria-label="Set runtime mode to REAL"
-                  disabled={saving || applying || Boolean(restartWatch)}
-                >
-                  REAL
-                </button>
-                <button
-                  type="button"
-                  className={`runtime-admin-page__segmented-btn ${draftMode === 'sitl' ? 'is-active is-sitl' : ''}`}
-                  onClick={() => setModeDraft('sitl')}
-                  aria-label="Set runtime mode to SITL"
-                  disabled={saving || applying || Boolean(restartWatch)}
-                >
-                  SITL
-                </button>
-              </div>
-            </div>
-
-            <div className="runtime-admin-page__control-actions">
-              <button
-                type="button"
-                className="runtime-admin-page__action-btn runtime-admin-page__action-btn--primary"
-                onClick={handleSave}
-                disabled={!hasDraftChanges || saving || applying || Boolean(restartWatch)}
-                aria-label="Save runtime settings"
-              >
-                <FaSave />
-                <span>{saving ? 'Saving...' : 'Save host config'}</span>
-              </button>
-              <button
-                type="button"
-                className="runtime-admin-page__action-btn"
-                onClick={handleApply}
-                disabled={(!effectiveRestartRequired && !hasDraftChanges) || saving || applying || Boolean(restartWatch)}
-                aria-label={hasDraftChanges ? 'Apply runtime changes and restart GCS' : 'Apply persisted runtime settings with restart'}
-              >
-                <FaRedoAlt />
-                <span>{applying ? 'Scheduling...' : hasDraftChanges ? 'Save + restart' : 'Apply restart'}</span>
-              </button>
-            </div>
-          </div>
-
-          <dl className="runtime-admin-page__facts runtime-admin-page__facts--compact">
-            <div>
-              <dt>Running mode</dt>
-              <dd>{runtime.modeLabel}</dd>
-            </div>
-            <div>
-              <dt>Configured mode</dt>
-              <dd>{effectiveConfiguredModeLabel}</dd>
-            </div>
-            <div>
-              <dt>Local SITL containers</dt>
-              <dd>{sitlInstanceCount ?? 'Unknown'}</dd>
-            </div>
-          </dl>
-        </article>
-
-        <article className="runtime-admin-page__card">
-          <div className="runtime-admin-page__card-header">
-            <FaServer />
-            <div>
-              <h2>GCS Runtime</h2>
-              <p>Canonical mode and host runtime inputs.</p>
-            </div>
-          </div>
-          <dl className="runtime-admin-page__facts">
-            <div>
-              <dt>Mode</dt>
-              <dd>{runtime.modeLabel}</dd>
-            </div>
-            <div>
-              <dt>Mode source</dt>
-              <dd>{runtime.modeSource || 'Unknown'}</dd>
-            </div>
-            <div>
-              <dt>Repo</dt>
-              <dd>{gitInfo.repo}</dd>
-            </div>
-            <div>
-              <dt>Branch</dt>
-              <dd>{runtime.repoBranch || gitInfo.branch}</dd>
-            </div>
-            <div>
-              <dt>Commit</dt>
-              <dd>{gitInfo.commit || 'Unknown'}</dd>
-            </div>
-            <div>
-              <dt>Repo sync</dt>
-              <dd>
-                <StatusPill tone={repoSyncTone}>
-                  {formatRepoSyncLabel(runtime.repoSyncStatus?.update_readiness)}
-                </StatusPill>
-              </dd>
-            </div>
-            <div>
-              <dt>Tracking</dt>
-              <dd>{runtime.repoSyncStatus?.tracking_branch || 'Not configured'}</dd>
-            </div>
-            <div>
-              <dt>Sync summary</dt>
-              <dd>{runtime.repoSyncStatus?.update_summary || 'Not reported'}</dd>
-            </div>
-            <div>
-              <dt>Install dir</dt>
-              <dd>{runtime.installDir || 'Not reported'}</dd>
-            </div>
-            <div>
-              <dt>System config</dt>
-              <dd>{runtime.gcsConfigPath || 'Not reported'}</dd>
-            </div>
-          </dl>
-          <div className="runtime-admin-page__control-actions runtime-admin-page__control-actions--inline">
-            <button
-              type="button"
-              className="runtime-admin-page__action-btn"
-              onClick={handleRuntimeUpdate}
-              disabled={!canRunControlledUpdate || saving || applying || updating}
-              aria-label="Run controlled GCS update"
-            >
-              <FaRedoAlt />
-              <span>{updating ? 'Scheduling...' : 'Update GCS'}</span>
-            </button>
-          </div>
-          <p className="runtime-admin-page__empty">{controlledUpdateHint}</p>
-        </article>
-
+        <details className="runtime-admin-page__disclosure">
+          <summary><FaServer aria-hidden="true" /> Host details</summary>
+          <div className="runtime-admin-page__grid runtime-admin-page__details-grid">
         <article className="runtime-admin-page__card">
           <div className="runtime-admin-page__card-header">
             <FaCodeBranch />
@@ -915,6 +881,8 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             <li>Fleet defaults shown here are read-only host context. Use Fleet Ops for node actions and profile drift.</li>
           </ul>
         </article>
+          </div>
+        </details>
       </section>
 
       {userDialog ? (

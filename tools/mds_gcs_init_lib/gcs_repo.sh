@@ -580,7 +580,7 @@ clone_or_update_repo() {
 # =============================================================================
 
 run_repository_phase() {
-    print_phase_header "4" "Repository Setup" "9"
+    print_gcs_phase_header "4" "Repository Setup"
 
     # Check skip flag
     if [[ "${SKIP_REPO:-false}" == "true" ]]; then

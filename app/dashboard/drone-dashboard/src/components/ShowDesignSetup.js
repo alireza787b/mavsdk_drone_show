@@ -35,12 +35,14 @@ export default function ShowDesignSetup({ revision, onRefresh, station }) {
       {project && <ShowInstallation format="skybrush" target={target} onRefresh={onRefresh} />}
     </header>
     {!noProject && <>
-      {info.available && <ShowMetrics workspace={data} />}
       <ImportSection workspace={data} onRefresh={onRefresh} />
       {info.available && <>
-        {preview ? <figure className="show-design__preview">
-          <ShowPlotImage expandable filename="combined_drone_paths.jpg" alt="Show preview" plots={data.plots} workspace={data} />
-        </figure> : <p role="status">Plot unavailable.</p>}
+        <div className="show-design__review">
+          {preview ? <figure className="show-design__preview">
+            <ShowPlotImage expandable filename="combined_drone_paths.jpg" alt="Show preview" plots={data.plots} workspace={data} />
+          </figure> : <p role="status">Plot unavailable.</p>}
+          <ShowMetrics workspace={data} />
+        </div>
         {project && <details className="show-design__disclosure">
           <summary>Show slots <span>{info.slots?.length ?? 0}</span></summary>
           <table className="show-design__slots"><thead><tr><th>Show slot</th><th>Planned aircraft</th></tr></thead>

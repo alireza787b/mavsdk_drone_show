@@ -319,7 +319,7 @@ it('keeps a saved custom serial port visible and saves a replacement and a clear
     { ...base, fleet: [{ ...aircraft, serial_port: linuxDevice }, base.fleet[1]] }, '"rev-1"'));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Backup' })).toBeEnabled());
   const row = screen.getByRole('button', { name: 'Details for aircraft 1' });
-  fireEvent.click(row);
+  expect(row).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(row);
   expect(screen.getByRole('textbox', { name: 'Custom serial port' })).toHaveValue(linuxDevice);
   const select = screen.getByRole('combobox', { name: 'Serial port' });
@@ -411,7 +411,7 @@ it('saves a new project member independently of enrollment',async()=>{
   fireEvent.click(dialog.getByRole('button',{name:'Save aircraft'}));
   await waitFor(()=>expect(saveProjectConfiguration).toHaveBeenCalledWith(id,{...base,fleet:[...base.fleet,
     {hw_id:3,pos_id:1,ip:'192.0.2.3',mavlink_port:14553}]},'"rev-1"'));
-  expect(await screen.findByRole('button',{name:'Details for aircraft 3'})).toHaveAttribute('aria-expanded','true');
+  expect(await screen.findByRole('button',{name:'Details for aircraft 3'})).toHaveAttribute('aria-expanded','false');
 });
 
 it('gives station-transfer instructions for an oversized ZIP before uploading it', async () => {
@@ -598,6 +598,7 @@ it('saves a station-show capture through the reviewed project revision and reope
       reference_hw_id: 1, reference_pos_id: 3, reference_position_timestamp_ms: 1770000000000 },
   }, '"rev-1"'));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole('button', { name: 'Details for aircraft 1' }));
   expect(screen.getByLabelText('Hardware ID', {exact: true})).toHaveValue('1');
   fireEvent.click(screen.getByRole('button', { name: 'Origin', exact: true }));
   expect(screen.getByLabelText('Altitude (m MSL)')).toHaveValue('75');

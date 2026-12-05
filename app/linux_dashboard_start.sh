@@ -1547,8 +1547,6 @@ start_services_in_tmux() {
     show_tmux_instructions
     if [[ -t 0 && -t 1 ]]; then
         tmux attach-session -t "$session"
-    else
-        log_info "No interactive TTY detected. Services are running in tmux session: $session"
     fi
 }
 
@@ -1598,30 +1596,18 @@ EOF
 }
 
 show_tmux_instructions() {
-    cat << EOF
+    local owner tmux_command=tmux
+    owner=$(id -un)
+    if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != "$owner" ]]; then
+        printf -v tmux_command 'sudo -u %q tmux' "$owner"
+    fi
 
-===============================================================================
-  TMUX SESSION: $SESSION_NAME
-===============================================================================
-
-  NAVIGATION (Prefix: Ctrl+B):
-    Switch panes:    Ctrl+B, Arrow keys
-    Detach session:  Ctrl+B, then D
-    Scroll mode:     Ctrl+B, then [  (q to exit scroll)
-
-  COMMON COMMANDS:
-    Reattach:        tmux attach -t $SESSION_NAME
-    List sessions:   tmux ls
-    Stop services:   tmux kill-session -t $SESSION_NAME
-
-  HEALTH CHECK:
-    curl http://localhost:$DEV_GCS_PORT/api/v1/system/health
-
-  STATUS:
-    $0 --status
-
-===============================================================================
-EOF
+    printf '\nMDS services started in %s mode.\n' "$(get_current_drone_mode)"
+    if [[ "$RUN_GUI_APP" == "true" ]]; then
+        printf 'Dashboard port %s on this server. Through SSH, open the URL from your tunnel step.\n' "$DEV_REACT_PORT"
+    fi
+    printf 'Service logs on this server\n  %s attach -t %q\n' "$tmux_command" "$SESSION_NAME"
+    printf 'Detach with Ctrl+B, then D.\n'
 }
 
 display_config_summary() {
@@ -1707,49 +1693,6 @@ display_startup_banner() {
         echo "================================================"
         echo ""
     fi
-}
-
-# ===========================================
-# STARTUP SUMMARY FUNCTIONS
-# ===========================================
-
-print_startup_summary() {
-    echo ""
-    echo "==============================================================================="
-    echo "  MDS GROUND CONTROL STATION - STARTUP SUMMARY"
-    echo "==============================================================================="
-    echo ""
-    printf "  %-20s %s\n" "Mode:" "$(echo $DEPLOYMENT_MODE | tr '[:lower:]' '[:upper:]')"
-    printf "  %-20s %s\n" "Backend:" "FastAPI"
-    printf "  %-20s %s\n" "Drone Mode:" "$(get_current_drone_mode)"
-    printf "  %-20s %s\n" "Session:" "$SESSION_NAME"
-    echo ""
-    echo "  Services:"
-    [[ "$RUN_GCS_SERVER" == "true" ]] && printf "    [x] GCS Server      http://localhost:%s\n" "$DEV_GCS_PORT"
-    [[ "$RUN_GUI_APP" == "true" ]] && printf "    [x] React Dashboard http://localhost:%s\n" "$DEV_REACT_PORT"
-    echo ""
-    echo "==============================================================================="
-    echo ""
-}
-
-print_ready_message() {
-    echo ""
-    echo "==============================================================================="
-    echo "  SERVICES STARTING"
-    echo "==============================================================================="
-    echo ""
-    echo "  Opening tmux session: $SESSION_NAME"
-    echo ""
-    echo "  Quick Reference:"
-    echo "    Detach:    Ctrl+B, then D"
-    echo "    Reattach:  tmux attach -t $SESSION_NAME"
-    echo "    Stop:      tmux kill-session -t $SESSION_NAME"
-    echo ""
-    echo "  Health Check:"
-    echo "    curl http://localhost:$DEV_GCS_PORT/api/v1/system/health"
-    echo ""
-    echo "==============================================================================="
-    sleep 1
 }
 
 # ===========================================
@@ -1844,12 +1787,14 @@ if [[ "$RUN_GUI_APP" == "true" ]]; then
     check_and_kill_port "$DEV_REACT_PORT"
 fi
 
-# Print startup summary
-print_startup_summary
-print_ready_message
-
 # Start services
-if [[ "$USE_TMUX" == "true" ]]; then
+if [[ "${MDS_GCS_SYSTEMD_UNIT:-}" == "mds-gcs.service" ]]; then
+    gcs_command=$(get_gcs_server_command)
+    dashboard_command=$(get_react_command)
+    bash -c "$gcs_command" &
+    bash -c "$dashboard_command" &
+    wait -n
+elif [[ "$USE_TMUX" == "true" ]]; then
     start_services_in_tmux
 else
     start_services_no_tmux
