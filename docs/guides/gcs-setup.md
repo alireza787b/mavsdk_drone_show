@@ -24,7 +24,7 @@
 
 ### One-Line Installation (Recommended)
 
-The fastest way to set up a GCS server on a fresh Ubuntu VPS:
+For a fresh Ubuntu VPS, the standard installer downloads public MDS software over HTTPS. You can use it without a GitHub account, fork or deploy key. Your station keeps its own project and accounts.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_gcs.sh | sudo bash
@@ -60,7 +60,7 @@ If you run this installer over non-interactive SSH, it now detects the missing T
 
 ## First station project
 
-On this modernization branch, the fresh GCS installer creates a project catalog, asset directory and active station database **before** writing the host configuration. It prepares independent REAL and SITL stores so you can switch modes later. An existing host with a GCS configuration keeps its selected storage. For an older station with operational fleet files, follow the migration procedure before selecting SQLite. [Storage and rollback](runtime-config-sources.md#active-fleet-and-formation)
+On a fresh install, MDS creates the project catalog, asset directory and active station database. REAL and SITL each have their own data. Switching back to a mode reopens its saved setup. An existing station keeps its configured storage. Older file-backed installations have a separate migration procedure. [Storage and rollback](runtime-config-sources.md#active-fleet-and-formation)
 
 | First use | What to do | What opens in Mission Config |
 | --- | --- | --- |
@@ -96,7 +96,7 @@ Use the official repository for standard MDS software. A team that maintains its
 | Private repository over HTTPS | `--repo-url URL --git-auth-token-file PATH` | A token with repository read access |
 | Private repository over SSH | `--repo-url URL --git-ssh-key-file PATH` | A key authorized to read that repository |
 
-A first-time non-interactive SSH installation needs an authorized key before cloning. The interactive installer can generate a deploy key. Leave the station’s deploy key read-only. A newly initialized station disables automatic Git publication for both SSH and HTTPS. Mission Config saves create local database revisions.
+A first-time non-interactive private SSH installation needs an authorized key before cloning. The interactive installer can generate a read-only deploy key for that repository. Saving in the project editor creates a local database revision.
 
 For a full customer repo decision tree, see [Custom Repo Workflow](custom-repo-workflow.md).
 For a private GitHub repo over HTTPS, use `--git-auth-token-file /path/to/read_only_token`; plain HTTPS alone is not sufficient. For private GitHub repo access over SSH, use `--git-ssh-key-file /path/to/private_key` when you want to reuse an existing repo-scoped or machine-user key. For SITL/private image auth, use [Custom SITL Auth Guide](custom-sitl-auth.md).
@@ -597,7 +597,7 @@ process. It is intentionally narrow:
 Current operator rules:
 
 - use GCS Runtime for host-local GCS behavior only
-- use fleet config / swarm config for git-tracked fleet desired state
+- use Mission Config for saved aircraft definitions and the formation editor for formation data. On fresh installations these use station storage. Use Enrollment to pair an actual device.
 - do not treat GCS Runtime as the place to edit raw GitHub secrets
 - use the built-in `Update GCS` action only for safe fast-forward runtime
   updates; it intentionally blocks launcher, frontend, tooling, and dependency
