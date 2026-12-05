@@ -48,7 +48,7 @@ Use the same variable names everywhere:
 
 | Target | Source of truth | Keys |
 |--------|-----------------|------|
-| GCS | `/etc/mds/gcs.env` | `MDS_REPO_URL`, `MDS_BRANCH`, `MDS_GIT_AUTO_PUSH` |
+| GCS | `/etc/mds/gcs.env` | `MDS_REPO_URL`, `MDS_BRANCH` |
 | Real drone hardware | `/etc/mds/local.env` and `/etc/mds/node_identity.json` | `MDS_REPO_URL`, `MDS_BRANCH`, node-local bootstrap identity |
 | SITL runtime | exported shell env before launch | `MDS_REPO_URL`, `MDS_BRANCH`, optional `MDS_GIT_AUTH_TOKEN_FILE` or `MDS_GIT_SSH_KEY_FILE`, optional `MDS_DOCKER_IMAGE` |
 | GCS backend defaults | `src/params.py` | fallback only when env files are absent |
@@ -203,7 +203,7 @@ sudo ./tools/mds_gcs_init.sh \
 ```
 
 What matters after install:
-- `/etc/mds/gcs.env` stores `MDS_REPO_URL`, `MDS_BRANCH`, and `MDS_GIT_AUTO_PUSH`
+- `/etc/mds/gcs.env` stores `MDS_REPO_URL` and `MDS_BRANCH`. Older files may retain the retired `MDS_GIT_AUTO_PUSH` value for rollback compatibility.
 - `app/linux_dashboard_start.sh` exports those values before backend startup
 - software updates use the configured repository and branch. Dashboard data saves use the station’s own storage.
 - repo-local `core.sshCommand` is pinned when SSH is used, so pre-existing `~/.ssh/config` GitHub identities do not silently hijack the intended MDS deploy key

@@ -180,9 +180,9 @@ class Params:
     # ENVIRONMENT VARIABLES:
     #   MDS_REPO_URL       - Git repository URL (SSH or HTTPS)
     #   MDS_BRANCH         - Git branch name
-    #   MDS_GIT_AUTO_PUSH  - Compatibility option for the legacy Git helper
     # ===================================================================================
-    GIT_AUTO_PUSH = _env_flag('MDS_GIT_AUTO_PUSH', True)
+    # Legacy readers may still inspect this attribute. Runtime publication is retired.
+    GIT_AUTO_PUSH = False
     GIT_REPO_URL = os.environ.get('MDS_REPO_URL', _deployment_profile.repo_url_ssh)
     GIT_BRANCH = os.environ.get('MDS_BRANCH', _deployment_profile.branch)
 

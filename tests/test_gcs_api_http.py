@@ -1392,13 +1392,11 @@ class TestShowManagementEndpoints:
         assert any('collision warnings' in issue for issue in data['issues'])
         assert any('High velocity' in issue for issue in data['issues'])
 
-    @patch('app_fastapi.git_operations')
-    def test_retired_show_deployment_reports_gone_without_writing_git(self, git, test_client):
+    def test_retired_show_deployment_reports_gone_without_writing_git(self, test_client):
         response = test_client.post('/api/v1/shows/skybrush/deployments',
             headers={'Content-Type': 'application/json; charset=utf-8'}, json={'message': 'Deploy via API'})
         assert response.status_code == 410
         assert 'retired' in response.json()['detail']
-        git.assert_not_called()
 
 
 # ============================================================================
@@ -1590,13 +1588,14 @@ class TestGCSManagementEndpoints:
         assert data['success'] is True
         assert data['status'] == 'success'
         assert data['persisted'] is True
-        assert data['updated_keys'] == ['MDS_MODE', 'MDS_GIT_AUTO_PUSH']
+        assert data['updated_keys'] == ['MDS_MODE']
+        assert 'Git auto-push is retired' in data['warnings'][0]
         assert data['configured_mode'] == 'sitl'
         assert data['configured_git_auto_push'] is False
         assert data['restart_required'] is True
         assert gcs_env.read_text(encoding='utf-8').splitlines() == [
             'MDS_MODE=sitl',
-            'MDS_GIT_AUTO_PUSH=false',
+            'MDS_GIT_AUTO_PUSH=true',
         ]
 
     def test_apply_gcs_config_schedules_restart(self, test_client, monkeypatch, tmp_path):

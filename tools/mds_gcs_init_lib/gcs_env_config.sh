@@ -476,9 +476,7 @@ EOF
     fi
     log_success "GCS system configuration created: ${GCS_CONFIG_FILE}"
     configure_gcs_initial_admin_user "$auth_enabled" "$install_dir" "$auth_admin_user" "$auth_admin_password_file" "$prompted_auth_password" "$api_auth_enabled" || return 1
-    if [[ "$git_auto_push" == "false" ]]; then
-        log_info "Automatic Git publication is disabled on this station."
-    fi
+    log_info "Project saves use station storage."
 
     return 0
 }

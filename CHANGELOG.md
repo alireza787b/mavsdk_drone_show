@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Remove the unused automatic Git publication helper. Legacy auto-push values are retained in existing files for rollback compatibility, reported as disabled, and no longer editable or restart-triggering.
+
 - A fresh GCS fetches official software over public HTTPS. Re-running setup keeps the installed software source and branch. Updates preserve unpublished commits and report when the station cannot fast-forward.
 
 - Mission Config briefly names the project opened after a confirmed backup restore or recovery.

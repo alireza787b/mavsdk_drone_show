@@ -9861,7 +9861,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "1b896834ff32bc4eee2bf9eb4aaec703a183327f1944595e1186be0cfb35ea53",
+      "content_hash": "0aaa359171f4a31e6165e304da7b6b85086a4137cca108bcede86e8e8af53c67",
       "heading": "`GET /api/v1/system/gcs-config`",
       "id": "mds.gcs_api:116-01-get-api-v1-system-gcs-config",
       "links": [],
@@ -9874,13 +9874,13 @@
         "api",
         "gcs"
       ],
-      "text": "#### `GET /api/v1/system/gcs-config`\nGet the GCS runtime configuration resource.\n\n**Response:**\n```json\n{\n \"sim_mode\": false,\n \"mode\": \"real\",\n \"mode_source\": \"env:MDS_MODE\",\n \"configured_mode\": \"real\",\n \"configured_sim_mode\": false,\n \"gcs_port\": 5030,\n \"git_auto_push\": true,\n \"configured_git_auto_push\": true,\n \"acceptable_deviation\": 2.0,\n \"gcs_config_path\": \"/etc/mds/gcs.env\",\n \"gcs_config_present\": true,\n \"restart_required\": false\n}\n```",
+      "text": "#### `GET /api/v1/system/gcs-config`\nGet the GCS runtime configuration resource.\n\n**Response:**\n```json\n{\n \"sim_mode\": false,\n \"mode\": \"real\",\n \"mode_source\": \"env:MDS_MODE\",\n \"configured_mode\": \"real\",\n \"configured_sim_mode\": false,\n \"gcs_port\": 5030,\n \"git_auto_push\": false,\n \"configured_git_auto_push\": false,\n \"acceptable_deviation\": 2.0,\n \"gcs_config_path\": \"/etc/mds/gcs.env\",\n \"gcs_config_present\": true,\n \"restart_required\": false\n}\n```",
       "title": "GCS API server guide"
     },
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "7d65b2634533dc1316d28e517c8c3fd656d76ea1d7994a1c80156f04da01444d",
+      "content_hash": "0c3bb1925941d4f127ea49c6b0c1fce5a9012bc5de32e5e7a034dce2fdc27a1f",
       "heading": "`PUT /api/v1/system/gcs-config`",
       "id": "mds.gcs_api:117-01-put-api-v1-system-gcs-config",
       "links": [],
@@ -9893,13 +9893,13 @@
         "api",
         "gcs"
       ],
-      "text": "#### `PUT /api/v1/system/gcs-config`\nUpdate the GCS runtime configuration resource.\n\nThe current implementation persists only the safe host-local subset of runtime\nsettings:\n\n- `mode` / `sim_mode` -> `MDS_MODE` in `/etc/mds/gcs.env`\n- `git_auto_push` -> `MDS_GIT_AUTO_PUSH` in `/etc/mds/gcs.env`\n\nFields such as `gcs_port` and `acceptable_deviation` are deliberately not\npersisted here because they belong to broader runtime/fleet config ownership,\nnot the narrow host-local GCS mode switch surface.\n\n**Request:**\n```json\n{\n \"mode\": \"sitl\",\n \"git_auto_push\": false\n}\n```\n\n**Response:**\n```json\n{\n \"success\": true,\n \"status\": \"success\",\n \"message\": \"Host-local GCS settings were persisted. Restart the GCS runtime to apply them.\",\n \"persisted\": true,\n \"config_path\": \"/etc/mds/gcs.env\",\n \"updated_keys\": [\n \"MDS_MODE\",\n \"MDS_GIT_AUTO_PUSH\"\n ],\n \"configured_mode\": \"sitl\",\n \"configured_git_auto_push\": false,\n \"restart_required\": true,\n \"warnings\": []\n}\n```\n\nMalformed/non-object JSON payloads still return the shared `422 Validation\nerror` envelope. Conflicting `mode` and `sim_mode` values also return `422`\ninstead of silently guessing which one should win.",
+      "text": "#### `PUT /api/v1/system/gcs-config`\nUpdate the GCS runtime configuration resource.\n\nThe current implementation persists only the safe host-local subset of runtime\nsettings:\n\n- `mode` / `sim_mode` -> `MDS_MODE` in `/etc/mds/gcs.env`\n- `git_auto_push` is a retired compatibility input. It is ignored with a warning; both returned publication flags are false.\n\nFields such as `gcs_port` and `acceptable_deviation` are deliberately not\npersisted here because they belong to broader runtime/fleet config ownership,\nnot the narrow host-local GCS mode switch surface.\n\n**Request:**\n```json\n{\n \"mode\": \"sitl\"\n}\n```\n\n**Response:**\n```json\n{\n \"success\": true,\n \"status\": \"success\",\n \"message\": \"Host-local GCS settings were persisted. Restart the GCS runtime to apply them.\",\n \"persisted\": true,\n \"config_path\": \"/etc/mds/gcs.env\",\n \"updated_keys\": [\n \"MDS_MODE\"\n ],\n \"configured_mode\": \"sitl\",\n \"configured_git_auto_push\": false,\n \"restart_required\": true,\n \"warnings\": []\n}\n```\n\nMalformed/non-object JSON payloads still return the shared `422 Validation\nerror` envelope. Conflicting `mode` and `sim_mode` values also return `422`\ninstead of silently guessing which one should win.",
       "title": "GCS API server guide"
     },
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "f0d25c3951c51dda8a41ccb10fbfddd78d5850dd69e976c736f4fa0457c3c1f5",
+      "content_hash": "3825185c142e306b270891ca7c517cbccc1db7a0cda63c0fd2e051b5eadcb087",
       "heading": "`POST /api/v1/system/gcs-config/apply`",
       "id": "mds.gcs_api:118-01-post-api-v1-system-gcs-config-apply",
       "links": [],
@@ -9912,13 +9912,13 @@
         "api",
         "gcs"
       ],
-      "text": "#### `POST /api/v1/system/gcs-config/apply`\nApply the persisted host-local runtime configuration by scheduling a controlled\nGCS relaunch through the canonical launcher.\n\nThis route does not mutate the persisted configuration. It compares the running\nprocess against `/etc/mds/gcs.env`, reports drift, and only schedules a relaunch\nwhen the configured host-local mode or git auto-push posture differs from the\nactive process.\n\n**Request:**\n```json\n{}\n```\n\n**Response:**\n```json\n{\n \"success\": true,\n \"status\": \"scheduled\",\n \"message\": \"GCS restart scheduled to apply host-local runtime changes.\",\n \"configured_mode\": \"sitl\",\n \"configured_git_auto_push\": false,\n \"restart_required\": true,\n \"scheduled\": true,\n \"restart_delay_ms\": 2000,\n \"warnings\": [\n \"2 SITL instance(s) are still running; mode-tagged heartbeats will be ignored after restart until those instances are stopped or the host returns to SITL mode.\"\n ]\n}\n```\n\nIf the running process already matches the persisted host-local settings, the\nroute returns `status: \"no_restart_required\"` and does not schedule a relaunch.",
+      "text": "#### `POST /api/v1/system/gcs-config/apply`\nApply the persisted host-local runtime configuration by scheduling a controlled\nGCS relaunch through the canonical launcher.\n\nThis route does not mutate the persisted configuration. It compares the running\nprocess against `/etc/mds/gcs.env`, reports drift, and only schedules a relaunch\nwhen the configured host-local mode differs from the active process.\n\n**Request:**\n```json\n{}\n```\n\n**Response:**\n```json\n{\n \"success\": true,\n \"status\": \"scheduled\",\n \"message\": \"GCS restart scheduled to apply host-local runtime changes.\",\n \"configured_mode\": \"sitl\",\n \"configured_git_auto_push\": false,\n \"restart_required\": true,\n \"scheduled\": true,\n \"restart_delay_ms\": 2000,\n \"warnings\": [\n \"2 SITL instance(s) are still running; mode-tagged heartbeats will be ignored after restart until those instances are stopped or the host returns to SITL mode.\"\n ]\n}\n```\n\nIf the running process already matches the persisted host-local settings, the\nroute returns `status: \"no_restart_required\"` and does not schedule a relaunch.",
       "title": "GCS API server guide"
     },
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "b2abfe0c35eec113bbb103190b4a379be73047dd99dc8fe74aad7eb8d73955b1",
+      "content_hash": "b3ec183dd6ad174ea61d5e647ae85d172c21384b414de97463ede0df05108d9e",
       "heading": "`GET /api/v1/system/runtime-status`",
       "id": "mds.gcs_api:119-01-get-api-v1-system-runtime-status",
       "links": [],
@@ -9931,7 +9931,7 @@
         "api",
         "gcs"
       ],
-      "text": "#### `GET /api/v1/system/runtime-status`\nGet the resolved runtime/admin posture for the active GCS process.\n\nThis is the operator-facing status surface consumed by GCS Runtime. It\ncombines:\n\n- running process mode and uptime\n- configured host-local mode from `/etc/mds/gcs.env`\n- repo/auth health for the current checkout\n- local external-tool posture such as managed `mavlink-anywhere` and\n Smart Wi-Fi Manager runtime status\n- relevant documentation links for operators and headless automation\n\nExample response excerpt:\n\n```json\n{\n \"version\": \"5.2.0\",\n \"mode\": \"real\",\n \"configured_mode\": \"sitl\",\n \"git_auto_push\": true,\n \"configured_git_auto_push\": false,\n \"restart_required\": true,\n \"repo_access_mode\": \"https_token_file\",\n \"git_auth_health\": {\n \"status\": \"healthy\"\n },\n \"fleet_defaults\": {\n \"connectivity_backend\": \"smart-wifi-manager\"\n },\n \"mavlink_runtime\": {\n \"dashboard_service_status\": \"active\"\n },\n \"connectivity_runtime\": {\n \"service_status\": \"active\"\n }\n}\n```",
+      "text": "#### `GET /api/v1/system/runtime-status`\nGet the resolved runtime/admin posture for the active GCS process.\n\nThis is the operator-facing status surface consumed by GCS Runtime. It\ncombines:\n\n- running process mode and uptime\n- configured host-local mode from `/etc/mds/gcs.env`\n- repo/auth health for the current checkout\n- local external-tool posture such as managed `mavlink-anywhere` and\n Smart Wi-Fi Manager runtime status\n- relevant documentation links for operators and headless automation\n\nExample response excerpt:\n\n```json\n{\n \"version\": \"5.2.0\",\n \"mode\": \"real\",\n \"configured_mode\": \"sitl\",\n \"git_auto_push\": false,\n \"configured_git_auto_push\": false,\n \"restart_required\": true,\n \"repo_access_mode\": \"https_token_file\",\n \"git_auth_health\": {\n \"status\": \"healthy\"\n },\n \"fleet_defaults\": {\n \"connectivity_backend\": \"smart-wifi-manager\"\n },\n \"mavlink_runtime\": {\n \"dashboard_service_status\": \"active\"\n },\n \"connectivity_runtime\": {\n \"service_status\": \"active\"\n }\n}\n```",
       "title": "GCS API server guide"
     },
     {
@@ -12553,7 +12553,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "d28e749f003865fef4d7146843cd53b1200362170ac246bcdd5cd1562b15e803",
+      "content_hash": "ac686511eacc073dfe068b48c30f3e5ec1bcfbac3751f7c3fec05b583b3e117d",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-01-generated-mds-environment-registry",
       "links": [],
@@ -12566,7 +12566,7 @@
         "environment",
         "config"
       ],
-      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `121d00618bbb1dfeff28f4fe35ec6546c691993dd1cb66ea1bd1f47161a1623e`",
+      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `71cf4af579ec793f67b1af84b6b1ffa96b9066ddd651967268521581e1247f5e`",
       "title": "MDS environment registry reference"
     },
     {
@@ -12769,7 +12769,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "5b9ee5dd6b1c8bc3c51dc4ce4f7a7c2a356095907b869895a3f3120c1afc813d",
+      "content_hash": "d8e34d32b4505c7238137d6fb006bbf92205732bde2895fc836f79b05ac156b3",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-12-generated-mds-environment-registry",
       "links": [],
@@ -12782,7 +12782,7 @@
         "environment",
         "config"
       ],
-      "text": "uth | path | - | yes | gcs | /etc/mds/gcs.env | [guide](../guides/gcs-auth.md) |\n| [`DASHBOARD_PORT`](#env-dashboard-port) | gcs | frontend | integer | `3030` | no | none | /etc/mds/gcs.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DASHBOARD_ENV_FILE`](#env-mds-dashboard-env-file) | gcs | frontend | path | - | no | gcs | Host-local GCS environment | [guide](../guides/gcs-setup.md) |\n| [`MDS_DASHBOARD_PORT`](#env-mds-dashboard-port) | gcs | frontend | integer | `3030` | yes | gcs | /etc/mds/gcs.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_OVERVIEW_STALE_SEC`](#env-mds-overview-stale-sec) | gcs | frontend | float | `10` | yes | gcs | /etc/mds/gcs.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_BRANCH`](#env-mds-branch) | gcs | git | string | `main` | no | manual | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_GCS_GIT_STATUS_POLL_INTERVAL_SEC`](#env-mds-gcs-git-status-poll-interval-sec) | gcs | git | integer | `10` | yes | gcs | Current project settings preset | [guide](../reference/mds-environment-registry.md) |\n| [`MDS_GIT_AUTH_TOKEN_FILE`](#env-mds-git-auth-token-file) | gcs | git | path | - | yes | gcs | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_GIT_AUTO_PUSH`](#env-mds-git-auto-push) | gcs | git | boolean | `True` | yes | gcs | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_GIT_SSH_KEY_FILE`](#env-mds-git-ssh-key-file) | gcs | git | path | - | yes | gcs | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_REPO_URL`](#env-mds-repo-url) | gcs | git | string | - | no | manual | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_SIMURGH_DRONE_LOG_EVIDENCE_DEADLINE_SEC`](#env-mds-simurgh-drone-log-evidence-deadline-sec) | gcs | logging | float | `45` | yes | gcs | /etc/mds/gcs.env | [guide](../guides/logging-system.md) |\n| [`MDS_SIMURGH_DRONE_LOG_MAX_DRONES`](#env-mds-simurgh-drone-log-max-drones) | gcs | logging | integer | `8` | yes | gcs | /etc/mds/gcs.env |",
+      "text": "uth | path | - | yes | gcs | /etc/mds/gcs.env | [guide](../guides/gcs-auth.md) |\n| [`DASHBOARD_PORT`](#env-dashboard-port) | gcs | frontend | integer | `3030` | no | none | /etc/mds/gcs.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DASHBOARD_ENV_FILE`](#env-mds-dashboard-env-file) | gcs | frontend | path | - | no | gcs | Host-local GCS environment | [guide](../guides/gcs-setup.md) |\n| [`MDS_DASHBOARD_PORT`](#env-mds-dashboard-port) | gcs | frontend | integer | `3030` | yes | gcs | /etc/mds/gcs.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_OVERVIEW_STALE_SEC`](#env-mds-overview-stale-sec) | gcs | frontend | float | `10` | yes | gcs | /etc/mds/gcs.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_BRANCH`](#env-mds-branch) | gcs | git | string | `main` | no | manual | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_GCS_GIT_STATUS_POLL_INTERVAL_SEC`](#env-mds-gcs-git-status-poll-interval-sec) | gcs | git | integer | `10` | yes | gcs | Current project settings preset | [guide](../reference/mds-environment-registry.md) |\n| [`MDS_GIT_AUTH_TOKEN_FILE`](#env-mds-git-auth-token-file) | gcs | git | path | - | yes | gcs | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_GIT_AUTO_PUSH`](#env-mds-git-auto-push) | gcs | git | boolean | `False` | no | none | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_GIT_SSH_KEY_FILE`](#env-mds-git-ssh-key-file) | gcs | git | path | - | yes | gcs | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_REPO_URL`](#env-mds-repo-url) | gcs | git | string | - | no | manual | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_SIMURGH_DRONE_LOG_EVIDENCE_DEADLINE_SEC`](#env-mds-simurgh-drone-log-evidence-deadline-sec) | gcs | logging | float | `45` | yes | gcs | /etc/mds/gcs.env | [guide](../guides/logging-system.md) |\n| [`MDS_SIMURGH_DRONE_LOG_MAX_DRONES`](#env-mds-simurgh-drone-log-max-drones) | gcs | logging | integer | `8` | yes | gcs | /etc/mds/gcs.env |",
       "title": "MDS environment registry reference"
     },
     {
@@ -14998,7 +14998,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "5ce0f32969ed95971eceb0508e1401f57954127c21a1f42f4415db92f6393deb",
+      "content_hash": "54bd53e57142cc88bcee70b968b849b994aad585faf882aac0d0537401abc6e7",
       "heading": "`MDS_GIT_AUTO_PUSH`",
       "id": "mds.environment_registry:109-01-mds-git-auto-push",
       "links": [],
@@ -15011,7 +15011,7 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_GIT_AUTO_PUSH`\n\n- Title: Legacy Git auto-push\n- Scope: `gcs`\n- Domain: `git`\n- Type: `boolean`\n- Default: `True`\n- Editable: yes\n- Restart: `gcs`\n- Source of truth: `/etc/mds/gcs.env or /etc/mds/local.env`\n- Apply action: `restart_gcs`\n- Docs: [guide](../guides/fleet-sync-and-secrets.md)\n- Allowed values: `True, False`\n- Notes: Compatibility setting for older software. Dashboard data saves use station storage.\n\n<a id=\"env-mds-git-ssh-key-file\"></a>",
+      "text": "### `MDS_GIT_AUTO_PUSH`\n\n- Title: Legacy Git auto-push\n- Scope: `gcs`\n- Domain: `git`\n- Type: `boolean`\n- Default: `False`\n- Editable: no\n- Restart: `none`\n- Source of truth: `/etc/mds/gcs.env or /etc/mds/local.env`\n- Apply action: `none`\n- Docs: [guide](../guides/fleet-sync-and-secrets.md)\n- Allowed values: `True, False`\n- Notes: Retired. Existing values may be retained for rollback compatibility. Current software never publishes project data to Git.\n\n<a id=\"env-mds-git-ssh-key-file\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -18751,7 +18751,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 176,
-      "content_hash": "2c51560677ef7d6ada27d5534a3a147f1aa1dc3e1a3b4a55b2e77d864947d27a",
+      "content_hash": "ede85d4f02369649dcfcd36ddb90097eede53e963eb51489272c3431d828aec9",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",
@@ -18859,7 +18859,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "chunk_count": 220,
-      "content_hash": "9cecd587b789d964a03700e89f198f11828bbd76a134fe44e8bfc34464ddba9b",
+      "content_hash": "a54f963542e2f51d9a8bb110cf4ab128272ae7e05e707ca39fba92fabfdb9fac",
       "id": "mds.environment_registry",
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",

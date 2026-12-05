@@ -10,11 +10,10 @@ should change once versus per node, see
 
 ```
 GCS Server
-  - SSH write-back mode (read + write)
-  - HTTPS read-only mode (read only)
+  - Fetches software over HTTPS or SSH
     |
     v
-Git repository (central source of truth)
+Git repository (software versions)
     |
     v
 Drones / SITL (pull latest configured branch)
@@ -26,8 +25,7 @@ Drones / SITL (pull latest configured branch)
 
 | Role | Protocol | Access | Script / Path |
 |------|----------|--------|---------------|
-| GCS Server | SSH | Read + Write (push) | `gcs-server/utils.py` `git_operations()` |
-| GCS Server | HTTPS | Read only unless external credentials are configured | `gcs-server/utils.py` `git_operations()` |
+| GCS Server | HTTPS or SSH | Read access to software | Station software source |
 | Real Drones | SSH | Read only (pull) | `tools/update_repo_ssh.sh` |
 | SITL Containers | HTTPS or SSH-compatible git remote | Read only by default (pull/reset) | `multiple_sitl/startup_sitl.sh` `update_repository()` |
 
@@ -39,12 +37,7 @@ otherwise:
 - Official public repo:
   - GCS, drones, and SITL can use plain HTTPS without secrets.
 - Private customer repo, GCS host:
-  - make the GCS the only write-capable runtime.
-  - acceptable today: one repo-scoped SSH deploy key with write access on the
-    target customer repo.
-  - better long-term at scale: a centrally managed machine-user token or
-    GitHub App installation token exposed to the runtime as a file-backed
-    secret.
+  - use a repository-scoped read credential for the private software source.
 - Private customer repo, drones:
   - keep drones read-only only.
   - prefer `MDS_GIT_AUTH_TOKEN_FILE` for non-interactive HTTPS read access.
@@ -394,11 +387,6 @@ This is parsed by `actions.py` for logging and status tracking.
 
 | Error | Cause | Recovery |
 |-------|-------|----------|
-| Push timeout | Network issue | GCS retries on next save; check connectivity |
-| Push permission denied / auth failure | Missing SSH key or non-interactive token | Add verified write credentials or disable `MDS_GIT_AUTO_PUSH` |
-| Push rejected (non-fast-forward) | Remote diverged | Pull and resolve conflicts |
-| HTTPS remote detected | GCS using HTTPS | Switch to SSH remote for push access |
-| Merge conflict on rebase | Concurrent edits | Auto-resolved: abort rebase, reset, retry |
 | Fetch timeout on drone | Network issue | Graceful degradation: drone continues with cached code |
 | Post-sync runtime validation failure | Pulled revision contains invalid runtime shell, Python, or rendered unit changes | Node rolls back to previous commit, reports sync failure, and continues on cached runtime |
 | SITL repo access preflight fails | Missing read-only token/key, wrong branch, or private repo without auth | Fix `MDS_REPO_URL`, `MDS_BRANCH`, `MDS_GIT_AUTH_TOKEN_FILE`, or `MDS_GIT_SSH_KEY_FILE`; see Custom SITL Auth Guide |
@@ -421,7 +409,6 @@ This is parsed by `actions.py` for logging and status tracking.
 ## Files
 
 ### GCS Server
-- `gcs-server/utils.py` - `git_operations()`: commit, rebase, push with timeout
 - `gcs-server/git_status.py` - Shared data store (`git_status_data_all_drones`), `check_git_sync_status()`
 - `gcs-server/app_fastapi.py` - REST/WebSocket endpoints, canonical git sync route, async git polling (`BackgroundServices`)
 - `gcs-server/schemas.py` - Pydantic models for git status data
@@ -458,7 +445,7 @@ For custom forks, org repos, or private customer repos, the following override c
 
 | Component | Config Source | Override Method |
 |-----------|-------------|-----------------|
-| GCS Python server | `Params.GIT_BRANCH` / `Params.GIT_REPO_URL` / `Params.GIT_AUTO_PUSH` | Set `MDS_BRANCH`/`MDS_REPO_URL`/`MDS_GIT_AUTO_PUSH` in `/etc/mds/gcs.env` |
+| GCS Python server | `Params.GIT_BRANCH` / `Params.GIT_REPO_URL` | Set `MDS_BRANCH`/`MDS_REPO_URL` in `/etc/mds/gcs.env` |
 | Drone boot sync and `UPDATE_CODE` action | `update_repo_ssh.sh` | Set `MDS_REPO_URL`/`MDS_BRANCH` in `/etc/mds/local.env` |
 | SITL containers | `startup_sitl.sh` defaults | Export `MDS_REPO_URL`/`MDS_BRANCH` and optional read-only `MDS_GIT_AUTH_TOKEN_FILE` or `MDS_GIT_SSH_KEY_FILE` before running `create_dockers.sh` |
 | Fleet Ops git-sync apply | Reads `Params.GIT_BRANCH` | Same as GCS Python server |

@@ -379,11 +379,11 @@ python tools/mavsdk_runtime.py python-check
 # Verify Node.js environment
 ls ~/mavsdk_drone_show/app/dashboard/drone-dashboard/node_modules | head -5
 
-# Verify GCS git mode
-grep '^MDS_GIT_AUTO_PUSH=' /etc/mds/gcs.env
+# Verify GCS storage ownership
+grep -E '^MDS_(ACTIVE_CONFIG_BACKEND|DATA_ROOT)=' /etc/mds/gcs.env
 ```
 
-A fresh SQLite installation sets `MDS_GIT_AUTO_PUSH=false`. Look for `MDS_ACTIVE_CONFIG_BACKEND=sqlite` and the intended `MDS_DATA_ROOT` in the same file.
+A fresh SQLite installation writes the retired `MDS_GIT_AUTO_PUSH=false` compatibility value. Check `MDS_ACTIVE_CONFIG_BACKEND=sqlite` and the intended `MDS_DATA_ROOT` in the same file.
 
 ### Run Diagnostic Check
 
@@ -591,7 +591,7 @@ Operational note: the FastAPI backend currently keeps heartbeats, command tracki
 The dashboard GCS Runtime page is the host-local control surface for the GCS
 process. It is intentionally narrow:
 
-- save host-local mode (`MDS_MODE`) and git auto-push posture
+- save host-local mode (`MDS_MODE`)
 - show running vs configured drift
 - schedule a controlled relaunch through the canonical launcher
 - expose repo/auth, MAVLink, and connectivity health summaries with guide links

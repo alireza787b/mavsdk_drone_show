@@ -54,7 +54,6 @@ from src.settings.env_files import (
 )
 from src.settings.env_registry import EnvRegistryEntry, EnvRegistryError, coerce_value, load_env_registry, redact_value, shipped_setting
 from src.managed_runtime_status import (
-    as_bool,
     build_connectivity_runtime_summary,
     build_mavlink_runtime_summary,
 )
@@ -181,7 +180,7 @@ def _build_gcs_env_response() -> GCSRuntimeEnvResponse:
             "This GCS env file contains unregistered keys. They are ignored by the env control plane until registered or removed."
         )
     if classified["deprecated"]:
-        warnings.append("This GCS env file contains deprecated keys. Replace them with the registry replacement before release.")
+        warnings.append("This GCS env file contains deprecated keys. Review the listed entries.")
 
     return GCSRuntimeEnvResponse(
         config_path=str(config_path),
@@ -576,10 +575,6 @@ def _resolve_configured_runtime_mode(config_values: dict[str, str], fallback_mod
     return configured_mode or fallback_mode
 
 
-def _resolve_configured_git_auto_push(config_values: dict[str, str], fallback_value: bool) -> bool:
-    return as_bool(config_values.get("MDS_GIT_AUTO_PUSH"), default=fallback_value)
-
-
 def _log_event(deps: Any, message: str, level: str = "INFO", subsystem: str = "runtime_admin") -> None:
     logger = getattr(deps, "log_system_event", None)
     if callable(logger):
@@ -644,9 +639,7 @@ def _build_gcs_config_response(deps: Any) -> GCSConfigResponse:
     runtime_mode = resolve_runtime_mode()
     gcs_config_path = _get_gcs_config_path()
     config_values = read_env_assignments(gcs_config_path)
-    running_git_auto_push = bool(deps.Params.GIT_AUTO_PUSH)
     configured_mode = _resolve_configured_runtime_mode(config_values, runtime_mode.mode)
-    configured_git_auto_push = _resolve_configured_git_auto_push(config_values, running_git_auto_push)
     sitl_instance_count = _list_sitl_instance_count(deps)
 
     return GCSConfigResponse(
@@ -656,13 +649,13 @@ def _build_gcs_config_response(deps: Any) -> GCSConfigResponse:
         configured_mode=configured_mode,
         configured_sim_mode=(configured_mode == "sitl"),
         gcs_port=int(deps.Params.gcs_api_port),
-        git_auto_push=running_git_auto_push,
-        configured_git_auto_push=configured_git_auto_push,
+        git_auto_push=False,
+        configured_git_auto_push=False,
         acceptable_deviation=float(deps.Params.acceptable_deviation),
         gcs_config_path=str(gcs_config_path),
         gcs_config_present=gcs_config_path.is_file(),
         sitl_instance_count=sitl_instance_count,
-        restart_required=(configured_mode != runtime_mode.mode or configured_git_auto_push != running_git_auto_push),
+        restart_required=(configured_mode != runtime_mode.mode),
     )
 
 
@@ -898,8 +891,6 @@ def _build_runtime_status_response(deps: Any) -> RuntimeStatusResponse:
     docs_base = _normalize_github_docs_base(repo_url, repo_branch)
     repo_access_mode = _describe_repo_access_mode(repo_url, git_auth_token_file or "", git_ssh_key_file or "")
     configured_mode = _resolve_configured_runtime_mode(gcs_config_values, runtime_mode.mode)
-    running_git_auto_push = bool(deps.Params.GIT_AUTO_PUSH)
-    configured_git_auto_push = _resolve_configured_git_auto_push(gcs_config_values, running_git_auto_push)
     sitl_instance_count = _list_sitl_instance_count(deps)
 
     docs = RuntimeDocsResponse(
@@ -922,11 +913,11 @@ def _build_runtime_status_response(deps: Any) -> RuntimeStatusResponse:
         repo_url=repo_url,
         repo_branch=repo_branch,
         repo_access_mode=repo_access_mode,
-        git_auto_push=running_git_auto_push,
+        git_auto_push=False,
         configured_mode=configured_mode,
         configured_sim_mode=(configured_mode == "sitl"),
-        configured_git_auto_push=configured_git_auto_push,
-        restart_required=(configured_mode != runtime_mode.mode or configured_git_auto_push != running_git_auto_push),
+        configured_git_auto_push=False,
+        restart_required=(configured_mode != runtime_mode.mode),
         sitl_instance_count=sitl_instance_count,
         install_dir=install_dir,
         gcs_config_path=gcs_config_path,
@@ -1200,7 +1191,7 @@ def create_management_router(deps: Any) -> APIRouter:
                 updates["MDS_MODE"] = requested_mode
 
             if payload is not None and payload.git_auto_push is not None:
-                updates["MDS_GIT_AUTO_PUSH"] = bool(payload.git_auto_push)
+                warnings.append("Git auto-push is retired. Project saves use station storage.")
 
             unsupported_fields: list[str] = []
             if payload is not None and payload.gcs_port is not None:
@@ -1218,18 +1209,11 @@ def create_management_router(deps: Any) -> APIRouter:
             changed_keys = _persist_env_updates(gcs_config_path, updates) if updates else []
             config_values = read_env_assignments(gcs_config_path)
             runtime_mode = resolve_runtime_mode()
-            running_git_auto_push = bool(deps.Params.GIT_AUTO_PUSH)
             configured_mode = _resolve_configured_runtime_mode(
                 config_values,
                 updates.get("MDS_MODE", runtime_mode.mode),
             )
-            configured_git_auto_push = _resolve_configured_git_auto_push(
-                config_values,
-                updates.get("MDS_GIT_AUTO_PUSH", running_git_auto_push),
-            )
-            restart_required = (
-                configured_mode != runtime_mode.mode or configured_git_auto_push != running_git_auto_push
-            )
+            restart_required = configured_mode != runtime_mode.mode
 
             if not updates:
                 status = "no_changes"
@@ -1249,7 +1233,7 @@ def create_management_router(deps: Any) -> APIRouter:
                 config_path=str(gcs_config_path),
                 updated_keys=changed_keys,
                 configured_mode=configured_mode,
-                configured_git_auto_push=configured_git_auto_push,
+                configured_git_auto_push=False,
                 restart_required=restart_required,
                 warnings=warnings,
             )
@@ -1265,12 +1249,8 @@ def create_management_router(deps: Any) -> APIRouter:
             runtime_mode = resolve_runtime_mode()
             gcs_config_path = _get_gcs_config_path()
             config_values = read_env_assignments(gcs_config_path)
-            running_git_auto_push = bool(deps.Params.GIT_AUTO_PUSH)
             configured_mode = _resolve_configured_runtime_mode(config_values, runtime_mode.mode)
-            configured_git_auto_push = _resolve_configured_git_auto_push(config_values, running_git_auto_push)
-            restart_required = (
-                configured_mode != runtime_mode.mode or configured_git_auto_push != running_git_auto_push
-            )
+            restart_required = configured_mode != runtime_mode.mode
             warnings: list[str] = []
 
             if not restart_required:
@@ -1279,7 +1259,7 @@ def create_management_router(deps: Any) -> APIRouter:
                     status="no_restart_required",
                     message="Running GCS runtime already matches the persisted host-local config.",
                     configured_mode=configured_mode,
-                    configured_git_auto_push=configured_git_auto_push,
+                    configured_git_auto_push=False,
                     restart_required=False,
                     scheduled=False,
                     restart_delay_ms=0,
@@ -1300,7 +1280,7 @@ def create_management_router(deps: Any) -> APIRouter:
                     status="already_scheduled",
                     message="A GCS runtime restart was already scheduled. Wait for the launcher to recycle the session.",
                     configured_mode=configured_mode,
-                    configured_git_auto_push=configured_git_auto_push,
+                    configured_git_auto_push=False,
                     restart_required=True,
                     scheduled=False,
                     restart_delay_ms=_RESTART_DELAY_MS,
@@ -1309,14 +1289,14 @@ def create_management_router(deps: Any) -> APIRouter:
 
             _log_event(
                 deps,
-                f"GCS runtime restart scheduled to apply host-local config (mode={configured_mode}, git_auto_push={configured_git_auto_push})",
+                f"GCS runtime restart scheduled to apply host-local config (mode={configured_mode})",
             )
             return GCSConfigApplyResponse(
                 success=True,
                 status="scheduled",
                 message="GCS restart scheduled. The launcher will relaunch the runtime with the persisted host-local config.",
                 configured_mode=configured_mode,
-                configured_git_auto_push=configured_git_auto_push,
+                configured_git_auto_push=False,
                 restart_required=True,
                 scheduled=True,
                 restart_delay_ms=_RESTART_DELAY_MS,

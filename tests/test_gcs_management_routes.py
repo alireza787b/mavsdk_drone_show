@@ -380,14 +380,51 @@ def test_management_router_save_gcs_config_persists_safe_subset(monkeypatch, tmp
     assert data["success"] is True
     assert data["status"] == "success"
     assert data["persisted"] is True
-    assert data["updated_keys"] == ["MDS_MODE", "MDS_GIT_AUTO_PUSH"]
+    assert data["updated_keys"] == ["MDS_MODE"]
+    assert "Git auto-push is retired" in data["warnings"][0]
     assert data["configured_mode"] == "sitl"
     assert data["configured_git_auto_push"] is False
     assert data["restart_required"] is True
     assert gcs_env.read_text(encoding="utf-8").splitlines() == [
         "MDS_MODE=sitl",
-        "MDS_GIT_AUTO_PUSH=false",
+        "MDS_GIT_AUTO_PUSH=true",
     ]
+
+
+@pytest.mark.parametrize("mode", ["real", "sitl"])
+@pytest.mark.parametrize("legacy_value", ["true", "false"])
+def test_retired_git_auto_push_cannot_write_or_schedule_restart(monkeypatch, tmp_path, mode, legacy_value):
+    deps = _make_deps()
+    app = FastAPI()
+    app.include_router(create_management_router(deps))
+    gcs_env = tmp_path / "gcs.env"
+    before = f"MDS_MODE={mode}\nMDS_GIT_AUTO_PUSH={legacy_value}\n"
+    gcs_env.write_text(before, encoding="utf-8")
+    monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(gcs_env))
+    monkeypatch.setattr(management_module, "resolve_runtime_mode", lambda: SimpleNamespace(
+        mode=mode, sim_mode=mode == "sitl", source="test",
+    ))
+    monkeypatch.setattr(management_module, "_list_sitl_instance_count", lambda deps: 0)
+    restart = Mock(side_effect=AssertionError("A retired option must not restart the station"))
+    monkeypatch.setattr(management_module, "_schedule_gcs_restart", restart)
+
+    with TestClient(app) as client:
+        config = client.get("/api/v1/system/gcs-config").json()
+        assert config["git_auto_push"] is False
+        assert config["configured_git_auto_push"] is False
+        for requested in (True, False):
+            result = client.put("/api/v1/system/gcs-config", json={"git_auto_push": requested})
+            assert result.status_code == 200
+            assert result.json()["status"] == "no_changes"
+            assert not result.json()["persisted"]
+            assert not result.json()["restart_required"]
+            assert "retired" in result.json()["warnings"][0]
+        result = client.post("/api/v1/system/gcs-config/apply")
+        assert result.status_code == 200
+        assert result.json()["status"] == "no_restart_required"
+
+    restart.assert_not_called()
+    assert gcs_env.read_text(encoding="utf-8") == before
 
 
 def test_management_router_save_gcs_config_warns_for_unsupported_fields(monkeypatch, tmp_path):
@@ -708,12 +745,15 @@ def test_management_router_gcs_env_update_rejects_unknown_or_unsafe(monkeypatch,
 
     with TestClient(app) as client:
         unknown = client.put("/api/v1/system/env/gcs", json={"updates": {"GCS_PORT": 5030}})
+        retired = client.put("/api/v1/system/env/gcs", json={"updates": {"MDS_GIT_AUTO_PUSH": True}})
         raw_secret = client.put("/api/v1/system/env/gcs", json={"updates": {"MDS_GCS_API_TOKEN": "raw"}})
         node_key = client.put("/api/v1/system/env/gcs", json={"updates": {"MDS_HW_ID": 2}})
 
     assert unknown.status_code == 422
     assert "deprecated" in unknown.json()["detail"]
     assert "MDS_GCS_API_PORT" in unknown.json()["detail"]
+    assert retired.status_code == 422
+    assert "deprecated" in retired.json()["detail"]
     assert raw_secret.status_code == 422
     assert "not registered" in raw_secret.json()["detail"]
     assert node_key.status_code == 422
@@ -885,7 +925,7 @@ def test_management_router_runtime_status_uses_live_runtime_and_profile(monkeypa
     assert data["repo_url"] == "https://github.com/demo/customer-mds.git"
     assert data["repo_branch"] == "customer-demo"
     assert data["repo_access_mode"] == "https_token_file"
-    assert data["configured_git_auto_push"] is True
+    assert data["configured_git_auto_push"] is False
     assert data["restart_required"] is False
     assert data["sitl_instance_count"] == 3
     assert data["gcs_config_path"] == str(gcs_env)

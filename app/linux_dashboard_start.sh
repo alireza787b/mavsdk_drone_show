@@ -386,14 +386,6 @@ get_repo_access_mode() {
     fi
 }
 
-get_git_auto_push_status() {
-    if [[ -n "${MDS_GIT_AUTO_PUSH:-}" ]]; then
-        printf '%s\n' "$MDS_GIT_AUTO_PUSH"
-    else
-        echo "UNSET"
-    fi
-}
-
 persist_runtime_mode_in_gcs_config() {
     local runtime_mode="$1"
 
@@ -441,7 +433,6 @@ Configured Repo:  $(get_configured_repo_url)
 Origin Remote:    $(get_origin_remote_url)
 Repo Authority:   $(repo_authority_status)
 Repo Access:      $(get_repo_access_mode)
-Git Auto Push:    $(get_git_auto_push_status)
 Backend:          FastAPI
 Backend Reload:   $([[ "$DEPLOYMENT_MODE" == "production" ]] && echo "DISABLED (production)" || (backend_reload_enabled && echo "ENABLED (dev override)" || echo "DISABLED (state-safe default)"))
 Virtual Env:      $([[ -d "$VENV_PATH" ]] && echo "OK ($VENV_PATH)" || echo "MISSING")

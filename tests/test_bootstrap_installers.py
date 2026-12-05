@@ -643,7 +643,7 @@ def test_dashboard_start_uses_canonical_runtime_mode_and_health_path():
     assert "Origin Remote:" in start_text
     assert "Repo Authority:" in start_text
     assert "Repo Access:" in start_text
-    assert "Git Auto Push:" in start_text
+    assert "Git Auto Push:" not in start_text
     assert "repo_authority_status() {" in start_text
     assert "get_repo_access_mode() {" in start_text
     assert 'get_react_build_marker() {' in start_text

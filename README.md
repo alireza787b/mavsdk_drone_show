@@ -84,7 +84,7 @@ code editing; the SITL guide covers that advanced mode.
 
 For the stock official SITL package, Mission Config starts from the tracked Azadi Stadium demo origin in `data/origin.sitl.default.json`. If you later set a different origin in the dashboard or via the API, MDS writes a local runtime override to `data/origin.json` on that server. Remove that local file when you want the stock Azadi default to apply again.
 
-For the default official HTTPS demo path, the GCS now treats git write-back as disabled by default (`MDS_GIT_AUTO_PUSH=false`). That keeps imports/config saves clean on read-only evaluation setups; move to the fork/SSH workflow when you want the GCS to commit and push changes.
+Dashboard project saves use station storage. Software acquisition uses read access to the selected repository. The former automatic Git publication option is retired.
 
 If you skipped the bootstrap installer and do not have the repo yet, follow the
 clone/bootstrap path in the SITL guide instead of copying ad-hoc commands from

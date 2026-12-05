@@ -71,7 +71,7 @@ from config import (
     active_station_source, active_station_store, get_gcs_git_report, load_config, save_config,
     load_swarm, save_swarm, validate_and_process_config, get_all_drone_positions
 )
-from utils import allowed_file, clear_show_directories, git_operations, zip_directory
+from utils import allowed_file, clear_show_directories, zip_directory
 from link_presence import get_recent_link_presence
 from params import (
     DEFAULT_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC,

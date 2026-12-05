@@ -87,7 +87,6 @@ verify_repository() {
     echo -e "    Origin Remote: ${GREEN}${origin_remote}${NC}"
     echo -e "    Repo Authority: ${GREEN}${repo_authority}${NC}"
     echo -e "    Repo Access: ${GREEN}$(get_gcs_repo_access_mode "$configured_repo_url")${NC}"
-    echo -e "    Git Auto Push: ${GREEN}${MDS_GIT_AUTO_PUSH:-UNSET}${NC}"
 
     if [[ "$status" -gt 0 ]]; then
         echo -e "    Status: ${YELLOW}${status} modified files${NC}"

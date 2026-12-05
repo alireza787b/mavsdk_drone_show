@@ -2202,8 +2202,8 @@ Get the GCS runtime configuration resource.
   "configured_mode": "real",
   "configured_sim_mode": false,
   "gcs_port": 5030,
-  "git_auto_push": true,
-  "configured_git_auto_push": true,
+  "git_auto_push": false,
+  "configured_git_auto_push": false,
   "acceptable_deviation": 2.0,
   "gcs_config_path": "/etc/mds/gcs.env",
   "gcs_config_present": true,
@@ -2218,7 +2218,7 @@ The current implementation persists only the safe host-local subset of runtime
 settings:
 
 - `mode` / `sim_mode` -> `MDS_MODE` in `/etc/mds/gcs.env`
-- `git_auto_push` -> `MDS_GIT_AUTO_PUSH` in `/etc/mds/gcs.env`
+- `git_auto_push` is a retired compatibility input. It is ignored with a warning; both returned publication flags are false.
 
 Fields such as `gcs_port` and `acceptable_deviation` are deliberately not
 persisted here because they belong to broader runtime/fleet config ownership,
@@ -2227,8 +2227,7 @@ not the narrow host-local GCS mode switch surface.
 **Request:**
 ```json
 {
-  "mode": "sitl",
-  "git_auto_push": false
+  "mode": "sitl"
 }
 ```
 
@@ -2241,8 +2240,7 @@ not the narrow host-local GCS mode switch surface.
   "persisted": true,
   "config_path": "/etc/mds/gcs.env",
   "updated_keys": [
-    "MDS_MODE",
-    "MDS_GIT_AUTO_PUSH"
+    "MDS_MODE"
   ],
   "configured_mode": "sitl",
   "configured_git_auto_push": false,
@@ -2261,8 +2259,7 @@ GCS relaunch through the canonical launcher.
 
 This route does not mutate the persisted configuration. It compares the running
 process against `/etc/mds/gcs.env`, reports drift, and only schedules a relaunch
-when the configured host-local mode or git auto-push posture differs from the
-active process.
+when the configured host-local mode differs from the active process.
 
 **Request:**
 ```json
@@ -2309,7 +2306,7 @@ Example response excerpt:
   "version": "5.2.0",
   "mode": "real",
   "configured_mode": "sitl",
-  "git_auto_push": true,
+  "git_auto_push": false,
   "configured_git_auto_push": false,
   "restart_required": true,
   "repo_access_mode": "https_token_file",

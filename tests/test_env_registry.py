@@ -124,6 +124,17 @@ def test_generated_env_registry_reference_is_current():
     assert DEFAULT_OUTPUT_PATH.read_text(encoding="utf-8") == expected
 
 
+def test_legacy_git_publication_setting_is_retired():
+    registry = load_env_registry()
+    setting = registry.require("MDS_GIT_AUTO_PUSH")
+    assert setting.deprecated
+    assert not setting.editable
+    assert setting.default is False
+    assert setting.restart_required == "none"
+    assert setting.apply_action == "none"
+    assert registry.classify_keys({"MDS_GIT_AUTO_PUSH": "true"})["deprecated"] == ["MDS_GIT_AUTO_PUSH"]
+
+
 def test_env_registry_classifies_unknown_keys():
     registry = load_env_registry()
 
