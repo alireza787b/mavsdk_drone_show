@@ -717,7 +717,7 @@ class SitlControlService:
                 callback_gcs_api_port = None
 
         return SitlControlInstanceSummary(
-            container_id=str(getattr(container, "short_id", None) or getattr(container, "id", "")),
+            container_id=str(getattr(container, "id", "")),
             name=str(container.name),
             image_ref=image_ref,
             image_id=str((attrs.get("Image") or getattr(getattr(container, "image", None), "id", ""))),

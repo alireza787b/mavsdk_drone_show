@@ -869,8 +869,11 @@ def test_instance_batch_action_restarts_requested_visible_containers(tmp_path):
     )
     Path(service.docker_socket_path).write_text("", encoding="utf-8")
 
+    selected_ids = {row.name: row.container_id for row in service.list_instances().instances}
     operation = service.instance_action(
-        SitlControlInstanceActionRequest(action="restart", instance_names=["drone-1", "drone-2"])
+        SitlControlInstanceActionRequest(
+            action="restart", instance_names=list(selected_ids), expected_container_ids=selected_ids,
+        )
     )
 
     result = service.get_operation(operation.operation_id)
