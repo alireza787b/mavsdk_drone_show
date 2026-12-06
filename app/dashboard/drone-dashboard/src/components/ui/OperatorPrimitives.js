@@ -367,6 +367,7 @@ export function ConfirmDialog({
   open,
   title,
   message,
+  headerAction,
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   tone = 'neutral',
@@ -460,6 +461,7 @@ export function ConfirmDialog({
       >
         <header className="operator-confirm-dialog__header">
           <h2 id={titleId}>{title}</h2>
+          {headerAction && <span className="operator-confirm-dialog__header-action">{headerAction}</span>}
           <button
             type="button"
             className="operator-confirm-dialog__close"
@@ -496,6 +498,7 @@ ConfirmDialog.propTypes = {
   allowDismissWhileBusy: PropTypes.bool,
   title: PropTypes.string.isRequired,
   message: PropTypes.node.isRequired,
+  headerAction: PropTypes.node,
   confirmLabel: PropTypes.string,
   busyLabel: PropTypes.string,
   cancelLabel: PropTypes.string,

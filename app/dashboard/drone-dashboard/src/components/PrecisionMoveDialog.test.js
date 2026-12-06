@@ -102,6 +102,7 @@ describe('PrecisionMoveDialog', () => {
     expect(screen.getByText('West 2 m', { selector: 'output' })).toBeVisible();
     fireEvent.click(screen.getByRole('radio', { name: 'Live Jog' }));
     expect(screen.getByText('Each tap sends one move.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Dispatch Hold' }).closest('header')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send move' })).not.toBeInTheDocument();
     fireEvent.pointerDown(west);
     expect(onSubmit).not.toHaveBeenCalled();

@@ -553,6 +553,9 @@ const PrecisionMoveDialog = ({
   if (formState.yawMode !== 'hold_current') staged.push(`${formState.yawMode === 'absolute_heading' ? 'Heading' : 'Turn'} ${formState.yawDegrees || 0}°`);
 
   return <ConfirmDialog open size="wide" appearance="console" title="Precision Move"
+    headerAction={<button className="operator-button jog-hold" type="button" disabled={submitting} onClick={handleSubmitHold} aria-label="Dispatch Hold">
+      <FaHandPaper aria-hidden="true" /> Hold
+    </button>}
     cancelLabel={live ? 'Close' : 'Cancel'} onCancel={onClose} onConfirm={live ? undefined : handleSubmit}
     confirmLabel="Send move" confirmDisabled={!validation.payload} busy={submitting}
     message={<div className="precision-jog">
@@ -603,13 +606,10 @@ const PrecisionMoveDialog = ({
           </div>
         </div>
       </div>
-      <div className="jog-readout">
-        {!live && <><output aria-label="Staged move">{staged.length ? staged.join(' · ') : 'No move staged'}</output>
-          {staged.length > 0 && <button className="operator-button" type="button" disabled={submitting} onClick={resetQuickMove}>Reset</button>}</>}
-        <button className="operator-button jog-hold" type="button" disabled={submitting} onClick={handleSubmitHold} aria-label="Dispatch Hold">
-          <FaHandPaper aria-hidden="true" /> Hold
-        </button>
-      </div>
+      {!live && <div className="jog-readout">
+        <output aria-label="Staged move">{staged.length ? staged.join(' · ') : 'No move staged'}</output>
+        {staged.length > 0 && <button className="operator-button" type="button" disabled={submitting} onClick={resetQuickMove}>Reset</button>}
+      </div>}
       {liveMonitor && <div className="jog-status" role="status" aria-label="Move status"><strong>{liveMonitor.progress?.label || 'Command update'}</strong>
         <span>{liveMonitor.acks?.accepted ?? 0}/{liveMonitor.acks?.expected ?? 0} accepted</span></div>}
       {!live && validation.error && <p className="precision-move-dialog__error" role="alert">{validation.error}</p>}

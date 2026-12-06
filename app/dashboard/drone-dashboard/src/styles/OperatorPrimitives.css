@@ -503,6 +503,8 @@
   color: var(--color-primary);
 }
 
+.operator-confirm-dialog__header-action { margin-inline-start: auto; }
+
 .operator-confirm-dialog__message {
   padding: var(--spacing-base);
   color: var(--color-text-secondary);

@@ -118,10 +118,10 @@
 .jog-readout, .jog-status { padding-top: .6rem; border-top: 1px solid var(--color-border-primary); }
 .jog-readout output { overflow-wrap: anywhere; }
 .jog-hold {
-  margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
   gap: .45rem;
+  min-height: 44px;
   color: var(--color-warning-text);
 }
 .jog-status { justify-content: space-between; }
@@ -140,6 +140,7 @@
 .precision-move-dialog__error { margin: 0; color: var(--color-danger-text); }
 
 @media (max-width: 580px) {
+  .precision-jog { gap: .65rem; }
   .jog-deck { grid-template-columns: minmax(0, 1fr); }
   .jog-rails { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
   .jog-frame { width: 100%; }
