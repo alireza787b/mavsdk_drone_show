@@ -106,7 +106,7 @@ async def test_return_results_only_report_landed_from_native_ground_and_disarm_e
     capability = (await tracker.get_callback_capabilities(command_id))['2']
     await tracker.record_execution(command_id, '2', True, callback_capability=capability, action_result={
         'schema_version': 1, 'success': True, 'code': 'ACTION_COMPLETED', 'phase': 'completed',
-        'operator_message': 'Returned', 'retryable': False,
+        'operator_message': 'Returned', 'retryable': False, 'evidence': {'action': 'return_rtl'},
         'final_vehicle_state': {'armed': False, 'landed_state': 'ON_GROUND'},
     })
     assert await tracker.get_return_results(entries) == {'2': 'landed'}
