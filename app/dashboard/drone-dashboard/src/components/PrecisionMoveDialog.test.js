@@ -132,7 +132,7 @@ describe('PrecisionMoveDialog', () => {
     const cancel = screen.getByRole('button', { name: 'Cancel' });
     expect(cancel).toHaveFocus();
     fireEvent.keyDown(cancel, { key: 'Tab' });
-    expect(screen.getByRole('button', { name: 'Close confirmation dialog' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Dispatch Hold' })).toHaveFocus();
     fireEvent.keyDown(document.activeElement, { key: 'Escape' });
     expect(trigger).toHaveFocus();
   });
