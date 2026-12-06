@@ -20,6 +20,10 @@ function forgetRequest(request) {
     if (JSON.parse(sessionStorage.getItem(PENDING_KEY))?.idempotency_key === request?.idempotency_key) sessionStorage.removeItem(PENDING_KEY);
   } catch (_) { /* A confirmed receipt remains confirmed. */ }
 }
+function hasPendingLandingEvidence(job) {
+  return job?.state === 'dispatched' && Boolean(job.rtl_results)
+    && job.target_drone_ids.some(id => !['landed', 'completed'].includes(job.rtl_results[id]));
+}
 function returnLabel(job) {
   const targets = job.target_drone_ids.length;
   const landed = job.target_drone_ids.filter(id => job.rtl_results?.[id] === 'landed').length;
@@ -81,7 +85,7 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
     const changed = next && (previous?.return_id !== next.return_id || previous?.state !== next.state
       || JSON.stringify(previous?.rtl_results) !== JSON.stringify(next.rtl_results));
     if (next && !ACTIVE.has(next.state) && (submitted || (pollInitialized.current && changed)
-        || (!pollInitialized.current && ['failed', 'interrupted'].includes(next.state)))) {
+        || (!pollInitialized.current && (['failed', 'interrupted'].includes(next.state) || hasPendingLandingEvidence(next))))) {
       setNotice({ id: next.return_id, state: next.state });
     }
     observedJob.current = next;
@@ -116,8 +120,7 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
     return () => { stopped = true; clearTimeout(timer); };
   }, [acceptJob]);
 
-  const awaitingLandings = notice?.state === 'dispatched' && job?.return_id === notice.id && Boolean(job.rtl_results)
-    && job.target_drone_ids.some(id => !['landed', 'completed'].includes(job.rtl_results[id]));
+  const awaitingLandings = notice && job?.return_id === notice.id && hasPendingLandingEvidence(job);
   useEffect(() => {
     if (!notice || ['failed', 'interrupted'].includes(notice.state) || awaitingLandings) return undefined;
     const timer = setTimeout(() => setNotice(null), 10000);

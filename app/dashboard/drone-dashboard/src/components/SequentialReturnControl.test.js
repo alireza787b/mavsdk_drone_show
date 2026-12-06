@@ -249,6 +249,15 @@ test('status loss retains presentation through grace and leaves the action avail
   } finally { jest.useRealTimers(); }
 });
 
+test('opening the page during the landing phase shows the existing Return receipt', async () => {
+  fetchGcsResource.mockResolvedValue({ data: { ...waiting, state: 'dispatched',
+    rtl_results: { '1': 'landed', '2': 'in_progress' } } });
+  render(<SequentialReturnControl {...props} compact />);
+
+  expect(await screen.findByText('Return sent · 1/2 landed')).toBeInTheDocument();
+  expect(postGcsResource).not.toHaveBeenCalled();
+});
+
 test('a late manual lookup cannot undo a receipt confirmed by the background poll', async () => {
   jest.useFakeTimers();
   try {
