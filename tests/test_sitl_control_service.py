@@ -529,6 +529,28 @@ def test_stop_instance_retains_container_for_restart(tmp_path):
     assert container.remove_calls == 0
 
 
+def test_batch_action_checks_selected_container_ids_before_mutating(tmp_path):
+    image = _FakeImage("sha256:official", ["mavsdk-drone-show-sitl:latest"])
+    first = _FakeContainer(name="drone-1", image=image)
+    replacement = _FakeContainer(name="drone-2", image=image)
+    socket_path = tmp_path / "docker.sock"
+    socket_path.touch()
+    service = _ImmediateOperationService(
+        params=SimpleNamespace(sim_mode=True), docker_socket_path=str(socket_path),
+        client_factory=lambda: _FakeClient([first, replacement], [image]), repo_root=str(tmp_path),
+    )
+
+    operation = service.instance_action(SitlControlInstanceActionRequest(
+        action="restart", instance_names=["drone-1", "drone-2"],
+        expected_container_ids={"drone-1": first.id, "drone-2": "earlier-container-id"},
+    ))
+
+    receipt = service.get_operation(operation.operation_id)
+    assert receipt.status == "failed"
+    assert "drone-2 changed" in receipt.detail
+    assert first.restart_calls == replacement.restart_calls == 0
+
+
 def test_remove_instance_operation_completes_immediately_with_test_runner(tmp_path):
     image = _FakeImage(
         "sha256:official",
@@ -627,8 +649,8 @@ def test_create_instance_operation_uses_next_available_id_and_ip(tmp_path):
     drone3 = _FakeContainer(name="drone-3", image=image, env={"MDS_BASE_DIR": "/root/mavsdk_drone_show"}, ip="172.18.0.4")
     service = _make_service(tmp_path, containers=[drone1, drone3], images=[image])
 
-    assert service._resolve_create_instance_id(SimpleNamespace(instance_id=None)) == 4
-    assert service._resolve_create_instance_ip(SimpleNamespace(ip_last_octet=None), 4) == 5
+    assert service._resolve_create_instance_id(SitlControlCreateInstanceRequest(instance_id=None)) == 4
+    assert service._resolve_create_instance_ip(SitlControlCreateInstanceRequest(ip_last_octet=None), 4) == 5
 
 
 def test_create_instance_rejects_existing_explicit_id_and_ip(tmp_path):
@@ -646,9 +668,54 @@ def test_create_instance_rejects_existing_explicit_id_and_ip(tmp_path):
     service = _make_service(tmp_path, containers=[drone], images=[image])
 
     with pytest.raises(ValueError, match="drone-3 already exists"):
-        service._resolve_create_instance_id(SimpleNamespace(instance_id=3))
+        service._resolve_create_instance_id(SitlControlCreateInstanceRequest(instance_id=3))
     with pytest.raises(ValueError, match="last octet 4 is already in use"):
-        service._resolve_create_instance_ip(SimpleNamespace(ip_last_octet=4), 5)
+        service._resolve_create_instance_ip(SitlControlCreateInstanceRequest(ip_last_octet=4), 5)
+
+
+def test_add_simulators_uses_an_add_only_range_after_existing_containers(tmp_path, monkeypatch):
+    image = _FakeImage("sha256:official", ["mavsdk-drone-show-sitl:latest"])
+    existing = _FakeContainer(name="drone-5", image=image, ip="172.18.0.6")
+    socket_path = tmp_path / "docker.sock"
+    socket_path.touch()
+    service = _ImmediateOperationService(
+        params=SimpleNamespace(sim_mode=True), docker_socket_path=str(socket_path),
+        client_factory=lambda: _FakeClient([existing], [image]), repo_root=str(tmp_path),
+    )
+    commands = []
+
+    def launch(command, **_):
+        commands.append(command)
+        return SimpleNamespace(stdout=iter(()), wait=lambda: 0)
+
+    monkeypatch.setattr("src.sitl_control_service.subprocess.Popen", launch)
+
+    operation = service.create_instance(SitlControlCreateInstanceRequest(count=3))
+    receipt = service.get_operation(operation.operation_id)
+
+    assert commands == [["bash", "multiple_sitl/create_dockers.sh", "3", "--start-id", "6", "--start-ip", "7", "--add-only"]]
+    assert receipt.status == "succeeded"
+    assert receipt.affected_instances == ["drone-6", "drone-7", "drone-8"]
+    assert existing.remove_calls == 0
+
+
+def test_add_simulators_does_not_start_a_range_past_the_subnet(tmp_path, monkeypatch):
+    image = _FakeImage("sha256:official", ["mavsdk-drone-show-sitl:latest"])
+    existing = _FakeContainer(name="drone-5", image=image, ip="172.18.0.253")
+    socket_path = tmp_path / "docker.sock"
+    socket_path.touch()
+    service = _ImmediateOperationService(
+        params=SimpleNamespace(sim_mode=True), docker_socket_path=str(socket_path),
+        client_factory=lambda: _FakeClient([existing], [image]), repo_root=str(tmp_path),
+    )
+    monkeypatch.setattr("src.sitl_control_service.subprocess.Popen", lambda *a, **k: pytest.fail("must validate before launching"))
+
+    operation = service.create_instance(SitlControlCreateInstanceRequest(count=2))
+    receipt = service.get_operation(operation.operation_id)
+
+    assert receipt.status == "failed"
+    assert "IP address" in receipt.detail
+    assert receipt.affected_instances == []
 
 
 def test_create_instance_guard_blocks_mutation_when_inventory_changed(tmp_path):

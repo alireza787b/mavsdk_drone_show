@@ -482,7 +482,7 @@ class SitlControlService:
         self._launch_lifecycle_operation(
             target=self._run_instance_batch_action,
             name=f"sitl-{request.action}-batch-{operation.operation_id[:8]}",
-            args=(operation.operation_id, request.action, list(request.instance_names)),
+            args=(operation.operation_id, request.action, list(request.instance_names), request.expected_container_ids),
         )
         return operation
 
@@ -843,27 +843,25 @@ class SitlControlService:
 
     def _resolve_create_instance_id(self, request: SitlControlCreateInstanceRequest) -> int:
         current = self._current_instance_ids()
-        if request.instance_id is not None:
-            requested = int(request.instance_id)
-            if requested in current:
-                raise ValueError(f"SITL instance drone-{requested} already exists")
-            return requested
-        next_id = (max(current) + 1) if current else 1
-        if next_id > 999:
+        next_id = request.instance_id or (max(current, default=0) + 1)
+        end = next_id + request.count
+        if end > 1000:
             raise ValueError("No SITL instance id remains in the supported range")
+        conflict = next((i for i in current if next_id <= i < end), None)
+        if conflict is not None:
+            raise ValueError(f"SITL instance drone-{conflict} already exists")
         return next_id
 
     def _resolve_create_instance_ip(self, request: SitlControlCreateInstanceRequest, instance_id: int) -> int:
         current = self._current_ip_octets()
-        if request.ip_last_octet is not None:
-            requested = int(request.ip_last_octet)
-            if requested in current:
-                raise ValueError(f"SITL IP last octet {requested} is already in use")
-            return requested
-        next_octet = (max(current) + 1) if current else max(2, instance_id + 1)
-        if next_octet > 254:
+        next_octet = request.ip_last_octet or (max(current) + 1 if current else max(2, instance_id + 1))
+        end = next_octet + request.count
+        if end > 255:
             raise ValueError("No SITL IP address remains in the configured /24 range")
-        return max(next_octet, 2)
+        conflict = next((i for i in current if next_octet <= i < end), None)
+        if conflict is not None:
+            raise ValueError(f"SITL IP last octet {conflict} is already in use")
+        return next_octet
 
     def _build_reconcile_command(self, request: SitlControlReconcileRequest) -> list[str]:
         command = [
@@ -883,11 +881,12 @@ class SitlControlService:
         command = [
             "bash",
             "multiple_sitl/create_dockers.sh",
-            "1",
+            str(request.count),
             "--start-id",
             str(instance_id),
             "--start-ip",
             str(ip_last_octet),
+            "--add-only",
         ]
         if request.subnet:
             command.extend(["--subnet", request.subnet])
@@ -1271,12 +1270,13 @@ class SitlControlService:
             return
         command = self._build_create_instance_command(instance_id, ip_last_octet, request)
         env = self._build_create_instance_env(request)
-        desired_name = f"drone-{instance_id}"
+        desired_names = [f"drone-{idx}" for idx in range(instance_id, instance_id + request.count)]
+        scope = desired_names[0] if request.count == 1 else f"{desired_names[0]} to {desired_names[-1]}"
         self._update_operation(
             operation_id,
-            summary=f"Creating {desired_name}",
-            detail="Launching one new SITL container without pruning the existing fleet.",
-            affected_instances=[desired_name],
+            summary=f"Creating {scope}",
+            detail="Adding SITL containers to the existing fleet.",
+            affected_instances=desired_names,
             metadata={
                 **request.model_dump(mode="json", exclude_none=True),
                 "resolved_instance_id": instance_id,
@@ -1295,7 +1295,7 @@ class SitlControlService:
         )
 
         self._append_operation_log(operation_id, f"Command: {' '.join(command)}")
-        self._append_operation_log(operation_id, f"Target: {desired_name} ({ip_last_octet})")
+        self._append_operation_log(operation_id, f"Target: {scope} (first address .{ip_last_octet})")
         self._append_operation_log(
             operation_id,
             "Sync flags: "
@@ -1357,8 +1357,8 @@ class SitlControlService:
 
         self._mark_operation_succeeded(
             operation_id,
-            summary=f"Created {desired_name}",
-            detail=f"Added {desired_name} without pruning the rest of the fleet.",
+            summary=f"Created {scope}",
+            detail=f"Added {scope} to the fleet.",
         )
 
     def _run_instance_action(self, operation_id: str, instance_name: str, action: str) -> None:
@@ -1427,7 +1427,7 @@ class SitlControlService:
         finally:
             self._close_client(client)
 
-    def _run_instance_batch_action(self, operation_id: str, action: str, instance_names: list[str]) -> None:
+    def _run_instance_batch_action(self, operation_id: str, action: str, instance_names: list[str], expected_container_ids=None) -> None:
         self._mark_operation_running(operation_id)
         client, _docker_state = self._get_client()
         if client is None:
@@ -1440,17 +1440,27 @@ class SitlControlService:
 
         completed: list[str] = []
         try:
+            containers = []
             for instance_name in instance_names:
                 try:
                     container = client.containers.get(instance_name)
                 except (NotFound, KeyError):
+                    if expected_container_ids is not None:
+                        raise ValueError(f"{instance_name} disappeared. Select the current simulators again.")
                     self._append_operation_log(operation_id, f"Skipping missing container {instance_name}")
                     continue
 
                 if not self._is_relevant_container(container):
+                    if expected_container_ids is not None:
+                        raise ValueError(f"{instance_name} changed. Select the current simulators again.")
                     self._append_operation_log(operation_id, f"Skipping unmanaged container {instance_name}")
                     continue
 
+                if expected_container_ids is not None and expected_container_ids.get(instance_name) != container.id:
+                    raise ValueError(f"{instance_name} changed. Select the current simulators again.")
+                containers.append((instance_name, container))
+
+            for instance_name, container in containers:
                 if action == "restart":
                     self._append_operation_log(operation_id, f"Restarting {instance_name}")
                     container.restart()

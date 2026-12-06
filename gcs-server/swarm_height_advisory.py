@@ -35,7 +35,7 @@ def update_observed_rtk_fix(record, previous, now_ms):
 
 
 def build_height_advisory(members, telemetry, now_ms):
-    """Use saved relative heights only when every compared aircraft reports in-air."""
+    """Compare heights only in a common, observed flight phase."""
     by_id = {row["hw_id"]: row for row in members}
     planned = {"0": 0.0}
     samples = []
@@ -70,14 +70,14 @@ def build_height_advisory(members, telemetry, now_ms):
         if height is not None and _current(sample["altitude_timestamp_ms"], now_ms):
             valid.append(sample)
 
-    airborne = len(valid) == len(samples) and bool(samples) and all(s["landed_state"] == 2 and _current(s["landed_timestamp_ms"], now_ms)
-                                     for s in samples)
+    phases = {sample["landed_state"] if _current(sample["landed_timestamp_ms"], now_ms) else None for sample in samples}
+    comparison = "planned" if phases == {2} else "readings" if phases == {1} else None
     heights = [s["altitude_m"] for s in valid]
-    compared = [s["altitude_m"] - s["planned_height_m"] for s in valid] if airborne else heights
-    spread = max(compared) - min(compared) if len(compared) >= 2 else None
+    compared = [s["altitude_m"] - s["planned_height_m"] for s in valid] if comparison == "planned" else heights
+    spread = max(compared) - min(compared) if comparison and len(compared) >= 2 else None
     return {
         "active": spread is not None and spread > HEIGHT_REVIEW_THRESHOLD_M,
-        "comparison": "planned" if airborne else "readings",
+        "comparison": comparison,
         "comparison_spread_m": round(spread, 2) if spread is not None else None,
         "spread_m": round(max(heights) - min(heights), 2) if len(heights) >= 2 else None,
         "threshold_m": HEIGHT_REVIEW_THRESHOLD_M, "max_age_ms": ALTITUDE_STALE_AFTER_MS,

@@ -15,6 +15,10 @@ def test_height_difference_is_scoped_to_datum_and_planned_offsets():
     matched = build_height_advisory(members, states, NOW)
     assert (matched["comparison"], matched["spread_m"], matched["comparison_spread_m"], matched["active"]) == ("planned", 4, 0, False)
     states["2"]["landed_state"] = 1
+    mixed = build_height_advisory(members, states, NOW)
+    assert mixed["comparison"] is None and mixed["comparison_spread_m"] is None and not mixed["active"]
+    for row in states.values():
+        row["landed_state"] = 1
     grounded = build_height_advisory(members, states, NOW)
     assert grounded["comparison"] == "readings" and grounded["active"]
     states["2"]["global_position_timestamp_ms"] = NOW + 100

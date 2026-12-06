@@ -50,6 +50,7 @@ def make_service(tmp_path, monkeypatch, *, fail_hold=False):
         return status, {key: statuses[key].get('submitted_at') for key in dispatch_ids if key in statuses}
 
     tracker.get_recovery_progress = get_recovery_progress
+    tracker.get_return_results = AsyncMock(return_value={})
     deps = SimpleNamespace(
         Params=SimpleNamespace(GCS_COMMAND_STATE_DIR=str(tmp_path)),
         load_config=lambda: [{"hw_id": "1"}, {"hw_id": "2"}],
@@ -93,6 +94,22 @@ async def test_five_readers_distinguish_tracking_from_dispatch_without_full_seri
     assert 'rtl_dispatched_count' not in job
     job['commands'] = [{'hw_id': '2', 'command_id': 'no-longer-retained'}]
     assert await counts() == [None] * 5
+
+
+@pytest.mark.asyncio
+async def test_return_results_only_report_landed_from_native_ground_and_disarm_evidence():
+    tracker = CommandTracker()
+    command_id = await tracker.create_command(mission_type=104, target_drones=['2'])
+    await tracker.mark_submitted(command_id)
+    entries = [{'hw_id': '2', 'command_id': command_id}]
+    assert await tracker.get_return_results(entries) == {'2': 'sent'}
+    capability = (await tracker.get_callback_capabilities(command_id))['2']
+    await tracker.record_execution(command_id, '2', True, callback_capability=capability, action_result={
+        'schema_version': 1, 'success': True, 'code': 'ACTION_COMPLETED', 'phase': 'completed',
+        'operator_message': 'Returned', 'retryable': False,
+        'final_vehicle_state': {'armed': False, 'landed_state': 'ON_GROUND'},
+    })
+    assert await tracker.get_return_results(entries) == {'2': 'landed'}
 
 
 @pytest.mark.asyncio

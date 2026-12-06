@@ -3,13 +3,13 @@ import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import { FaRulerVertical } from 'react-icons/fa';
 import { memberLabel } from '../utilities/swarmOperationModel';
 import { swarmDiagramRows } from '../utilities/swarmDiagramModel';
-import { heightStatusById, summarizeHeightReadings } from './SwarmHeightAdvisory';
+import { heightStatusById, useHeightReadings } from './SwarmHeightAdvisory';
 import { LeaderLinkMark } from './SwarmLinkObservation';
 import '../styles/SwarmClusterDiagram.css';
 
-export default function SwarmClusterDiagram({ members, selectedId, onSelect, statuses = {}, links = {}, dirtyIds = [], label = 'Cluster aircraft', heightWarning = null, heightIds = [], heightReceivedAtMs = null }) {
+export default function SwarmClusterDiagram({ members, selectedId, onSelect, statuses = {}, links = {}, dirtyIds = [], label = 'Cluster aircraft', heightWarning = null, heightIds = null, heightReceivedAtMs = null }) {
   const diagramId = useId();
-  const heightSummary = summarizeHeightReadings(heightWarning, heightIds.length ? heightIds : members.map(member => member.hw_id), Date.now(), heightReceivedAtMs);
+  const { value: heightSummary } = useHeightReadings(heightWarning, heightIds ?? members.map(member => member.hw_id), heightReceivedAtMs);
   const heightStatuses = heightStatusById(heightSummary);
   const parents = new Set(members.map(member => String(member.follow)));
   return <ul className="swarm-diagram" aria-label={label}>

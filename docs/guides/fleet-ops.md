@@ -42,7 +42,7 @@ The git-status payload already includes per-node:
 - repo branch and commit
 - sync posture against the GCS
 - repo access mode
-- git auth health
+- software read access. Public HTTPS and image-managed SITL need no Git credential. Selected SSH and token-file modes report a missing credential.
 - managed `mavlink-anywhere` status
 - connectivity backend status
 - sidecar desired/applied config hashes when reported by the node

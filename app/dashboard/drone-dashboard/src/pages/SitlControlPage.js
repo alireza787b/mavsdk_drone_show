@@ -17,6 +17,7 @@ import {
   FaSignal,
   FaSyncAlt,
   FaTimes,
+  FaTrash,
 } from 'react-icons/fa';
 import { TbDrone } from 'react-icons/tb';
 import { Link } from 'react-router-dom';
@@ -385,7 +386,10 @@ function SitlControlPage() {
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [customCreateExpanded, setCustomCreateExpanded] = useState(false);
-  const [batchActionsExpanded, setBatchActionsExpanded] = useState(false);
+  const [addCount, setAddCount] = useState('1');
+  const [checked, setChecked] = useState({});
+  const selectVisibleControl = useRef(null);
+  const createLock = useRef(false);
   const [imageReleaseExpanded, setImageReleaseExpanded] = useState(false);
   const [hostDetailsExpanded, setHostDetailsExpanded] = useState(false);
   const [addInstanceForm, setAddInstanceForm] = useState({
@@ -675,7 +679,7 @@ function SitlControlPage() {
   const resolvedImageSelection = splitImageRef(imageRef);
   const dockerReady = Boolean(dockerState?.daemon_reachable) && !inventoryError;
   const canCreate = dockerReady && lifecycleMutationsEnabled && Boolean(imageRef);
-  const { drones, nowMs, displayPolicy } = useFleetResources(simModeEnabled ? 'sitl' : 'real');
+  const { drones, nowMs, displayPolicy, configuredIds, config } = useFleetResources(simModeEnabled ? 'sitl' : 'real');
   const aircraftById = useMemo(() => new Map(drones.map(drone => [
     normalizeComparableId(drone.hw_ID), buildAircraftViewModel(drone, nowMs, displayPolicy),
   ])), [drones, nowMs, displayPolicy]);
@@ -724,10 +728,22 @@ function SitlControlPage() {
     };
   }, [instances, preferredNetworkName]);
 
-  const visibleInstanceNames = useMemo(
-    () => filteredInstances.map((instance) => instance.name),
-    [filteredInstances],
-  );
+  const selectedInstances = instances.filter(instance => checked[instance.name] === instance.container_id && instance.container_id);
+  const selectedNames = new Set(selectedInstances.map(instance => instance.name));
+  const selectedVisible = filteredInstances.filter(instance => selectedNames.has(instance.name)).length;
+  const hiddenSelection = selectedInstances.length - selectedVisible;
+  const allVisibleChecked = filteredInstances.length > 0 && selectedVisible === filteredInstances.length;
+  useEffect(() => {
+    if (selectVisibleControl.current) selectVisibleControl.current.indeterminate = selectedVisible > 0 && !allVisibleChecked;
+  }, [selectedVisible, allVisibleChecked]);
+  const toggleVisible = () => setChecked(previous => {
+    const next = { ...previous };
+    for (const instance of filteredInstances) {
+      if (allVisibleChecked) delete next[instance.name];
+      else if (instance.container_id) next[instance.name] = instance.container_id;
+    }
+    return next;
+  });
 
   const activeOperationCount = useMemo(
     () => operations.filter((operation) => !TERMINAL_OPERATION_STATES.has(operation.status)).length,
@@ -884,9 +900,13 @@ function SitlControlPage() {
   };
 
   const executeAddInstance = async ({ custom = false } = {}) => {
+    const count = custom ? 1 : Number(addCount);
+    if (createLock.current || !Number.isInteger(count) || count < 1 || count > 50) return;
+    createLock.current = true;
     setCreatingInstance(true);
     try {
       const payload = {
+        count,
         image_ref: imageRef || null,
         docker_network_name: reconcileForm.dockerNetworkName || null,
         git_sync_enabled: effectiveGitSync,
@@ -901,6 +921,7 @@ function SitlControlPage() {
       const operation = await createSitlInstance(payload);
       setSelectedOperationId(operation.operation_id);
       toast.success(operation.summary || 'SITL instance create queued');
+      setAddCount('1');
       setAddInstanceForm({ instanceId: '', ipLastOctet: '' });
       setCustomCreateExpanded(false);
       refreshVisibilityRef.current = 'auto';
@@ -908,6 +929,7 @@ function SitlControlPage() {
     } catch (error) {
       toast.error(`Failed to add SITL instance: ${error.message}`);
     } finally {
+      createLock.current = false;
       setCreatingInstance(false);
     }
   };
@@ -1050,46 +1072,39 @@ function SitlControlPage() {
     });
   };
 
-  const executeBatchInstanceAction = async (action, names = visibleInstanceNames) => {
+  const executeBatchInstanceAction = async (action, selection) => {
     setSubmitting(true);
     try {
       const operation = await runSitlInstanceAction({
         action,
-        instance_names: names,
+        instance_names: selection.map(instance => instance.name),
+        expected_container_ids: Object.fromEntries(selection.map(instance => [instance.name, instance.container_id])),
       });
       setSelectedOperationId(operation.operation_id);
-      toast.success(operation.summary || `Queued ${action} for ${names.length} instance(s)`);
-      setBatchActionsExpanded(false);
+      toast.success(operation.summary || `Queued ${action} for ${selection.length} simulator(s)`);
       if (action === 'remove') {
-        setSelectedInstance(null);
+        setSelectedInstance(current => selection.some(instance => instance.name === current?.name) ? null : current);
       }
       refreshVisibilityRef.current = 'auto';
-      setRefreshTick((current) => current + 1);
+      setRefreshTick(current => current + 1);
     } catch (error) {
-      toast.error(`Failed to ${action} selected aircraft: ${error.message}`);
+      toast.error(`Failed to ${action} selected simulators: ${error.message}`);
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleBatchInstanceAction = (action) => {
-    if (visibleInstanceNames.length === 0) {
-      return;
-    }
-    const label = action === 'restart' ? 'Restart visible' : 'Remove visible';
+    const selection = selectedInstances;
+    if (!selection.length) return;
+    const label = { restart: 'Restart', stop: 'Stop', remove: 'Remove' }[action];
     openConfirmDialog({
-      title: `${label}?`,
-      message: action === 'restart'
-        ? 'This applies restart to every container in the current filtered list.'
-        : 'This removes every container in the current filtered list.',
-      facts: [
-        `${visibleInstanceNames.length} visible`,
-        visibleInstanceNames.slice(0, 3).join(', '),
-        ...(visibleInstanceNames.length > 3 ? [`+${visibleInstanceNames.length - 3} more`] : []),
-      ],
+      title: `${label} ${selection.length} simulator(s)?`,
+      message: action === 'remove' ? 'Saved aircraft definitions stay in Mission Config.' : undefined,
+      facts: selection.map(instance => instance.name),
       confirmLabel: label,
       tone: action === 'remove' ? 'danger' : 'default',
-      run: () => executeBatchInstanceAction(action),
+      run: () => executeBatchInstanceAction(action, selection),
     });
   };
 
@@ -1362,12 +1377,18 @@ function SitlControlPage() {
                           {imageRef && <small>{getImageShortLabel(imageRef)}</small>}
                         </div>
                       </div>
-                      <button type="button" className="sitl-action-button sitl-action-button--primary"
-                        disabled={!canCreate || working || !imagePrepared}
-                        onClick={() => handleAddInstance({ custom: false })}>
-                        <FaPlus aria-hidden="true" />
-                        <span>{creatingInstance ? 'Adding…' : 'Add aircraft'}</span>
-                      </button>
+                      <div className="sitl-add-controls">
+                        <label>Simulators to add
+                          <input type="number" min="1" max="50" step="1" inputMode="numeric"
+                            value={addCount} onChange={event => setAddCount(event.target.value)} />
+                        </label>
+                        <button type="button" className="sitl-action-button sitl-action-button--primary"
+                          disabled={!canCreate || working || !imagePrepared || !Number.isInteger(Number(addCount))
+                            || Number(addCount) < 1 || Number(addCount) > 50}
+                          onClick={() => executeAddInstance()}>
+                          <FaPlus aria-hidden="true" /><span>{creatingInstance ? 'Adding…' : 'Add aircraft'}</span>
+                        </button>
+                      </div>
                     </div>
 
                     <details className="sitl-advanced-panel">
@@ -1614,52 +1635,33 @@ function SitlControlPage() {
                       aria-label="Search SITL instances"
                     />
                   </label>
+                </div>
+                {instances.length > 0 && <div className="sitl-selection-bar">
+                  <label className="sitl-check">
+                    <input type="checkbox" ref={selectVisibleControl} aria-label="Select all visible simulators"
+                      disabled={!filteredInstances.length || working} checked={allVisibleChecked} onChange={toggleVisible} />
+                    <span>All visible</span>
+                  </label>
+                  <span>{selectedInstances.length} selected{hiddenSelection ? ` · ${hiddenSelection} hidden` : ''}</span>
+                  {selectedInstances.length > 0 && <button type="button" className="sitl-action-button"
+                    disabled={working} aria-label="Clear simulator selection" onClick={() => setChecked({})}>Clear</button>}
                   <div className="sitl-inline-actions">
-                    <button
-                      type="button"
-                      className={`sitl-action-button ${batchActionsExpanded ? 'sitl-action-button--active' : ''}`.trim()}
-                      onClick={() => setBatchActionsExpanded((current) => !current)}
-                    >
-                      <FaLayerGroup />
-                      <span>Batch</span>
+                    {instanceRestartEnabled && <>
+                      <button type="button" className="sitl-action-button" aria-label="Stop selected simulators"
+                        onClick={() => handleBatchInstanceAction('stop')} disabled={working || !selectedInstances.length}>
+                        <FaStop aria-hidden="true" /> Stop
+                      </button>
+                      <button type="button" className="sitl-action-button" aria-label="Restart selected simulators"
+                        onClick={() => handleBatchInstanceAction('restart')} disabled={working || !selectedInstances.length}>
+                        <FaSyncAlt aria-hidden="true" /> Restart
+                      </button>
+                    </>}
+                    <button type="button" className="sitl-action-button sitl-action-button--danger" aria-label="Remove selected simulators"
+                      onClick={() => handleBatchInstanceAction('remove')} disabled={working || !selectedInstances.length || !instanceRemoveEnabled}>
+                      <FaTrash aria-hidden="true" /> Remove
                     </button>
                   </div>
-                </div>
-                {batchActionsExpanded ? (
-                  <div className="sitl-batch-panel">
-                    <div className="sitl-inline-facts">
-                      <span className="sitl-badge sitl-badge--muted">
-                        {filteredInstances.length} of {instances.length} visible
-                      </span>
-                    </div>
-                    <div className="sitl-inline-actions">
-                      {instanceRestartEnabled ? (
-                        <button
-                          type="button"
-                          className="sitl-action-button"
-                          onClick={() => handleBatchInstanceAction('restart')}
-                          disabled={submitting || visibleInstanceNames.length === 0}
-                          data-help="Restart every container in the filtered list"
-                        >
-                          <FaSyncAlt />
-                          <span>Restart visible</span>
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        className="sitl-action-button sitl-action-button--danger"
-                        onClick={() => handleBatchInstanceAction('remove')}
-                        disabled={submitting || visibleInstanceNames.length === 0 || !instanceRemoveEnabled}
-                        data-help={instanceRemoveEnabled
-                          ? 'Remove every container in the filtered list'
-                          : 'Remove is not available on this runtime'}
-                      >
-                        <FaStop />
-                        <span>Remove visible</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
+                </div>}
 
                 {instances.length === 0 ? (
                   <SitlEmptyState
@@ -1671,8 +1673,24 @@ function SitlControlPage() {
                       const isSelected = selectedInstance?.name === instance.name;
                       const aircraft = aircraftById.get(normalizeComparableId(instance.hw_id));
                       const telemetryCurrent = simModeEnabled && instance.state === 'running' && aircraft?.current;
+                      const hwId = normalizeComparableId(instance.hw_id);
+                      const needsEnrollment = simModeEnabled && hwId && Array.isArray(config?.response?.data)
+                        && !configuredIds.includes(hwId);
                       return (
                         <div key={instance.name} className="sitl-instance-stack">
+                          <div className="sitl-selectable-row">
+                          <label className="sitl-check">
+                            <input type="checkbox" aria-label={`Select ${instance.name}`} disabled={working || !instance.container_id}
+                              checked={selectedNames.has(instance.name)} onChange={event => {
+                                const selected = event.target.checked;
+                                setChecked(previous => {
+                                  const next = { ...previous };
+                                  if (selected) next[instance.name] = instance.container_id;
+                                  else delete next[instance.name];
+                                  return next;
+                                });
+                              }} />
+                          </label>
                           <button
                             type="button"
                             className={`sitl-compact-row sitl-aircraft-row ${isSelected ? 'is-active' : ''}`.trim()}
@@ -1691,7 +1709,8 @@ function SitlControlPage() {
                               <span className={`sitl-badge sitl-badge--${formatInstanceTone(instance)}`}>
                                 {instance.state === 'exited' ? 'Stopped' : instance.state}
                               </span>
-                              {simModeEnabled && instance.state === 'running' &&
+                              {needsEnrollment && <span className="sitl-telemetry-pending">Needs enrollment</span>}
+                              {!needsEnrollment && simModeEnabled && instance.state === 'running' &&
                                 <span className={telemetryCurrent ? 'sitl-telemetry-live' : 'sitl-telemetry-pending'}>
                                   {telemetryCurrent ? <FaSignal aria-hidden="true" /> : <FaExclamationTriangle aria-hidden="true" />}
                                   {telemetryCurrent ? 'Live telemetry' : aircraft?.runtime.telemetryAgeSec != null ? 'Telemetry stale' : 'Waiting for telemetry'}
@@ -1699,6 +1718,10 @@ function SitlControlPage() {
                             </div>
                             <FaChevronDown className="sitl-aircraft-chevron" aria-hidden="true" />
                           </button>
+                          </div>
+                          {needsEnrollment && <Link className="sitl-enrollment-link" to={`/fleet-enrollment?aircraft=${hwId}`}>
+                            Review H{hwId} in Enrollment
+                          </Link>}
                           {isSelected ? renderInstanceDetail(instance, { inline: true }) : null}
                         </div>
                       );

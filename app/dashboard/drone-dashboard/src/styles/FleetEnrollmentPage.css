@@ -8,6 +8,21 @@
   color: var(--color-text-primary);
 }
 
+.enrollment-companion { border-block: 1px solid var(--color-border-primary); }
+.enrollment-companion > summary { cursor: pointer; min-height: 44px; padding: .8rem 0; font-weight: 650; }
+.enrollment-companion > summary svg { color: var(--color-primary); margin-inline: .35rem; }
+.enrollment-companion__body { display: grid; gap: .75rem; width: min(100%, 46rem); padding-bottom: 1rem; }
+.enrollment-companion__body label { display: grid; gap: .35rem; }
+.enrollment-companion__body input, .enrollment-companion__body textarea {
+  width: 100%; min-width: 0; min-height: 44px; padding: .6rem;
+  color: var(--color-text-primary); background: var(--color-surface-inset);
+  border: 1px solid var(--color-border-primary); border-radius: 2px;
+}
+.enrollment-companion__command { display: flex; align-items: start; gap: .5rem; }
+.enrollment-companion__command textarea { font-family: monospace; resize: vertical; }
+.enrollment-companion__body p { margin: 0; color: var(--color-text-secondary); }
+.enrollment-companion__body .operator-docs-link { justify-self: start; }
+
 .fleet-enrollment-panel,
 .fleet-enrollment-list,
 .fleet-enrollment-inspector,

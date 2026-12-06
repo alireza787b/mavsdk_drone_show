@@ -190,6 +190,14 @@ a newer GCS plan.
 
 ### Managed Return
 
+The status shows the next aircraft while the queue is running. Once Return has
+been sent, open **Return details** for each aircraft’s result. **Landed** requires
+PX4 ground and disarm evidence in the command receipt.
+
+The height advisory uses the reviewed aircraft and any required leader references.
+It compares common MSL readings on the ground, or removes planned vertical offsets
+when the reviewed group is airborne. Mixed flight phases pause the comparison.
+
 **Managed Return** is the operator-facing sequential RTL action. It first
 requests Hold, then sends native PX4 RTL commands in the displayed order at the
 configured interval (10 seconds by default). The interval is between command

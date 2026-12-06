@@ -212,7 +212,8 @@ def _build_git_status_response(deps: Any) -> GitStatusResponse:
             status=mapped_status,
             in_sync_with_gcs=in_sync_with_gcs,
             reviewable=reviewable,
-            maintenance_drift=_maintenance_drift(mavlink_runtime, connectivity_runtime, git_sync_runtime),
+            maintenance_drift=_maintenance_drift(mavlink_runtime, connectivity_runtime, git_sync_runtime,
+                                                   sitl=getattr(deps.Params, 'sim_mode', False) is True),
             commits_ahead=max(0, _safe_int(raw_data.get("commits_ahead"))),
             commits_behind=max(0, _safe_int(raw_data.get("commits_behind"))),
             uncommitted_changes=raw_data.get("uncommitted_changes", []),
@@ -349,11 +350,11 @@ def _git_row_status(raw_data: dict[str, Any], gcs_status: dict[str, Any] | None,
         return GitStatus.UNKNOWN, False
 
 
-def _maintenance_drift(mavlink, connectivity, sync) -> bool:
+def _maintenance_drift(mavlink, connectivity, sync, *, sitl=False) -> bool:
     """Only raise a maintenance notice from an explicit mismatch or failure."""
-    if mavlink and mavlink.management_mode not in ("none", "disabled", "manual") and mavlink.config_hash_match is False:
+    if not sitl and mavlink and mavlink.management_mode not in ("none", "disabled", "manual") and mavlink.config_hash_match is False:
         return True
-    if connectivity and connectivity.backend != "none" and connectivity.config_hash_match is False:
+    if not sitl and connectivity and connectivity.backend != "none" and connectivity.config_hash_match is False:
         return True
     if not sync:
         return False

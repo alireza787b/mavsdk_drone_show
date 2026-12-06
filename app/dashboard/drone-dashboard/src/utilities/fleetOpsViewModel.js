@@ -367,7 +367,7 @@ export function classifyGitAuth(gitStatus) {
   const rawStatus = gitStatus.git_auth_health_status || 'unknown';
   return {
     state: rawStatus,
-    label: rawStatus === 'healthy' ? 'Healthy' : rawStatus.replace(/^./, (value) => value.toUpperCase()),
+    label: rawStatus === 'not_required' ? 'Not required' : rawStatus.replace(/^./, (value) => value.toUpperCase()),
     tone: classifyTone(rawStatus),
     detail: gitStatus.git_auth_health_summary || 'No auth summary reported.',
   };

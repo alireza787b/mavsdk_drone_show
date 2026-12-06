@@ -185,8 +185,13 @@ def build_read_only_git_auth_health(
     token_file_readable: bool,
     ssh_key_file: Optional[str],
     ssh_key_file_readable: bool,
+    image_managed: bool = False,
 ) -> dict[str, Any]:
     """Summarize whether the node's current repo/auth posture is usable for read-only sync."""
+    if image_managed:
+        return {'status': 'not_required', 'summary': 'Software comes from the simulator image.', 'issues': []}
+    if repo_access_mode == 'custom_or_unknown':
+        return {'status': 'unknown', 'summary': 'Repository read access has not been checked.', 'issues': []}
     issues: list[str] = []
 
     if repo_access_mode == 'https_token_file' and not token_file_readable:
@@ -197,15 +202,7 @@ def build_read_only_git_auth_health(
         issues.append(
             'SSH-key mode is selected but the configured SSH key file is missing or unreadable.'
         )
-    if repo_access_mode == 'custom_or_unknown':
-        issues.append(
-            'Repo/auth posture is custom or unknown; verify node read access explicitly.'
-        )
-
-    if issues:
-        status = 'error' if any('missing or unreadable' in issue for issue in issues) else 'warning'
-    else:
-        status = 'healthy'
+    status = 'error' if issues else 'healthy'
 
     if status == 'healthy':
         if repo_access_mode == 'https_token_file':
@@ -216,8 +213,6 @@ def build_read_only_git_auth_health(
             summary = 'HTTPS public/read-only access is active; this is valid for node sync.'
         else:
             summary = 'Node git auth posture does not report any immediate issues.'
-    elif status == 'warning':
-        summary = 'Node git auth posture is usable but needs operator attention.'
     else:
         summary = 'Node git auth posture is broken for the currently selected access mode.'
 
@@ -258,7 +253,7 @@ def execute_git_command(command: list, cwd: Optional[str] = None) -> Optional[st
         return None
 
 
-def get_local_git_report(repo_path: Optional[str] = None) -> Dict[str, Any]:
+def get_local_git_report(repo_path: Optional[str] = None, *, image_managed: bool = False) -> Dict[str, Any]:
     """
     Get comprehensive Git status of the local repository.
 
@@ -343,6 +338,7 @@ def get_local_git_report(repo_path: Optional[str] = None) -> Dict[str, Any]:
             token_file_readable=bool(git_auth_token_file and os.path.isfile(git_auth_token_file)),
             ssh_key_file=git_ssh_key_file,
             ssh_key_file_readable=bool(git_ssh_key_file and os.path.isfile(git_ssh_key_file)),
+            image_managed=image_managed,
         )
 
         return {

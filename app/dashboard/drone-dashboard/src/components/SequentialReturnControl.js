@@ -21,6 +21,9 @@ function forgetRequest(request) {
   } catch (_) { /* A confirmed receipt remains confirmed. */ }
 }
 function returnLabel(job) {
+  const targets = job.target_drone_ids.length;
+  const landed = job.target_drone_ids.filter(id => job.rtl_results?.[id] === 'landed').length;
+  if (job.state === 'dispatched' && landed === targets) return `Landed · ${landed}/${targets}`;
   const noRtlSent = job.rtl_dispatched_count === 0 || (!Object.prototype.hasOwnProperty.call(job, 'rtl_dispatched_count')
     && /No RTL commands sent\b/i.test(String(job.message || '')));
   if (!ACTIVE.has(job.state) && noRtlSent && !job.uncertain_dispatch_hw_id) {
@@ -29,13 +32,19 @@ function returnLabel(job) {
       .map(([id]) => id) : [...String(job.message || '').matchAll(/Drone (\d+): (?:unavailable|unreachable)/g)].map(match => match[1]);
     return `No RTL sent${unreachable.length ? ` · ${unreachable.map(id => `H${id}`).join(', ')} unreachable` : job.state === 'failed' ? ' · Hold unconfirmed' : ` · ${LABELS[job.state] || job.state}`}`;
   }
-  return LABELS[job.state] || job.state;
+  if (job.state === 'waiting' && job.next_hw_id) return `Next · H${job.next_hw_id}`;
+  if (job.state === 'dispatched' && job.rtl_results && Object.keys(job.rtl_results).length) {
+    return Object.values(job.rtl_results).includes('unconfirmed') ? `Check return · ${landed}/${targets} landed`
+      : `Return sent · ${landed}/${targets} landed`;
+  }
+  return LABELS[job.state] || 'Return status unavailable';
 }
 const LABELS = {
-  holding: 'Establishing Hold', dispatching: 'Sending RTL', waiting: 'Waiting',
+  holding: 'Confirming Hold', dispatching: 'Sending Return', waiting: 'Waiting for next aircraft',
   dispatched: 'RTL commands started', cancelled: 'Queue cancelled',
   interrupted: 'Queue interrupted', failed: 'Return queue stopped',
 };
+const RTL_LABELS = { landed: 'Landed', completed: 'Return complete', in_progress: 'Return in progress', sent: 'Return sent', unconfirmed: 'Check aircraft' };
 
 export default function SequentialReturnControl({ targetIds, targetNames, compact = false,
   contextKey = '', validateReview = null, buttonLabel = 'Managed Return', disabled = false, onReviewImmediateReturn = null }) {
@@ -69,7 +78,8 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
       setUnconfirmed(false);
       setError('');
     }
-    const changed = next && (previous?.return_id !== next.return_id || previous?.state !== next.state);
+    const changed = next && (previous?.return_id !== next.return_id || previous?.state !== next.state
+      || JSON.stringify(previous?.rtl_results) !== JSON.stringify(next.rtl_results));
     if (next && !ACTIVE.has(next.state) && (submitted || (pollInitialized.current && changed)
         || (!pollInitialized.current && ['failed', 'interrupted'].includes(next.state)))) {
       setNotice({ id: next.return_id, state: next.state });
@@ -106,11 +116,13 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
     return () => { stopped = true; clearTimeout(timer); };
   }, [acceptJob]);
 
+  const awaitingLandings = notice?.state === 'dispatched' && job?.return_id === notice.id && Boolean(job.rtl_results)
+    && job.target_drone_ids.some(id => !['landed', 'completed'].includes(job.rtl_results[id]));
   useEffect(() => {
-    if (!notice || ['failed', 'interrupted'].includes(notice.state)) return undefined;
+    if (!notice || ['failed', 'interrupted'].includes(notice.state) || awaitingLandings) return undefined;
     const timer = setTimeout(() => setNotice(null), 10000);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [notice, awaitingLandings]);
   const targetScopeKey = targetIds.join(',');
   useEffect(() => { setShowOtherQueue(false); }, [contextKey, targetScopeKey]);
 
@@ -224,7 +236,8 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
         onClick={() => setShowOtherQueue(true)}>Return {active ? 'active' : 'stopped'} for other aircraft · Details</button>}
       {job && visible && (inScope || showOtherQueue) && (
         <div className="swarm-sequential-return__status">
-          <span role="status"><StatusBadge tone={job.state === 'failed' || job.state === 'interrupted' ? 'warning' : 'info'}>
+          <span role="status"><StatusBadge tone={job.state === 'failed' || job.state === 'interrupted'
+            || Object.values(job.rtl_results || {}).includes('unconfirmed') ? 'warning' : 'info'}>
             {returnLabel(job)}
           </StatusBadge></span>
           <details><summary>Return details</summary>
@@ -237,6 +250,9 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
               ? `${job.rtl_dispatched_count}/${job.target_drone_ids.length} RTL dispatches started`
               : `${job.commands.length}/${job.target_drone_ids.length} RTL commands tracked`}</span>
           </span>
+          {job.rtl_results && Object.keys(job.rtl_results).length > 0 && <ul className="swarm-return-evidence" aria-label="Aircraft return status">
+            {job.target_drone_ids.map(id => <li key={id}>H{id} · {RTL_LABELS[job.rtl_results[id]] || (active ? 'Queued' : 'Result unavailable')}</li>)}
+          </ul>}
           {hold?.delivery_at_stop && <ul className="swarm-return-evidence">{job.target_drone_ids.map(id => <li key={id}>
             H{id} · Hold {hold.delivery_at_stop[id]?.category === 'offline' ? 'unreachable' : hold.delivery_at_stop[id]?.category || 'unknown'} at stop
             {hold.delivery_at_stop[id]?.message && ` · ${hold.delivery_at_stop[id].message}`}
@@ -251,7 +267,6 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
             {hold.pending_at_stop.length > 0 && <details><summary>Aircraft unconfirmed at stop · {hold.pending_at_stop.length}</summary><ul className="swarm-return-evidence">{hold.pending_at_stop.map(id => <li key={id}>H{id}</li>)}</ul></details>}
             {Array.isArray(hold.pending_now) && <p>Latest Hold receipts: {hold.confirmed_now?.length ?? 'Unknown'} confirmed · {hold.pending_now.length} unconfirmed. Later confirmation does not restart the queue.</p>}
           </details>}
-          {job.next_hw_id && <span>Next: {job.next_hw_id}</span>}
           {['failed', 'cancelled', 'interrupted'].includes(job.state) && <p>{job.message}</p>}
           </details>
           {onReviewImmediateReturn && inScope && (active || ['failed', 'interrupted'].includes(job.state) || job.uncertain_dispatch_hw_id) &&
@@ -297,7 +312,6 @@ SequentialReturnControl.propTypes = {
   targetNames: PropTypes.arrayOf(PropTypes.string).isRequired,
   compact: PropTypes.bool,
   contextKey: PropTypes.string,
-  aircraftStates: PropTypes.object,
   validateReview: PropTypes.func,
   onReviewImmediateReturn: PropTypes.func,
 };

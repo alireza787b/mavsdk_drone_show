@@ -26,13 +26,52 @@ test('stale and missing observations stay unknown', () => {
   const details = screen.getByText('1/3').closest('details');
   details.open = true; fireEvent(details, new Event('toggle', { bubbles: true }));
   expect(screen.getByText(/stale/)).toBeInTheDocument();
-  expect(screen.queryByText(/READINGS/)).toBeInTheDocument();
+  expect(screen.queryByText('NO COMPARISON')).toBeInTheDocument();
 });
 
 test('only fresh airborne measurements use planned offsets', () => {
   const airborne = { ...warning, samples: [row('1', 100, { landed_state: 2 }), row('2', 105.5, { landed_state: 2, planned_height_m: 5 })] };
   render(<SwarmHeightAdvisory warning={airborne} targetIds={['1', '2']} />);
   expect(screen.getByText('0.5 m')).toBeInTheDocument();
+});
+
+test('a grounded aircraft outside the reviewed scope does not change the in-flight comparison', () => {
+  const targets = ['1', '2', '3', '4', '5'];
+  const samples = targets.map((id, index) => {
+    const planned_height_m = [0, 5, 15, 15, 15][index];
+    return row(id, 100 + planned_height_m + (index === 4 ? .1 : 0), { landed_state: 2, planned_height_m });
+  });
+  const scoped = { ...warning, samples: [...samples, row('6', 85)] };
+  expect(summarizeHeightReadings(scoped, targets, now)).toMatchObject({
+    active: false, comparison: 'planned', expected_count: 5, valid_count: 5,
+    comparison_spread_m: expect.closeTo(.1, 5),
+  });
+});
+
+test('missing landed-state evidence cannot turn planned spacing into a raw height warning', () => {
+  const targets = ['1', '2', '3', '4', '5'];
+  const samples = targets.map((id, index) => {
+    const planned_height_m = [0, 5, 15, 15, 15][index];
+    return row(id, 100 + planned_height_m + (index === 4 ? .1 : 0), { landed_state: 2, planned_height_m });
+  });
+  const aligned = { ...warning, samples };
+  const missing = { ...warning, samples: samples.map(sample => sample.hw_id === '3'
+    ? { ...sample, landed_timestamp_ms: null } : sample) };
+  const display = render(<SwarmHeightAdvisory warning={aligned} targetIds={targets} />);
+  expect(screen.getByText('0.1 m')).toBeInTheDocument();
+  display.rerender(<SwarmHeightAdvisory warning={missing} targetIds={targets} />);
+  expect(screen.getByText('0.1 m')).toBeInTheDocument();
+  expect(screen.queryByText('CHECK')).not.toBeInTheDocument();
+  expect(summarizeHeightReadings(missing, targets, now)).toMatchObject({
+    active: false, comparison_spread_m: null,
+  });
+});
+
+test('known mixed or transitional flight phases have no comparable group height', () => {
+  const mixed = { ...warning, samples: [row('1', 100), row('2', 115, { landed_state: 3 })] };
+  expect(summarizeHeightReadings(mixed, ['1', '2'], now)).toMatchObject({
+    active: false, comparison_spread_m: null, phaseIncomplete: false,
+  });
 });
 
 
@@ -42,7 +81,7 @@ test('ages source observations using receipt time despite clock skew and expires
     const local = Date.now();
     const source = local - 3600000;
     const skewed = { threshold_m: 1, max_age_ms: 5000, observed_at_ms: source,
-      samples: [row('1', 100, { altitude_timestamp_ms: source, gps_timestamp_ms: source }), row('2', 105, { altitude_timestamp_ms: source, gps_timestamp_ms: source })] };
+      samples: [row('1', 100, { altitude_timestamp_ms: source, gps_timestamp_ms: source, landed_timestamp_ms: source }), row('2', 105, { altitude_timestamp_ms: source, gps_timestamp_ms: source, landed_timestamp_ms: source })] };
     render(<SwarmHeightAdvisory warning={skewed} targetIds={['1', '2']} receivedAtMs={local} />);
     expect(screen.getByText('5.0 m')).toBeInTheDocument();
     act(() => { jest.advanceTimersByTime(6000); });
@@ -76,12 +115,12 @@ test('RTK duration uses observed fixes rather than the current clock', () => {
 });
 
 
-test('a new observed height difference bypasses loss grace even if another member is missing', () => {
+test('a new observed height difference bypasses loss grace when all flight phases are known', () => {
   const ids = ['1', '2', '3'];
   const initial = { ...warning, samples: [row('1', 100), row('2', 100), row('3', 100)] };
   const view = render(<SwarmHeightAdvisory warning={initial} targetIds={ids} />);
   expect(screen.getByText('OK')).toBeInTheDocument();
-  view.rerender(<SwarmHeightAdvisory warning={{ ...warning, samples: [row('1', 100), row('2', 103)] }} targetIds={ids} />);
+  view.rerender(<SwarmHeightAdvisory warning={{ ...warning, samples: [row('1', 100), row('2', 103), row('3', null)] }} targetIds={ids} />);
   expect(screen.getByText('CHECK')).toBeInTheDocument();
   expect(screen.getByText('3.0 m')).toBeInTheDocument();
 });

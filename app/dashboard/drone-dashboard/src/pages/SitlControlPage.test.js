@@ -4,6 +4,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import SitlControlPage from './SitlControlPage';
 jest.mock('../features/fleet-overview/useFleetResources', () => () => ({
   drones: [{ hw_ID: '1', update_time: 1760000000, telemetry_available: true }],
+  config: { response: { data: [{ hw_id: '1' }] } },
+  configuredIds: ['1'],
   nowMs: 1760000000000,
 }));
 
@@ -101,6 +103,7 @@ describe('SitlControlPage', () => {
     getSitlControlInstances.mockResolvedValue({
       instances: [
         {
+          container_id: 'container-one',
           name: 'drone-1',
           state: 'running',
           status: 'running',
@@ -115,6 +118,7 @@ describe('SitlControlPage', () => {
           started_at: '2026-04-13T00:01:00Z',
         },
         {
+          container_id: 'container-two',
           name: 'drone-2',
           state: 'exited',
           status: 'exited',
@@ -230,7 +234,7 @@ describe('SitlControlPage', () => {
     });
   });
 
-  test('reconcile and add-next require confirmation before queuing actions', async () => {
+  test('adds the visible quantity directly and keeps destructive reconcile behind confirmation', async () => {
     getSitlControlOperation.mockImplementation(async id => ({
       operation_id: id, operation_type: 'reconcile_fleet', status: 'succeeded',
       summary: 'Fleet ready', detail: '', affected_instances: [], log_lines: [],
@@ -251,16 +255,19 @@ describe('SitlControlPage', () => {
       expect(reconcileSitlFleet).toHaveBeenCalledWith(expect.objectContaining({ target_count: 4 }));
     });
 
+    expect(await screen.findByRole('spinbutton', { name: 'Simulators to add' })).toHaveValue(1);
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Simulators to add' }), { target: { value: '3' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /^add aircraft$/i })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /^add aircraft$/i }));
-    expect(await screen.findByText(/add next sitl container/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^add next$/i }));
 
     await waitFor(() => {
       expect(createSitlInstance).toHaveBeenCalledWith(expect.objectContaining({
+        count: 3,
         image_ref: 'mavsdk-drone-show-sitl:latest',
       }));
     });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(reconcileSitlFleet).toHaveBeenCalledTimes(1);
   });
 
   test('operations remain collapsed until opened explicitly', async () => {
@@ -293,8 +300,8 @@ describe('SitlControlPage', () => {
     expect(requirementsSync).not.toBeChecked();
     fireEvent.click(gitSync);
     fireEvent.click(screen.getByRole('button', { name: 'Add aircraft' }));
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Add next' }));
     await waitFor(() => expect(createSitlInstance).toHaveBeenCalledWith(expect.objectContaining({
+      count: 1,
       git_sync_enabled: true,
       requirements_sync_enabled: false,
     })));
@@ -345,22 +352,32 @@ describe('SitlControlPage', () => {
     });
   });
 
-  test('batch actions operate on the filtered visible scope', async () => {
+  test('selects visible simulators explicitly and preserves scope while filtering', async () => {
     render(<SitlControlPage />, { wrapper: MemoryRouter });
 
     expect(await screen.findByRole('heading', { name: 'Simulators' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restart selected simulators' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible simulators' }));
+    expect(screen.getByRole('checkbox', { name: 'Select drone-1' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select drone-2' })).toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select drone-1' }));
+    expect(screen.getByRole('checkbox', { name: 'Select all visible simulators' })).toBePartiallyChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear simulator selection' }));
+    expect(screen.getByRole('checkbox', { name: 'Select drone-2' })).not.toBeChecked();
     fireEvent.change(screen.getByLabelText(/search sitl instances/i), { target: { value: 'drone-2' } });
-    fireEvent.click(screen.getByRole('button', { name: /batch/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible simulators' }));
+    fireEvent.change(screen.getByLabelText(/search sitl instances/i), { target: { value: 'drone-1' } });
+    expect(screen.getByText('1 selected · 1 hidden')).toBeInTheDocument();
 
-    const batchPanel = screen.getByText(/1 of 2 visible/i).closest('.sitl-batch-panel');
-    fireEvent.click(within(batchPanel).getByRole('button', { name: /restart visible/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restart selected simulators' }));
     const batchDialog = await screen.findByRole('dialog');
-    fireEvent.click(within(batchDialog).getByRole('button', { name: /^restart visible$/i }));
+    fireEvent.click(within(batchDialog).getByRole('button', { name: /^restart$/i }));
 
     await waitFor(() => {
       expect(runSitlInstanceAction).toHaveBeenCalledWith({
         action: 'restart',
         instance_names: ['drone-2'],
+        expected_container_ids: { 'drone-2': 'container-two' },
       });
     });
   });
@@ -402,8 +419,9 @@ describe('SitlControlPage', () => {
     expect(restartButton).toBeDisabled();
     expect(removeButton).toBeEnabled();
 
-    fireEvent.click(screen.getByRole('button', { name: /batch/i }));
-    expect(screen.queryByRole('button', { name: /restart visible/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /remove visible/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restart selected simulators' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove selected simulators' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select drone-1' }));
+    expect(screen.getByRole('button', { name: 'Remove selected simulators' })).toBeEnabled();
   });
 });

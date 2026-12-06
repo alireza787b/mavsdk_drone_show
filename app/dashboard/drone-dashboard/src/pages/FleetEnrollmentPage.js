@@ -4,6 +4,7 @@ import {
   FaArrowRight,
   FaArrowLeft,
   FaChevronRight,
+  FaCopy,
   FaSearch,
   FaSlidersH,
   FaBan,
@@ -14,8 +15,10 @@ import {
   FaRedoAlt,
   FaSatelliteDish,
   FaSyncAlt,
+  FaTerminal,
 } from 'react-icons/fa';
 import { useAuth } from '../contexts/AuthContext';
+import { getBackendURL } from '../config/apiConfig';
 import { useEnrollmentDecisions } from '../hooks/useEnrollmentDecisions';
 import { EnrollmentAircraftMark, EnrollmentPairing } from '../components/enrollment/EnrollmentAircraft';
 import useFetch from '../hooks/useFetch';
@@ -41,6 +44,7 @@ import AddressChoice, { resolveAddressChoice } from '../features/fleet-ops/Addre
 import {
   ActionIconButton,
   ConfirmDialog,
+  DocsLink,
   EmptyState,
   OperatorNotice,
   PageActionBar,
@@ -50,6 +54,60 @@ import {
 import '../styles/FleetEnrollmentPage.css';
 
 const ACTIVE_STATE_SET = new Set(['pending_operator_review', 'conflict']);
+const INSTALL_COMPANION_URL = 'https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh';
+
+function companionStationAddress(value) {
+  try {
+    const url = new URL(value.includes('://') ? value.trim() : `http://${value.trim()}`);
+    const host = canonicalHost(url.hostname);
+    if (!host || ['localhost', '0.0.0.0'].includes(host) || host.startsWith('127.') || host.endsWith('.localhost')
+      || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return null;
+    if (url.protocol === 'http:' && !url.port) url.port = '5030';
+    return { host, port: url.protocol === 'http:' ? url.port || '80' : '5030', url: url.href.replace(/\/$/, '') };
+  } catch {
+    return null;
+  }
+}
+
+function CompanionSetup() {
+  const [address, setAddress] = useState(() => {
+    const url = getBackendURL();
+    return companionStationAddress(url) ? url : '';
+  });
+  const [copyState, setCopyState] = useState('');
+  const commandInput = useRef(null);
+  const station = companionStationAddress(address);
+  const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
+  const command = station && `curl -fsSL ${INSTALL_COMPANION_URL} | sudo env MDS_GCS_API_PORT=${station.port} bash -s -- --gcs-ip ${quote(station.host)} --gcs-api-url ${quote(station.url)}`;
+
+  async function copyCommand() {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopyState('Copied');
+    } catch {
+      commandInput.current?.focus();
+      commandInput.current?.select();
+      setCopyState('Command selected. Copy it to the companion terminal.');
+    }
+  }
+
+  return <details className="enrollment-companion">
+    <summary><FaTerminal aria-hidden="true" /> Set up a companion</summary>
+    <div className="enrollment-companion__body">
+      <label>Ground station address
+        <input type="text" inputMode="url" value={address} placeholder="http://station.lan:5030"
+          onChange={event => { setAddress(event.target.value); setCopyState(''); }} />
+      </label>
+      {command && <div className="enrollment-companion__command">
+        <textarea readOnly rows={3} ref={commandInput} aria-label="Companion install command" value={command} spellCheck={false} />
+        <ActionIconButton icon={<FaCopy />} label="Copy install command" onClick={copyCommand}>Copy</ActionIconButton>
+      </div>}
+      <p>{command ? 'Run on the companion. When it appears below, review and enroll it.' : 'Use the address the companion can reach.'}</p>
+      {copyState && <span role="status">{copyState}</span>}
+      <DocsLink route="/fleet-enrollment" label="Companion setup guide" />
+    </div>
+  </details>;
+}
 
 function formatCandidateStateLabel(state) {
   switch (state) {
@@ -254,13 +312,13 @@ function ActionDialog({
   );
 }
 
-function FleetEnrollmentPage() {
+function FleetEnrollmentPage({ runtimeMode }) {
   const { user } = useAuth();
   const scope = JSON.stringify([buildGcsUrl(GCS_ROUTE_KEYS.fleetCandidates), user?.username || user?.id || 'local']);
-  return <EnrollmentQueue key={scope} scope={scope} />;
+  return <EnrollmentQueue key={scope} scope={scope} runtimeMode={runtimeMode} />;
 }
 
-function EnrollmentQueue({ scope }) {
+function EnrollmentQueue({ scope, runtimeMode }) {
   const decisions = useEnrollmentDecisions(scope);
   const inspector = useRef(null);
   const queue = useRef(null);
@@ -733,6 +791,7 @@ function EnrollmentQueue({ scope }) {
         />
       )}
     >
+      {(runtimeMode === 'real' || (!runtimeMode && runtimeFilter === 'current' && candidateResponse?.runtime_mode_filter === 'real')) && <CompanionSetup />}
       {requestedReplaceTarget && replacementTargetDrone ? (
         <OperatorNotice
           tone="info"

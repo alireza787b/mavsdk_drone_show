@@ -135,6 +135,7 @@ class SequentialReturnService:
             len(job["commands"]) - len(dispatch_ids) + sum(at is not None for at in submitted.values())
             if dispatch_known else None
         )
+        job["rtl_results"] = await tracker.get_return_results(job["commands"])
         stored = job.get("hold_confirmation", {})
         confirmed, pending = hold_receipt_targets(job, status)
         job["hold_confirmation"] = dict(

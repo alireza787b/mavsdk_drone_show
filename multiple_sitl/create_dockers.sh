@@ -135,6 +135,7 @@ USE_HOST_STARTUP_SCRIPT="${MDS_SITL_USE_HOST_STARTUP_SCRIPT:-}"
 USE_HOST_STARTUP_SCRIPT_SOURCE="unset"
 DOCKER_RESTART_POLICY="${MDS_SITL_DOCKER_RESTART_POLICY:-unless-stopped}"
 VERBOSE=false
+ADD_ONLY=false
 DOCKER_ENV_ARGS=()
 DOCKER_SECRET_ARGS=()
 CREATED_CONTAINERS=()
@@ -538,6 +539,10 @@ create_instance() {
 
     # Remove existing container if it exists
     if docker ps -a --format '{{.Names}}' | grep -Eq "^${container_name}\$"; then
+        if [[ "$ADD_ONLY" == true ]]; then
+            printf "Container '%s' already exists. Refresh the simulator list and retry.\n" "$container_name" >&2
+            return 1
+        fi
         printf "Container '%s' already exists. Removing it...\n" "$container_name"
         docker rm -f "$container_name" >/dev/null 2>&1
     fi
@@ -704,6 +709,10 @@ main() {
         case "$1" in
             --verbose)
                 VERBOSE=true
+                shift
+                ;;
+            --add-only)
+                ADD_ONLY=true
                 shift
                 ;;
             --subnet)

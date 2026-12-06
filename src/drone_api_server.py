@@ -3084,7 +3084,10 @@ class DroneAPIServer:
             Endpoint to retrieve the current Git status of the drone.
             Returns branch, commit, author, date, message, remote URL, tracking branch, and status.
             """
-            git_report = get_local_git_report(repo_path=BASE_DIR)
+            git_report = get_local_git_report(
+                repo_path=BASE_DIR,
+                image_managed=self.params.sim_mode and os.environ.get('MDS_SITL_GIT_SYNC') == 'false',
+            )
             if git_report.get("error"):
                 raise HTTPException(status_code=500, detail=git_report["error"])
 

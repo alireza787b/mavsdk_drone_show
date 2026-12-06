@@ -59,14 +59,14 @@ describe('FleetEnrollmentPage', () => {
     sessionStorage.clear();
   });
 
-  function mockFetch({ candidates, config, project, replay = false }) {
+  function mockFetch({ candidates, config, project, replay = false, runtimeMode }) {
     useFetch.mockImplementation((endpoint) => {
       if (String(endpoint).includes('/project-definition')) {
         return { data: project || {state:'no_project'}, loading:false, error:null };
       }
       if (String(endpoint).startsWith('fleetCandidates')) {
         return {
-          data: { candidates, decision_replay_supported: replay },
+          data: { candidates, runtime_mode_filter: runtimeMode, decision_replay_supported: replay },
           loading: false,
           error: null,
         };
@@ -81,6 +81,24 @@ describe('FleetEnrollmentPage', () => {
       return { data: null, loading: false, error: null };
     });
   }
+
+  test('REAL setup supplies a copyable public bootstrap command and excludes loopback addresses', () => {
+    mockFetch({ candidates: [], config: [], runtimeMode: 'real' });
+    renderPage();
+    fireEvent.click(screen.getByText('Set up a companion'));
+    const address = screen.getByRole('textbox', { name: 'Ground station address' });
+    fireEvent.change(address, { target: { value: 'http://127.0.0.2:5030' } });
+    expect(screen.queryByRole('textbox', { name: 'Companion install command' })).toBeNull();
+    fireEvent.change(address, { target: { value: 'http://gcs.example:5031' } });
+    expect(screen.getByRole('textbox', { name: 'Companion install command' }).value)
+      .toContain("--gcs-ip 'gcs.example' --gcs-api-url 'http://gcs.example:5031'");
+  });
+
+  test('SITL enrollment has no physical companion installer', () => {
+    mockFetch({ candidates: [], config: [], runtimeMode: 'sitl' });
+    renderPage();
+    expect(screen.queryByText('Set up a companion')).toBeNull();
+  });
 
   test.each(['saved', 'missing', 'unknown'])('interrupted decision survives reload (%s)', async outcome => {
     const candidate = {...interfaceCandidate, endpoint_report: undefined, endpoint_observation_supported: false,

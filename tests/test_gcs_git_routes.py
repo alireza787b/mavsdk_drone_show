@@ -645,6 +645,18 @@ def test_current_software_and_mismatched_service_count_one_aircraft():
     assert status.attention_count == status.maintenance_count == status.needs_sync_count == 1
 
 
+def test_unmanaged_sitl_router_hash_does_not_raise_fleet_maintenance():
+    deps = _make_deps()
+    deps.Params.sim_mode = True
+    deps.git_status_data_all_drones["1"]["mavlink_runtime"] = {
+        "management_mode": "local", "config_hash_match": False,
+    }
+    status = git_routes._build_git_status_response(deps)
+    assert status.synced_count == 1
+    assert status.maintenance_count == status.attention_count == 0
+    assert status.git_status["1"].mavlink_runtime.config_hash_match is False
+
+
 def test_live_aircraft_waiting_for_first_git_read_is_unknown():
     deps = _make_deps()
     deps.git_status_data_all_drones.clear()

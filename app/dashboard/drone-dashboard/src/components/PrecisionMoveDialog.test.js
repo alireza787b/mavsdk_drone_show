@@ -77,16 +77,63 @@ describe('PrecisionMoveDialog', () => {
     });
 
     await waitFor(() => expect(getPrecisionMovePolicyResponse).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByText('Default speed')).toBeInTheDocument());
+    expect(screen.getByRole('status', { name: 'Move status' })).toHaveTextContent('Execution in progress');
+    expect(screen.getByDisplayValue('Aircraft-relative')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Planned' })).toBeChecked();
 
-    expect(screen.getByText('Live Command Status')).toBeInTheDocument();
-    expect(screen.getByText('Default speed')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /aircraft-relative/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /live jog/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Tuning'));
+    expect(await screen.findByText('Default speed')).toBeVisible();
 
     fireEvent.click(screen.getByText(/manual values/i));
 
     expect(screen.getByLabelText(/forward \(\+\) \/ back \(-\)/i)).toBeInTheDocument();
+  });
+
+  it('uses the displayed frame and steps while keeping staged and immediate movements separate', async () => {
+    const onSubmit = jest.fn();
+    await act(async () => { renderDialog({ liveMonitor: null, onSubmit }); });
+    const send = () => screen.getByRole('button', { name: 'Send move' });
+    expect(send()).toBeDisabled();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Reference frame' }), { target: { value: 'ned' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Move step' }), { target: { value: '2' } });
+    const west = screen.getByRole('button', { name: 'West 2 m' });
+    fireEvent.click(west);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText('West 2 m', { selector: 'output' })).toBeVisible();
+    fireEvent.click(screen.getByRole('radio', { name: 'Live Jog' }));
+    expect(screen.getByText('Each tap sends one move.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send move' })).not.toBeInTheDocument();
+    fireEvent.pointerDown(west);
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.click(west);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].precision_move).toMatchObject({
+      frame: 'ned', translation_m: { north: 0, east: -2, up: 0 }, yaw: { mode: 'hold_current' },
+    });
+    fireEvent.click(screen.getByRole('radio', { name: 'Planned' }));
+    expect(screen.getByText('West 2 m', { selector: 'output' })).toBeVisible();
+    fireEvent.click(send());
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps focus in the modal and returns it to the invoker', async () => {
+    function Host() {
+      const [open, setOpen] = React.useState(false);
+      return <><button type="button" onClick={() => setOpen(true)}>Open move</button>
+        <PrecisionMoveDialog isOpen={open} targetLabel="Scout" targetDescriptor="H1" targetCount={1} scopeLocked
+          onClose={() => setOpen(false)} onEditTargetScope={() => {}} onSubmit={jest.fn()} onSubmitHold={jest.fn()} />
+      </>;
+    }
+    render(<Host />);
+    const trigger = screen.getByRole('button', { name: 'Open move' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    fireEvent.keyDown(cancel, { key: 'Tab' });
+    expect(screen.getByRole('button', { name: 'Close confirmation dialog' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    expect(trigger).toHaveFocus();
   });
 
   it('returns the operator to the shared scope editor when requested', async () => {

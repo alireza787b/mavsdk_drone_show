@@ -200,6 +200,7 @@ class SitlControlReconcileRequest(BaseModel):
 class SitlControlCreateInstanceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    count: int = Field(1, ge=1, le=50)
     instance_id: Optional[int] = Field(None, ge=1, le=999)
     ip_last_octet: Optional[int] = Field(None, ge=2, le=254)
     image_ref: Optional[str] = None
@@ -223,6 +224,7 @@ class SitlControlInstanceActionRequest(BaseModel):
 
     action: Literal["restart", "stop", "remove"]
     instance_names: List[str] = Field(..., min_length=1, description="Container names to act on")
+    expected_container_ids: dict[str, str] | None = None
 
     @field_validator("instance_names", mode="before")
     @classmethod

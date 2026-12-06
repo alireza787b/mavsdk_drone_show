@@ -194,6 +194,8 @@ paths. PX4 still controls each return and its configured return height.
 
 ## Read command progress
 
+For **Precision Move**, review the selected aircraft and choose a reference frame and step. In **Planned** mode, the arrows stage a move and **Send move** submits it. **Live Jog** sends one step on each click or tap. Height and turn controls are beside the direction pad. **Hold** is a separate immediate action. Open **Manual values** or **Tuning** for exact inputs.
+
 Open **Activity** to see recent commands, affected aircraft, execution progress
 and rejection reasons. Activity remains available when you change pages and
 rehydrates from GCS command history after a refresh.

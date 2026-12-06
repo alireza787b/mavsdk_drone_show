@@ -13,7 +13,7 @@ jest.mock('../../utilities/commandLifecycleFeedback', () => ({ trackCommandRecei
 const mockMonitors = [];
 jest.mock('../../contexts/CommandActivityContext', () => ({ useCommandActivity: () => ({ commandMonitors: mockMonitors, commandLifecycleCallbacks: {} }) }));
 const receipt = { accepted_for_tracking: true, command_id: 'move-1' };
-const forward = () => screen.getByRole('button', { name: /^forward/ });
+const forward = () => screen.getByRole('button', { name: /^forward/i });
 function setup(overrides = {}) {
   const props = { targetId: '7', targetLabel: 'Scout', runtimeMode: 'sitl', operatorId: 'pilot', onClose: jest.fn(), ...overrides };
   return { ...render(<FleetMoveControl {...props} />), props };
@@ -28,7 +28,7 @@ test('Planned stages without a POST, then dispatches once and closes on acceptan
   const { props } = setup();
   fireEvent.click(forward());
   expect(sendDroneCommand).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Dispatch Planned Move' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send move' }));
   await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1));
   expect(sendDroneCommand.mock.calls[0][0]).toMatchObject({ mission_type: DRONE_ACTION_TYPES.PRECISION_MOVE,
     target_drone_ids: ['7'], trigger_time: 0, precision_move: { frame: 'body', translation_m: { forward: 1, right: 0, up: 0 } } });
@@ -37,12 +37,12 @@ test('Planned stages without a POST, then dispatches once and closes on acceptan
 
 test('Live Jog sends each tap immediately, stays open and Hold stays immediate', async () => {
   const { props } = setup();
-  fireEvent.click(screen.getByRole('button', { name: /Live Jog Each tap sends now/ }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Live Jog' }));
   fireEvent.click(forward());
   await waitFor(() => expect(forward()).toBeEnabled());
   expect(sendDroneCommand).toHaveBeenCalledTimes(1);
   expect(props.onClose).not.toHaveBeenCalled();
-  expect(screen.getByText('Live jog armed')).toBeInTheDocument();
+  expect(screen.getByText('Each tap sends one move.')).toBeInTheDocument();
   fireEvent.click(forward());
   await waitFor(() => expect(sendDroneCommand).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Dispatch Hold' })).toBeEnabled());
@@ -56,7 +56,7 @@ test('Live Jog sends each tap immediately, stays open and Hold stays immediate',
 test('uncertain movement survives remount and only GET recovery is offered; Hold remains available', async () => {
   sendDroneCommand.mockRejectedValueOnce(Object.assign(new Error('Network error'), { code: 'ERR_NETWORK' }));
   const first = setup();
-  fireEvent.click(screen.getByRole('button', { name: /Live Jog Each tap sends now/ }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Live Jog' }));
   fireEvent.click(forward());
   await screen.findByRole('button', { name: 'Check receipt' });
   const sent = sendDroneCommand.mock.calls[0][0];
@@ -74,7 +74,7 @@ test('changing target while open cannot retarget or close a newer scope after a 
   sendDroneCommand.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
   const { props, rerender } = setup();
   fireEvent.click(forward());
-  fireEvent.click(screen.getByRole('button', { name: 'Dispatch Planned Move' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send move' }));
   rerender(<FleetMoveControl {...props} targetId="9" />);
   await act(async () => finish(receipt));
   expect(props.onClose).not.toHaveBeenCalled();

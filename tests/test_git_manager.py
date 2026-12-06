@@ -10,6 +10,24 @@ import subprocess
 from unittest.mock import patch, MagicMock
 
 
+@pytest.mark.parametrize("mode, image_managed, expected", [
+    ("https_public_or_read_only", False, "healthy"),
+    ("custom_or_unknown", False, "unknown"),
+    ("ssh_key", False, "error"),
+    ("https_token_file", False, "error"),
+    ("ssh_key", True, "not_required"),
+])
+def test_missing_git_credentials_only_flag_selected_authenticated_access(mode, image_managed, expected):
+    from functions.git_manager import build_read_only_git_auth_health
+
+    health = build_read_only_git_auth_health(
+        repo_access_mode=mode, token_file=None, token_file_readable=False,
+        ssh_key_file=None, ssh_key_file_readable=False, image_managed=image_managed,
+    )
+    assert health["status"] == expected
+    assert bool(health["issues"]) == (expected == "error")
+
+
 class TestExecuteGitCommand:
     """Test git command execution"""
 

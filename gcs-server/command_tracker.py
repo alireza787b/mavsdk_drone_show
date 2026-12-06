@@ -2361,6 +2361,29 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                                                            for key, report in command.late_executions.items()}}},
             }, submitted
 
+    async def get_return_results(self, entries):
+        """Read the latest native outcome for each aircraft in a return queue."""
+        async with self._lock:
+            results = {}
+            for entry in entries:
+                hw_id = entry['hw_id']
+                command = self._commands.get(entry['command_id'])
+                if command is None:
+                    continue
+                report = command.executions.get(hw_id) or command.late_executions.get(hw_id)
+                if report is not None:
+                    result = report.action_result or {}
+                    vehicle = result.get('final_vehicle_state') or {}
+                    grounded = vehicle.get('armed') is False and vehicle.get('landed_state') == 'ON_GROUND'
+                    results[hw_id] = 'landed' if report.success and grounded else 'completed' if report.success else 'unconfirmed'
+                elif self._is_terminal(command):
+                    results[hw_id] = 'unconfirmed'
+                elif command.execution_started_at:
+                    results[hw_id] = 'in_progress'
+                elif command.submitted_at:
+                    results[hw_id] = 'sent'
+            return results
+
     async def get_recent(
         self,
         limit: int = 50,

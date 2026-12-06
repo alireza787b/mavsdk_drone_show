@@ -77,6 +77,13 @@ the currently supported operational scope.
 Use this on a fresh companion-computer host that does not already have the MDS
 repo cloned locally. This is the public bootstrap wrapper.
 
+In REAL mode, open **Fleet → Enrollment → Set up a companion**. Enter the
+station address reachable from the companion, copy the command and run it on
+the companion. Use a LAN or VPN address instead of the workstation's SSH tunnel
+address. Review the detected aircraft in Enrollment after bootstrap. If the
+station uses a separate reverse proxy address or requires a machine API token,
+follow the [station endpoint options](#station-address-during-provisioning) for that setup.
+
 The fastest way to set up a fresh companion-computer node:
 
 ```bash

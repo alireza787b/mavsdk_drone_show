@@ -4,17 +4,17 @@ Open **Diagnose → SITL** to manage simulators on this GCS.
 
 1. Start the GCS and sign in. Open **Diagnose → Runtime**. Under **Mode**, choose **SITL**, then select **Save + restart**. When the dashboard returns, verify the mode says **SITL**.
 2. Load the verified simulator image in the **GCS server’s SSH terminal**. Use the [public release](sitl-comprehensive.md#downloading-the-official-sitl-docker-image) or [copy an archive you already have](sitl-comprehensive.md#use-a-local-archive). Open **Diagnose → SITL** and confirm **Image ready**. Refresh if the page was already open.
-3. Choose **Add aircraft → Add next**. Wait for the operation to finish and for the row to show **Live telemetry**. Select **Add aircraft** again for the second simulator. A saved aircraft definition in Mission Config is separate from the simulator process and its live telemetry.
+3. Enter **Simulators to add**, then select **Add aircraft**. Wait for the operation and live telemetry. The station assigns the next available slots. If a row says **Needs enrollment**, open its Enrollment link and review the new aircraft. A saved aircraft definition in Mission Config, a running container and live telemetry each have their own status.
 4. Open **Overview** and check that both simulator rows report live telemetry. Return to SITL Control to view an individual simulator’s controls.
 5. For a fleet-only transfer, open **Mission Config → Transfer fleet → Export fleet**. To restore those aircraft, choose the exported JSON and confirm **Import fleet**. Matching hardware IDs are replaced. Use **Backup** there for a full project transfer.
-6. After landing and disarming any simulated aircraft, open a simulator row. **Stop** halts the container. **Restart** starts it again. **Remove** deletes the container and preserves the saved aircraft definition. Open **Operations** for details if an action fails.
+6. After landing and disarming any simulated aircraft, check the simulator rows to manage, or check **All visible**. **Stop** halts the selected containers, **Restart** starts them again and **Remove** preserves their saved aircraft definitions. Searching does not clear your selection. Review the selected names before confirming.
 7. To return to hardware mode, open **Diagnose → Runtime**, choose **REAL** and select **Save + restart**. In REAL, SITL Control can still remove leftover containers.
 
 ### Release image and advanced operation
 
 Use the simulator image for the same MDS release as the dashboard. For a simulator created with Git sync disabled, load the matching image in SITL Control and recreate the simulator with it. The saved fleet definition stays in Mission Config. Fleet Ops directs these simulators back to SITL Control for software changes.
 
-The dashboard uses the prepared image and the station’s startup policy. By default, dashboard-managed simulators use the code and dependencies baked into the image. **Advanced setup** lets developers enable Git or dependency sync explicitly, select another image, choose an exact slot, or reconcile a range. Reconcile recreates its requested range and prunes containers outside it. Use **Add aircraft** to grow an existing fleet one simulator at a time.
+The dashboard uses the prepared image and the station’s startup policy. By default, dashboard-managed simulators use the code and dependencies baked into the image. **Advanced setup** lets developers enable Git or dependency sync explicitly, select another image, choose an exact slot, or reconcile a range. Reconcile recreates its requested range and prunes containers outside it. **Add aircraft** grows the existing fleet and preserves existing containers.
 
 The first image download and verification take place on the GCS. The saved image can be used again for ordinary starts and restarts. **Images** contains local image details and release tools. **Operations** contains receipts and progress logs. **Host** contains Docker and resource details.
 
@@ -32,10 +32,7 @@ The page defaults to normal beginner-safe values:
 
 Advanced fields are folded behind `Advanced setup` so routine use stays simple.
 
-`Add next` and `Custom` are intentionally grouped:
-
-- normal flow: `Add next`
-- advanced sparse-layout flow: `Custom`
+For a specific free slot and address, choose **Advanced setup → Custom**.
 
 ## Reconcile Semantics
 

@@ -1,15 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import ReactDOM from 'react-dom';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
   FaArrowDown,
   FaArrowLeft,
   FaArrowRight,
   FaArrowUp,
+  FaCompass,
+  FaHandPaper,
   FaRedo,
   FaUndo,
 } from 'react-icons/fa';
+import { TbDrone } from 'react-icons/tb';
 
+import { ConfirmDialog } from './ui';
 import { DRONE_ACTION_NAMES, DRONE_ACTION_TYPES } from '../constants/droneConstants';
 import { getPrecisionMovePolicyResponse } from '../services/gcsApiService';
 import { getActionExecutionPolicy } from '../utilities/commandExecutionPolicy';
@@ -34,42 +37,61 @@ const DEFAULT_FORM_STATE = Object.freeze({
 const FRAME_LABELS = {
   body: {
     label: 'Aircraft-relative',
-    statusLabel: 'AIRCRAFT',
     primary: 'Forward (+) / Back (-)',
     secondary: 'Right (+) / Left (-)',
     vertical: 'Up (+) / Down (-)',
     translationKeys: ['forward', 'right', 'up'],
-    description: 'Move relative to the current heading.',
+    directions: { forward: 'Forward', right: 'Right', back: 'Back', left: 'Left' },
   },
   ned: {
     label: 'Geographic',
-    statusLabel: 'MAP',
     primary: 'North (+) / South (-)',
     secondary: 'East (+) / West (-)',
     vertical: 'Up (+) / Down (-)',
     translationKeys: ['north', 'east', 'up'],
-    description: 'Move in the shared local map frame.',
+    directions: { forward: 'North', right: 'East', back: 'South', left: 'West' },
   },
 };
 
 const YAW_MODE_OPTIONS = [
-  { value: 'hold_current', label: 'Keep heading', hint: 'Do not rotate during the move.' },
-  { value: 'relative_delta', label: 'Yaw delta', hint: 'Rotate from the current heading.' },
-  { value: 'absolute_heading', label: 'Absolute heading', hint: 'Face an explicit heading in degrees.' },
+  { value: 'hold_current', label: 'Keep heading' },
+  { value: 'relative_delta', label: 'Relative turn' },
+  { value: 'absolute_heading', label: 'Absolute heading' },
 ];
 
-const CONTROL_MODE_OPTIONS = [
-  {
-    value: 'planned',
-    label: 'Planned',
-    hint: 'Stage then dispatch.',
-  },
-  {
-    value: 'live_jog',
-    label: 'Live Jog',
-    hint: 'Each tap sends now.',
-  },
+const CONTROL_MODE_OPTIONS = [['planned', 'Planned'], ['live_jog', 'Live Jog']];
+const DIRECTION_BUTTONS = [
+  ['forward', 'axisPrimary', 'primary', 1, FaArrowUp],
+  ['left', 'axisSecondary', 'secondary', -1, FaArrowLeft],
+  ['right', 'axisSecondary', 'secondary', 1, FaArrowRight],
+  ['back', 'axisPrimary', 'primary', -1, FaArrowDown],
 ];
+const INITIAL_MOVE_STEP = { preset: '1', custom: '1' };
+const INITIAL_YAW_STEP = { preset: '30', custom: '30' };
+
+function JogStep({ label, unit, options, value, onChange, disabled }) {
+  return <div className="jog-step">
+    <label>{label}
+      <select value={value.preset} onChange={(event) => onChange({ ...value, preset: event.target.value })} disabled={disabled}>
+        {options.map(step => <option value={step} key={step}>{step}{unit === '°' ? '°' : ` ${unit}`}</option>)}
+        <option value="custom">Custom…</option>
+      </select>
+    </label>
+    {value.preset === 'custom' && <label>Custom ({unit})
+      <input type="number" inputMode="decimal" step="any" aria-label={`Custom ${label.toLowerCase()} (${unit})`}
+        value={value.custom} onChange={(event) => onChange({ ...value, custom: event.target.value })} disabled={disabled} />
+    </label>}
+  </div>;
+}
+
+function JogDirection({ Icon, label, step, unit, className = '', disabled, onClick }) {
+  const quantity = step > 0 ? `${step}${unit === '°' ? '°' : ` ${unit}`}` : '';
+  return <button type="button" className={`jog-direction ${className}`} aria-label={quantity ? `${label} ${quantity}` : label}
+    disabled={disabled || !(step > 0)} onClick={onClick}>
+    <Icon aria-hidden="true" />
+    <span>{label}</span>
+  </button>;
+}
 
 function buildInitialState() {
   return { ...DEFAULT_FORM_STATE };
@@ -174,7 +196,7 @@ function buildPrecisionMoveResult(formState, frameConfig) {
     && !hasTranslation;
 
   if (!hasTranslation && formState.yawMode === 'hold_current') {
-    return { error: 'Enter a move vector or a yaw target before dispatching.', payload: null };
+    return { error: null, payload: null };
   }
 
   if (yawOnlyRelativeZero) {
@@ -222,7 +244,6 @@ const PrecisionMoveDialog = ({
   isOpen,
   targetLabel,
   targetDescriptor,
-  targetCount,
   liveMonitor = null,
   submitting = false,
   scopeLocked = false,
@@ -233,22 +254,21 @@ const PrecisionMoveDialog = ({
 }) => {
   const [formState, setFormState] = useState(buildInitialState);
   const [interactionMode, setInteractionMode] = useState('planned');
-  const [quickMoveStepM, setQuickMoveStepM] = useState(1);
-  const [quickYawStepDeg, setQuickYawStepDeg] = useState(30);
-  const [showCustomMoveStep, setShowCustomMoveStep] = useState(false);
-  const [showCustomYawStep, setShowCustomYawStep] = useState(false);
+  const [moveStep, setMoveStep] = useState(INITIAL_MOVE_STEP);
+  const [yawStep, setYawStep] = useState(INITIAL_YAW_STEP);
   const [policy, setPolicy] = useState(null);
   const [policyLoading, setPolicyLoading] = useState(false);
   const [policyError, setPolicyError] = useState('');
+  const modeName = useId();
+  const quickMoveStepM = Number(moveStep.preset === 'custom' ? moveStep.custom : moveStep.preset);
+  const quickYawStepDeg = Number(yawStep.preset === 'custom' ? yawStep.custom : yawStep.preset);
 
   useEffect(() => {
     if (isOpen) {
       setFormState(buildInitialState());
       setInteractionMode('planned');
-      setQuickMoveStepM(1);
-      setQuickYawStepDeg(30);
-      setShowCustomMoveStep(false);
-      setShowCustomYawStep(false);
+      setMoveStep(INITIAL_MOVE_STEP);
+      setYawStep(INITIAL_YAW_STEP);
     }
   }, [isOpen]);
 
@@ -395,67 +415,6 @@ const PrecisionMoveDialog = ({
     ];
   }, [policy]);
 
-  const liveMonitorSteps = useMemo(() => {
-    if (!liveMonitor) {
-      return null;
-    }
-
-    const accepted = Number(liveMonitor?.acks?.accepted ?? 0);
-    const expected = Number(liveMonitor?.acks?.expected ?? 0);
-    const active = Number(liveMonitor?.progress?.active ?? 0);
-    const completed = Number(liveMonitor?.progress?.completed ?? 0);
-    const stage = String(liveMonitor?.progress?.stage || '');
-    let terminalLabel = 'Terminal';
-    let terminalState = 'idle';
-    if (stage === 'completed') {
-      terminalLabel = 'Completed';
-      terminalState = 'complete';
-    } else if (stage === 'failed') {
-      terminalLabel = 'Failed';
-      terminalState = 'danger';
-    } else if (stage === 'timeout') {
-      terminalLabel = 'Timed out';
-      terminalState = 'danger';
-    } else if (stage === 'cancelled' || stage === 'superseded' || stage === 'partial') {
-      terminalLabel = 'Interrupted';
-      terminalState = 'warning';
-    } else if (liveMonitor?.isTerminal) {
-      terminalLabel = 'Terminal';
-      terminalState = 'warning';
-    }
-
-    return [
-      {
-        key: 'accepted',
-        label: 'Accepted',
-        state: expected > 0 && accepted >= expected ? 'complete' : (accepted > 0 || stage !== 'awaiting_ack' ? 'active' : 'idle'),
-      },
-      {
-        key: 'moving',
-        label: 'Executing',
-        state: active > 0 || stage === 'executing' || stage === 'finishing'
-          ? 'active'
-          : (completed > 0 || terminalState !== 'idle' ? 'complete' : 'idle'),
-      },
-      {
-        key: 'hold',
-        label: terminalLabel,
-        state: terminalState,
-      },
-    ];
-  }, [liveMonitor]);
-
-  const stagedVectorSummary = useMemo(() => {
-    const yawSummary = formState.yawMode === 'hold_current'
-      ? 'yaw hold'
-      : formState.yawMode === 'relative_delta'
-        ? `yaw ${formState.yawDegrees || 0}°`
-        : `hdg ${formState.yawDegrees || 0}°`;
-    const frameLabel = frameConfig.statusLabel;
-
-    return `${frameLabel} · ${formatAxisValue(parseSignedNumber(formState.axisPrimary))} / ${formatAxisValue(parseSignedNumber(formState.axisSecondary))} / ${formatAxisValue(parseSignedNumber(formState.axisVertical))} · ${yawSummary}`;
-  }, [formState.axisPrimary, formState.axisSecondary, formState.axisVertical, formState.yawDegrees, formState.yawMode, frameConfig.statusLabel]);
-
   const handleFieldChange = (field) => (event) => {
     setFormState((current) => ({
       ...current,
@@ -575,401 +534,83 @@ const PrecisionMoveDialog = ({
     }, { closeOnSuccess: false });
   };
 
-  if (!isOpen) {
-    return null;
-  }
+  if (!isOpen) return null;
 
-  return ReactDOM.createPortal(
-    <div
-      className="precision-move-dialog__overlay"
-      onClick={() => {
-        if (!submitting) {
-          onClose();
-        }
-      }}
-    >
-      <div
-        className="precision-move-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="precision-move-dialog-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="precision-move-dialog__header">
-          <div>
-            <p className="precision-move-dialog__eyebrow">Immediate flight action</p>
-            <h3 id="precision-move-dialog-title">Precision Move</h3>
+  const live = interactionMode === 'live_jog';
+  const translationStep = (field, axis, delta) => live ? dispatchLiveJog({ [axis]: delta }) : adjustAxis(field, delta);
+  const rotateStep = delta => live
+    ? dispatchLiveJog({ yawMode: 'relative_delta', yawDegrees: delta })
+    : adjustYawDelta(delta);
+  const staged = [
+    ['axisPrimary', frameConfig.directions.forward, frameConfig.directions.back],
+    ['axisSecondary', frameConfig.directions.right, frameConfig.directions.left],
+    ['axisVertical', 'Up', 'Down'],
+  ].map(([field, positive, negative]) => {
+    const value = Number(formState[field]);
+    return value ? `${value > 0 ? positive : negative} ${Math.abs(value)} m` : '';
+  }).filter(Boolean);
+  if (formState.yawMode !== 'hold_current') staged.push(`${formState.yawMode === 'absolute_heading' ? 'Heading' : 'Turn'} ${formState.yawDegrees || 0}°`);
+
+  return <ConfirmDialog open size="wide" appearance="console" title="Precision Move"
+    cancelLabel={live ? 'Close' : 'Cancel'} onCancel={onClose} onConfirm={live ? undefined : handleSubmit}
+    confirmLabel="Send move" confirmDisabled={!validation.payload} busy={submitting}
+    message={<div className="precision-jog">
+      <div className="jog-target">
+        <TbDrone aria-hidden="true" />
+        <strong>{targetLabel}</strong>
+        {targetDescriptor && <small>{targetDescriptor}</small>}
+        {!scopeLocked && <button type="button" className="operator-button" disabled={submitting} onClick={onEditTargetScope}>Edit scope</button>}
+      </div>
+      <div className="jog-setup">
+        <fieldset className="jog-mode"><legend className="swarm-visually-hidden">Control mode</legend>
+          {CONTROL_MODE_OPTIONS.map(([value, label]) => <label key={value}>
+            <input type="radio" name={modeName} checked={value === interactionMode} disabled={submitting} onChange={() => setInteractionMode(value)} />
+            <span>{label}</span>
+          </label>)}
+        </fieldset>
+        <label className="jog-frame">Reference frame
+          <select value={formState.frame} onChange={handleFieldChange('frame')} disabled={submitting}>
+            {Object.entries(FRAME_LABELS).map(([value, item]) => <option key={value} value={value}>{item.label}</option>)}
+          </select>
+        </label>
+      </div>
+      {live && <p className="jog-live-notice">Each tap sends one move.</p>}
+      <div className="jog-deck">
+        <div className="jog-plane">
+          <JogStep label="Move step" unit="m" options={MOVE_STEP_OPTIONS} value={moveStep} onChange={setMoveStep} disabled={submitting} />
+          <div className="jog-pad" role="group" aria-label="Horizontal movement">
+            {DIRECTION_BUTTONS.map(([direction, field, axis, sign, Icon]) =>
+              <JogDirection key={direction} Icon={Icon} label={frameConfig.directions[direction]}
+                step={quickMoveStepM} unit="m" className={`jog-${direction}`} disabled={submitting}
+                onClick={() => translationStep(field, axis, sign * quickMoveStepM)} />)}
+            <div className="jog-center" aria-hidden="true">{formState.frame === 'body' ? <TbDrone /> : <FaCompass />}</div>
           </div>
-          <button
-            type="button"
-            className="precision-move-dialog__close"
-            onClick={onClose}
-            disabled={submitting}
-            aria-label="Close Precision Move dialog"
-          >
-            Close
-          </button>
         </div>
-
-        <section className="precision-move-dialog__section precision-move-dialog__section--compact">
-          <div className="precision-move-dialog__section-header">
-            <h4>Scope</h4>
-            {!scopeLocked && (
-              <button
-                type="button"
-                className="precision-move-dialog__ghost"
-                onClick={onEditTargetScope}
-                disabled={submitting}
-              >
-                Edit scope
-              </button>
-            )}
+        <div className="jog-rails">
+          <div className="jog-rail" role="group" aria-label="Vertical movement">
+            <span>Height</span>
+            <JogDirection Icon={FaArrowUp} label="Up" unit="m" step={quickMoveStepM} disabled={submitting}
+              onClick={() => translationStep('axisVertical', 'vertical', quickMoveStepM)} />
+            <JogDirection Icon={FaArrowDown} label="Down" unit="m" step={quickMoveStepM} disabled={submitting}
+              onClick={() => translationStep('axisVertical', 'vertical', -quickMoveStepM)} />
           </div>
-          <div className="precision-move-dialog__scope-summary">
-            <button
-              type="button"
-              className={`precision-move-dialog__scope-card ${scopeLocked ? '' : 'precision-move-dialog__scope-card--interactive'}`.trim()}
-              onClick={scopeLocked ? undefined : onEditTargetScope}
-              disabled={submitting || scopeLocked}
-            >
-              <span>Targets</span>
-              <strong>{targetLabel}</strong>
-              <small>{targetDescriptor}</small>
-            </button>
-            <div className="precision-move-dialog__scope-card">
-              <span>Execution</span>
-              <strong>Immediate only</strong>
-              <small>No queue or delayed trigger.</small>
-            </div>
-            <div className="precision-move-dialog__scope-card">
-              <span>Prereq</span>
-              <strong>Airborne + local position</strong>
-              <small>Resolved from each drone’s current state.</small>
-            </div>
+          <div className="jog-rail" role="group" aria-label="Heading">
+            <JogStep label="Turn step" unit="°" options={YAW_STEP_OPTIONS} value={yawStep} onChange={setYawStep} disabled={submitting} />
+            <JogDirection Icon={FaUndo} label="Yaw left" unit="°" step={quickYawStepDeg} disabled={submitting} onClick={() => rotateStep(-quickYawStepDeg)} />
+            <JogDirection Icon={FaRedo} label="Yaw right" unit="°" step={quickYawStepDeg} disabled={submitting} onClick={() => rotateStep(quickYawStepDeg)} />
           </div>
-        </section>
-
-        {liveMonitor && liveMonitorSteps && (
-          <section className="precision-move-dialog__section precision-move-dialog__section--compact">
-            <div className="precision-move-dialog__section-header">
-              <h4>Live Command Status</h4>
-              <span className="precision-move-dialog__live-badge">{liveMonitor.progress?.label || 'Command update'}</span>
-            </div>
-            <div className="precision-move-dialog__status-strip" role="list" aria-label="Live command progress">
-              {liveMonitorSteps.map((step) => (
-                <div
-                  key={step.key}
-                  role="listitem"
-                  className={`precision-move-dialog__status-step precision-move-dialog__status-step--${step.state}`}
-                >
-                  <span>{step.label}</span>
-                </div>
-              ))}
-            </div>
-            <div className="precision-move-dialog__status-meta">
-              <strong>{liveMonitor.commandLabel}</strong>
-              <span>{liveMonitor.progress?.message}</span>
-              <span>
-                Accepted {liveMonitor.acks?.accepted ?? 0}/{liveMonitor.acks?.expected ?? 0}
-                {' · '}
-                Active {liveMonitor.progress?.active ?? 0}
-                {' · '}
-                Completed {liveMonitor.progress?.completed ?? 0}
-              </span>
-            </div>
-          </section>
-        )}
-
-        <section className="precision-move-dialog__section">
-          <div className="precision-move-dialog__section-header">
-            <h4>Jog Control</h4>
-            <div className="precision-move-dialog__scope">
-              <span className="precision-move-dialog__scope-badge">{frameConfig.label}</span>
-              <span className="precision-move-dialog__scope-badge">
-                {interactionMode === 'live_jog' ? 'Live jog armed' : 'Planned move'}
-              </span>
-            </div>
-          </div>
-
-          <div className="precision-move-dialog__subsection">
-            <div className="precision-move-dialog__toggle-group" role="group" aria-label="Control mode">
-              {CONTROL_MODE_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={interactionMode === option.value ? 'is-active' : ''}
-                  onClick={() => setInteractionMode(option.value)}
-                  disabled={submitting}
-                >
-                  <strong>{option.label}</strong>
-                  <small>{option.hint}</small>
-                </button>
-              ))}
-            </div>
-
-            <div className="precision-move-dialog__toggle-group" role="group" aria-label="Reference frame">
-              {Object.entries(FRAME_LABELS).map(([value, labels]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={formState.frame === value ? 'is-active' : ''}
-                  onClick={() => setFormState((current) => ({ ...current, frame: value }))}
-                  disabled={submitting}
-                >
-                  <strong>{labels.label}</strong>
-                  <small>{labels.description}</small>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="precision-move-dialog__quick-config">
-            <div className="precision-move-dialog__step-group">
-              <span>Move step</span>
-              <div className="precision-move-dialog__chip-row" role="group" aria-label="Quick move step">
-                {MOVE_STEP_OPTIONS.map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={quickMoveStepM === value ? 'is-active' : ''}
-                    onClick={() => setQuickMoveStepM(value)}
-                    disabled={submitting}
-                  >
-                    {value} m
-                  </button>
-                ))}
-              </div>
-              {showCustomMoveStep ? (
-                <label className="precision-move-dialog__step-input">
-                  <span>Custom</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0.05"
-                    step="0.05"
-                    value={quickMoveStepM}
-                    onChange={(event) => {
-                      const nextValue = Number(event.target.value);
-                      if (Number.isFinite(nextValue) && nextValue > 0) {
-                        setQuickMoveStepM(nextValue);
-                      }
-                    }}
-                    disabled={submitting}
-                  />
-                </label>
-              ) : (
-                <button
-                  type="button"
-                  className="precision-move-dialog__ghost"
-                  onClick={() => setShowCustomMoveStep(true)}
-                  disabled={submitting}
-                >
-                  Custom step
-                </button>
-              )}
-            </div>
-
-            <div className="precision-move-dialog__step-group">
-              <span>Yaw step</span>
-              <div className="precision-move-dialog__chip-row" role="group" aria-label="Quick yaw step">
-                {YAW_STEP_OPTIONS.map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={quickYawStepDeg === value ? 'is-active' : ''}
-                    onClick={() => setQuickYawStepDeg(value)}
-                    disabled={submitting}
-                  >
-                    {value}°
-                  </button>
-                ))}
-              </div>
-              {showCustomYawStep ? (
-                <label className="precision-move-dialog__step-input">
-                  <span>Custom</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="1"
-                    step="1"
-                    value={quickYawStepDeg}
-                    onChange={(event) => {
-                      const nextValue = Number(event.target.value);
-                      if (Number.isFinite(nextValue) && nextValue > 0) {
-                        setQuickYawStepDeg(nextValue);
-                      }
-                    }}
-                    disabled={submitting}
-                  />
-                </label>
-              ) : (
-                <button
-                  type="button"
-                  className="precision-move-dialog__ghost"
-                  onClick={() => setShowCustomYawStep(true)}
-                  disabled={submitting}
-                >
-                  Custom yaw
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="precision-move-dialog__mode-strip" aria-label="Control mode summary">
-            <span className="precision-move-dialog__live-badge">Step {quickMoveStepM} m</span>
-            <span className="precision-move-dialog__live-badge">Yaw {quickYawStepDeg}°</span>
-            <span className="precision-move-dialog__live-badge">
-              {interactionMode === 'live_jog' ? 'Tap control to send now' : 'Pad edits the staged move'}
-            </span>
-          </div>
-
-          <div className="precision-move-dialog__controller">
-            <div className="precision-move-dialog__controller-pad">
-              <button
-                type="button"
-                className="precision-move-dialog__control precision-move-dialog__control--forward"
-                onClick={() => (
-                  interactionMode === 'live_jog'
-                    ? dispatchLiveJog({ primary: quickMoveStepM })
-                    : adjustAxis('axisPrimary', quickMoveStepM)
-                )}
-                disabled={submitting}
-              >
-                <FaArrowUp aria-hidden="true" />
-                <span>{frameConfig.translationKeys[0]}</span>
-                <small>+{quickMoveStepM} m</small>
-              </button>
-              <button
-                type="button"
-                className="precision-move-dialog__control precision-move-dialog__control--left"
-                onClick={() => (
-                  interactionMode === 'live_jog'
-                    ? dispatchLiveJog({ secondary: -quickMoveStepM })
-                    : adjustAxis('axisSecondary', -quickMoveStepM)
-                )}
-                disabled={submitting}
-              >
-                <FaArrowLeft aria-hidden="true" />
-                <span>{frameConfig.translationKeys[1] === 'right' ? 'left' : 'west'}</span>
-                <small>{quickMoveStepM} m</small>
-              </button>
-              <button
-                type="button"
-                className="precision-move-dialog__control-core"
-                onClick={handleSubmitHold}
-                disabled={submitting}
-                aria-label="Dispatch Hold"
-              >
-                <span>Center</span>
-                <strong>Hold</strong>
-                <small>Interrupt and stabilize now</small>
-              </button>
-              <button
-                type="button"
-                className="precision-move-dialog__control precision-move-dialog__control--right"
-                onClick={() => (
-                  interactionMode === 'live_jog'
-                    ? dispatchLiveJog({ secondary: quickMoveStepM })
-                    : adjustAxis('axisSecondary', quickMoveStepM)
-                )}
-                disabled={submitting}
-              >
-                <FaArrowRight aria-hidden="true" />
-                <span>{frameConfig.translationKeys[1]}</span>
-                <small>+{quickMoveStepM} m</small>
-              </button>
-              <button
-                type="button"
-                className="precision-move-dialog__control precision-move-dialog__control--back"
-                onClick={() => (
-                  interactionMode === 'live_jog'
-                    ? dispatchLiveJog({ primary: -quickMoveStepM })
-                    : adjustAxis('axisPrimary', -quickMoveStepM)
-                )}
-                disabled={submitting}
-              >
-                <FaArrowDown aria-hidden="true" />
-                <span>{frameConfig.translationKeys[0] === 'forward' ? 'back' : 'south'}</span>
-                <small>{quickMoveStepM} m</small>
-              </button>
-            </div>
-
-            <div className="precision-move-dialog__controller-rails">
-              <div className="precision-move-dialog__rail-group">
-                <span>Altitude</span>
-                <button
-                  type="button"
-                  className="precision-move-dialog__control"
-                  onClick={() => (
-                    interactionMode === 'live_jog'
-                      ? dispatchLiveJog({ vertical: quickMoveStepM })
-                      : adjustAxis('axisVertical', quickMoveStepM)
-                  )}
-                  disabled={submitting}
-                >
-                  <FaArrowUp aria-hidden="true" />
-                  <span>Up</span>
-                  <small>+{quickMoveStepM} m</small>
-                </button>
-                <button
-                  type="button"
-                  className="precision-move-dialog__control"
-                  onClick={() => (
-                    interactionMode === 'live_jog'
-                      ? dispatchLiveJog({ vertical: -quickMoveStepM })
-                      : adjustAxis('axisVertical', -quickMoveStepM)
-                  )}
-                  disabled={submitting}
-                >
-                  <FaArrowDown aria-hidden="true" />
-                  <span>Down</span>
-                  <small>{quickMoveStepM} m</small>
-                </button>
-              </div>
-              <div className="precision-move-dialog__rail-group">
-                <span>Yaw</span>
-                <button
-                  type="button"
-                  className="precision-move-dialog__control"
-                  onClick={() => (
-                    interactionMode === 'live_jog'
-                      ? dispatchLiveJog({ yawMode: 'relative_delta', yawDegrees: -quickYawStepDeg })
-                      : adjustYawDelta(-quickYawStepDeg)
-                  )}
-                  disabled={submitting}
-                >
-                  <FaUndo aria-hidden="true" />
-                  <span>Yaw left</span>
-                  <small>{quickYawStepDeg}°</small>
-                </button>
-                <button
-                  type="button"
-                  className="precision-move-dialog__control"
-                  onClick={() => (
-                    interactionMode === 'live_jog'
-                      ? dispatchLiveJog({ yawMode: 'relative_delta', yawDegrees: quickYawStepDeg })
-                      : adjustYawDelta(quickYawStepDeg)
-                  )}
-                  disabled={submitting}
-                >
-                  <FaRedo aria-hidden="true" />
-                  <span>Yaw right</span>
-                  <small>{quickYawStepDeg}°</small>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="precision-move-dialog__controller-footer">
-            <span className="precision-move-dialog__controller-summary">
-              Staged: {stagedVectorSummary}
-            </span>
-            <button type="button" className="precision-move-dialog__ghost" onClick={resetQuickMove} disabled={submitting}>
-              Reset staged move
-            </button>
-          </div>
-        </section>
-
+        </div>
+      </div>
+      <div className="jog-readout">
+        {!live && <><output aria-label="Staged move">{staged.length ? staged.join(' · ') : 'No move staged'}</output>
+          {staged.length > 0 && <button className="operator-button" type="button" disabled={submitting} onClick={resetQuickMove}>Reset</button>}</>}
+        <button className="operator-button jog-hold" type="button" disabled={submitting} onClick={handleSubmitHold} aria-label="Dispatch Hold">
+          <FaHandPaper aria-hidden="true" /> Hold
+        </button>
+      </div>
+      {liveMonitor && <div className="jog-status" role="status" aria-label="Move status"><strong>{liveMonitor.progress?.label || 'Command update'}</strong>
+        <span>{liveMonitor.acks?.accepted ?? 0}/{liveMonitor.acks?.expected ?? 0} accepted</span></div>}
+      {!live && validation.error && <p className="precision-move-dialog__error" role="alert">{validation.error}</p>}
         <details className="precision-move-dialog__advanced">
           <summary>Manual values</summary>
           <div className="precision-move-dialog__grid">
@@ -1033,7 +674,6 @@ const PrecisionMoveDialog = ({
                   disabled={submitting}
                 >
                   <strong>{option.label}</strong>
-                  <small>{option.hint}</small>
                 </button>
               ))}
             </div>
@@ -1127,45 +767,7 @@ const PrecisionMoveDialog = ({
           </div>
         </details>
 
-        <section className="precision-move-dialog__review">
-          <div className="precision-move-dialog__review-header">
-            <h4>Staged Move</h4>
-            <span>{interactionMode === 'live_jog' ? 'Live Jog ignores this staged vector' : `${targetCount} target drone${targetCount === 1 ? '' : 's'}`}</span>
-          </div>
-          <div className="precision-move-dialog__summary-grid">
-            {detailRows.map((detail) => (
-              <div key={`${detail.label}-${detail.value}`} className="precision-move-dialog__default-item">
-                <span>{detail.label}</span>
-                <strong>{detail.value}</strong>
-              </div>
-            ))}
-          </div>
-          {validation.error && (
-            <p className="precision-move-dialog__error" role="alert">
-              {validation.error}
-            </p>
-          )}
-        </section>
-
-        <div className="precision-move-dialog__actions">
-          <button type="button" className="precision-move-dialog__cancel" onClick={onClose} disabled={submitting}>
-            Cancel
-          </button>
-          {interactionMode === 'planned' && (
-            <button
-              type="button"
-              className="precision-move-dialog__submit"
-              onClick={handleSubmit}
-              disabled={submitting || Boolean(validation.error)}
-            >
-              {submitting ? 'Dispatching…' : 'Dispatch Planned Move'}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
+    </div>} />;
 };
 
 PrecisionMoveDialog.propTypes = {

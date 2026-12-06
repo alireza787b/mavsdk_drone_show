@@ -174,6 +174,10 @@ export default function SwarmOperations() {
     member, preview?.runtime_nodes?.[member.hw_id]?.command_id, linkNow,
   )]));
   const nodeStatuses = Object.fromEntries(members.map((member) => {
+    const flight = states[member.hw_id];
+    if (['Returning', 'Landing', 'Grounded', 'Disarmed'].includes(flight)) {
+      return [member.hw_id, { tone: 'neutral', symbol: '—', label: flight }];
+    }
     const evidence = preview?.runtime_nodes?.[member.hw_id];
     return [member.hw_id, evidence ? swarmNodeStatus(member, evidence.report, {
       stale: previewError || evidence.stale, hasSession: evidence.has_session, now: evidenceNow,
@@ -384,7 +388,7 @@ export default function SwarmOperations() {
         <SequentialReturnControl targetIds={commandScope.ids} targetNames={commandScope.ids.map(id => memberLabel(members.find(m => m.hw_id === id) || { hw_id: id }))}
           compact contextKey={contextKey} buttonLabel="Managed Return" disabled={!canCommand}
           onReviewImmediateReturn={() => review('rtl')}
-          aircraftStates={states} validateReview={async () => {
+          validateReview={async () => {
             const epoch = intentEpoch.current;
             await freshReview({ clusterId: selection.id, revision: preview.revision, targets: commandScope.ids });
             if (epoch !== intentEpoch.current) throw new Error('Newer recovery requested. Review Return again.');
