@@ -84,12 +84,13 @@ function JogStep({ label, unit, options, value, onChange, disabled }) {
   </div>;
 }
 
-function JogDirection({ Icon, label, step, unit, className = '', disabled, onClick }) {
+function JogDirection({ Icon, label, mark, step, unit, className = '', disabled, onClick }) {
   const quantity = step > 0 ? `${step}${unit === '°' ? '°' : ` ${unit}`}` : '';
-  return <button type="button" className={`jog-direction ${className}`} aria-label={quantity ? `${label} ${quantity}` : label}
+  const name = quantity ? `${label} ${quantity}` : label;
+  return <button type="button" className={`jog-direction ${className}`} aria-label={name} title={name}
     disabled={disabled || !(step > 0)} onClick={onClick}>
     <Icon aria-hidden="true" />
-    <span>{label}</span>
+    {mark && <span aria-hidden="true">{mark}</span>}
   </button>;
 }
 
@@ -581,6 +582,7 @@ const PrecisionMoveDialog = ({
           <div className="jog-pad" role="group" aria-label="Horizontal movement">
             {DIRECTION_BUTTONS.map(([direction, field, axis, sign, Icon]) =>
               <JogDirection key={direction} Icon={Icon} label={frameConfig.directions[direction]}
+                mark={formState.frame === 'ned' ? frameConfig.directions[direction].charAt(0) : undefined}
                 step={quickMoveStepM} unit="m" className={`jog-${direction}`} disabled={submitting}
                 onClick={() => translationStep(field, axis, sign * quickMoveStepM)} />)}
             <div className="jog-center" aria-hidden="true">{formState.frame === 'body' ? <TbDrone /> : <FaCompass />}</div>

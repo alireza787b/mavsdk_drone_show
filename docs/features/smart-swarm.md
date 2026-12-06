@@ -9,7 +9,7 @@ in-flight request boundary, see [Pilot authority and recovery verification](../g
 
 ## Overview
 
-Design and Operate expose a compact graphical **Formation** strip: **Plan formation**
+Design and Operate expose a compact graphical **Formation** strip: **Edit layout**
 opens the editable saved layout or existing draft; **Capture positions** previews
 settled aircraft spacing. These setup workflows share one draft and never silently
 reset it. **Revert** is a separate history action. Neither workflow selects a live
@@ -126,7 +126,7 @@ Apply; other clusters and existing in-flight edit behavior remain unchanged.
 
 1. Select an aircraft. Set **Follows**, the reference frame and spacing.
 2. Choose **Save** to store this formation in the current station project. Project backup includes the saved formation. **Files → Open saved formation** returns a saved formation to the editor.
-3. Choose **Apply plan** when the active GCS formation should change. Running Smart Swarm nodes may observe the applied revision through their existing configuration watch. Each aircraft reports its own adoption.
+3. Choose **Apply to station** when the active GCS formation should change. Running Smart Swarm nodes may observe the applied revision through their existing configuration watch. Each aircraft reports its own adoption.
 4. Use **Operate** for flight commands.
 
 The station and the project must currently contain the same aircraft identities for the Design Swarm editor to save into the project. An interrupted save can be checked by reloading the project. A stale save keeps the draft for review. Import and export remain under Files.
@@ -195,8 +195,10 @@ been sent, open **Return details** for each aircraft’s result. **Landed** requ
 PX4 ground and disarm evidence in the command receipt.
 
 The height advisory uses the reviewed aircraft and any required leader references.
-It compares common MSL readings on the ground, or removes planned vertical offsets
-when the reviewed group is airborne. Mixed flight phases pause the comparison.
+It compares common MSL readings on the ground and after takeoff before the formation
+engages. It pauses while aircraft are joining and accounts for planned vertical
+spacing when the reviewed followers report tracking. Mixed flight phases pause the
+comparison.
 
 **Managed Return** is the operator-facing sequential RTL action. It first
 requests Hold, then sends native PX4 RTL commands in the displayed order at the
@@ -249,7 +251,7 @@ networked flight-mode request, not a replacement for the pilot's RC takeover.
 
 ### Design persistence workflow
 
-**Save** updates the project revision. **Apply plan** updates the formation used by this GCS. A saved project formation can be reopened and edited before application.
+**Save to project** updates the project revision. **Apply to station** updates the formation used by this GCS. A saved project formation can be reopened and edited before application.
 
 Offset fields accept signed meter values. On mobile, use the normal text
 keyboard if the numeric keyboard does not expose a minus key.

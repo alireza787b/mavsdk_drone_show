@@ -4,7 +4,8 @@ import SwarmHeightAdvisory, { summarizeHeightReadings } from './SwarmHeightAdvis
 
 const now = Date.now();
 const row = (id, altitude, extra = {}) => ({ hw_id: id, altitude_m: altitude, altitude_timestamp_ms: now,
-  gps_fix_type: 3, gps_timestamp_ms: now, landed_state: 1, landed_timestamp_ms: now, planned_height_m: 0, ...extra });
+  gps_fix_type: 3, gps_timestamp_ms: now, landed_state: 1, landed_timestamp_ms: now, planned_height_m: 0,
+  follow: id === '1' ? '0' : '1', formation_phase: 'idle', ...extra });
 const warning = { threshold_m: 1, max_age_ms: 5000, samples: [row('1', 100), row('2', 105.5), row('3', 101)] };
 
 test('uses selected aircraft and read-only references, without command controls', () => {
@@ -29,17 +30,29 @@ test('stale and missing observations stay unknown', () => {
   expect(screen.queryByText('NO COMPARISON')).toBeInTheDocument();
 });
 
-test('only fresh airborne measurements use planned offsets', () => {
-  const airborne = { ...warning, samples: [row('1', 100, { landed_state: 2 }), row('2', 105.5, { landed_state: 2, planned_height_m: 5 })] };
+test('only fresh airborne measurements while tracking use planned offsets', () => {
+  const airborne = { ...warning, samples: [row('1', 100, { landed_state: 2 }), row('2', 105.5,
+    { landed_state: 2, planned_height_m: 5, formation_phase: 'tracking' })] };
   render(<SwarmHeightAdvisory warning={airborne} targetIds={['1', '2']} />);
   expect(screen.getByText('0.5 m')).toBeInTheDocument();
+});
+
+test('after takeoff, the Start review compares current heights before applying the formation offsets', () => {
+  const before = { ...warning, samples: [row('1', 100, { landed_state: 2 }), row('2', 100.1, { landed_state: 2, planned_height_m: 15 })] };
+  expect(summarizeHeightReadings(before, ['1', '2'], now)).toMatchObject({
+    active: false, comparison: 'readings', comparison_spread_m: expect.closeTo(.1, 5),
+  });
+  before.samples[1].formation_phase = 'joining';
+  expect(summarizeHeightReadings(before, ['1', '2'], now)).toMatchObject({
+    active: false, comparison_spread_m: null, transitional: true,
+  });
 });
 
 test('a grounded aircraft outside the reviewed scope does not change the in-flight comparison', () => {
   const targets = ['1', '2', '3', '4', '5'];
   const samples = targets.map((id, index) => {
     const planned_height_m = [0, 5, 15, 15, 15][index];
-    return row(id, 100 + planned_height_m + (index === 4 ? .1 : 0), { landed_state: 2, planned_height_m });
+    return row(id, 100 + planned_height_m + (index === 4 ? .1 : 0), { landed_state: 2, planned_height_m, formation_phase: 'tracking' });
   });
   const scoped = { ...warning, samples: [...samples, row('6', 85)] };
   expect(summarizeHeightReadings(scoped, targets, now)).toMatchObject({
@@ -52,7 +65,7 @@ test('missing landed-state evidence cannot turn planned spacing into a raw heigh
   const targets = ['1', '2', '3', '4', '5'];
   const samples = targets.map((id, index) => {
     const planned_height_m = [0, 5, 15, 15, 15][index];
-    return row(id, 100 + planned_height_m + (index === 4 ? .1 : 0), { landed_state: 2, planned_height_m });
+    return row(id, 100 + planned_height_m + (index === 4 ? .1 : 0), { landed_state: 2, planned_height_m, formation_phase: 'tracking' });
   });
   const aligned = { ...warning, samples };
   const missing = { ...warning, samples: samples.map(sample => sample.hw_id === '3'

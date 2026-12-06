@@ -20,19 +20,24 @@ export function summarizeHeightReadings(warning, ids, nowMs = Date.now(), receiv
   const valid = samples.filter(row => toFiniteTelemetryNumber(row.altitude_m) !== null && fresh(row.altitude_timestamp_ms));
   const phases = samples.map(row => fresh(row.landed_timestamp_ms) ? px4LandedState(row.landed_state) : 'UNDEFINED');
   const known = new Set(phases.filter(phase => ['ON_GROUND', 'IN_AIR', 'TAKING_OFF', 'LANDING'].includes(phase)));
-  const transitional = known.size > 1 || known.has('TAKING_OFF') || known.has('LANDING');
-  const phaseIncomplete = !transitional && phases.some(phase => !known.has(phase));
-  const planned = phases.length > 0 && phases.every(phase => phase === 'IN_AIR')
+  const airborne = known.size === 1 && phases.every(phase => phase === 'IN_AIR');
+  const formation = new Set(samples.filter(row => row.follow !== '0').map(row => row.formation_phase || 'unknown'));
+  const formationUnknown = airborne && formation.has('unknown');
+  const formationChanging = airborne && !formationUnknown && (formation.has('joining') || formation.size > 1);
+  const transitional = known.size > 1 || known.has('TAKING_OFF') || known.has('LANDING') || formationChanging;
+  const phaseIncomplete = !transitional && (formationUnknown || phases.some(phase => !known.has(phase)));
+  const planned = airborne && formation.size === 1 && formation.has('tracking')
     && valid.every(row => toFiniteTelemetryNumber(row.planned_height_m) !== null);
   const grounded = phases.length > 0 && phases.every(phase => phase === 'ON_GROUND');
+  const readings = grounded || (airborne && !formationUnknown && !formationChanging && !formation.has('tracking'));
   const spreadOf = values => values.length >= 2 ? Math.max(...values) - Math.min(...values) : null;
   const spread = spreadOf(valid.map(row => Number(row.altitude_m)));
   const comparisonSpread = planned
     ? spreadOf(valid.map(row => Number(row.altitude_m) - Number(row.planned_height_m)))
-    : grounded ? spread : null;
+    : readings ? spread : null;
   const active = comparisonSpread != null && warning.threshold_m != null && Number.isFinite(Number(warning.threshold_m)) && comparisonSpread > Number(warning.threshold_m);
   return { active, spread_m: spread, comparison_spread_m: comparisonSpread,
-    comparison: planned ? 'planned' : grounded ? 'readings' : null, phaseIncomplete, transitional,
+    comparison: planned ? 'planned' : readings ? 'readings' : null, phaseIncomplete, transitional,
     valid_count: valid.length, expected_count: samples.length, samples, valid, fresh, sourceNow };
 }
 
@@ -109,7 +114,7 @@ export default function SwarmHeightAdvisory({ warning, targetIds, referenceIds =
           <span>{valid.length}/{samples.length} current</span>
           <span>{gpsKnown}/{samples.length} GPS</span>
         </div>
-        <p className="swarm-height-advisory__note">AMSL estimate · {planned ? 'planned spacing applied' : summary.comparison === 'readings' ? 'ground readings' : 'comparable flight states needed'} · advisory only</p>
+        <p className="swarm-height-advisory__note">AMSL estimate · {planned ? 'planned spacing applied' : summary.comparison === 'readings' ? 'current aircraft heights' : 'comparable flight states needed'} · advisory only</p>
         <p className="swarm-height-advisory__note">Top leader: {names.get(leaderId) || `H${leaderId}`} · differences are estimates. Ground clearance unavailable.</p>
         {samples.length > 30 && <label className="swarm-height-advisory__search"><FaSearch aria-hidden="true" /><span className="swarm-visually-hidden">Find aircraft</span><input aria-label="Find aircraft" value={filter} placeholder="Find" onChange={event => { setFilter(event.target.value); setLimit(30); }} /></label>}
         <ul aria-label="Height and GPS observations">{filtered.slice(0, limit).map(row => <li key={row.hw_id}>

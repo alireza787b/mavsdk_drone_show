@@ -92,12 +92,14 @@ describe('FleetEnrollmentPage', () => {
     fireEvent.change(address, { target: { value: 'http://gcs.example:5031' } });
     expect(screen.getByRole('textbox', { name: 'Companion install command' }).value)
       .toContain("--gcs-ip 'gcs.example' --gcs-api-url 'http://gcs.example:5031'");
+    expect(screen.queryByRole('link', { name: 'Create simulator' })).toBeNull();
   });
 
-  test('SITL enrollment has no physical companion installer', () => {
+  test('SITL enrollment links to the simulator creator', () => {
     mockFetch({ candidates: [], config: [], runtimeMode: 'sitl' });
     renderPage();
     expect(screen.queryByText('Set up a companion')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Create simulator' })).toHaveAttribute('href', '/sitl-control');
   });
 
   test.each(['saved', 'missing', 'unknown'])('interrupted decision survives reload (%s)', async outcome => {

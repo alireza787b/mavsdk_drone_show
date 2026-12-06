@@ -28,7 +28,7 @@ export default function SwarmFormationSource({ onPlan, onCapture, planHref, capt
   disabled = false, captureDisabled = false }) {
   return <div className="formation-source" role="group" aria-label="Formation starting point">
     <span className="formation-source__label">Formation</span>
-    <SourceAction label="Plan formation" icon={<FaProjectDiagram />} onClick={onPlan} href={planHref}
+    <SourceAction label="Edit layout" icon={<FaProjectDiagram />} onClick={onPlan} href={planHref}
       disabled={disabled}
       help="Design and edit the formation, starting from the saved layout or your existing draft. Opening planning never resets edits or sends a flight command." />
     <SourceAction label="Capture positions" icon={<CaptureSymbol />} onClick={onCapture} href={captureHref}

@@ -1,6 +1,7 @@
 """Read-only comparison of native PX4 height samples on the same MSL datum."""
 import math
 
+from src.enums import Mission
 from src.telemetry_display import ALTITUDE_STALE_AFTER_MS
 
 HEIGHT_REVIEW_THRESHOLD_M = 1.0
@@ -58,8 +59,16 @@ def build_height_advisory(members, telemetry, now_ms):
             height = None
         gps_fix = row.get("gps_fix_type") if member["available"] else None
         absolute = ((row.get("altitude_report") or {}).get("sources") or {}).get("absolute_msl") or {}
+        running_swarm = row.get("smart_swarm_active") is True or (
+            row.get("mission") == Mission.SMART_SWARM.value and row.get("state") != 0
+        )
+        activity_known = type(row.get("smart_swarm_active")) is bool or type(row.get("mission")) is int
+        formation_phase = "unknown"
+        if member["available"] and activity_known:
+            formation_phase = "joining" if running_swarm else "idle"
         sample = {
             "hw_id": hw_id, "planned_height_m": planned[hw_id],
+            "follow": member["follow"], "formation_phase": formation_phase,
             "altitude_m": height, "altitude_timestamp_ms": None if absolute.get("timing_status") == "future" else _timestamp(row, "global_position_timestamp_ms"),
             "gps_fix_type": gps_fix, "gps_timestamp_ms": _timestamp(row, "gps_raw_timestamp_ms"),
             "rtk_fixed_observed_since_ms": row.get("rtk_fixed_observed_since_ms") if gps_fix == 6 else None,
@@ -70,15 +79,8 @@ def build_height_advisory(members, telemetry, now_ms):
         if height is not None and _current(sample["altitude_timestamp_ms"], now_ms):
             valid.append(sample)
 
-    phases = {sample["landed_state"] if _current(sample["landed_timestamp_ms"], now_ms) else None for sample in samples}
-    comparison = "planned" if phases == {2} else "readings" if phases == {1} else None
     heights = [s["altitude_m"] for s in valid]
-    compared = [s["altitude_m"] - s["planned_height_m"] for s in valid] if comparison == "planned" else heights
-    spread = max(compared) - min(compared) if comparison and len(compared) >= 2 else None
-    return {
-        "active": spread is not None and spread > HEIGHT_REVIEW_THRESHOLD_M,
-        "comparison": comparison,
-        "comparison_spread_m": round(spread, 2) if spread is not None else None,
+    advisory = {
         "spread_m": round(max(heights) - min(heights), 2) if len(heights) >= 2 else None,
         "threshold_m": HEIGHT_REVIEW_THRESHOLD_M, "max_age_ms": ALTITUDE_STALE_AFTER_MS,
         "leader_id": next((row["hw_id"] for row in members if row["follow"] == "0"), None),
@@ -86,3 +88,35 @@ def build_height_advisory(members, telemetry, now_ms):
         "valid_count": len(valid), "expected_count": len(samples), "samples": samples,
         "members": [{"hw_id": s["hw_id"], "altitude_m": round(s["altitude_m"], 2)} for s in valid],
     }
+    apply_formation_evidence(advisory, {})
+    return advisory
+
+
+def apply_formation_evidence(advisory, runtime_nodes):
+    """Use planned spacing only once the followers report tracking this formation."""
+    now_ms = advisory["observed_at_ms"]
+    samples = advisory["samples"]
+    followers = {sample["hw_id"]: sample for sample in samples if sample["follow"] != "0"}
+    for hw_id, sample in followers.items():
+        evidence = runtime_nodes.get(hw_id) or {}
+        phase = (evidence.get("report") or {}).get("phase")
+        if not evidence.get("stale", True) and phase:
+            if phase in {"tracking", "tracking_degraded"}:
+                sample["formation_phase"] = "tracking"
+            elif phase in {"ready", "active", "acquiring", "settling", "holding"}:
+                sample["formation_phase"] = "joining"
+        elif evidence.get("report") and sample["formation_phase"] == "joining":
+            sample["formation_phase"] = "unknown"
+
+    phases = {sample["landed_state"] if _current(sample["landed_timestamp_ms"], now_ms) else None for sample in samples}
+    formation = {sample["formation_phase"] for sample in followers.values()}
+    comparison = None
+    if phases == {1} or (phases == {2} and formation <= {"idle"}):
+        comparison = "readings"
+    elif phases == {2} and formation == {"tracking"}:
+        comparison = "planned"
+    values = [sample["altitude_m"] - (sample["planned_height_m"] if comparison == "planned" else 0)
+              for sample in samples if sample["altitude_m"] is not None and _current(sample["altitude_timestamp_ms"], now_ms)]
+    spread = max(values) - min(values) if comparison and len(values) >= 2 else None
+    advisory.update(active=spread is not None and spread > advisory["threshold_m"], comparison=comparison,
+                    comparison_spread_m=round(spread, 2) if spread is not None else None)

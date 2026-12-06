@@ -27,7 +27,7 @@ const initialAssignments = [
 let server;
 const renderPage = (route = '/swarm-design?tab=design') => render(<MemoryRouter initialEntries={[route]}
   future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SwarmDesign /></MemoryRouter>);
-const applyButton = () => screen.getByRole('button', { name: 'Apply plan' });
+const applyButton = () => screen.getByRole('button', { name: 'Apply to station' });
 const saveButton = () => screen.getByRole('button', { name: 'Save to project' });
 async function selectFollower() {
   fireEvent.click((await screen.findAllByRole('button', { name: 'NET-LEADER, formation position' }))[0]);
@@ -36,8 +36,8 @@ async function selectFollower() {
 async function editNorth(value = '8') { fireEvent.change(await selectFollower(), { target: { value } }); }
 async function confirmApply() {
   fireEvent.click(applyButton());
-  const dialog = await screen.findByRole('dialog', { name: 'Apply plan?' });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply plan' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Apply formation to station?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply to station' }));
 }
 
 beforeEach(() => {
@@ -129,8 +129,8 @@ test('Apply waits for confirmation and carries the loaded revision', async () =>
   renderPage(); await editNorth();
   fireEvent.click(applyButton());
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
-  const dialog = await screen.findByRole('dialog', { name: 'Apply plan?' });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply plan' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Apply formation to station?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply to station' }));
   await waitFor(() => expect(saveSwarmConfigResponse).toHaveBeenCalledTimes(1));
   expect(saveSwarmConfigResponse).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ hw_id: 2, follow: 1, offset_x: 8 })]),
     { commit: false, revision: 'revision-1', acknowledgedUnavailableIds: [] });
@@ -247,7 +247,7 @@ test('saving a formation updates only its project and leaves Apply available', a
       expect.objectContaining({hw_id:2,offset_x:9})])}), '"project-rev"'));
   await waitFor(() => expect(saveButton()).toBeDisabled());
   expect(screen.getByText('Saved',{exact:true})).toBeVisible();
-  expect(screen.getByText('Awaiting Apply')).toBeVisible();
+  expect(screen.getByText('Station update pending')).toBeVisible();
   expect(applyButton()).toBeEnabled();
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
 });
@@ -275,7 +275,7 @@ test('planning and capture do not implicitly revert the current draft', async ()
   renderPage(); await editNorth('9');
   const source = screen.getByRole('group', { name: 'Formation starting point' });
   expect(within(source).queryByRole('button', { name: /Revert/ })).not.toBeInTheDocument();
-  fireEvent.click(within(source).getByRole('button', { name: 'Plan formation' }));
+  fireEvent.click(within(source).getByRole('button', { name: 'Edit layout' }));
   expect(screen.getByRole('region', { name: 'Formation editor' })).toHaveFocus();
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(9);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

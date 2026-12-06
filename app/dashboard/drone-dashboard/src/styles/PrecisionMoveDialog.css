@@ -73,8 +73,12 @@
 .jog-plane > .jog-step { justify-self: start; }
 .jog-pad {
   display: grid;
-  grid-template: " . forward . " "left center right" " . back . " / repeat(3, minmax(0, 1fr));
+  grid-template-areas: ". forward ." "left center right" ". back .";
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: .35rem;
+  width: 100%;
+  max-width: 22rem;
+  justify-self: center;
 }
 .jog-forward { grid-area: forward; }
 .jog-back { grid-area: back; }
@@ -102,7 +106,7 @@
   cursor: pointer;
   touch-action: manipulation;
 }
-.jog-direction svg { color: var(--color-primary); font-size: 1.1rem; }
+.jog-direction svg { color: var(--color-primary); font-size: 1.2rem; }
 .jog-direction:hover:not(:disabled), .jog-direction:focus-visible { border-color: var(--color-primary); }
 .jog-direction:disabled { opacity: .55; cursor: default; }
 .jog-rail {

@@ -1,6 +1,7 @@
 # SITL Control
 
-Open **Diagnose → SITL** to manage simulators on this GCS.
+Open **Diagnose → SITL** to manage simulators on this GCS. In SITL mode,
+**Enrollment → Create simulator** opens the same controls.
 
 1. Start the GCS and sign in. Open **Diagnose → Runtime**. Under **Mode**, choose **SITL**, then select **Save + restart**. When the dashboard returns, verify the mode says **SITL**.
 2. Load the verified simulator image in the **GCS server’s SSH terminal**. Use the [public release](sitl-comprehensive.md#downloading-the-official-sitl-docker-image) or [copy an archive you already have](sitl-comprehensive.md#use-a-local-archive). Open **Diagnose → SITL** and confirm **Image ready**. Refresh if the page was already open.

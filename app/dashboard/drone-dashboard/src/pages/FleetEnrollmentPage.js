@@ -764,6 +764,7 @@ function EnrollmentQueue({ scope, runtimeMode }) {
     : candidateCounts.active > 0
       ? 'info'
       : 'success';
+  const stationMode = runtimeMode || (runtimeFilter === 'current' ? candidateResponse?.runtime_mode_filter : null);
 
   return (
     <PageShell
@@ -774,15 +775,18 @@ function EnrollmentQueue({ scope, runtimeMode }) {
       status={<StatusBadge tone={candidateError || !candidateResponse ? 'muted' : pageStatusTone}>{candidateError || !candidateResponse ? 'Queue unknown' : candidateCounts.active + ' active'}</StatusBadge>}
       actions={(
         <PageActionBar
-          primary={(
-            <ActionIconButton
+          primary={[
+            stationMode === 'sitl' && <Link key="create" className="operator-button operator-button--ghost" to="/sitl-control">
+              <FaPlus aria-hidden="true" /> Create simulator
+            </Link>,
+            <ActionIconButton key="refresh"
               icon={<FaSyncAlt />}
               label="Refresh enrollment queue"
               onClick={() => setRefreshTick((value) => value + 1)}
             >
               Refresh
-            </ActionIconButton>
-          )}
+            </ActionIconButton>,
+          ]}
           secondary={(
             <Link className="operator-button operator-button--ghost" to={requestedAircraft ? "/mission-config?drone=" + requestedAircraft : "/mission-config"}>
               Mission Config
@@ -791,7 +795,7 @@ function EnrollmentQueue({ scope, runtimeMode }) {
         />
       )}
     >
-      {(runtimeMode === 'real' || (!runtimeMode && runtimeFilter === 'current' && candidateResponse?.runtime_mode_filter === 'real')) && <CompanionSetup />}
+      {stationMode === 'real' && <CompanionSetup />}
       {requestedReplaceTarget && replacementTargetDrone ? (
         <OperatorNotice
           tone="info"

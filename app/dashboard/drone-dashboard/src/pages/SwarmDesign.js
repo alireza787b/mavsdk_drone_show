@@ -463,8 +463,8 @@ function SwarmDesign() {
     const request = { assignments: toSwarmApiPayload(workingRef.current), revision: serverSwarmRevision,
       requireInactiveHwIds: draftCapture?.hwIds || [] };
     setConfirmDialog({
-      title: 'Apply plan?', confirmLabel: 'Apply plan',
-      message: <p>Update the formation used on this station?</p>,
+      title: 'Apply formation to station?', confirmLabel: 'Apply to station',
+      message: <p>Update the formation used on this station. Aircraft can pick it up through their existing sync.</p>,
       onConfirm: () => { setConfirmDialog(null); applyFormation(request); },
     });
   };
@@ -534,73 +534,10 @@ function SwarmDesign() {
   return (
     <PageShell
       className="swarm-design-page"
-      eyebrow="Smart swarm"
       title="Smart Swarm"
-      subtitle={tab === 'operate' ? 'Live formation control.' : 'Set who follows whom and where.'}
       icon={<FaProjectDiagram />}
       docsRoute="/swarm-design"
       status={tab === 'formation' ? <StatusBadge tone={pageStatusTone}>{pageStatusLabel}</StatusBadge> : null}
-      actions={tab === 'formation' && (
-        <PageActionBar
-          className="swarm-design-actions"
-          primary={[
-            <ActionIconButton key="save-project" icon={<FaSave />} label="Save to project"
-              onClick={requestProjectSave} tone="info" aria-busy={saveOperation === 'save'}
-              disabled={saving || hasBlockingIssues || hasIncompleteInputs || !projectHasChanges}
-              data-help="Store this formation in the station project.">
-              {saveOperation === 'save' ? 'Saving…' : 'Save'}
-            </ActionIconButton>,
-            <ActionIconButton key="apply" icon={<FaCheck />} label="Apply plan"
-              onClick={confirmApply} tone="neutral" aria-busy={saveOperation === 'apply'}
-              disabled={saving || hasBlockingIssues || hasIncompleteInputs || !canUpdateSwarm || !serverSwarmRevision}
-              data-help="Apply the formation on this station. Running aircraft may observe the change.">
-              {saveOperation === 'apply' ? 'Applying…' : 'Apply plan'}
-            </ActionIconButton>,
-          ]}
-          secondary={[
-            ...(projectHasChanges && project.config.swarm.length ? [
-              <ActionIconButton key="open" icon={<FaHistory />} label="Open saved project formation"
-                onClick={loadProjectFormation} disabled={saving}>Open saved formation</ActionIconButton>,
-            ] : []),
-            <label
-              key="import"
-              className="operator-action-icon-button operator-action-icon-button--neutral operator-action-icon-button--md swarm-action-file-button"
-              aria-label="Import Smart Swarm assignments from JSON or CSV"
-              role="button"
-              tabIndex={0}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  event.currentTarget.querySelector('input[type="file"]')?.click();
-                }
-              }}
-            >
-              <span className="operator-action-icon-button__icon" aria-hidden="true"><FaUpload /></span>
-              <span className="operator-action-icon-button__text">Import</span>
-              <input type="file" accept=".json,.csv" onChange={handleImport} />
-            </label>,
-            <ActionIconButton
-              key="json"
-              icon={<FaDownload />}
-              label="Export Smart Swarm assignments as JSON"
-              onClick={handleJsonExport}
-              disabled={workingAssignments.length === 0}
-            >
-              JSON
-            </ActionIconButton>,
-            <ActionIconButton
-              key="csv"
-              icon={<FaDownload />}
-              label="Export Smart Swarm assignments as CSV"
-              onClick={handleCsvExport}
-              disabled={workingAssignments.length === 0}
-            >
-              CSV
-            </ActionIconButton>,
-          ]}
-          overflowLabel="Files"
-        />
-      )}
     >
 
       <div role="tablist" aria-label="Swarm workspace" className="swarm-workspace-tabs">
@@ -614,13 +551,73 @@ function SwarmDesign() {
       <div className="swarm-design-summary">
         <span>{viewModel.summary.totalDrones} aircraft</span>
         <span>{viewModel.summary.clusterCount} cluster{viewModel.summary.clusterCount === 1 ? '' : 's'}</span>
-        <span>{canUpdateSwarm ? 'Awaiting Apply' : 'Applied on station'}</span>
+        {projectHasChanges && <span>Project save pending</span>}
+        {serverSwarmRevision && <span>{canUpdateSwarm ? 'Station update pending' : 'Station up to date'}</span>}
         {draftCapture && <span className="swarm-capture-stamp" role="status" data-help="Frozen aircraft spacing in this browser draft. No aircraft commands sent.">
           Draft capture · {Number.isFinite(new Date(draftCapture.capturedAtMs).getTime())
             ? <time dateTime={new Date(draftCapture.capturedAtMs).toISOString()}>{new Date(draftCapture.capturedAtMs).toLocaleString()}</time>
             : 'Time unavailable'}
         </span>}
       </div>
+      <PageActionBar
+        className="swarm-design-actions"
+        primary={[
+          <ActionIconButton key="save-project" icon={<FaSave />} label="Save to project"
+            onClick={requestProjectSave} tone="info" aria-busy={saveOperation === 'save'}
+            disabled={saving || hasBlockingIssues || hasIncompleteInputs || !projectHasChanges}
+            data-help="Store this formation in the station project.">
+            {saveOperation === 'save' ? 'Saving…' : 'Save to project'}
+          </ActionIconButton>,
+          <ActionIconButton key="apply" icon={<FaCheck />} label="Apply to station"
+            onClick={confirmApply} tone="neutral" aria-busy={saveOperation === 'apply'}
+            disabled={saving || hasBlockingIssues || hasIncompleteInputs || !canUpdateSwarm || !serverSwarmRevision}
+            data-help="Apply the formation on this station. Running aircraft may observe the change.">
+            {saveOperation === 'apply' ? 'Applying…' : 'Apply to station'}
+          </ActionIconButton>,
+        ]}
+        secondary={[
+          ...(projectHasChanges && project.config.swarm.length ? [
+            <ActionIconButton key="open" icon={<FaHistory />} label="Open saved project formation"
+              onClick={loadProjectFormation} disabled={saving}>Open saved formation</ActionIconButton>,
+          ] : []),
+          <label
+            key="import"
+            className="operator-action-icon-button operator-action-icon-button--neutral operator-action-icon-button--md swarm-action-file-button"
+            aria-label="Import Smart Swarm assignments from JSON or CSV"
+            role="button"
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                event.currentTarget.querySelector('input[type="file"]')?.click();
+              }
+            }}
+          >
+            <span className="operator-action-icon-button__icon" aria-hidden="true"><FaUpload /></span>
+            <span className="operator-action-icon-button__text">Import</span>
+            <input type="file" accept=".json,.csv" onChange={handleImport} />
+          </label>,
+          <ActionIconButton
+            key="json"
+            icon={<FaDownload />}
+            label="Export Smart Swarm assignments as JSON"
+            onClick={handleJsonExport}
+            disabled={workingAssignments.length === 0}
+          >
+            JSON
+          </ActionIconButton>,
+          <ActionIconButton
+            key="csv"
+            icon={<FaDownload />}
+            label="Export Smart Swarm assignments as CSV"
+            onClick={handleCsvExport}
+            disabled={workingAssignments.length === 0}
+          >
+            CSV
+          </ActionIconButton>,
+        ]}
+        overflowLabel="Files"
+      />
       {projectError && <p role="status">{projectError} <button type="button" onClick={() => setProjectRead(value => value + 1)}>Reload project</button></p>}
       {project && workingAssignments.length > 0 && !compatibleFleet && <p role="status">Project and station aircraft differ. Review the fleet in Mission Config to save this formation.</p>}
       {draftStorageError && <p role="status">Draft recovery unavailable in this browser. Export before closing.</p>}

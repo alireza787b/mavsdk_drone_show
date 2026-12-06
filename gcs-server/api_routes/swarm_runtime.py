@@ -5,6 +5,7 @@ from src.smart_swarm_contract import SwarmStartRequest, SwarmRuntimeReport, Swar
 from src.gcs_api_routes import GCS_COMMAND_REPORT_CAPABILITY_HEADER
 from command_tracker import CommandCallbackAuthenticationError
 from smart_swarm_service import build_preview, start_cluster, resolve_start_scope
+from swarm_height_advisory import apply_formation_evidence
 from swarm_recovery_service import apply_session_recovery
 from sequential_return_service import SequentialReturnRequest
 from swarm_start_readiness import read_start_admissions, read_reference_admissions
@@ -22,6 +23,8 @@ def create_swarm_runtime_router(deps):
             if hasattr(deps, 'get_command_tracker'):
                 result['runtime_nodes'] = await deps.get_command_tracker().swarm_node_evidence(
                     [m['hw_id'] for c in result['clusters'] for m in c['members']], result['revision'])
+                for cluster in result['clusters']:
+                    apply_formation_evidence(cluster['altitude_warning'], result['runtime_nodes'])
             if check_start:
                 cluster = next((c for c in result['clusters'] if c['cluster_id'] == cluster_id), None)
                 if cluster is None:

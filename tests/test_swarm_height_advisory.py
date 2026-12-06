@@ -1,4 +1,4 @@
-from swarm_height_advisory import build_height_advisory, update_observed_rtk_fix
+from swarm_height_advisory import apply_formation_evidence, build_height_advisory, update_observed_rtk_fix
 
 NOW = 1_900_000_000_000
 
@@ -10,9 +10,12 @@ def test_height_difference_is_scoped_to_datum_and_planned_offsets():
         {"hw_id": "2", "follow": "1", "offset_z": 3, "available": True},
     ]
     states = {hw: {"position_alt": alt, "global_position_valid": True,
+                   "smart_swarm_active": False,
                    "global_position_timestamp_ms": NOW, "landed_state": 2, "landed_state_timestamp_ms": NOW}
               for hw, alt in [("1", 200), ("2", 203), ("3", 204)]}
     matched = build_height_advisory(members, states, NOW)
+    assert (matched["comparison"], matched["comparison_spread_m"]) == ("readings", 4)
+    apply_formation_evidence(matched, {hw: {"stale": False, "report": {"phase": "tracking"}} for hw in ["2", "3"]})
     assert (matched["comparison"], matched["spread_m"], matched["comparison_spread_m"], matched["active"]) == ("planned", 4, 0, False)
     states["2"]["landed_state"] = 1
     mixed = build_height_advisory(members, states, NOW)
@@ -26,6 +29,21 @@ def test_height_difference_is_scoped_to_datum_and_planned_offsets():
     missing = build_height_advisory(members, states, NOW)
     assert missing["valid_count"] == 1 and missing["expected_count"] == 3
     assert missing["comparison_spread_m"] is None and not missing["active"]
+
+
+def test_before_engaging_formation_and_during_acquisition():
+    members = [
+        {"hw_id": "1", "follow": "0", "offset_z": 0, "available": True},
+        {"hw_id": "2", "follow": "1", "offset_z": 15, "available": True},
+    ]
+    states = {hw: {"position_alt": alt, "global_position_valid": True,
+                   "smart_swarm_active": False,
+                   "global_position_timestamp_ms": NOW, "landed_state": 2, "landed_state_timestamp_ms": NOW}
+              for hw, alt in [("1", 200), ("2", 200.1)]}
+    advisory = build_height_advisory(members, states, NOW)
+    assert (advisory["comparison"], advisory["comparison_spread_m"], advisory["active"]) == ("readings", 0.1, False)
+    apply_formation_evidence(advisory, {"2": {"stale": False, "report": {"phase": "acquiring"}}})
+    assert (advisory["comparison"], advisory["comparison_spread_m"], advisory["active"]) == (None, None, False)
 
 
 def test_rtk_duration_requires_advancing_source_time_and_breaks_after_gap():
