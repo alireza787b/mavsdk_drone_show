@@ -6,6 +6,7 @@ import { ConfirmDialog } from './ui';
 import AircraftChoiceRow from './ui/AircraftChoiceRow';
 import { useCommandActivity } from '../contexts/CommandActivityContext';
 import { getBackendURL } from '../config/apiConfig';
+import { COMMAND_METADATA_BY_KEY } from '../constants/missionCatalog';
 import { fetchGcsResource, postGcsResource } from '../services/gcsApiService';
 import { createCommandIdempotencyKey, isAmbiguousSubmissionTransportFailure } from '../services/droneApiService';
 import { submitCommandWithLifecycleFeedback, trackCommandReceipt } from '../utilities/commandLifecycleFeedback';
@@ -46,6 +47,7 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
   const [snapshot, setSnapshot] = useState(null);
   const [coordination, setCoordination] = useState(null);
   const [executionDetails, setExecutionDetails] = useState({});
+  const [acknowledgments, setAcknowledgments] = useState({});
   const [busy, setBusy] = useState(false);
   const [checkingReceipt, setCheckingReceipt] = useState(false);
   const [uncertain, setUncertain] = useState(Boolean(restored));
@@ -146,6 +148,7 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
     callbacksRef.current?.[event]?.(monitor, raw);
     if (!mounted.current) return;
     setSnapshot(monitor);
+    if (raw?.acks?.details) setAcknowledgments(raw.acks.details);
     if (raw?.executions?.details) setExecutionDetails(raw.executions.details);
     const next = raw?.coordinated_takeoff || raw?.params?.coordinated_takeoff;
     if (next) setCoordination(next);
@@ -211,7 +214,10 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
   };
   const finalState = (id) => executionDetails[id]?.action_result?.final_vehicle_state;
   const allDisarmed = targets.every((id) => finalState(id)?.armed === false);
-  const progress = phase === 'aborted' ? (!terminal ? 'Cancelling' : allDisarmed ? 'Launch cancelled' : 'Check aircraft')
+  const allRejected = terminal && targets.length > 0 && !coordination?.release_at_unix_ms
+    && targets.every(id => acknowledgments[id]?.delivery_state === 'rejected');
+  const progress = allRejected ? 'Takeoff not started'
+    : phase === 'aborted' ? (!terminal ? 'Cancelling' : allDisarmed ? 'Launch cancelled' : 'Check aircraft')
     : PHASES[phase] || (checkingReceipt ? 'Checking receipt' : uncertain ? 'Receipt unconfirmed' : busy ? 'Sending'
     : terminal ? (snapshot?.outcome === 'completed' ? 'Airborne' : snapshot?.progress?.label || 'Check aircraft')
       : ['executing', 'finishing'].includes(snapshot?.progress?.stage) ? 'Taking off' : 'Checking');
@@ -245,9 +251,15 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
           const final = finalState(row.id);
           const recoveryState = final?.armed === false ? 'disarmed'
             : final?.outcome === 'held' ? 'hold_confirmed' : terminal ? 'recovery_unconfirmed' : 'checking_aircraft';
-          const status = !row.selected ? 'excluded' : inProgress ? (phase === 'aborted' ? recoveryState : execution?.state || 'checking') : row.status;
+          const ack = acknowledgments[row.id];
+          const rejected = ack?.delivery_state === 'rejected';
+          const updateMission = `mission: ${COMMAND_METADATA_BY_KEY.UPDATE_CODE.value} (`;
+          const rejectionReason = ack?.error_code === 'E203' && ack.error_detail?.includes(updateMission)
+            ? 'Software update still running' : ack?.message;
+          const status = !row.selected ? 'excluded' : inProgress
+            ? (rejected ? 'rejected' : phase === 'aborted' ? recoveryState : execution?.state || 'checking') : row.status;
           const label = !row.selected ? 'Not included' : inProgress ? (status.replaceAll('_', ' ')) : { ready: 'Ready', blocked: 'Blocked', checking: 'Checking', unavailable: 'Unavailable' }[status] || 'Checking';
-          const reason = row.selected && (inProgress ? execution?.reason : row.reason);
+          const reason = row.selected && (inProgress ? (rejected ? rejectionReason : execution?.reason) : row.reason);
           return <li key={row.id} className={`takeoff-review__aircraft--${status}`}>
             <AircraftChoiceRow id={row.id} name={row.name} detail={`H${row.id}`} checked={row.selected}
               className="takeoff-review__member" disabled={inProgress || busy}

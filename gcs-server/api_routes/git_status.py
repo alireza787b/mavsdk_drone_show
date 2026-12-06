@@ -26,6 +26,7 @@ from schemas import (
     GitStatusSnapshotResponse,
 )
 from src.managed_runtime_status import resolve_dashboard_access
+from src.sitl_control_service import SitlControlService
 
 GIT_SYNC_SCHEMA = "mds.fleet_git_sync.v1"
 
@@ -420,10 +421,19 @@ def _target_revision(deps: Any) -> tuple[str, str]:
     return str(gcs.get("branch") or ""), str(gcs.get("commit") or "")
 
 
+def _image_managed_simulators(deps: Any) -> set[str]:
+    if getattr(deps.Params, "sim_mode", False) is not True:
+        return set()
+    service = getattr(deps, "sitl_control_service", None) or SitlControlService(deps.Params)
+    return {str(instance.hw_id) for instance in service.list_instances().instances
+            if instance.state == "running" and instance.hw_id and instance.git_sync_enabled is False}
+
+
 def _target_evidence(deps: Any, targets, branch: str, commit: str) -> dict:
     with deps.data_lock_git_status:
         software = {str(hw): report for hw, report in deps.git_status_data_all_drones.items()}
     heartbeats = _safe_heartbeats(deps)
+    image_managed = _image_managed_simulators(deps)
     results = {}
     for target in targets:
         hw = target["hw_id"]
@@ -432,6 +442,8 @@ def _target_evidence(deps: Any, targets, branch: str, commit: str) -> dict:
         error_code = None
         if not presence["fresh"]:
             error_code = "offline"
+        elif hw in image_managed:
+            error_code = "simulator_image_managed"
         elif not branch or branch == "unknown" or not commits_match(commit, commit):
             error_code = "gcs_revision_unknown"
         elif (_git_row_status(report, {"commit": commit}, deps.background_services.git_report_max_age)[0] == GitStatus.UNKNOWN
@@ -441,6 +453,7 @@ def _target_evidence(deps: Any, targets, branch: str, commit: str) -> dict:
         results[hw] = {**target, "presence": presence, "ok": error_code is None, "error_code": error_code}
         if error_code:
             results[hw]["error"] = {"offline": "Aircraft offline", "version_unknown": "Version unavailable",
+                                    "simulator_image_managed": "Use SITL Control to replace the simulator image",
                                     "gcs_revision_unknown": "GCS version unavailable"}[error_code]
         else:
             results[hw].update(planned_command="UPDATE_CODE", target_branch=branch, target_commit=commit, warnings=[])

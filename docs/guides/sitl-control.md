@@ -12,6 +12,8 @@ Open **Diagnose → SITL** to manage simulators on this GCS.
 
 ### Release image and advanced operation
 
+Use the simulator image for the same MDS release as the dashboard. For a simulator created with Git sync disabled, load the matching image in SITL Control and recreate the simulator with it. The saved fleet definition stays in Mission Config. Fleet Ops directs these simulators back to SITL Control for software changes.
+
 The dashboard uses the prepared image and the station’s startup policy. By default, dashboard-managed simulators use the code and dependencies baked into the image. **Advanced setup** lets developers enable Git or dependency sync explicitly, select another image, choose an exact slot, or reconcile a range. Reconcile recreates its requested range and prunes containers outside it. Use **Add aircraft** to grow an existing fleet one simulator at a time.
 
 The first image download and verification take place on the GCS. The saved image can be used again for ordinary starts and restarts. **Images** contains local image details and release tools. **Operations** contains receipts and progress logs. **Host** contains Docker and resource details.

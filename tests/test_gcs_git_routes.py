@@ -209,6 +209,23 @@ def test_fleet_git_sync_apply_uses_live_verify_dependency_after_router_creation(
     wait.assert_awaited_once_with(deps, "cmd-git-sync")
 
 
+def test_image_managed_simulators_are_directed_to_sitl_control(monkeypatch, tmp_path):
+    deps = _make_deps(tmp_path)
+    deps.Params.sim_mode = True
+    deps.get_all_heartbeats = lambda: {"1": {"timestamp": int(time.time() * 1000), "hw_id": "1"}}
+    deps.sitl_control_service = SimpleNamespace(list_instances=lambda: SimpleNamespace(instances=[
+        SimpleNamespace(state="running", hw_id="1", git_sync_enabled=False),
+    ]))
+    monkeypatch.setenv("MDS_FLEET_OPS_MUTATION_TOKEN", "test-token")
+    app = FastAPI()
+    app.include_router(create_git_router(deps))
+    response = SyncASGITestClient(app).post(
+        "/api/v1/fleet/git-sync/dry-run", headers=MUTATION_HEADERS, json={"hw_ids": ["1"]},
+    )
+    assert response.status_code == 200
+    assert response.json()["results"]["1"]["error_code"] == "simulator_image_managed"
+
+
 def test_selected_git_sync_keeps_routing_ids_out_of_drone_command_payload(monkeypatch, tmp_path):
     deps = _make_deps(tmp_path)
     deps.get_all_heartbeats = lambda: {"1": {"timestamp": int(time.time() * 1000), "hw_id": "1"}}

@@ -208,6 +208,21 @@ test('cancelled cleanup is shown confirmed only from terminal aircraft evidence'
   expect(screen.getAllByText('disarmed')).toHaveLength(2);
 });
 
+test('reports takeoff never started when both simulators reject it during software update', async () => {
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalled());
+  const lifecycle = submitCommandWithLifecycleFeedback.mock.calls[0][1];
+  const rejection = { delivery_state: 'rejected', error_code: 'E203',
+    error_detail: 'Current state: MISSION_EXECUTING, mission: 103 (currently executing)' };
+  await act(async () => lifecycle.onTrackingComplete({ isTerminal: true, outcome: 'failed' }, {
+    coordinated_takeoff: { phase: 'aborted' }, acks: { details: { '1': rejection, '2': rejection } },
+  }));
+  expect(screen.getByText('Takeoff not started')).toBeVisible();
+  expect(screen.getAllByText('Software update still running')).toHaveLength(2);
+  expect(screen.queryByText('recovery unconfirmed')).not.toBeInTheDocument();
+});
+
 test('short native lease does not flicker review; stalled preview still expires', async () => {
   jest.useFakeTimers();
   try {

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { FaRedo, FaTimes } from 'react-icons/fa';
+import { Link } from 'react-router-dom';
 import InfoHint from '../../components/InfoHint';
 import { activeOperation } from './useFleetSync';
 
@@ -14,6 +15,7 @@ const stateLabels = {
 };
 const blockedReasons = {
   offline: 'Offline', not_online: 'Offline', stale: 'Heartbeat stale', version_unknown: 'Version unknown', gcs_revision_unknown: 'GCS version unknown',
+  simulator_image_managed: 'Uses its simulator image',
   identity_changed: 'Identity changed', verification_timeout: 'Verification timed out',
   gcs_interrupted: 'Ground station interrupted', update_unconfirmed: 'Update could not be confirmed',
 };
@@ -76,6 +78,7 @@ export default function FleetSyncProgress({ sync }) {
     {sync.error && <p role="alert">{sync.error}</p>}
     {readError && <p role="status">Status unavailable. {readError?.response?.status === 404 ? 'This operation is no longer on this ground station.' : 'Waiting for the ground station.'}</p>}
     {needsFollowUp && <p className="fleet-caution">Check aircraft software before trying again.</p>}
+    {rows.some(row => row.error_code === 'simulator_image_managed') && <p>Update these simulators in <Link to="/sitl-control">SITL Control</Link>.</p>}
     {reviewing && <p className="fleet-sync-revision">Target <code>{operation.target_commit?.slice(0, 12) || 'Unknown'}</code> · {operation.target_branch || 'Unknown branch'}</p>}
     {issues.length > 0 && <ProgressTargets key={operation.operation_id + '-issues'} rows={issues} label="Aircraft needing review" />}
     {remaining.length > 0 && <details key={operation.operation_id} className="fleet-sync-review" open={reviewing || undefined}>
