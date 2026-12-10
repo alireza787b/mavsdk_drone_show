@@ -76,9 +76,13 @@ is drawn only when a fresh heartbeat actually reports it, not as inferred radio
 range, packet-delivery rate or end-to-end latency. A clock replaces stale signal;
 unknown strength is marked with a question mark rather than zero bars.
 
-A brief refresh/link failure immediately ages the underlying evidence and may
-show a neutral clock or unknown flight state; it does not immediately create a
-large warning. Routine link attention requires three seconds of persistence,
+A brief refresh/link failure immediately ages the underlying evidence. During
+the three-second display grace, the previous flight phase can remain visible
+with **Last known · reconnecting** in the inspector. Missing GNSS, altitude and
+battery reports can retain their last measured values for up to three seconds
+from the sample time, marked **last known**. Local altitude uses one decimal.
+New receiver observations, native flight-state changes and urgent conditions
+appear immediately. Routine link attention requires three seconds of persistence,
 then two seconds of stable recovery to clear. Already-offline evidence, native
 PX4 conditions and urgent battery alerts are not delayed. Raw facts remain in
 aircraft details throughout. These presentation delays do not extend the

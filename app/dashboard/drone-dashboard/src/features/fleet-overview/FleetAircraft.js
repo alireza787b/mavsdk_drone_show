@@ -82,7 +82,7 @@ function altitudeText(altitude) {
 }
 
 function altitudeSourceText(sample, label = '') {
-  return sample?.value == null ? 'Unavailable' : `${sample.value} m${label ? ` ${label}` : ''}${sample.stale ? ' · last known' : ''}`;
+  return sample?.value == null ? 'Unavailable' : `${sample.value.toFixed(1)} m${label ? ` ${label}` : ''}${sample.stale ? ' · last known' : ''}`;
 }
 
 function compactAltitude(altitude) {
@@ -177,7 +177,7 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore }) {
       <header><div><small>AIRCRAFT · H{item.id}{item.raw.pos_id != null ? ` · P${item.raw.pos_id}` : ''}</small><h2 id="fleet-inspector-title">{item.label}</h2></div>
         <button type="button" onClick={onClose} aria-label="Close aircraft details"><FaTimes /></button></header>
       <div className="fleet-inspector__state"><AircraftSymbol item={presentation} /><div><strong>{presentation.flightState === 'Unknown' ? 'Flight state unknown' : presentation.flightState}</strong>
-        <p>{presentation.current ? 'Live telemetry' : `${item.runtime.label} · current flight state unavailable`}</p></div></div>
+        <p>{item.current ? 'Live telemetry' : item.presentation ? 'Last known · reconnecting' : `${item.runtime.label} · current flight state unavailable`}</p></div></div>
       {item.lastKnown && !item.presentation && <p className="fleet-inline-warning">Measurements below are last known, not current.</p>}
       {!!detailedIssues.length && <section aria-label="Aircraft alerts"><h3 className="fleet-inspector__alert-title">Aircraft alerts <small>{detailedIssues.length}</small></h3>
         <ul className="fleet-inspector__issues">{detailedIssues.map((issue) => <li className={`tone-${issue.tone}`} key={issue.key}><FaExclamationTriangle aria-hidden="true" />{issue.label}</li>)}</ul></section>}

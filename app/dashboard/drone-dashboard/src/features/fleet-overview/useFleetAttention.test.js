@@ -1,3 +1,4 @@
+import { buildFleetViewModel } from './fleetViewModel';
 import { act, renderHook } from '@testing-library/react';
 import useFleetAttention, { fleetAttentionSnapshot } from './useFleetAttention';
 
@@ -78,7 +79,7 @@ test('brief telemetry gaps retain card presentation while raw state and new nati
   const missing = step(normal, [link, critical], 1000);
   const item = missing.model.aircraft[0];
   expect(item.current).toBe(false);
-  expect(item.presentation.current).toBe(true);
+  expect(item.presentation.current).toBe(false);
   expect(item.presentation.issues).toEqual([critical]);
   expect(step(missing, [link], 4000).model.aircraft[0].presentation).toBeNull();
 });
@@ -93,4 +94,77 @@ test('brief loss does not flicker the visible airborne count while raw aircraft 
   expect(brief.model.aircraft[0].flightState).toBe('Unknown');
   const sustained = fleetAttentionSnapshot(brief.state, lost, resources(NOW + 4000));
   expect(sustained.model.summary.airborne).toBe(0);
+});
+
+const measuredModel = (extra = {}, now = NOW) => buildFleetViewModel([{
+  hw_id:'1', ip:'192.0.2.1', update_time:now/1000, telemetry_available:true,
+  heartbeat_last_seen:now, is_armed:true, landed_state:2, flight_mode:0x03040000,
+  gps_fix_type:6, gps_raw_timestamp_ms:now, satellites_visible:18,
+  battery_remaining_percent:80, battery_voltage:16, position_alt:120.1,
+  global_position_timestamp_ms:now, global_position_valid:true, ...extra,
+}], {nowMs:now});
+const measuredStep = (previous, extra = {}, elapsed = 0) => fleetAttentionSnapshot(
+  previous?.state, measuredModel(extra,NOW+elapsed), resources(NOW+elapsed));
+
+test('brief missing source reports retain dated measurements and expire without renewing the sample', () => {
+  const normal=measuredStep(null);
+  const absent={gps_raw_timestamp_ms:0, gps_fix_type:null, position_alt:null};
+  const brief=measuredStep(normal,absent,1000);
+  const item=brief.model.aircraft[0];
+  expect(item.gps.label).toBe('Unknown');
+  expect(item.presentation.gps).toMatchObject({label:'RTK fixed',current:false,stale:true});
+  expect(item.presentation.altitude).toMatchObject({value:120.1,current:false,stale:true});
+  expect(measuredStep(brief,absent,3000).model.aircraft[0].presentation).toBeNull();
+  expect(measuredStep(brief,{},2000).model.aircraft[0].presentation).toBeNull();
+});
+
+test('observed GNSS loss, urgent faults and an unknown flight state are presented immediately', () => {
+  const normal=measuredStep(null);
+  const measured=measuredStep(normal,{gps_fix_type:0,landed_state:null,
+    preflight_blockers:[{message:'Motor fault'}]},1000).model.aircraft[0];
+  expect(measured.gps.label).toBe('No GPS');
+  expect(measured.flightState).toBe('Unknown');
+  expect(measured.issues).toContainEqual(expect.objectContaining({label:'Motor fault',tone:'danger'}));
+  expect(measured.presentation).toBeNull();
+});
+
+test('a retained aircraft view labels cached measurements while keeping the observed runtime and arming', () => {
+  const normal=measuredStep(null);
+  const brief=measuredStep(normal,{telemetry_available:false},1000).model.aircraft[0];
+  expect(brief.presentation.current).toBe(false);
+  expect(brief.presentation.gps.stale).toBe(true);
+  expect(brief.presentation.armed).toBeNull();
+  expect(brief.presentation.runtime).toBe(brief.runtime);
+  expect(brief.presentation.availability).toBe(brief.availability);
+});
+
+test('replacement source and backwards clock cannot inherit another observation cache', () => {
+  const normal=measuredStep(null);
+  const missing={telemetry_available:false,ip:'192.0.2.2'};
+  expect(measuredStep(normal,missing,1000).model.aircraft[0].presentation).toBeNull();
+  expect(measuredStep(normal,{telemetry_available:false},-1).model.aircraft[0].presentation).toBeNull();
+});
+
+test('measurement expiry cannot resurrect a live value inside the longer link-attention window', () => {
+  const normal=measuredStep(null);
+  const absent={telemetry_available:false,gps_raw_timestamp_ms:0,gps_fix_type:null,
+    position_alt:null,battery_voltage:0,battery_remaining_percent:null};
+  const brief=measuredStep(normal,absent,1000);
+  expect(brief.model.aircraft[0].presentation.altitude.trustedForMap).toBe(false);
+  const expired=measuredStep(brief,absent,3100).model.aircraft[0];
+  expect(expired.linkAttention).toBe('pending');
+  expect(expired.presentation.altitude.value).toBeNull();
+  expect(expired.presentation.gps.label).toBe('Unknown');
+  expect(expired.presentation.battery.available).toBe(false);
+  expect(expired.presentation.readiness.status).toBe('unknown');
+});
+
+test('a presentation tick cannot renew the source sample used for brief retention', () => {
+  const normal=measuredStep(null);
+  const unchanged={gps_raw_timestamp_ms:NOW,global_position_timestamp_ms:NOW};
+  const ticked=measuredStep(normal,unchanged,5000);
+  const absent={gps_raw_timestamp_ms:0,gps_fix_type:null,position_alt:null};
+  const missing=measuredStep(ticked,absent,6000).model.aircraft[0];
+  expect(missing.presentation).toBeNull();
+  expect(missing.gps.label).toBe('Unknown');
 });

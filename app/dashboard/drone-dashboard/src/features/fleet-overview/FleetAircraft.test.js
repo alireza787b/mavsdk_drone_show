@@ -223,7 +223,7 @@ test('a home-only observation is unavailable in the common elevation instrument'
   expect(screen.getByLabelText('Altitude: Unknown')).toBeInTheDocument();
 });
 
-test.each([0, -2.5, 7.25])('inspector displays PX4 local altitude %s without common elevation and ages the cached sample', (value) => {
+test.each([[0, '0.0'], [-2.54, '-2.5'], [7.256789, '7.3']])('inspector displays PX4 local altitude %s without common elevation and ages the cached sample', (value, expected) => {
   const data = { __runtimeClock: { receivedAtMs: NOW, referenceNowMs: NOW }, altitude_report: {
     sources: { local_ned: { value_m: value, valid: true, fresh: true, age_ms: 1000, timing_status: 'known', label: 'LCL' } },
   } };
@@ -231,19 +231,19 @@ test.each([0, -2.5, 7.25])('inspector displays PX4 local altitude %s without com
   const { rerender } = render(<MemoryRouter><AircraftInspector {...props} /></MemoryRouter>);
   const fact = label => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
   expect(fact('Altitude')).toHaveTextContent('Unknown');
-  expect(fact('Local altitude (LCL)')).toHaveTextContent(`${value} m LCL`);
+  expect(fact('Local altitude (LCL)')).toHaveTextContent(`${expected} m LCL`);
   expect(fact('Local altitude (LCL)')).not.toHaveTextContent('last known');
   expect(fact('Ground clearance')).toHaveTextContent('Unavailable');
   rerender(<MemoryRouter><AircraftInspector {...props} item={aircraft(data, NOW + 2500)} /></MemoryRouter>);
-  expect(fact('Local altitude (LCL)')).toHaveTextContent(`${value} m LCL · last known`);
+  expect(fact('Local altitude (LCL)')).toHaveTextContent(`${expected} m LCL · last known`);
   rerender(<MemoryRouter><AircraftInspector {...props} item={aircraft({ altitude_report: { sources: {} } })} /></MemoryRouter>);
   expect(fact('Local altitude (LCL)')).toHaveTextContent('Unavailable');
 });
 
 test.each([
-  [{ fresh: false }, '2 m LCL · last known'],
-  [{ timing_status: 'future', age_ms: null }, '2 m LCL · last known'],
-  [{ timing_status: 'unknown', age_ms: null }, '2 m LCL · last known'],
+  [{ fresh: false }, '2.0 m LCL · last known'],
+  [{ timing_status: 'future', age_ms: null }, '2.0 m LCL · last known'],
+  [{ timing_status: 'unknown', age_ms: null }, '2.0 m LCL · last known'],
   [{ valid: false }, 'Unavailable'],
   [{ value_m: null }, 'Unavailable'],
   [{ value_m: false }, 'Unavailable'],
@@ -254,7 +254,7 @@ test.each([
   } } });
   render(<MemoryRouter><AircraftInspector item={model} onClose={jest.fn()} onAction={jest.fn()} onMove={jest.fn()} /></MemoryRouter>);
   expect(screen.getByText('Local altitude (LCL)', { selector: 'dt' }).nextElementSibling).toHaveTextContent(expected);
-  expect(screen.getByText('BARO', { selector: 'dt' }).nextElementSibling).toHaveTextContent('20 m · last known');
+  expect(screen.getByText('BARO', { selector: 'dt' }).nextElementSibling).toHaveTextContent('20.0 m · last known');
   expect(screen.queryByText(/at last report/)).not.toBeInTheDocument();
   expect(screen.queryByText('LCL', { selector: 'dt' })).not.toBeInTheDocument();
 });
@@ -265,7 +265,8 @@ test('inspection retains routine state in the display grace while native mode an
   const current = aircraft({ telemetry_available: false, flight_mode: 0x06040000 }, NOW + 1000);
   current.presentation = prior;
   render(<MemoryRouter><AircraftInspector item={current} onClose={jest.fn()} onAction={jest.fn()} onMove={jest.fn()} /></MemoryRouter>);
-  expect(screen.getByText('Live telemetry')).toBeInTheDocument();
+  expect(screen.getByText('Last known · reconnecting')).toBeInTheDocument();
+  expect(screen.queryByText('Live telemetry')).not.toBeInTheDocument();
   expect(screen.getByText('Airborne', { selector: 'strong' })).toBeInTheDocument();
   expect(screen.getByText('Telemetry age', { selector: 'dt' }).nextElementSibling).toHaveTextContent('1s ago');
   expect(screen.getByText('Flight mode', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Land');

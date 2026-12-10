@@ -3,7 +3,8 @@ import { createFleetAlertsState, fleetAlertsReducer } from './FleetAlertsContext
 
 const now = 1900000000000;
 const policy = { height_review_threshold_m: 1, height_sample_max_age_ms: 3000 };
-const row = (hw_id, position_alt) => ({ hw_id, position_alt, global_position_valid: true, global_position_timestamp_ms: now });
+const row = (hw_id, position_alt) => ({ hw_id, position_alt, global_position_valid: true,
+  global_position_timestamp_ms: now, landed_state: 1, landed_state_timestamp_ms: now });
 const clusters = heightReviewClusters([{ hw_id: '200', follow: '199', offset_z: 3 }, { hw_id: '199', follow: '0' }]);
 
 test('a saved formation at the end of a large roster has one review that expires with its source', () => {

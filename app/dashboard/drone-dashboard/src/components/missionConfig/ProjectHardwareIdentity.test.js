@@ -82,8 +82,9 @@ it('confirms the exact identity and changes the saved row, links and URL togethe
     ...base, schema_version: 2, fleet: [{ ...alpha, hw_id: 7 }, bravo],
     swarm: [{ hw_id: '7', follow: '0' }, { ...base.swarm[1], follow: '7' }],
   }, '"rev-1"');
-  expect(renamed).toHaveAttribute('aria-expanded', 'true');
+  expect(renamed).toHaveAttribute('aria-expanded', 'false');
   expect(renamed).toHaveFocus();
+  fireEvent.click(renamed);
   expect(screen.getByRole('link', { name: 'Enrollment' })).toHaveAttribute('href', '/fleet-enrollment?aircraft=7');
   expect(screen.getByTestId('location')).toHaveTextContent('?drone=7&view=compact');
 });
