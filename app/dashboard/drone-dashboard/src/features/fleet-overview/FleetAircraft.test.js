@@ -7,10 +7,10 @@ import { DRONE_MISSION_TYPES } from '../../constants/droneConstants';
 
 const NOW = 1780000000000;
 const aircraft = (extra = {}, now = NOW) => buildAircraftViewModel({
-  hw_id: '7', pos_id: '3', callsign: 'Scout', update_time: NOW / 1000, telemetry_available: true,
+  preflight_last_update: NOW, hw_id: '7', pos_id: '3', callsign: 'Scout', update_time: NOW / 1000, telemetry_available: true,
   heartbeat_last_seen: NOW / 1000, heartbeat_network_info: { wifi: { signal_strength_percent: 72 } },
   is_armed: false, landed_state: 1, flight_mode: 0x03040000, mission: DRONE_MISSION_TYPES.SMART_SWARM,
-  battery_remaining_percent: 80, battery_voltage: 16.1, position_alt: 1200,
+  battery_remaining_percent: 80, battery_voltage: 16.1, battery_timestamp_ms: NOW, position_alt: 1200,
   gps_fix_type: 6, gps_raw_timestamp_ms: NOW, satellites_visible: 18, ...extra,
 }, now);
 
@@ -76,7 +76,7 @@ test('state has one anchor and instruments keep one comparison order', () => {
   expect(container.querySelector('.fleet-aircraft__issue')).toBeNull();
   const inspect = screen.getByRole('button', { name: 'Inspect Scout · H7' });
   const description = document.getElementById(inspect.getAttribute('aria-describedby'));
-  expect(description).toHaveTextContent('Preflight: Ready');
+  expect(description).toHaveTextContent('PX4 report unavailable');
   expect(description).toHaveClass('fleet-visually-hidden');
 });
 
@@ -139,36 +139,40 @@ test('stale network details clearly mark the cached transport without a cached s
   expect(screen.queryByText('72%')).not.toBeInTheDocument();
 });
 
-test('ground readiness and initialization use distinct truthful aircraft badges', () => {
+test('the PX4 border stays unconfirmed while the link badge shows initialization', () => {
   const view = tile(aircraft({ readiness_status: 'ready' }));
-  expect(screen.getByLabelText('Preflight ready')).toHaveAttribute('data-status', 'ready');
+  expect(view.container.querySelector('article')).toHaveAttribute('data-px4-arming', 'unconfirmed');
   view.rerender(<AircraftTile {...view.props} item={aircraft({
     node_boot_status: { phase: 'starting_mds', status: 'running', timestamp: NOW },
   }, NOW + 20000)} />);
   expect(screen.getByLabelText('Initializing')).toHaveAttribute('data-status', 'initializing');
-  expect(screen.queryByLabelText('Preflight ready')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Telemetry clear')).not.toBeInTheDocument();
   expect(screen.getByText('Flight state unknown')).toBeInTheDocument();
 });
 
 test('stale-link and prioritized alert badges open inspection without changing targets', () => {
   const item = aircraft({
+    readiness_status: 'warning',
     heartbeat_last_seen: (NOW - 20000) / 1000,
     preflight_blockers: [{ message: 'Heading estimate not stable' }],
     preflight_warnings: [{ message: 'Battery check required' }],
   });
   const { props } = tile(item);
   expect(screen.getByLabelText('Heartbeat stale')).toHaveAttribute('data-status', 'stale');
-  const alert = screen.getByLabelText('Warning: 2 aircraft conditions');
-  expect(alert).toHaveClass('tone-danger');
+  const alert = screen.getByLabelText('Caution: 2 aircraft conditions');
+  expect(alert).toHaveClass('tone-warning');
   fireEvent.click(alert);
   expect(props.onInspect).toHaveBeenCalledWith('7');
-  expect(screen.getByText('Heading estimate not stable')).toBeInTheDocument();
+  expect(props.onToggle).not.toHaveBeenCalled();
+  expect(screen.queryByText('MDS observation: Heading estimate not stable')).not.toBeInTheDocument();
+  render(<MemoryRouter><AircraftInspector item={item} onClose={jest.fn()} onAction={jest.fn()} onMove={jest.fn()} /></MemoryRouter>);
+  expect(screen.getByText('MDS observation: Heading estimate not stable')).toBeInTheDocument();
 });
 
 test('caution is distinguished by shape/label, and an airborne vehicle never gains a ground-ready badge', () => {
   tile(aircraft({ landed_state: 2, readiness_status: 'ready', preflight_warnings: [{ message: 'Check link' }] }));
   expect(screen.getByLabelText('Caution: 1 aircraft conditions')).toHaveClass('tone-warning');
-  expect(screen.queryByLabelText('Preflight ready')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Telemetry clear')).not.toBeInTheDocument();
   expect(screen.getByText('Airborne')).toBeInTheDocument();
 });
 
@@ -176,7 +180,7 @@ test('loss of evidence overrides an old initializing/ready report without invent
   tile(aircraft({ readiness_status: 'ready', node_boot_status: { phase: 'starting_mds', status: 'running', timestamp: NOW } }, NOW + 50000));
   expect(screen.getByLabelText('Link lost')).toHaveAttribute('data-status', 'lost');
   expect(screen.queryByLabelText('Initializing')).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('Preflight ready')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Telemetry clear')).not.toBeInTheDocument();
   expect(screen.getByText('Flight state unknown')).toBeInTheDocument();
 });
 
@@ -216,6 +220,42 @@ test('inspector uses current model identity for every action and retains decoded
   expect(props.onAction).toHaveBeenLastCalledWith('TAKE_OFF', updated);
   fireEvent.click(inspector.getByRole('button', { name: 'More' }));
   expect(props.onMore).toHaveBeenLastCalledWith(updated);
+});
+
+test.each([
+  [true, NOW + 5000, 0x03040000, 'allowed', 'PX4 can arm · Hold'],
+  [false, NOW + 5000, 0x03040000, 'denied', 'PX4 cannot arm · Hold'],
+  [true, NOW, 0x03040000, 'unconfirmed', 'PX4 report unavailable'],
+  [true, NOW + 5000, 0x02040000, 'unconfirmed', 'PX4 report unavailable'],
+])('the Overview border represents the applicable PX4 permission (%s, %s, %s)',
+  (canArm, expiresAt, mode, border, label) => {
+    const { container } = tile(aircraft({
+      readiness_status: 'ready',
+      px4_arming_report: { source: 'px4_events', mode: 'Hold', custom_mode: mode,
+        can_arm: canArm, revision: 'a'.repeat(24), expires_at_gcs_ms: expiresAt },
+    }));
+    expect(container.querySelector('article')).toHaveAttribute('data-px4-arming', border);
+    expect(screen.getByRole('button', { name: 'Inspect Scout · H7' })).toHaveAttribute('title', label);
+    expect(container.querySelector('.px4-arming-badge')).not.toBeInTheDocument();
+  });
+
+test('the Overview border is unconfirmed rather than denied when there is no PX4 report', () => {
+  const { container } = tile(aircraft({ readiness_status: 'ready' }));
+  expect(container.querySelector('article')).toHaveAttribute('data-px4-arming', 'unconfirmed');
+  expect(screen.getByRole('button', { name: 'Inspect Scout · H7' })).toHaveAttribute('title', 'PX4 report unavailable');
+});
+
+test('missing battery and an observed state 0 remain distinct from a PX4 denial in Details', () => {
+  const item = aircraft({ battery_voltage: 0, battery_remaining_percent: null, battery_timestamp_ms: 0,
+    system_status: 0, heartbeat_timestamp_ms: NOW });
+  render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <AircraftTile item={item} onInspect={jest.fn()} onToggle={jest.fn()} />
+    <AircraftInspector item={item} onClose={jest.fn()} />
+  </MemoryRouter>);
+  expect(screen.getByTitle('Battery unavailable')).toHaveTextContent('—');
+  expect(screen.queryByText('0%')).not.toBeInTheDocument();
+  expect(screen.getByText('0 · Flight controller status unknown').closest('details')).toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'PX4 arming report' })).getByText('PX4 report unavailable')).toBeInTheDocument();
 });
 
 test('a home-only observation is unavailable in the common elevation instrument', () => {

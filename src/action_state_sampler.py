@@ -14,11 +14,12 @@ from src.async_stream_utils import managed_async_stream
 
 
 class ActionStateSampler:
-    def __init__(self, drone, required_fields=("armed", "landed_state", "absolute_altitude_m")):
+    def __init__(self, drone, required_fields=("armed", "landed_state", "absolute_altitude_m"), *, optional_fields=()):
         self.drone = drone
         self.required_fields = tuple(required_fields)
+        sampled_fields = set(self.required_fields).union(optional_fields)
         self.specs = {name: spec for name, spec in vehicle_state_stream_specs(drone).items()
-            if name in self.required_fields}
+                      if name in sampled_fields}
         self.tracker = SafetyEvidenceTracker()
         self.values = {}
         self.tasks = []
@@ -70,11 +71,17 @@ class ActionStateSampler:
                     self.boot_reset |= self.tracker.record_source_boot_time(name, boot_time)
                     self.values[name] = (spec.normalize(sample), int(time.time()*1000), time.monotonic(), source_time, boot_time)
                     self.changed.set()
-            self.error = f"Native {name} subscription ended"
+            if name in self.required_fields:
+                self.error = f"Native {name} subscription ended"
+            else:
+                self.values.pop(name, None)
         except asyncio.CancelledError:
             raise
         except Exception:
-            self.error = f"Native {name} subscription failed"
+            if name in self.required_fields:
+                self.error = f"Native {name} subscription failed"
+            else:
+                self.values.pop(name, None)
         finally:
             self.changed.set()
 

@@ -48,11 +48,6 @@ def calculate_takeoff_tracking_timeout(*, params=Params) -> int:
         )
     except (TypeError, ValueError):
         arm_attempts = 3
-    arm_health_sec = _non_negative_param(
-        params,
-        "OFFBOARD_ARM_HEALTH_TIMEOUT_SEC",
-        15.0,
-    )
     arm_action_sec = max(
         1.0,
         _non_negative_param(params, "OFFBOARD_ARM_ACTION_TIMEOUT_SEC", 15.0),
@@ -62,8 +57,9 @@ def calculate_takeoff_tracking_timeout(*, params=Params) -> int:
         "OFFBOARD_ARM_RETRY_DELAY_SEC",
         2.0,
     )
+    arm_diagnostic_sec = _non_negative_param(params, "OFFBOARD_ARM_DENIAL_DIAGNOSTIC_SEC", 0.25)
     arm_budget_sec = (
-        arm_attempts * (arm_health_sec + arm_action_sec)
+        arm_attempts * (ACTION_STATE_OBSERVATION_TIMEOUT_SEC + arm_action_sec + arm_diagnostic_sec)
         + max(0, arm_attempts - 1) * arm_retry_delay_sec
     )
 
@@ -79,7 +75,6 @@ def calculate_takeoff_tracking_timeout(*, params=Params) -> int:
                 "ACTION_VEHICLE_CONNECTION_TIMEOUT_SEC",
                 10.0,
             ),
-            _non_negative_param(params, "TAKEOFF_PREFLIGHT_TIMEOUT_SEC", 30.0),
             ACTION_STATE_OBSERVATION_TIMEOUT_SEC,
             arm_budget_sec,
             _non_negative_param(

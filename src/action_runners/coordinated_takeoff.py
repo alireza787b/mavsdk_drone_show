@@ -15,11 +15,12 @@ from src.gcs_api_routes import GCS_COMMAND_REPORT_CAPABILITY_HEADER
 from src.gcs_auth_client import gcs_auth_headers
 from src.params import Params
 
+INDEPENDENT_TAKEOFF_ENV = "MDS_INDEPENDENT_TAKEOFF"
 TAKEOFF_CONTEXT_FD_ENV = "MDS_TAKEOFF_CONTEXT_FD"
 
 
 def _failure(message):
-    return ActionSafetyError(code="COORDINATED_TAKEOFF_ABORTED", phase="armed_barrier", message=message)
+    return ActionSafetyError(code="COORDINATED_TAKEOFF_ABORTED", phase="armed_barrier", message=f"Coordination: {message}")
 
 
 def load_takeoff_coordinator():

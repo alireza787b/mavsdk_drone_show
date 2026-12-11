@@ -1,8 +1,9 @@
 import React, { memo, useEffect, useId, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { FaExclamationTriangle, FaExclamationCircle, FaCheck, FaHourglassHalf, FaRegClock, FaUnlink, FaInfoCircle, FaTimes, FaBatteryHalf, FaArrowsAltV, FaSatellite, FaBroadcastTower, FaRoute, FaQuestionCircle, FaWifi, FaEthernet, FaUsb } from 'react-icons/fa';
+import { FaExclamationTriangle, FaExclamationCircle, FaHourglassHalf, FaRegClock, FaUnlink, FaInfoCircle, FaTimes, FaBatteryHalf, FaArrowsAltV, FaSatellite, FaBroadcastTower, FaRoute, FaQuestionCircle, FaWifi, FaEthernet, FaUsb } from 'react-icons/fa';
 import { DRONE_MISSION_TYPES } from '../../constants/droneConstants';
 import { normalizeRuntimeIp } from '../../utilities/missionIdentityUtils';
+import { Px4ArmingDetails, useCurrentPx4Verdict } from '../../components/ui/Px4ArmingStatus';
 import { BatteryGauge, WifiStrength } from './FleetStatusInstruments';
 
 export function AircraftSymbol({ item }) {
@@ -33,8 +34,7 @@ function AircraftPortrait({ item }) {
       ? { key: 'stale', Icon: FaRegClock, label: 'Heartbeat stale', tone: item.linkAttention === 'pending' ? 'muted' : 'warning' }
       : !item.current && item.availability.available
           ? { key: 'delayed', Icon: FaRegClock, label: 'Flight telemetry unavailable', tone: item.linkAttention === 'pending' ? 'muted' : 'warning' }
-          : item.current && item.flightState === 'Grounded' && item.readiness.status === 'ready'
-            ? { key: 'ready', Icon: FaCheck, label: 'Preflight ready', tone: 'good' } : null;
+          : null;
   const StatusIcon = status?.Icon;
   return <span className="fleet-aircraft__portrait" data-state={item.flightState.toLowerCase()}>
     <svg className="fleet-aircraft__schematic" viewBox="0 0 96 80" aria-hidden="true">
@@ -99,19 +99,24 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
   const observation = item;
   item = item.presentation || item;
   const hintId = useId();
+  const verdict = useCurrentPx4Verdict(item.preflight);
+  const armingLabel = verdict ? `${verdict.label} · ${verdict.mode}` : 'PX4 report unavailable';
   const issue = item.issues[0];
   const networkDetails = item.network.current ? ` · ${item.network.label}${item.network.percent !== null ? ` ${Math.round(item.network.percent)}%` : item.network.type === 'wifi' ? ' · signal unavailable' : ''}` : '';
   const linkText = `${heartbeatText(item.availability)}${networkDetails}`;
   const networkHelp = `${item.availability.label} heartbeat${networkDetails}${item.network.ssid ? ` · SSID ${item.network.ssid}${item.network.stale ? ' (last known)' : ''}` : ''}${item.network.interface ? ` · ${item.network.interface}` : ''}`;
-  const batteryHelp = `${item.battery.text}${item.battery.stale ? ' · Last known' : ''} · ${item.battery.label || ''}`;
+  const batteryHelp = item.battery.available
+    ? `${item.battery.text}${item.battery.stale ? ' · Last known' : ''} · ${item.battery.label}`
+    : 'Battery unavailable';
   return <article className={`fleet-aircraft ${list ? 'fleet-aircraft--row' : ''} ${selected ? 'is-selected' : ''} ${inspected ? 'is-inspected' : ''} ${item.availability.stale || item.availability.label === 'Offline' ? 'is-stale' : ''}`}
-    data-aircraft-id={item.id} data-current={observation.current} data-observed-availability={observation.availability.label.toLowerCase()} data-flight-state={item.flightState.toLowerCase()} data-readiness={item.readiness.status} data-availability={item.availability.label.toLowerCase()} data-link-attention={item.linkAttention}>
+    data-aircraft-id={item.id} data-current={observation.current} data-observed-availability={observation.availability.label.toLowerCase()} data-flight-state={item.flightState.toLowerCase()} data-readiness={item.readiness.status} data-availability={item.availability.label.toLowerCase()} data-link-attention={item.linkAttention}
+    data-px4-arming={verdict ? (verdict.can_arm ? 'allowed' : 'denied') : 'unconfirmed'}>
     <label className="fleet-aircraft__recipient" title={`${selected ? 'Remove from' : 'Add to'} command recipients`}>
       <input type="checkbox" checked={selected} disabled={selectionDisabled}
         aria-label={`Include ${item.label} (H${item.id})`} onChange={() => onToggle(item.id)} />
       {selected && <span className="fleet-visually-hidden" aria-label={`Command recipient: ${item.label} · H${item.id}`}>Included</span>}
     </label>
-    <button type="button" className="fleet-aircraft__inspect" onClick={() => onInspect(item.id)} aria-label={`Inspect ${item.label} · H${item.id}`}
+    <button type="button" className="fleet-aircraft__inspect" title={armingLabel} onClick={() => onInspect(item.id)} aria-label={`Inspect ${item.label} · H${item.id}`}
       aria-describedby={hintId}>
       <span className="fleet-aircraft__identity"><span><strong title={item.label}>{item.label}</strong><small>H{item.id}{item.identity.posId ? ` · P${item.identity.posId}` : ''}</small></span>
         <FaInfoCircle className="fleet-aircraft__info" aria-hidden="true" /></span>
@@ -122,8 +127,6 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
           <small className="fleet-aircraft__mode" data-stale={item.flightMode.stale}
             aria-label={`Flight mode: ${item.flightMode.label}${item.flightMode.stale ? ', Last known' : ''}`}>
             {item.flightMode.label}</small>
-          {item.flightState === 'Grounded' && <small className={`fleet-aircraft__readiness is-${item.readiness.status}`}>
-            {item.readiness.status === 'warning' ? 'Check' : item.readiness.label}</small>}
           {item.mission.known && item.mission.value !== DRONE_MISSION_TYPES.NONE && <Metric kind="mission" label="Mission" value={item.mission.label} stale={item.mission.stale} />}
         </span>
       </span>
@@ -140,13 +143,10 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
         <Metric kind="battery" label="Battery" value={item.battery.text}
           stale={item.battery.stale} tone={item.battery.current ? item.battery.tone : 'muted'} help={batteryHelp}><BatteryGauge battery={item.battery} /></Metric>
       </span>
-      {issue && <span className={`fleet-aircraft__issue tone-${issue.tone}`}>
-        <FaExclamationTriangle aria-hidden="true" /><span>{issue.label}</span>{item.issues.length > 1 && <small>+{item.issues.length - 1}</small>}
-      </span>}
       <span id={hintId} className="fleet-aircraft__focus-help fleet-visually-hidden">
         {item.flightState}. Flight mode: {item.flightMode.label}{item.flightMode.stale ? ', last known' : ''}.
-        {item.flightState === 'Grounded' ? ` Preflight: ${item.readiness.label}.` : ''}
-        {issue ? ` ${issue.label}.` : ''} Battery: {batteryHelp}. Link: {networkHelp}.
+        {` ${armingLabel}.`}
+        {issue ? ` ${issue.label}.` : ''} {item.battery.available ? `Battery: ${batteryHelp}` : batteryHelp}. Link: {networkHelp}.
       </span>
     </button>
   </article>;
@@ -156,7 +156,7 @@ const MISSION_ROUTES = { [DRONE_MISSION_TYPES.DRONE_SHOW_FROM_CSV]: '/drone-show
   [DRONE_MISSION_TYPES.SMART_SWARM]: '/swarm-design', [DRONE_MISSION_TYPES.CUSTOM_CSV_DRONE_SHOW]: '/custom-show',
   [DRONE_MISSION_TYPES.SWARM_TRAJECTORY]: '/swarm-trajectory', [DRONE_MISSION_TYPES.QUICKSCOUT]: '/quickscout' };
 
-export function AircraftInspector({ item, onClose, onMove, onAction, onMore }) {
+export function AircraftInspector({ item, onClose, onMove, onAction, onMore, refreshTelemetry }) {
   const dialog = useRef(null);
   const NetworkIcon = NETWORK_ICONS[item.network.type] || FaBroadcastTower;
   useEffect(() => {
@@ -181,11 +181,14 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore }) {
       {item.lastKnown && !item.presentation && <p className="fleet-inline-warning">Measurements below are last known, not current.</p>}
       {!!detailedIssues.length && <section aria-label="Aircraft alerts"><h3 className="fleet-inspector__alert-title">Aircraft alerts <small>{detailedIssues.length}</small></h3>
         <ul className="fleet-inspector__issues">{detailedIssues.map((issue) => <li className={`tone-${issue.tone}`} key={issue.key}><FaExclamationTriangle aria-hidden="true" />{issue.label}</li>)}</ul></section>}
+      <section className="fleet-inspector__px4" aria-label="PX4 arming report">
+        <Px4ArmingDetails hwId={item.id} verdict={item.preflight} refresh={refreshTelemetry} />
+      </section>
       <dl className="fleet-inspector__facts">
         <dt>Configured IP</dt><dd><code>{normalizeRuntimeIp(item.raw.ip) || 'Unknown'}</code></dd>
         <dt>Telemetry age</dt><dd>{item.runtime.telemetryAgeSec == null ? 'Never seen' : `${item.runtime.telemetryAgeSec}s ago`}</dd>
         <dt>Arming</dt><dd>{item.armed === null ? 'Unknown' : item.armed ? 'Armed' : 'Disarmed'}</dd>
-        <dt>Battery</dt><dd>{item.battery.text}{item.battery.stale ? ' · last known' : ''}</dd>
+        <dt>Battery</dt><dd>{item.battery.available ? item.battery.text : 'Battery unavailable'}{item.battery.stale ? ' · last known' : ''}</dd>
         <dt>Altitude</dt><dd title={item.altitude.value != null ? altitudeReference(item.altitude) : undefined}>{altitudeText(item.altitude)}{item.altitude.stale ? ' · last known' : ''}</dd>
         <dt>Own-home height (REL)</dt><dd title="Relative to this aircraft’s PX4 home, not ground clearance">{item.altitudeSources.relative_home?.reference_status === 'verified'
           ? altitudeSourceText(item.altitudeSources.relative_home, 'REL') : 'Reference unknown'}</dd>
@@ -196,7 +199,6 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore }) {
         <dt>Position</dt><dd>{item.position.latitude == null ? 'Unavailable' : `${item.position.latitude.toFixed(6)}, ${item.position.longitude.toFixed(6)}${item.position.stale ? ' · last known' : ''}`}</dd>
         <dt>Flight mode</dt><dd>{item.flightMode.label}{item.flightMode.stale ? ' · last known' : ''}</dd>
         <dt>Mission</dt><dd>{item.mission.label}{item.mission.stale ? ' · last known' : ''}</dd>
-        <dt>Readiness</dt><dd>{item.readiness.label}</dd>
         <dt>Network</dt><dd title={item.network.interface || undefined}><NetworkIcon aria-hidden="true" />{' '}{item.network.label}{item.network.percent !== null ? ` · ${Math.round(item.network.percent)}%` : ''}{item.network.stale ? ' · last known' : ''}</dd>
         {item.network.ssid && <><dt>SSID</dt><dd>{item.network.ssid}{item.network.stale ? ' · last known' : ''}</dd></>}
       </dl>
@@ -222,7 +224,9 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore }) {
         <dt>Link evidence</dt><dd>{item.runtime.tooltip}</dd>
         <dt>Battery source</dt><dd>{item.battery.help}</dd>
         <dt>Flight mode code</dt><dd>{item.raw.flight_mode == null ? 'Unknown' : String(item.raw.flight_mode)}</dd>
-        <dt>Readiness detail</dt><dd>{item.readiness.summary || 'Unknown'}</dd>
+        <dt>Flight controller status code</dt><dd>{item.systemStatusCode === 0
+          ? '0 · Flight controller status unknown' : item.systemStatusCode ?? 'Unavailable'}</dd>
+        <dt>MDS observation</dt><dd>{item.readiness.summary || 'Unknown'}</dd>
         <dt>Companion</dt><dd><Link to="/fleet-ops" onClick={onClose}>Fleet operations →</Link></dd>
       </dl></details>
     </div>

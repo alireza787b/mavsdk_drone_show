@@ -471,14 +471,18 @@ async def test_failed_all_target_launch_barrier_sends_zero_command_posts():
             },
         }
 
-    deps, tracker, coordinator = _submission_deps(preparation=blocked_preparation)
+    deps, tracker, coordinator = _submission_deps(
+        preparation=blocked_preparation,
+        fleet_config=[dict(hw_id=str(i), pos_id=i, ip="127.0.0.1") for i in (1, 2)],
+    )
     await coordinator.start()
     response = await submit_tracked_command(
         deps,
         SubmitCommandRequest(
             mission_type=Mission.TAKE_OFF.value,
             trigger_time=0,
-            target_drone_ids=["1"],
+            target_drone_ids=["1", "2"],
+            takeoff_mode="coordinated",
             idempotency_key="blocked-barrier",
         ),
     )

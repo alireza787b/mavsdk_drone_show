@@ -20,7 +20,7 @@ def test_telemetry_has_ids_requires_full_selected_fleet():
     assert _telemetry_has_ids({"1": {}, "3": {}}, [1, 2, 3]) is False
 
 
-def test_idle_baseline_requires_recent_heartbeat_ready_idle_and_disarmed():
+def test_idle_baseline_requires_recent_heartbeat_and_disarmed_idle_state():
     row = {
         "update_time": 1774290000,
         "is_ready_to_arm": True,
@@ -35,7 +35,8 @@ def test_idle_baseline_requires_recent_heartbeat_ready_idle_and_disarmed():
     assert _is_idle_baseline_row(row) is True
     assert _is_idle_baseline_row({**row, "heartbeat_last_seen": None}) is False
     assert _is_idle_baseline_row({**row, "heartbeat_last_seen": int((time.time() - 60) * 1000)}) is False
-    assert _is_idle_baseline_row({**row, "is_ready_to_arm": False}) is False
+    assert _is_idle_baseline_row({**row, "is_ready_to_arm": False}) is True
+    assert _is_idle_baseline_row({**row, "is_armed": None}) is False
     assert _is_idle_baseline_row({**row, "is_armed": True}) is False
 
 

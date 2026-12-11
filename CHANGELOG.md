@@ -9,6 +9,17 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Reconcile native PX4 arming reports, advisory-only observations, bounded Smart
+  Swarm startup and independent/group Takeoff across the release lines. An
+  expired readiness observation returns an unavailable result rather than an
+  HTTP error; decoded reports retain their FC-clock age. Native link resets
+  clear the cached navigation origin. Rejected initial trajectory admission
+  does not send cleanup commands without control ownership.
+- Software review excludes locally managed MAVLink configuration drift and
+  keeps unknown software separate from a differing revision. Capture shows
+  draft geometry, command activity links to its logs, and reopened Managed
+  Return receipts retain the original result without sending another request.
+
 - Document routine MDS mission control, confirmed cancellation before planned RC handover, and independent urgent pilot takeover; retain the unresolved native race and acceptance limits.
 
 - Observed follower takeover immediately stops primed and active SDK senders. Durable node command identities prevent re-execution after restart; Managed Return retains its request through navigation and reports zero-RTL failures per aircraft. Native pilot retention against an already-transmitted mode request remains unverified for flight and requires PX4 integration review.

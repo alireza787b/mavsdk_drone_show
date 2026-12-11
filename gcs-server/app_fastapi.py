@@ -66,6 +66,7 @@ from command_execution_policy import (
 )
 from command_timeout_policy import estimate_command_tracking_timeout_ms
 from fleet_rpc import FleetRPCService
+from src.px4_preflight_telemetry import REPORT_KEYS
 from config import (
     get_gcs_git_report, load_config, save_config,
     load_swarm, save_swarm, validate_and_process_config, get_all_drone_positions
@@ -389,6 +390,8 @@ class BackgroundServices:
                         error_message=error, existing=existing,
                     )
                 )
+                if data is None and existing.get('ip') == ip:
+                    telemetry_data_all_drones[hw_id]['_px4_preflight_cache'] = existing.get('_px4_preflight_cache', {})
                 telemetry_data_all_drones[hw_id]['_observation_endpoint'] = ip if data is not None else previous_endpoint
                 now_ms = time.time_ns() // 1_000_000
                 if data is not None:
@@ -624,6 +627,7 @@ def _ensure_position_quality_fields(record: Dict[str, Any], now_ms: int) -> Dict
         valid_global = _has_valid_global_position(record)
 
     record["global_position_valid"] = valid_global
+    # A fresh telemetry packet does not establish when its cached position was sampled.
     record.setdefault("global_position_timestamp_ms", 0)
     global_ts = _normalize_update_time_ms(record.get("global_position_timestamp_ms"))
     record["global_position_age_ms"] = now_ms - global_ts if global_ts is not None and global_ts <= now_ms else None
@@ -786,6 +790,9 @@ def _build_background_telemetry_record(hw_id: Any, ip: str, data: Dict[str, Any]
 
     record = {
         **data,
+        **dict.fromkeys(REPORT_KEYS),
+        "px4_report_epoch": None,
+        "px4_node_monotonic_ms": None,
         "hw_id": str(data.get("hw_id", normalized_hw_id)),
         "ip": data.get("ip", ip),
         "telemetry_available": data.get("telemetry_available", True),
@@ -943,7 +950,7 @@ app.add_middleware(
     # With credentials, browsers treat '*' as a literal header name, not a
     # wildcard. Expose the metadata used by freshness and bounded exports.
     expose_headers=[
-        "X-MDS-Server-Time", "Content-Disposition", "Content-Length",
+        "X-MDS-Server-Time", "X-MDS-Server-Monotonic", "Content-Disposition", "Content-Length",
         "X-MDS-Export-Records", "X-MDS-Export-Skipped", "X-MDS-Export-Scope",
     ],
     max_age=3600,

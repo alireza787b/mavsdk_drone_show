@@ -39,7 +39,7 @@ function SwarmDiagramNode({ member: currentMember, status: currentStatus, observ
   return <li className={depth ? 'swarm-diagram__branch' : 'swarm-diagram__root'}
         style={{ '--swarm-depth': Math.min(depth, 5) }}>
         <button type="button" className={`swarm-diagram__node ${selected ? 'is-selected' : ''}`}
-          aria-pressed={selected} aria-describedby={[heightDescriptionId, linkDescriptionId].filter(Boolean).join(' ') || undefined} aria-label={`${memberLabel(member)}${dirty ? ', unsaved changes' : ''}`}
+          aria-pressed={selected} aria-describedby={[heightDescriptionId, linkDescriptionId, statusDescriptionId].filter(Boolean).join(' ') || undefined} aria-label={`${memberLabel(member)}${dirty ? ', unsaved changes' : ''}`}
           onClick={() => onSelect(id)}>
           <span className="swarm-diagram__identity"><strong>{memberLabel(member)}</strong>
             <span>{leader ? 'Leader' : relay ? 'Follower · relay' : 'Follower'}{dirty && <span aria-label="Unsaved changes"> *</span>}</span>

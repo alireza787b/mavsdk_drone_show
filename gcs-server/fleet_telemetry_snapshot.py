@@ -5,21 +5,33 @@ import time
 
 from src.telemetry_display import refresh_altitude_report
 
+from src.px4_preflight_telemetry import REPORT_KEYS
+from px4_preflight_relay import monotonic_ms
+
 from presence import build_presence_snapshot, resolve_presence_thresholds
 
 
 def fleet_telemetry_snapshot(deps):
     lock = getattr(deps, 'telemetry_lock', None)
     if lock is None:
-        lock = getattr(deps, 'data_lock', None)
+        lock = getattr(deps, 'telemetry_lock', None) or getattr(deps, 'data_lock', None)
     with lock if lock is not None else nullcontext():
         rows = {key: dict(value or {}) for key, value in deps.telemetry_data_all_drones.items()}
     # Never nest the heartbeat lock inside the telemetry lock.
     getter = getattr(deps, 'get_all_heartbeats', None)
     heartbeats = getter() if callable(getter) else {}
     now_ms = time.time_ns() // 1_000_000
+    now_mono = monotonic_ms()
     for key, row in rows.items():
         row.pop('_observation_endpoint', None)
+        cache = row.pop('_px4_preflight_cache', {})
+        for report_key in REPORT_KEYS:
+            item = cache.get(report_key)
+            if not item and report_key not in row:
+                continue
+            remaining = item[0] - now_mono if item else 0
+            row[report_key] = {**item[1], 'expires_at_gcs_ms': now_ms + remaining,
+                               'expires_at_gcs_monotonic_ms': item[0]} if remaining > 0 else None
         if isinstance(row.get('altitude_report'), dict):
             row['altitude_report'] = refresh_altitude_report(row['altitude_report'], now_ms)
             row['altitude_display_m'] = row['altitude_report']['display_m']

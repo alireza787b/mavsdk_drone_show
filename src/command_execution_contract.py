@@ -74,6 +74,10 @@ def mission_requires_launch_armability_probe(mission: Mission | None) -> bool:
     return resolve_mission_type(mission) in LAUNCH_ARMABILITY_MISSIONS
 
 
+def independent_takeoff(mission: Mission | int | None, takeoff_mode: str | None) -> bool:
+    return resolve_mission_type(mission) is Mission.TAKE_OFF and takeoff_mode == "independent"
+
+
 def mission_requires_ground_start(mission: Mission | None) -> bool:
     return resolve_mission_type(mission) in GROUND_START_MISSIONS
 

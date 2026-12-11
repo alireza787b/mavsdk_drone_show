@@ -55,3 +55,17 @@ def test_busy_airborne_reference_is_not_restarted_or_treated_as_a_start_target()
     ({'state':2,'mission':Mission.TAKE_OFF.value},'waiting')])
 def test_reference_never_bypasses_airborne_freshness_or_native_recovery(overrides,status):
     assert evaluate_smart_swarm_start_admission(aircraft(**overrides), max_age_sec=15, now_ms=10001, reference=True).status == status
+
+
+@pytest.mark.parametrize("state,status", [
+    ({"heartbeat_timestamp_ms": 0}, "ready"),
+    ({"custom_mode": 0}, "ready"),
+    ({"is_armed": False}, "blocked"),
+    ({"heartbeat_timestamp_ms": 0, "custom_mode": (4 << 16) | (5 << 24)}, "blocked"),
+    ({"state": State.MISSION_EXECUTING.value, "mission": Mission.DRONE_SHOW_FROM_CSV.value}, "blocked"),
+])
+def test_operator_acceptance_only_relaxes_readiness_evidence(state, status):
+    decision = evaluate_smart_swarm_start_admission(
+        aircraft(**state), max_age_sec=15, now_ms=10001, accept_advisories=True,
+    )
+    assert decision.status == status

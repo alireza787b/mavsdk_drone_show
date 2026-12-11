@@ -1,38 +1,183 @@
-.takeoff-review { min-width:0; color:var(--color-text-primary); }
-.takeoff-review .takeoff-review__height { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1rem; }
-.takeoff-review__height > span { display:flex; align-items:center; gap:.5rem; }
-.takeoff-review__height input { box-sizing:border-box; width:100px; min-height:40px; border:1px solid var(--color-border-secondary); border-radius:0; padding:.5rem; background:var(--color-bg-secondary); color:var(--color-text-primary); font:inherit; }
-.takeoff-review input[type=checkbox] { appearance:auto; width:18px !important; min-width:18px !important; height:18px !important; min-height:18px !important; margin:0; accent-color:var(--color-primary); }
-.takeoff-review__selection { display:flex; justify-content:space-between; align-items:center; gap:.75rem; min-height:40px; font-size:.82rem; color:var(--color-text-secondary); }
-.takeoff-review__bulk { display:flex; gap:.8rem; }
-.takeoff-review__bulk button { min-height:44px; padding:0 .25rem; border:0; border-radius:0; background:transparent; color:var(--color-text-primary); font:inherit; cursor:pointer; }
-.takeoff-review__bulk button:disabled { color:var(--color-text-secondary); cursor:default; }
-.takeoff-review__launch { border:0; padding:0; margin:1rem 0 0; min-width:0; }
-.takeoff-review__launch legend { padding:0; margin-bottom:.5rem; font-size:.85rem; font-weight:600; }
-.takeoff-review__modes { display:grid; grid-template-columns:1fr 1fr; }
-.takeoff-review .takeoff-review__modes label { position:relative; display:flex; align-items:center; justify-content:center; min-height:44px; margin:0; padding:.25rem; border:1px solid var(--color-border-secondary); font-size:.85rem; cursor:pointer; }
-.takeoff-review__modes label + label { border-left:0; }
-.takeoff-review__modes input { position:absolute; opacity:0; width:1px; height:1px; }
-.takeoff-review__modes label:has(input:checked) { background:var(--color-bg-secondary); box-shadow:inset 0 -3px var(--color-text-primary); font-weight:600; }
-.takeoff-review__modes label:has(input:focus-visible),.takeoff-review__bulk button:focus-visible { outline:2px solid var(--color-primary); outline-offset:3px; }
-.takeoff-review__launch p,.takeoff-review__summary { margin:.5rem 0; color:var(--color-text-secondary); font-size:.8rem; }
-.takeoff-review .takeoff-review__member { display:flex; align-items:center; gap:.6rem; min-width:0; min-height:40px; margin:0; cursor:pointer; }
-.takeoff-review__member strong { color:var(--color-text-primary); }
-.takeoff-review__aircraft { list-style:none; padding:0; margin:0; max-height:45dvh; overflow-y:auto; border-top:1px solid var(--color-border-primary); }
-.takeoff-review__aircraft li { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:1rem; padding:.75rem 0; border-bottom:1px solid var(--color-border-primary); }
-.takeoff-review__aircraft strong,.takeoff-review__aircraft li > span { display:flex; flex-direction:column; gap:.25rem; min-width:0; overflow-wrap:anywhere; }
-.takeoff-review__aircraft small { color:var(--color-text-secondary); font-size:.76rem; font-weight:400; }
-.takeoff-review__aircraft b { font-size:.85rem; font-weight:500; text-transform:capitalize; color:var(--color-warning-text); }
-.takeoff-review__aircraft--ready b,.takeoff-review__aircraft--airborne b { color:var(--color-success-text); }
-.takeoff-review__aircraft--blocked b,.takeoff-review__aircraft--failed b { color:var(--color-danger-text); }
-.takeoff-review__aircraft--excluded { background:var(--color-bg-secondary); }
-.takeoff-review__aircraft--excluded .takeoff-review__member strong,.takeoff-review__aircraft--excluded b { color:var(--color-text-secondary); }
-.takeoff-review__member:has(input:disabled) { cursor:default; }
-.takeoff-review__progress { margin-bottom:1rem; font-weight:600; }
-.takeoff-review > [role=alert] { color:var(--color-danger-text); font-size:.85rem; }
-.takeoff-review > [role=status]:not(.takeoff-review__progress) { font-size:.85rem; }
-.takeoff-review > button { margin-top:.75rem; }
-@media(max-width:480px) { .takeoff-review__height input { font-size:16px; } .takeoff-review__aircraft li { gap:.5rem; } }
+.operator-confirm-dialog__panel:has(.takeoff-review, .swarm-ops__confirmation) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+.operator-confirm-dialog__panel:has(.takeoff-review, .swarm-ops__confirmation) .operator-confirm-dialog__message {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.operator-confirm-dialog__panel:has(.takeoff-review, .swarm-ops__confirmation) .operator-confirm-dialog__close {
+  width: 44px;
+  height: 44px;
+}
+
+.operator-confirm-dialog__panel:has(.takeoff-review, .swarm-ops__confirmation) .operator-confirm-dialog__actions {
+  align-items: stretch;
+}
+.operator-console .operator-confirm-dialog__panel:has(.takeoff-review, .swarm-ops__confirmation) .operator-button--primary:disabled {
+  opacity: 1;
+  background: var(--color-bg-secondary);
+  border-color: var(--color-border-primary);
+  color: var(--color-text-secondary);
+}
+
+.takeoff-review { min-width: 0; color: var(--color-text-primary); }
+.takeoff-review__settings {
+  display: grid;
+  gap: var(--spacing-md);
+}
+.takeoff-review .takeoff-review__height {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  margin: 0;
+  font-weight: 600;
+}
+.takeoff-review__height > span { display: inline-flex; align-items: center; gap: .5rem; }
+.takeoff-review__height > span:last-child { flex: 0 1 5.75rem; font-weight: 400; }
+.takeoff-review__height input {
+  box-sizing: border-box;
+  max-width: 5rem;
+  min-height: 44px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: var(--console-corner);
+  padding: var(--spacing-sm);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+.takeoff-review__launch { min-width: 0; margin: 0; padding: 0; border: 0; }
+.takeoff-review__launch legend { padding: 0; margin-bottom: .35rem; font-weight: 600; }
+.takeoff-review__modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-md);
+  border-block-end: 1px solid var(--color-border-primary);
+}
+.takeoff-review .takeoff-review__modes label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-height: 44px;
+  margin: 0;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-block-end: 2px solid transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.takeoff-review__modes input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.takeoff-review__settings svg { flex-shrink: 0; }
+.takeoff-review__modes label:has(input:checked) {
+  border-block-end-color: var(--color-primary);
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+}
+.takeoff-review__modes label:has(input:focus-visible),
+.takeoff-review__bulk button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.takeoff-review__launch p,
+.takeoff-review__summary { margin: .4rem 0 0; color: var(--color-text-secondary); font-size: .8rem; }
+
+.takeoff-review__selection {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0 .65rem;
+  margin-top: .65rem;
+}
+.takeoff-review__selection strong { display: flex; align-items: center; gap: .45rem; }
+.takeoff-review__selection small { font-weight: 400; color: var(--color-text-secondary); }
+.takeoff-review__bulk { display: flex; gap: .25rem; margin-inline-start: auto; }
+.takeoff-review .takeoff-review__recheck,
+.takeoff-review__bulk button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  min-height: 44px;
+  padding: 0 .4rem;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: .82rem;
+  cursor: pointer;
+}
+.takeoff-review__bulk button:disabled { opacity: .57; cursor: default; }
+.takeoff-review .takeoff-review__recheck:hover,
+.takeoff-review__bulk button:enabled:hover { background: var(--operator-control-background-hover); }
+
+.takeoff-review__aircraft,
+.operator-console .operator-confirm-dialog__message .takeoff-review__aircraft {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.takeoff-review__aircraft > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto;
+  align-items: center;
+  gap: .35rem .75rem;
+  padding-block: var(--spacing-xs);
+  border-block-start: 1px solid var(--color-border-primary);
+}
+.operator-console .operator-confirm-dialog__message .takeoff-review__aircraft > li { margin: 0; }
+.takeoff-review .takeoff-review__member.aircraft-choice-row {
+  gap: .6rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: .2rem .05rem;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+.takeoff-review .takeoff-review__member input { flex: 0 0 18px; width: 18px; height: 18px; min-height: 18px; }
+.takeoff-review__member:has(input:disabled) { cursor: default; }
+.takeoff-review__row-status { min-width: 0; color: var(--color-text-secondary); }
+.takeoff-review__row-status b {
+  display: flex;
+  align-items: baseline;
+  gap: .35rem;
+  font-size: .84rem;
+  font-weight: 550;
+  line-height: 1.25;
+}
+.takeoff-review__row-status b svg { flex-shrink: 0; }
+.takeoff-review__row-status small { margin-top: .2rem; font-size: .75rem; line-height: 1.35; }
+.takeoff-review__aircraft--airborne b { color: var(--color-success-text); }
+.takeoff-review__aircraft--blocked b,
+.takeoff-review__aircraft--failed b { color: var(--color-danger-text); }
+.takeoff-review__aircraft--excluded .takeoff-review__member strong { color: var(--color-text-secondary); }
+.takeoff-review__report {
+  grid-column: 1 / -1;
+  margin-block-end: var(--spacing-sm);
+  padding-inline-start: var(--spacing-md);
+  border-inline-start: 2px solid var(--color-border-secondary);
+}
+.takeoff-review__progress { font-weight: 600; }
+.takeoff-review [role=alert] { margin: .3rem 0; color: var(--color-danger-text); }
+.takeoff-review > [role=status]:not(.takeoff-review__progress) { font-size: .85rem; }
+
+@media (max-width: 520px) {
+  .operator-confirm-dialog__panel:has(.takeoff-review, .swarm-ops__confirmation) { max-height: 91dvh; }
+  .operator-confirm-dialog__panel:has(.takeoff-review, .swarm-ops__confirmation)
+    :is(.operator-confirm-dialog__message, .operator-confirm-dialog__header, .operator-confirm-dialog__actions) { padding: .65rem; }
+  .operator-confirm-dialog__message .takeoff-review__height input { font-size: 16px; }
+  .takeoff-review__aircraft > li { column-gap: var(--spacing-sm); }
+  .takeoff-review__row-status b { font-size: .77rem; }
+}
+@media (max-width: 360px) {
+  .takeoff-review__selection { gap: 0 .25rem; }
+  .takeoff-review__bulk { gap: 0; }
+  .takeoff-review__selection strong { gap: .25rem; }
+  .takeoff-review .takeoff-review__recheck,
+  .takeoff-review__bulk button { padding-inline: .25rem; font-size: .75rem; }
+  .takeoff-review .takeoff-review__member.aircraft-choice-row { gap: .35rem; }
+  .takeoff-review__aircraft .operator-review-trigger { padding-inline: .4rem; gap: .3rem; }
+}
 
 .takeoff-review__announcement {
   position: absolute;

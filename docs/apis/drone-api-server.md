@@ -29,6 +29,27 @@ commit-time installation; replaying the same recovery does not create a new
 flight intent. State telemetry exposes PX4 `landed_state`, its timestamp and
 age; home-relative altitude is not a substitute for landed state.
 
+Aircraft state can carry `px4_arming_report` for the displayed mode and
+`px4_takeoff_arming_report` for PX4 Takeoff. The companion's existing local
+MAVLink listener reads the firmware's Events definitions and receives native
+check summaries. A completed report provides the mode, arm permission, and
+reasons. Its validity is capped at eight seconds, including the report's age
+against the bound FC boot clock, allowing one missed refresh. Disconnects, reboot, Events
+synchronization loss, and inapplicable mode or armed state clear the observation.
+
+On the shared GCS fleet feed, reports carry a compact verdict and reasons
+revision. Details reads the corresponding cached reasons from
+`GET /api/v1/fleet/aircraft/{hw_id}/px4-arming-report?revision=…`.
+The local observer uses MAVLink sender identity 244/190 for report and
+read-only metadata requests. The managed MAVLink route must carry MAVLink 2
+and allow reply traffic from the bound PX4 component.
+
+On Overview the card border is green when PX4 permits arming in the displayed
+mode. A red border means explicit current denial; a neutral border means
+arming permission is unconfirmed. Details shows the
+native denial and reasons if known, or “PX4 report unavailable” if missing or
+inapplicable. Green applies only to arming in that mode.
+
 The Drone API Server is a high-performance FastAPI-based server that runs on each drone, providing both HTTP REST endpoints and WebSocket streaming for real-time telemetry. It handles communication with the Ground Control Station (GCS) and serves drone state information, commands, and configuration data.
 
 ## API Evolution Note
@@ -166,10 +187,11 @@ http://drone-ip:7070/openapi.json
   "readiness_summary": "Ready to fly",
   "readiness_checks": [
     {
-      "id": "px4",
-      "label": "PX4 arming report",
+      "id": "gps",
+      "label": "GPS quality",
       "ready": true,
-      "detail": "No active PX4 preflight blockers"
+      "detail": "GPS fix 3, HDOP 0.80",
+      "source": "mds_observation"
     }
   ],
   "preflight_blockers": [],
@@ -193,11 +215,11 @@ http://drone-ip:7070/openapi.json
 **Recommended For:** GCS polling, validator tooling, and direct operator diagnostics
 
 Readiness fields:
-- `is_ready_to_arm` remains the simple compatibility boolean.
+- `is_ready_to_arm` is a compatibility boolean for the MDS telemetry observations. Use the native arm result for PX4 arming decisions.
 - `smart_swarm_start_admission` is a read-only node decision shared with
   Smart Swarm command admission: `hw_id`, `status` (`ready`, `waiting`,
   `blocked`, `unknown`), `reason_code`, `message`, `observed_at_ms`,
-  `valid_for_ms`, and optional `error_code`. It reflects action ownership and
+  `valid_for_ms`, `source` (`mds_observation` or `coordination`), and optional `detail` and `error_code`. The decision reflects action ownership and
   existing fresh airborne evidence, not a reservation or proof of engagement.
   HTTP and WebSocket state snapshots expose the same field. Missing fields
   from older nodes are unknown to a Start review, not implicitly ready.
@@ -207,8 +229,7 @@ Readiness fields:
   `scoped_start_supported=true`; older nodes default unsupported for selected
   Start requiring references. `smart_swarm_active` and `follow_mode` expose the
   current live role for source-chain verification, not a second formation plan.
-- `readiness_status` and `readiness_summary` are the operator-facing verdict.
-- `preflight_blockers`, `preflight_warnings`, and `status_messages` surface live PX4 preflight feedback and recent `STATUSTEXT` messages.
+- `readiness_status`, `readiness_summary`, and `preflight_warnings` describe MDS telemetry observations. The node publishes recent PX4 `STATUSTEXT` in `status_messages`.
 - `gps_raw_valid` is raw GPS evidence from `GPS_RAW_INT`; it does not prove the drone has a usable mappable position.
 - `gps_raw_altitude_m` is raw GPS altitude above MSL from `GPS_RAW_INT`. It can be shown as an altitude fallback while map placement remains unavailable.
 - `global_position_valid` is true only after PX4 publishes a finite, non-zero `GLOBAL_POSITION_INT` coordinate. If GPS reports a fix but global position is not valid, keep map placement and `distance_to_home_m` unavailable.
@@ -263,7 +284,23 @@ Preferred mission encoding:
   direct integrations send the canonical snake_case contract.
 - GCS-to-drone traffic should stay on numeric mission codes for consistency.
 
-Action safety and interruption contract:
+Launch admission and arming
+
+- The live armability endpoint retains its legacy response shape.
+  `observation.launch_admission` carries the operation decision used by
+  command-bound preparation and commit. `observation.findings` carries
+  advisory diagnostics independently. `ready` mirrors operation admission
+  and has a bounded lease. Fresh disarmed and on-ground proof is required
+  for Independent/Coordinated Takeoff and Swarm Trajectory. Independent
+  Takeoff uses direct command submission; the aircraft checks native ground
+  state before arming and before Takeoff, then verifies its outcome.
+  The optional `include_px4_report=true` query returns the latest decoded
+  native Events report, or a null report if none is available.
+- The arm RPC supplies the current PX4 result. A native denial reports
+  `ARM_COMMAND_DENIED` with source `px4`. An unknown acknowledgement
+  reports `ARM_ACK_UNAVAILABLE` and is not retried automatically.
+
+Action safety and interruption contract
 
 - Takeoff, Hold, Arm/Disarm Ground Test, and the live-armability probe use one
   connection-bound safety snapshot. Each field reports local receipt age and,
@@ -288,6 +325,9 @@ Action safety and interruption contract:
 
 **Endpoint:** `GET /api/v1/navigation/home`
 
+QuickScout uses `?require_px4=true` to acquire the actual home altitude for
+waypoint conversion. The endpoint returns HTTP 404 until a PX4 home is available.
+
 **Description:** Get drone home position
 
 **Response:**
@@ -307,6 +347,11 @@ Action safety and interruption contract:
 **Endpoint:** `GET /api/v1/navigation/global-origin`
 
 **Description:** Get GPS global origin from autopilot
+
+`timestamp` is the companion receipt time of the cached native origin, never
+the HTTP read time. Legacy caches without a receipt use `0` (unknown age).
+An observed FC reboot, lost native heartbeat or listener reset clears the cache;
+the endpoint returns 404 until a new origin arrives.
 
 **Response:**
 ```json

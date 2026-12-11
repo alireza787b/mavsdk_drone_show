@@ -456,7 +456,6 @@ class Params:
     PX4_PARAMETER_OPERATION_MAX_BYTES = _safe_int(os.environ.get("MDS_PX4_PARAMETER_OPERATION_MAX_BYTES", "67108864"), 67108864)
     ACTION_MAVSDK_SERVER_START_TIMEOUT_SEC = 10  # Local MAVSDK server listen deadline for standalone actions
     ACTION_VEHICLE_CONNECTION_TIMEOUT_SEC = 10  # PX4 connection deadline after MAVSDK starts
-    TAKEOFF_PREFLIGHT_TIMEOUT_SEC = 30  # MAVSDK GPS/home readiness wait before takeoff
     TAKEOFF_ARMED_CONFIRM_TIMEOUT_SEC = 10  # Fresh armed-state confirmation after the arm RPC
     # Group Takeoff only. These do not override PX4 arming or auto-disarm settings.
     COORDINATED_TAKEOFF_ARM_BARRIER_TIMEOUT_SEC = 8.0
@@ -644,20 +643,17 @@ class Params:
 
     # Critical Operation Settings
     PREFLIGHT_MAX_RETRIES = 40       # Maximum number of retries for pre-flight checks
-    PRE_FLIGHT_TIMEOUT = 80          # Timeout for pre-flight checks in seconds
+    PRE_FLIGHT_TIMEOUT = 80          # Mission navigation reference acquisition budget
     LANDING_TIMEOUT = 10            # Timeout during landing phase in seconds
-    OFFBOARD_ARM_HEALTH_TIMEOUT_SEC = 15.0   # Wait budget for PX4 armability after preflight already passed
-    OFFBOARD_ARM_HEALTH_POLL_SEC = 0.5       # Max wait between MAVSDK health samples during mission startup
-    OFFBOARD_ARM_HEALTH_STABLE_SAMPLES = 1   # Consecutive healthy samples required before arming
-    # Minimum PX4/MAVSDK state-of-charge estimate required before any canonical
-    # launch path may arm. This is percentage points (30 = 30%), never a pack-
-    # voltage threshold, so it remains valid across battery chemistries/cell counts.
+    # Advisory state-of-charge threshold in percentage points (30 = 30%).
+    # PX4 owns battery-related arming decisions.
     LAUNCH_BATTERY_MIN_REMAINING_PERCENT = _safe_float(
         os.environ.get("MDS_LAUNCH_BATTERY_MIN_REMAINING_PERCENT", "30"),
         30.0,
     )
     OFFBOARD_ARM_MAX_ATTEMPTS = 3            # Bounded arm retries for transient PX4 pre-arm denials
     OFFBOARD_ARM_ACTION_TIMEOUT_SEC = 15.0   # Timeout for each MAVSDK arm RPC so missions cannot hang forever behind a stuck arm call
+    OFFBOARD_ARM_DENIAL_DIAGNOSTIC_SEC = 0.25  # Grace for PX4 text arriving after a denial
     OFFBOARD_ARM_RETRY_DELAY_SEC = 2.0       # Delay between arm retries after COMMAND_DENIED
     OFFBOARD_START_MAX_ATTEMPTS = 3          # Bounded retries when starting offboard mode
     OFFBOARD_START_RETRY_DELAY_SEC = 1.0     # Delay between offboard-start retries

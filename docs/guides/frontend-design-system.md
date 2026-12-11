@@ -152,6 +152,9 @@ and [status message guidance](https://www.w3.org/WAI/WCAG22/Understanding/status
 
 - Use `DesignTokens.css` for colors, spacing, shadows, z-index, and typography.
 - Do not add hardcoded colors or numeric z-indexes in component CSS.
+- Use the shared console corners on operational dialogs and controls. Separate
+  settings, evidence, and aircraft rows with spacing and dividers. Keep
+  expanded evidence inline with its source row.
 - Prefer icon + compact label over long inline text.
 - Every icon-only control must have an `aria-label` and hover/touch help.
 - Flight-critical and destructive actions must stay explicit and confirmable.

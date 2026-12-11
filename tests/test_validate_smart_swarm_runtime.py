@@ -122,7 +122,7 @@ def test_idle_baseline_requires_ready_disarmed_idle_and_home():
     assert _is_idle_baseline_row(row) is True
 
 
-def test_idle_baseline_rejects_airborne_or_missing_home():
+def test_idle_baseline_rejects_armed_state_and_treats_home_as_advisory():
     assert _is_idle_baseline_row({
         "update_time": 1774290000,
         "is_ready_to_arm": True,
@@ -143,7 +143,7 @@ def test_idle_baseline_rejects_airborne_or_missing_home():
         "state": 0,
         "home_position_set": False,
         "heartbeat_last_seen": int(time.time() * 1000),
-    }) is False
+    }) is True
 
     assert _is_idle_baseline_row({
         "update_time": 1774290000,

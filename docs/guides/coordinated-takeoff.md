@@ -4,12 +4,41 @@ Dashboard, Smart Swarm and aircraft-card Takeoff controls open the same review.
 Takeoff does not start following; start Smart Swarm separately after both aircraft
 are airborne and settled.
 
-Readiness rows are a bounded advisory preview, refreshed while the review is
-open. A ready preview expires after at most five seconds without renewal
-(network transit reduces this interval). It is not a launch authorization:
-confirmation obtains fresh command-bound native proof before arming. Execution
-leases and the all-armed barrier are unchanged. This separation avoids making
-an operator race a sub-second button over a field link.
+The review displays native PX4 arming details alongside MDS observations.
+**Independent** Takeoff lets the operator continue with unverified MDS
+observations. The aircraft confirms fresh disarmed/on-ground state before requesting native
+arming and confirms armed/on-ground state before requesting Takeoff. It then
+tracks airborne confirmation. It reports a completed launch only with continuous
+native evidence of a transition from on ground to airborne. A fresh altitude
+baseline also lets MDS verify climb. If PX4 rejects Takeoff after acknowledging
+arm, MDS checks the current state. It requests normal disarm only when the
+command observed a disarmed ground start and fresh state still confirms armed
+on the ground. An uncertain request or interrupted link requires operator
+recovery unless fresh observations confirm disarm.
+
+**All armed first** obtains fresh, command-bound ground state before arming
+and waits for every selected aircraft to confirm armed and on the ground
+before release. Review flags expire after at most five seconds without renewal.
+
+- **PX4** displays the native Events arming report when available, including the selected mode and decoded problems. Command results and time-correlated denial messages remain separate from the Events report.
+- **MDS observation** identifies unavailable or stale telemetry, the aircraft
+  state required for this operation, and advisory system, sensor, GPS, home,
+  health, and battery findings. The MDS battery reserve threshold controls
+  the advisory only. PX4 owns battery-related arming decisions.
+- **Coordination** identifies software compatibility, the all-armed release
+  barrier, cancellation, and partial-launch recovery. Start Swarm separately
+  checks airborne state, flight mode, formation, and command ownership.
+
+### Readiness audit
+
+| Evidence | How launch uses it |
+| --- | --- |
+| MAVLink system state, sensor flags, GPS fix/HDOP, home initialized, and the MAVSDK health booleans | MDS observations. These previously formed a parallel arming prediction. PX4 evaluates the health requirements for its active mode. |
+| Low or missing battery estimate | The MDS reserve is a separate threshold configured by `MDS_LAUNCH_BATTERY_MIN_REMAINING_PERCENT`. It supplies an advisory. Missing or stale battery and health samples describe evidence availability. |
+| Fresh disarmed and on-ground state | Required operation admission for Independent/Coordinated Takeoff and Swarm Trajectory. Command preparation and execution sample it at their respective boundaries. A missing sample cannot prove the requested ground start is applicable. |
+| Actual navigation reference | Required where the mission uses it for geometry or altitude conversion. Missing geometry is an MDS observation. |
+| PX4 arm acknowledgement | The arming decision. A missing acknowledgement leaves the outcome unknown and MDS never automatically replays it. |
+| Armed, on-ground release reports and airborne Start Swarm eligibility | Operation coordination. Every selected Takeoff participant must confirm before release. Smart Swarm requires airborne and mode evidence, valid selected roles and references, and command ownership. Its runtime verifies live airborne state and obtains actual navigation references. |
 
 ## Operator steps
 
@@ -18,10 +47,7 @@ an operator race a sub-second button over a field link.
    added to this review.
 2. Set **Takeoff height**. Check the names and live readiness rows. Aircraft
    checkboxes only control inclusion in this Takeoff.
-3. Check the aircraft count. Untick an aircraft only if it should not take off;
-   its row stays visible as **Not included**. **Select all** and **Clear** change the
-   review roster. Resolve selected **Blocked** or **Unavailable** rows before
-   confirming; **Checking** is not permission to launch.
+3. Check the aircraft count. **Select all** and **Clear** change the review roster. For **Independent** Takeoff, use **Continue with unverified MDS observations** to acknowledge missing ground observations. Current armed or airborne evidence is not overridden. For **All armed first**, resolve the aircraft-state findings before confirming.
 4. For a group, leave **Launch mode → All armed first** selected unless you
    intentionally want **Independent** execution. Clear the launch area, then
    choose **Arm & take off** once. Motors may start
@@ -118,3 +144,17 @@ the connection iterator fixes a proven cleanup omission, not the whole defect.
 An unavailable sample is not a proven PX4 preflight rejection and must not be
 treated as Ready. See the [implementation checkpoint](../plans/2026-10-30-coordinated-takeoff-checkpoint.md)
 for evidence and the remaining release boundary.
+
+### PX4 arming acceptance in SITL
+
+Use a matched GCS and node build in an isolated SITL fleet. With
+`tools/validate_coordinated_takeoff.py`, save one JSON result per scenario.
+Use `arm-denied` with one connected, disarmed simulator configured to deny
+arming. Use `stale` while one selected simulator is unavailable. Use
+`reconnect` with that same simulator initially unavailable and restore its
+link when prompted. For `partial`, arrange a post-release fault on one
+simulator after a peer has reported airborne, and save the related Hold
+receipt and ownership evidence from the command journal. Preserve unified
+PX4 and node logs for each run. Run the existing mission smoke validators for
+Drone Show, Hover Test, Swarm Trajectory, QuickScout, and Smart Swarm on the
+same build before hardware release.

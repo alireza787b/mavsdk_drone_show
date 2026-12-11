@@ -35,3 +35,32 @@ export function matchesLog(entry, search) {
   return [entry.msg, entry.component, entry.level, entry.source, entry.drone_id, JSON.stringify(entry.extra || {})]
     .filter(value => value != null).join(' ').toLowerCase().includes(search.toLowerCase());
 }
+
+// Command links stay source-bounded. Hardware IDs in the URL only scope log
+// inspection and never become command targets.
+const LOG_ID = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export function commandLogsHref(commandId, aircraft = [], commandAt = 0) {
+  const params = new URLSearchParams({ command: commandId });
+  for (const id of aircraft) params.append('aircraft', id);
+  if (Number.isSafeInteger(commandAt) && commandAt > 0) params.set('at', String(commandAt));
+  return `/logs?${params}`;
+}
+
+export function commandLogScope(search) {
+  const params = new URLSearchParams(search);
+  const command = params.get('command');
+  if (!command || !LOG_ID.test(command)) return null;
+  const at = Number(params.get('at'));
+  return { command, at: Number.isSafeInteger(at) && at > 0 ? at : 0,
+    aircraft: [...new Set(params.getAll('aircraft').filter(id => LOG_ID.test(id)))].slice(0, 100) };
+}
+
+export function commandSessionCandidates(sessions, commandAt) {
+  return sessions.filter(({ session_id }) => {
+    const match = /^s_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?:_[0-9]+)?$/.exec(session_id);
+    if (!match || !commandAt) return true;
+    const [, year, month, day, hour, minute, second] = match.map(Number);
+    return Date.UTC(year, month - 1, day, hour, minute, second) <= commandAt + 1000;
+  }).slice(0, 5);
+}

@@ -11,8 +11,6 @@ from src.smart_swarm_contract import (
     SmartSwarmSession, SwarmLinkObservation, dependency_closed_targets, normalize_topology,
     resolve_clusters, topology_revision, required_reference_ids,
 )
-
-
 from swarm_height_advisory import build_height_advisory
 
 
@@ -106,6 +104,8 @@ async def start_cluster(deps, request):
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         if (existing.get("mission_type") != 2 or snapshot.get("revision") != request.revision
+            or (existing.get("params", {}).get("accept_swarm_readiness_advisories") is True)
+               != (request.accept_swarm_readiness_advisories is True)
             or set(snapshot.get("excluded_hw_ids", [])) != set(excluded)
             or set(snapshot.get("reference_hw_ids", [])) != set(references)
             or set(existing.get("target_drones", [])) != set(expected)):
@@ -137,6 +137,7 @@ async def start_cluster(deps, request):
     return await submit_tracked_command(deps, SubmitCommandRequest(
         mission_type=2, trigger_time=0, target_drone_ids=targets,
         idempotency_key=request.idempotency_key, smart_swarm=session,
+        accept_swarm_readiness_advisories=request.accept_swarm_readiness_advisories,
         operator_label="Start Smart Swarm" if not excluded else "Start partial Smart Swarm",
     ))
 

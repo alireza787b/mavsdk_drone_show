@@ -56,10 +56,9 @@ def _coordinated_action_fixture(mocker):
     coordinator.wait_for_release = mocker.AsyncMock(return_value=ground)
     async def arm(drone, **kwargs):
         kwargs["on_arm_attempt"]()
-    mocker.patch("actions.arm_with_preflight_gate", new=mocker.AsyncMock(side_effect=arm))
-    mocker.patch("actions.ensure_ready_for_flight", new=mocker.AsyncMock(return_value=True))
+    mocker.patch("actions.arm_with_px4", new=mocker.AsyncMock(side_effect=arm))
     mocker.patch("actions._optional_led_controller", return_value=None)
-    mocker.patch("actions.observe_authoritative_vehicle_state", new=mocker.AsyncMock(side_effect=[_vehicle_state(), ground]))
+    mocker.patch("actions.observe_authoritative_vehicle_state", new=mocker.AsyncMock(side_effect=[ground]))
     mocker.patch("actions.wait_until_armed_state", new=mocker.AsyncMock())
     mocker.patch("actions.wait_until_landed_state", new=mocker.AsyncMock(return_value="IN_AIR"))
     mocker.patch("actions.wait_for_authoritative_airborne_state", new=mocker.AsyncMock(return_value=airborne))
@@ -356,21 +355,9 @@ async def test_safe_action_preserves_px4_denial_as_structured_root_cause(monkeyp
 
 @pytest.mark.asyncio
 async def test_safe_action_preserves_typed_launch_readiness_evidence():
-    from src.mission_startup import LaunchReadinessError
+    from src.mission_startup import GroundStartRejected
 
-    readiness_error = LaunchReadinessError({
-        "summary": "waiting for battery reserve 12.0% below minimum 30.0%",
-        "blockers": ["battery reserve 12.0% below minimum 30.0%"],
-        "timed_out": False,
-        "battery": {
-            "remaining_percent": 12.0,
-            "minimum_remaining_percent": 30.0,
-            "sample_received": True,
-            "fresh": True,
-            "reserve_ok": False,
-        },
-        "observation": {"schema_version": 1, "ready": False},
-    })
+    readiness_error = GroundStartRejected(observation=_vehicle_state(armed=True))
 
     async def blocked_action():
         raise readiness_error
@@ -390,31 +377,9 @@ async def test_safe_action_preserves_typed_launch_readiness_evidence():
         actions._CURRENT_ACTION_NAME = original_action
 
     assert result.success is False
-    assert result.code == "BATTERY_RESERVE_LOW"
-    assert result.phase == "preflight"
-    assert result.evidence["battery"]["remaining_percent"] == 12.0
-    assert result.evidence["observation"]["ready"] is False
-
-
-@pytest.mark.asyncio
-async def test_ensure_ready_for_flight_uses_native_current_readiness_only(mocker):
-    fallback = mocker.patch(
-        "actions._get_local_drone_state_snapshot",
-        return_value={"home_position_set": True},
-    )
-
-    drone = _DummyDrone([
-        SimpleNamespace(is_global_position_ok=True, is_home_position_ok=False),
-    ])
-
-    probe = mocker.patch("actions.probe_offboard_armability", new=mocker.AsyncMock(return_value={
-        "ready": False, "summary": "native home unavailable", "observation": {}, "battery": {},
-    }))
-    with pytest.raises(actions.LaunchReadinessError):
-        await actions.ensure_ready_for_flight(drone, timeout=1)
-    fallback.assert_not_called()
-    probe.assert_awaited_once_with(drone, require_global_position=True,
-        mission_type=actions.Mission.TAKE_OFF.value, timeout=1.0, logger=actions.logger)
+    assert result.code == "TAKEOFF_REQUIRES_SAFE_GROUND_STATE"
+    assert result.phase == "precondition"
+    assert result.evidence["source"] == "mds_observation"
 
 
 @pytest.mark.asyncio
@@ -446,16 +411,14 @@ async def test_wait_until_relative_altitude_raises_when_fallback_is_still_below_
 
 
 @pytest.mark.asyncio
-async def test_takeoff_uses_shared_armability_gate_after_preflight(mocker):
+async def test_takeoff_uses_shared_px4_arm_with_ground_admission(mocker):
     led_instance = MagicMock()
     mocker.patch("actions.LEDController.get_instance", return_value=led_instance)
-    mocker.patch("actions.ensure_ready_for_flight", new=mocker.AsyncMock(return_value=True))
-    arm_gate = mocker.patch("actions.arm_with_preflight_gate", new=mocker.AsyncMock())
+    arm_gate = mocker.patch("actions.arm_with_px4", new=mocker.AsyncMock())
     mocker.patch(
         "actions.observe_authoritative_vehicle_state",
         new=mocker.AsyncMock(
             side_effect=[
-                _vehicle_state(),
                 _vehicle_state(armed=True),
                 _vehicle_state(
                     armed=True,
@@ -492,9 +455,9 @@ async def test_takeoff_uses_shared_armability_gate_after_preflight(mocker):
 
     arm_gate.assert_awaited_once_with(
         drone,
-        require_global_position=True,
+        ground_start=True,
         logger=actions.logger,
-        mission_type=actions.Mission.TAKE_OFF.value,
+        on_arm_attempt=mocker.ANY,
     )
     wait_armed.assert_awaited_once_with(
         drone,
@@ -777,14 +740,11 @@ def _prepare_takeoff(
 ):
     mocker.patch("actions.LEDController.get_instance", return_value=MagicMock())
     mocker.patch("actions.asyncio.sleep", new=mocker.AsyncMock())
-    ensure_ready = mocker.patch(
-        "actions.ensure_ready_for_flight",
-        new=mocker.AsyncMock(return_value=True),
-    )
-    arm_gate = mocker.patch(
-        "actions.arm_with_preflight_gate",
-        new=mocker.AsyncMock(),
-    )
+    async def arm(_drone, *, on_arm_attempt, **_kwargs):
+        await observe(_drone)
+        on_arm_attempt()
+
+    arm_gate = mocker.patch("actions.arm_with_px4", new=mocker.AsyncMock(side_effect=arm))
     if observations is None:
         completion_altitude = 9.0
         if isinstance(altitude_side_effect, list) and altitude_side_effect:
@@ -842,7 +802,6 @@ def _prepare_takeoff(
     )
     return SimpleNamespace(
         drone=drone,
-        ensure_ready=ensure_ready,
         arm_gate=arm_gate,
         observe=observe,
         wait_armed=wait_armed,
@@ -1302,15 +1261,15 @@ async def test_ground_test_led_failure_does_not_mask_success(mocker):
 
 
 @pytest.mark.asyncio
-async def test_takeoff_preflight_failure_sends_no_arm_or_cleanup_command(mocker):
+async def test_takeoff_missing_ground_state_sends_no_arm_or_cleanup_command(mocker):
+    from src.mission_startup import GroundStartRejected
     setup = _prepare_takeoff(mocker)
-    setup.ensure_ready.return_value = False
+    setup.arm_gate.side_effect = GroundStartRejected()
 
-    with pytest.raises(actions.ActionSafetyError) as failure:
+    with pytest.raises(GroundStartRejected) as failure:
         await actions.takeoff(setup.drone, 10.0)
 
-    assert failure.value.code == "TAKEOFF_PREFLIGHT_NOT_READY"
-    setup.arm_gate.assert_not_awaited()
+    assert failure.value.code == "TAKEOFF_START_STATE_UNAVAILABLE"
     setup.drone.action.disarm.assert_not_awaited()
     setup.drone.action.land.assert_not_awaited()
 
@@ -1338,7 +1297,12 @@ async def test_takeoff_arm_gate_failure_performs_verified_ground_disarm(mocker):
             _vehicle_state(),
         ],
     )
-    setup.arm_gate.side_effect = TimeoutError("arm result uncertain")
+    async def arm_timeout(_drone, *, on_arm_attempt, **_kwargs):
+        await setup.observe(_drone)
+        on_arm_attempt()
+        raise TimeoutError("arm result uncertain")
+
+    setup.arm_gate.side_effect = arm_timeout
 
     with pytest.raises(actions._ActionTransactionError) as failure:
         await actions.takeoff(setup.drone, 10.0)
@@ -1578,3 +1542,113 @@ async def test_takeoff_unconfirmed_final_state_is_typed_and_starts_land_recovery
     setup.drone.action.land.assert_awaited_once()
     assert failure.value.evidence["cleanup_confirmed"] is True
     assert failure.value.final_vehicle_state["recovery_status"] == "land_recovery_started"
+
+
+def _independent_takeoff_fixture(mocker, *, before_arm=None, before_takeoff=None, final=None):
+    sampler = MagicMock()
+    sampler.__aenter__.return_value = sampler
+    sampler.observe = mocker.AsyncMock(return_value=before_arm if before_arm is not None else _vehicle_state())
+    mocker.patch("actions.wait_until_armed_state", new=mocker.AsyncMock())
+    sampler.snapshot.side_effect = [
+        before_arm if before_arm is not None else _vehicle_state(),
+        before_takeoff if before_takeoff is not None else _vehicle_state(armed=True),
+    ]
+    mocker.patch("actions.ActionStateSampler", return_value=sampler)
+    mocker.patch("actions._optional_led_controller", return_value=None)
+    drone = SimpleNamespace(action=SimpleNamespace(
+        set_takeoff_altitude=mocker.AsyncMock(), takeoff=mocker.AsyncMock(),
+        disarm=mocker.AsyncMock(), land=mocker.AsyncMock(),
+    ))
+
+    async def arm(_drone, *, on_arm_attempt, **kwargs):
+        assert not kwargs.get("ground_start")
+        on_arm_attempt()
+    arm_command = mocker.patch("actions.arm_with_px4", side_effect=arm)
+    final = final if final is not None else _vehicle_state(
+        armed=True, landed_state="IN_AIR", absolute_altitude_m=109.0,
+    )
+    observe = mocker.patch("actions.wait_for_authoritative_airborne_state", new=mocker.AsyncMock(return_value=final))
+    current = mocker.patch("actions._best_effort_state_observation", new=mocker.AsyncMock(return_value=final))
+    return drone, sampler, arm_command, observe, current
+
+
+@pytest.mark.asyncio
+async def test_independent_takeoff_sends_native_requests_before_post_command_verification(mocker):
+    drone, sampler, arm, observe, _current = _independent_takeoff_fixture(mocker)
+    async def verify(*args, **kwargs):
+        arm.assert_awaited_once()
+        drone.action.takeoff.assert_awaited_once()
+        return _vehicle_state(armed=True, landed_state="IN_AIR", absolute_altitude_m=109.0)
+    observe.side_effect = verify
+
+    await actions.takeoff(drone, 10, independent=True)
+
+    observe.assert_awaited_once_with(drone, 108.0, sampler=sampler,
+        timeout=actions.Params.TAKEOFF_FINAL_STATE_CONFIRM_TIMEOUT_SEC)
+    assert actions._LAST_FINAL_VEHICLE_STATE["requested_height_confirmed"] is True
+    assert actions._LAST_FINAL_VEHICLE_STATE["observed_climb_m"] == 9.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", [
+    {"armed": True, "landed_state": "IN_AIR"}, {"armed": True},
+    {"field_errors": {"landed_state": "stale"}},
+])
+async def test_independent_takeoff_requires_confirmed_initial_ground_state(mocker, state):
+    drone, sampler, arm, observe, current = _independent_takeoff_fixture(mocker, before_arm=_vehicle_state(**state))
+    with pytest.raises(actions.GroundStartRejected):
+        await actions.takeoff(drone, 10, independent=True)
+    drone.action.set_takeoff_altitude.assert_not_awaited()
+    arm.assert_not_awaited()
+    drone.action.takeoff.assert_not_awaited()
+    drone.action.disarm.assert_not_awaited()
+    drone.action.land.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_independent_takeoff_loses_ground_evidence_after_arm(mocker):
+    airborne = _vehicle_state(armed=True, landed_state="IN_AIR")
+    drone, sampler, arm, observe, current = _independent_takeoff_fixture(mocker, before_takeoff=airborne)
+    sampler.snapshot.side_effect = [_vehicle_state(), airborne, airborne]
+    with pytest.raises(actions._ActionTransactionError) as failure:
+        await actions.takeoff(drone, 10, independent=True)
+    assert failure.value.primary_error.code == "TAKEOFF_BASELINE_UNAVAILABLE"
+    drone.action.takeoff.assert_not_awaited()
+    drone.action.disarm.assert_not_awaited()
+    drone.action.land.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("owned_ground_start", "denied", "reconnect", "expect_disarm"), [
+    (True, True, False, True),
+    (True, False, False, False),
+    (True, True, True, False),
+])
+async def test_independent_takeoff_failure_reconciles_without_overriding_uncertain_control(
+    mocker, owned_ground_start, denied, reconnect, expect_disarm,
+):
+    from dataclasses import replace
+    pre_arm = _vehicle_state(armed=not owned_ground_start)
+    ground = _vehicle_state(armed=True)
+    drone, sampler, _arm, _observe, current = _independent_takeoff_fixture(mocker, before_arm=pre_arm)
+    current.return_value = ground
+    sampler.snapshot.side_effect = [pre_arm, ground, replace(ground, connection_interrupted=reconnect)]
+    if denied:
+        class NativeDenial(Exception):
+            _result = SimpleNamespace(result=SimpleNamespace(name="COMMAND_DENIED"))
+        mocker.patch.object(actions, "ActionError", NativeDenial)
+        drone.action.takeoff.side_effect = NativeDenial("PX4 rejected Takeoff")
+    else:
+        drone.action.takeoff.side_effect = TimeoutError("Takeoff acknowledgement missing")
+    cleanup = mocker.patch("actions._verified_disarm_cleanup", new=mocker.AsyncMock(return_value=(
+        True, {"armed": False, "recovery_status": "safe_disarmed_confirmed"}, {"disarm_command_attempted": True},
+    )))
+
+    with pytest.raises(actions._ActionTransactionError) as failure:
+        await actions.takeoff(drone, 10, independent=True)
+
+    current.assert_awaited_once_with(drone)
+    assert cleanup.await_count == int(expect_disarm)
+    assert failure.value.final_vehicle_state["armed"] is not expect_disarm
+    assert failure.value.evidence["cleanup_confirmed"] is expect_disarm
+    drone.action.land.assert_not_awaited()

@@ -12,8 +12,8 @@ async def fail_coordinated_takeoff(deps, command_id, reason, failed_hw_id=None):
     status = await tracker.get_status(command_id)
     if not status or not status.get('coordinated_takeoff'):
         return
-    await tracker.abort_coordinated_takeoff(command_id, reason)
-    if not status['coordinated_takeoff'].get('release_at_unix_ms'):
+    aborted = await tracker.abort_coordinated_takeoff(command_id, reason)
+    if aborted.get('release_at_unix_ms') is None:
         return
     # Resolve recovery through normal tracked commands, not raw MAVLink. The
     # expected owner is checked again by each node under its command lock.

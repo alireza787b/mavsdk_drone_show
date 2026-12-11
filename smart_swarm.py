@@ -33,10 +33,10 @@ import psutil
 import argparse
 from typing import Optional
 from collections import namedtuple
+from src.async_stream_utils import managed_async_stream, monotonic_deadline, next_stream_sample
 from src.mavsdk_runtime import udp_listen_url
 from mavsdk_grpc import System
 from mavsdk_grpc.offboard import VelocityBodyYawspeed, VelocityNedYaw, OffboardError
-from tenacity import retry, stop_after_attempt, wait_fixed
 import numpy as np  # Added for numerical computations
 
 from src.drone_config import ConfigLoader
@@ -124,8 +124,6 @@ OFFSETS = {'x': 0.0, 'y': 0.0, 'z': 0.0}  # Offsets from the leader
 FRAME = "ned"  # Coordinate frame for offsets: "ned" or "body"
 LEADER_HW_ID = None  # Hardware ID of the leader drone
 LEADER_IP = None  # IP address of the leader drone
-LEADER_HOME_POS = None  # Home position of the leader drone
-OWN_HOME_POS = None  # Home position of own drone
 REFERENCE_POS = None  # Reference position (latitude, longitude, altitude)
 
 
@@ -1980,10 +1978,9 @@ async def require_authoritative_airborne_state(drone: System):
     )
 
 
-@retry(stop=stop_after_attempt(Params.PREFLIGHT_MAX_RETRIES), wait=wait_fixed(2))
 async def initialize_drone(start_offboard: bool = False):
     """
-    Initializes the drone connection and performs pre-flight checks.
+    Connect to the aircraft and confirm current airborne state.
 
     Returns:
         drone (System): MAVSDK drone system instance.
@@ -2000,43 +1997,15 @@ async def initialize_drone(start_offboard: bool = False):
 
         # Create the drone system
         drone = System(mavsdk_server_address=mavsdk_server_address, port=Params.DEFAULT_GRPC_PORT)
-        await drone.connect(system_address=udp_listen_url(Params.mavsdk_port))
-
-        logger.info(
-            f"Connecting to drone via MAVSDK server at {mavsdk_server_address}:{Params.DEFAULT_GRPC_PORT} on UDP port {Params.mavsdk_port}."
-        )
-
-        # Wait for connection with a timeout
-        start_time = time.time()
-        async for state in drone.core.connection_state():
-            if state.is_connected:
-                logger.info(
-                    f"Drone connected via MAVSDK server at {mavsdk_server_address}:{Params.DEFAULT_GRPC_PORT}."
-                )
-                break
-            if time.time() - start_time > Params.PRE_FLIGHT_TIMEOUT:
-                logger.error("Timeout while waiting for drone connection.")
-                led_controller.set_color(255, 0, 0)  # Red
-                raise TimeoutError("Drone connection timeout.")
-            await asyncio.sleep(1)
-
-        # Perform pre-flight checks (only check for global and home position)
-        logger.info("Performing pre-flight checks.")
-        start_time = time.time()
-        async for health in drone.telemetry.health():
-            if health.is_global_position_ok and health.is_home_position_ok:
-                logger.info("Global position estimate and home position check passed.")
-                break
-            else:
-                if not health.is_global_position_ok:
-                    logger.warning("Waiting for global position to be okay.")
-                if not health.is_home_position_ok:
-                    logger.warning("Waiting for home position to be set.")
-            if time.time() - start_time > Params.PRE_FLIGHT_TIMEOUT:
-                logger.error("Pre-flight checks timed out.")
-                led_controller.set_color(255, 0, 0)  # Red
-                raise TimeoutError("Pre-flight checks timed out.")
-            await asyncio.sleep(1)
+        timeout = Params.LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC
+        deadline = monotonic_deadline(timeout)
+        await asyncio.wait_for(drone.connect(system_address=udp_listen_url(Params.mavsdk_port)), timeout)
+        async with managed_async_stream(drone.core.connection_state) as stream:
+            while True:
+                state = await next_stream_sample(stream, deadline=deadline, description="PX4 connection")
+                if state.is_connected:
+                    break
+        logger.info("Connected to PX4 via MAVSDK on gRPC port %s.", Params.DEFAULT_GRPC_PORT)
 
         await require_authoritative_airborne_state(drone)
 
@@ -2055,13 +2024,21 @@ async def initialize_drone(start_offboard: bool = False):
 #         Main Runner           #
 # ----------------------------- #
 
+def navigation_origin(latitude, longitude, altitude):
+    coords = (latitude, longitude, altitude)
+    if (any(type(value) not in (int, float) or not math.isfinite(value) for value in coords)
+            or not -90 <= latitude <= 90 or not -180 <= longitude <= 180):
+        raise ValueError("Invalid local navigation origin")
+    return dict(latitude=latitude, longitude=longitude, altitude=altitude)
+
+
 async def run_smart_swarm(lifecycle: SmartSwarmRuntimeLifecycle):
     """
     Main function to run the smart swarm mode with dynamic configuration updates.
     """
     logger = logging.getLogger(__name__)
     global HW_ID, DRONE_CONFIG, SWARM_CONFIG, IS_LEADER, OFFSETS, FRAME, LEADER_HW_ID, LEADER_IP
-    global LEADER_HOME_POS, OWN_HOME_POS, REFERENCE_POS, RUNTIME_PHASE, RUNTIME_DETAIL
+    global REFERENCE_POS, RUNTIME_PHASE, RUNTIME_DETAIL
     global CONTROL_AUTHORITY
 
     # --------------------------- #
@@ -2148,51 +2125,24 @@ async def run_smart_swarm(lifecycle: SmartSwarmRuntimeLifecycle):
         logger.error("Failed to initialize drone.")
         sys.exit(1)
 
-    # --------------------------- #
-    #  Fetch Own Home Position    #
-    # --------------------------- #
-    # (Existing logic remains unchanged)
-    telemetry_origin = None
-    fallback_origin = None
-
+    # Global leader measurements use this aircraft's estimator datum.
     try:
-        origin = await drone.telemetry.get_gps_global_origin()
-        telemetry_origin = {
-            'latitude': origin.latitude_deg,
-            'longitude': origin.longitude_deg,
-            'altitude': origin.altitude_m
-        }
-        logger.info(f"Retrieved GPS global origin from telemetry: {telemetry_origin}")
-    except Exception as e:
-        logger.warning(f"Telemetry GPS origin request failed: {e}")
-
-    if telemetry_origin is None:
-        fallback_origin = fetch_home_position('127.0.0.1', Params.drone_api_port, Params.get_drone_gps_origin_URI)
-
-    if telemetry_origin is not None:
-        OWN_HOME_POS = telemetry_origin
-        logger.info(f"Using telemetry GPS origin as primary: {OWN_HOME_POS}")
-    elif fallback_origin is not None:
-        OWN_HOME_POS = fallback_origin
-        logger.info(f"Using fallback API GPS origin: {OWN_HOME_POS}")
-    else:
-        logger.error("Both telemetry and fallback API failed to provide a valid GPS origin. Exiting.")
-        sys.exit(1)
-
-    REFERENCE_POS = {
-        'latitude': OWN_HOME_POS['latitude'],
-        'longitude': OWN_HOME_POS['longitude'],
-        'altitude': OWN_HOME_POS['altitude'],
-    }
-    logger.info(f"Reference position set to: {REFERENCE_POS}")
-
-    if not IS_LEADER:
-        leader_home_pos = fetch_home_position(LEADER_IP, Params.drone_api_port, Params.get_drone_home_URI)
-        if leader_home_pos is None:
-            logger.error("Failed to fetch leader's home position.")
+        origin = await asyncio.wait_for(
+            drone.telemetry.get_gps_global_origin(), Params.LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC,
+        )
+        REFERENCE_POS = navigation_origin(origin.latitude_deg, origin.longitude_deg, origin.altitude_m)
+    except Exception as exc:
+        logger.warning("Telemetry GPS origin unavailable: %s", exc)
+        try:
+            local_origin = await asyncio.wait_for(asyncio.to_thread(
+                fetch_home_position, '127.0.0.1', Params.drone_api_port, Params.get_drone_gps_origin_URI,
+            ), Params.LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC)
+            REFERENCE_POS = navigation_origin(local_origin['latitude'], local_origin['longitude'], local_origin['altitude'])
+        except (KeyError, TypeError, ValueError, TimeoutError):
+            logger.error("Valid local GPS origin unavailable from telemetry and the companion API.")
             sys.exit(1)
-        LEADER_HOME_POS = leader_home_pos
-        logger.info(f"Leader's home position: {LEADER_HOME_POS}")
+
+    logger.info("Using local navigation origin: %s", REFERENCE_POS)
 
     # --------------------------- #
     #      Start Async Tasks      #

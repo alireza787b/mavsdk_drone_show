@@ -106,7 +106,8 @@ control explaining what to resolve. Mixed/uncertain states or unstable airborne
 height have no automatic choice: select the intended available Height explicitly.
 Once you deliberately select Height, Refresh preserves that choice. Before a
 deliberate selection, a new successful capture can update the automatic default.
-The scene shows the chosen heights before Use capture; nothing moves until a
+The scene and selected aircraft's **Height from leader** readout show the same
+draft (0 m for **Same height**) before Use capture; nothing moves until a
 separate explicit mission action. Symbols are not physical footprints and the
 grid is a reference plane, not terrain. The read-only 3D scene also works without WebGL.
 
@@ -151,7 +152,12 @@ does not turn a pre-start capture into an unnoticed active update.
 5. Begin with gentle translation. For Leader-relative, test a slow heading change separately:
    followers need additional motion to travel around the leader as it turns.
 
-![Takeoff review separates aircraft selection from launch mode](../assets/smart-swarm/capture-03-takeoff.png)
+Open the **PX4** control on an aircraft row to read the Takeoff verdict and
+native reasons below that aircraft. In the **Start Swarm** review, use **PX4
+reports** to inspect the current-mode verdict for a recipient. Tap a reason
+to expand its explanation when PX4 provides one. The review actions stay
+visible while you scroll.
+
 
 ![Operate defaults to the full cluster with controls above the status roster; synthetic SITL aircraft](../assets/smart-swarm/operate-recipients.png)
 
@@ -161,6 +167,9 @@ does not turn a pre-start capture into an unnoticed active update.
    **Cluster** restores the full displayed formation. Cancel changes nothing.
 2. Select **Start Swarm**. For a follower-only Start, the review identifies its
    required **Leader reference**; no Start is sent to that source aircraft.
+   The review leads with the most urgent current issue. Expand **Aircraft checks**
+   to see per-aircraft reasons. During a link interruption, open reasons stay
+   under **Last reported checks**.
 3. Confirm when ready, then verify the selected follower reports Following.
    An already-running selected follower must first be stopped with
    **Other actions → Stop following**, or finish its previous action.
@@ -292,6 +301,12 @@ data is back while following has not yet resumed. A mode transition alone does
 not prove tracking or physical movement.
 
 ## Inspect a follower’s link
+
+**Waiting for leader data** means the follower has yet to accept a motion update
+from its assigned leader. PX4 can already show Offboard at this point. Smart Swarm
+uses the leader’s live position and motion plus the follower’s own navigation origin
+to express global coordinates in the follower’s local frame. Each aircraft keeps
+its own PX4 home for Return. [PX4 local-position reference](https://docs.px4.io/v1.17/en/msg_docs/VehicleLocalPosition) · [PX4 multicopter Return](https://docs.px4.io/v1.17/en/flight_modes_mc/return)
 
 In **Operate**, the mark beside the leader ID shows the follower’s last reported
 update state. A clock means delayed, a broken link means missing, and a question
