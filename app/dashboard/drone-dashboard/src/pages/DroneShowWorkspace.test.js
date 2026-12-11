@@ -17,7 +17,7 @@ jest.mock('../components/ExportSection', () => () => <div>Export</div>);
 jest.mock('../components/SequentialReturnControl', () => () => <div>Managed Return</div>);
 jest.mock('../components/ShowPlotImage', () => () => <div>Paths</div>);
 jest.mock('../hooks/useGcsResourcePolling', () => ({ __esModule: true, default: (key) => {
-  const fleet = Array.from({ length: mockCount }, (_, index) => ({ hw_id: String(index + 1), pos_id: String(index + 1), name: `Aircraft ${index + 1}`, state: 'Hold', telemetry_fresh: true, ready_to_arm: true, armed: false }));
+  const fleet = Array.from({ length: mockCount }, (_, index) => ({ hw_id: String(index + 1), pos_id: String(index + 1), name: `Aircraft ${index + 1}`, state: 'Hold', telemetry_fresh: true, ready_to_arm: false, armed: false }));
   if (key === 'showOperationStatus?mission_type=1') return { receivedAt: performance.now(), data: { fleet, state: 'idle', timestamp: Date.now() } };
   if (key === 'showWorkspace') return { receivedAt: performance.now(), data: { package: { available: true, position_ids: fleet.map(d => d.pos_id), drone_count: mockCount }, validation: { validation_status: 'WARNING', findings: [{ title: 'High trajectory speed', detail: '18 m/s; verify aircraft capability.' }] } } };
   if (key === 'origin') return { receivedAt: performance.now(), data: { lat: 1, lon: 2 } };

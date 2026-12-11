@@ -34,3 +34,21 @@ test('late history and failed replacement never install previous-source rows', a
   await waitFor(() => expect(result.current.page.status).toBe('error'));
   expect(result.current.page.lines).toEqual([]);
 });
+
+test('receipt review checks bounded candidate sessions on the selected aircraft', async () => {
+  service.getDroneSessions.mockResolvedValue({ sessions: [
+    { session_id: 's_20261112_101000' },
+    { session_id: 's_20261112_095900' },
+    { session_id: 's_20261112_095700' },
+  ] });
+  service.getDroneSessionContent.mockImplementation(async (_id, id) => id === 's_20261112_095700'
+    ? page('Matching H2 receipt') : { lines: [] });
+  const { result } = renderHook(() => useLogSessions({ droneId: '2', enabled: true,
+    commandId: 'receipt-123', commandAt: Date.parse('2026-11-12T10:00:00Z'),
+    query: { search: 'receipt-123', level: 'INFO' } }));
+  await waitFor(() => expect(result.current.page.lines?.[0]?.msg).toBe('Matching H2 receipt'));
+  expect(result.current.sessionId).toBe('s_20261112_095700');
+  expect(service.getDroneSessionContent).not.toHaveBeenCalledWith('2', 's_20261112_101000', expect.anything(), expect.anything());
+  expect(service.getDroneSessionContent).toHaveBeenLastCalledWith('2', 's_20261112_095700',
+    { search: 'receipt-123', level: 'INFO', limit: 500 }, expect.any(Object));
+});

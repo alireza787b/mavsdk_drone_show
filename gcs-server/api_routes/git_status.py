@@ -352,7 +352,10 @@ def _git_row_status(raw_data: dict[str, Any], gcs_status: dict[str, Any] | None,
 
 def _maintenance_drift(mavlink, connectivity, sync, *, sitl=False) -> bool:
     """Only raise a maintenance notice from an explicit mismatch or failure."""
-    if not sitl and mavlink and mavlink.management_mode not in ("none", "disabled", "manual") and mavlink.config_hash_match is False:
+    # Local router settings have no fleet baseline to reconcile against.
+    if (not sitl and mavlink and mavlink.management_mode not in ("none", "disabled", "manual", "local")
+            and mavlink.config_hash_match is False):
+
         return True
     if not sitl and connectivity and connectivity.backend != "none" and connectivity.config_hash_match is False:
         return True

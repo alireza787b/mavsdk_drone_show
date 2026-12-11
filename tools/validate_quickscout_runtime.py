@@ -179,9 +179,7 @@ def _is_idle_baseline_row(row: dict[str, Any]) -> bool:
     home_position_set = row.get("home_position_set")
     return (
         row.get("update_time") is not None
-        and bool(row.get("is_ready_to_arm"))
-        and row.get("readiness_status") == "ready"
-        and not bool(row.get("is_armed"))
+        and row.get("is_armed") is False
         and mission == 0
         and state == 0
         and (home_position_set is None or bool(home_position_set))

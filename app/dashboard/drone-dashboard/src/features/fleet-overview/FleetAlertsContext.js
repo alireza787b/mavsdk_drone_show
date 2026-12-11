@@ -5,6 +5,7 @@ import { rehearsalEnabled, ReconnectRehearsalProvider, useReconnectRehearsal } f
 export const FLEET_ALERT_LIMITS = Object.freeze({ aircraft: 100, perAircraft: 5, recent: 50 });
 const MAX_ACTIVE = FLEET_ALERT_LIMITS.aircraft * FLEET_ALERT_LIMITS.perAircraft + 1;
 const GCS_CONDITION = 'gcs:outage';
+const PX4_ARMING = 'px4-arming:';
 const LINK_CONDITIONS = new Set(['telemetry', 'boot']);
 const FleetAlertsContext = createContext(null);
 
@@ -53,6 +54,11 @@ export function fleetAlertsReducer(state, action) {
   let omittedConditions = 0;
   roster.forEach((item, id) => {
     const issues = new Map();
+    if (item.preflight?.can_arm === false) {
+      const { custom_mode: mode, label, mode: modeName } = item.preflight;
+      const key = `${PX4_ARMING}${mode}`;
+      issues.set(key, { key, label: `${label} · ${modeName}`, tone: 'danger', source: 'PX4' });
+    }
     (Array.isArray(item.issues) ? item.issues : []).forEach((issue) => {
       if (typeof issue?.key !== 'string' || !issue.key || typeof issue.label !== 'string' || !issue.label.trim()) return;
       if (!item.current && !LINK_CONDITIONS.has(issue.key)) return;
@@ -64,7 +70,8 @@ export function fleetAlertsReducer(state, action) {
       const condition = JSON.stringify([id, issue.key]);
       incoming.set(condition, observe(condition, { aircraftId: id,
         aircraftLabel: typeof item.label === 'string' ? item.label : `Aircraft ${id}`,
-        issueKey: issue.key, reason: issue.label.slice(0, 400), tone: issue.tone === 'danger' ? 'danger' : 'warning' }));
+        issueKey: issue.key, reason: issue.label.slice(0, 400), source: issue.source,
+        tone: issue.tone === 'danger' ? 'danger' : 'warning' }));
     });
   });
 
@@ -72,8 +79,11 @@ export function fleetAlertsReducer(state, action) {
   state.active.forEach((episode) => {
     if (incoming.has(episode.condition)) return;
     const item = roster.get(episode.aircraftId);
-    const hasClearingEvidence = episode.condition === GCS_CONDITION
-      || (item && !truncated.has(item.id) && (item.current || LINK_CONDITIONS.has(episode.issueKey)));
+    // Only a matching native permit resolves a native denial.
+    const hasClearingEvidence = episode.issueKey.startsWith(PX4_ARMING)
+      ? item?.preflight?.can_arm === true && episode.issueKey === `${PX4_ARMING}${item.preflight.custom_mode}`
+      : episode.condition === GCS_CONDITION
+        || (item && !truncated.has(item.id) && (item.current || LINK_CONDITIONS.has(episode.issueKey)));
     if (hasClearingEvidence) cleared.push({ ...episode, observed: false, clearedAtMs: observedAtMs });
     else retained.push({ ...episode, observed: false });
   });

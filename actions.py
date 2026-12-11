@@ -51,7 +51,7 @@ from src.action_runners import (
     load_request_payload,
 )
 from src.action_runners.precision_move import precision_move
-from src.action_runners.coordinated_takeoff import load_takeoff_coordinator
+from src.action_runners.coordinated_takeoff import INDEPENDENT_TAKEOFF_ENV, load_takeoff_coordinator
 from src.action_state_sampler import ActionStateSampler
 from src.action_result_protocol import (
     TerminalActionResult,
@@ -69,14 +69,13 @@ from src.action_safety import (
     ActionSafetyError,
     VehicleStateObservation,
     observe_authoritative_vehicle_state,
-    takeoff_admission,
 )
 from src.command_contract import GroundTestSafetyAcknowledgement
 from src.drone_config import ConfigLoader
 from src.flight_timeout_utils import calculate_land_disarm_timeout, calculate_rtl_completion_timeout
 from src.drone_api_routes import DRONE_NAVIGATION_HOME_ROUTE, DRONE_STATE_ROUTE
 from src.led_controller import LEDController
-from src.mission_startup import LaunchReadinessError, arm_with_preflight_gate, probe_offboard_armability
+from src.mission_startup import GroundStartRejected, arm_with_px4
 from src.enums import Mission
 from src.params import Params
 from src.postflight_mode import finish_grounded_recovery
@@ -197,7 +196,7 @@ def _record_action_exception(action_name: str, exc: BaseException) -> None:
             "action": action_name,
             "exception_type": type(primary_error).__name__,
         }
-        for attribute in ("observation", "battery", "blockers", "evidence", "timed_out"):
+        for attribute in ("source", "observation", "battery", "blockers", "evidence", "timed_out"):
             value = getattr(primary_error, attribute, None)
             if value not in (None, [], {}):
                 typed_evidence[attribute] = value
@@ -222,6 +221,7 @@ def _record_action_exception(action_name: str, exc: BaseException) -> None:
         evidence["transaction"] = transaction_evidence
     normalized_detail = detail.upper()
     if "COMMAND_DENIED" in normalized_detail or "DENIED" in normalized_detail:
+        evidence["source"] = "px4"
         fail(
             code="PX4_COMMAND_DENIED",
             phase="vehicle_command",
@@ -1168,11 +1168,17 @@ async def wait_until_relative_altitude(drone, minimum_relative_altitude_m: float
         raise
 
 
+def _fresh_absolute_altitude(observation):
+    field = observation.fields.get("absolute_altitude_m") if observation is not None else None
+    return field.value if field is not None and field.usable else None
+
+
 async def wait_for_authoritative_airborne_state(
     drone,
-    minimum_absolute_altitude_m: float,
+    minimum_absolute_altitude_m: float | None,
     *,
     timeout: float | None = None,
+    sampler: ActionStateSampler | None = None,
 ):
     """Wait for one coherent terminal Take Off snapshot under one deadline."""
 
@@ -1182,20 +1188,28 @@ async def wait_for_authoritative_airborne_state(
         else timeout
     )
     deadline = monotonic_deadline(timeout)
+    required_fields = ("armed", "landed_state")
+    if minimum_absolute_altitude_m is not None:
+        required_fields += ("absolute_altitude_m",)
     last_observation = None
     while True:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return last_observation
-        last_observation = await observe_authoritative_vehicle_state(
-            drone,
-            timeout=min(ACTION_STATE_OBSERVATION_TIMEOUT_SEC, remaining),
-            required_fields=("armed", "landed_state", "absolute_altitude_m"),
-        )
-        if (
-            last_observation.airborne
-            and last_observation.field_value("absolute_altitude_m") is not None
-            and last_observation.field_value("absolute_altitude_m") >= minimum_absolute_altitude_m
+        if sampler is not None:
+            last_observation = sampler.snapshot()
+            if last_observation.connection_interrupted or last_observation.source_boot_reset:
+                return last_observation
+        else:
+            last_observation = await observe_authoritative_vehicle_state(
+                drone,
+                timeout=min(ACTION_STATE_OBSERVATION_TIMEOUT_SEC, remaining),
+                required_fields=required_fields,
+            )
+        altitude = _fresh_absolute_altitude(last_observation)
+        if last_observation.airborne and (
+            minimum_absolute_altitude_m is None
+            or (altitude is not None and altitude >= minimum_absolute_altitude_m)
         ):
             logger.info("coherent authoritative airborne state confirmed.")
             return last_observation
@@ -1236,7 +1250,8 @@ async def safe_action(func, *args, **kwargs):
 async def _run_takeoff(context: ActionExecutionContext, invocation: ActionInvocation) -> bool:
     coordinator = load_takeoff_coordinator()
     if coordinator is None:
-        return await safe_action(takeoff, context.drone, invocation.altitude)
+        independent = os.environ.pop(INDEPENDENT_TAKEOFF_ENV, None) == "1"
+        return await safe_action(takeoff, context.drone, invocation.altitude, independent=independent)
     async with ActionStateSampler(context.drone) as sampler:
         coordinator.sampler = sampler
         return await safe_action(takeoff, context.drone, invocation.altitude, coordinator=coordinator)
@@ -1355,22 +1370,100 @@ def get_action_spec(action_name: str | None) -> ActionSpec | None:
 # Action Implementations
 # -----------------------
 
-async def ensure_ready_for_flight(drone, timeout: float | None = None):
-    """
-    Before takeoff, ensure the drone is healthy, global position is good,
-    and home position is set.
-    """
-    result = await probe_offboard_armability(
-        drone, require_global_position=True, mission_type=Mission.TAKE_OFF.value,
-        timeout=float(timeout or getattr(Params, "TAKEOFF_PREFLIGHT_TIMEOUT_SEC", 30)),
-        logger=logger,
-    )
-    if not result["ready"]:
-        logger.warning("Takeoff readiness blocked: %s", result["summary"])
-        raise LaunchReadinessError(result)
-    return result["ready"]
+async def _reconcile_independent_takeoff(drone, sampler, *, can_disarm):
+    """Resolve the armed state and limit cleanup to a proven on-ground arm we own."""
+    current = await _best_effort_state_observation(drone)
+    continuous = sampler.snapshot()
+    if (can_disarm and continuous.complete and current is not None
+            and current.on_ground and current.armed is True):
+        return await _verified_disarm_cleanup(drone, initial_observation=current)
 
-async def takeoff(drone, altitude, *, coordinator=None):
+    disarmed = current is not None and current.complete and current.armed is False
+    return disarmed, _final_state_from_observation(
+        current, recovery_action=None,
+        recovery_status="safe_disarmed_confirmed" if disarmed else "operator_recovery_required",
+    ), {"cleanup": "independent_takeoff", "disarm_command_attempted": False}
+
+
+async def _independent_takeoff(drone, target_altitude):
+    """Confirm native ground state, request takeoff, and verify the resulting transition."""
+    async with ActionStateSampler(
+        drone, required_fields=("armed", "landed_state"), optional_fields=("absolute_altitude_m",),
+    ) as sampler:
+        initial = await sampler.observe()
+        if not initial.safe_ground_disarmed:
+            raise GroundStartRejected(observation=initial)
+        await drone.action.set_takeoff_altitude(target_altitude)
+        arm_attempts = 0
+        started_disarmed_on_ground = False
+
+        def mark_arm_attempt():
+            nonlocal arm_attempts, started_disarmed_on_ground
+            current = sampler.snapshot()
+            if not current.safe_ground_disarmed:
+                raise GroundStartRejected(observation=current)
+            if not arm_attempts:
+                started_disarmed_on_ground = True
+            arm_attempts += 1
+
+        takeoff_requested = False
+        takeoff_acknowledged = False
+        try:
+            await arm_with_px4(drone, logger=logger, on_arm_attempt=mark_arm_attempt)
+            await wait_until_armed_state(drone, True, timeout=Params.TAKEOFF_ARMED_CONFIRM_TIMEOUT_SEC)
+            baseline = sampler.snapshot()
+            if not baseline.on_ground or baseline.armed is not True:
+                raise ActionSafetyError(
+                    code="TAKEOFF_BASELINE_UNAVAILABLE", phase="precondition",
+                    message="Cannot confirm the aircraft is armed and on the ground before Takeoff.",
+                    final_vehicle_state=baseline.as_dict(),
+                )
+            takeoff_requested = True
+            await drone.action.takeoff()
+            takeoff_acknowledged = True
+
+            baseline_altitude = _fresh_absolute_altitude(baseline) if baseline.on_ground else None
+            minimum_climb = _takeoff_confirmation_altitude_m(target_altitude)
+            minimum_altitude = baseline_altitude + minimum_climb if baseline_altitude is not None else None
+            state = await wait_for_authoritative_airborne_state(
+                drone, minimum_altitude, sampler=sampler, timeout=Params.TAKEOFF_FINAL_STATE_CONFIRM_TIMEOUT_SEC,
+            )
+            observed_altitude = _fresh_absolute_altitude(state)
+            if (not baseline.on_ground or state is None or not state.airborne
+                    or (minimum_altitude is not None
+                        and (observed_altitude is None or observed_altitude < minimum_altitude))):
+                raise ActionSafetyError(
+                    code="TAKEOFF_TRANSITION_UNCONFIRMED", phase="state_verification",
+                    message="PX4 accepted Takeoff. MDS could not verify a new launch from the ground.",
+                    final_vehicle_state=state.as_dict() if state is not None else None,
+                )
+            _set_final_vehicle_state({
+                **state.as_dict(), "target_altitude_m": target_altitude,
+                "observed_climb_m": observed_altitude - baseline_altitude if minimum_altitude is not None else None,
+                "requested_height_confirmed": minimum_altitude is not None,
+            })
+        except (Exception, asyncio.CancelledError) as primary_error:
+            if not arm_attempts:
+                raise
+            result = getattr(getattr(primary_error, "_result", None), "result", None)
+            denied = isinstance(primary_error, ActionError) and str(getattr(result, "name", "")).startswith("COMMAND_DENIED")
+            can_disarm = (arm_attempts == 1 and started_disarmed_on_ground and takeoff_requested
+                          and not takeoff_acknowledged and denied)
+            confirmed, final_state, evidence = await _run_bounded_shielded_cleanup(
+                _reconcile_independent_takeoff(drone, sampler, can_disarm=can_disarm),
+                cleanup_name="independent_takeoff",
+            )
+            evidence["cleanup_confirmed"] = confirmed
+            evidence["takeoff_acknowledged"] = takeoff_acknowledged
+            _set_action_cleanup_evidence(evidence)
+            _set_final_vehicle_state(final_state)
+            if isinstance(primary_error, asyncio.CancelledError):
+                raise
+            raise _ActionTransactionError(primary_error, evidence=evidence,
+                                          final_vehicle_state=final_state) from primary_error
+
+
+async def takeoff(drone, altitude, *, coordinator=None, independent=False):
     """
     Arms and takes off to the specified altitude (in meters).
     """
@@ -1396,69 +1489,32 @@ async def takeoff(drone, altitude, *, coordinator=None):
             evidence={"requested_altitude": altitude},
         )
 
+    if independent and coordinator is None:
+        return await _independent_takeoff(drone, target_altitude)
+
     arm_phase_started = False
     takeoff_command_may_have_started = False
     try:
-        if not await ensure_ready_for_flight(drone):
-            raise ActionSafetyError(
-                code="TAKEOFF_PREFLIGHT_NOT_READY",
-                phase="preflight",
-                message="Takeoff was blocked because fresh GPS/home readiness was not confirmed.",
-                retryable=True,
-            )
-
         if coordinator is not None:
             await coordinator.prepare(drone)
         _safe_led_call(led_controller, "set_color", 255, 255, 0)
         await asyncio.sleep(0.5)
         await drone.action.set_takeoff_altitude(target_altitude)
 
-        try:
-            start_state = await observe_authoritative_vehicle_state(drone)
-        except Exception as exc:
-            raise ActionSafetyError(
-                code="TAKEOFF_START_STATE_UNAVAILABLE",
-                phase="precondition",
-                message=(
-                    "Takeoff was blocked because fresh armed and landed "
-                    "state could not be sampled immediately before arming."
-                ),
-                retryable=True,
-                evidence={"observation_error": _exception_detail(exc)[0]},
-            ) from exc
-        if not start_state.complete:
-            raise ActionSafetyError(
-                code="TAKEOFF_START_STATE_UNAVAILABLE",
-                phase="precondition",
-                message=(
-                    "Takeoff was blocked because fresh armed and landed "
-                    "state was incomplete immediately before arming."
-                ),
-                retryable=True,
-                evidence={"observation": start_state.as_dict()},
-                final_vehicle_state=start_state.as_dict(),
-            )
-        if not takeoff_admission(start_state)["ready"]:
-            raise ActionSafetyError(
-                code="TAKEOFF_REQUIRES_SAFE_GROUND_STATE",
-                phase="precondition",
-                message=(
-                    "Takeoff requires a freshly confirmed connected, on-ground, disarmed vehicle."
-                ),
-                evidence={"observation": start_state.as_dict()},
-                final_vehicle_state=start_state.as_dict(),
-            )
+        def mark_arm_attempt():
+            nonlocal arm_phase_started
+            arm_phase_started = True
 
-        # Every actual arm attempt repeats native health/battery and ground
-        # admission together, including retries after a transient denial.
-        arm_phase_started = True
+        def coordinated_arm(on_attempt):
+            def mark_attempt():
+                mark_arm_attempt()
+                on_attempt()
+            return arm_with_px4(drone, ground_start=True, logger=logger, on_arm_attempt=mark_attempt)
+
         if coordinator is None:
-            await arm_with_preflight_gate(drone, require_global_position=True,
-                logger=logger, mission_type=Mission.TAKE_OFF.value)
+            await arm_with_px4(drone, ground_start=True, logger=logger, on_arm_attempt=mark_arm_attempt)
         else:
-            await coordinator.arm(lambda on_attempt: arm_with_preflight_gate(drone,
-                require_global_position=True, logger=logger,
-                mission_type=Mission.TAKE_OFF.value, on_arm_attempt=on_attempt))
+            await coordinator.arm(coordinated_arm)
         armed_confirmation = wait_until_armed_state(drone, True,
             timeout=Params.TAKEOFF_ARMED_CONFIRM_TIMEOUT_SEC)
         if coordinator is None:
@@ -1567,7 +1623,8 @@ async def takeoff(drone, altitude, *, coordinator=None):
         if coordinator is not None and not takeoff_command_may_have_started:
             try:
                 await coordinator.report("failed", coordinator.latest_observation,
-                    reason="Takeoff aborted before coordinated release.")
+                    reason="PX4 denied arming." if getattr(primary_error, "code", None) == "ARM_COMMAND_DENIED"
+                    else "Takeoff aborted before coordinated release.")
             except Exception:
                 logger.warning("Could not report coordinated takeoff abort; local cleanup continues.")
         if coordinator is not None and not takeoff_command_may_have_started:

@@ -477,11 +477,16 @@ The Log Viewer uses Server-Sent Events (SSE) for real-time streaming:
 - 5000-line ring buffer prevents memory bloat
 - Auto-reconnect on connection loss
 - **Freeze view** freezes display, not logging or flight. Pending rows remain
-  bounded; overflow and stream/replay gaps are reported. **Follow latest** resumes
+  bounded; overflow and stream/replay gaps are reported. **Resume updates** resumes
   the display. **Clear view** removes browser rows only.
 - Stable `epoch:sequence` SSE IDs support bounded retained replay. Named `status`
   and `gap` events disclose coverage separately from real log records. Silence,
   reconnecting and unavailable sources are not replaced with fabricated events.
+- The live list keeps its scroll position by default. Choose **Follow latest**
+  to track new records. **View command logs** in command activity opens recorded sessions
+  filtered by that receipt. Pick GCS or one of its target aircraft as the source.
+  The workspace checks up to five sessions near the receipt; use **Session**
+  to inspect another recorded session.
 - Live time windows advance with the wall clock, or the deliberately frozen
   display clock. For complete recorded evidence, use Sessions rather than the
   live buffer.

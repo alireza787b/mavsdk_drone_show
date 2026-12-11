@@ -657,6 +657,33 @@ def test_unmanaged_sitl_router_hash_does_not_raise_fleet_maintenance():
     assert status.git_status["1"].mavlink_runtime.config_hash_match is False
 
 
+@pytest.mark.parametrize("other_maintenance", [
+    {},
+    {"connectivity_runtime": {"backend": "smart-wifi-manager", "config_hash_match": False}},
+    {"git_sync_runtime": {"status": "success", "service_reload_status": "warning"}},
+])
+def test_locally_managed_mavlink_hash_does_not_count_as_maintenance(other_maintenance):
+    deps = _make_deps()
+    deps.git_status_data_all_drones["1"].update({
+        "branch": "field",
+        "mavlink_runtime": {
+            "management_mode": "local",
+            "mode": "local",
+            "drift_state": "unmanaged",
+            "config_hash_match": False,
+            "router_service_status": "active",
+        },
+        **other_maintenance,
+    })
+    status = git_routes._build_git_status_response(deps)
+    assert status.git_status["1"].mavlink_runtime.config_hash_match is False
+    assert status.git_status["1"].maintenance_drift is bool(other_maintenance)
+    assert status.synced_count == status.branch_only_count == 1
+    assert status.unknown_count == status.needs_sync_count == 0
+    assert status.attention_count == status.maintenance_count == int(bool(other_maintenance))
+
+
+
 def test_live_aircraft_waiting_for_first_git_read_is_unknown():
     deps = _make_deps()
     deps.git_status_data_all_drones.clear()

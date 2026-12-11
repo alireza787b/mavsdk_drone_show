@@ -10,6 +10,7 @@ describe('DroneReadinessReport', () => {
       <DroneReadinessReport
         drone={{
           [FIELD_NAMES.IS_READY_TO_ARM]: true,
+          [FIELD_NAMES.PREFLIGHT_LAST_UPDATE]: Date.now(),
           [FIELD_NAMES.READINESS_STATUS]: 'ready',
           [FIELD_NAMES.READINESS_SUMMARY]: 'Ready to fly',
           [FIELD_NAMES.PREFLIGHT_BLOCKERS]: [],
@@ -30,6 +31,7 @@ describe('DroneReadinessReport', () => {
       <DroneReadinessReport
         drone={{
           [FIELD_NAMES.IS_READY_TO_ARM]: false,
+          [FIELD_NAMES.PREFLIGHT_LAST_UPDATE]: Date.now(),
           [FIELD_NAMES.READINESS_STATUS]: 'warning',
           [FIELD_NAMES.READINESS_SUMMARY]: 'GPS quality needs review.',
           [FIELD_NAMES.PREFLIGHT_BLOCKERS]: [],
@@ -48,7 +50,7 @@ describe('DroneReadinessReport', () => {
       />
     );
 
-    expect(screen.getByText('Review Warnings')).toBeInTheDocument();
+    expect(screen.getAllByText('MDS observation')[0]).toBeInTheDocument();
     expect(screen.getAllByText('GPS quality needs review.')).toHaveLength(2);
   });
 
@@ -57,6 +59,7 @@ describe('DroneReadinessReport', () => {
       <DroneReadinessReport
         drone={{
           [FIELD_NAMES.IS_READY_TO_ARM]: true,
+          [FIELD_NAMES.PREFLIGHT_LAST_UPDATE]: Date.now(),
           [FIELD_NAMES.READINESS_STATUS]: 'ready',
           [FIELD_NAMES.READINESS_SUMMARY]: 'Ready to fly',
           [FIELD_NAMES.PREFLIGHT_BLOCKERS]: [],
@@ -79,20 +82,18 @@ describe('DroneReadinessReport', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  test('keeps only the advisory summary visible when the drone is ready with link warnings', () => {
-    const nowMs = Date.now();
-
+  test('shows telemetry as unverified when the link is degraded', () => {
     render(
       <DroneReadinessReport
         drone={{
           [FIELD_NAMES.IS_READY_TO_ARM]: true,
+          [FIELD_NAMES.PREFLIGHT_LAST_UPDATE]: Date.now(),
           [FIELD_NAMES.READINESS_STATUS]: 'ready',
           [FIELD_NAMES.READINESS_SUMMARY]: 'Ready to fly',
           [FIELD_NAMES.PREFLIGHT_BLOCKERS]: [],
           [FIELD_NAMES.PREFLIGHT_WARNINGS]: [],
           [FIELD_NAMES.STATUS_MESSAGES]: [],
           [FIELD_NAMES.READINESS_CHECKS]: [],
-          [FIELD_NAMES.PREFLIGHT_LAST_UPDATE]: nowMs,
         }}
         runtimeStatus={{ level: 'degraded' }}
         variant="compact"
@@ -100,6 +101,6 @@ describe('DroneReadinessReport', () => {
     );
 
     expect(screen.queryByText('Ready to Fly')).not.toBeInTheDocument();
-    expect(screen.getByText('1 advisory')).toBeInTheDocument();
+    expect(screen.getByText('Unverified')).toBeInTheDocument();
   });
 });

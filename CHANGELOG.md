@@ -9,6 +9,18 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Reconcile native PX4 arming reports, advisory-only observations, bounded Smart
+  Swarm startup and independent/group Takeoff across the release lines. An
+  expired readiness observation returns an unavailable result rather than an
+  HTTP error; decoded reports retain their FC-clock age. Native link resets
+  clear the cached navigation origin. Rejected initial trajectory admission
+  does not send cleanup commands without control ownership.
+- Software review excludes locally managed MAVLink configuration drift and
+  keeps unknown software separate from a differing revision. Capture shows
+  draft geometry, command activity links to its logs, and reopened Managed
+  Return receipts retain the original result without sending another request.
+
+
 - Check GCS installer connectivity over HTTPS on hosts that filter ICMP. Document the first signed-in dashboard and restart.
 - Give SITL Control a direct add-aircraft workflow, show container and live telemetry state separately, and default dashboard-managed startup to the prepared image. Explicit station or operator sync settings still apply.
 - Transfer aircraft records as fleet JSON through Mission Config without replacing the project.

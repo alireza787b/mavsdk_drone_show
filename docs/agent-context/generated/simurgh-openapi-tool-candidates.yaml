@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 274
+candidate_count: 275
 candidates:
 - callable: false
   classification:
@@ -2047,6 +2047,55 @@ candidates:
     operation_id: get_fleet_action_readiness_api_v1_fleet_action_readiness_get
     path: /api/v1/fleet/action-readiness
     summary: Get Fleet Action Readiness
+    tags:
+    - Telemetry
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    - location
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - browser revision lookup for cached PX4 reasons; dashboard-only
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.aircraft.by.hw.id.px4.arming.report
+  parameters:
+  - description: ''
+    in: path
+    name: hw_id
+    required: true
+    schema:
+      title: Hw Id
+      type: string
+  - description: ''
+    in: query
+    name: revision
+    required: true
+    schema:
+      maxLength: 24
+      minLength: 24
+      title: Revision
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: get_px4_report_details_api_v1_fleet_aircraft__hw_id__px4_arming_report_get
+    path: /api/v1/fleet/aircraft/{hw_id}/px4-arming-report
+    summary: Get Px4 Report Details
     tags:
     - Telemetry
 - callable: false
@@ -11079,7 +11128,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 9f45ac4a317259c4ca805ae82b357984dba448928429e1c6720e2486a5e4270d
+  openapi_sha256: 5ccf6053e57aeac8dae73eb48f467cb3afba75d73af97d7900566fc5df9cbec6
   title: GCS Server API
   version: '5.5'
 summary:

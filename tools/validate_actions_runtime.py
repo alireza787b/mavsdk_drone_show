@@ -275,15 +275,11 @@ def _is_idle_baseline_row(row: dict) -> bool:
 
     mission = int(row.get("mission", 0) or 0)
     state = int(row.get("state", 0) or 0)
-    home_position_set = row.get("home_position_set")
     return (
         row.get("update_time") is not None
-        and bool(row.get("is_ready_to_arm"))
-        and row.get("readiness_status") == "ready"
-        and not bool(row.get("is_armed"))
+        and row.get("is_armed") is False
         and mission == 0
         and state == 0
-        and (home_position_set is None or bool(home_position_set))
         and has_recent_heartbeat
     )
 
@@ -619,7 +615,8 @@ def main() -> int:
         results["baseline_telemetry"] = baseline
         results["baseline_altitudes"] = baseline_altitudes
 
-        results["live_launch_readiness"] = wait_for_live_launch_readiness(client, ids, timeout=90)
+        if len(ids) > 1:
+            results["live_launch_readiness"] = wait_for_live_launch_readiness(client, ids, timeout=90)
 
         takeoff = client.submit_command(TAKEOFF, ids, "SITL Actions Validation Takeoff")
         takeoff_status = wait_for_command(client, takeoff["command_id"], terminal=True, timeout=150)

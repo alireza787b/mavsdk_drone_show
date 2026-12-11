@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 from src.command_execution_contract import DroneExecutionOutcome
 from src.execution_evidence import ActionResultEvidence, normalize_execution_evidence
 from src.control_release_protocol import ControlReleaseResult
+from src.px4_preflight_telemetry import FleetPx4PreflightReport
 from src.enums import CommandOutcome, CommandPhase, CommandStatus
 from src.swarm_trajectory_contract import SwarmTrajectoryPackage
 from command_contract import SubmitCommandRequest as SharedSubmitCommandRequest
@@ -506,6 +507,7 @@ class BatteryStatus(BaseModel):
 
 class TelemetryReadinessCheck(BaseModel):
     """Per-check readiness detail surfaced from drone telemetry."""
+    source: str = "mds_observation"
     id: str = Field(..., description="Stable readiness check identifier")
     label: str = Field(..., description="Human-readable check label")
     ready: bool = Field(..., description="Whether this readiness check is currently passing")
@@ -567,6 +569,8 @@ class DroneTelemetry(BaseModel):
     flight_mode: Any = Field(..., description="PX4 custom_mode / derived flight mode value")
     base_mode: Any = Field(..., description="MAVLink base_mode flags")
     system_status: Any = Field(..., description="PX4 / MAVLink system status")
+    heartbeat_timestamp_ms: int = Field(0, ge=0, description="Last flight-controller HEARTBEAT receipt at the companion")
+    heartbeat_age_ms: Optional[int] = Field(None, ge=0, description="Flight-controller heartbeat sample age at the drone API")
     is_armed: bool = Field(..., description="Whether the drone is currently armed")
     landed_state: Optional[int] = Field(None, description="Native MAV_LANDED_STATE; absent is not ON_GROUND")
     landed_state_timestamp_ms: int = Field(0, ge=0, description="Native landed-state receipt timestamp at the node")
@@ -592,6 +596,9 @@ class DroneTelemetry(BaseModel):
     position_unavailable_reason: Optional[str] = Field(None, description="Reason no mappable global position is available")
 
     readiness_status: str = Field("unknown", description="Operator-facing readiness state")
+    px4_arming_report: Optional[FleetPx4PreflightReport] = None
+    px4_takeoff_arming_report: Optional[FleetPx4PreflightReport] = None
+    coordinated_takeoff_supported: Optional[bool] = None
     readiness_summary: str = Field("Readiness unavailable", description="High-level readiness summary")
     readiness_checks: List[TelemetryReadinessCheck] = Field(default_factory=list, description="Structured readiness check results")
     preflight_blockers: List[TelemetryReadinessMessage] = Field(default_factory=list, description="Active readiness blockers")

@@ -85,6 +85,7 @@ test('reports roster connection and software states alongside each aircraft iden
 
 test('software review follows ground-station reviewability and all aircraft retains stale reports', () => {
   const override = props();
+  override.gitStatusOverride.git_status['21'].maintenance_drift = true;
   override.gitStatusOverride.git_status['22'].reviewable = true;
   Object.assign(override.gitStatusOverride.git_status['24'], {
     commit: '222222222', in_sync_with_gcs: false, reviewable: false,
@@ -92,10 +93,43 @@ test('software review follows ground-station reviewability and all aircraft reta
   override.heartbeatOverride.heartbeats[3].last_heartbeat -= 90_000;
   view('/fleet-ops?filter=drift', override);
   expect(btn('Inspect aircraft 2')).toBeVisible();
-  expect(btn('Inspect aircraft 3')).toBeVisible();
+  expect(screen.queryByRole('button', {name:'Inspect aircraft 1'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', {name:'Inspect aircraft 3'})).not.toBeInTheDocument();
   expect(screen.queryByRole('button', {name:'Inspect aircraft 4'})).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole('combobox'), {target:{value:'all'}});
   expect(btn('Inspect aircraft 4')).toBeVisible();
+});
+
+test('attention review includes confirmed maintenance and unconfirmed revisions during recent loss', () => {
+  const override = props();
+  Object.assign(override.gitStatusOverride.git_status['21'], {
+    git_auth_health_status: 'healthy',
+    maintenance_drift: false,
+    mavlink_runtime: {
+      management_mode: 'local', drift_state: 'unmanaged', config_hash_match: false, router_service_status: 'active',
+    },
+  });
+  Object.assign(override.gitStatusOverride.git_status['24'], {
+    reviewable: true,
+    maintenance_drift: true,
+    mavlink_runtime: {
+      management_mode: 'fleet-merge', drift_state: 'outdated', config_hash_match: false, router_service_status: 'active',
+    },
+  });
+  view('/fleet-ops?filter=attention', override);
+  expect(btn('Inspect aircraft 2')).toBeVisible();
+  expect(btn('Inspect aircraft 3')).toBeVisible();
+  expect(btn('Inspect aircraft 4')).toBeVisible();
+  expect(screen.queryByRole('button', {name:'Inspect aircraft 1'})).not.toBeInTheDocument();
+  click('Inspect aircraft 4');
+  const details = screen.getByRole('complementary', {name:'Details for aircraft 4'});
+  expect(within(details).getByText('Drift')).toBeVisible();
+  expect(within(details).getByRole('link', {name:'Maintenance'}))
+    .toHaveAttribute('href', '/maintenance?section=sidecars&hw_id=24');
+  fireEvent.change(screen.getByRole('combobox'), {target:{value:'all'}});
+  click('Inspect aircraft 1');
+  expect(within(screen.getByRole('complementary', {name:'Details for aircraft 1'}))
+    .getByText('Locally managed')).toBeVisible();
 });
 
 test('Sync online previews all eligible hardware identities even with a search or filter active', async () => {

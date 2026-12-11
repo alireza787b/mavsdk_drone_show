@@ -9,12 +9,34 @@ jest.mock('../utilities/commandLifecycleFeedback', () => ({ submitCommandWithLif
 const mockCallbacks = { onStatusUpdate: jest.fn() };
 jest.mock('../contexts/CommandActivityContext', () => ({ useCommandActivity: () => ({ commandLifecycleCallbacks: mockCallbacks }) }));
 const command = { mission_type: 10, trigger_time: 0, target_drone_ids: ['1', '2'], takeoff_altitude: 10 };
-const native = { valid_for_ms: 5000, targets: ['1', '2'].map((hw_id) => ({ hw_id, status: 'ready', coordinated_takeoff_supported: true })) };
+const mockRefresh = jest.fn();
+const mode = (2 << 24) | (4 << 16);
+let mockRows, mockReceivedAt, mockLoading;
+const ground = { telemetry_available: true, is_armed: false, landed_state: 1, heartbeat_age_ms: 0,
+  landed_state_age_ms: 0, coordinated_takeoff_supported: true };
+const report = (can_arm, custom_mode = mode) => ({ source: 'px4_events', custom_mode, mode: custom_mode === mode ? 'Takeoff' : 'Hold',
+  can_arm, revision: 'a'.repeat(24), expires_at_gcs_ms: Date.now() + 5000 });
+jest.mock('./ui/Px4ArmingStatus', () => {
+  const actual = jest.requireActual('./ui/Px4ArmingStatus');
+  const { default: useClock } = jest.requireActual('../hooks/useObservationClock');
+  return { ...actual, usePx4Fleet: () => ({ rows: mockRows, now: useClock(), loading: mockLoading, receivedAt: mockReceivedAt, refresh: mockRefresh }) };
+});
 const aircraft = [{ hw_id: '1', callsign: 'Scout' }, { hw_id: '2', callsign: 'Wing' }];
+
+test.each([true, false])('only an applicable native PX4 report colors Takeoff (Position verdict %s)', async (positionVerdict) => {
+  mockRows['1'].px4_takeoff_arming_report = report(true);
+  mockRows['2'].px4_takeoff_arming_report = report(positionVerdict, 50593792);
+  await ready();
+  expect(screen.getByRole('img', { name: 'PX4 can arm · Takeoff' })).toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: /Hold/ })).not.toBeInTheDocument();
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
 beforeEach(() => {
   jest.clearAllMocks();
   sessionStorage.clear();
-  fetchGcsResource.mockResolvedValue({ data: native });
+  mockLoading = false;
+  mockReceivedAt = Date.now();
+  mockRows = { 1: { ...ground }, 2: { ...ground } };
   submitCommandWithLifecycleFeedback.mockResolvedValue({ command_id: 'launch-1', accepted_for_tracking: true });
   trackCommandReceipt.mockImplementation((_command, response) => response);
 });
@@ -51,11 +73,14 @@ test('clicking during loss gives feedback, and reconnecting never sends the earl
     const view = render(<TakeoffDialog {...props} />);
     await act(async () => {});
     expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
-    fetchGcsResource.mockRejectedValueOnce(new Error('Offline'));
-    await act(async () => { jest.advanceTimersByTime(1500); });
+    mockRows = {};
+    view.rerender(<TakeoffDialog {...props} />);
     fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
     expect(screen.getByRole('button', { name: 'Checking connection…' })).toBeEnabled();
-    await act(async () => { jest.advanceTimersByTime(1500); });
+    await act(async () => { jest.advanceTimersByTime(1900); });
+    mockReceivedAt = Date.now();
+    mockRows = { 1: { ...ground }, 2: { ...ground } };
+    view.rerender(<TakeoffDialog {...props} />);
     expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
     expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
     view.unmount();
@@ -66,7 +91,7 @@ test('review is read-only and multi-aircraft defaults to the armed barrier', asy
   await ready();
   expect(screen.getByRole('radio', { name: 'All armed first' })).toBeChecked();
   expect(screen.getByRole('spinbutton', { name: 'Takeoff height' })).toHaveValue(10);
-  expect(screen.getAllByText('Ready')).toHaveLength(2);
+  expect(screen.getAllByText('Ground confirmed')).toHaveLength(2);
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
   fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '15' } });
   fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
@@ -77,36 +102,32 @@ test('review is read-only and multi-aircraft defaults to the armed barrier', asy
 });
 
 test('blocked aircraft remains visible and prevents group confirmation', async () => {
-  fetchGcsResource.mockResolvedValue({ data: { valid_for_ms: 5000, targets: [native.targets[0], { hw_id: '2', status: 'blocked', reason: 'Heading estimate unstable' }] } });
+  mockRows['2'].landed_state = 2;
   render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
-  await screen.findByText('Heading estimate unstable');
+  await screen.findByText('Aircraft must be disarmed and on the ground');
   expect(screen.getByText('Wing')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
 test('unavailable observations offer a read-only connection check', async () => {
-  fetchGcsResource.mockRejectedValue(new Error('Offline'));
+  mockRows = {};
   render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
-  await waitFor(() => expect(fetchGcsResource).toHaveBeenCalled());
-  expect(screen.getAllByText('Checking')).toHaveLength(2);
+  expect(fetchGcsResource).not.toHaveBeenCalled();
+  expect(screen.getAllByText('Ground state unavailable')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
   expect(screen.getByRole('button', { name: 'Checking connection…' })).toBeEnabled();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
-test('native probe processing is not subtracted twice from the returned freshness lease', async () => {
-  const clock = jest.spyOn(Date, 'now');
-  let current = 10000;
-  clock.mockImplementation(() => current);
-  fetchGcsResource.mockImplementation(async () => {
-    current += 2000;
-    return { data: { ...native, valid_for_ms: 900, server_processing_ms: 1990 } };
-  });
-  try {
-    await ready();
-    expect(screen.getAllByText('Ready')).toHaveLength(2);
-  } finally { clock.mockRestore(); }
+test('Recheck reads shared telemetry and preserves the selected aircraft and height', async () => {
+  await ready();
+  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '17' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Recheck' }));
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('checkbox', { name: 'Include Wing (H2)' })).toBeChecked();
+  expect(screen.getByRole('spinbutton')).toHaveValue(17);
+  expect(fetchGcsResource).not.toHaveBeenCalled();
 });
 
 test('independent mode is explicit and does not hide a member', async () => {
@@ -117,8 +138,24 @@ test('independent mode is explicit and does not hide a member', async () => {
   expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toEqual(expect.objectContaining({ takeoff_mode: 'independent', target_drone_ids: ['1', '2'] }));
 });
 
+test('independent launch can explicitly continue with missing ground observations but stops on current unsafe state', async () => {
+  mockRows = { 1: { ...ground } };
+  const props = { open: true, command, aircraft, onClose: jest.fn() };
+  const view = render(<TakeoffDialog {...props} />);
+  fireEvent.click(screen.getByRole('radio', { name: 'Independent' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Continue with unverified MDS observations' }));
+  expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
+
+  mockRows['2'] = { ...ground, landed_state: 2 };
+  view.rerender(<TakeoffDialog {...props} />);
+  expect(screen.getByText('Aircraft must be disarmed and on the ground')).toBeVisible();
+  expect(screen.queryByRole('checkbox', { name: 'Continue with unverified MDS observations' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
 test('older software cannot silently fall back to independent launch', async () => {
-  fetchGcsResource.mockResolvedValue({ data: { valid_for_ms: 5000, targets: native.targets.map((row) => ({ ...row, coordinated_takeoff_supported: false })) } });
+  Object.values(mockRows).forEach(row => { row.coordinated_takeoff_supported = false; });
   render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
   await screen.findAllByText('Software update required for coordinated takeoff');
   expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
@@ -226,8 +263,7 @@ test('reports takeoff never started when both simulators reject it during softwa
 test('short native lease does not flicker review; stalled preview still expires', async () => {
   jest.useFakeTimers();
   try {
-    fetchGcsResource.mockResolvedValueOnce({ data: { ...native, valid_for_ms: 30 } })
-      .mockImplementation(() => new Promise(() => {}));
+    mockReceivedAt = Date.now();
     render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
     await act(async () => {});
     expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
@@ -240,9 +276,7 @@ test('short native lease does not flicker review; stalled preview still expires'
     fireEvent.click(check);
     expect(screen.getByRole('button', { name: 'Checking connection…' })).toBeEnabled();
     expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
-    expect(screen.getAllByText('Ready')).toHaveLength(2);
-    await act(async () => { jest.advanceTimersByTime(3100); });
-    expect(screen.queryAllByText('Ready')).toHaveLength(0);
+    expect(screen.queryByText('Ready')).not.toBeInTheDocument();
   } finally { jest.useRealTimers(); }
 });
 
@@ -283,12 +317,9 @@ test('incoming scope is selected by default, without adding aircraft outside tha
 });
 
 test('zero group lease preserves the blocked reason; explicit exclusion changes only Takeoff targets', async () => {
-  fetchGcsResource.mockResolvedValue({ data: { valid_for_ms: 0, targets: [
-    { ...native.targets[0], valid_for_ms: 5000 },
-    { hw_id: '2', status: 'blocked', valid_for_ms: 0, reason: 'Heading estimate unstable' },
-  ] } });
+  mockRows['2'].landed_state = 2;
   render(<TakeoffDialog open command={{ ...command, takeoff_mode: 'coordinated', uiMeta: { targetLabel: 'Cluster 1' } }} aircraft={aircraft} onClose={jest.fn()} />);
-  await screen.findByText('Heading estimate unstable');
+  await screen.findByText('Aircraft must be disarmed and on the ground');
   expect(screen.getByRole('checkbox', { name: 'Include Wing (H2)' })).toBeChecked();
   expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include Wing (H2)' }));
@@ -296,7 +327,7 @@ test('zero group lease preserves the blocked reason; explicit exclusion changes 
   expect(screen.getByText('Wing').closest('li')).toHaveClass('takeoff-review__aircraft--excluded');
   expect(screen.getByText('Not included')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Select all' })).toBeEnabled();
-  expect(fetchGcsResource).toHaveBeenLastCalledWith('/api/v1/commands/takeoff-readiness?target_drone_ids=1');
+  expect(fetchGcsResource).not.toHaveBeenCalled();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
@@ -312,7 +343,7 @@ test('select all supports none and restore, with no launch or empty readiness re
   await ready();
   const calls = fetchGcsResource.mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
-  expect(screen.getByText('Aircraft · 0 of 2')).toBeInTheDocument();
+  expect(screen.getByText('0 of 2')).toBeInTheDocument();
   expect(screen.getAllByText('Not included')).toHaveLength(2);
   expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
   expect(fetchGcsResource).toHaveBeenCalledTimes(calls);
@@ -373,4 +404,86 @@ test('after a definite rejection an edited selection gets a new identity and amb
   }));
   expect(trackCommandReceipt).toHaveBeenCalledWith(second, expect.anything(), expect.anything());
   expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(2);
+});
+
+test('a missing native report stays in Details without a caution badge', async () => {
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: 'PX4 report for Scout' }));
+  expect(await screen.findByText('PX4 report unavailable')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Caution/ })).not.toBeInTheDocument();
+});
+
+test('opening a different PX4 report preserves targets and replaces the expanded report', async () => {
+  mockRows['1'].px4_takeoff_arming_report = report(false);
+  mockRows['2'].px4_takeoff_arming_report = report(true);
+  fetchGcsResource.mockResolvedValue({ data: { revision: 'a'.repeat(24), mode_problems: [] } });
+  await ready();
+  const scout = screen.getByRole('button', { name: 'PX4 report for Scout' });
+  const wing = screen.getByRole('button', { name: 'PX4 report for Wing' });
+  fireEvent.click(scout);
+  const reportRegion = screen.getByRole('region', { name: 'PX4 report for Scout' });
+  expect(scout).toHaveAttribute('aria-controls', reportRegion.id);
+  expect(within(reportRegion).getByText('PX4 cannot arm · Takeoff')).toBeVisible();
+  await waitFor(() => expect(within(reportRegion).queryByRole('status')).not.toBeInTheDocument());
+
+  fireEvent.click(wing);
+  expect(scout).toHaveAttribute('aria-expanded', 'false');
+  expect(wing).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getAllByRole('region', { name: /^PX4 report for/ })).toHaveLength(1);
+  const wingRegion = screen.getByRole('region', { name: 'PX4 report for Wing' });
+  expect(within(wingRegion).getByText('PX4 can arm · Takeoff')).toBeVisible();
+  await waitFor(() => expect(within(wingRegion).queryByRole('status')).not.toBeInTheDocument());
+  expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(2);
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test('an explicit native red verdict is shown independently of aircraft admission', async () => {
+  mockRows['1'].px4_takeoff_arming_report = report(false);
+  await ready();
+  expect(screen.getByRole('img', { name: 'PX4 cannot arm · Takeoff' })).toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: 'Include Scout (H1)' })).toBeChecked();
+});
+
+test('the native badge survives missed updates and disappears on its original deadline', async () => {
+  jest.useFakeTimers();
+  try {
+    mockReceivedAt = Date.now();
+    mockRows['1'].px4_takeoff_arming_report = report(false);
+    await ready();
+    expect(screen.getByRole('img', { name: 'PX4 cannot arm · Takeoff' })).toBeInTheDocument();
+    await act(async () => { jest.advanceTimersByTime(4200); });
+    expect(screen.getByRole('img', { name: 'PX4 cannot arm · Takeoff' })).toBeInTheDocument();
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(screen.queryByRole('img', { name: 'PX4 cannot arm · Takeoff' })).not.toBeInTheDocument();
+  } finally { jest.useRealTimers(); }
+});
+
+test('an unanswered initial ground check becomes unavailable while leaving the review in place', () => {
+  jest.useFakeTimers();
+  try {
+    mockLoading = true;
+    mockRows = {};
+    render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
+    expect(screen.getAllByText('Checking')).toHaveLength(2);
+    act(() => jest.advanceTimersByTime(2100));
+    expect(screen.getAllByText('Ground state unavailable')).toHaveLength(2);
+    expect(screen.getByRole('spinbutton', { name: 'Takeoff height' })).toHaveValue(10);
+    expect(screen.getByRole('button', { name: 'Check connection' })).toBeEnabled();
+  } finally { jest.useRealTimers(); }
+});
+
+test('a released group with mixed outcomes reports a partial launch', async () => {
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  const lifecycle = submitCommandWithLifecycleFeedback.mock.calls[0][1];
+  await act(async () => lifecycle.onTrackingComplete({ isTerminal: true, outcome: 'partial' }, {
+    coordinated_takeoff: { phase: 'aborted', release_at_unix_ms: Date.now(),
+      reason: 'Takeoff aborted before coordinated release.',
+      targets: { '1': { state: 'airborne' }, '2': { state: 'failed' } } },
+  }));
+  expect(screen.getByText('Partial launch')).toBeVisible();
+  expect(screen.getByText('airborne reported')).toBeVisible();
+  expect(screen.getByText('recovery unconfirmed')).toBeVisible();
+  expect(screen.queryByText('Launch cancelled')).not.toBeInTheDocument();
 });

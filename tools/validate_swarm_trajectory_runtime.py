@@ -218,8 +218,9 @@ def idle_row(row: dict) -> bool:
     mission = int(row.get("mission", 0) or 0)
     state = int(row.get("state", 0) or 0)
     return (
-        row.get("readiness_status") == "ready"
-        and not bool(row.get("is_armed"))
+        row.get("update_time") is not None
+        and row.get("telemetry_available") is not False
+        and row.get("is_armed") is False
         and mission == 0
         and state == 0
     )
@@ -424,7 +425,7 @@ def wait_for_live_launch_readiness(
     transient_probe_retries: int = 1,
     transient_probe_retry_delay: float = 1.0,
 ) -> dict[str, Any]:
-    """Wait until the live launch gate agrees the selected drones are armable."""
+    """Wait for fresh admission of the selected aircraft."""
     last_results: dict[str, Any] | None = None
     consecutive_ready = 0
     required_ready_samples = max(1, int(stable_samples))

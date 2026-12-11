@@ -70,7 +70,7 @@ describe('buildQuickScoutLaunchReadiness', () => {
     );
   });
 
-  it('blocks launch when a target drone is not ready', () => {
+  it('shows a cached GPS finding without blocking launch', () => {
     const blockedDrone = {
       ...readyDrone,
       readiness_status: 'blocked',
@@ -92,12 +92,12 @@ describe('buildQuickScoutLaunchReadiness', () => {
       referenceNowMs: Date.now(),
     });
 
-    expect(readiness.canLaunch).toBe(false);
-    expect(readiness.blockers).toEqual(
+    expect(readiness.canLaunch).toBe(true);
+    expect(readiness.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           key: 'readiness-1',
-          detail: 'GPS fix unavailable',
+          detail: 'MDS observation: GPS fix unavailable',
         }),
       ]),
     );

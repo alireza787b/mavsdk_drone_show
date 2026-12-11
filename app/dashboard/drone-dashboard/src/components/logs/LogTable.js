@@ -5,7 +5,7 @@ import { recordTime } from '../../features/log-workspace/logWorkspace';
 
 export default function LogTable({ entries, autoScroll = false, sourceLabel, identity, emptyStateTitle = 'No matching records', loading = false }) {
   const [inspected, setInspected] = useState(null), [compact, setCompact] = useState(false);
-  const host = useRef(null), grid = useGridApiRef();
+  const host = useRef(null), compactList = useRef(null), grid = useGridApiRef();
   useEffect(() => { setInspected(null); }, [identity]);
   useEffect(() => {
     const measure = () => setCompact((host.current?.getBoundingClientRect().width || window.innerWidth) < 720);
@@ -15,8 +15,16 @@ export default function LogTable({ entries, autoScroll = false, sourceLabel, ide
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
   }, []);
   useEffect(() => {
-    if (autoScroll && entries.length) grid.current?.scrollToIndexes?.({ rowIndex: entries.length - 1 });
-  }, [entries, autoScroll, grid]);
+    if (!autoScroll || !entries.length) return undefined;
+    if (compactList.current) {
+      compactList.current.scrollTop = compactList.current.scrollHeight;
+      return undefined;
+    }
+    const rowIndex = entries.length - 1;
+    grid.current?.setPage?.(Math.floor(rowIndex / 100));
+    const frame = requestAnimationFrame(() => grid.current?.scrollToIndexes?.({ rowIndex }));
+    return () => cancelAnimationFrame(frame);
+  }, [entries, autoScroll, compact, grid]);
   const inspect = entry => setInspected({ ...entry });
   const columns = [
     { field: 'ts', headerName: 'Time UTC', width: 192, renderCell: ({ value }) => <span className="logs-time">{recordTime(value)}</span> },
@@ -26,7 +34,7 @@ export default function LogTable({ entries, autoScroll = false, sourceLabel, ide
   ];
   return <section ref={host} className="logs-list" aria-label="Log records">
     {!entries.length ? <p className="logs-empty" role="status">{loading ? 'Loading records…' : emptyStateTitle}</p>
-      : compact ? <div className="logs-compact-list">{entries.map(entry => <button key={entry._id} type="button" className="logs-compact-row" onClick={() => inspect(entry)} aria-label={`Inspect record ${entry.msg}`}>
+      : compact ? <div className="logs-compact-list" ref={compactList}>{entries.map(entry => <button key={entry._id} type="button" className="logs-compact-row" onClick={() => inspect(entry)} aria-label={`Inspect record ${entry.msg}`}>
         <span><time>{recordTime(entry.ts)}</time><strong className={`logs-severity is-${String(entry.level).toLowerCase()}`}>{entry.level || 'Unknown'}</strong></span><small>{entry.component || 'Unknown component'}</small><span className="logs-row-message">{entry.msg}</span>
       </button>)}</div> : <div className="logs-grid"><DataGrid apiRef={grid} rows={entries} getRowId={row => row._id} columns={columns} loading={loading}
         density="compact" rowHeight={44} columnHeaderHeight={40} disableColumnMenu disableRowSelectionOnClick onRowClick={({ row }) => inspect(row)}

@@ -77,7 +77,7 @@ export function fleetAttentionSnapshot(previous, model, resources) {
     } : null;
     return { ...item, issues, rawIssues: item.issues,
       presentation,
-      linkAttention, attention: issues.length > 0 };
+      linkAttention, attention: issues.length > 0 || item.preflight?.can_arm === false };
   });
   return { state: { at: now, telemetry, config, links }, telemetry, config,
     model: { ...model, aircraft, byId: new Map(aircraft.map(item => [item.id, item])),

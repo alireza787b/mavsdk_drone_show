@@ -66,7 +66,8 @@ def run(args):
     return_job = None
     airborne = False
     try:
-        wait(lambda states: all(states.get(i, {}).get("is_ready_to_arm") is True for i in ids), "Both ready")
+        query = "&".join(f"target_drone_ids={hw_id}" for hw_id in ids)
+        wait(lambda _: client.get_json(f"/api/v1/commands/takeoff-readiness?{query}")["ready"], "Both admitted")
         airborne = True
         report["takeoff_command_id"] = submit(10, takeoff_altitude=5)
         wait(lambda _: command_complete(report["takeoff_command_id"]), "Takeoff completed")

@@ -1,6 +1,9 @@
 import useConnectionCheck from '../hooks/useConnectionCheck';
 import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import SwarmHeightAdvisory from './SwarmHeightAdvisory';
+import { FaCheck, FaHourglassHalf, FaLayerGroup, FaRedo, FaRegClock, FaStopCircle, FaTimes, FaArrowUp } from 'react-icons/fa';
+import { Px4ArmingDetails, Px4ArmingReportButton, usePx4Fleet } from './ui/Px4ArmingStatus';
+import { px4ArmingVerdict } from '../utilities/px4Arming';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmDialog } from './ui';
 import AircraftChoiceRow from './ui/AircraftChoiceRow';
@@ -11,12 +14,15 @@ import { fetchGcsResource, postGcsResource } from '../services/gcsApiService';
 import { createCommandIdempotencyKey, isAmbiguousSubmissionTransportFailure } from '../services/droneApiService';
 import { submitCommandWithLifecycleFeedback, trackCommandReceipt } from '../utilities/commandLifecycleFeedback';
 
+const INITIAL_GROUND_WAIT_MS = 2000;
+const GROUND_OBSERVATION_MAX_AGE_MS = 5000;
+const GROUND_STATUS = {
+  ready: ['Ground confirmed', FaCheck],
+  blocked: ['Blocked', FaStopCircle],
+  checking: ['Checking', FaHourglassHalf],
+  unavailable: ['Ground state unavailable', FaRegClock],
+};
 const PHASES = { checking: 'Checking', arming: 'Arming', released: 'Taking off', airborne: 'Airborne', aborted: 'Launch cancelled' };
-// Human review is advisory, not the command-bound native authorization lease.
-// The node rechecks readiness before arming; a sub-second execution lease must
-// not make the operator race a flashing button over a field data link.
-const REVIEW_STATUS_MAX_AGE_MS = 5000;
-
 // One review and one owned command, shared by every standalone Takeoff entry.
 // Native readiness is advisory here; node admission is repeated at execution.
 export default function TakeoffDialog({ open, command, aircraft = [], heightAdvisory, advisoryReceivedAtMs, beforeSubmit, onAccepted, onClose }) {
@@ -42,7 +48,11 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
   const [height, setHeight] = useState(intent.takeoff_altitude ?? 10);
   const [targets, setTargets] = useState(() => intent.target_drone_ids.map(String));
   const [waitForAll, setWaitForAll] = useState(intent.takeoff_mode !== 'independent');
-  const [readiness, setReadiness] = useState(null);
+  const fleet = usePx4Fleet();
+  const [openedAt] = useState(Date.now);
+  const [reportAircraft, setReportAircraft] = useState(null);
+  const reportPanelId = useId();
+  const [acceptUnverifiedGround, setAcceptUnverifiedGround] = useState(false);
   const [submitted, setSubmitted] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
   const [coordination, setCoordination] = useState(null);
@@ -66,22 +76,36 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
   const validHeight = String(height).trim() !== '' && Number.isFinite(Number(height)) && Number(height) > 0;
   const rows = roster.map((id) => {
     const selected = targets.includes(id);
-    const native = readiness?.targets?.find((row) => String(row.hw_id) === id);
+    const native = fleet.rows[id];
     const member = aircraft.find((row) => String(row.hw_id ?? row.hw_ID) === id);
     const name = member?.callsign || member?.name || `Aircraft ${id}`;
-    const unsupported = native?.status === 'ready' && coordinated && native.coordinated_takeoff_supported !== true;
-    return { id, name, selected, status: unsupported ? 'blocked' : native?.status || 'checking',
-      reason: unsupported ? 'Software update required for coordinated takeoff' : native?.reason };
+    const elapsed = Math.max(0, fleet.now - (fleet.receivedAt ?? fleet.now));
+    const observed = native?.telemetry_available === true;
+    const currentHeartbeat = observed && Number.isFinite(native.heartbeat_age_ms)
+      && native.heartbeat_age_ms + elapsed < GROUND_OBSERVATION_MAX_AGE_MS;
+    const currentLandedState = observed && Number.isFinite(native.landed_state_age_ms)
+      && native.landed_state_age_ms + elapsed < GROUND_OBSERVATION_MAX_AGE_MS;
+    const currentGround = currentHeartbeat && native.is_armed === false && currentLandedState && native.landed_state === 1;
+    const unsafeState = (currentHeartbeat && native.is_armed === true)
+      || (currentLandedState && [2, 3, 4].includes(native.landed_state));
+    const unsupported = coordinated && native?.coordinated_takeoff_supported === false;
+    const pending = fleet.loading && fleet.now - openedAt < INITIAL_GROUND_WAIT_MS;
+    const status = unsupported || unsafeState ? 'blocked' : currentGround ? 'ready' : pending ? 'checking' : 'unavailable';
+    return { id, name, selected, status,
+      reason: unsupported ? 'Software update required for coordinated takeoff' : unsafeState ? 'Aircraft must be disarmed and on the ground' : null,
+      px4Report: px4ArmingVerdict(native, fleet.now, true) };
   });
   const { value: displayRows, retained: holdingRows } = useBriefLossGrace(rows,
     rows.some(row => ['unavailable', 'checking'].includes(row.status)) && !rows.some(row => row.status === 'blocked'),
     JSON.stringify([roster, targets, waitForAll]));
-  const ready = targets.length > 0 && rows.filter((row) => row.selected).every((row) => row.status === 'ready');
-  const inProgress = Boolean(attemptStarted || submitted || uncertain);
   const selectedRows = rows.filter(row => row.selected);
-  const canCheckConnection = !inProgress && validHeight && !ready && selectedRows.length > 0
-    && selectedRows.every(row => ['ready', 'unavailable', 'checking'].includes(row.status));
-  const connection = useConnectionCheck(canCheckConnection, JSON.stringify([targets, waitForAll]));
+  const observationsReady = selectedRows.every(row => row.status === 'ready');
+  const canRecheckGround = selectedRows.length > 0 && !selectedRows.some(row => row.status === 'blocked');
+  const canAcceptUnverifiedGround = !coordinated && canRecheckGround && !observationsReady;
+  const ready = targets.length > 0 && (observationsReady || (canAcceptUnverifiedGround && acceptUnverifiedGround));
+  const inProgress = Boolean(attemptStarted || submitted || uncertain);
+  const canCheckConnection = !inProgress && validHeight && !ready && canRecheckGround;
+  const connection = useConnectionCheck(canCheckConnection, JSON.stringify([targets, waitForAll]), fleet.refresh);
   const checkLabel = connection.state === 'checking' ? 'Checking connection…'
     : connection.state === 'expired' ? 'Check again'
       : canCheckConnection && !(holdingRows && displayRows.filter(row => row.selected).every(row => row.status === 'ready'))
@@ -94,8 +118,14 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
   const selectTargets = (next) => {
     if (inProgress || submitLock.current) return;
     setTargets(roster.filter((id) => next.includes(id)));
-    setReadiness(null);
+    setAcceptUnverifiedGround(false);
     setError('');
+  };
+
+  const selectLaunchMode = (next) => {
+    if (submitLock.current) return;
+    setWaitForAll(next);
+    setAcceptUnverifiedGround(false);
   };
 
   const rememberPending = (payload) => {
@@ -105,45 +135,6 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
     } catch (_) { /* The server's command journal remains authoritative. */ }
   };
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => {
-    if (inProgress || targets.length === 0) return undefined;
-    let live = true, timer, expiry;
-    const poll = async () => {
-      try {
-        const requestedAt = Date.now();
-        const query = targets.map((id) => `target_drone_ids=${encodeURIComponent(id)}`).join('&');
-        const { data } = await fetchGcsResource(`/api/v1/commands/takeoff-readiness?${query}`);
-        const roundTrip = Date.now() - requestedAt;
-        // The server's native probe may take longer than the lease sampled at
-        // its end. Subtract transport, not that already-accounted probe time.
-        const processing = Number(data?.server_processing_ms ?? 0);
-        const transport = Number.isFinite(processing) && processing >= 0 && processing <= roundTrip + 20
-          ? Math.max(0, roundTrip - processing) : roundTrip;
-        // Preserve blocked reasons. Review status has a separate bounded
-        // display lifetime; it never extends a node's execution authority.
-        const reviewedRows = (data?.targets || []).filter((row) => targets.includes(String(row.hw_id)))
-          .map((row) => {
-            const remaining = REVIEW_STATUS_MAX_AGE_MS - transport;
-            return row.status === 'ready' && !(Number.isFinite(remaining) && remaining > 0)
-              ? { ...row, status: 'checking', reason: undefined }
-              : { ...row, remaining };
-          });
-        const leases = reviewedRows.filter((row) => row.status === 'ready').map((row) => row.remaining);
-        if (live) {
-          clearTimeout(expiry);
-          setReadiness({ targets: reviewedRows });
-          if (leases.length) expiry = setTimeout(() => live && setReadiness((previous) => previous && ({
-            targets: previous.targets.map((row) => row.status === 'ready'
-              ? { ...row, status: 'checking', reason: undefined } : row),
-          })), Math.min(...leases));
-        }
-      } catch (_) { if (live) setReadiness(null); }
-      finally { if (live) timer = setTimeout(poll, 1500); }
-    };
-    poll();
-    return () => { live = false; clearTimeout(timer); clearTimeout(expiry); };
-  }, [inProgress, targets]);
-
   const receive = (event, monitor, raw) => {
     callbacksRef.current?.[event]?.(monitor, raw);
     if (!mounted.current) return;
@@ -214,33 +205,52 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
   };
   const finalState = (id) => executionDetails[id]?.action_result?.final_vehicle_state;
   const allDisarmed = targets.every((id) => finalState(id)?.armed === false);
+  const partialLaunch = phase === 'aborted' && Boolean(coordination?.release_at_unix_ms);
   const allRejected = terminal && targets.length > 0 && !coordination?.release_at_unix_ms
     && targets.every(id => acknowledgments[id]?.delivery_state === 'rejected');
   const progress = allRejected ? 'Takeoff not started'
+    : partialLaunch ? 'Partial launch'
     : phase === 'aborted' ? (!terminal ? 'Cancelling' : allDisarmed ? 'Launch cancelled' : 'Check aircraft')
     : PHASES[phase] || (checkingReceipt ? 'Checking receipt' : uncertain ? 'Receipt unconfirmed' : busy ? 'Sending'
     : terminal ? (snapshot?.outcome === 'completed' ? 'Airborne' : snapshot?.progress?.label || 'Check aircraft')
       : ['executing', 'finishing'].includes(snapshot?.progress?.stage) ? 'Taking off' : 'Checking');
   const progressCount = phase === 'arming' ? ` ${coordination.armed_count ?? 0}/${coordination.total ?? targets.length}` : '';
-
   return <ConfirmDialog open appearance="console" title="Takeoff"
     confirmLabel={uncertain ? 'Check command' : !inProgress ? (checkLabel || `Arm & take off · ${targets.length} aircraft`) : terminal ? 'Done' : canCancel ? 'Cancel launch' : progress}
     confirmDisabled={(!inProgress && ((!ready && !canCheckConnection) || !validHeight)) || (inProgress && !uncertain && !terminal && !canCancel)} busy={busy} busyLabel={checkingReceipt ? 'Checking receipt…' : attemptStarted && !submitted ? 'Sending…' : undefined} allowDismissWhileBusy
     cancelLabel={inProgress ? 'Close' : 'Cancel'} onCancel={onClose}
     onConfirm={canCheckConnection ? connection.start : inProgress && !uncertain ? (canCancel ? cancelLaunch : onClose) : submit}
     message={<div className="takeoff-review">
-      {!inProgress ? <>
-        <label className="takeoff-review__height">Takeoff height <span><input aria-label="Takeoff height" type="number" min="0.1" step="1"
+      <div role="status" className={connection.state === 'expired' ? undefined : 'takeoff-review__announcement'}>
+        {connection.state === 'checking' ? 'Checking connection' : connection.state === 'expired' ? 'No current response' : ''}
+      </div>
+      {!inProgress ? <div className="takeoff-review__settings">
+        <label className="takeoff-review__height"><span><FaArrowUp aria-hidden="true" /> Takeoff height</span> <span><input aria-label="Takeoff height" type="number" min="0.1" step="1"
           value={height} onChange={(event) => setHeight(event.target.value)} disabled={busy} /> m</span></label>
         {!validHeight && <p role="alert">Enter a positive height.</p>}
-      </> : <><div className="takeoff-review__progress" role="status">{progress}{progressCount}</div>
+        <fieldset className="takeoff-review__launch" aria-describedby={`${launchModeId}-help`}>
+          <legend>Launch mode</legend>
+          {multiple ? <>
+            <div className="takeoff-review__modes">
+              <label><input type="radio" name={launchModeId} checked={waitForAll} disabled={busy}
+                onChange={() => selectLaunchMode(true)} /><FaLayerGroup aria-hidden="true" /> All armed first</label>
+              <label><input type="radio" name={launchModeId} checked={!waitForAll} disabled={busy}
+                onChange={() => selectLaunchMode(false)} /><FaArrowUp aria-hidden="true" /> Independent</label>
+            </div>
+            <p id={`${launchModeId}-help`}>{waitForAll ? 'Launch after all selected aircraft confirm armed on the ground.' : 'Aircraft launch without waiting for one another to arm.'}</p>
+          </> : <p id={`${launchModeId}-help`}>{targets.length ? 'Single aircraft' : 'Select aircraft'}</p>}
+        </fieldset>
+      </div> : <><div className="takeoff-review__progress" role="status">{progress}{progressCount}</div>
         <div className="takeoff-review__summary">{height} m · {multiple ? (waitForAll ? 'All armed first' : 'Independent') : 'Single aircraft'}</div></>}
       {!inProgress && <SwarmHeightAdvisory warning={heightAdvisory} targetIds={targets} aircraft={aircraft} receivedAtMs={advisoryReceivedAtMs} />}
       <div className="takeoff-review__selection">
-        <span aria-live="polite">Aircraft · {targets.length} of {roster.length}</span>
+        <strong aria-live="polite">Aircraft <small>{targets.length} of {roster.length}</small></strong>
+        {!inProgress && <button type="button" className="takeoff-review__recheck" onClick={fleet.refresh}>
+          <FaRedo aria-hidden="true" /> Recheck
+        </button>}
         {!inProgress && roster.length > 1 && <div className="takeoff-review__bulk">
-          <button type="button" disabled={busy || targets.length === roster.length} onClick={() => selectTargets(roster)}>Select all</button>
-          <button type="button" disabled={busy || !targets.length} onClick={() => selectTargets([])}>Clear</button>
+          <button type="button" disabled={busy || targets.length === roster.length} onClick={() => selectTargets(roster)}><FaCheck aria-hidden="true" /> Select all</button>
+          <button type="button" disabled={busy || !targets.length} onClick={() => selectTargets([])}><FaTimes aria-hidden="true" /> Clear</button>
         </div>}
       </div>
       <ul className="takeoff-review__aircraft" aria-label="Takeoff aircraft">
@@ -250,7 +260,9 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
           const execution = coordination?.targets?.[row.id];
           const final = finalState(row.id);
           const recoveryState = final?.armed === false ? 'disarmed'
-            : final?.outcome === 'held' ? 'hold_confirmed' : terminal ? 'recovery_unconfirmed' : 'checking_aircraft';
+            : final?.outcome === 'held' ? 'hold_confirmed'
+              : partialLaunch && execution?.state === 'airborne' ? 'airborne_reported'
+                : terminal ? 'recovery_unconfirmed' : 'checking_aircraft';
           const ack = acknowledgments[row.id];
           const rejected = ack?.delivery_state === 'rejected';
           const updateMission = `mission: ${COMMAND_METADATA_BY_KEY.UPDATE_CODE.value} (`;
@@ -258,28 +270,34 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
             ? 'Software update still running' : ack?.message;
           const status = !row.selected ? 'excluded' : inProgress
             ? (rejected ? 'rejected' : phase === 'aborted' ? recoveryState : execution?.state || 'checking') : row.status;
-          const label = !row.selected ? 'Not included' : inProgress ? (status.replaceAll('_', ' ')) : { ready: 'Ready', blocked: 'Blocked', checking: 'Checking', unavailable: 'Unavailable' }[status] || 'Checking';
-          const reason = row.selected && (inProgress ? (rejected ? rejectionReason : execution?.reason) : row.reason);
+          const [groundLabel, GroundIcon] = GROUND_STATUS[row.status];
+          const label = !row.selected ? 'Not included' : inProgress ? status.replaceAll('_', ' ') : groundLabel;
+          const reason = row.selected && (inProgress ? (rejected ? rejectionReason : executionDetails[row.id]?.action_result?.operator_message || execution?.reason) : row.reason);
+          const reportOpen = row.selected && !inProgress && reportAircraft === row.id;
           return <li key={row.id} className={`takeoff-review__aircraft--${status}`}>
             <AircraftChoiceRow id={row.id} name={row.name} detail={`H${row.id}`} checked={row.selected}
               className="takeoff-review__member" disabled={inProgress || busy}
               onChange={include => selectTargets(include ? [...targets, row.id] : targets.filter(id => id !== row.id))} />
-            <span><b>{label}</b>{reason && status !== 'ready' && <small>{reason}</small>}</span></li>;
+            <div className="takeoff-review__row-status">
+              <b>{row.selected && !inProgress && <GroundIcon aria-hidden="true" />} {label}</b>
+              {reason && <small>{reason}</small>}
+            </div>
+            {row.selected && !inProgress && <Px4ArmingReportButton name={row.name} verdict={row.px4Report}
+              expanded={reportOpen} controls={reportPanelId}
+              onClick={() => setReportAircraft(reportOpen ? null : row.id)} />}
+            {reportOpen && <section id={reportPanelId} aria-label={`PX4 report for ${row.name}`} className="takeoff-review__report">
+              <Px4ArmingDetails hwId={row.id} verdict={row.px4Report} refresh={fleet.refresh} />
+            </section>}
+          </li>;
         })}
       </ul>
-      {!inProgress && <fieldset className="takeoff-review__launch" aria-describedby={`${launchModeId}-help`}>
-        <legend>Launch mode</legend>
-        {multiple ? <>
-          <div className="takeoff-review__modes">
-            <label><input type="radio" name={launchModeId} checked={waitForAll} disabled={busy}
-              onChange={() => { if (!submitLock.current) setWaitForAll(true); }} />All armed first</label>
-            <label><input type="radio" name={launchModeId} checked={!waitForAll} disabled={busy}
-              onChange={() => { if (!submitLock.current) setWaitForAll(false); }} />Independent</label>
-          </div>
-          <p id={`${launchModeId}-help`}>{waitForAll ? 'Launch after all selected aircraft confirm armed on the ground.' : 'Aircraft launch without waiting for one another to arm.'}</p>
-        </> : <p id={`${launchModeId}-help`}>{targets.length ? 'Single aircraft' : 'Select aircraft'}</p>}
-      </fieldset>}
-      {coordination?.reason && coordination.reason !== progress && <p role="status">{coordination.reason}</p>}
+
+      {!inProgress && canAcceptUnverifiedGround && <label className="takeoff-review__advisory">
+        <input type="checkbox" checked={acceptUnverifiedGround} onChange={(event) => setAcceptUnverifiedGround(event.target.checked)} />
+        Continue with unverified MDS observations
+      </label>}
+      {partialLaunch && <p role="status">Check each aircraft's reported state.</p>}
+      {!partialLaunch && coordination?.reason && coordination.reason !== progress && <p role="status">{coordination.reason}</p>}
       {error && <p role="alert">{typeof error === 'string' ? error : 'Takeoff unavailable. Check aircraft status.'}</p>}
     </div>} />;
 }

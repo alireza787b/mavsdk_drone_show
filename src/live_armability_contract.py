@@ -20,6 +20,17 @@ class TakeoffAdmissionEvidence(BaseModel):
         return self
 
 
+class LaunchFinding(BaseModel):
+    source: Literal["px4", "mds_observation", "coordination"]
+    code: StrictStr
+    detail: StrictStr
+
+
+class LaunchAdmissionDecision(LaunchFinding):
+    source: Literal["mds_observation"]
+    status: Literal["ready", "blocked", "unavailable"]
+
+
 class LaunchReadinessObservation(BaseModel):
     """Identity and freshness evidence sampled by the node.
 
@@ -41,6 +52,8 @@ class LaunchReadinessObservation(BaseModel):
     battery: Dict[str, Any] = Field(default_factory=dict)
     mission_type: Optional[StrictInt] = None
     admission: Optional[TakeoffAdmissionEvidence] = None
+    launch_admission: Optional[LaunchAdmissionDecision] = None
+    findings: List[LaunchFinding] = Field(default_factory=list)
 
     @field_validator("observation_id", "source")
     @classmethod
@@ -51,6 +64,8 @@ class LaunchReadinessObservation(BaseModel):
 
     @model_validator(mode="after")
     def _validate_ready_lease(self) -> "LaunchReadinessObservation":
+        if self.launch_admission is not None and self.ready != (self.launch_admission.status == "ready"):
+            raise ValueError("launch admission must agree with the compatibility readiness field")
         if self.ready and self.valid_until_ms <= self.observed_at_ms:
             raise ValueError("a ready observation requires a positive freshness interval")
         return self
@@ -69,6 +84,12 @@ class LiveArmabilityTrustEnvelope(BaseModel):
     remaining_valid_ms: StrictInt = Field(..., ge=0)
     server_processing_ms: StrictInt = Field(..., ge=0)
     coordinated_takeoff_supported: StrictBool = False
+    px4_arming_report: Optional[Dict[str, Any]] = None
+
+    @property
+    def admitted(self) -> bool:
+        decision = self.observation.launch_admission if self.observation is not None else None
+        return self.success and (decision.status == "ready" if decision is not None else self.ready)
 
     @field_validator("hw_id", "summary")
     @classmethod
@@ -79,6 +100,8 @@ class LiveArmabilityTrustEnvelope(BaseModel):
 
     @model_validator(mode="after")
     def _validate_ready_evidence(self) -> "LiveArmabilityTrustEnvelope":
+        if self.observation is not None and self.observation.ready != self.ready:
+            raise ValueError("probe and observation readiness disagree")
         if self.ready:
             if not self.success:
                 raise ValueError("an unsuccessful probe cannot report ready")

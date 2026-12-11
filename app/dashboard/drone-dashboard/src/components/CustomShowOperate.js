@@ -1,3 +1,4 @@
+import { Px4MissionIndicators, usePx4Fleet } from './ui/Px4ArmingStatus';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ConfirmDialog, OperatorCard, OperatorNotice, StatusBadge } from './ui';
 import { MdFlightTakeoff, MdHome, MdPauseCircleOutline, MdStop } from 'react-icons/md';
@@ -22,18 +23,20 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
   const [query, setQuery] = useState('');
   const [schedule, setSchedule] = useState({ scheduleMode: 'now', timeDelay: 10, selectedDateTime: '' });
   const [review, setReview] = useState(null);
+  const px4 = usePx4Fleet(review?.action === 'launch');
   const [reviewError, setReviewError] = useState('');
   const dispatch = useCommandDispatch('custom', runtimeMode);
   const operation = operationState.data;
   const active = operation?.state === 'active';
   const selected = ids.map(id => fleet.find(d => String(d.hw_id) === id));
+  const currentAircraft = selected.filter(d => d?.telemetry_fresh && typeof d.armed === 'boolean');
   const visible = fleet.filter(d => `${d.name} ${d.hw_id} ${d.pos_id}`.toLowerCase().includes(query.toLowerCase()));
   const referenceNowMs = Number(operationState.data?.timestamp) + now - operationState.receivedAt;
   const fresh = !operationState.error && Number.isFinite(referenceNowMs) && now - operationState.receivedAt < 5000;
   const metadataFresh = !infoState.error && now - infoState.receivedAt < 20000;
   const ready = ['real', 'sitl'].includes(runtimeMode) && fresh && metadataFresh && infoState.data?.exists && infoState.data?.sha256
     && !active && !dispatch.pending.launch && ids.length > 0
-    && selected.every(d => d?.telemetry_fresh && (d.ready_to_arm || d.armed === true));
+    && currentAircraft.length === ids.length;
   const recoveryIds = operation?.operation_target_ids?.length ? operation.operation_target_ids.map(String) : ids;
   const identity = infoState.data?.sha256;
   const startStatus = formatShowOperationStart(operation, referenceNowMs, fresh);
@@ -77,9 +80,9 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
           {['land', 'cancel'].map(action => <button type="button" className="operator-button operator-button--ghost" key={action} disabled={recoveryDisabled(action)} onClick={() => openReview(action)}><MdStop aria-hidden="true" />{LABELS[action]}</button>)}
         </details>
       </OperatorCard>
-      <OperatorCard className="drone-show-workspace__readiness"><h2>Preflight</h2>
+      <OperatorCard className="drone-show-workspace__readiness"><h2>Show setup</h2>
         <div className="custom-show-operate__check"><span>Station CSV</span><StatusBadge tone={metadataFresh && identity ? 'success' : 'warning'}>{metadataFresh && identity ? 'Loaded' : 'Check'}</StatusBadge></div>
-        <div className="custom-show-operate__check"><span>Selected aircraft</span><StatusBadge tone={fresh && selected.length > 0 && selected.every(d => d?.telemetry_fresh && (d.ready_to_arm || d.armed === true)) ? 'success' : 'warning'}>{fresh ? selected.filter(d => d?.telemetry_fresh && (d.ready_to_arm || d.armed === true)).length : 0}/{ids.length} ready</StatusBadge></div>
+        <div className="custom-show-operate__check"><span>MDS aircraft state</span><StatusBadge tone={fresh && ids.length > 0 && currentAircraft.length === ids.length ? 'success' : 'warning'}>{fresh ? currentAircraft.length : 0}/{ids.length} current</StatusBadge></div>
         <p className="custom-show-page__frame-note">Same path from each aircraft’s launch point.</p>
         <details><summary>CSV identity</summary><code>{identity || 'Unavailable'}</code><p>GCS fingerprint, not proof of the file installed on each aircraft.</p></details>
       </OperatorCard>
@@ -95,8 +98,8 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
       {visible.map(d => <label key={d.hw_id}><input type="checkbox" checked={ids.includes(String(d.hw_id))}
         onChange={() => setIds(previous => previous.includes(String(d.hw_id))
           ? previous.filter(id => id !== String(d.hw_id)) : [...previous, String(d.hw_id)])} />
-        <span><strong>{d.name || `Aircraft ${d.hw_id}`}</strong><small>H{d.hw_id} · P{d.pos_id ?? '—'}</small></span><StatusBadge tone={fresh && d.telemetry_fresh && (d.armed || d.ready_to_arm) ? 'success' : 'muted'}>{fresh && d.telemetry_fresh
-          ? d.armed === true ? 'Armed' : d.ready_to_arm ? 'Ready' : d.readiness_summary || 'Check' : 'Unavailable'}</StatusBadge>
+        <span><strong>{d.name || `Aircraft ${d.hw_id}`}</strong><small>H{d.hw_id} · P{d.pos_id ?? '—'}</small></span><StatusBadge tone={fresh && d.telemetry_fresh && typeof d.armed === 'boolean' ? 'success' : 'muted'}>{fresh && d.telemetry_fresh
+          ? d.armed === true ? 'Armed' : d.armed === false ? 'Disarmed' : 'State unavailable' : 'Unavailable'}</StatusBadge>
       </label>)}
     </div>
     </section>
@@ -104,7 +107,7 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
     <ConfirmDialog appearance="console" open={Boolean(review)} title={LABELS[review?.action] || 'Review command'}
       confirmLabel={LABELS[review?.action] || 'Confirm'} busyLabel={dispatch.checkingAction ? 'Checking receipt…' : undefined} busy={dispatch.busy} onCancel={() => setReview(null)} onConfirm={execute}
       confirmDisabled={!review || review.scopeKey !== scopeKey || Boolean(dispatch.pending[review?.action]) || !dispatch.enabled || (review.action === 'launch' && !ready)}
-      message={review && <div><p>{names(review.command.target_drone_ids)}</p>
+      message={review && <div>{review?.action === 'launch' && <Px4MissionIndicators ids={review.command.target_drone_ids} rows={px4.rows} now={px4.now} refresh={px4.refresh} />}<p>{names(review.command.target_drone_ids)}</p>
         {review.action === 'launch' ? <><p>Local frame · {formatShowStart(review.command.trigger_time)}</p>
           <p>{getMissionExecutionPolicy(3, { isImmediate: review.command.trigger_time === 0 })}</p></>
           : <p>{review.action === 'cancel' ? 'Cancels the mission; cancellation alone is not verified Hold or landing.'

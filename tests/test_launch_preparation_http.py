@@ -640,3 +640,41 @@ def test_rejected_or_exact_replayed_hold_does_not_invalidate_new_preparations(
     assert replay.json()["replayed"] is True
     assert api_server._launch_preparation_store.epoch == before + 1
     assert api_server._launch_preparation_store.consume(token, _command()).consumed
+
+
+def test_launch_admission_accepts_current_ground_proof_with_advisory_findings(
+    test_client, api_server, mock_drone_communicator,
+):
+    command = _command()
+    probe = _probe(mission_type=command["mission_type"])
+    probe.update(armable=False, health_ready=False, battery={"remaining_percent": 12, "reserve_ok": False})
+    probe["observation"].update(
+        launch_admission={"source": "mds_observation", "status": "ready", "code": "admitted",
+                          "detail": "Ready to request arming"},
+        findings=[{"source": "mds_observation", "code": "health_unavailable",
+                   "detail": "MAVSDK health observation unavailable"}],
+    )
+    api_server._probe_live_armability = AsyncMock(return_value=probe)
+    prepared = test_client.post("/api/v1/preflight/launch-preparations", json={
+        "schema_version": 1, "command": command, "require_global_position": True,
+    })
+    assert prepared.status_code == 200, prepared.text
+    result = prepared.json()
+    assert result["status"] == "prepared", result
+    assert result["observation"]["findings"][0]["source"] == "mds_observation"
+
+    committed = test_client.post("/api/v1/drone/commands", json=command,
+        headers={LAUNCH_PREPARATION_TOKEN_HEADER: result["preparation_token"]})
+    assert committed.json()["status"] == "accepted", committed.text
+    mock_drone_communicator.process_command.assert_called_once()
+
+
+def test_independent_takeoff_dispatches_without_a_preparation_probe(
+    test_client, api_server, mock_drone_communicator,
+):
+    api_server._probe_live_armability = AsyncMock(side_effect=AssertionError("unexpected flight-state probe"))
+    command = _command(takeoff_mode="independent")
+    response = test_client.post("/api/v1/drone/commands", json=command)
+    assert response.json()["status"] == "accepted", response.text
+    api_server._probe_live_armability.assert_not_awaited()
+    mock_drone_communicator.process_command.assert_called_once()

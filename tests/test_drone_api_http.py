@@ -768,7 +768,11 @@ class TestDroneState:
         assert system_address == "udpin://0.0.0.0:14540"
 
     @pytest.mark.asyncio
-    async def test_probe_live_armability_starts_temporary_server(self, api_server, monkeypatch, mock_params):
+    @pytest.mark.parametrize("include_px4_report", [False, True])
+    @pytest.mark.parametrize("cleanup_expired", [False, True])
+    async def test_probe_live_armability_starts_temporary_server(
+        self, api_server, monkeypatch, mock_params, include_px4_report, cleanup_expired,
+    ):
         import src.drone_api_server as drone_api_server
 
         mock_params.DEFAULT_GRPC_PORT = 50040
@@ -776,6 +780,10 @@ class TestDroneState:
         mock_params.LIVE_ARMABILITY_PROBE_TIMEOUT_SEC = 6.0
         fake_process = object()
         captured = {}
+        clock = {"seconds": 1.0}
+        monkeypatch.setattr(drone_api_server, "time", Mock(
+            time=lambda: clock["seconds"], monotonic=lambda: clock["seconds"],
+        ))
 
         class FakeSystem:
             def __init__(self, mavsdk_server_address, port):
@@ -791,6 +799,8 @@ class TestDroneState:
 
         def _fake_stop(self, process):
             captured["stopped_process"] = process
+            if cleanup_expired:
+                clock["seconds"] += 3.0
 
         async def _fake_wait(self, drone):
             captured["wait_called"] = True
@@ -831,11 +841,44 @@ class TestDroneState:
         monkeypatch.setattr(drone_api_server.DroneAPIServer, "_wait_for_mavsdk_connection", _fake_wait)
         monkeypatch.setattr(drone_api_server, "probe_offboard_armability", _fake_probe)
 
-        result = await api_server._probe_live_armability(require_global_position=True)
+        from src.px4_flight_modes import PX4_TAKEOFF_CUSTOM_MODE
+
+        reason = {"message": "Position unavailable", "description": "Wait for estimate", "severity": "ERROR"}
+        observer = Mock()
+        observer.snapshot.return_value = ("epoch", [
+            {"mode": "Hold", "custom_mode": 50593792, "can_arm": True, "mode_problems": []},
+            {"mode": "Takeoff", "custom_mode": PX4_TAKEOFF_CUSTOM_MODE, "can_arm": False,
+             "mode_problems": [reason], "remaining_valid_ms": 4000},
+        ])
+        api_server.drone_config.custom_mode = 50593792
+        api_server.drone_config.px4_arming_observer = observer
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api_server.app), base_url="http://test") as client:
+            response = await client.get("/api/v1/preflight/armability", params={
+                "require_global_position": "true", "mission_type": Mission.TAKE_OFF.value,
+                "include_px4_report": str(include_px4_report).lower(),
+            })
+        assert response.status_code == 200
+        result = response.json()
+        assert result["ready"] is not cleanup_expired
+        assert result["observation"]["ready"] is not cleanup_expired
+        if cleanup_expired:
+            assert result["remaining_valid_ms"] == 0
+            assert result["observation"]["launch_admission"]["status"] == "unavailable"
+        else:
+            assert result["remaining_valid_ms"] == 1100
 
         assert result["success"] is True
         assert result["hw_id"] == "1"
         assert captured["ensure"] == (50040, 14540)
+        if include_px4_report:
+            observer.snapshot.assert_called_once_with(50593792)
+            assert result["px4_arming_report"] == {
+                "source": "px4", "mode": "Takeoff", "can_arm_or_run": False, "mode_problems": [reason],
+                "custom_mode": PX4_TAKEOFF_CUSTOM_MODE, "remaining_valid_ms": 4000,
+            }
+        else:
+            observer.snapshot.assert_not_called()
+            assert result.get("px4_arming_report") is None
         assert captured["mavsdk_server_address"] == "127.0.0.1"
         assert captured["grpc_port"] == 50040
         assert captured["system_address"] == "udpin://0.0.0.0:14540"
@@ -873,7 +916,7 @@ class TestDroneState:
         assert result["success"] is False
         assert result["hw_id"] == "1"
         assert result["timed_out"] is True
-        assert result["summary"] == "Timed out waiting for live armability probe: TimeoutError"
+        assert result["summary"] == "MDS observation: live aircraft state timed out: TimeoutError"
         assert result["probe_error"] == "TimeoutError"
         drone_api_server.LiveArmabilityResponse.model_validate(result)
         wait_mock.assert_not_awaited()
@@ -900,7 +943,7 @@ class TestDroneState:
         assert result["success"] is False
         assert result["timed_out"] is True
         assert result["summary"] == (
-            "Timed out waiting for live armability probe: "
+            "MDS observation: live aircraft state timed out: "
             "MAVSDK transport startup exceeded its deadline"
         )
         assert result["probe_error"] == "MAVSDK transport startup exceeded its deadline"
@@ -2858,8 +2901,19 @@ class TestPositionData:
         assert data['latitude'] == 47.397742
         assert data['longitude'] == 8.545594
 
-    def test_get_gps_global_origin(self, test_client, mock_drone_config):
-        """Test canonical GPS global-origin endpoint"""
+    def test_quickscout_home_lookup_requires_actual_px4_home(self, test_client, mock_drone_config):
+        mock_drone_config.px4_home_position_set = False
+        assert test_client.get("/api/v1/navigation/home").status_code == 200
+        assert test_client.get("/api/v1/navigation/home?require_px4=true").status_code == 404
+
+        mock_drone_config.px4_home_position_set = True
+        assert test_client.get("/api/v1/navigation/home?require_px4=true").status_code == 200
+
+    @pytest.mark.parametrize("observed_at_ms", [None, 1732270245000])
+    def test_get_gps_global_origin(self, test_client, mock_drone_config, observed_at_ms):
+        """Repeated reads preserve source age; legacy caches have unknown age."""
+        if observed_at_ms is not None:
+            mock_drone_config.gps_global_origin['observed_at_ms'] = observed_at_ms
         response = test_client.get("/api/v1/navigation/global-origin")
 
         assert response.status_code == 200
@@ -2869,7 +2923,8 @@ class TestPositionData:
         assert 'longitude' in data
         assert 'altitude' in data
         assert 'origin_time_usec' in data
-        assert 'timestamp' in data
+        assert data['timestamp'] == (observed_at_ms or 0)
+        assert test_client.get("/api/v1/navigation/global-origin").json()['timestamp'] == data['timestamp']
 
     def test_get_local_position_ned(self, test_client, mock_drone_config):
         """Test canonical LOCAL_POSITION_NED endpoint"""
@@ -2912,7 +2967,7 @@ class TestGitStatus:
         monkeypatch.setattr(
             drone_api_server,
             'get_local_git_report',
-            lambda repo_path=None: {
+            lambda repo_path=None, **_kwargs: {
                 'branch': 'main-candidate',
                 'commit': 'abc123def456',
                 'author_name': 'Test User',
@@ -3059,7 +3114,7 @@ class TestGitStatus:
         monkeypatch.setattr(
             drone_api_server,
             'get_local_git_report',
-            lambda repo_path=None: {
+            lambda repo_path=None, **_kwargs: {
                 'branch': 'main-candidate',
                 'commit': 'abc123def456',
                 'author_name': 'Test User',
@@ -3091,7 +3146,7 @@ class TestGitStatus:
         monkeypatch.setattr(
             drone_api_server,
             'get_local_git_report',
-            lambda repo_path=None: {
+            lambda repo_path=None, **_kwargs: {
                 'branch': 'smart-swarm-runtime-phase1-20260415',
                 'commit': 'eda03f00',
                 'author_name': 'Test User',

@@ -47,6 +47,20 @@ test('raw readiness is never consumed; non-link stale issues cannot become obser
   expect(publish(createFleetAlertsState(), [aircraft]).active).toHaveLength(0);
 });
 
+test('a PX4 denial remains last observed until the same mode reports a native permit', () => {
+  const denied = { ...item('1', []), preflight: { can_arm: false, custom_mode: 0x03040000, mode: 'Hold', label: 'PX4 cannot arm' } };
+  const initial = publish(createFleetAlertsState(), [denied]);
+  expect(initial.active[0]).toMatchObject({ source: 'PX4', reason: 'PX4 cannot arm · Hold', tone: 'danger', observed: true });
+  const unrelatedPermit = { ...denied, preflight: { can_arm: true, custom_mode: 0x02040000 } };
+  const awaitingEvidence = publish(initial, [unrelatedPermit], NOW + 1000);
+  expect(awaitingEvidence.active[0]).toMatchObject({ id: initial.active[0].id, observed: false });
+  expect(awaitingEvidence.recent).toHaveLength(0);
+  const matchingPermit = { ...denied, preflight: { ...denied.preflight, can_arm: true } };
+  const cleared = publish(awaitingEvidence, [matchingPermit], NOW + 2000);
+  expect(cleared.active).toHaveLength(0);
+  expect(cleared.recent[0]).toMatchObject({ id: initial.active[0].id, clearedAtMs: NOW + 2000 });
+});
+
 test('one aggregate GCS outage replaces per-aircraft loss generation, without clearing previous evidence', () => {
   const fleet = Array.from({ length: 100 }, (_, index) => item(String(index + 1), [{ key: 'telemetry', label: 'Offline' }], false));
   const outage = publish(createFleetAlertsState(), fleet, NOW, new Error('network'));

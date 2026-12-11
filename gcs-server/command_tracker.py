@@ -859,7 +859,8 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
 
         logger.info(
             f"Command created: {command_id[:8]}... "
-            f"({command.mission_name}, {len(normalized_targets)} drones, timeout={timeout / 1000:.1f}s)"
+            f"({command.mission_name}, {len(normalized_targets)} drones, timeout={timeout / 1000:.1f}s)",
+            extra={"mds_extra": {"command_id": command_id}},
         )
 
         return CommandCreationResult(command_id=command_id, replayed=False)
@@ -1006,7 +1007,7 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                 event_type="dispatch_boundary_committed",
             )
 
-        logger.info(f"Command submitted: {command_id[:8]}...")
+        logger.info(f"Command submitted: {command_id[:8]}...", extra={"mds_extra": {"command_id": command_id}})
         return True
 
     async def fail_command_before_dispatch(self, command_id: str, reason: str) -> bool:
@@ -1708,7 +1709,8 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                 f"for {command_id[:8]}..."
             )
         elif is_new_start:
-            logger.info(f"Execution started: {hw_id} for {command_id[:8]}...")
+            logger.info(f"Execution started: {hw_id} for {command_id[:8]}...",
+                        extra={"mds_extra": {"command_id": command_id}, "mds_drone_id": hw_id})
 
         return True
 
@@ -1906,12 +1908,14 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
         if recorded_late_execution:
             logger.info(
                 f"Late execution recorded without lifecycle mutation: {hw_id} -> "
-                f"{execution_label} for {command_id[:8]}..."
+                f"{execution_label} for {command_id[:8]}...",
+                extra={"mds_extra": {"command_id": command_id}, "mds_drone_id": hw_id},
             )
         else:
             logger.info(
                 f"Execution recorded: {hw_id} -> {execution_label} "
-                f"for {command_id[:8]}... ({command.executions_received}/{command.acks_accepted})"
+                f"for {command_id[:8]}... ({command.executions_received}/{command.acks_accepted})",
+                extra={"mds_extra": {"command_id": command_id}, "mds_drone_id": hw_id},
             )
             if not success and normalized_outcome != DroneExecutionOutcome.SUPERSEDED:
                 reason = self._compact_execution_reason(error_message)
@@ -1919,7 +1923,8 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                     reason = f"exit code {exit_code}"
                 logger.warning(
                     f"Execution failure detail: drone {hw_id} for {command_id[:8]}... "
-                    f"{reason or 'no failure detail reported'}"
+                    f"{reason or 'no failure detail reported'}",
+                    extra={"mds_extra": {"command_id": command_id}, "mds_drone_id": hw_id},
                 )
 
         return True
@@ -2312,7 +2317,7 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                         timed_out.append(command_id)
 
         for cid in timed_out:
-            logger.warning(f"Command timed out: {cid[:8]}...")
+            logger.warning(f"Command timed out: {cid[:8]}...", extra={"mds_extra": {"command_id": cid}})
 
         return timed_out
 

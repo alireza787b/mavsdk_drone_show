@@ -1,0 +1,95 @@
+.px4-arming-slot { display: inline-grid; place-items: center; inline-size: 1.5rem; flex-shrink: 0; }
+.px4-arming-badge { display: inline-flex; font-size: 1rem; }
+.px4-arming-badge.is-allowed { color: var(--color-success-text); }
+.px4-arming-badge.is-blocked { color: var(--color-danger-text); }
+
+.px4-arming-details {
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: .875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.px4-arming-details__header,
+.px4-arming-details__verdict { display: flex; align-items: center; gap: .55rem; }
+.px4-arming-details__header { justify-content: space-between; min-height: 2rem; }
+.px4-arming-details__verdict > svg { width: 1.5rem; flex: 0 0 1.5rem; color: var(--color-text-secondary); }
+.px4-arming-details__verdict strong { font-size: .95rem; line-height: 1.3; }
+.px4-arming-evidence,
+.px4-arming-details p.px4-arming-evidence {
+  margin: .5rem 0 .25rem;
+  color: var(--color-text-secondary);
+  font-size: .8rem;
+}
+.px4-arming-reasons,
+.operator-console .operator-confirm-dialog__message .px4-arming-reasons {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.operator-console .operator-confirm-dialog__message .px4-arming-reason { margin: 0; }
+.px4-arming-reason + .px4-arming-reason { border-top: 1px solid var(--color-border-primary); }
+.px4-arming-details .px4-arming-reason summary,
+.px4-arming-reason > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .45rem .15rem;
+  font: inherit;
+  color: var(--color-text-primary);
+}
+.px4-arming-details .px4-arming-reason summary { min-height: 44px; cursor: pointer; box-sizing: border-box; }
+.px4-arming-reason summary::-webkit-details-marker,
+.px4-arming-disclosure > summary::-webkit-details-marker { display: none; }
+.px4-arming-reason summary svg,
+.operator-review-chevron { flex-shrink: 0; font-size: .65rem; color: var(--color-text-secondary); }
+.px4-arming-reason details[open] summary svg,
+.px4-arming-disclosure[open] > summary .operator-review-chevron,
+.operator-review-trigger[aria-expanded="true"] .operator-review-chevron { transform: rotate(90deg); }
+.px4-arming-details .px4-arming-reason p {
+  margin: 0;
+  padding: 0 .15rem .65rem;
+  white-space: pre-line;
+  color: var(--color-text-secondary);
+}
+.operator-review-trigger {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  list-style: none;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.operator-review-trigger .px4-arming-slot { inline-size: 1rem; }
+.operator-review-trigger:hover,
+.px4-arming-reason summary:hover { background: var(--operator-control-background-hover); }
+.operator-review-trigger:focus-visible,
+.px4-arming-reason summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.operator-review-chevron { margin-inline-start: auto; }
+.px4-arming-trigger__unknown { flex-shrink: 0; color: var(--color-text-secondary); }
+.px4-arming-disclosure > .px4-arming-details,
+.px4-mission-reports__list {
+  margin-inline-start: var(--spacing-sm);
+  padding-inline-start: var(--spacing-sm);
+  border-inline-start: 2px solid var(--color-border-secondary);
+}
+.px4-mission-reports__list > details + details { border-block-start: 1px solid var(--color-border-primary); }
+.px4-arming-details .px4-arming-recheck {
+  flex: 0 0 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.px4-arming-details .px4-arming-recheck:hover { background: var(--operator-control-background-hover); }

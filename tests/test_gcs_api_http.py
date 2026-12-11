@@ -383,11 +383,14 @@ class TestBackgroundTelemetryHelpers:
                 'gps_fix_type': 4,
                 'gps_raw_valid': True,
                 'timestamp': int(time.time() * 1000),
+                'telemetry_timestamp_ms': int(time.time() * 1000),
                 'update_time': int(time.time()),
             },
         )
 
         assert payload['gps_fix_type'] == 4
+        assert payload['global_position_timestamp_ms'] == 0
+        assert payload['global_position_age_ms'] is None
         assert payload['altitude_report']['available'] is True
         assert payload['altitude_report']['source'] == 'absolute_msl'
         assert payload['altitude_display_m'] == pytest.approx(153.388)
@@ -2737,7 +2740,7 @@ class TestCommandEndpoints:
     @patch('app_fastapi.fleet_rpc_service.dispatch', new_callable=AsyncMock)
     @patch('app_fastapi.fleet_rpc_service.prepare_launch', new_callable=AsyncMock)
     @patch('app_fastapi.load_config')
-    def test_submit_command_rejects_takeoff_when_live_probe_fails(
+    def test_submit_command_rejects_coordinated_takeoff_when_live_probe_fails(
         self,
         mock_load,
         mock_prepare,
@@ -2767,7 +2770,8 @@ class TestCommandEndpoints:
             json={
                 'mission_type': 10,
                 'trigger_time': 0,
-                'target_drone_ids': ['1'],
+                'takeoff_mode': 'coordinated',
+                'target_drone_ids': ['1', '2'],
             },
         )
 
@@ -2782,6 +2786,7 @@ class TestCommandEndpoints:
         assert status['phase'] == 'terminal'
         assert status['outcome'] == 'failed'
         assert status['preparations']['blocked'] == 1
+        mock_prepare.assert_awaited_once()
         mock_dispatch.assert_not_awaited()
 
     @patch('app_fastapi.fleet_rpc_service.dispatch', new_callable=AsyncMock)

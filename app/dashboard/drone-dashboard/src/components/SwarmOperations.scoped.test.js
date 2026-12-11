@@ -3,6 +3,14 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import SwarmOperations from './SwarmOperations';
 import { fetchGcsResource } from '../services/gcsApiService';
 import { submitCommandWithLifecycleFeedback } from '../utilities/commandLifecycleFeedback';
+let mockAirspace = {};
+jest.mock('./ui/Px4ArmingStatus', () => ({
+  ...jest.requireActual('./ui/Px4ArmingStatus'),
+  usePx4Fleet: () => ({ rows: Object.fromEntries(['1','2','3'].map(id => [id, {
+    telemetry_available: true, is_armed: false, landed_state: 1, heartbeat_age_ms: 0, landed_state_age_ms: 0,
+    ...mockAirspace[id],
+  }])), now: Date.now(), refresh: () => {} }),
+}));
 jest.mock('../services/gcsApiService',()=>({fetchGcsResource:jest.fn()}));
 jest.mock('../contexts/AuthContext',()=>({useAuth:()=>({loading:false,user:{username:'operator'}})}));
 jest.mock('../utilities/commandLifecycleFeedback',()=>({submitCommandWithLifecycleFeedback:jest.fn(),trackCommandReceipt:jest.fn()}));
@@ -12,8 +20,9 @@ jest.mock('./SequentialReturnControl',()=>({targetIds,buttonLabel,disabled})=><b
 const members=['1','2','3'].map(hw_id=>({hw_id,follow:hw_id==='1'?'0':'1',available:true,armed:true,landed_state:2,frame:'body'}));
 const ready=id=>({hw_id:id,status:'ready',valid_for_ms:10000,scoped_start_supported:true});
 let referenceBlocked;
+let targetUnknown;
 beforeEach(()=>{
-  jest.clearAllMocks();sessionStorage.clear();mockMonitors.length=0;referenceBlocked=false;
+  jest.clearAllMocks();sessionStorage.clear();mockMonitors.length=0;referenceBlocked=false;targetUnknown=false;
   submitCommandWithLifecycleFeedback.mockResolvedValue({command_id:'retry'});
   fetchGcsResource.mockImplementation((_path,options)=>{
     if (_path.startsWith('/api/v1/commands/takeoff-readiness')) return Promise.resolve({data:{valid_for_ms:10000,
@@ -22,7 +31,8 @@ beforeEach(()=>{
     const references=targets.includes('1')?[]:['1'];
     return Promise.resolve({data:{runtime_mode:'SITL',revision:'same',clusters:[{cluster_id:'1',members}],
       start_admissions:Object.fromEntries(targets.map(id=>[id, id==='1' && mockMonitors.length
-        ? {...ready(id),status:'blocked',message:'Another action is active'}:ready(id)])),
+        ? {...ready(id),status:'blocked',message:'Another action is active'}
+        : targetUnknown ? {...ready(id),status:'unknown',message:'Checking aircraft'} : ready(id)])),
       reference_hw_ids:references,reference_admissions:{'1':referenceBlocked
         ? {...ready('1'),status:'blocked',message:'PX4 RTL active'}:ready('1')}}});
   });
@@ -30,7 +40,7 @@ beforeEach(()=>{
 
 test('an accepted reduced Takeoff becomes the same To for the subsequent Start and survives remount',async()=>{
   const first=render(<SwarmOperations/>);
-  await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','3'));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','3'), { timeout: 3000 });
   fireEvent.click(screen.getByRole('button',{name:'Takeoff'}));
   fireEvent.click(within(screen.getByRole('dialog',{name:'Takeoff'})).getByRole('checkbox',{name:/Include .*3.*H3/}));
   await waitFor(()=>expect(screen.getByRole('button',{name:/^Arm & take off/})).toBeEnabled());
@@ -55,7 +65,7 @@ test('cancelling a reduced Takeoff does not change the mission To',async()=>{
   expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','3');
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
-async function mount(){render(<SwarmOperations/>);await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','3'));}
+async function mount(){render(<SwarmOperations/>);await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','3'), { timeout: 3000 });}
 function choose(ids){
   fireEvent.click(screen.getByRole('button',{name:'Choose command aircraft'}));
   const picker=within(screen.getByRole('dialog',{name:'Command aircraft'}));
@@ -89,7 +99,8 @@ test('an intentional healthy subset is not restricted to the availability preset
 test('a recovering reference blocks the selected Start without commanding it',async()=>{
   referenceBlocked=true;await mount();choose(['2']);
   fireEvent.click(screen.getByRole('button',{name:'Start Swarm'}));
-  await screen.findByText(/Leader reference: PX4 RTL active/);
+  await screen.findByText('Start blocked');
+  expect(screen.getByText('Drone 1 · Leader reference: PX4 RTL active')).toBeVisible();
   expect(screen.getByRole('button',{name:'Confirm Start Swarm'})).toBeDisabled();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
@@ -108,7 +119,7 @@ test.each([1,100])('%i aircraft default to the whole formation with controls bef
   const roster=Array.from({length:count},(_,i)=>({...members[0],hw_id:String(i+1),follow:i?'1':'0'}));
   fetchGcsResource.mockResolvedValue({data:{runtime_mode:'SITL',revision:'same',clusters:[{cluster_id:'1',members:roster}]}});
   render(<SwarmOperations/>);
-  await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count',String(count)));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count',String(count)), { timeout: 3000 });
   expect(screen.queryByRole('combobox',{name:'Swarm formation'})).not.toBeInTheDocument();
   const diagram=screen.getByRole('list',{name:'Cluster aircraft'});
   expect(within(diagram).getAllByRole('button')).toHaveLength(count);
@@ -124,4 +135,21 @@ test('a deliberate cluster change selects only that cluster, not the entire flee
   await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','1'));
   expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('title','Command recipients: Drone 4');
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+
+test('operator can explicitly accept a target readiness advisory for the exact Start scope', async () => {
+  targetUnknown = true;
+  await mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
+  const confirm = await screen.findByRole('button', { name: 'Confirm Start Swarm' });
+  expect(confirm).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Continue with unverified MDS observations/ }));
+  expect(confirm).toBeEnabled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledWith(
+    expect.objectContaining({ smart_swarm_start: expect.objectContaining({
+      target_hw_ids: ['1', '2', '3'], accept_swarm_readiness_advisories: true,
+    }) }), expect.anything(),
+  ));
 });

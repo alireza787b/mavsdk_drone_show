@@ -1,3 +1,4 @@
+import { getDroneReadinessModel, isUnknownFlightControllerObservation, readinessSourceLabel } from '../../utilities/droneReadiness';
 import { DRONE_RUNTIME_CLOCK_PROP } from '../../constants/fieldMappings';
 import { getDroneRuntimeStatus, getDroneReferenceNowMs } from '../../utilities/droneRuntimeStatus';
 import { getBatteryPresentation } from '../../utilities/batteryPresentation';
@@ -10,12 +11,12 @@ import { getCommandMetadata } from '../../constants/missionCatalog';
 import { getFriendlyMissionName } from '../../utilities/missionUtils';
 import { getAircraftAvailability } from './fleetAvailability';
 import { uniqueTargetIds } from './targetSelection';
+import { px4ArmingVerdict } from '../../utilities/px4Arming';
 import { getFleetNetworkStatus } from './fleetNetworkStatus';
 
 const SAMPLE_CURRENT_MS = 10000;
 const GPS_LABELS = ['No GPS', 'No fix', '2D fix', '3D fix', 'DGPS', 'RTK float', 'RTK fixed', 'Static', 'PPP'];
 const FLIGHT_LABELS = { ON_GROUND: 'Grounded', IN_AIR: 'Airborne', TAKING_OFF: 'Taking off', LANDING: 'Landing' };
-
 function numberOrNull(value) {
   if (typeof value !== 'number' && typeof value !== 'string') return null;
   if (typeof value === 'string' && !value.trim()) return null;
@@ -49,12 +50,12 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
   const decodedMode = getFlightModeName(drone.flight_mode);
   const modeKnown = hasTelemetry && !/^(?:Unknown|No Data|Invalid Mode|Auto\.\d+)/.test(decodedMode);
   const missionMetadata = hasTelemetry ? getCommandMetadata(drone.mission) : null;
-  const nativeBlockers = Array.isArray(drone.preflight_blockers) && drone.preflight_blockers.length > 0;
-  const readinessStatus = !current ? 'unknown' : nativeBlockers ? 'blocked'
-    : ['ready', 'warning', 'blocked'].includes(drone.readiness_status) ? drone.readiness_status : 'unknown';
+  const readiness = getDroneReadinessModel(drone, runtime, nowMs);
+  const preflight = px4ArmingVerdict(drone, nowMs);
   const battery = getBatteryPresentation(drone);
   const batteryAvailable = battery.remaining !== null || (battery.voltage !== null && battery.voltage > 0);
-  const batteryCurrent = current && sampleIsCurrent(drone, 'battery', nowMs);
+  const batterySampleObserved = numberOrNull(drone.battery_timestamp_ms) > 0 || battery.ageMs !== null;
+  const batteryCurrent = current && batterySampleObserved && sampleIsCurrent(drone, 'battery', nowMs);
   const altitude = resolveCommonAltitude(drone);
   const reportAge = numberOrNull(altitude.report?.freshness_ms);
   const receivedAt = numberOrNull(drone[DRONE_RUNTIME_CLOCK_PROP]?.receivedAtMs);
@@ -97,18 +98,11 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
   if (batteryCurrent && ['warning', 'danger'].includes(battery.tone)) {
     issues.push({ key: 'battery', tone: battery.tone, label: `Battery: ${battery.label}` });
   }
-  if (current) {
-    [['preflight_blockers', 'danger'], ['preflight_warnings', 'warning']].forEach(([field, tone]) => {
-      (Array.isArray(drone[field]) ? drone[field] : []).forEach((issue) => {
-        if (typeof issue?.message === 'string' && issue.message.trim()) {
-          issues.push({ key: `${field}:${issue.message}`, tone, label: issue.message });
-        }
-      });
-    });
-    if (drone.readiness_status === 'blocked' && !issues.some((issue) => issue.key.startsWith('preflight_blockers:'))) {
-      issues.push({ key: 'readiness', tone: 'warning', label: drone.readiness_summary || 'Preflight blocked' });
-    }
-  }
+  readiness.warnings.filter(issue => !isUnknownFlightControllerObservation(issue.message)).forEach((issue) => issues.push({
+    key: `readiness:${issue.message}`, tone: 'warning',
+    reason: issue.message, source: readinessSourceLabel(issue.source),
+    label: `${readinessSourceLabel(issue.source)}: ${issue.message}`,
+  }));
   const distinctIssues = Array.from(new Map(issues.map((issue) => [issue.key, issue])).values())
     .sort((left, right) => Number(right.tone === 'danger') - Number(left.tone === 'danger'));
 
@@ -116,18 +110,20 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
     id, raw: drone, identity,
     label: identity.alias?.value || `Aircraft ${id}`,
     runtime, availability, boot, current, armed, flightState,
+    preflight,
+    systemStatusCode: numberOrNull(drone.heartbeat_timestamp_ms) > 0 ? numberOrNull(drone.system_status) : null,
     flightMode: { label: modeKnown ? decodedMode : 'Unknown', known: modeKnown,
       current: current && modeKnown, stale: !current && hasTelemetry && modeKnown },
     mission: { label: missionMetadata ? getFriendlyMissionName(drone.mission) : 'Unknown', known: Boolean(missionMetadata),
       value: missionMetadata?.value ?? null, current: current && Boolean(missionMetadata),
       stale: !current && hasTelemetry && Boolean(missionMetadata) },
     network: getFleetNetworkStatus(drone.heartbeat_network_info, availability.available && !availability.stale),
-    readiness: { status: readinessStatus, label: { ready: 'Ready', warning: 'Warning', blocked: 'Blocked', unknown: 'Unknown' }[readinessStatus],
-      summary: current && readinessStatus !== 'unknown' ? drone.readiness_summary || '' : '' },
+    readiness: { status: readiness.status, label: readiness.statusLabel,
+      summary: current && readiness.status !== 'unknown' ? readiness.summary : '' },
     battery: {
       ...battery, current: batteryCurrent && batteryAvailable,
       stale: batteryAvailable && !batteryCurrent, available: batteryAvailable,
-      text: batteryAvailable ? battery.text : 'Unknown',
+      text: batteryAvailable ? battery.text : 'Unavailable',
     },
     altitude: {
       ...altitude, ageMs: reportAge === null ? null : reportAge + reportElapsed, current: altitudeCurrent && altitude.value !== null,
@@ -154,7 +150,7 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
       reason: positionCurrent ? null : drone.position_unavailable_reason || 'No current trusted position',
     },
     lastKnown: hasTelemetry && !current,
-    issues: distinctIssues, attention: distinctIssues.length > 0,
+    issues: distinctIssues, attention: distinctIssues.length > 0 || preflight?.can_arm === false,
   };
 }
 

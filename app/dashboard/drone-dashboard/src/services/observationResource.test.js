@@ -67,9 +67,15 @@ test('old socket callbacks cannot overwrite a new owner and sequence regression 
 });
 
 test('HTTP errors retain the original receipt and initial resource can contain a roster array', async () => {
-  const load = jest.fn().mockResolvedValueOnce({ data: [{ hw_id: '1' }] }).mockRejectedValue(new Error('offline'));
-  const value = resource(load); value.subscribe(jest.fn()); await flush();
+  const request = deferred();
+  const load = jest.fn().mockReturnValueOnce(request.promise).mockRejectedValue(new Error('offline'));
+  const requestedAt = performance.now();
+  const value = resource(load); value.subscribe(jest.fn());
+  jest.advanceTimersByTime(250);
+  request.resolve({ data: [{ hw_id: '1' }] });
+  await flush();
   const receipt = value.getSnapshot().receivedAtMs;
+  expect(value.getSnapshot()).toMatchObject({ requestStartedAt: requestedAt, receivedAtMonotonicMs: requestedAt + 250 });
   jest.advanceTimersByTime(1000); await flush();
   expect(value.getSnapshot()).toMatchObject({ response: { data: [{ hw_id: '1' }] }, receivedAtMs: receipt, consecutiveFailures: 1 });
 });
@@ -120,4 +126,43 @@ test('policy denial is not treated as a reconnecting radio and auth expiry is si
   window.dispatchEvent(new Event('focus'));
   expect(ws.factory).toHaveBeenCalledTimes(1);
   window.removeEventListener('mds:auth-required', expired);
+});
+
+test('HTTP fallback and a slow reconnect keep the original PX4 deadline for one report', async () => {
+  const ws = sockets();
+  const native = { expires_at_gcs_monotonic_ms: 9000, revision: 'a' };
+  const publication = (sequence, deadline = 9000, streamId = 'epoch-a') => {
+    const message = frame(sequence, streamId);
+    message.data[1].px4_arming_report = { ...native, expires_at_gcs_monotonic_ms: deadline };
+    return message;
+  };
+  const response = deferred();
+  const load = jest.fn().mockResolvedValueOnce({ data: {} }).mockReturnValue(response.promise);
+  const value = resource(load, { streamUrl: () => 'ws://example', socketFactory: ws.factory, idleMs: 10000 });
+  const deadline = () => value.getSnapshot().response.data.telemetry[1].px4_arming_report.local_deadline_ms;
+  value.subscribe(jest.fn());
+  await flush();
+  ws.created[0].message({ type: 'px4_clock', monotonic_ms: 1000 });
+  ws.created[0].message(publication(1));
+  const original = deadline();
+  jest.advanceTimersByTime(500);
+  ws.created[0].onclose({ code: 1006 });
+  jest.advanceTimersByTime(2000);
+  const { data: telemetry, ...metadata } = publication(2);
+  response.resolve({ data: { ...metadata, telemetry }, headers: { 'x-mds-server-monotonic': '3500' } });
+  await flush();
+  expect(deadline()).toBe(original);
+  ws.created[1].message({ type: 'px4_clock', monotonic_ms: 3500 });
+  ws.created[1].message(publication(3));
+  expect(deadline()).toBe(original);
+  jest.advanceTimersByTime(5700);
+  ws.created[1].message(publication(4));
+  expect(deadline()).toBe(original);
+  expect(deadline()).toBeLessThan(performance.now());
+  ws.created[1].message(publication(5, 10000));
+  expect(deadline()).toBeGreaterThan(original + 990);
+  ws.created[1].message(publication(2));
+  expect(deadline()).toBeGreaterThan(original + 990);
+  ws.created[1].message(publication(1, 9000, 'epoch-b'));
+  expect(deadline()).toBeLessThan(original);
 });

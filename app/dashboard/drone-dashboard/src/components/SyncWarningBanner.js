@@ -41,6 +41,9 @@ const SyncWarningBanner = () => {
   else if (!driftCount && maintenance) label = 'Review maintenance';
   const detail = stale ? 'Showing the last received software report.'
     : `${driftCount} software differences, ${unknown} unconfirmed revisions, ${maintenance} maintenance issues.`;
+  const softwareOnly = !stale && driftCount > 0 && !unknown && !maintenance;
+  const reviewFilter = softwareOnly ? 'drift' : 'attention';
+  const reviewLabel = softwareOnly ? 'Review aircraft software' : 'Review aircraft status';
 
   return (
     <div className={`sync-warning-banner${unavailable ? ' is-unconfirmed' : ''}`} role="status" aria-live="polite">
@@ -49,7 +52,7 @@ const SyncWarningBanner = () => {
         <span className="sync-warning-text" title={detail}>
           <span>{label}</span><small>{count} aircraft</small>
         </span>
-        <Link className="sync-warning-action" to="/fleet-ops?tab=sync&filter=drift" aria-label="Review aircraft software">
+        <Link className="sync-warning-action" to={`/fleet-ops?tab=sync&filter=${reviewFilter}`} aria-label={reviewLabel}>
           <span>Review</span><FaArrowRight aria-hidden="true" />
         </Link>
         <button

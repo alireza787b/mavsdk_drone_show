@@ -11,6 +11,7 @@ from contextlib import nullcontext
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
+from src.command_execution_contract import independent_takeoff
 
 from station_custom_show import station_custom_show_dir
 from station_skybrush import selected_skybrush
@@ -462,12 +463,14 @@ async def submit_tracked_command(
 
     if resolved_mission == deps.Mission.SMART_SWARM:
         from swarm_start_readiness import require_start_admissions, require_reference_admissions
-        await require_start_admissions(deps, actual_targets,
-            scoped=bool(command.smart_swarm and command.smart_swarm.reference_hw_ids))
+        if command.accept_swarm_readiness_advisories is not True:
+            await require_start_admissions(deps, actual_targets,
+                scoped=bool(command.smart_swarm and command.smart_swarm.reference_hw_ids))
         await require_reference_admissions(deps, command.smart_swarm.reference_hw_ids if command.smart_swarm else [])
 
     mission_type_int = resolved_mission.value
-    launch_preparation_required = deps.mission_requires_launch_armability_probe(resolved_mission)
+    launch_preparation_required = (deps.mission_requires_launch_armability_probe(resolved_mission)
+                                   and not independent_takeoff(resolved_mission, command_data.get("takeoff_mode")))
     tracking_skybrush_dir = deps.skybrush_dir
     tracking_processed_dir = deps.processed_dir
     tracking_shapes_dir = deps.shapes_dir

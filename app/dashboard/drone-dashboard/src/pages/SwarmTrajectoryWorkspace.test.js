@@ -23,7 +23,7 @@ beforeEach(() => {
     status: { clusters: [{ leader_id: 1, follower_ids: [2] }], package_stats: { mission_clock_s: 60 } },
     validation: { ready: true, blockers: [] }, preview: { drones: [] } };
   operation = { state: 'idle', phase: 'idle', timestamp: Date.now(), fleet: [1,2].map((id) => ({
-    hw_id: String(id), name: `Drone ${id}`, telemetry_fresh: true, ready_to_arm: true,
+    hw_id: String(id), name: `Drone ${id}`, telemetry_fresh: true, ready_to_arm: false,
     armed: false, landed_state: 1, state: 'Hold', readiness_summary: 'Ready',
   })) };
   useGcsResourcePolling.mockImplementation((route) => ({ data: route.endsWith('workspace') ? workspace : operation,

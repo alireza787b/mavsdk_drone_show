@@ -200,16 +200,11 @@ export function getSwarmRuntimeTelemetrySummary(targetIds = [], telemetryById = 
 
     summary.telemetryCount += 1;
     const runtimeStatus = getDroneRuntimeStatus(telemetry, nowMs);
-    const readiness = getDroneReadinessModel(telemetry, runtimeStatus);
+    const readiness = getDroneReadinessModel(telemetry, runtimeStatus, nowMs);
     const hasLinkIssue = runtimeStatus.level !== 'online';
 
     if (hasLinkIssue) {
       summary.linkIssueCount += 1;
-    }
-
-    if (readiness.status === 'blocked') {
-      summary.blockedCount += 1;
-      return;
     }
 
     if (readiness.status === 'ready' && !hasLinkIssue) {

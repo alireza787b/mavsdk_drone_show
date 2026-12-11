@@ -34,8 +34,10 @@ from src.drone_api_routes import (
 )
 from src.smart_swarm_admission import SmartSwarmStartAdmission
 from src.live_armability_contract import LiveArmabilityTrustEnvelope
+from src.px4_flight_modes import PX4_TAKEOFF_CUSTOM_MODE
+from src.px4_preflight_telemetry import Px4ArmingReviewReport
 from target_command_payloads import validate_per_target_payloads
-from src.command_execution_contract import mission_requires_launch_armability_probe, ground_start_observation_ready
+from src.command_execution_contract import mission_requires_launch_armability_probe, ground_start_observation_ready, independent_takeoff
 from src.launch_preparation_protocol import (
     LAUNCH_PREPARATION_TOKEN_HEADER,
     LaunchPreparationRequest,
@@ -289,14 +291,14 @@ class FleetRPCService:
 
         def unavailable(drone):
             return dict(hw_id=_normalize_drone_id(drone), status='unavailable',
-                        reason='Checking aircraft', valid_for_ms=0, coordinated_takeoff_supported=False)
+                        reason='Checking aircraft', source='mds_observation', valid_for_ms=0, coordinated_takeoff_supported=False)
 
         async def read(drone):
             started = time.monotonic()
             try:
                 response = await client.get(
                     f"http://{drone['ip']}:{self.params.drone_api_port}{DRONE_LIVE_ARMABILITY_ROUTE}",
-                    params={'require_global_position': 'true', 'mission_type': 10}, timeout=timeout)
+                    params={'require_global_position': 'true', 'mission_type': 10, 'include_px4_report': 'true'}, timeout=timeout)
                 response.raise_for_status()
                 envelope = LiveArmabilityTrustEnvelope.model_validate(response.json())
                 if envelope.hw_id != _normalize_drone_id(drone):
@@ -309,13 +311,30 @@ class FleetRPCService:
                 if envelope.server_processing_ms > round_trip_ms + 20:
                     return unavailable(drone)
                 transport_ms = max(0, round_trip_ms - envelope.server_processing_ms)
-                remaining = max(0, envelope.remaining_valid_ms - transport_ms)
-                value = dict(hw_id=envelope.hw_id, status='ready' if envelope.ready else 'blocked' if envelope.success else 'unavailable',
-                    reason=envelope.summary, valid_for_ms=remaining,
-                    coordinated_takeoff_supported=envelope.coordinated_takeoff_supported)
-                if envelope.ready and (remaining <= 0 or not ground_start_observation_ready(Mission.TAKE_OFF, envelope.observation)):
+                observation = envelope.observation
+                if (not envelope.success or observation is None or observation.mission_type != Mission.TAKE_OFF.value
+                        or observation.require_global_position is not True):
                     return unavailable(drone)
-                value['_expires_monotonic'] = time.monotonic() + remaining / 1000
+                interval_ms = observation.valid_until_ms - observation.observed_at_ms
+                remaining = max(0, min(interval_ms, envelope.remaining_valid_ms) - transport_ms)
+                decision = observation.launch_admission
+                status = decision.status if decision else ('ready' if envelope.ready else 'blocked')
+                if status == 'ready' and not ground_start_observation_ready(Mission.TAKE_OFF, observation):
+                    return unavailable(drone)
+
+                now = time.monotonic()
+                value = dict(hw_id=envelope.hw_id, status=status, reason=decision.detail if decision else envelope.summary,
+                             source='mds_observation', findings=[item.model_dump() for item in observation.findings],
+                             coordinated_takeoff_supported=envelope.coordinated_takeoff_supported,
+                             _expires_monotonic=now + remaining / 1000)
+                if envelope.px4_arming_report is not None:
+                    try:
+                        report = Px4ArmingReviewReport.model_validate(envelope.px4_arming_report)
+                    except ValidationError:
+                        report = None
+                    if report is not None and report.custom_mode == PX4_TAKEOFF_CUSTOM_MODE:
+                        value['px4_arming_report'] = report.model_dump()
+                        value['_report_expires'] = now + (report.remaining_valid_ms - transport_ms) / 1000
                 return value
             except (httpx.HTTPError, ValueError, KeyError, TypeError):
                 return unavailable(drone)
@@ -324,10 +343,14 @@ class FleetRPCService:
         for drone in drones:
             hw = _normalize_drone_id(drone)
             value = values.setdefault(hw, unavailable(drone))
-            expires = value.pop('_expires_monotonic', time.monotonic())
-            value['valid_for_ms'] = max(0, int((expires - time.monotonic()) * 1000))
-            if value['status'] == 'ready' and not value['valid_for_ms']:
-                values[hw] = unavailable(drone)
+            now = time.monotonic()
+            value['valid_for_ms'] = max(0, int((value.pop('_expires_monotonic', now) - now) * 1000))
+            report = value.pop('px4_arming_report', None)
+            report_remaining = max(0, int((value.pop('_report_expires', now) - now) * 1000))
+            if not value['valid_for_ms']:
+                values[hw] = value = unavailable(drone)
+            if report is not None and report_remaining:
+                value['px4_arming_report'] = dict(report, remaining_valid_ms=report_remaining)
         return values
 
     async def review_takeoff_recovery(self, drones: list[dict[str, Any]]) -> list[str]:
@@ -821,7 +844,8 @@ class FleetRPCService:
             per_target_payloads,
         )
         target_ids = {_normalize_drone_id(drone) for drone in drones}
-        launch_preparation_required = mission_requires_launch_armability_probe(mission)
+        launch_preparation_required = (mission_requires_launch_armability_probe(mission)
+                                       and not independent_takeoff(mission, command_data.get("takeoff_mode")))
         if launch_preparation_required:
             if type(launch_preparation_tokens) is not dict:
                 raise ValueError(

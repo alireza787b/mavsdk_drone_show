@@ -118,14 +118,22 @@ test('brief missing source reports retain dated measurements and expire without 
   expect(measuredStep(brief,{},2000).model.aircraft[0].presentation).toBeNull();
 });
 
-test('observed GNSS loss, urgent faults and an unknown flight state are presented immediately', () => {
-  const normal=measuredStep(null);
-  const measured=measuredStep(normal,{gps_fix_type:0,landed_state:null,
-    preflight_blockers:[{message:'Motor fault'}]},1000).model.aircraft[0];
-  expect(measured.gps.label).toBe('No GPS');
-  expect(measured.flightState).toBe('Unknown');
-  expect(measured.issues).toContainEqual(expect.objectContaining({label:'Motor fault',tone:'danger'}));
-  expect(measured.presentation).toBeNull();
+test('observed GNSS loss, a native PX4 denial and an unknown flight state are presented immediately', () => {
+  const normal = measuredStep(null);
+  const updated = measuredStep(normal, {
+    gps_fix_type: 0, is_armed: false, landed_state: null,
+    px4_arming_report: {
+      source: 'px4_events', custom_mode: 0x03040000, mode: 'Hold', can_arm: false,
+      expires_at_gcs_ms: NOW + 2500, revision: 'a'.repeat(24),
+    },
+  }, 1000).model;
+  const [aircraft] = updated.aircraft;
+  expect(aircraft.gps.label).toBe('No GPS');
+  expect(aircraft.flightState).toBe('Unknown');
+  expect(aircraft.preflight).toMatchObject({ label: 'PX4 cannot arm', mode: 'Hold' });
+  expect(aircraft.attention).toBe(true);
+  expect(updated.summary.attention).toBe(1);
+  expect(aircraft.presentation).toBeNull();
 });
 
 test('a retained aircraft view labels cached measurements while keeping the observed runtime and arming', () => {

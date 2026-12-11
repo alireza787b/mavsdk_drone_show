@@ -96,9 +96,9 @@ For SITL containers, `service_reload_status=skipped` is expected. SITL does not
 own real-node systemd units inside the git-sync path, so Fleet Ops treats that
 state as healthy/not applicable rather than drift.
 
-The **Review software** filter covers more than commit mismatch. It includes repository
-drift, node-local git-sync runtime warnings, and sidecar desired/applied hash
-drift so a synced commit cannot hide an unapplied service or profile update.
+The **Review software** filter shows confirmed repository differences. The
+**Attention** filter includes unconfirmed revisions, node-local git-sync
+runtime warnings, and managed sidecar configuration issues.
 
 ### Auth
 
@@ -111,9 +111,11 @@ For real nodes, this reports managed `mavlink-anywhere` posture when the node
 provides it. For SITL, managed `mavlink-anywhere` is not expected because SITL
 containers use embedded `mavlink-routerd`.
 
-Fleet Ops treats `config_hash_match=false` as sidecar drift even when the
-router service is active. That means the service may be running, but the last
-recorded reconcile does not match the current desired sidecar ownership inputs.
+For fleet-managed MAVLink configurations, `config_hash_match=false` indicates
+sidecar drift even when the router service is active. It means the last
+recorded reconcile differs from the current desired configuration.
+For locally owned configurations, Fleet Ops shows **Locally managed** and
+reports router and dashboard service problems separately from the hash comparison.
 The node also reports normalized sidecar contract fields when available:
 `tool`, `mode`, `service_state`, `installed_ref`, `desired_hash`,
 `applied_hash`, `local_hash`, `drift_state`, `profile_summary`, and
