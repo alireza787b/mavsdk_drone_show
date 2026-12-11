@@ -486,6 +486,17 @@ Check the installation log:
 cat /var/log/mds/mds_init.log
 ```
 
+### Wi-Fi during setup
+
+Choose **Keep existing network** to retain the board's working network and any
+installed manager configuration. Choose **Manage Wi-Fi from MDS** to install
+the optional manager in Observe mode. Shared profile changes are reviewed from
+Fleet Ops after enrollment.
+
+For unattended setup or an explicit local profile import, use the existing
+`--connectivity-backend`, `--smart-wifi-config` and `--smart-wifi-mode` options.
+Those advanced choices are separate from the ordinary two-option prompt.
+
 ### Configure remote Wi-Fi dashboard access
 
 If Smart Wi-Fi Manager is enabled, port reachability and edit authorization

@@ -54,11 +54,12 @@ Use a fresh Ubuntu server with a `sudo` login and Internet access. For browser a
      sudo bash -s -- --auth --auth-admin-password-file /root/mds-admin.pass -y
    ```
 
-4. Start the dashboard.
+4. Choose how to start the dashboard. Select **Run now** for this walkthrough.
+   **Start at boot** enables the systemd service for the next server boot.
 
    ```bash
    cd ~/mavsdk_drone_show
-   sudo ./app/linux_dashboard_start.sh --real
+   sudo ./tools/mds_gcs_init.sh --run
    ```
 
 5. Open a second terminal **on your computer** and leave this tunnel running. The terminal stays quiet once connected.
@@ -69,12 +70,14 @@ Use a fresh Ubuntu server with a `sudo` login and Internet access. For browser a
 
    On the computer running the tunnel, open [http://127.0.0.1:3030](http://127.0.0.1:3030). Sign in as **admin** with the password from step 2. The Overview opens in **REAL**. Open **Mission Config** to see your new aircraft roster. For password recovery, see the [sign-in guide](gcs-auth.md).
 
-6. To verify a saved change after restart, use **Mission Config** to add and save an aircraft definition. Then run the launcher again on the server and reopen Mission Config. The saved row should still be there.
+6. To verify a saved change after restart, use **Mission Config** to add and save an aircraft definition. For **Run now**, run the launcher again on the server and reopen Mission Config. The saved row should still be there.
 
    ```bash
    cd ~/mavsdk_drone_show
    sudo ./app/linux_dashboard_start.sh
    ```
+
+   For a running systemd installation, restart with `sudo systemctl restart mds-gcs.service` instead. **Run now** reuses an active service.
 
 A new database-backed GCS uses explicit software updates through [GCS Runtime](#gcs-runtime) or the installer. Existing installations with a Git sync service retain that service.
 
@@ -659,14 +662,15 @@ When using the constrained GCS self-update path:
 ### Start at boot
 
 On a standard Ubuntu install, systemd can run the dashboard and API at boot and
-bring them back if either process exits. Run these commands on the server.
+bring them back if either process exits. Run the setup chooser on the server
+and select **Start at boot**.
+An installed service keeps its existing account and configuration. A new
+service uses the default root account. Autostart takes effect on the next
+server boot; use **Run now** for the current manual session.
 
 ```bash
 cd ~/mavsdk_drone_show
-sudo ./app/linux_dashboard_start.sh --stop
-sudo bash tools/install_gcs_service.sh
-sudo systemctl enable --now mds-gcs.service
-sudo systemctl status mds-gcs.service --no-pager
+sudo ./tools/mds_gcs_init.sh --run
 ```
 
 Open the dashboard through the same SSH tunnel. The service uses the mode saved

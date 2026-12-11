@@ -396,25 +396,22 @@ can_prompt() {
 # Prompt for input with default value
 # Uses /dev/tty to work correctly when script is piped (curl | bash)
 prompt_input() {
-    local prompt="$1"
-    local default="$2"
-    local var_name="$3"
-    local is_password="${4:-false}"
+    local mds_prompt_label="$1" mds_prompt_default="$2" mds_prompt_variable="$3"
+    local mds_prompt_password="${4:-false}" mds_prompt_answer=""
+    [[ "$mds_prompt_variable" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || return 1
 
     if ! can_prompt; then
-        eval "$var_name=\"$default\""
+        printf -v "$mds_prompt_variable" '%s' "$mds_prompt_default"
         return 0
     fi
 
-    local input
-    if [[ "$is_password" == "true" ]]; then
-        read -s -p "  $prompt [$default]: " input </dev/tty
-        echo ""
+    if [[ "$mds_prompt_password" == true ]]; then
+        IFS= read -r -s -p "  $mds_prompt_label [$mds_prompt_default]: " mds_prompt_answer </dev/tty || return 1
+        printf '\n'
     else
-        read -p "  $prompt [$default]: " input </dev/tty
+        IFS= read -r -p "  $mds_prompt_label [$mds_prompt_default]: " mds_prompt_answer </dev/tty || return 1
     fi
-
-    eval "$var_name=\"${input:-$default}\""
+    printf -v "$mds_prompt_variable" '%s' "${mds_prompt_answer:-$mds_prompt_default}"
 }
 
 # Prompt for yes/no confirmation

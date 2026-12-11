@@ -122,67 +122,27 @@ resolve_smart_wifi_profile_source_path() {
 }
 
 prompt_connectivity_backend() {
-    echo ""
-    echo -e "${CYAN}┌────────────────────────────────────────────────────────────────────────────┐${NC}"
-    echo -e "${CYAN}│${NC}  ${WHITE}Connectivity Backend${NC}                                                      ${CYAN}│${NC}"
-    echo -e "${CYAN}├────────────────────────────────────────────────────────────────────────────┤${NC}"
-    echo -e "${CYAN}│${NC}  Choose how this node should manage network connectivity at runtime.         ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}  Core MDS services no longer depend on a built-in Wi-Fi manager.            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}    ${GREEN}[1]${NC} No connectivity manager (manual / Ethernet / modem / VPN)        ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}    ${GREEN}[2]${NC} Install Smart Wi-Fi Manager in observe mode                       ${CYAN}│${NC}"
-    if smart_wifi_default_profile_exists; then
-        echo -e "${CYAN}│${NC}    ${GREEN}[3]${NC} Install Smart Wi-Fi Manager and import repo profile               ${CYAN}│${NC}"
-    else
-        echo -e "${CYAN}│${NC}    ${DIM}[3] Repo Wi-Fi profile not present in this checkout${NC}                    ${CYAN}│${NC}"
-    fi
-    echo -e "${CYAN}│${NC}    ${GREEN}[4]${NC} Install Smart Wi-Fi Manager and import a local JSON file         ${CYAN}│${NC}"
-    echo -e "${CYAN}└────────────────────────────────────────────────────────────────────────────┘${NC}"
-    echo ""
-
+    printf '\nWi-Fi\n  [1] Keep existing network\n  [2] Manage Wi-Fi from MDS\n\n'
     local choice=""
-    prompt_input "Select option (1-4)" "1" choice
-
+    prompt_input "Network setup" "1" choice
     case "$choice" in
         1)
-            MDS_CONNECTIVITY_BACKEND="none"
-            SMART_WIFI_MANAGER_PROFILE_SOURCE=""
+            return 0
             ;;
         2)
             MDS_CONNECTIVITY_BACKEND="smart-wifi-manager"
             SMART_WIFI_MANAGER_MODE="observe"
             SMART_WIFI_MANAGER_PROFILE_SOURCE=""
-            ;;
-        3)
-            if ! smart_wifi_default_profile_exists; then
-                log_warn "No repo-managed Smart Wi-Fi Manager profile is present"
-                return 1
-            fi
-            MDS_CONNECTIVITY_BACKEND="smart-wifi-manager"
-            SMART_WIFI_MANAGER_MODE="fleet-merge"
-            SMART_WIFI_MANAGER_PROFILE_SOURCE="repo:${SMART_WIFI_MANAGER_DEFAULT_PROFILE_RELATIVE}"
-            ;;
-        4)
-            local config_path=""
-            prompt_input "Enter Smart Wi-Fi Manager JSON file path" "" config_path
-            if [[ -z "$config_path" ]]; then
-                log_warn "No config path provided"
-                return 1
-            fi
-            MDS_CONNECTIVITY_BACKEND="smart-wifi-manager"
-            SMART_WIFI_MANAGER_MODE="fleet-merge"
-            SMART_WIFI_MANAGER_PROFILE_SOURCE="file:${config_path}"
+            log_info "MDS Wi-Fi management starts in Observe."
             ;;
         *)
-            log_warn "Unsupported selection: ${choice}"
+            log_warn "Choose 1 or 2."
             return 1
             ;;
     esac
-
     CONNECTIVITY_SELECTION_EXPLICIT="true"
     export MDS_CONNECTIVITY_BACKEND SMART_WIFI_MANAGER_MODE SMART_WIFI_MANAGER_PROFILE_SOURCE
     export SMART_WIFI_MANAGER_CONFIG_FILE CONNECTIVITY_SELECTION_EXPLICIT
-    return 0
 }
 
 persist_connectivity_local_env() {
@@ -250,7 +210,11 @@ run_connectivity_phase() {
     print_phase_header "13" "Connectivity Backend"
 
     if [[ "${NON_INTERACTIVE:-false}" != "true" && "${CONNECTIVITY_SELECTION_EXPLICIT}" != "true" ]]; then
-        prompt_connectivity_backend || true
+        prompt_connectivity_backend || return 1
+        if [[ "$CONNECTIVITY_SELECTION_EXPLICIT" != true ]]; then
+            log_info "Keeping existing network setup"
+            return 0
+        fi
     fi
 
     if ! MDS_CONNECTIVITY_BACKEND="$(normalize_connectivity_backend "${MDS_CONNECTIVITY_BACKEND}")"; then

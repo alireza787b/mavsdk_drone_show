@@ -586,32 +586,55 @@ run_mode() {
         return 1
     fi
 
-    echo -e "${CYAN}+------------------------------------------------------------------------------+${NC}"
-    echo -e "${CYAN}|${NC}  ${WHITE}LAUNCH OPTIONS${NC}"
-    echo -e "${CYAN}+------------------------------------------------------------------------------+${NC}"
-    echo ""
-    echo -e "  ${WHITE}1.${NC} Start with tmux (recommended)"
-    echo -e "     ${GREEN}${startup_script}${NC}"
-    echo ""
-    echo -e "  ${WHITE}2.${NC} Start in foreground"
-    echo -e "     ${GREEN}${startup_script} -n${NC}"
-    echo ""
-    echo -e "  ${WHITE}3.${NC} Start in background"
-    echo -e "     ${GREEN}${startup_script} &${NC}"
-    echo ""
-    echo -e "${CYAN}+------------------------------------------------------------------------------+${NC}"
-    echo ""
+    local service_active=false
+    if systemctl is-active --quiet mds-gcs.service 2>/dev/null; then
+        service_active=true
+        log_info "GCS is already running as mds-gcs.service"
+    fi
 
-    if [[ "${NON_INTERACTIVE}" != "true" ]]; then
-        if confirm "Start GCS now with tmux?" "y"; then
-            local runtime_user
+    printf '\n  [1] Run now\n  [2] Start at boot\n\n'
+    if [[ "$NON_INTERACTIVE" == true ]]; then
+        GCS_INSTALL_DIR="$install_dir"
+        print_next_steps
+        return 0
+    fi
+
+    local choice runtime_user
+    prompt_input "Start GCS" "1" choice
+    case "$choice" in
+        1)
+            [[ "$service_active" == true ]] && return 0
             runtime_user=$(get_existing_gcs_env_value MDS_GCS_RUNTIME_USER "$GCS_CONFIG_FILE" || true)
             if [[ -n "$runtime_user" && "$runtime_user" != "$(id -un)" ]]; then
-                exec runuser -u "$runtime_user" -- "$startup_script"
+                exec runuser -u "$runtime_user" -- env MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" "$startup_script"
             fi
-            exec "$startup_script"
-        fi
-    fi
+            exec env MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" "$startup_script"
+            ;;
+        2)
+            local unit_state
+            unit_state=$(systemctl show --property=LoadState --value mds-gcs.service 2>/dev/null || true)
+            case "$unit_state" in
+                not-found)
+                    MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" bash "$install_dir/tools/install_gcs_service.sh" || return 1
+                    ;;
+                loaded) ;;
+                masked)
+                    log_error "mds-gcs.service is masked. Review the service before enabling autostart."
+                    return 1
+                    ;;
+                *)
+                    log_error "Could not read the GCS systemd service. Check systemd before enabling autostart."
+                    return 1
+                    ;;
+            esac
+            systemctl enable mds-gcs.service || return 1
+            printf 'Autostart enabled for the next boot.\n'
+            ;;
+        *)
+            log_error "Choose 1 or 2."
+            return 1
+            ;;
+    esac
 
     return 0
 }

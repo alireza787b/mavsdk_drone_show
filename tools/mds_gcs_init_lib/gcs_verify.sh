@@ -309,8 +309,7 @@ print_next_steps() {
     local install_dir="${GCS_INSTALL_DIR:-$(pwd)}"
 
     printf '\nOn this server, open the MDS directory\n  cd %q\n' "$install_dir"
-    printf '\nStart manually\n  sudo ./app/linux_dashboard_start.sh\n'
-    printf '\nOr start automatically at boot\n  sudo bash tools/install_gcs_service.sh\n  sudo systemctl enable --now mds-gcs.service\n'
+    printf '\nChoose Run now or Start at boot\n  sudo ./tools/mds_gcs_init.sh --run\n'
     printf '\nFor browser access through SSH, follow docs/guides/gcs-setup.md.\n'
     printf 'Check the API on this server with curl -fsS http://127.0.0.1:%s/api/v1/system/health\n' "${MDS_DEFAULT_GCS_API_PORT:-5030}"
 }
