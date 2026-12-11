@@ -126,7 +126,7 @@ def prepare_init_script(tmp_path, lib_overrides=None):
     )
     (libs / "identity.sh").write_text(f"""
 source {shlex.quote(str(IDENTITY_LIB))}
-configure_hostname() {{ return 99; }}
+record_hostname() {{ return 99; }}
 write_node_identity_manifest() {{ :; }}
 write_bootstrap_report() {{ :; }}
 """)
@@ -199,7 +199,7 @@ ensure_mavlink_dashboard_managed() { :; }
     })
     identity = tmp_path / "mds_init_lib" / "identity.sh"
     with identity.open("a") as handle:
-        handle.write("\nconfigure_hostname() { :; }\n")
+        handle.write("\nrecord_hostname() { :; }\n")
     (tmp_path / "init_state.json").write_text('{"phases":{"mavlink_setup":{"status":"completed"}}}')
     local_env = tmp_path / "local.env"
     original_mode = "fleet-merge" if skip else "local"

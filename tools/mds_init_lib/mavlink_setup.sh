@@ -223,7 +223,7 @@ detect_rpi_model() {
     local model
     model=$(cat /proc/device-tree/model 2>/dev/null | tr -d '\0')
 
-    if echo "$model" | grep -qi "raspberry pi 5"; then
+    if echo "$model" | grep -qiE "raspberry pi (5|compute module 5)"; then
         echo "pi5"
     elif echo "$model" | grep -qi "raspberry pi 4"; then
         echo "pi4"
@@ -240,6 +240,15 @@ detect_rpi_model() {
 
 # Auto-detect UART device
 detect_uart_device() {
+    local rpi_model
+    rpi_model=$(detect_rpi_model)
+
+    # Pi 5/CM5 serial0 is the debug UART. Normal GPIO14/15 wiring uses UART0.
+    if [[ "$rpi_model" == pi5 ]]; then
+        [[ -e /dev/ttyAMA0 ]] && echo "/dev/ttyAMA0" && return 0
+        return 1
+    fi
+
     # Priority 1: /dev/serial0 symlink
     if [[ -e /dev/serial0 ]]; then
         readlink -f /dev/serial0
@@ -247,13 +256,7 @@ detect_uart_device() {
     fi
 
     # Priority 2: Board-specific
-    local rpi_model
-    rpi_model=$(detect_rpi_model)
-
     case "$rpi_model" in
-        pi5)
-            [[ -e /dev/ttyAMA0 ]] && echo "/dev/ttyAMA0" && return 0
-            ;;
         pi4|pizero2)
             [[ -e /dev/ttyAMA0 ]] && echo "/dev/ttyAMA0" && return 0
             [[ -e /dev/ttyS0 ]] && echo "/dev/ttyS0" && return 0
@@ -268,8 +271,6 @@ detect_uart_device() {
         [[ -e "$device" ]] && echo "$device" && return 0
     done
 
-    # Fallback
-    echo "/dev/ttyS0"
     return 1
 }
 
@@ -282,16 +283,28 @@ detect_usb_serial() {
     printf '%s\n' "${devices[@]}"
 }
 
-# Check if serial console is enabled (blocking UART)
+# Resolve console aliases against the selected FC input before changing boot args.
+conflicting_serial_console_tokens() {
+    local cmdline_file uart_device console_device token
+    local -a tokens=()
+    cmdline_file=$(get_cmdline_path)
+    [[ -r "$cmdline_file" ]] || return 0
+    uart_device="${MAVLINK_UART:-$(detect_uart_device 2>/dev/null)}" || return 0
+    [[ -n "$uart_device" ]] || return 0
+    uart_device=$(readlink -f "$uart_device") || return 0
+    IFS=' ' read -r -a tokens < "$cmdline_file" || true
+    for token in "${tokens[@]}"; do
+        # Kernel serial console names and baud/parity fields are plain words.
+        [[ "$token" =~ ^console=[a-zA-Z0-9_]+(,[a-zA-Z0-9]+)*$ ]] || continue
+        console_device="${token#console=}"
+        console_device=$(readlink -f "/dev/${console_device%%,*}") || continue
+        [[ "$console_device" == "$uart_device" ]] && printf '%s\n' "$token"
+    done
+    return 0
+}
+
 check_serial_console_enabled() {
-    local cmdline_file="/boot/cmdline.txt"
-    [[ -f /boot/firmware/cmdline.txt ]] && cmdline_file="/boot/firmware/cmdline.txt"
-
-    if [[ -f "$cmdline_file" ]]; then
-        grep -qE "console=(serial0|ttyAMA0|ttyS0)" "$cmdline_file" && return 0
-    fi
-
-    return 1
+    [[ -n "$(conflicting_serial_console_tokens)" ]]
 }
 
 # Check if UART is enabled in boot config
@@ -384,13 +397,12 @@ fix_cmdline() {
         return 1
     fi
 
-    # Remove console=serial0,* and console=ttyAMA0,* and console=ttyS0,*
-    if grep -qE "console=(serial0|ttyAMA0|ttyS0)" "$cmdline_file"; then
-        sed -i 's/console=serial0,[0-9]* //g' "$cmdline_file"
-        sed -i 's/console=ttyAMA0,[0-9]* //g' "$cmdline_file"
-        sed -i 's/console=ttyS0,[0-9]* //g' "$cmdline_file"
-        log_info "Removed serial console from $cmdline_file"
-    fi
+    local token
+    while IFS= read -r token; do
+        [[ -n "$token" ]] || continue
+        sed -i -E "s/(^|[[:space:]])${token}([[:space:]]|$)/\\1\\2/g" "$cmdline_file" || return 1
+        log_info "Removed conflicting $token from $cmdline_file"
+    done < <(conflicting_serial_console_tokens)
 
     return 0
 }
@@ -589,6 +601,11 @@ run_mavlink_configure_headless() {
     local result=$?
     cd - > /dev/null
 
+    if [[ "$result" -eq 0 ]]; then
+        MAVLINK_UART="$uart_device"
+        MAVLINK_INPUT_TYPE="$input_type"
+        MAVLINK_INPUT_PORT="$input_port"
+    fi
     return $result
 }
 
@@ -680,7 +697,7 @@ display_serial_status() {
 
     uart_enabled=$(check_uart_enabled && echo "yes" || echo "no")
     serial_console=$(check_serial_console_enabled && echo "enabled" || echo "disabled")
-    uart_device=$(detect_uart_device 2>/dev/null || echo "/dev/ttyS0")
+    uart_device=$(detect_uart_device 2>/dev/null || echo "unknown")
     dialout_ok=$(check_dialout_group && echo "yes" || echo "no")
 
     echo ""
@@ -925,7 +942,10 @@ run_mavlink_auto_config() {
     # Explicit host transport facts take precedence over auto-detection.
     uart_device=""
     if [[ "${MAVLINK_INPUT_TYPE:-uart}" == "uart" ]]; then
-        uart_device="${MAVLINK_UART:-$(detect_uart_device)}"
+        uart_device="${MAVLINK_UART:-$(detect_uart_device)}" || {
+            log_error "No flight-controller UART found. Check the wiring and enabled UART, then use --mavlink-uart DEVICE."
+            return 1
+        }
         log_info "Using UART device: $uart_device"
     fi
 
@@ -1021,10 +1041,17 @@ run_mavlink_setup_phase() {
         log_info "Running headless configuration with CLI options"
         MAVLINK_MANAGEMENT_MODE="fleet-merge"
 
-        local uart_device="${MAVLINK_UART:-$(detect_uart_device)}"
+        local uart_device=""
         local baud_rate="${MAVLINK_BAUD:-57600}"
         local endpoints="${MAVLINK_ENDPOINTS:-$MDS_DEFAULT_ENDPOINTS}"
         local input_type="${MAVLINK_INPUT_TYPE:-uart}"
+
+        if [[ "$input_type" == uart ]]; then
+            uart_device="${MAVLINK_UART:-$(detect_uart_device)}" || {
+                log_error "No flight-controller UART found. Check the wiring and enabled UART, then use --mavlink-uart DEVICE."
+                return 1
+            }
+        fi
 
         endpoints="$(append_mavlink_push_endpoint "$endpoints")" || return 1
 

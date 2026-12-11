@@ -64,76 +64,12 @@ get_repo_commit() {
 # HOSTNAME CONFIGURATION
 # =============================================================================
 
-# Configure hostname
-configure_hostname() {
-    local drone_id="$1"
-    local new_hostname="drone${drone_id}"
-
-    log_step "Configuring hostname..."
-
+# Hostnames belong to OS provisioning, independently of MDS hardware slots.
+record_hostname() {
     local current_hostname
-    current_hostname=$(hostname)
-
-    if [[ "$current_hostname" == "$new_hostname" ]]; then
-        log_info "Hostname already set to: $new_hostname"
-        return 0
-    fi
-
-    if is_dry_run; then
-        echo -e "  ${DIM}[DRY-RUN] Would set hostname: ${current_hostname} -> ${new_hostname}${NC}"
-        return 0
-    fi
-
-    log_info "Changing hostname: $current_hostname -> $new_hostname"
-
-    # Update /etc/hostname
-    echo "$new_hostname" > /etc/hostname
-
-    # Update /etc/hosts
-    update_hosts_file "$current_hostname" "$new_hostname"
-
-    # Apply hostname change
-    hostnamectl set-hostname "$new_hostname" 2>/dev/null || hostname "$new_hostname"
-
-    log_success "Hostname configured: $new_hostname"
-    state_set_value "hostname" "$new_hostname"
-    return 0
-}
-
-# Update /etc/hosts file
-update_hosts_file() {
-    local old_hostname="$1"
-    local new_hostname="$2"
-
-    log_step "Updating /etc/hosts..."
-
-    if is_dry_run; then
-        echo -e "  ${DIM}[DRY-RUN] Would update /etc/hosts${NC}"
-        return 0
-    fi
-
-    # Backup hosts file
-    backup_file "/etc/hosts"
-
-    # Remove old hostname entries if they exist
-    sed -i "s/\b${old_hostname}\b/${new_hostname}/g" /etc/hosts 2>/dev/null || true
-
-    # Ensure localhost entries exist
-    if ! grep -q "127.0.0.1.*localhost" /etc/hosts; then
-        echo "127.0.0.1 localhost" >> /etc/hosts
-    fi
-
-    if ! grep -q "127.0.1.1.*${new_hostname}" /etc/hosts; then
-        # Add or update 127.0.1.1 entry
-        if grep -q "^127.0.1.1" /etc/hosts; then
-            sed -i "s/^127.0.1.1.*/127.0.1.1\t${new_hostname}/" /etc/hosts
-        else
-            echo -e "127.0.1.1\t${new_hostname}" >> /etc/hosts
-        fi
-    fi
-
-    log_success "/etc/hosts updated"
-    return 0
+    current_hostname=$(hostname) || return 1
+    log_info "Keeping OS hostname: $current_hostname"
+    state_set_value "hostname" "$current_hostname"
 }
 
 # =============================================================================
@@ -464,6 +400,7 @@ detect_mavlink_routing_mode() {
 }
 
 detect_mavlink_input_device() {
+    [[ "${MAVLINK_SKIP:-false}" == true ]] && return 0
     if [[ "${MAVLINK_INPUT_TYPE:-uart}" == "udp" ]]; then
         echo "udp:${MAVLINK_INPUT_PORT:-14550}"
         return 0
@@ -474,7 +411,8 @@ detect_mavlink_input_device() {
         return 0
     fi
 
-    detect_uart_device 2>/dev/null || echo "/dev/ttyS0"
+    # Device discovery is not evidence of an existing router's configured input.
+    printf '\n'
 }
 
 write_node_identity_manifest() {
@@ -595,7 +533,7 @@ write_node_identity_manifest() {
             primary_control_ip: (if $primary_control_ip == "" then null else $primary_control_ip end),
             netbird_enabled: $netbird_enabled,
             mavlink_routing_mode: $mavlink_routing_mode,
-            mavlink_input_type: $mavlink_input_type,
+            mavlink_input_type: (if $mavlink_input_device == "" then null else $mavlink_input_type end),
             mavlink_input_device: (if $mavlink_input_device == "" then null else $mavlink_input_device end),
             local_env_file: $local_env_file,
             node_identity_file: $node_identity_file,
@@ -735,8 +673,7 @@ run_identity_phase() {
     state_set_drone_id "$drone_id"
     state_set_value "hw_id" "$drone_id"
 
-    # Configure hostname
-    configure_hostname "$drone_id" || return 1
+    record_hostname || return 1
 
     print_section "Environment Configuration"
 

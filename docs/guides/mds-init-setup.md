@@ -44,6 +44,8 @@ Use this order for a first board or an additional aircraft:
 1. **Access:** record the human/admin SSH login, reachable LAN/VPN address and
    sudo access. A VPN device name is not necessarily its Linux login. Confirm
    the board model, OS, architecture, free storage and stable power before install.
+   Keep the hostname chosen during OS setup. MDS records it without renaming
+   the board when its hardware ID changes or setup is rerun.
 2. **Identity:** reserve a unique hardware ID on GCS. A hostname, callsign,
    position slot and leader/follower role are different settings. Do not copy
    another aircraft's `node_identity.json`, credentials or complete SD image.
@@ -200,7 +202,7 @@ node.
 
 1. Prepare a supported Debian-family image for your companion computer
 2. If you are using Raspberry Pi, [Raspberry Pi Imager](https://www.raspberrypi.com/software/) is the recommended path
-3. Configure network access and SSH
+3. Configure network access, SSH and a unique hostname for this board
 4. Boot the companion computer
 
 #### Step 2: Initial System Setup
@@ -599,13 +601,22 @@ follow the [Raspberry Pi UART documentation](https://www.raspberrypi.com/documen
 and reboot the **companion**, not the flight controller. Verify the resulting
 device, normally `/dev/ttyAMA0`, and actual incoming PX4 telemetry before passing
 that device with `--mavlink-uart` and the matching baud with `--mavlink-baud`.
+Automatic discovery on Pi 5/CM5 selects the available GPIO UART0; if it is
+absent, setup asks for a verified device instead of selecting the debug UART.
+UART repair removes a console assignment only when it resolves to the same
+device as the selected flight-controller input. A separate debug console remains.
 Do not point MAVLink routing at an active console or assume another carrier
 uses these pins. This is host-specific setup, not a fleet-wide serial default.
 
 After reinstalling the companion OS, recheck GPIO overlays, network access and
-the new VPN address, then provision a fresh per-node Git credential. Settings
+the new VPN address. Public MDS uses HTTPS without a Git credential. A private
+software source requires its authorized read-only credential. Settings
 stored on the separate PX4 flight controller do not restore Linux UART settings.
 Retire an obsolete deploy key only after verifying its replacement works.
+
+Enrollment records the selected input after successful router configuration.
+A skipped or reused router can report an unknown input until native readback
+is available; an available serial device alone does not establish that route.
 
 If you want the web dashboard reachable from the LAN or VPN, expose it explicitly:
 
