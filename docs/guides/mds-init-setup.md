@@ -533,6 +533,12 @@ separately when validating a new installation. [CLI settings](mds-init-cli-refer
 
 ## Enrollment Follow-Up
 
+For the local modernization candidate, enrollment and a successful Git update
+do not yet prove that the companion received its database-backed fleet data.
+The external cache and selected-reader contract have their own acceptance;
+automatic delivery and runtime integration remain open.
+[Current implementation boundary](../reference/companion-instance-data.md).
+
 Bootstrap and candidate announce do not finish fleet enrollment on their own.
 The announce payload includes the node's canonical `runtime_mode` from
 `/etc/mds/node_identity.json`, so a SITL node cannot pollute the REAL enrollment

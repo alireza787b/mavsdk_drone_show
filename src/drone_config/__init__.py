@@ -21,6 +21,7 @@ Usage (new modular approach):
     state = DroneState(drones)
 """
 
+from copy import deepcopy
 from typing import Dict, Any, Optional, List
 
 from src.params import Params
@@ -42,7 +43,7 @@ class DroneConfig:
     All existing code using DroneConfig continues to work unchanged.
     """
 
-    def __init__(self, drones: Optional[Dict] = None, hw_id: Optional[int] = None):
+    def __init__(self, drones: Optional[Dict] = None, hw_id: Optional[int] = None, *, native_context=None):
         """
         Initialize drone configuration.
 
@@ -58,9 +59,13 @@ class DroneConfig:
 
         # Load configuration using static loader
         self._hw_id = ConfigLoader.get_hw_id(hw_id)
-        config = ConfigLoader.read_config(self._hw_id) if self._hw_id else None
-        swarm = ConfigLoader.read_swarm(self._hw_id) if self._hw_id else None
-        all_configs = ConfigLoader.load_all_configs()
+        self._native_context = native_context
+        if native_context is not None and (native_context.hw_id, native_context.mode) != (self._hw_id, Params.runtime_mode):
+            raise ValueError("Selected configuration does not match the running companion identity/mode")
+        inputs = {"native_context": native_context} if native_context is not None else {}
+        config = ConfigLoader.read_config(self._hw_id, **inputs) if self._hw_id else None
+        swarm = ConfigLoader.read_swarm(self._hw_id, **inputs) if self._hw_id else None
+        all_configs = ConfigLoader.load_all_configs(**inputs)
 
         # Determine pos_id from config or hw_id
         pos_id = int(config.get('pos_id', self._hw_id)) if config else (int(self._hw_id) if self._hw_id else 0)
@@ -90,11 +95,15 @@ class DroneConfig:
     @property
     def config(self) -> Dict[str, Any]:
         """Configuration dictionary from config.json."""
+        if self._native_context is not None:
+            return deepcopy(self._config_data.config)
         return self._config_data.config
 
     @property
     def swarm(self) -> Optional[Dict[str, Any]]:
         """Swarm configuration dictionary."""
+        if self._native_context is not None:
+            return deepcopy(self._config_data.swarm)
         return self._config_data.swarm
 
     @property
@@ -135,6 +144,8 @@ class DroneConfig:
     @property
     def all_configs(self) -> Dict[int, Dict[str, float]]:
         """All drone position configurations."""
+        if self._native_context is not None:
+            return deepcopy(self._config_data.all_configs)
         return self._config_data.all_configs
 
     # =========================================================================
@@ -692,10 +703,14 @@ class DroneConfig:
 
     def read_config(self) -> Optional[Dict[str, Any]]:
         """Read configuration file."""
+        if self._native_context is not None:
+            return ConfigLoader.read_config(self._hw_id, native_context=self._native_context)
         return ConfigLoader.read_config(self._hw_id)
 
     def read_swarm(self) -> Optional[Dict[str, Any]]:
         """Read swarm configuration file."""
+        if self._native_context is not None:
+            return ConfigLoader.read_swarm(self._hw_id, native_context=self._native_context)
         return ConfigLoader.read_swarm(self._hw_id)
 
     def fetch_online_config(self, url: str, local_filename: str) -> Optional[Dict[str, Any]]:
@@ -704,6 +719,8 @@ class DroneConfig:
 
     def load_all_configs(self) -> Dict[int, Dict[str, float]]:
         """Load all drone configurations."""
+        if self._native_context is not None:
+            return ConfigLoader.load_all_configs(native_context=self._native_context)
         return ConfigLoader.load_all_configs()
 
     def find_target_drone(self) -> None:

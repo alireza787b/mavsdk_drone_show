@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Add the local modernization companion fleet-plan cache and immutable reader
+  context, scoped to node identity and runtime mode. Preserve v2 additional
+  fields, atomic selection and separate current-process readback. Bootstrap,
+  automatic delivery and remaining consumer integration are still pending.
+
 - Reconcile native PX4 arming reports, advisory-only observations, bounded Smart
   Swarm startup and independent/group Takeoff across the release lines. An
   expired readiness observation returns an unavailable result rather than an

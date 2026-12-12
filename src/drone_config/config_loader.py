@@ -160,7 +160,7 @@ class ConfigLoader:
             return None
 
     @staticmethod
-    def read_config(hw_id: int) -> Optional[Dict[str, Any]]:
+    def read_config(hw_id: int, *, native_context=None) -> Optional[Dict[str, Any]]:
         """
         Read configuration from local JSON file or online source.
 
@@ -173,12 +173,14 @@ class ConfigLoader:
         Returns:
             Dictionary with configuration data, or None if not found.
         """
+        if native_context is not None:
+            return native_context.fleet_entry(hw_id)
         if Params.offline_config or not Params.config_url:
             return ConfigLoader.read_file(Params.config_file_name, 'local config', hw_id)
         return ConfigLoader.fetch_online_config(Params.config_url, 'online_config.json', hw_id)
 
     @staticmethod
-    def read_swarm(hw_id: int) -> Optional[Dict[str, Any]]:
+    def read_swarm(hw_id: int, *, native_context=None) -> Optional[Dict[str, Any]]:
         """
         Read swarm configuration from local JSON file or online source.
 
@@ -191,12 +193,14 @@ class ConfigLoader:
         Returns:
             Dictionary with swarm configuration data, or None if not found.
         """
+        if native_context is not None:
+            return native_context.swarm_entry(hw_id)
         if Params.offline_swarm or not Params.swarm_url:
             return ConfigLoader.read_file(Params.swarm_file_name, 'local config', hw_id)
         return ConfigLoader.fetch_online_config(Params.swarm_url, 'online_swarm.json', hw_id)
 
     @staticmethod
-    def load_all_configs() -> Dict[int, Dict[str, float]]:
+    def load_all_configs(*, native_context=None) -> Dict[int, Dict[str, float]]:
         """
         Load all drone configurations from config.json and trajectory files.
 
@@ -206,6 +210,10 @@ class ConfigLoader:
         Returns:
             Dictionary mapping pos_id to {x, y} position data.
         """
+        if native_context is not None:
+            # A fleet plan has no selected show artifacts or launch positions.
+            # Never substitute checkout trajectories for managed input.
+            return {}
         import json
         all_configs: Dict[int, Dict[str, float]] = {}
         try:
