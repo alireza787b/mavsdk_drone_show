@@ -1,13 +1,16 @@
 # SITL Control
 
 Open **Diagnose → SITL** to manage simulators on this GCS. In SITL mode,
-**Enrollment → Create simulator** opens the same controls.
+**Enrollment → Create simulator** opens the same controls. If Docker or the
+image is missing, the page shows the prerequisite and a **Setup guide** link.
+Use the GCS server terminal for installation; ordinary simulator management
+then stays in this page.
 
 1. Start the GCS and sign in. Open **Diagnose → Runtime**. Under **Mode**, choose **SITL**, then select **Save + restart**. When the dashboard returns, verify the mode says **SITL**.
 2. Load the verified simulator image in the **GCS server’s SSH terminal**. Use the [public release](sitl-comprehensive.md#downloading-the-official-sitl-docker-image) or [copy an archive you already have](sitl-comprehensive.md#use-a-local-archive). Open **Diagnose → SITL** and confirm **Image ready**. Refresh if the page was already open.
-3. Enter **Simulators to add**, then select **Add aircraft**. Wait for the operation and live telemetry. The station assigns the next available slots. If a row says **Needs enrollment**, open its Enrollment link and review the new aircraft. A saved aircraft definition in Mission Config, a running container and live telemetry each have their own status.
+3. Enter `2` in **Simulators to add**, then select **Add aircraft** once. Wait for the operation and live telemetry; first startup may take a few minutes. The station assigns the next available slots. If a row says **Needs enrollment**, open its Enrollment link and review the new aircraft. A saved aircraft definition in Mission Config, a running container and live telemetry each have their own status. If the result is uncertain, refresh inventory before making another request.
 4. Open **Overview** and check that both simulator rows report live telemetry. Return to SITL Control to view an individual simulator’s controls.
-5. For a fleet-only transfer, open **Mission Config → Transfer fleet → Export fleet**. To restore those aircraft, choose the exported JSON and confirm **Import fleet**. Matching hardware IDs are replaced. Use **Backup** there for a full project transfer.
+5. To edit a saved aircraft, open **Mission Config**, select its row, edit the callsign and choose **Save**. Reopen it to check the saved value. [Aircraft fields](project-setup.md#define-an-aircraft). For a fleet-only transfer, use **Transfer fleet → Export fleet**. To restore those aircraft, choose the exported JSON and confirm **Import fleet**. Matching hardware IDs are replaced. Use **Backup** there for a full project transfer.
 6. After landing and disarming any simulated aircraft, check the simulator rows to manage, or check **All visible**. **Stop** halts the selected containers, **Restart** starts them again and **Remove** preserves their saved aircraft definitions. Searching does not clear your selection. Review the selected names before confirming.
 7. To return to hardware mode, open **Diagnose → Runtime**, choose **REAL** and select **Save + restart**. In REAL, SITL Control can still remove leftover containers.
 
@@ -24,7 +27,7 @@ The first image download and verification take place on the GCS. The saved image
 The page defaults to normal beginner-safe values:
 
 - image repo/tag: configured image if loaded, otherwise the available local image
-- target count: current instance count, or `3` when empty
+- Simulators to add: `1`; enter `2` for the first two-aircraft walkthrough
 - start ID: `1`
 - start IP: `2`
 - Docker network: policy default, normally `drone-network`
@@ -133,10 +136,10 @@ Use `--mode shell` only for explicit cold-start or legacy-host workflows.
 
 - Instance inventory is limited to the MDS SITL container naming pattern
   (`drone-N`) and prepared MDS SITL images.
-- Restart and remove operate on one selected container at a time.
-- `Add next` and `Custom` create a single new container without pruning the
-  existing fleet.
-- `Batch` applies restart or remove to the current filtered visible list.
+- Stop, restart and remove operate on the explicitly checked containers.
+  **All visible** selects the displayed rows; the confirmation names the targets.
+- **Add aircraft** grows the fleet by the entered count without pruning existing
+  containers. Advanced exact-slot setup remains separate.
 - In `REAL` mode, SITL Control becomes cleanup-only and only `Remove` actions
   stay available.
 - Reconcile is the preferred way to converge the whole local fleet.

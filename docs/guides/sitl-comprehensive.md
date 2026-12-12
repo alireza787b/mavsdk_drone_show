@@ -41,6 +41,10 @@ If you are interested in how cooperative missions and “Smart Swarm” mode wor
 
 The minimum resource allocation required for running two drone instances is **2 CPU cores and 4 GB of RAM**.
 
+That is runtime capacity. For the source-based GCS installation, use the
+[8 GB setup server](gcs-setup.md#quick-start) to allow the dashboard build to
+complete. A verified prebuilt dashboard avoids that source-build memory cost.
+
 - For testing, start with at least 2 CPUs and 4GB RAM.
 - Increase resources proportional to the number of drones being simulated.
 - Each drone instance requires significant compute for SITL, so plan accordingly.
@@ -136,6 +140,12 @@ On a fresh GCS server without Docker, install it in the server’s SSH terminal:
 ```bash
 sudo apt install -y docker.io
 ```
+
+If Docker is already installed, keep its existing installation; do not install
+a second Docker distribution. Verify it with `sudo docker version`. For a
+local `.7z` file, return to [Use a local archive](#use-a-local-archive).
+
+#### Load an extracted image
 
 Load the extracted image into Docker:
 

@@ -23,7 +23,7 @@ import { TbDrone } from 'react-icons/tb';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import InfoHint from '../components/InfoHint';
-import { ConfirmDialog, EmptyState, OperatorNotice, PageShell, StatusBadge } from '../components/ui';
+import { ConfirmDialog, DocsLink, EmptyState, OperatorNotice, PageShell, StatusBadge } from '../components/ui';
 import useFleetResources from '../features/fleet-overview/useFleetResources';
 import { buildAircraftViewModel } from '../features/fleet-overview/fleetViewModel';
 import { GIT_COMMIT } from '../version';
@@ -1356,11 +1356,13 @@ function SitlControlPage() {
           {simModeEnabled && !inventoryError && !dockerReady && (
             <OperatorNotice tone="warning" title="Docker unavailable">
               Install or start Docker on the GCS, then refresh.
+              {' '}<DocsLink route="/sitl-control" label="Setup guide" />
             </OperatorNotice>
           )}
           {simModeEnabled && dockerReady && !imagePrepared && !reconcileForm.imageRef && (
             <OperatorNotice tone="warning" title="Simulator image needed">
-              Load the release image on the GCS, then refresh. See the SITL Control guide.
+              Load the release image on the GCS, then refresh.
+              {' '}<DocsLink route="/sitl-control" label="Setup guide" />
             </OperatorNotice>
           )}
 

@@ -205,6 +205,19 @@ describe('SitlControlPage', () => {
     expect(screen.queryByText('Waiting for readiness')).not.toBeInTheDocument();
   });
 
+  test.each([false, true])('links the first-use setup guide when Docker ready is %s', async (dockerReady) => {
+    const policy = await getSitlControlPolicy();
+    getSitlControlPolicy.mockResolvedValue({ ...policy, docker: { ...policy.docker, daemon_reachable: dockerReady } });
+    getSitlControlImages.mockResolvedValue({ images: [] });
+    getSitlControlInstances.mockResolvedValue({ instances: [] });
+    getSitlControlOperations.mockResolvedValue({ operations: [] });
+    render(<SitlControlPage />, { wrapper: MemoryRouter });
+    expect(await screen.findByText(dockerReady ? 'Simulator image needed' : 'Docker unavailable')).toBeInTheDocument();
+    const guide = screen.getByRole('link', { name: 'Setup guide' });
+    expect(guide).toHaveAttribute('href', expect.stringContaining('docs/guides/sitl-control.md'));
+    expect(screen.getByRole('button', { name: 'Add aircraft' })).toBeDisabled();
+  });
+
   test('accepts a loaded image when the station uses one of its other tags', async () => {
     const { images } = await getSitlControlImages();
     getSitlControlImages.mockResolvedValue({
