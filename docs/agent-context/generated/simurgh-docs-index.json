@@ -3122,7 +3122,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "afe2e751d882b06f7ec475a03429c5d9254e334e16c6eb46b7988ff6afa30661",
+      "content_hash": "e4ede1692d866caa347d1967829e8eeafe72423cd6116e2281838b21200e3370",
       "heading": "Station address during provisioning",
       "id": "mds.init_setup:029-01-station-address-during-provisioning",
       "links": [],
@@ -3136,7 +3136,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "## Station address during provisioning\n\nUse a common GCS host for companions that can reach the same station. Set it once\nin the provisioning inputs supplied to that group. A node on a different network\ncan have its own installation override. The companion reads its installed settings\nfrom `/etc/mds/local.env`. Restoring a Mission Config project preserves the\nreceiving installation’s endpoint and token file.\n\n| Existing setting | Consumer |\n| --- | --- |\n| `--gcs-ip` / `MDS_GCS_IP`, with `MDS_GCS_API_PORT` | The companion's native heartbeat and execution callbacks use the host and port. The management helpers use them when no explicit API URL is set. |\n| `--gcs-api-url` / `MDS_GCS_API_BASE_URL` | Candidate announcement and boot-status reporting can use a distinct HTTP(S) management endpoint, including a reverse proxy. |\n| MAVLink profile | Delivery of MAVLink traffic has its own endpoints, ports and direction. |\n\nA DNS name can remain stable across address changes where DNS is available on\nthe participating networks. Rerunning bootstrap preserves a saved endpoint unless\na replacement is supplied. On `--resume`, completed phases are reused except for\nexplicitly requested setup changes. Saved GCS connection settings are refreshed\neven when identity was previously completed. To announce immediately, run\n`sudo ./tools/mds_node_announce.sh` after updating the destination, then verify the\nsame aircraft UUID/slot in Enrollment rather than adding a duplicate. Announcement\ndoes not prove a working FC stream. For a site with an overlay, provision a destination\nthe companion can reach from that overlay. Check enrollment and heartbeat\nseparately when validating a new installation. [CLI settings](mds-init-cli-reference.md)",
+      "text": "## Station address during provisioning\n\nUse a common GCS host for companions that can reach the same station. Set it once\nin the provisioning inputs supplied to that group. A node on a different network\ncan have its own installation override. The companion reads its installed settings\nfrom `/etc/mds/local.env`. Restoring a Mission Config project preserves the\nreceiving installation’s endpoint and token file.\n\n| Existing setting | Consumer |\n| --- | --- |\n| `--gcs-ip` / `MDS_GCS_IP`, with `MDS_GCS_API_PORT` | Fallback host and port for management and native heartbeat when no explicit API URL is set. Existing execution callbacks still use this host/port contract. |\n| `--gcs-api-url` / `MDS_GCS_API_BASE_URL` | Candidate announcement, boot-status reporting, native heartbeat and the configuration-pull component use this HTTP(S) endpoint, preserving a reverse-proxy prefix. |\n| MAVLink profile | Delivery of MAVLink traffic has its own endpoints, ports and direction. |\n\nA DNS name can remain stable across address changes where DNS is available on\nthe participating networks. Rerunning bootstrap preserves a saved endpoint unless\na replacement is supplied. On `--resume`, completed phases are reused except for\nexplicitly requested setup changes. Saved GCS connection settings are refreshed\neven when identity was previously completed. To announce immediately, run\n`sudo ./tools/mds_node_announce.sh` after updating the destination, then verify the\nsame aircraft UUID/slot in Enrollment rather than adding a duplicate. Announcement\ndoes not prove a working FC stream. For a site with an overlay, provision a destination\nthe companion can reach from that overlay. Check enrollment and heartbeat\nseparately when validating a new installation. [CLI settings](mds-init-cli-reference.md)",
       "title": "MDS init setup"
     },
     {
@@ -18797,7 +18797,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 47,
-      "content_hash": "545a3a29e8a4fa2daaa0a5d249c4817feb611bc113ae2139b333353a960ecf45",
+      "content_hash": "48e395c38286ebede6323d2317267076b20a6b86d2bd57f2a869c071005bfd6a",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",

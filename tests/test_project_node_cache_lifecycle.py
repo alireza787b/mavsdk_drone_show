@@ -1,5 +1,7 @@
 """Node cache inode ownership; disposable storage and synthetic recovery only."""
 import sqlite3
+import subprocess
+import sys
 
 import pytest
 
@@ -7,6 +9,27 @@ from src.project_data.contracts import SchemaVersionError
 from src.project_data.node_cache import NodeConfigCache
 
 from tests.test_project_node_cache import paths, open_cache, _projection, _select, SCOPE
+
+
+def test_installed_cache_recovers_hot_journal_without_replacing_committed_data(paths, open_cache):
+    cache = open_cache()
+    expected = _projection()
+    _select(cache, expected)
+    path = cache.path
+    cache.close()
+    subprocess.run([sys.executable, "-c", "import sqlite3,os,sys; "
+        "db=sqlite3.connect(sys.argv[1]); db.execute('PRAGMA cache_size=1'); db.execute('BEGIN IMMEDIATE'); "
+        "db.execute(\"UPDATE cache_context SET boot_id='interrupted'\"); "
+        "db.execute('CREATE TABLE interrupted (data BLOB)'); "
+        "db.execute('INSERT INTO interrupted VALUES (?)',(bytes(2000000),)); os._exit(0)", str(path)], check=True)
+    assert path.with_name(path.name + "-journal").read_bytes()[:8] != bytes(8)
+    reopened = NodeConfigCache.open_installed(paths, device_uuid=SCOPE["device_uuid"], hw_id=1,
+        runtime_mode="sitl", boot_id="recovered-process")
+    try:
+        assert reopened.load_selected() == expected
+        assert reopened.status()["consumers"] == {}
+    finally:
+        reopened.close()
 
 
 def _replace(path):

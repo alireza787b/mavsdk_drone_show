@@ -516,8 +516,8 @@ receiving installation’s endpoint and token file.
 
 | Existing setting | Consumer |
 | --- | --- |
-| `--gcs-ip` / `MDS_GCS_IP`, with `MDS_GCS_API_PORT` | The companion's native heartbeat and execution callbacks use the host and port. The management helpers use them when no explicit API URL is set. |
-| `--gcs-api-url` / `MDS_GCS_API_BASE_URL` | Candidate announcement and boot-status reporting can use a distinct HTTP(S) management endpoint, including a reverse proxy. |
+| `--gcs-ip` / `MDS_GCS_IP`, with `MDS_GCS_API_PORT` | Fallback host and port for management and native heartbeat when no explicit API URL is set. Existing execution callbacks still use this host/port contract. |
+| `--gcs-api-url` / `MDS_GCS_API_BASE_URL` | Candidate announcement, boot-status reporting, native heartbeat and the configuration-pull component use this HTTP(S) endpoint, preserving a reverse-proxy prefix. |
 | MAVLink profile | Delivery of MAVLink traffic has its own endpoints, ports and direction. |
 
 A DNS name can remain stable across address changes where DNS is available on

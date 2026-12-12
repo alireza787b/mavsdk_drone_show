@@ -5,11 +5,12 @@ import requests
 import socket
 import netifaces
 import subprocess
+import os
 
 from mds_logging import get_logger
 from src.params import Params
 from src.drone_config import DroneConfig
-from src.gcs_auth_client import gcs_auth_headers
+from src.gcs_auth_client import gcs_auth_headers, gcs_api_url, preserve_machine_auth
 from src.network_status import build_network_info
 from src.enrollment_endpoints import EndpointReport, InterfaceAddress
 from src.settings.identity import load_node_identity
@@ -42,7 +43,7 @@ class HeartbeatSender:
         """
         Start the heartbeat thread.
         """
-        if not self.gcs_ip:
+        if not self.gcs_ip and not os.environ.get("MDS_GCS_API_BASE_URL"):
             logger.warning("GCS IP not configured in Params. Heartbeat will not start.")
             return
 
@@ -118,11 +119,12 @@ class HeartbeatSender:
             "runtime_mode": Params.runtime_mode,
         }
 
-        url = f"http://{self.gcs_ip}:{self.gcs_port}{Params.gcs_heartbeat_endpoint}"
+        url = gcs_api_url(Params.gcs_heartbeat_endpoint, host=self.gcs_ip, port=self.gcs_port)
         logger.debug(f"Sending heartbeat to {url} with data={data}")
         
         try:
-            resp = requests.post(url, json=data, headers=gcs_auth_headers(), timeout=3)
+            resp = requests.post(url, json=data, headers=gcs_auth_headers(), auth=preserve_machine_auth,
+                                 timeout=3, allow_redirects=False)
             if resp.status_code == 200:
                 try:
                     receipt = resp.json()

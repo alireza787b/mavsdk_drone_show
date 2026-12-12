@@ -52,6 +52,32 @@ change an existing consumer's position ID, transport address or configuration.
 An explicit lifecycle/admission boundary must adopt it; sockets and running
 missions must not silently switch because a pointer changed.
 
+## Native pull owner
+
+`CompanionConfigurationPull` is the native client of the assignment endpoint.
+Its caller owns the async lifecycle and serializes refreshes; this component
+does not install a daemon, repeat requests indefinitely or activate missions.
+It uses the installed GCS API URL and existing file-based bearer credentials.
+An explicit HTTPS URL, certificate validation and reverse-proxy prefix survive
+the first request. Redirects and ambient netrc credentials are not accepted.
+
+A refresh has an eight-second network budget and a bounded uncompressed body.
+Only a complete validated receiver projection can be staged and selected. An
+ETag is tied to that verified selection; an older response cannot replace newer
+data. Local status and selected inputs remain readable while a fetch waits.
+Changing or closing the process owner fences late publication.
+
+Reopening uses the cache's existing pairing, rather than a second pairing file.
+SQLite can recover its own interrupted transaction before the binding is read;
+this does not authorize creating a missing ledger over received artifacts or
+repairing corrupt data. A bound cache without a selected revision remains
+awaiting assignment. Network errors retain prior selected data, and storage
+failures propagate distinctly. Neither selection nor offline reuse fabricates
+consumer readback.
+
+This client is a tested component. The running coordinator and normal
+Save/enrollment workflow are not yet connected to it.
+
 ## Remaining integration
 
 ### Implemented receiver delivery boundary

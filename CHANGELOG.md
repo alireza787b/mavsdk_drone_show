@@ -9,6 +9,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Add the bounded native companion configuration-pull component. Keep verified
+  external data available offline, separate selection from running readback,
+  and preserve SQLite crash recovery and process ownership. Native heartbeat
+  honors the installed GCS API URL from its first request and preserves the
+  selected machine authentication. Coordinator/startup adoption remains pending.
+
 - Add reviewed companion configuration assignments and an identity-bound machine
   fetch through the existing catalog/delivery journal. Preserve exact receipts,
   separate receiver credentials and station snapshots. Native bootstrap and

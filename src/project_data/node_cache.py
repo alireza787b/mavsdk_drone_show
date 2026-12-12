@@ -16,6 +16,7 @@ All methods are synchronous local I/O; callers must keep them off event loops.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -161,6 +162,48 @@ class NodeConfigCache:
     File pins detect ordinary replacement, not privileged ABA swaps or attestation
     of SQLite's internal descriptor. Reopening belongs to an explicit new owner.
     """
+
+    @classmethod
+    def open_installed(cls, paths: ProjectPaths, *, device_uuid: str, hw_id: int,
+                       runtime_mode: Literal["real", "sitl"], boot_id: str):
+        """Reopen the local binding without a second writable pairing file.
+
+        Only the native lifecycle owner calls this, before opening its cache.
+        Status readers receive that owner's snapshot rather than reopening it.
+        Missing storage is unassigned; damaged existing storage is never reset.
+        """
+        path = paths.mode_root / "node" / "config-cache.sqlite3"
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return None
+        identity = FileIdentity(path, info.st_dev, info.st_ino)
+        identity.require_current()
+        # Existing-only rw permits SQLite's own hot-journal rollback. query_only
+        # still forbids application writes during pairing discovery.
+        with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True,
+                                     isolation_level=None, timeout=5)) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA query_only=ON")
+            db.execute("BEGIN")
+            if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                raise SchemaVersionError("Unsupported installed node cache schema")
+            row = db.execute("SELECT * FROM cache_context WHERE singleton=1").fetchone()
+            if row is None:
+                raise SchemaVersionError("Installed node cache pairing is missing")
+            pairing = _CachePairing.model_validate({key: row[key] for key in _CachePairing.model_fields})
+            if (pairing.device_uuid, pairing.hw_id, pairing.runtime_mode) != (device_uuid, hw_id, runtime_mode):
+                raise PairingMismatch("Installed configuration belongs to a different companion identity or mode")
+            identity.require_current()
+        instance = cls(paths, **pairing.model_dump(), boot_id=boot_id, create=False)
+        try:
+            identity.require_current()
+            if instance._identity != identity:
+                raise ValueError("Installed configuration storage identity changed")
+            return instance
+        except BaseException:
+            instance.close()
+            raise
 
     def __init__(self, paths: ProjectPaths, *, deployment_id: str, project_id: str,
                  device_uuid: str, incarnation: str, hw_id: int, runtime_mode: Literal["real", "sitl"],
