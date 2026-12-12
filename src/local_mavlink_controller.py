@@ -43,6 +43,7 @@ class LocalMavlinkController:
         """
         Initialize the controller, set up the Mavlink connection, and start the telemetry monitoring thread.
         """
+        self._close_lock = threading.Lock()
         self.latest_messages = {}
         self.debug_enabled = debug_enabled
         self.drone_config = drone_config
@@ -75,7 +76,11 @@ class LocalMavlinkController:
 
         # Start the telemetry monitoring thread
         self.telemetry_thread = threading.Thread(target=self.mavlink_monitor)
-        self.telemetry_thread.start()
+        try:
+            self.telemetry_thread.start()
+        except BaseException:
+            self.close()
+            raise
 
     def _initialize_source_binding(self) -> None:
         """Discover one FC independently of node HW_ID and retain it for life."""
@@ -216,10 +221,15 @@ class LocalMavlinkController:
                     timeout=self.local_mavlink_timeout_sec,
                 )
             except Exception as exc:
+                if not self.run_telemetry_thread.is_set():
+                    break
                 logging.warning("Local MAVLink receive error: %s", exc)
                 consecutive_timeouts = 0
                 self._reset_mavlink_connection(f"receive error ({type(exc).__name__})")
                 continue
+
+            if not self.run_telemetry_thread.is_set():
+                break
 
             if self._autopilot_source is not None:
                 try:
@@ -980,15 +990,20 @@ class LocalMavlinkController:
         self.log_debug(f"NED Update: X:{msg.x:.2f}m Y:{msg.y:.2f}m Z:{msg.z:.2f}m | "
                     f"VX:{msg.vx:.2f}m/s VY:{msg.vy:.2f}m/s VZ:{msg.vz:.2f}m/s")
 
-    def __del__(self):
-        """
-        Ensure the telemetry thread is stopped when the object is deleted.
-        """
-        run_telemetry_thread = getattr(self, 'run_telemetry_thread', None)
-        if run_telemetry_thread is not None:
-            run_telemetry_thread.clear()
+    def close(self):
+        """Drain the bounded receive before closing its final listener."""
+        with self._close_lock:
+            event = getattr(self, 'run_telemetry_thread', None)
+            if event is not None:
+                event.clear()
+            thread = getattr(self, 'telemetry_thread', None)
+            if thread is not None and thread.ident is not None and thread is not threading.current_thread():
+                thread.join()
+            connection = getattr(self, 'mav', None)
+            if connection is not None:
+                connection.close()
 
-        # Wait for the telemetry thread to stop
-        telemetry_thread = getattr(self, 'telemetry_thread', None)
-        if telemetry_thread is not None and telemetry_thread.is_alive():
-            telemetry_thread.join()
+    def __del__(self):
+        # Partial construction is possible; the coordinator owns normal close.
+        if hasattr(self, '_close_lock'):
+            self.close()

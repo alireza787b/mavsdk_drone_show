@@ -52,7 +52,7 @@ class ConnectivityChecker:
         """
         if self.is_running:
             self.stop_event.set()
-            self.thread.join(timeout=5.0)  # Prevent indefinite blocking
+            self.thread.join()
             self.is_running = False
             logger.info("ConnectivityChecker stopped.")
         else:

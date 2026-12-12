@@ -1,7 +1,8 @@
 """One lifecycle owns presence, native pulling and immutable startup inputs."""
 import asyncio
 import json
-from unittest.mock import Mock
+import threading
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -145,7 +146,10 @@ async def test_coordinator_uses_lifecycle_configuration_without_second_heartbeat
     seen = []
     def initialize(name, factory, *args, **kwargs):
         seen.append((name, coordinator.drone_config))
-        return Mock()
+        component = Mock()
+        if name == 'DroneSetup':
+            component.schedule_mission = AsyncMock()
+        return component
     monkeypatch.setattr(coordinator, "safe_init", initialize)
     monkeypatch.setattr(coordinator, "DroneConfig", Mock(side_effect=AssertionError("checkout constructor")))
     async with CompanionRuntime(paths, identity=identity, process_boot_id=str(uuid4())) as runtime:
@@ -157,7 +161,9 @@ async def test_coordinator_uses_lifecycle_configuration_without_second_heartbeat
         assert "HeartbeatSender" not in [name for name, _ in seen]
         assert coordinator.heartbeat_sender is heartbeat
         assert coordinator.drones is runtime.drones
-        assert loops == [{'stop_heartbeat': False}]
+        assert len(loops) == 1
+        assert isinstance(loops[0]['stop_event'], threading.Event)
+        assert callable(loops[0]['check_workers'])
         heartbeat.start.assert_called_once()
 
 
@@ -284,10 +290,10 @@ async def test_real_coordinator_cleanup_does_not_stop_borrowed_presence(setup, h
     monkeypatch.setattr(coordinator, 'drone_comms', None)
     monkeypatch.setattr(coordinator, 'pos_id_auto_detector', None)
     monkeypatch.setattr(coordinator, 'connectivity_checker', None)
-    setup_stub = Mock()
-    setup_stub.synchronize_time.side_effect = RuntimeError('fixture ends real loop before scheduler')
-    monkeypatch.setattr(coordinator, 'drone_setup', setup_stub)
+    def failed_worker():
+        raise RuntimeError('fixture ends real loop at worker failure')
     async with CompanionRuntime(paths, identity=identity, process_boot_id=str(uuid4())):
-        coordinator.main_loop(stop_heartbeat=False)
+        with pytest.raises(RuntimeError, match='fixture ends real loop'):
+            coordinator.main_loop(stop_event=threading.Event(), check_workers=failed_worker)
         heartbeat.stop.assert_not_called()
     heartbeat.stop.assert_called_once()

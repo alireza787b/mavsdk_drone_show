@@ -1016,6 +1016,9 @@ class DroneAPIServer:
         )
 
         self.params = params
+        self._server = None
+        self._server_thread = None
+        self._server_failure = None
         self.drone_communicator = None  # Will be set later
         self.drone_config = drone_config
         context = getattr(drone_config, "native_context", None)
@@ -5146,11 +5149,7 @@ class DroneAPIServer:
                 "timestamp": int(time.time() * 1000)
             }
 
-    def run(self):
-        """
-        Run the FastAPI application using uvicorn.
-        Equivalent to Flask's app.run()
-        """
+    def _create_server(self):
         host = '0.0.0.0'
         port = self.params.drone_api_port
 
@@ -5170,5 +5169,43 @@ class DroneAPIServer:
             reload=False  # No auto-reload for embedded systems
         )
 
-        server = uvicorn.Server(config)
-        server.run()
+        return uvicorn.Server(config)
+
+    def run(self):
+        """Run the embedded API on standard asyncio, including its lifespan."""
+        if self._server is None:
+            self._server = self._create_server()
+        # The SDK may already have installed a process-wide uvloop policy.
+        # Own this thread's loop without changing another native owner's policy.
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            runner.run(self._server.serve())
+
+    def start(self):
+        """Start once and surface listener/lifespan startup failures to its owner."""
+        if self._server_thread is not None:
+            raise RuntimeError('API server already started')
+        self._server = self._create_server()
+
+        def serve():
+            try:
+                self.run()
+            except BaseException as exc:
+                self._server_failure = exc
+
+        self._server_thread = threading.Thread(target=serve, name='drone-http-api')
+        self._server_thread.start()
+        while not self._server.started:
+            self.check_running()
+            self._server_thread.join(.01)
+        self.check_running()
+
+    def check_running(self):
+        if self._server_thread is None or not self._server_thread.is_alive():
+            raise RuntimeError('API server stopped before its owner') from self._server_failure
+
+    def stop(self):
+        """Wait for HTTP requests and lifespan cleanup before releasing ownership."""
+        if self._server is not None:
+            self._server.should_exit = True
+        if self._server_thread is not None and self._server_thread.ident is not None:
+            self._server_thread.join()

@@ -248,7 +248,22 @@ created merely by this construction.
 
 The explicit coordinator integration `main(runtime=…)` uses that record and
 existing heartbeat, avoiding checkout prerequisites and a second sender. An
-unassigned call starts no operational readers. This is the local integration
+unassigned call starts no operational readers. An injected stop event requests
+ordered teardown through the coordinator's single resource owner. Mission setup
+and its scheduler loop are attached before command listeners start. Listener bind
+and critical worker failures reach the owner; readiness is not retained after a
+dead API, telemetry, scheduler or formation-observation worker. The API drains
+its requests/lifespan while the mission loop remains available, then both owned
+loops stop. Each uses an explicit standard asyncio loop even if the SDK changed
+the process-wide event-loop policy. Local MAVLink closes its final socket after
+the monitor exits; communication, detector and connectivity cleanup joins actual
+work instead of claiming completion at a timeout. Borrowed presence remains
+owned by `CompanionRuntime`.
+
+This covers component lifetime and idle teardown. Active-child custody,
+interrupted-process recovery, atomic idle adoption and consumer readback remain
+separate acceptance work; a stopped listener does not prove a retired mission.
+This is the local integration
 entry; normal service startup is still legacy until remaining executor/assets
 and end-to-end admission checks are complete. Replacing the installed identity
 invalidates the managed owner instead of retargeting it to a peer.

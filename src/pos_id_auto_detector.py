@@ -20,7 +20,8 @@ class PosIDAutoDetector:
         self.drone_config = drone_config
         self.params = params
         self.api_server = api_server
-        self.running_event = threading.Event()
+        self.stop_event = threading.Event()
+        self.stop_event.set()
         self.thread = None
         self.logger = logging.getLogger(self.__class__.__name__)
         self._repeat_log_interval = max(60.0, float(self.params.auto_detection_interval) * 20.0)
@@ -36,11 +37,11 @@ class PosIDAutoDetector:
             self.logger.info("PosIDAutoDetector is disabled via parameters.")
             return
 
-        if self.running_event.is_set():
+        if not self.stop_event.is_set():
             self.logger.warning("PosIDAutoDetector is already running.")
             return
 
-        self.running_event.set()
+        self.stop_event.clear()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
         self.logger.info("PosIDAutoDetector started.")
@@ -49,13 +50,9 @@ class PosIDAutoDetector:
         """
         Stop the auto-detection thread.
         """
-        if not self.running_event.is_set():
-            self.logger.warning("PosIDAutoDetector is not running.")
-            return
-
-        self.running_event.clear()
-        if self.thread and self.thread.is_alive():
-            self.thread.join(timeout=2)
+        self.stop_event.set()
+        if self.thread and self.thread.ident is not None:
+            self.thread.join()
         self.logger.info("PosIDAutoDetector stopped.")
 
     def _run(self):
@@ -63,12 +60,12 @@ class PosIDAutoDetector:
         Main loop for auto-detection.
         """
         self.logger.debug("PosIDAutoDetector thread running.")
-        while self.running_event.is_set():
+        while not self.stop_event.is_set():
             try:
                 self.detect_pos_id()
             except Exception as e:
                 self.logger.error(f"Error in PosIDAutoDetector: {e}", exc_info=True)
-            time.sleep(self.params.auto_detection_interval)
+            self.stop_event.wait(self.params.auto_detection_interval)
 
     def detect_pos_id(self):
         """

@@ -1130,7 +1130,7 @@ class DroneCommunicator:
     def start_communication(self) -> None:
         """Start communication threads for telemetry and command processing."""
         self._start_assignment_refresh()
-        if Params.enable_udp_telemetry:
+        if self.enable_udp_telemetry:
             self.telemetry_thread = threading.Thread(target=self.send_drone_state)
             self.command_thread = threading.Thread(target=self.read_packets)
             self.telemetry_thread.start()
@@ -1143,11 +1143,13 @@ class DroneCommunicator:
         """Stop all communication threads and clean up resources."""
         self.stop_flag.set()
         for thread in self._assignment_threads:
-            thread.join(timeout=2.5)
+            if thread.ident is not None:
+                thread.join()
         self._assignment_threads = []
-        if Params.enable_udp_telemetry:
-            self.telemetry_thread.join()
-            self.command_thread.join()
+        for name in ('telemetry_thread', 'command_thread'):
+            thread = getattr(self, name, None)
+            if thread is not None and thread.ident is not None:
+                thread.join()
         # API server is managed separately in coordinator.py
         self.executor.shutdown()
 

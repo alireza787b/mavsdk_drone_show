@@ -23,6 +23,7 @@ import threading
 import datetime
 import sdnotify  # For systemd watchdog notifications
 import asyncio  # For async mission scheduling
+from contextlib import contextmanager, ExitStack
 from enum import Enum
 from typing import Callable, Optional, Any
 
@@ -186,19 +187,50 @@ notifier = sdnotify.SystemdNotifier()
 # Mission Scheduling Functions
 # -----------------------------------------------------------------------------
 
-def schedule_missions_thread(drone_setup_instance):
-    """
-    Wrapper function to run the asynchronous schedule_missions_async function.
-    This is launched in a separate thread.
-    """
-    asyncio.run(schedule_missions_async(drone_setup_instance))
+@contextmanager
+def mission_scheduler(drone_setup_instance, stop_event):
+    """Keep the scheduler loop alive until command listeners have drained."""
+    ready = threading.Event()
+    scheduler_stop = threading.Event()
+    failures = []
 
-async def schedule_missions_async(drone_setup_instance):
+    def run():
+        try:
+            with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+                runner.run(schedule_missions_async(drone_setup_instance, scheduler_stop, ready))
+        except BaseException as exc:
+            failures.append(exc)
+        finally:
+            ready.set()
+            stop_event.set()
+
+    thread = threading.Thread(target=run, name='mission-scheduler')
+
+    def check():
+        if failures:
+            raise RuntimeError('Mission scheduler failed') from failures[0]
+        if not scheduler_stop.is_set() and not thread.is_alive():
+            raise RuntimeError('Mission scheduler stopped before its owner')
+
+    try:
+        thread.start()
+        ready.wait()
+        check()
+        yield check
+        check()
+    finally:
+        scheduler_stop.set()
+        if thread.ident is not None:
+            thread.join()
+
+
+async def schedule_missions_async(drone_setup_instance, stop_event, ready):
     """
     Asynchronous function that continuously schedules missions.
     Notifies the systemd watchdog and logs state changes (not every tick).
     """
     drone_setup_instance.bind_mission_event_loop()
+    ready.set()
     # Track last state to implement change-based logging
     last_mission = None
     last_state = None
@@ -206,7 +238,7 @@ async def schedule_missions_async(drone_setup_instance):
     last_summary_time = 0
     SUMMARY_INTERVAL = 60  # Log status summary every 60 seconds
 
-    while True:
+    while not stop_event.is_set():
         notifier.notify("WATCHDOG=1")
         current_time = int(time.time())
 
@@ -247,44 +279,27 @@ async def schedule_missions_async(drone_setup_instance):
 # Main Loop
 # -----------------------------------------------------------------------------
 
-def main_loop(*, stop_heartbeat=True):
+def main_loop(*, stop_event, check_workers):
     """
     Main loop of the coordinator application.
     Monitors drone state changes, updates LED status via ConnectivityChecker,
     sends watchdog notifications, and manages thread cleanup on exit.
     """
-    global drone_comms, drone_setup, connectivity_checker, heartbeat_sender, pos_id_auto_detector, api_server
+    global connectivity_checker
+
+    connectivity_checker = ConnectivityChecker(params, led_controller)
 
     try:
         logger.info("Starting the main loop...")
         # Note: LED already set to IDLE_CONNECTED in main() before entering loop
 
-        # Synchronize time if enabled
-        if params.online_sync_time:
-            if params.sim_mode:
-                logger.info("Skipping time synchronization in simulation mode.")
-            else:
-                drone_setup.synchronize_time()
-                logger.info("Time synchronized.")
-
-        logger.info("Initialization successful. MAVLink is ready.")
-
-        # Start the mission scheduling thread
-        scheduling_thread = threading.Thread(
-            target=schedule_missions_thread,
-            args=(drone_setup,),
-            daemon=True
-        )
-        scheduling_thread.start()
-        logger.info("Mission scheduling thread started.")
-
-        # Instantiate ConnectivityChecker with the correct LEDController instance
-        connectivity_checker = ConnectivityChecker(params, led_controller)
+        logger.info("Native services started.")
 
         last_state_value = None
         last_mission_value = None
 
-        while True:
+        while not stop_event.is_set():
+            check_workers()
             notifier.notify("WATCHDOG=1")
             current_state = drone_config.state
             current_mission = drone_config.mission
@@ -331,34 +346,25 @@ def main_loop(*, stop_heartbeat=True):
                         led_controller.set_color(*LEDColors.ERROR)  # Red
                     logger.warning(f"Unknown drone state: {current_state}")
 
-            time.sleep(params.sleep_interval)
+            stop_event.wait(params.sleep_interval)
 
     except Exception as e:
         logger.error(f"An error occurred in main loop: {e}", exc_info=True)
         if led_controller:
             led_controller.set_color(*LEDColors.ERROR)  # Red to indicate error
+        raise
     finally:
         # Clean up threads and components on exit
         logger.info("Closing threads and cleaning up...")
         if connectivity_checker and connectivity_checker.is_running:
             connectivity_checker.stop()
             logger.info("Connectivity checker stopped.")
-        # mavlink_manager termination REMOVED - routing is external
-        if drone_comms:
-            drone_comms.stop_communication()
-            logger.info("Drone communication stopped.")
-        if heartbeat_sender and stop_heartbeat:
-            heartbeat_sender.stop()
-            logger.info("HeartbeatSender stopped.")
-        if pos_id_auto_detector:
-            pos_id_auto_detector.stop()
-            logger.info("PosIDAutoDetector stopped.")
 
 # -----------------------------------------------------------------------------
 # Main Entry Point
 # -----------------------------------------------------------------------------
 
-def main(*, runtime=None):
+def main(*, runtime=None, stop_event=None):
     """
     Main entry point for the coordinator application.
     Initializes all necessary components and starts the main loop.
@@ -366,6 +372,7 @@ def main(*, runtime=None):
     Uses safe_init() wrapper for error handling and LED feedback during startup.
     """
     global drones, drone_config, drone_comms, drone_setup, heartbeat_sender, _startup_state
+    stop_event = stop_event if stop_event is not None else threading.Event()
 
     # Resolve runtime inputs at startup, never as an import-time file read.
     if runtime is not None:
@@ -377,8 +384,8 @@ def main(*, runtime=None):
 
     logger.info("=" * 60)
     logger.info("Starting the coordinator application...")
-    logger.info(f"Mode: {'SIMULATION' if Params.sim_mode else 'REAL HARDWARE'}")
-    logger.info(f"GCS IP: {Params.GCS_IP}")
+    logger.info(f"Mode: {'SIMULATION' if params.sim_mode else 'REAL HARDWARE'}")
+    logger.info(f"GCS IP: {params.GCS_IP}")
     logger.info("=" * 60)
 
     # Set initial LED state
@@ -400,106 +407,128 @@ def main(*, runtime=None):
     logger.info("MAVLink routing expected from external source (mavlink-anywhere or run_mavlink_router.sh)")
 
     try:
-        # Initialize local MAVLink controller for local operations
-        _startup_state = StartupState.MAVLINK_INIT
-        local_drone_controller = safe_init(
-            "LocalMavlinkController",
-            lambda: LocalMavlinkController(drone_config, params, False),
-            led_controller,
-            critical=True
-        )
-
-        # Initialize DroneCommunicator and DroneAPIServer for communications
-        _startup_state = StartupState.COMMUNICATOR_INIT
-        global api_server
-        drone_comms = safe_init(
-            "DroneCommunicator",
-            lambda: DroneCommunicator(drone_config, params, drones),
-            led_controller,
-            critical=True
-        )
-
-        _startup_state = StartupState.API_SERVER_INIT
-        api_server = safe_init(
-            "DroneAPIServer",
-            lambda: DroneAPIServer(params, drone_config),
-            led_controller,
-            critical=True
-        )
-
-        drone_comms.set_api_server(api_server)
-        logger.info("DroneCommunicator's DroneAPIServer set.")
-
-        api_server.set_drone_communicator(drone_comms)
-        logger.info("DroneAPIServer's DroneCommunicator set.")
-
-        drone_comms.start_communication()
-        logger.info("DroneCommunicator communication started.")
-
-        # Start the FastAPI HTTP server if enabled in the parameters
-        if params.enable_drones_http_server:
-            api_thread = threading.Thread(target=api_server.run, daemon=True)
-            api_thread.start()
-            logger.info("FastAPI HTTP server started.")
-
-        # Start the HeartbeatSender to send periodic heartbeat signals
-        _startup_state = StartupState.HEARTBEAT_INIT
-        heartbeat_sender = runtime.heartbeat if runtime is not None else safe_init(
-            "HeartbeatSender",
-            lambda: HeartbeatSender(drone_config),
-            led_controller,
-            critical=False  # Non-critical - can run without heartbeat
-        )
-        if heartbeat_sender and runtime is None:
-            heartbeat_sender.start()
-            logger.info("HeartbeatSender has been started.")
-
-        # Initialize DroneSetup for mission scheduling and execution
-        _startup_state = StartupState.DRONE_SETUP_INIT
-        global drone_setup
-        drone_setup = safe_init(
-            "DroneSetup",
-            lambda: DroneSetup(params, drone_config),
-            led_controller,
-            critical=True
-        )
-        if drone_setup:
-            drone_config.drone_setup = drone_setup
-
-        # Optionally, start the PosIDAutoDetector if auto-detection is enabled
-        if params.auto_detection_enabled:
-            global pos_id_auto_detector
-            pos_id_auto_detector = safe_init(
-                "PosIDAutoDetector",
-                lambda: PosIDAutoDetector(drone_config, params, api_server),
+        with ExitStack() as resources:
+            # Initialize local MAVLink controller for local operations
+            _startup_state = StartupState.MAVLINK_INIT
+            local_drone_controller = safe_init(
+                "LocalMavlinkController",
+                lambda: LocalMavlinkController(drone_config, params, False),
                 led_controller,
-                critical=False  # Non-critical
+                critical=True
             )
-            if pos_id_auto_detector:
-                pos_id_auto_detector.start()
-        else:
-            logger.info("PosIDAutoDetector is disabled via parameters.")
 
-        # Startup complete - set LED to indicate ready state
-        _startup_state = StartupState.READY
-        if led_controller:
-            led_controller.set_color(*LEDColors.STARTUP_COMPLETE)  # White flash
-            time.sleep(0.5)  # Brief flash
-            led_controller.set_color(*LEDColors.IDLE_CONNECTED)  # Green
+            resources.callback(local_drone_controller.close)
 
-        logger.info("=" * 60)
-        logger.info("Coordinator startup complete - entering main loop")
-        logger.info("=" * 60)
+            # Initialize DroneCommunicator and DroneAPIServer for communications
+            _startup_state = StartupState.COMMUNICATOR_INIT
+            global api_server
+            drone_comms = safe_init(
+                "DroneCommunicator",
+                lambda: DroneCommunicator(drone_config, params, drones),
+                led_controller,
+                critical=True
+            )
 
-        # Enter the main application loop
-        main_loop(stop_heartbeat=runtime is None)
+            resources.callback(drone_comms.stop_communication)
+
+            _startup_state = StartupState.API_SERVER_INIT
+            api_server = safe_init(
+                "DroneAPIServer",
+                lambda: DroneAPIServer(params, drone_config),
+                led_controller,
+                critical=True
+            )
+
+            drone_comms.set_api_server(api_server)
+            logger.info("DroneCommunicator's DroneAPIServer set.")
+
+            api_server.set_drone_communicator(drone_comms)
+            logger.info("DroneAPIServer's DroneCommunicator set.")
+
+            # Initialize DroneSetup for mission scheduling and execution
+            _startup_state = StartupState.DRONE_SETUP_INIT
+            global drone_setup
+            drone_setup = safe_init(
+                "DroneSetup",
+                lambda: DroneSetup(params, drone_config),
+                led_controller,
+                critical=True
+            )
+            if drone_setup:
+                drone_config.drone_setup = drone_setup
+
+            # Adjust the clock before scheduling work or admitting commands.
+            if params.online_sync_time:
+                if params.sim_mode:
+                    logger.info("Skipping time synchronization in simulation mode.")
+                else:
+                    drone_setup.synchronize_time()
+                    logger.info("Time synchronized.")
+
+            check_scheduler = resources.enter_context(mission_scheduler(drone_setup, stop_event))
+            drone_comms.start_communication()
+            logger.info("DroneCommunicator communication started.")
+
+            # Register cleanup before a partial listener/lifespan startup can fail.
+            resources.callback(api_server.stop)
+            if params.enable_drones_http_server:
+                api_server.start()
+                logger.info("FastAPI HTTP server started.")
+
+            _startup_state = StartupState.HEARTBEAT_INIT
+            heartbeat_sender = runtime.heartbeat if runtime is not None else safe_init(
+                "HeartbeatSender", lambda: HeartbeatSender(drone_config), led_controller, critical=False
+            )
+            if heartbeat_sender and runtime is None:
+                resources.callback(heartbeat_sender.stop, wait=True)
+                heartbeat_sender.start()
+
+            # Optionally, start the PosIDAutoDetector if auto-detection is enabled
+            if params.auto_detection_enabled:
+                global pos_id_auto_detector
+                pos_id_auto_detector = safe_init(
+                    "PosIDAutoDetector",
+                    lambda: PosIDAutoDetector(drone_config, params, api_server),
+                    led_controller,
+                    critical=False  # Non-critical
+                )
+                if pos_id_auto_detector:
+                    resources.callback(pos_id_auto_detector.stop)
+                    pos_id_auto_detector.start()
+            else:
+                logger.info("PosIDAutoDetector is disabled via parameters.")
+
+            # Startup complete - set LED to indicate ready state
+            _startup_state = StartupState.READY
+            if led_controller:
+                led_controller.set_color(*LEDColors.STARTUP_COMPLETE)  # White flash
+                time.sleep(0.5)  # Brief flash
+                led_controller.set_color(*LEDColors.IDLE_CONNECTED)  # Green
+
+            logger.info("=" * 60)
+            logger.info("Coordinator startup complete - entering main loop")
+            logger.info("=" * 60)
+
+            # Enter the main application loop
+            def check_workers():
+                check_scheduler()
+                if not local_drone_controller.telemetry_thread.is_alive():
+                    raise RuntimeError('Local MAVLink worker stopped before its owner')
+                if any(not thread.is_alive() for thread in drone_comms._assignment_threads):
+                    raise RuntimeError('Swarm observation worker stopped before its owner')
+                if params.enable_drones_http_server:
+                    api_server.check_running()
+
+            main_loop(stop_event=stop_event, check_workers=check_workers)
 
     except StartupError as e:
+        _startup_state = StartupState.FAILED
         logger.critical(f"Startup failed: {e}")
         if led_controller:
             led_controller.set_color(*LEDColors.ERROR)
         sys.exit(1)
     except Exception as e:
+        _startup_state = StartupState.FAILED
         logger.critical(f"Unexpected error during startup: {e}", exc_info=True)
         if led_controller:
             led_controller.set_color(*LEDColors.ERROR)
