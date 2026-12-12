@@ -135,3 +135,46 @@ main --auth --auth-admin-password-file '{password_file}' -y
     if expected:
         assert "password file is empty" in result.stdout + result.stderr
     assert "lab-only-password" not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_managed_dashboard_discovers_tools_after_a_resumed_node_phase(tmp_path, found):
+    marker = tmp_path / "discovery"
+    result = subprocess.run(["bash", "-c", f"""
+set -euo pipefail
+source '{ROOT / "tools/mds_gcs_init.sh"}'
+discover_nodejs() {{ touch '{marker}'; export DISCOVERED_NODE=yes; return {0 if found else 1}; }}
+run_as_gcs_dashboard_user() {{
+    test -f '{marker}' || return 91
+    {'test "$DISCOVERED_NODE" = yes || return 92' if found else ':'}
+    printf '/verified-build\\n'
+}}
+managed_installer_dashboard prepare
+"""], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert marker.exists()
+    assert result.stdout == "/verified-build\n"
+
+
+@pytest.mark.parametrize("inherited_repo", ["", "https://example.org/stale.git"])
+def test_repository_verification_uses_the_installed_station_authority(tmp_path, inherited_repo):
+    repo = tmp_path / "software"
+    subprocess.run(["git", "init", str(repo)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Rehearsal", "-c",
+                    "user.email=rehearsal@example.org", "commit", "--allow-empty", "-m", "fixture"],
+                   check=True, capture_output=True)
+    remote = "https://example.org/mds.git"
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", remote], check=True)
+    config = tmp_path / "gcs.env"
+    config.write_text(f"MDS_REPO_URL={remote}\n")
+    result = subprocess.run(["bash", "-c", f"""
+set -euo pipefail
+GCS_CONFIG_FILE='{config}'
+source '{ROOT / "tools/mds_gcs_init.sh"}'
+GCS_INSTALL_DIR='{repo}'
+MDS_REPO_URL='{inherited_repo}'
+verify_repository
+"""], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"Configured Repo: {remote}" in result.stdout
+    assert "Repo Authority: MATCH" in result.stdout

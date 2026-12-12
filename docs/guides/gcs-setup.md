@@ -24,7 +24,11 @@
 
 ### Install and open your first station
 
-Use a fresh Ubuntu server with a `sudo` login and Internet access. For browser access through SSH, allow only SSH in the VPS provider’s firewall. The installer opens ports 3030 and 5030 in Ubuntu’s firewall by default.
+For this source-install walkthrough, use a fresh Ubuntu 24.04 server with
+**8 GB RAM, 20 GB disk**, a `sudo` login and Internet access. Preparing the
+dashboard can exceed a 4 GB server's memory. For browser access through SSH,
+allow only SSH in the VPS provider’s firewall. The installer opens ports 3030
+and 5030 in Ubuntu’s firewall by default.
 
 1. Connect to the server from your computer. Replace the example address and username with the values from your host.
 
@@ -150,9 +154,9 @@ For a private GitHub repo over HTTPS, use `--git-auth-token-file /path/to/read_o
 
 - **Operating System:** Ubuntu 20.04, 22.04, or 24.04 (recommended: 22.04)
 - **Architecture:** x86_64 or arm64/aarch64
-- **RAM:** Minimum 2GB, **Recommended 4GB+**
-  > ⚠️ Systems with <4GB RAM may encounter npm "JavaScript heap out of memory" errors.
-  > The dashboard `npm run build` script now sets a 4GB Node heap budget automatically and disables production sourcemaps to keep Hetzner/CI builds stable. Systems with <4GB RAM may still need swap.
+- **RAM:** Use 8 GB for source installation. The dashboard build can exhaust a
+  4 GB host even though the Node heap limit is 4 GB; the OS and build tooling
+  also need memory. Smaller hosts should use a verified prebuilt dashboard.
 - **Disk Space:** Minimum 5GB free
 - **Network:** Internet access for package downloads
 - **Privileges:** Root or sudo access
@@ -444,6 +448,11 @@ Quick Start step 2 in the same terminal and wait for **Password saved**.
 If a dependency download reports a connection or TLS error, restore a working
 Internet connection and retry the failed installation once. Keep certificate
 verification enabled and keep the dependency lockfile unchanged.
+
+If the dashboard build reports **out of memory** or **process exited too early**,
+check the reported diagnostic log. If it confirms memory exhaustion, resize
+the server to 8 GB RAM in the hosting provider's controls, then reconnect.
+Do not change Node packages or the build command to work around missing memory.
 
 ```bash
 cd ~/mavsdk_drone_show

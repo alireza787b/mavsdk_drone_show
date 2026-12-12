@@ -66,7 +66,9 @@ verify_repository() {
     branch=$(git branch --show-current 2>/dev/null)
     local commit
     commit=$(git rev-parse --short HEAD 2>/dev/null)
-    local configured_repo_url="${MDS_REPO_URL:-UNSET}"
+    local configured_repo_url
+    configured_repo_url=$(get_existing_gcs_env_value MDS_REPO_URL || true)
+    configured_repo_url="${configured_repo_url:-${MDS_REPO_URL:-UNSET}}"
     local origin_remote
     origin_remote=$(get_gcs_origin_remote_url "$install_dir")
     local status

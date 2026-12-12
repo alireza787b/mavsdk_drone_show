@@ -268,6 +268,8 @@ run_as_gcs_dashboard_user() {
 }
 
 managed_installer_dashboard() {
+    # Resume may skip Node installation; prebuilt artifacts need no Node at all.
+    discover_nodejs >/dev/null 2>&1 || true
     run_as_gcs_dashboard_user python3 -B "${GCS_INSTALL_DIR:-$(pwd)}/tools/managed_dashboard.py" "$@"
 }
 
