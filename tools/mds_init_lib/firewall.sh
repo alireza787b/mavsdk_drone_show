@@ -15,8 +15,8 @@ _MDS_FIREWALL_LOADED=1
 # PORT DEFINITIONS
 # =============================================================================
 
-# MDS required ports with descriptions
-declare -A MDS_PORTS=(
+# Keep the port map available after the initializer's library loader returns.
+declare -gA MDS_PORTS=(
     ["22/tcp"]="SSH access"
     ["${MDS_GCS_API_PORT:-${MDS_DEFAULT_GCS_API_PORT:-5030}}/tcp"]="GCS API Server"
     ["${MDS_DRONE_API_PORT:-${MDS_DEFAULT_DRONE_API_PORT:-7070}}/tcp"]="Drone API Server"
@@ -176,12 +176,12 @@ open_mds_ports() {
     done
 
     if [[ $failed -eq 0 ]]; then
-        log_success "All MDS ports opened successfully"
+        log_info "Submitted all MDS port rules"
         return 0
     fi
 
     log_warn "Some ports failed to open ($failed failures)"
-    return 0  # Don't fail the whole phase for port issues
+    return 0  # Rule readback determines whether the phase succeeds.
 }
 
 # Verify firewall rules are active
@@ -203,15 +203,11 @@ verify_firewall_rules() {
 
     # Check that our ports are open
     local rules
-    rules=$(ufw status numbered 2>/dev/null)
+    rules=$(ufw status 2>/dev/null)
 
     local missing=()
     for port in "${!MDS_PORTS[@]}"; do
-        # Extract just the port number and protocol for checking
-        local port_num="${port%/*}"
-        local proto="${port#*/}"
-
-        if ! echo "$rules" | grep -qE "${port_num}.*${proto^^}"; then
+        if ! grep -qE "^${port}[[:space:]]+ALLOW([[:space:]]|$)" <<< "$rules"; then
             missing+=("$port")
         fi
     done
@@ -336,7 +332,7 @@ run_firewall_phase() {
 
     print_section "Verification"
 
-    verify_firewall_rules || true
+    verify_firewall_rules || return 1
 
     if [[ "${VERBOSE:-false}" == "true" ]]; then
         display_firewall_status

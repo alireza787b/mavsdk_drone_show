@@ -2580,7 +2580,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "4f15c80d1b45ba4eea3ae0325fbc9d1aa1161a05e20a14bc4802ab25ad49d50c",
+      "content_hash": "c06facc5dca67a7ad451f6ec5bac462f1c50667363ed63aff79ccb819d715490",
       "heading": "Software Requirements",
       "id": "mds.init_setup:005-01-software-requirements",
       "links": [],
@@ -2594,7 +2594,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "### Software Requirements\n\n- Raspberry Pi OS or another Debian-family Linux distribution (64-bit recommended)\n- Python 3.11 or later (included in latest Raspberry Pi OS)\n- Internet connectivity for package downloads",
+      "text": "### Software Requirements\n\n- Raspberry Pi OS or another Debian-family Linux distribution (64-bit recommended)\n- Python 3.11 or later (included in latest Raspberry Pi OS)\n- Internet connectivity for package downloads\n\nAn Ubuntu 24.04 x86_64 VM with systemd can rehearse companion installation,\nREAL-mode service startup and GCS enrollment. Without a flight controller,\nchoose **Manual setup** when asked about MAVLink routing, then confirm **Continue\nwith initialization (configure mavlink later)?**. Check Raspberry Pi UART and\nlive flight-controller telemetry separately on the actual hardware.",
       "title": "MDS init setup"
     },
     {
@@ -3002,7 +3002,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "8de965be05b430bb4ba648004ad581a006591e938838db75ef834a0e5e9f5cba",
+      "content_hash": "956f5221c871f6db4a38679c4e5d37ab88dad1721805bca75fa64baf7eeca41e",
       "heading": "Scenario 4: Resume Interrupted Installation",
       "id": "mds.init_setup:023-01-scenario-4-resume-interrupted-installation",
       "links": [],
@@ -3016,7 +3016,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "### Scenario 4: Resume Interrupted Installation\n\nIf the script was interrupted, resume from the last checkpoint:\n\n```bash\nsudo ./tools/mds_node_init.sh --resume\n```",
+      "text": "### Scenario 4: Resume Interrupted Installation\n\nIf the script was interrupted, resume from the last checkpoint:\n\n```bash\nsudo ./tools/mds_node_init.sh --resume\n```\n\nResume uses the software already installed on the companion. If a maintainer\nhas supplied an installer correction, first rerun the same public bootstrap\ncommand to obtain it. Use the same hardware ID and station address. To recheck\nall phases after updating, add `--force` to that command; this reruns setup while\npreserving the installed node identity and local settings. Keep any deliberate\nrouting/network options. For a provisioned node without its flight controller,\nretain the configure-later routing choice rather than selecting a serial port.",
       "title": "MDS init setup"
     },
     {
@@ -18797,7 +18797,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 47,
-      "content_hash": "8bba18029e7396dcaa3e717bd5aa0d463a3861b962cb48733ae3a3495ecec2bd",
+      "content_hash": "ae62bd1c9108116a471ceddffdc655141d6e309d8093cff914e0c6a6e6d3786e",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",

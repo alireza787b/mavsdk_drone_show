@@ -56,7 +56,7 @@ run_mavsdk_phase() {
         log_info "[DRY-RUN] Would verify/provision manifest-pinned MAVSDK (explicit overrides are custom)"
         return 0
     fi
-    MDS_INSTALL_DIR="${MDS_INSTALL_DIR}" bash "${MDS_INSTALL_DIR}/tools/download_mavsdk_server.sh" "${args[@]}" || return 1
+    env MDS_INSTALL_DIR="${MDS_INSTALL_DIR}" bash "${MDS_INSTALL_DIR}/tools/download_mavsdk_server.sh" "${args[@]}" || return 1
     chown "${MDS_USER}:${MDS_USER}" "${MAVSDK_BINARY}"
     local verified_version compatibility
     verified_version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["verified_server_version"] or "unverified")' "$provenance")

@@ -56,6 +56,69 @@ def test_gcs_network_preflight_accepts_https_without_icmp():
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize("drone_port_applied", [True, False])
+def test_node_firewall_applies_and_verifies_ports_through_library_loader(tmp_path, drone_port_applied):
+    rules = tmp_path / "rules"
+    requests = tmp_path / "requests"
+    rules.write_text("22/tcp ALLOW Anywhere\n")
+    if not drone_port_applied:
+        with rules.open("a") as fixture:
+            fixture.write("17070/tcp ALLOW Anywhere\n7070/udp ALLOW Anywhere\n7070/tcp DENY Anywhere\n")
+
+    node_init = (REPO_ROOT / "tools/mds_node_init.sh").read_text()
+    source_library = node_init.split("# SOURCE LIBRARIES", 1)[1].split("# Source all libraries", 1)[0]
+    result = run_bash(f"""
+        set -euo pipefail
+        IFS=$'\\n\\t'
+        LIB_DIR=tools/mds_init_lib
+        MDS_GCS_API_PORT=5030
+        MDS_DRONE_API_PORT=7070
+        {source_library}
+        source_library firewall.sh
+        NON_INTERACTIVE=true
+        NC= DIM= BOLD= INFO= CHECK= CROSS=
+        command_exists() {{ command -v "$1" >/dev/null; }}
+        is_dry_run() {{ return 1; }}
+        log_step() {{ :; }}
+        log_info() {{ :; }}
+        log_debug() {{ :; }}
+        log_success() {{ echo "$*"; }}
+        log_warn() {{ echo "$*"; }}
+        print_section() {{ :; }}
+        print_phase_header() {{ :; }}
+        ufw() {{
+            case "$1" in
+                status)
+                    printf 'Status: active\\n\\nTo Action From\\n-- ------ ----\\n'
+                    cat "{rules}"
+                    ;;
+                allow)
+                    printf '%s\\n' "$2" >> "{requests}"
+                    if [[ "$2" != 7070/tcp || {str(drone_port_applied).lower()} == true ]]; then
+                        printf '%s ALLOW Anywhere\\n' "$2" >> "{rules}"
+                    fi
+                    ;;
+                reload) : ;;
+                *) return 2 ;;
+            esac
+        }}
+        result=0
+        run_firewall_phase || result=$?
+        exit "$result"
+    """)
+
+    assert result.returncode == (0 if drone_port_applied else 1), result.stdout + result.stderr
+    assert requests.exists(), result.stdout + result.stderr
+    assert set(requests.read_text().splitlines()) == {
+        "22/tcp", "5030/tcp", "7070/tcp", "14540/udp", "14550/udp",
+        "14569/udp", "12550/udp", "24550/udp", "34550/udp",
+    }
+    assert ("Firewall rules verified" in result.stdout) == drone_port_applied
+    assert ("Firewall configuration complete" in result.stdout) == drone_port_applied
+    if not drone_port_applied:
+        assert "Some ports may not be properly configured: 7070/tcp" in result.stdout
+
+
 def test_node_sdk_phase_keeps_dispatch_and_resume_identity():
     node_init = (REPO_ROOT / "tools/mds_node_init.sh").read_text()
     phase_code = node_init.split("# Phase definitions", 1)[1].split("# Run all phases", 1)[0]

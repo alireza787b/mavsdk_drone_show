@@ -33,6 +33,12 @@ The `mds_node_init.sh` script is an enterprise-grade bootstrap system that confi
 - Python 3.11 or later (included in latest Raspberry Pi OS)
 - Internet connectivity for package downloads
 
+An Ubuntu 24.04 x86_64 VM with systemd can rehearse companion installation,
+REAL-mode service startup and GCS enrollment. Without a flight controller,
+choose **Manual setup** when asked about MAVLink routing, then confirm **Continue
+with initialization (configure mavlink later)?**. Check Raspberry Pi UART and
+live flight-controller telemetry separately on the actual hardware.
+
 ## Quick Start
 
 ### Commission a new board without changing a working fleet
@@ -412,6 +418,15 @@ If the script was interrupted, resume from the last checkpoint:
 ```bash
 sudo ./tools/mds_node_init.sh --resume
 ```
+
+Resume uses the software already installed on the companion. If a maintainer
+has supplied an installer correction, first rerun the same public bootstrap
+command to obtain it. Use the same hardware ID and station address. To recheck
+all phases after updating, add `--force` to that command; this reruns setup while
+preserving the installed node identity and local settings. Keep any deliberate
+routing/network options. For a provisioned node without its flight controller,
+retain the configure-later routing choice rather than selecting a serial port.
+
 
 ### Scenario 5: Dry Run (Test Mode)
 

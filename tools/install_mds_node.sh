@@ -262,11 +262,8 @@ check_os() {
     source /etc/os-release
 
     case "${ID:-unknown}" in
-        raspbian|debian)
+        raspbian|debian|ubuntu)
             log_success "Detected: ${PRETTY_NAME:-$ID}"
-            ;;
-        ubuntu)
-            log_warn "Ubuntu detected - not officially supported but may work"
             ;;
         *)
             log_error "Unsupported OS: ${ID:-unknown}. Debian-family Linux required."
@@ -287,7 +284,7 @@ check_architecture() {
             log_warn "Architecture: ARM32 (32-bit) - 64-bit recommended"
             ;;
         x86_64)
-            log_warn "Architecture: x86_64 - SITL/development mode"
+            log_success "Architecture: x86_64 (64-bit)"
             ;;
         *)
             log_error "Unsupported architecture: $arch"
@@ -398,7 +395,7 @@ display_wrapper_deploy_key_instructions() {
     fi
     echo "GitHub path: Settings -> Deploy keys -> Add deploy key"
     echo "Title: mds-drone-$(hostname)"
-    echo "Allow write access: enable only if this node must push."
+    echo "Leave 'Allow write access' unchecked. Companion software sync needs read access."
     echo ""
 }
 

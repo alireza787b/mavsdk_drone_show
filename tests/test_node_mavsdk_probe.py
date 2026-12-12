@@ -58,3 +58,40 @@ def test_installed_version_is_reported_only_for_matching_binary_hash(tmp_path, m
         f'[[ "$(get_installed_version)" == "{expected}" ]]',
         version="v3.15.0", recorded_hash=digest if matches else "wrong-hash")
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("download_fails", [False, True])
+def test_provisioning_inherits_readonly_install_dir_without_reassigning_it(tmp_path, download_fails):
+    install = tmp_path / "companion install"
+    tools = install / "tools"
+    tools.mkdir(parents=True)
+    downloader = tools / "download_mavsdk_server.sh"
+    downloader.write_text('''#!/bin/bash
+set -euo pipefail
+[[ -n "${MDS_INSTALL_DIR:-}" ]]
+printf '%s\\n' "$@" > "$MDS_INSTALL_DIR/download-args"
+''' + ("exit 47\n" if download_fails else '''mkdir -p "$MDS_INSTALL_DIR/runtime_data/mavsdk"
+printf '%s\\n' '{"verified_server_version":"v3.15.0","compatibility":"pinned"}' > "$MDS_INSTALL_DIR/runtime_data/mavsdk/provenance.json"
+printf 'binary fixture' > "$MDS_INSTALL_DIR/mavsdk_server"
+'''))
+    state = install / "state"
+    result = subprocess.run(["bash", "-c", f'''
+set -euo pipefail
+readonly MDS_INSTALL_DIR='{install}'
+source '{LIBS / "mavsdk.sh"}'
+MDS_USER=fixture
+MAVSDK_VERSION=v3.15.0
+print_phase_header() {{ :; }}
+log_success() {{ :; }}
+is_dry_run() {{ return 1; }}
+chown() {{ :; }}
+state_set_value() {{ printf '%s=%s\\n' "$1" "$2" >> '{state}'; }}
+run_mavsdk_phase
+'''], capture_output=True, text=True, timeout=10, check=False)
+    assert result.returncode == (1 if download_fails else 0), result.stderr
+    assert (install / "download-args").read_text().splitlines() == ["--version", "v3.15.0"]
+    if download_fails:
+        assert not state.exists()
+        assert not (install / "mavsdk_server").exists()
+    else:
+        assert "mavsdk_compatibility=pinned\n" in state.read_text()

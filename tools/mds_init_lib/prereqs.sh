@@ -77,14 +77,8 @@ check_os() {
     fi
 
     case "$os_name" in
-        raspbian|debian)
+        raspbian|debian|ubuntu)
             log_success "Detected: ${PRETTY_NAME:-$os_name $os_version}"
-            state_set_value "os_name" "$os_name"
-            state_set_value "os_version" "$os_version"
-            return 0
-            ;;
-        ubuntu)
-            log_warn "Ubuntu detected - not officially supported but may work"
             state_set_value "os_name" "$os_name"
             state_set_value "os_version" "$os_version"
             return 0
@@ -115,7 +109,7 @@ check_architecture() {
             return 0
             ;;
         x86_64)
-            log_warn "Architecture: x86_64 - This appears to be SITL/development environment"
+            log_success "Architecture: x86_64 (64-bit)"
             state_set_value "architecture" "x86_64"
             return 0
             ;;
@@ -139,13 +133,13 @@ check_raspberry_pi() {
     fi
 
     if [[ "$(get_architecture)" == "x86_64" ]]; then
-        log_warn "Not running on a known companion-computer board - assuming SITL/development mode"
-        state_set_value "hardware_model" "SITL/x86_64"
+        log_info "Generic x86_64 hardware detected. Raspberry Pi checks are skipped."
+        state_set_value "hardware_model" "Generic x86_64"
         return 0
     fi
 
-    log_warn "Known Raspberry Pi hardware not detected - board-specific tweaks may need manual review"
-    return 0  # Don't fail, just warn
+    log_info "Continuing with generic Linux setup. Check any board-specific settings separately."
+    return 0
 }
 
 # Check available disk space

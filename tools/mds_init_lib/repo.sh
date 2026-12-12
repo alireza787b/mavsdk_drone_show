@@ -208,12 +208,13 @@ display_deploy_key_instructions() {
     echo -e "${CYAN}│${NC}     • Navigate to: Settings → Deploy Keys → Add Deploy Key              ${CYAN}│${NC}"
     echo -e "${CYAN}│${NC}     • Title: ${GREEN}mds-drone-$(hostname)${NC}                                        ${CYAN}│${NC}"
     echo -e "${CYAN}│${NC}     • Key: Paste the public key above                                   ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}     • ${YELLOW}Enable \"Allow write access\" for git sync functionality${NC}            ${CYAN}│${NC}"
+    echo -e "${CYAN}│${NC}     • ${YELLOW}Leave \"Allow write access\" unchecked.${NC}                                  ${CYAN}│${NC}"
     echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
     echo -e "${CYAN}│${NC}  ${BOLD}3. Verify connection:${NC}                                                    ${CYAN}│${NC}"
     echo -e "${CYAN}│${NC}     ${GREEN}ssh -i ${SSH_KEY_PATH} -o IdentitiesOnly=yes -T git@github.com${NC}      ${CYAN}│${NC}"
     echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
     echo -e "${CYAN}└────────────────────────────────────────────────────────────────────────────┘${NC}"
+    echo "Public repositories are available over HTTPS without a Git credential."
     echo ""
 }
 
