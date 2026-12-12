@@ -296,3 +296,38 @@ def test_all_product_sdk_entrypoints_import_the_real_installed_namespace():
     result = subprocess.run([sys.executable, "-c", script, json.dumps(sys.path), json.dumps(modules)],
                             capture_output=True, text=True, timeout=30, cwd=ROOT)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("privileged", [False, True])
+def test_companion_cli_probe_drops_privilege_without_changing_idle_checks(monkeypatch, tmp_path, privileged):
+    monkeypatch.setenv("MDS_MAVSDK_PROBE_USER", "companion-fixture")
+    monkeypatch.setattr(runtime.os, "geteuid", lambda: 0 if privileged else 1000)
+    observed = {}
+    def run(command, **kwargs):
+        observed.update(kwargs)
+        observed["command"] = command
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(runtime.subprocess, "run", run)
+    monkeypatch.setattr("pwd.getpwnam", lambda user: SimpleNamespace(pw_uid=1001, pw_gid=1002))
+    binary = tmp_path / "mavsdk_server"
+    binary.write_text("fixture")
+    runtime.verify_help(binary)
+    assert observed["command"] == [str(binary), "--help"]
+    assert observed["timeout"] == 5
+    if privileged:
+        assert observed["user"] == 1001
+        assert observed["group"] == 1002
+        assert observed["extra_groups"] == []
+    else:
+        assert "user" not in observed
+
+
+def test_companion_probe_user_does_not_relax_unreadable_process_guard(monkeypatch, tmp_path):
+    monkeypatch.setenv("MDS_MAVSDK_PROBE_USER", "companion-fixture")
+    process = tmp_path / "123"
+    process.mkdir()
+    def unreadable(_path):
+        raise PermissionError("fixture")
+    monkeypatch.setattr(runtime.os, "readlink", unreadable)
+    with pytest.raises(ValueError, match="sufficient access"):
+        runtime.active_server_pids(tmp_path / "deployment", proc_root=tmp_path)

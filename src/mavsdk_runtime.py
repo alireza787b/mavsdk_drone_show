@@ -74,9 +74,16 @@ def verify_elf(path: Path, asset: dict) -> None:
 
 def verify_help(path: Path) -> None:
     # --version is not a supported probe and can open/wait on a transport.
+    process_identity = {}
+    probe_user = os.environ.get("MDS_MAVSDK_PROBE_USER")
+    if os.geteuid() == 0 and probe_user:
+        import pwd
+        account = pwd.getpwnam(probe_user)
+        process_identity = {"user": account.pw_uid, "group": account.pw_gid, "extra_groups": []}
     try:
         result = subprocess.run([str(path.resolve()), "--help"], stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+                                **process_identity)
     except subprocess.TimeoutExpired as exc:
         raise ValueError("MAVSDK --help probe timed out") from exc
     if result.returncode != 0:

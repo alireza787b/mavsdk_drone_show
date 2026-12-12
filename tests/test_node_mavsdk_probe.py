@@ -61,7 +61,7 @@ def test_installed_version_is_reported_only_for_matching_binary_hash(tmp_path, m
 
 
 @pytest.mark.parametrize("download_fails", [False, True])
-def test_provisioning_inherits_readonly_install_dir_without_reassigning_it(tmp_path, download_fails):
+def test_privileged_provisioning_inherits_readonly_dir_and_drops_only_probe(tmp_path, download_fails):
     install = tmp_path / "companion install"
     tools = install / "tools"
     tools.mkdir(parents=True)
@@ -70,6 +70,7 @@ def test_provisioning_inherits_readonly_install_dir_without_reassigning_it(tmp_p
 set -euo pipefail
 [[ -n "${MDS_INSTALL_DIR:-}" ]]
 printf '%s\\n' "$@" > "$MDS_INSTALL_DIR/download-args"
+printf '%s\\n' "${MDS_MAVSDK_PROBE_USER:-}" > "$MDS_INSTALL_DIR/probe-user"
 ''' + ("exit 47\n" if download_fails else '''mkdir -p "$MDS_INSTALL_DIR/runtime_data/mavsdk"
 printf '%s\\n' '{"verified_server_version":"v3.15.0","compatibility":"pinned"}' > "$MDS_INSTALL_DIR/runtime_data/mavsdk/provenance.json"
 printf 'binary fixture' > "$MDS_INSTALL_DIR/mavsdk_server"
@@ -91,13 +92,16 @@ MAVSDK_VERSION=v3.15.0
 print_phase_header() {{ :; }}
 log_success() {{ :; }}
 is_dry_run() {{ return 1; }}
-chown() {{ :; }}
+chown() {{
+    [[ ! -e '{install / "probe-user"}' ]] || printf 'after-download\\n' >> '{install / "ownership-repair"}'
+}}
 state_set_value() {{ printf '%s=%s\\n' "$1" "$2" >> '{state}'; }}
 run_mavsdk_phase
 '''], capture_output=True, text=True, timeout=10, check=False)
     assert result.returncode == (1 if download_fails else 0), result.stderr
-    assert (install / "provision-user-args").read_text().splitlines()[:2] == [
-        "env", f"MDS_INSTALL_DIR={install}"]
+    assert not (install / "provision-user-args").exists()
+    assert (install / "probe-user").read_text().strip() == "fixture"
+    assert "after-download" in (install / "ownership-repair").read_text().splitlines()
     assert (install / "download-args").read_text().splitlines() == ["--version", "v3.15.0"]
     if download_fails:
         assert not state.exists()
@@ -132,3 +136,27 @@ run_mavsdk_phase
     assert "unexpected-directory-change" not in result.stderr
     assert link.is_symlink()
     assert protected.read_text() == "unrelated data\n"
+
+
+
+def test_root_verification_runs_server_cli_as_companion_user(tmp_path):
+    binary = tmp_path / "mavsdk_server"
+    binary.write_text('#!/bin/bash\n[[ "$1" == --help ]]\n')
+    binary.chmod(0o755)
+    record = tmp_path / "probe"
+    result = subprocess.run(["bash", "-c", f'''
+set -euo pipefail
+MDS_INSTALL_DIR='{tmp_path}'
+MDS_USER=fixture
+source '{LIBS / "mavsdk.sh"}'
+id() {{ printf '0\\n'; }}
+sudo() {{
+    printf '%s\\n' "$@" > '{record}'
+    [[ "$1" == -u && "$2" == fixture ]] || return 99
+    shift 2
+    "$@"
+}}
+verify_mavsdk_binary
+'''], capture_output=True, text=True, timeout=10, check=False)
+    assert result.returncode == 0, result.stderr
+    assert record.read_text().splitlines()[:3] == ["-u", "fixture", "timeout"]

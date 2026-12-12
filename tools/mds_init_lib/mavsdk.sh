@@ -40,7 +40,11 @@ get_mavsdk_binary_name() {
 verify_mavsdk_binary() {
     [[ -x "${MAVSDK_BINARY}" ]] || return 1
     # This CLI probe is deliberately not a claim of version/pair compatibility.
-    timeout --kill-after=1s 5s "${MAVSDK_BINARY}" --help >/dev/null 2>&1
+    local probe=()
+    if [[ "$(id -u)" == 0 && -n "${MDS_USER:-}" ]]; then
+        probe=(sudo -u "$MDS_USER")
+    fi
+    "${probe[@]}" timeout --kill-after=1s 5s "${MAVSDK_BINARY}" --help >/dev/null 2>&1
 }
 
 run_mavsdk_phase() {
@@ -67,7 +71,15 @@ run_mavsdk_phase() {
     if [[ -e "$MAVSDK_BINARY" || -L "$MAVSDK_BINARY" ]]; then
         chown --no-dereference "${MDS_USER}:${MDS_USER}" "$MAVSDK_BINARY" || return 1
     fi
-    sudo -u "$MDS_USER" env MDS_INSTALL_DIR="${MDS_INSTALL_DIR}" bash "${MDS_INSTALL_DIR}/tools/download_mavsdk_server.sh" "${args[@]}" || return 1
+    # Idle inspection needs root; only the downloaded executable drops to the runtime user.
+    local provision_status=0
+    env MDS_INSTALL_DIR="${MDS_INSTALL_DIR}" MDS_MAVSDK_PROBE_USER="$MDS_USER" \
+        bash "${MDS_INSTALL_DIR}/tools/download_mavsdk_server.sh" "${args[@]}" || provision_status=$?
+    chown -R --no-dereference "${MDS_USER}:${MDS_USER}" "$sdk_dir" || return 1
+    if [[ -e "$MAVSDK_BINARY" || -L "$MAVSDK_BINARY" ]]; then
+        chown --no-dereference "${MDS_USER}:${MDS_USER}" "$MAVSDK_BINARY" || return 1
+    fi
+    [[ "$provision_status" == 0 ]] || return 1
     local verified_version compatibility
     verified_version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["verified_server_version"] or "unverified")' "$provenance")
     compatibility=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["compatibility"])' "$provenance")

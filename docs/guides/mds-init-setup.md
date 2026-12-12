@@ -94,7 +94,13 @@ address. Review the detected aircraft in Enrollment after bootstrap. If the
 station uses a separate reverse proxy address or requires a machine API token,
 follow the [station endpoint options](#station-address-during-provisioning) for that setup.
 
-The fastest way to set up a fresh companion-computer node:
+Ordinary setup uses official public MDS `main`; no GitHub account or deploy key
+is needed. Prefer the command copied from Enrollment because it already contains
+the reachable station address. The bare command below does not discover or ask
+for a GCS address yet: supply `--gcs-ip HOST --gcs-api-url http://HOST:5030` when
+installing directly from a terminal. A saved endpoint is retained on later runs.
+
+The public entrypoint:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | sudo bash
@@ -166,6 +172,19 @@ curl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/
 that already references the node-specific filename.
 
 ### Runtime User And SSH Access
+
+Keep using the username and password or SSH key you chose when installing the
+Pi's operating system. MDS does not replace that login. A newly created
+`droneshow` service account has no password and cannot accept password-based
+SSH login. If the account already exists, setup reuses it without changing its
+password, authorized SSH keys or home files. This also applies when you are
+already logged in as `droneshow`.
+
+For normal administration, SSH with your existing OS login, then use
+`sudo -iu droneshow` when you need its shell. Direct service-account SSH is an
+advanced choice: add your authorized key, or deliberately set a password with
+`sudo passwd droneshow` if the host permits SSH password authentication. There
+is no shared default password.
 
 The normal companion-node model has two identities:
 

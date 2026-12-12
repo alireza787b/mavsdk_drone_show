@@ -184,3 +184,14 @@ watchdogs, home-setting, tuning, or other flight-control options are not changed
 For upstream details see [v4.0.0](https://github.com/mavlink/MAVSDK/releases/tag/v4.0.0),
 [v4.0.5](https://github.com/mavlink/MAVSDK/releases/tag/v4.0.5), and
 [API changes](https://mavsdk.mavlink.io/v4/en/cpp/api_changes.html).
+
+
+Companion bootstrap keeps idle inspection in the privileged maintenance process,
+but executes the downloaded server's bounded `--help` probe as the configured
+runtime user, without supplementary groups. It restores ownership only for its
+SDK state and binary, including after a failed provisioning attempt. The scoped
+`MDS_MAVSDK_PROBE_USER` passed by the initializer is an internal child-process
+input, not a second persisted station setting. The final installer probe also
+runs as the runtime user. Unchanged pinned bytes can be checked during ordinary
+boot sync; changed SDK bytes that cannot establish idle state still require the
+administrator maintenance workflow above. No process-inspection bypass is used.

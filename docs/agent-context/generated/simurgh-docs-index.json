@@ -192,7 +192,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.mavsdk_maintenance/markdown",
-      "content_hash": "aec83f04aa6033b63ee1b430454da954b2337c58c15c340d779b1ffa18f8ec16",
+      "content_hash": "bebaa3d6123b03108fddbdcbd47dba21feeaee815c14f1bd9c597f867df0e97b",
       "heading": "Metadata and future capabilities",
       "id": "mds.mavsdk_maintenance:005-01-metadata-and-future-capabilities",
       "links": [
@@ -210,7 +210,7 @@
         "maintenance",
         "sitl"
       ],
-      "text": "## Metadata and future capabilities\n\nThe v4 gRPC wrapper exposes `component_metadata` rather than the retired\n`component_information.access_float_params` API. MDS continues live parameter\nvalues and explicitly labels catalog/docs metadata as reference-only; it does\nnot invent a firmware binding or treat unavailable limits/reboot hints as known.\nA vehicle-bound component-metadata adapter, event inspection and MAVLink Direct\nare useful follow-on capabilities, each requiring its own typed contract and\nvalidation. They are not implicitly enabled by this dependency update. New\nwatchdogs, home-setting, tuning, or other flight-control options are not changed.\n\nFor upstream details see [v4.0.0](https://github.com/mavlink/MAVSDK/releases/tag/v4.0.0),\n[v4.0.5](https://github.com/mavlink/MAVSDK/releases/tag/v4.0.5), and\n[API changes](https://mavsdk.mavlink.io/v4/en/cpp/api_changes.html).",
+      "text": "## Metadata and future capabilities\n\nThe v4 gRPC wrapper exposes `component_metadata` rather than the retired\n`component_information.access_float_params` API. MDS continues live parameter\nvalues and explicitly labels catalog/docs metadata as reference-only; it does\nnot invent a firmware binding or treat unavailable limits/reboot hints as known.\nA vehicle-bound component-metadata adapter, event inspection and MAVLink Direct\nare useful follow-on capabilities, each requiring its own typed contract and\nvalidation. They are not implicitly enabled by this dependency update. New\nwatchdogs, home-setting, tuning, or other flight-control options are not changed.\n\nFor upstream details see [v4.0.0](https://github.com/mavlink/MAVSDK/releases/tag/v4.0.0),\n[v4.0.5](https://github.com/mavlink/MAVSDK/releases/tag/v4.0.5), and\n[API changes](https://mavsdk.mavlink.io/v4/en/cpp/api_changes.html).\n\n\nCompanion bootstrap keeps idle inspection in the privileged maintenance process,\nbut executes the downloaded server's bounded `--help` probe as the configured\nruntime user, without supplementary groups. It restores ownership only for its\nSDK state and binary, including after a failed provisioning attempt. The scoped\n`MDS_MAVSDK_PROBE_USER` passed by the initializer is an internal child-process\ninput, not a second persisted station setting. The final installer probe also\nruns as the runtime user. Unchanged pinned bytes can be checked during ordinary\nboot sync; changed SDK bytes that cannot establish idle state still require the\nadministrator maintenance workflow above. No process-inspection bypass is used.",
       "title": "MAVSDK runtime maintenance"
     },
     {
@@ -2680,7 +2680,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "2a80a38d8c87239955c5549456c7f184d0010a8be22c3fb0c2f20c0b10012044",
+      "content_hash": "c1afb3050ed6a5b55dcbbdce6a8d2ce3787d2c3aacd9fa6b2a58100c7b54d1bd",
       "heading": "Option 1: One-Line Installation (Recommended)",
       "id": "mds.init_setup:008-01-option-1-one-line-installation-recommended",
       "links": [],
@@ -2694,13 +2694,13 @@
         "companion",
         "bootstrap"
       ],
-      "text": "### Option 1: One-Line Installation (Recommended)\n\nUse this on a fresh companion-computer host that does not already have the MDS\nrepo cloned locally. This is the public bootstrap wrapper.\n\nIn REAL mode, open **Fleet → Enrollment → Set up a companion**. Enter the\nstation address reachable from the companion, copy the command and run it on\nthe companion. Use a LAN or VPN address instead of the workstation's SSH tunnel\naddress. Review the detected aircraft in Enrollment after bootstrap. If the\nstation uses a separate reverse proxy address or requires a machine API token,\nfollow the [station endpoint options](#station-address-during-provisioning) for that setup.\n\nThe fastest way to set up a fresh companion-computer node:\n\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | sudo bash\n```\n\nBy default the wrapper creates the `droneshow` runtime user and clones the repo\ninto `/home/droneshow/<repo-dir>`. Override those wrapper-level defaults with\n`MDS_USER` and `MDS_INSTALL_DIR` if you need a different runtime identity or\ninstall location:\n\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | \\\n sudo env MDS_USER=companion MDS_INSTALL_DIR=/srv/customer-mds bash -s -- -d 1 -y\n```\n\nWhen you run the wrapper from a local checkout instead of the raw GitHub URL, it\nalso loads repo defaults from `deployment/defaults.env` before applying any\nenvironment overrides.\n\n**With drone ID (non-interactive):**\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | sudo bash -s -- -d 1 -y\n```\n\n**Using your own fork or org repo:**\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | sudo bash -s -- --fork yourusername -d 1 -y\n```\n\nFor confidentiality-sensitive customers, prefer an org-owned private repo instead of assuming a normal GitHub fork will be private.",
+      "text": "### Option 1: One-Line Installation (Recommended)\n\nUse this on a fresh companion-computer host that does not already have the MDS\nrepo cloned locally. This is the public bootstrap wrapper.\n\nIn REAL mode, open **Fleet → Enrollment → Set up a companion**. Enter the\nstation address reachable from the companion, copy the command and run it on\nthe companion. Use a LAN or VPN address instead of the workstation's SSH tunnel\naddress. Review the detected aircraft in Enrollment after bootstrap. If the\nstation uses a separate reverse proxy address or requires a machine API token,\nfollow the [station endpoint options](#station-address-during-provisioning) for that setup.\n\nOrdinary setup uses official public MDS `main`; no GitHub account or deploy key\nis needed. Prefer the command copied from Enrollment because it already contains\nthe reachable station address. The bare command below does not discover or ask\nfor a GCS address yet: supply `--gcs-ip HOST --gcs-api-url http://HOST:5030` when\ninstalling directly from a terminal. A saved endpoint is retained on later runs.\n\nThe public entrypoint:\n\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | sudo bash\n```\n\nBy default the wrapper creates the `droneshow` runtime user and clones the repo\ninto `/home/droneshow/<repo-dir>`. Override those wrapper-level defaults with\n`MDS_USER` and `MDS_INSTALL_DIR` if you need a different runtime identity or\ninstall location:\n\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | \\\n sudo env MDS_USER=companion MDS_INSTALL_DIR=/srv/customer-mds bash -s -- -d 1 -y\n```\n\nWhen you run the wrapper from a local checkout instead of the raw GitHub URL, it\nalso loads repo defaults from `deployment/defaults.env` before applying any\nenvironment overrides.\n\n**With drone ID (non-interactive):**\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | sudo bash -s -- -d 1 -y\n```",
       "title": "MDS init setup"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "c8547fca87f1b3639ae7768caf72199b48187dfb15dbb98c1a0bebcb8a521e58",
+      "content_hash": "d3a55c0c85fb3c9012310976febd938932179f867d6f8f4602778c6695666806",
       "heading": "Option 1: One-Line Installation (Recommended)",
       "id": "mds.init_setup:008-02-option-1-one-line-installation-recommended",
       "links": [],
@@ -2714,13 +2714,13 @@
         "companion",
         "bootstrap"
       ],
-      "text": "**Using a customer org/private repo path:**\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | sudo bash -s -- --fork yourorg/customer-mds --branch customer-demo -d 1 -y\n```\n\nFor a first-time private SSH bootstrap, omit `-y` unless the deploy key is already authorized on GitHub. Non-interactive `-y` is safe only after that prerequisite is already satisfied.\n\n**Using an explicit repository URL:**\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | sudo bash -s -- --repo-url git@github.com:yourorg/customer-mds.git --branch customer-demo -d 1 -y\n```\n\n**Using a private HTTPS repository with a read-only token file:**\n```bash\ninstall -m 600 /dev/null /home/<mds-user>/.mds_git_read_token\nprintf '%s' 'YOUR_READ_ONLY_GITHUB_TOKEN' > /home/<mds-user>/.mds_git_read_token\n\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | \\\n sudo bash -s -- \\\n --repo-url https://github.com/yourorg/customer-mds.git \\\n --branch customer-demo \\\n --git-auth-token-file /home/<mds-user>/.mds_git_read_token \\\n -d 1 -y\n```\n\n**Using a private SSH repository with an existing read-only key:**\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | \\\n sudo bash -s -- \\\n --repo-url git@github.com:yourorg/customer-mds.git \\\n --branch customer-demo \\\n --git-ssh-key-file /home/<mds-user>/.ssh/customer_git_read_key \\\n -d 1 -y\n```\n\n`install_companion.sh` is the public entrypoint for fresh hardware.\n`install_mds_node.sh` remains an equivalent packaged entrypoint for automation\nthat already references the node-specific filename.",
+      "text": "**Using your own fork or org repo:**\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | sudo bash -s -- --fork yourusername -d 1 -y\n```\n\nFor confidentiality-sensitive customers, prefer an org-owned private repo instead of assuming a normal GitHub fork will be private.\n\n**Using a customer org/private repo path:**\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | sudo bash -s -- --fork yourorg/customer-mds --branch customer-demo -d 1 -y\n```\n\nFor a first-time private SSH bootstrap, omit `-y` unless the deploy key is already authorized on GitHub. Non-interactive `-y` is safe only after that prerequisite is already satisfied.\n\n**Using an explicit repository URL:**\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | sudo bash -s -- --repo-url git@github.com:yourorg/customer-mds.git --branch customer-demo -d 1 -y\n```\n\n**Using a private HTTPS repository with a read-only token file:**\n```bash\ninstall -m 600 /dev/null /home/<mds-user>/.mds_git_read_token\nprintf '%s' 'YOUR_READ_ONLY_GITHUB_TOKEN' > /home/<mds-user>/.mds_git_read_token\n\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | \\\n sudo bash -s -- \\\n --repo-url https://github.com/yourorg/customer-mds.git \\\n --branch customer-demo \\\n --git-auth-token-file /home/<mds-user>/.mds_git_read_token \\\n -d 1 -y\n```\n\n**Using a private SSH repository with an existing read-only key:**\n```bash\ncurl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_companion.sh | \\\n sudo bash -s -- \\\n --repo-url git@github.com:yourorg/customer-mds.git \\\n --branch customer-demo \\\n --git-ssh-key-file /home/<mds-user>/.ssh/customer_git_read_key \\\n -d 1 -y\n```\n\n`install_companion.sh` is the public entrypoint for fresh hardware.\n`install_mds_node.sh` remains an equivalent packaged entrypoint for automation\nthat already references the node-specific filename.",
       "title": "MDS init setup"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "c2ef8ad25ae1ba3bbb76878dcecfa004454424342fca53813ec58c0eb5e9bbf8",
+      "content_hash": "1a0ece5d6ee696e1c4829dee1198b90963a1a347ba1ba48cea8559345fccc270",
       "heading": "Runtime User And SSH Access",
       "id": "mds.init_setup:009-01-runtime-user-and-ssh-access",
       "links": [],
@@ -2734,7 +2734,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "### Runtime User And SSH Access\n\nThe normal companion-node model has two identities:\n\n- a human/admin SSH user, used to log into the board and run `sudo`; and\n- the `droneshow` service user, which owns the MDS checkout, venv, and services.\n\nUse the human/admin account for SSH, then run service-user commands explicitly:\n\n```bash\nssh <human-user>@<node-ip>\nsudo -u droneshow -H bash -lc 'cd ~/mavsdk_drone_show && git status --short --branch'\n```",
+      "text": "### Runtime User And SSH Access\n\nKeep using the username and password or SSH key you chose when installing the\nPi's operating system. MDS does not replace that login. A newly created\n`droneshow` service account has no password and cannot accept password-based\nSSH login. If the account already exists, setup reuses it without changing its\npassword, authorized SSH keys or home files. This also applies when you are\nalready logged in as `droneshow`.\n\nFor normal administration, SSH with your existing OS login, then use\n`sudo -iu droneshow` when you need its shell. Direct service-account SSH is an\nadvanced choice: add your authorized key, or deliberately set a password with\n`sudo passwd droneshow` if the host permits SSH password authentication. There\nis no shared default password.\n\nThe normal companion-node model has two identities:\n\n- a human/admin SSH user, used to log into the board and run `sudo`; and\n- the `droneshow` service user, which owns the MDS checkout, venv, and services.\n\nUse the human/admin account for SSH, then run service-user commands explicitly:\n\n```bash\nssh <human-user>@<node-ip>\nsudo -u droneshow -H bash -lc 'cd ~/mavsdk_drone_show && git status --short --branch'\n```",
       "title": "MDS init setup"
     },
     {
@@ -18660,7 +18660,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.mavsdk_maintenance/markdown",
       "chunk_count": 10,
-      "content_hash": "f2111e7fb06d3e45f330efaebb764b864a3d72d617e132c77233f1544264a408",
+      "content_hash": "2e5b6de81af739d9b96f13c1f2ce4ff7585ed630c15d3b9df79c6959baf8ee76",
       "id": "mds.mavsdk_maintenance",
       "mime_type": "text/markdown",
       "path": "docs/guides/mavsdk-updates.md",
@@ -18797,7 +18797,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 47,
-      "content_hash": "03717b22055effa4692fd56d8dcda2b0b19410036c133b21f6e1d4e0f9b1642e",
+      "content_hash": "ed6357c81d61d51fa681cef7a6c1ff9de530cbb57853a849f8481e9196f80e4d",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
