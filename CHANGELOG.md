@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Add reviewed companion configuration assignments and an identity-bound machine
+  fetch through the existing catalog/delivery journal. Preserve exact receipts,
+  separate receiver credentials and station snapshots. Native bootstrap and
+  running-consumer adoption remain separate local modernization tasks.
+
 - Add the local modernization companion fleet-plan cache and immutable reader
   context, scoped to node identity and runtime mode. Preserve v2 additional
   fields, atomic selection and separate current-process readback. Bootstrap,

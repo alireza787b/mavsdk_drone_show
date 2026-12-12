@@ -285,6 +285,9 @@ class FleetCandidateRecord(BaseModel):
     candidate_id: str = Field(..., description="Stable candidate identifier")
     runtime_mode: Optional[str] = Field(None, description="Runtime domain this candidate belongs to: real or sitl")
     node_uuid: Optional[str] = Field(None, description="Node-local bootstrap UUID if reported")
+    machine_token_id: Optional[str] = Field(
+        None, description="Server-observed drone token record ID", json_schema_extra={"readOnly": True}
+    )
     hw_id: Optional[str] = Field(None, description="Candidate hardware ID")
     hostname: Optional[str] = Field(None, description="Candidate hostname")
     reported_pos_id: Optional[str] = Field(None, description="Explicit pos_id reported by the node heartbeat")

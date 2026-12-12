@@ -1,0 +1,141 @@
+"""Real middleware, enrolled identity and projection fetch; no flight runtime."""
+from types import SimpleNamespace
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+import pytest
+
+from api_routes.receiver_configuration import create_receiver_configuration_router
+from auth_runtime import MDSAuthMiddleware
+from fleet_candidates import FleetCandidateRegistry
+from schemas import FleetCandidateAcceptRequest, FleetCandidateAnnounceRequest
+from src.security.auth import AuthService, AuthSettings
+from src.project_data.active_station import ActiveStationStore, build_staged_database
+from tests.test_receiver_configuration import prepared
+
+
+ADMIN_PATH = "/api/v1/system/projects/current/configuration/receiver/1"
+FETCH_PATH = "/api/v1/fleet/configuration"
+
+
+def headers(token):
+    return {"Authorization": "Bearer " + token["token"]}
+
+
+@pytest.fixture
+def api(prepared, tmp_path, monkeypatch):
+    service, project, original = prepared
+    monkeypatch.setenv("MDS_AUTH_ENABLED", "true")
+    monkeypatch.setenv("MDS_API_AUTH_ENABLED", "true")
+    monkeypatch.setenv("MDS_AUTH_USERS_FILE", str(tmp_path / "users.json"))
+    monkeypatch.setenv("MDS_API_TOKENS_FILE", str(tmp_path / "tokens.json"))
+    auth = AuthService(AuthSettings.from_env())
+    admin = auth.store.create_token("operator", scopes=["admin"])
+    drone = auth.store.create_token("aircraft-one", scopes=["drone"])
+    other = auth.store.create_token("aircraft-two", scopes=["drone"])
+    viewer = auth.store.create_token("viewer", scopes=["viewer"])
+    database = tmp_path / "station.sqlite3"
+    database.touch()
+    build_staged_database(database, "sitl", [], [])
+    station = ActiveStationStore(database, "sitl")
+    load = lambda: station.read("fleet")
+    registry = FleetCandidateRegistry(str(tmp_path / "candidates.json"), str(tmp_path / "events.jsonl"), station_store=station)
+    candidate = registry.announce_candidate(FleetCandidateAnnounceRequest(
+        node_uuid=original.node_uuid, hw_id="1", runtime_mode="sitl", primary_control_ip=original.endpoint),
+        machine_token_id=drone["id"], load_config=load)
+    registry.accept_candidate(candidate.candidate_id, FleetCandidateAcceptRequest(
+        pos_id=7, ip=original.endpoint, mavlink_port=14550), load_config=load,
+        save_config=lambda values: station.write("fleet", values),
+        validate_and_process_config=lambda values, *args, **kwargs: {"updated_config": values})
+    deps = SimpleNamespace(get_project_service=lambda **kwargs: service, project_mode="sitl",
+                           fleet_candidate_registry=registry, load_config=load, active_station_store=lambda: station)
+    app = FastAPI()
+    app.add_middleware(MDSAuthMiddleware)
+    app.include_router(create_receiver_configuration_router(deps))
+    with TestClient(app) as client:
+        yield SimpleNamespace(client=client, admin=admin, drone=drone, other=other, viewer=viewer,
+                              target=original, registry=registry, service=service, station=station, deps=deps,
+                              query={"hw_id": 1, "node_uuid": original.node_uuid, "runtime_mode": "sitl"})
+
+
+def review(api):
+    response = api.client.get(ADMIN_PATH, headers=headers(api.admin))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def publish(api):
+    baseline = review(api)
+    return api.client.put(ADMIN_PATH, headers=headers(api.admin), json={
+        key: baseline[key] for key in ("target", "project_id", "resource_revision", "expected_generation")})
+
+
+def test_review_publish_and_fetch_use_real_identity_and_machine_credentials(api):
+    assert review(api)["target"]["token_id"] == api.drone["id"]
+    saved = publish(api)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["operational_adoption"] is False
+    fetched = api.client.get(FETCH_PATH, params=api.query, headers=headers(api.drone))
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["projection"]["payload"]["fleet"][0]["pos_id"] == 7
+    assert fetched.json()["intent_id"] == saved.json()["intent_id"]
+    assert fetched.headers["cache-control"] == "no-store"
+    repeated = api.client.get(FETCH_PATH, params=api.query,
+        headers={**headers(api.drone), "If-None-Match": fetched.headers["etag"]})
+    assert repeated.status_code == 304 and not repeated.content
+
+
+def test_another_valid_drone_token_cannot_fetch_or_use_etag(api):
+    assert publish(api).status_code == 200
+    permitted = api.client.get(FETCH_PATH, params=api.query, headers=headers(api.drone))
+    denied = api.client.get(FETCH_PATH, params=api.query,
+        headers={**headers(api.other), "If-None-Match": permitted.headers["etag"]})
+    assert denied.status_code == 403
+    assert "projection" not in denied.json()
+
+
+@pytest.mark.parametrize("field,value", [("node_uuid", "different-node"), ("runtime_mode", "real"), ("hw_id", 2)])
+def test_changed_identity_does_not_get_projection(api, field, value):
+    assert publish(api).status_code == 200
+    response = api.client.get(FETCH_PATH, params={**api.query, field: value}, headers=headers(api.drone))
+    assert response.status_code in {403, 409}
+    assert "projection" not in response.json()
+
+
+def test_admin_and_viewer_tokens_are_not_native_receiver_credentials(api):
+    assert publish(api).status_code == 200
+    for token in (api.admin, api.viewer):
+        assert api.client.get(FETCH_PATH, params=api.query, headers=headers(token)).status_code == 403
+    assert api.client.get(ADMIN_PATH, headers=headers(api.drone)).status_code == 403
+
+
+def test_unassigned_and_stale_review_are_truthful(api):
+    response = api.client.get(FETCH_PATH, params=api.query, headers=headers(api.drone))
+    assert response.status_code == 404
+    data = review(api)
+    data["target"]["node_uuid"] = "different-node"
+    response = api.client.put(ADMIN_PATH, headers=headers(api.admin), json={
+        key: data[key] for key in ("target", "project_id", "resource_revision", "expected_generation")})
+    assert response.status_code == 409
+    assert api.service.catalog._db.execute("SELECT COUNT(*) FROM configuration_assignments").fetchone()[0] == 0
+
+
+def test_anonymous_machine_fetch_retains_existing_trusted_lan_posture(api, monkeypatch):
+    assert publish(api).status_code == 200
+    monkeypatch.setenv("MDS_API_AUTH_ENABLED", "false")
+    response = api.client.get(FETCH_PATH, params=api.query)
+    assert response.status_code == 200
+    assert api.client.get(ADMIN_PATH).status_code == 401
+
+
+def test_revoked_token_cannot_fetch_previously_reviewed_intent(api):
+    assert publish(api).status_code == 200
+    auth = AuthService(AuthSettings.from_env())
+    auth.store.revoke_token(api.drone["id"])
+    assert api.client.get(FETCH_PATH, params=api.query, headers=headers(api.drone)).status_code == 401
+
+
+def test_legacy_file_station_does_not_claim_atomic_delivery(api):
+    api.deps.active_station_store = lambda: None
+    assert api.client.get(ADMIN_PATH, headers=headers(api.admin)).status_code == 503
+    assert api.client.get(FETCH_PATH, params=api.query, headers=headers(api.drone)).status_code == 503

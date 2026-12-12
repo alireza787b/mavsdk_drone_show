@@ -659,9 +659,17 @@ class FleetCandidateRegistry:
         return FleetCandidateRecord.model_validate(record)
 
     @contextmanager
-    def enrolled_receiver(self, hw_id: str, *, runtime_mode: str, load_config):
-        """Hold enrollment stable for a local review. Release before contacting the receiver."""
-        with self._reconciled():
+    def enrolled_receiver(self, hw_id: str, *, runtime_mode: str, load_config,
+                          require_unique_machine_principal: bool = False):
+        """Hold enrollment and managed station data stable for a local review.
+
+        Legacy file-backed stations keep the registry lock and read the fleet once.
+        Release this scope before contacting the receiver.
+        """
+        with (
+            self._reconciled(),
+            self._station_store.snapshot() if self._station_store is not None else nullcontext(),
+        ):
             claims = [r for r in self._candidates.values() if r.get("runtime_mode") == runtime_mode
                       and r.get("registration_state") not in {"ignored", "rejected", "superseded"}]
             matches = [r for r in claims if r.get("hw_id") == hw_id]
@@ -673,6 +681,14 @@ class FleetCandidateRegistry:
             if (candidate.get("registration_state") != FleetCandidateState.ACCEPTED or not node_uuid
                     or sum(r.get("node_uuid") == node_uuid for r in claims) != 1):
                 raise FleetCandidateConflictError("A unique enrolled receiver identity is required.")
+            if require_unique_machine_principal:
+                principal = candidate.get("machine_token_id")
+                # Retired hardware and other modes can still possess a shared token.
+                if not principal or any(
+                    record.get("machine_token_id") == principal and record.get("node_uuid") != node_uuid
+                    for record in self._candidates.values()
+                ):
+                    raise FleetCandidateConflictError("Announce this aircraft with its own drone API token before reviewing delivery.")
             yield FleetCandidateRecord.model_validate(candidate), configured[0]
 
     def list_candidates(
@@ -808,7 +824,9 @@ class FleetCandidateRegistry:
                 )
             return refreshed
 
-    def announce_candidate(self, request: FleetCandidateAnnounceRequest, *, load_config) -> FleetCandidateRecord:
+    def announce_candidate(
+        self, request: FleetCandidateAnnounceRequest, *, load_config, machine_token_id: str | None = None
+    ) -> FleetCandidateRecord:
         hw_id = _normalize_string(request.hw_id)
         node_uuid = _normalize_string(request.node_uuid)
         hostname = _normalize_string(request.hostname)
@@ -831,6 +849,13 @@ class FleetCandidateRegistry:
                     first_seen=now_ms,
                 )
             )
+            if machine_token_id:
+                observed = record.get("machine_token_id")
+                if observed and observed != machine_token_id:
+                    raise FleetCandidateConflictError("This candidate already has a different machine principal observation.")
+                # Hardware-only legacy announcements can merge into another UUID's record.
+                if node_uuid and hw_id and runtime_mode:
+                    record["machine_token_id"] = machine_token_id
             previous_state = _normalize_string(record.get("registration_state")) or FleetCandidateState.PENDING_OPERATOR_REVIEW.value
 
             record.update(

@@ -121,6 +121,7 @@ def get_command_submission_coordinator() -> CommandSubmissionCoordinator:
 
 # Import SAR router
 from api_routes.fleet_candidates import create_fleet_candidates_router
+from api_routes.receiver_configuration import create_receiver_configuration_router
 from api_routes.fleet_sidecars import create_fleet_sidecars_router
 from sar.routes import create_sar_router
 from api_routes.auth import create_auth_router
@@ -528,8 +529,12 @@ def get_fleet_candidate(candidate_id: str):
     return fleet_candidate_registry.get_candidate(candidate_id, load_config=load_config)
 
 
-def announce_fleet_candidate(payload: FleetCandidateAnnounceRequest):
+def announce_fleet_candidate(payload: FleetCandidateAnnounceRequest, *, machine_token_id: str | None = None):
     """Merge an explicit bootstrap/node announce payload into the candidate registry."""
+    if machine_token_id is not None:
+        return fleet_candidate_registry.announce_candidate(
+            payload, load_config=load_config, machine_token_id=machine_token_id
+        )
     return fleet_candidate_registry.announce_candidate(payload, load_config=load_config)
 
 
@@ -1006,6 +1011,7 @@ app.include_router(create_core_router(sys.modules[__name__]), responses=DEFAULT_
 app.include_router(create_configuration_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_project_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_fleet_candidates_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
+app.include_router(create_receiver_configuration_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_fleet_sidecars_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_git_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_management_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)

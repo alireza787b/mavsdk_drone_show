@@ -186,8 +186,13 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
         return result
 
     @router.post(GCS_FLEET_CANDIDATE_ANNOUNCE_ROUTE, response_model=FleetCandidateRecord, tags=["Fleet Enrollment"])
-    async def announce_fleet_candidate(payload: FleetCandidateAnnounceRequest):
+    async def announce_fleet_candidate(request: Request, payload: FleetCandidateAnnounceRequest):
+        context = getattr(request.state, "mds_auth_context", {}) or {}
         try:
+            if context.get("kind") == "bearer" and "drone" in context.get("scopes", ()):
+                token_id = (context.get("token") or {}).get("id")
+                if isinstance(token_id, str) and token_id:
+                    return deps.announce_fleet_candidate(payload, machine_token_id=token_id)
             return deps.announce_fleet_candidate(payload)
         except Exception as exc:
             deps.log_system_error(f"Fleet candidate announce failed: {exc}", "fleet_enrollment")

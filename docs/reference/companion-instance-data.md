@@ -1,8 +1,9 @@
 # Companion instance-data ownership
 
 This describes the local modernization candidate. Enrollment and software sync
-do **not yet** populate this cache automatically. The delivery/bootstrap and
-remaining runtime-reader integration are release acceptance items, not an
+do **not yet** populate this cache automatically. Receiver assignment and the
+machine fetch now exist; bootstrap and remaining runtime-reader integration
+are release acceptance items, not an
 operator procedure to perform manually.
 
 ## Storage and selection
@@ -14,6 +15,7 @@ service user. The root must be separate from the software checkout.
 | Data | Owner and location |
 | --- | --- |
 | Authored fleet, formation and origin | Existing GCS project catalog and active-station workflow |
+| Approved assignment and receiver projection | Existing catalog assignment/delivery tables, with immutable projection objects in its asset store |
 | Immutable received fleet-plan bytes | Existing content-addressed asset store, `<root>/<mode>/assets` |
 | Companion pairing, selected generation and receipts | `NodeConfigCache`, `<root>/<mode>/node/config-cache.sqlite3` |
 | Node settings and credentials | Existing reviewed Settings receiver and protected installation files; a fleet plan cannot replace them |
@@ -52,11 +54,58 @@ missions must not silently switch because a pointer changed.
 
 ## Remaining integration
 
+### Implemented receiver delivery boundary
+
+The existing catalog now pins an exact saved fleet-plan revision with a monotonic
+deployment generation. Its receiver intent binds the accepted candidate, UUID,
+hardware ID, runtime mode, workspace, configured endpoint and observed machine
+principal. Assignment and intent publication share one catalog transaction.
+No new configuration editor or transport daemon is introduced.
+
+| Endpoint | Contract |
+| --- | --- |
+| `GET /api/v1/system/projects/current/configuration/receiver/{hw_id}` | Admin reads the current receiver, saved revision and assignment basis. |
+| `PUT` to that same endpoint | Admin submits the returned `target`, `project_id`, `resource_revision`, `expected_generation`. An exact retained retry returns the original intent; a stale basis cannot create another receiver's grant. |
+| `GET /api/v1/fleet/configuration?hw_id=…&node_uuid=…&runtime_mode=…` | Machine fetches its approved immutable projection. No assignment returns 404; changed enrollment/project returns a conflict. An ETag can avoid resending unchanged bytes, after authorization is checked again. |
+
+These are component APIs for the local integration; the normal Save/enrollment
+workflow is not yet wired to them. Do not instruct ordinary operators to call
+these endpoints manually or add a repeated confirmation dialog for every save.
+Responses explicitly report `operational_adoption: false`: delivery is not proof
+that the native cache or running consumer applied it. Stage/select receipts must
+come from the receiver's actual persistent owner in the next integration.
+
+When API authentication is enabled, the fetch requires the dedicated drone bearer
+observed during that companion's authenticated announcement. Store only its
+non-secret token record ID. A different valid token, a browser session or an
+admin token without the receiver's drone scope does not authorize that fetch.
+A credential known to another UUID, including a retired/replaced aircraft, is
+not treated as dedicated. Existing observations cannot silently change to another
+principal; credential rotation needs an explicit administrative recovery procedure
+before this authenticated workflow can be qualified end to end. With API auth
+disabled, retain the existing trusted-LAN machine route posture; dashboard login
+alone does not require credentials on the companion.
+
+Delivery requires the managed station backend. Receiver resolution holds the
+registry and its active station SQLite snapshot through the local catalog
+operation, releasing all locks before network work. The legacy file backend
+cannot claim this transaction boundary and returns unavailable for these new
+routes. Existing legacy/SITL operations are unaffected.
+
+Renewing a receiver creates a new generation without changing old targets. Other
+receivers retain their reviewed grants only through consecutive assignments for
+the identical plan. Changing a plan and later restoring old bytes never revives
+a historical lower-generation grant. Interrupted publication rolls back catalog
+references; an unreferenced complete content object may remain for existing
+retention/backup handling. No automatic GC or command replay is added.
+
+### Still required before release
+
 - Provision the external node store through bootstrap, preserving existing
   identity/settings and keeping an unassigned companion visible for enrollment.
-- Authorize a receiver-specific immutable assignment through the existing GCS
-  catalog/enrollment owners. Reuse the retained assignment and delivery journal
-  schemas. Authenticate the machine fetch and reject another valid node's token.
+- Connect normal saves/enrollment to the receiver-specific assignment and fetch,
+  using the existing workflow's reviewed action. Verify receipt recovery and
+  credential provisioning/rotation through the actual dashboard.
 - Connect startup, heartbeat, communicator, native API and scheduled/standalone
   subprocesses to that same admitted selection. Preserve existing flight-command
   ownership and live Smart Swarm formation contracts.

@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 275
+candidate_count: 278
 candidates:
 - callable: false
   classification:
@@ -2279,6 +2279,67 @@ candidates:
     summary: Review
     tags:
     - Fleet Enrollment
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: true
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    - configuration
+    recommended_registry_exposure: candidate_allow_after_review
+    review_reasons:
+    - manual_review_required_before_registry_promotion
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.configuration
+  parameters:
+  - description: ''
+    in: query
+    name: hw_id
+    required: true
+    schema:
+      exclusiveMinimum: 0
+      title: Hw Id
+      type: integer
+  - description: ''
+    in: query
+    name: node_uuid
+    required: true
+    schema:
+      maxLength: 80
+      minLength: 1
+      title: Node Uuid
+      type: string
+  - description: ''
+    in: query
+    name: runtime_mode
+    required: true
+    schema:
+      enum:
+      - real
+      - sitl
+      title: Runtime Mode
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/ConfigurationDelivery'
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: fetch_configuration_api_v1_fleet_configuration_get
+    path: /api/v1/fleet/configuration
+    summary: Fetch Configuration
+    tags:
+    - Companion configuration
 - callable: false
   classification:
     default_registry_exposure: exclude
@@ -6122,6 +6183,46 @@ candidates:
     summary: Current Workspace
     tags:
     - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - configuration
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project configuration and backups managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.current.configuration.receiver.by.hw.id
+  parameters:
+  - description: ''
+    in: path
+    name: hw_id
+    required: true
+    schema:
+      title: Hw Id
+      type: integer
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/ConfigurationReviewView'
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: review_configuration_api_v1_system_projects_current_configuration_receiver__hw_id__get
+    path: /api/v1/system/projects/current/configuration/receiver/{hw_id}
+    summary: Review Configuration
+    tags:
+    - Companion configuration
 - callable: false
   classification:
     default_registry_exposure: exclude
@@ -10995,6 +11096,48 @@ candidates:
     default_registry_exposure: exclude
     eligible_read_only_mcp_candidate: false
     inferred_risk_class: operate
+    inferred_sensitivity:
+    - configuration
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - private project configuration and backups managed from the dashboard
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.put.api.v1.system.projects.current.configuration.receiver.by.hw.id
+  parameters:
+  - description: ''
+    in: path
+    name: hw_id
+    required: true
+    schema:
+      title: Hw Id
+      type: integer
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/ConfigurationDelivery'
+  review_status: needs_review
+  source:
+    method: PUT
+    operation_id: prepare_configuration_api_v1_system_projects_current_configuration_receiver__hw_id__put
+    path: /api/v1/system/projects/current/configuration/receiver/{hw_id}
+    summary: Prepare Configuration
+    tags:
+    - Companion configuration
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
     inferred_sensitivity: []
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
@@ -11128,15 +11271,19 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 5ccf6053e57aeac8dae73eb48f467cb3afba75d73af97d7900566fc5df9cbec6
+  openapi_sha256: 4779d91ab7e1e5ce21b835abe4ed97217a13d7b44f17dcd0a73e0055c44063c1
   title: GCS Server API
   version: '5.5'
 summary:
   registry_coverage:
-    eligible_read_only_candidate_count: 85
+    eligible_read_only_candidate_count: 86
     promoted_eligible_candidate_count: 85
-    promoted_eligible_ratio: 1.0
+    promoted_eligible_ratio: 0.9884
     registry_path: config/agent_tools.yaml
     registry_route_count: 103
-    unpromoted_eligible_by_area: []
-    unpromoted_eligible_candidate_count: 0
+    unpromoted_eligible_by_area:
+    - area: fleet
+      count: 1
+      routes:
+      - GET /api/v1/fleet/configuration
+    unpromoted_eligible_candidate_count: 1
