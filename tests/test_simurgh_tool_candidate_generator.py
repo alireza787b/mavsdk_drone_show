@@ -281,6 +281,7 @@ def test_generated_candidate_artifact_is_review_only_and_current():
     for candidate in artifact["candidates"]:
         path = candidate["source"]["path"]
         if path.startswith("/api/v1/system/projects/") or path in {
+            "/api/v1/fleet/configuration",
             "/api/v1/fleet/candidates/{candidate_id}/project-definition",
             "/api/v1/swarm-trajectories/project",
             "/api/v1/swarm-trajectories/project/routes",

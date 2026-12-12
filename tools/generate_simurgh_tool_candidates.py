@@ -25,6 +25,7 @@ DEFAULT_OUTPUT = REPO_ROOT / "docs" / "agent-context" / "generated" / "simurgh-o
 DEFAULT_REGISTRY = REPO_ROOT / "config" / "agent_tools.yaml"
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 UNSAFE_PATH_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"/api/v1/fleet/configuration(?:/|$)", "receiver-specific private configuration delivery, not model evidence"),
     (r"/api/v1/drone(?:/|$)", "direct drone route"),
     (r"/api/logs/drone(?:/|$)", "drone-local log route"),
     (r"/api/logs/stream(?:/|$)", "log streaming route"),
