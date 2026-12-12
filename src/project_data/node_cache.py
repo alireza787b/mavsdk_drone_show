@@ -27,9 +27,10 @@ import stat
 import threading
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, model_serializer
 
 from .assets import AssetStore
+from .mission_assets import MissionAssets
 from .contracts import (MAX_PAYLOAD_BYTES, MAX_REVISION, RevisionConflict, SchemaVersionError,
                         canonical_bytes, digest as validate_digest, identifier, revision_number)
 from .paths import ProjectPaths
@@ -76,14 +77,18 @@ class BootMismatch(RevisionConflict):
     """This owner/readback belongs to a boot that is not current in the ledger."""
 
 
-def _body(payload: dict, schema_version: int = 1) -> dict:
+def _body(payload: dict, schema_version: int = 1, mission_assets=None) -> dict:
     if type(schema_version) is not int or schema_version not in (1, 2):
         raise ValueError("Unsupported fleet-plan projection schema")
     if not isinstance(payload, dict) or set(payload) != {"fleet", "swarm", "origin"}:
         raise ValueError("A fleet plan requires fleet, swarm and explicit origin")
     normalized = validate_configuration(payload["fleet"], payload["swarm"], payload["origin"],
                                         schema_version=schema_version)
-    return {"schema_version": schema_version, "data": normalized}
+    result = {"schema_version": schema_version, "data": normalized}
+    if mission_assets is not None:
+        manifest = MissionAssets.model_validate(mission_assets)
+        result['mission_assets'] = manifest.model_dump()
+    return result
 
 
 def projection_digest(payload: dict, *, schema_version: int = 1) -> str:
@@ -117,6 +122,21 @@ class FleetPlanProjection(_CachePairing):
     payload: dict
     digest: str
     source_catalog_digest: str | None = None
+    mission_assets: MissionAssets | None = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def explicit_manifest(cls, value):
+        if isinstance(value, dict) and 'mission_assets' in value and value['mission_assets'] is None:
+            raise ValueError('Omit legacy mission_assets or provide an explicit manifest')
+        return value
+
+    @model_serializer(mode='wrap')
+    def legacy_wire(self, handler):
+        result = handler(self)
+        if self.mission_assets is None:
+            result.pop('mission_assets', None)
+        return result
 
     @field_validator("digest", "source_catalog_digest")
     @classmethod
@@ -125,11 +145,14 @@ class FleetPlanProjection(_CachePairing):
 
     @model_validator(mode="after")
     def complete_canonical_projection(self):
-        body = _body(self.payload, self.schema_version)
+        body = _body(self.payload, self.schema_version, self.mission_assets)
         if canonical_bytes(body["data"]) != canonical_bytes(self.payload):
             raise ValueError("Projection payload must already be in canonical typed form")
         if not any(row["hw_id"] == self.hw_id for row in self.payload["fleet"]):
             raise ValueError("Projection receiver hardware ID must be in the assigned fleet")
+        if self.mission_assets is not None:
+            own = next(row for row in self.payload['fleet'] if row['hw_id'] == self.hw_id)
+            self.mission_assets.require_receiver(hw_id=self.hw_id, pos_id=own['pos_id'])
         expected = hashlib.sha256(canonical_bytes(body)).hexdigest()
         if not hmac.compare_digest(expected, self.digest):
             raise ValueError("Projection digest does not match the canonical configuration")
@@ -140,15 +163,16 @@ def build_projection(*, deployment_id: str, project_id: str, device_uuid: str,
                      incarnation: str, hw_id: int, runtime_mode: Literal["real", "sitl"],
                      revision: int, payload: dict,
                      schema_version: int = 1,
-                     source_catalog_digest: str | None = None) -> FleetPlanProjection:
+                     source_catalog_digest: str | None = None, mission_assets=None) -> FleetPlanProjection:
     """Normalize a typed plan without I/O; this does not authorize its sender."""
-    body = _body(payload, schema_version)
+    body = _body(payload, schema_version, mission_assets)
     return FleetPlanProjection(
         deployment_id=deployment_id, project_id=project_id, device_uuid=device_uuid,
         incarnation=incarnation, hw_id=hw_id, runtime_mode=runtime_mode,
         revision=revision, schema_version=schema_version,
         payload=body["data"], digest=hashlib.sha256(canonical_bytes(body)).hexdigest(),
         source_catalog_digest=source_catalog_digest,
+        **({'mission_assets': body['mission_assets']} if mission_assets is not None else {}),
     )
 
 
@@ -248,6 +272,21 @@ class NodeConfigCache:
             journal_pragma = "PRAGMA journal_mode=DELETE" if create else "PRAGMA journal_mode"
             if self._db.execute(journal_pragma).fetchone()[0] != "delete":
                 raise RuntimeError("Node cache requires DELETE journal mode")
+            self.assets = AssetStore(paths.assets, create=create)
+            basis = None
+            selected = None
+            if version == SCHEMA_VERSION:
+                with self._transaction(write=False):
+                    previous = self._db.execute('SELECT * FROM cache_context WHERE singleton=1').fetchone()
+                    if previous is None:
+                        raise SchemaVersionError('Node cache pairing record is missing')
+                    self._check_scope(dict(previous))
+                    basis = dict(previous)
+                    if previous['selected_revision'] is not None:
+                        selected = self._projection(previous['selected_revision'])
+                # Verify outside the SQLite transaction, before claiming the boot.
+                if selected is not None and selected.mission_assets is not None:
+                    selected.mission_assets.verify_objects(self.assets)
             with self._transaction():
                 version = self._db.execute("PRAGMA user_version").fetchone()[0]
                 new_database = version == 0
@@ -271,13 +310,14 @@ class NodeConfigCache:
                         {**self._scope, "boot_id": self.boot_id})
                 else:
                     self._check_scope(dict(context))
+                    if basis is not None and dict(context) != basis:
+                        raise RevisionConflict('Installed node cache changed during reopen verification')
                     if context["boot_id"] != self.boot_id:
                         self._db.execute(
                             "UPDATE cache_context SET boot_id=?, boot_generation=boot_generation+1 WHERE singleton=1",
                             (self.boot_id,))
                 self._boot_generation = self._db.execute(
                     "SELECT boot_generation FROM cache_context WHERE singleton=1").fetchone()[0]
-                self.assets = AssetStore(paths.assets, create=create)
             self._identity.require_current()
         except BaseException:
             self._db.close()
@@ -362,9 +402,12 @@ class NodeConfigCache:
         self._check_scope(projection.model_dump())
         with self._transaction(write=False):
             retry = self._stage_retry(projection)
-            if retry is not None:
-                return retry
-        encoded = canonical_bytes(_body(projection.payload, projection.schema_version))
+        if projection.mission_assets is not None:
+            projection.mission_assets.verify_objects(self.assets)
+        if retry is not None:
+            with self._transaction(write=False):
+                return self._stage_retry(projection)
+        encoded = canonical_bytes(_body(projection.payload, projection.schema_version, projection.mission_assets))
         stored = self.assets.put(encoded, max_bytes=MAX_PAYLOAD_BYTES)
         if not hmac.compare_digest(stored.sha256, projection.digest):
             raise ValueError("Stored projection differs from the validated configuration")
@@ -386,12 +429,13 @@ class NodeConfigCache:
         if len(encoded) > MAX_PAYLOAD_BYTES:
             raise ValueError("Stored projection exceeds its byte limit")
         body = json.loads(encoded)
-        if (not isinstance(body, dict) or set(body) != {"schema_version", "data"}
+        if (not isinstance(body, dict) or set(body) not in ({"schema_version", "data"}, {"schema_version", "data", "mission_assets"})
                 or canonical_bytes(body) != encoded):
             raise ValueError("Stored fleet-plan projection is not a canonical schema envelope")
         return FleetPlanProjection(**self._scope, revision=revision, digest=row["digest"],
                                    schema_version=body["schema_version"], payload=body["data"],
-                                   source_catalog_digest=row["source_catalog_digest"])
+                                   source_catalog_digest=row["source_catalog_digest"],
+                                   **({'mission_assets': body['mission_assets']} if 'mission_assets' in body else {}))
 
     def get_staged(self, revision: int) -> FleetPlanProjection:
         with self._transaction(write=False):
@@ -408,6 +452,11 @@ class NodeConfigCache:
         validate_digest(digest)
         if expected_selected_revision is not None:
             revision_number(expected_selected_revision)
+        candidate = self.get_staged(revision)
+        if not hmac.compare_digest(candidate.digest, digest):
+            raise RevisionConflict('Selected digest does not match the staged revision')
+        if candidate.mission_assets is not None:
+            candidate.mission_assets.verify_objects(self.assets)
         with self._transaction():
             context = self._context()
             projection = self._projection(revision)
@@ -434,6 +483,13 @@ class NodeConfigCache:
             context = self._context()
             revision = context["selected_revision"]
             return self._projection(revision) if revision is not None else None
+
+    def verify_selected_assets(self):
+        """Explicit lifecycle check; status loads only the small manifest."""
+        selected = self.load_selected()
+        if selected is not None and selected.mission_assets is not None:
+            selected.mission_assets.verify_objects(self.assets)
+        return selected
 
     def record_readback(self, revision: int, digest: str, *, boot_id: str,
                         consumer: str, phase: Literal["applied", "verified"]) -> dict:

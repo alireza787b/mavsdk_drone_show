@@ -34,7 +34,7 @@ class CompanionRuntime:
             self._entered = True
         try:
             paths, identity, process_boot_id = self._inputs
-            self._pull = CompanionConfigurationPull(paths, identity=identity, process_boot_id=process_boot_id)
+            self._pull = await CompanionConfigurationPull.create(paths, identity=identity, process_boot_id=process_boot_id)
             self.heartbeat = HeartbeatSender(identity=self._pull.identity.model_dump())
             self.heartbeat.start()
         except BaseException:

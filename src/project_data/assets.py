@@ -141,13 +141,17 @@ class AssetStore:
                 raise AssetError("Asset root identity changed") from exc
 
     @staticmethod
-    def _verify_handle(handle: BinaryIO, digest: str) -> AssetInfo:
+    def _verify_handle(handle: BinaryIO, digest: str, expected_size: int | None = None) -> AssetInfo:
         before = os.fstat(handle.fileno())
+        if expected_size is not None and before.st_size != expected_size:
+            raise AssetCorruptionError('Asset length differs from its declared size')
         checksum = hashlib.sha256()
         size = 0
-        while chunk := handle.read(_CHUNK_BYTES):
+        while chunk := handle.read(_CHUNK_BYTES if expected_size is None else min(_CHUNK_BYTES, expected_size + 1 - size)):
             checksum.update(chunk)
             size += len(chunk)
+            if expected_size is not None and size > expected_size:
+                raise AssetCorruptionError('Asset grew beyond its declared size')
         after = os.fstat(handle.fileno())
         if (
             checksum.hexdigest() != digest
@@ -172,24 +176,26 @@ class AssetStore:
             os.close(descriptor)
             raise
 
-    def open(self, digest: str) -> BinaryIO:
+    def open(self, digest: str, *, expected_size: int | None = None) -> BinaryIO:
         """Return a verified binary reader at offset zero; caller closes it."""
         _validate_digest(digest)
+        if expected_size is not None and (type(expected_size) is not int or expected_size < 0):
+            raise AssetError('Expected asset size must be a nonnegative integer')
         handle = None
         try:
             with self._root() as root_fd, _directory(root_fd, "objects", private=True) as objects_fd:
                 with _directory(objects_fd, digest[:2], private=True) as shard_fd:
                     handle = self._open_object(shard_fd, digest)
-                    self._verify_handle(handle, digest)
+                    self._verify_handle(handle, digest, expected_size)
         except BaseException:
             if handle is not None:
                 handle.close()
             raise
         return handle
 
-    def verify(self, digest: str) -> AssetInfo:
+    def verify(self, digest: str, *, expected_size: int | None = None) -> AssetInfo:
         """Hash a stored object, rejecting missing, unsafe or corrupt objects."""
-        with self.open(digest) as handle:
+        with self.open(digest, **({'expected_size': expected_size} if expected_size is not None else {})) as handle:
             return AssetInfo(sha256=digest, size_bytes=os.fstat(handle.fileno()).st_size)
 
     def size(self, digest: str) -> int:

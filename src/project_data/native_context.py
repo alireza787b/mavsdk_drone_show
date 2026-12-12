@@ -52,6 +52,27 @@ class SelectedNativeContext:
     def payload(self) -> dict:
         return deepcopy(self._projection.payload)
 
+    def mission_asset(self, role: str) -> dict | None:
+        """A detached descriptor, not evidence that the object is available."""
+        manifest = self._projection.mission_assets
+        asset = manifest.assets.get(role) if manifest is not None else None
+        return asset.model_dump() if asset is not None else None
+
+    def open_mission_asset(self, store, role: str):
+        """Verify actual bytes when a consumer opens its pinned input."""
+        asset = self.mission_asset(role)
+        if asset is None:
+            raise LookupError('No selected mission asset for this role')
+        stream = store.open(asset['sha256'], expected_size=asset['size_bytes'])
+        try:
+            import os
+            if os.fstat(stream.fileno()).st_size != asset['size_bytes']:
+                raise ValueError('Selected mission asset length differs from manifest')
+            return stream
+        except BaseException:
+            stream.close()
+            raise
+
     def fleet_entry(self, hw_id: int | None = None) -> dict:
         wanted = self.hw_id if hw_id is None else hw_id
         if type(wanted) is not int or wanted <= 0:

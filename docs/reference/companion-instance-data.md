@@ -163,6 +163,48 @@ entry; normal service startup is still legacy until remaining executor/assets
 and end-to-end admission checks are complete. Replacing the installed identity
 invalidates the managed owner instead of retargeting it to a peer.
 
+## Mission asset manifest and cache
+
+An optional versioned `mission_assets` manifest binds the four CSV input roles
+to object SHA-256, byte length, source revision/generation and typed selector.
+Standard Show selects by fleet position ID; Swarm Trajectory selects by hardware
+ID. Custom Show and Hover are shared inputs without an aircraft selector. Source
+revision strings retain existing content hashes and trajectory session IDs.
+There are no caller-controlled filenames or paths in the manifest.
+
+Legacy projections omit this field and retain their exact prior bytes/digest.
+A present empty manifest explicitly contains no mission assets. Explicit null
+is rejected. For a populated manifest, the content digest includes the manifest
+alongside the existing fleet schema/data; changing a package reference changes
+the input identity even if the fleet is unchanged. No node database migration or
+second object store is introduced.
+
+The cache verifies all required object hashes and lengths before staging,
+including an exact stage retry, and before selection or installed-cache reopen.
+Reopen verifies outside the SQLite transaction before claiming a new boot;
+the context is checked again when that claim commits. Failed verification does
+not retire the previous owner. Declared size is checked on the actual object
+handle before hashing, and reads stay bounded if a corrupt file grows.
+Routine status reads validate the small manifest without hashing large CSVs.
+`verify_selected_assets()` is an explicit blocking lifecycle check; callers
+must keep bulk verification outside active event loops/control work. A native
+context exposes detached descriptors. Its `open_mission_asset()` verifies the
+actual object when a consumer opens it; a descriptor alone proves no available
+or applied bytes.
+
+Async startup uses `await CompanionConfigurationPull.create(…)`; it performs
+reopen verification on a worker and closes a returned owner if the awaiting
+task was canceled. Direct synchronous construction remains available for
+non-async tools. Cancellation cannot leave an abandoned ownership lock.
+
+This is the local manifest/cache foundation. Station installed-package snapshot,
+package-only generation changes, receiver-authorized object streaming and native
+download/consumer integration are the following work. Until those owners are
+connected, the native machine client rejects a populated network manifest for
+review before creating a pairing or stage. The station still publishes the
+qualified fleet-only form. Do not report this foundation as working asset delivery
+or enable managed show executors based on it.
+
 ## Remaining integration
 
 ### Implemented receiver delivery boundary

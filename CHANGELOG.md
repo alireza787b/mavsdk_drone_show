@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Add typed optional mission-asset manifests and complete-object checks to the
+  existing companion cache, preserving legacy wire bytes and SQLite schema.
+  Keep status metadata reads separate from bulk integrity verification. Station
+  publication, streaming and executor activation remain pending integration.
+
 - Compose managed companion presence and configuration pulling in one explicit
   startup lifecycle. Keep selected versus constructed inputs distinct, preserve
   pinned readers across reconnects, and reuse that record/sender in the local

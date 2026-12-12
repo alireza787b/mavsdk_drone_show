@@ -35,6 +35,22 @@ class _InstalledIdentity(EndpointIdentity):
 
 
 class CompanionConfigurationPull:
+    @classmethod
+    async def create(cls, paths, *, identity, process_boot_id):
+        """Reopen/verify potentially large assets off the caller's asyncio loop."""
+        task = asyncio.create_task(asyncio.to_thread(cls, paths, identity=identity, process_boot_id=process_boot_id))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # A canceled to_thread await cannot abandon an acquired file lock.
+            try:
+                instance = await task
+            except Exception:
+                pass
+            else:
+                await instance.aclose()
+            raise
+
     def __init__(self, paths, *, identity: dict, process_boot_id: str):
         self._identity = _InstalledIdentity.model_validate({
             "node_uuid": identity.get("node_uuid"), "hw_id": str(identity.get("hw_id")),
@@ -178,6 +194,10 @@ class CompanionConfigurationPull:
         expected_tag = f'"configuration:{value["intent_id"]}"'
         if response.headers.get("ETag") not in (None, expected_tag):
             return "invalid_response"
+        # Object streaming and station package generation binding are the next
+        # integration. Never create a first pairing for an incomplete bundle.
+        if projection.mission_assets is not None and projection.mission_assets.assets:
+            return "review_required"
         with self._lock:
             self._require_owner()
             return self._install(projection, expected_tag if response.headers.get("ETag") else None)
