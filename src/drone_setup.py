@@ -2590,13 +2590,14 @@ class DroneSetup:
         real_trigger_time = self._prepare_mission_start("Custom Drone Show")
 
         main_offboard_executer = getattr(self.params, 'main_offboard_executer', None)
-        custom_csv_file_name = getattr(self.params, 'custom_csv_file_name', None)
+        managed = isinstance(getattr(self.drone_config, 'native_context', None), SelectedNativeContext)
+        custom_csv_file_name = None if managed else getattr(self.params, 'custom_csv_file_name', None)
 
         if not main_offboard_executer:
             logger.error("No 'main_offboard_executer' specified for custom drone show.")
             return await self._fail_pending_command("No executer script specified.")
 
-        if not custom_csv_file_name:
+        if not managed and not custom_csv_file_name:
             logger.error("No custom CSV file specified for Custom Drone Show.")
             return await self._fail_pending_command("No custom CSV file specified.")
 
@@ -2620,13 +2621,14 @@ class DroneSetup:
         real_trigger_time = self._prepare_mission_start("Automated Hover Flight")
 
         main_offboard_executer = getattr(self.params, 'main_offboard_executer', None)
-        hover_test_csv_file_name = getattr(self.params, 'hover_test_csv_file_name', None)
+        managed = isinstance(getattr(self.drone_config, 'native_context', None), SelectedNativeContext)
+        hover_test_csv_file_name = None if managed else getattr(self.params, 'hover_test_csv_file_name', None)
 
         if not main_offboard_executer:
             logger.error("No 'main_offboard_executer' specified for hover test.")
             return await self._fail_pending_command("No executer script specified.")
 
-        if not hover_test_csv_file_name:
+        if not managed and not hover_test_csv_file_name:
             logger.error("No trajectory CSV file is configured for Automated Hover Flight.")
             return await self._fail_pending_command("No hover test CSV file specified.")
 

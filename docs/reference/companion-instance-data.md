@@ -80,10 +80,39 @@ new grant. Existing fleet-only intent bytes remain readable after the additive
 catalog upgrade. Two unreviewed installation pointers retain the legacy form;
 a partly reviewed pair requires coherent installation review.
 
-Standard/Custom reader integration is described below. Hover and Swarm
-Trajectory source ownership and executor acceptance remain separate work.
+Standard/Custom reader integration is described below. Hover now has the
+mode-local catalog selection described next. Swarm Trajectory source ownership
+and end-to-end flight acceptance remain separate work.
 These are internal component boundaries; normal Save/enrollment publication and
 the default managed service entry remain pending integration.
+
+## Installed Hover input
+
+`hover_installation` reuses the catalog's current/previous/revision selection
+pattern and its existing object store. Schema 13 adds one initially unreviewed
+row per mode; upgrading an existing catalog does not select a checkout file.
+Fresh initialization validates the release Hover fixture and stores its exact
+bytes before publishing the new mode directory. Installer reruns and project
+restores preserve existing installed choices.
+
+An existing installation imports its effective legacy CSV through the station
+maintenance review/apply operation. It validates complete bounded CSV bytes,
+source identity and station scope before publication, stages objects outside
+SQLite, and rechecks selection/source/object metadata in the publishing
+transaction. A matching lost-response retry verifies the same source/object and
+returns the current generation without advancing it. A different concurrent
+selection requires a new review. Rollback retains objects and advances generation.
+A private station backup carries both catalog and current/previous objects;
+a portable project ZIP does not silently activate a private station Hover override.
+
+Once reviewed, Hover participates in the same assignment source pin, authenticated
+object transfer and managed show reader. Its source revision is the complete CSV
+hash, source generation is the station revision, and its selector is null. A
+Hover-only station can publish with both show selections unreviewed. A partly
+reviewed Standard/Custom pair still requires coherent review. Until Hover is
+reviewed, existing source digests and fleet-only behavior remain unchanged.
+Managed Custom/Hover command handlers use their admitted objects, not a legacy
+filename parameter. [Capture/restore commands](../guides/station-recovery.md#recover-installed-hover).
 
 ## Native pull owner
 
@@ -286,7 +315,7 @@ legacy behavior. This standalone reader is for separate processes, not a second
 reader connection inside the live cache-owner process.
 
 These are local reader boundaries, not flight qualification or automatic service
-activation. Hover/Swarm Trajectory sources, QuickScout, normal Save/enrollment
+activation. Swarm Trajectory sources, QuickScout, normal Save/enrollment
 publication and default managed startup remain pending.
 
 ## Remaining integration

@@ -16,6 +16,7 @@ def downgrade_fixture(service):
     path = service.catalog.path
     service.catalog.close()
     with sqlite3.connect(path) as db:
+        db.execute('DROP TABLE station_hover')
         db.execute('ALTER TABLE configuration_assignments DROP COLUMN mission_source_digest')
         db.execute('PRAGMA user_version=11')
     return path

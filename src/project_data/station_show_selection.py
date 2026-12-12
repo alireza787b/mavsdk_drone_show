@@ -1,4 +1,4 @@
-"""Catalog pointers and review guards shared by the station's two show formats."""
+"""Catalog pointers and review guards shared by installed station mission inputs."""
 from dataclasses import dataclass
 import hashlib
 import json

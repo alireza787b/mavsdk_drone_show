@@ -9,6 +9,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Keep installed Hover data in a per-mode catalog selection and the existing
+  external object store. Fresh initialization validates and seeds the release
+  fixture; existing stations use reviewed import and rollback. Include reviewed
+  Hover in receiver assignments and remove managed Custom/Hover dependence on
+  legacy CSV filename parameters.
+
 - Read selected Standard/Custom Show inputs from verified external objects before
   runtime entry. Preserve launch slots and origin from one admitted projection,
   validate the complete CSV, require paired supervised descriptors and fence

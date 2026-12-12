@@ -1,5 +1,5 @@
 {
-  "chunk_count": 950,
+  "chunk_count": 951,
   "chunks": [
     {
       "audience": "developer",
@@ -7003,9 +7003,28 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
+      "content_hash": "d7557f715f8a019576020694109a6d3e4f97cd45909622bc6ddbeace37062bb7",
+      "heading": "Recover installed Hover",
+      "id": "mds.station_recovery:005-01-recover-installed-hover",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/station-recovery.md",
+      "resource_id": "mds.station_recovery",
+      "route_hint": null,
+      "summary": "Back up and verify station-owned project data, enrolled identities, access, settings assignments and retained ULogs.",
+      "tags": [
+        "project",
+        "recovery"
+      ],
+      "text": "### Recover installed Hover\n\nFresh managed stations receive the release Hover path outside Git. Existing\nstations keep their current state until its effective CSV is reviewed. Before\nreplacing an older checkout, preserve its actual Hover file, including any\n`hover_test_csv_file_name` override. Compare private per-aircraft overrides before\nchoosing a shared station copy. Run these commands as the station service account\nfrom the qualified software checkout, with `ROOT` set to the external data root\nand `MODE` to `real` or `sitl`.\n\n```bash\nvenv/bin/python tools/mds_station_data.py hover --mode \"$MODE\" --data-root \"$ROOT\"\nvenv/bin/python tools/mds_station_data.py hover --mode \"$MODE\" --data-root \"$ROOT\" \\\n --source /absolute/path/to/the-existing-hover.csv > /private/hover-review.json\n```\n\nRead that JSON review and check the source filename and complete hash, then\ninstall exactly that file. Keep the original file for a software downgrade.\n\n```bash\nvenv/bin/python tools/mds_station_data.py hover --mode \"$MODE\" --data-root \"$ROOT\" \\\n --apply-review /private/hover-review.json\n```\n\nThe report shows current/previous objects, revision and `station_revision`.\nA retry returns the verified current selection without another revision. If the\nsource or a different selection changed, review again. To restore the previous\ncopy, inspect the current report, put its `station_revision` into `TOKEN`, and run:\n\n```bash\nvenv/bin/python tools/mds_station_data.py hover --mode \"$MODE\" --data-root \"$ROOT\" \\\n --rollback \"$TOKEN\"\n```\n\nThe private station backup includes the mode catalog and the entire asset root,\nincluding both Hover objects. Restore those together. Project ZIP restore\npreserves an existing station's installed Hover choice; a new station uses the\nrelease default. For downgrade across schema 13, recover the matching older\nrelease and its pre-upgrade station snapshot.",
+      "title": "Recover a ground station"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "content_hash": "e08c3fb2f24432cf903b2d9f45ceecaff12ce0400926587022a6e4b458b0de4e",
       "heading": "Recover space from older show installations",
-      "id": "mds.station_recovery:005-01-recover-space-from-older-show-installations",
+      "id": "mds.station_recovery:006-01-recover-space-from-older-show-installations",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
@@ -7024,7 +7043,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "content_hash": "eb0f3d67c44ea7d55f7a6d8fbde6a5719f45e1a9253593609eea6bb4e3c2171f",
       "heading": "Restore and verify",
-      "id": "mds.station_recovery:006-01-restore-and-verify",
+      "id": "mds.station_recovery:007-01-restore-and-verify",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
@@ -7043,7 +7062,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "content_hash": "3359a7cbf93432e6238357002bb7250b3323fd91ffa0184d61cd485fe93e070a",
       "heading": "Restore and verify",
-      "id": "mds.station_recovery:006-02-restore-and-verify",
+      "id": "mds.station_recovery:007-02-restore-and-verify",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
@@ -18878,8 +18897,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
-      "chunk_count": 8,
-      "content_hash": "b690f1fac57772c3e13d1227d6930d19134d886e83faae77fa84f69437a89da8",
+      "chunk_count": 9,
+      "content_hash": "06c9aa74b3491211de5470360519b9da4dd2180e9202aafa6d11abb5950e6996",
       "id": "mds.station_recovery",
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",

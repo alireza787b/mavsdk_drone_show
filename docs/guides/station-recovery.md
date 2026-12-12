@@ -49,6 +49,46 @@ For standard Skybrush shows, include `assets/station-skybrush-show/` under the s
 
 With the replacement offline, open **Design / Setup → Station copy** in each show workspace. Compare the installed filename, slot count where applicable, and time. Open **Operate** and check a known plot. If a selected package fails verification, stop the GCS and recover the verified catalog and assets together. For a software downgrade across a catalog schema upgrade, restore the older release’s pre-upgrade station snapshot.
 
+### Recover installed Hover
+
+Fresh managed stations receive the release Hover path outside Git. Existing
+stations keep their current state until its effective CSV is reviewed. Before
+replacing an older checkout, preserve its actual Hover file, including any
+`hover_test_csv_file_name` override. Compare private per-aircraft overrides before
+choosing a shared station copy. Run these commands as the station service account
+from the qualified software checkout, with `ROOT` set to the external data root
+and `MODE` to `real` or `sitl`.
+
+```bash
+venv/bin/python tools/mds_station_data.py hover --mode "$MODE" --data-root "$ROOT"
+venv/bin/python tools/mds_station_data.py hover --mode "$MODE" --data-root "$ROOT" \
+  --source /absolute/path/to/the-existing-hover.csv > /private/hover-review.json
+```
+
+Read that JSON review and check the source filename and complete hash, then
+install exactly that file. Keep the original file for a software downgrade.
+
+```bash
+venv/bin/python tools/mds_station_data.py hover --mode "$MODE" --data-root "$ROOT" \
+  --apply-review /private/hover-review.json
+```
+
+The report shows current/previous objects, revision and `station_revision`.
+A retry returns the verified current selection without another revision. If the
+source or a different selection changed, review again. To restore the previous
+copy, inspect the current report, put its `station_revision` into `TOKEN`, and run:
+
+```bash
+venv/bin/python tools/mds_station_data.py hover --mode "$MODE" --data-root "$ROOT" \
+  --rollback "$TOKEN"
+```
+
+The private station backup includes the mode catalog and the entire asset root,
+including both Hover objects. Restore those together. Project ZIP restore
+preserves an existing station's installed Hover choice; a new station uses the
+release default. For downgrade across schema 13, recover the matching older
+release and its pre-upgrade station snapshot.
+
 ### Recover space from older show installations
 
 1. Stop all GCS instances and other processes using the mode’s files. Take and verify the private station backup described above. Run the following commands as the station service account. Set `ROOT` to its absolute MDS data root and `MODE` to `real` or `sitl`.

@@ -98,6 +98,7 @@ async def test_supervisor_passes_csv_and_selection_through_real_exec(selected, m
         monkeypatch.setattr('src.drone_setup.asyncio.create_subprocess_exec', AsyncMock(side_effect=NotImplementedError))
     async def monitor(*_args, **_kwargs): pass
     monkeypatch.setattr(setup, '_monitor_script_process', monitor)
+    monkeypatch.setattr(setup, '_report_execution_start_to_gcs', AsyncMock())
     result = await setup.execute_mission_script('drone_show.py', '--mission_type 1')
     assert result[0], result
     record = next(iter(setup.running_processes.values()))
@@ -227,3 +228,43 @@ async def test_mission_stream_is_closed_before_runtime_entry(selected, monkeypat
         assert len(kwargs['_managed_waypoints']) == 2
     monkeypatch.setattr(show, '_run_drone', execute)
     await show.run_drone(0, use_global_setpoints=True, auto_global_origin=False, mission_type=1)
+
+
+@pytest.mark.asyncio
+async def test_hover_uses_selected_shared_input_without_legacy_filename(selected, monkeypatch):
+    import drone_show as show
+    value = json.loads(selected._projection_bytes)
+    manifest = value['mission_assets']
+    manifest['assets']['hover'] = dict(manifest['assets']['custom_show'])
+    projection = build_projection(**SCOPE, revision=1, payload=value['payload'], mission_assets=manifest)
+    context = SelectedNativeContext.from_projection(projection, process_boot_id='hover-reader', hw_id=1, mode='sitl')
+    monkeypatch.setattr(show, 'NATIVE_CONTEXT', context)
+    execute = AsyncMock()
+    monkeypatch.setattr(show, '_run_drone', execute)
+    await show.run_drone(0, use_global_setpoints=False, mission_type=106)
+    points = execute.await_args.kwargs['_managed_waypoints']
+    assert tuple(points[0][1:4]) == (0.0, 0.0, 0.0)
+    assert len(points) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('mission,method,filename', [
+    (106, '_execute_hover_test', 'hover_test_csv_file_name'),
+    (3, '_execute_custom_drone_show', 'custom_csv_file_name'),
+])
+async def test_managed_handlers_do_not_require_legacy_csv_filename(selected, monkeypatch, mission, method, filename):
+    from src.drone_setup import DroneSetup
+    from src.drone_config import DroneConfig
+    from src.params import Params
+    config = DroneConfig(hw_id=1, native_context=selected)
+    config.mission = mission
+    setup = DroneSetup(Params(), config)
+    monkeypatch.setattr(setup.params, filename, None)
+    monkeypatch.setattr(setup, '_check_mission_conditions', lambda *args: True)
+    monkeypatch.setattr(setup, '_prepare_mission_start', lambda *args: 0)
+    launch = AsyncMock(return_value=(True, 'started'))
+    monkeypatch.setattr(setup, 'execute_mission_script', launch)
+    result = await getattr(setup, method)(0, 0)
+    assert result[0]
+    launch.assert_awaited_once()
+    assert '--custom_csv' not in str(launch.await_args)

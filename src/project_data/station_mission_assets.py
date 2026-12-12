@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 
 from . import custom_show_installation as custom, show_installation as standard
+from . import hover_installation as hover
 from .assets import AssetInfo
 from .contracts import RevisionConflict, canonical_bytes, revision_number
 from .custom_show_schema import MAX_CUSTOM_SHOW_BYTES
@@ -25,13 +26,20 @@ from .storage_identity import DirectoryIdentity
 
 
 def _selections(service):
-    return standard._selection(service.catalog), custom._selection(service.catalog)
+    return standard._selection(service.catalog), custom._selection(service.catalog), hover.selection(service.catalog)
 
 
 def _selection_digest(stations):
-    return hashlib.sha256(canonical_bytes(
-        {'mission_assets_version': CURRENT_MISSION_ASSETS_VERSION,
-         'selections': [[station.revision, station.current] for station in stations]})).hexdigest()
+    value = {'mission_assets_version': CURRENT_MISSION_ASSETS_VERSION,
+             'selections': [[station.revision, station.current] for station in stations[:2]]}
+    if stations[2].revision:
+        value['hover'] = [stations[2].revision, stations[2].current]
+    return hashlib.sha256(canonical_bytes(value)).hexdigest()
+
+
+def _require_reviewed_pair(stations):
+    if any(not station.revision for station in stations[:2]) and any(station.revision for station in stations[:2]):
+        raise RevisionConflict('Review both station show installations before preparing mission delivery.')
 
 
 def installed_show_selection_digest(service) -> str | None:
@@ -42,8 +50,7 @@ def installed_show_selection_digest(service) -> str | None:
         stations = _selections(service)
         if all(not station.revision for station in stations):
             return None
-        if any(not station.revision for station in stations):
-            raise RevisionConflict('Review both station show installations before preparing mission delivery.')
+        _require_reviewed_pair(stations)
         return _selection_digest(stations)
 
 
@@ -74,7 +81,7 @@ def _show_starts(directory, inventory):
 
 @dataclass(frozen=True)
 class InstalledShowSnapshot:
-    _tokens: tuple[str, str]
+    _tokens: tuple[str, ...]
     _encoded_manifest: bytes
     _asset_identity: DirectoryIdentity
     _object_versions: tuple[tuple[str, tuple[int, ...]], ...]
@@ -115,7 +122,7 @@ def _copy(service, directory, relative, checksum, limit):
 
 
 def snapshot_installed_shows(service, *, hw_id: int, pos_id: int) -> InstalledShowSnapshot:
-    """Pin installed Standard/Custom Show input; other mission roles are separate."""
+    """Pin installed show and Hover inputs; trajectory source ownership is separate."""
     revision_number(hw_id)
     revision_number(pos_id)
     with service.catalog._access():
@@ -124,7 +131,8 @@ def snapshot_installed_shows(service, *, hw_id: int, pos_id: int) -> InstalledSh
         with service.catalog._transaction(write=False):
             stations = _selections(service)
             tokens = tuple(station.token() for station in stations)
-    if any(not station.revision for station in stations):
+    _require_reviewed_pair(stations)
+    if all(not station.revision for station in stations):
         raise RevisionConflict('Review the station show installation before preparing mission delivery.')
 
     assets, versions, starts = {}, {}, {}
@@ -132,6 +140,8 @@ def snapshot_installed_shows(service, *, hw_id: int, pos_id: int) -> InstalledSh
         ('standard_show', stations[0], f'processed/Drone {pos_id}.csv', pos_id, MAX_SHOW_ASSET_BYTES),
         ('custom_show', stations[1], 'active.csv', None, MAX_CUSTOM_SHOW_BYTES),
     ):
+        if not station.revision:
+            continue
         module = standard if role == 'standard_show' else custom
         directory = module._verified_directory(service, station.current)
         if role == 'standard_show':
@@ -144,6 +154,10 @@ def snapshot_installed_shows(service, *, hw_id: int, pos_id: int) -> InstalledSh
             assets[role] = MissionAsset(sha256=stored.sha256, size_bytes=stored.size_bytes,
                 source_revision=hashlib.sha256(canonical_bytes(station.current)).hexdigest(),
                 source_generation=station.revision, selector=selector)
+    if stations[2].revision:
+        descriptor, version = hover.verified_descriptor(service, stations[2])
+        assets['hover'] = descriptor
+        versions[descriptor.sha256] = version
     manifest = MissionAssets(version=CURRENT_MISSION_ASSETS_VERSION, assets=assets, show_starts=starts)
     manifest.require_receiver(hw_id=hw_id, pos_id=pos_id)
     selection_digest = _selection_digest(stations)

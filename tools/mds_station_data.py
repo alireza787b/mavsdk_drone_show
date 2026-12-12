@@ -40,6 +40,7 @@ from src.smart_swarm_contract import SwarmMember
 from src.fleet_sidecar_store import DIRECTORY_KEY, FleetSidecarStore
 from tools.mds_sidecar_storage import prepare_sidecars, verify_sidecar_directory
 from tools.mds_project_transfer import COMMANDS as PROJECT_COMMANDS, add_project_commands, run_project_command
+from tools.mds_hover_input import add_hover_command, run_hover_command
 
 _DOMAINS = {"fleet": ("config", "drones"), "swarm": ("swarm", "assignments")}
 _ORIGIN = "data/origin.json"
@@ -297,7 +298,7 @@ def _station_report(paths, *, expected_backup=None):
     station = ActiveStationStore(paths.active_station, paths.mode, read_only=True)
     # This report only reads the workspace and project snapshot shared since v8.
     # The GCS owns the writable upgrade.
-    with closing(ProjectCatalog(paths.catalog, read_only=True, compatible_read_versions=(8, 9, 10, 11))) as catalog:
+    with closing(ProjectCatalog(paths.catalog, read_only=True, compatible_read_versions=(8, 9, 10, 11, 12))) as catalog:
         project = read_workspace(catalog)["project"]
         if project is None:
             raise ValueError("Existing station has no current project. Open Mission Config to review it.")
@@ -351,6 +352,8 @@ def initialize_station(paths: ProjectPaths, *, restore_bundle: Path | None = Non
             project_id = saved["project"]["project_id"]
             choose_workspace(service, project_id, expected_tag=read_workspace(catalog)["etag"],
                              candidate_etag=preview["candidate_etag"] if preview else None, actor="bootstrap")
+            from src.project_data.hover_installation import seed_stock
+            seed_stock(service)
 
             # Only the built-in simulation has a known local roster. A portable
             # backup supplies desired definitions, never physical enrollments.
@@ -452,6 +455,7 @@ def main(argv=None):
         sub.add_argument("--mode", choices=("sitl", "real"), required=True)
         sub.add_argument("--data-root", type=Path, help="override MDS_DATA_ROOT with an absolute external path")
     add_project_commands(commands)
+    add_hover_command(commands)
     args = parser.parse_args(argv)
     try:
         if args.command == "prepare-sidecars":
@@ -486,6 +490,9 @@ def main(argv=None):
             run_project_command(args, paths)
             return 0
         paths = ProjectPaths.resolve(code_root=CODE_ROOT, mode=args.mode, environ=env)
+        if args.command == 'hover':
+            print(json.dumps(run_hover_command(args, paths), indent=2, sort_keys=True))
+            return 0
         if args.command == "show-storage":
             report = review_show_storage(paths, reclaim=args.reclaim, services_stopped=args.services_stopped)
             print(json.dumps(report, indent=2, sort_keys=True))
