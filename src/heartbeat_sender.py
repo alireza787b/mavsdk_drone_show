@@ -12,7 +12,7 @@ from src.params import Params
 from src.drone_config import DroneConfig
 from src.gcs_auth_client import gcs_auth_headers, gcs_api_url, preserve_machine_auth
 from src.network_status import build_network_info
-from src.enrollment_endpoints import EndpointReport, InterfaceAddress
+from src.enrollment_endpoints import EndpointIdentity, EndpointReport, InterfaceAddress
 from src.settings.identity import load_node_identity
 from src.swarm_runtime_state import read_runtime_swarm_assignment
 
@@ -31,7 +31,17 @@ class HeartbeatSender:
     _gcs_connected = False
     _gcs_rejection_reason = None
 
-    def __init__(self, drone_config: DroneConfig):
+    def __init__(self, drone_config: DroneConfig | None = None, *, identity: dict | None = None):
+        if (drone_config is None) == (identity is None):
+            raise ValueError("Provide either running configuration or unassigned installed identity")
+        self._presence_identity = None
+        if identity is not None:
+            validated = EndpointIdentity.model_validate({
+                "node_uuid": identity.get("node_uuid"), "hw_id": str(identity.get("hw_id")),
+                "runtime_mode": identity.get("runtime_mode")})
+            if validated.runtime_mode != Params.runtime_mode:
+                raise ValueError("Presence identity differs from the running mode")
+            self._presence_identity = (validated.node_uuid, validated.hw_id, validated.runtime_mode)
         self.drone_config = drone_config
         self.interval = Params.heartbeat_interval
         self.gcs_ip = Params.GCS_IP  # Use centralized GCS IP from Params
@@ -87,18 +97,27 @@ class HeartbeatSender:
         """
         # API payloads use string IDs for backward compatibility across mixed
         # drone/GCS versions, even though local config stores hw_id as int.
-        hw_id = str(self.drone_config.hw_id)
-        pos_id = self.drone_config.pos_id
-        detected_pos_id = self.drone_config.detected_pos_id
+        if self._presence_identity is not None:
+            node_uuid, hw_id, runtime_mode = self._presence_identity
+            installed = load_node_identity() or {}
+            if (installed.get("node_uuid"), str(installed.get("hw_id")), installed.get("runtime_mode")) != (
+                    node_uuid, hw_id, runtime_mode) or runtime_mode != Params.runtime_mode:
+                raise ValueError("Installed identity changed; restart the presence owner")
+            # Zero is the existing unassigned wire sentinel, not a configured slot.
+            pos_id = detected_pos_id = 0
+        else:
+            hw_id = str(self.drone_config.hw_id)
+            pos_id = self.drone_config.pos_id
+            detected_pos_id = self.drone_config.detected_pos_id
 
         # Attempt to discover the Netbird IP that starts with "100."
         netbird_ip = self._get_netbird_ip()
-        if not netbird_ip:
+        if not netbird_ip and self.drone_config is not None:
             # Fallback to the IP from config if no netbird IP found
             netbird_ip = self.drone_config.config.get('ip', 'unknown')
 
         # Get comprehensive network info for heartbeat
-        assignment = read_runtime_swarm_assignment(active_only=True)
+        assignment = read_runtime_swarm_assignment(active_only=True) if self.drone_config is not None else None
         network_info = self._get_network_info()
         if assignment and str(assignment.get("hw_id")) == hw_id and assignment.get("session_id"):
             try:
@@ -106,7 +125,9 @@ class HeartbeatSender:
             except Exception:
                 logger.debug("Flight network observation could not be recorded", exc_info=True)
 
-        report = self._interface_report(hw_id, Params.runtime_mode, network_info)
+        report = (self._interface_report(hw_id, Params.runtime_mode, network_info, identity=installed)
+                  if self._presence_identity is not None
+                  else self._interface_report(hw_id, Params.runtime_mode, network_info))
         if report is not None:
             network_info = {**network_info, "enrollment_endpoints": report}
         data = {
@@ -168,8 +189,8 @@ class HeartbeatSender:
             logger.debug(f'Heartbeat still not accepted by GCS: hw_id={hw_id}, reason={reason}')
 
     @staticmethod
-    def _interface_report(hw_id, runtime_mode, network_info):
-        identity = load_node_identity() or {}
+    def _interface_report(hw_id, runtime_mode, network_info, *, identity=None):
+        identity = (load_node_identity() or {}) if identity is None else identity
         if (not identity.get("node_uuid") or str(identity.get("hw_id")).strip() != hw_id
                 or identity.get("runtime_mode") != runtime_mode):
             return None
@@ -188,7 +209,8 @@ class HeartbeatSender:
         try:
             installed = netifaces.interfaces()
         except (ValueError, OSError):
-            return None
+            # Keep UUID attribution even when no interface can be observed.
+            installed = []
         for interface in installed:
             if interface.startswith(("wt", "tun", "tap", "wg")):
                 devices[interface] = "vpn"

@@ -161,7 +161,7 @@ run_telemetry_thread = threading.Event()
 run_telemetry_thread.set()
 drones = {}
 params = Params()
-drone_config = DroneConfig(drones)
+drone_config = None
 drone_comms = None
 drone_setup = None
 heartbeat_sender = None
@@ -365,7 +365,10 @@ def main():
 
     Uses safe_init() wrapper for error handling and LED feedback during startup.
     """
-    global drone_comms, drone_setup, heartbeat_sender, _startup_state
+    global drone_config, drone_comms, drone_setup, heartbeat_sender, _startup_state
+
+    # Resolve runtime inputs at startup, never as an import-time file read.
+    drone_config = DroneConfig(drones)
 
     logger.info("=" * 60)
     logger.info("Starting the coordinator application...")

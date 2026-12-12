@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Let the existing companion heartbeat report unassigned presence from installed
+  identity without borrowing a shipped fleet position/address or stale flight
+  state. Defer coordinator fleet construction until startup; managed lifecycle
+  activation remains a separate local integration step.
+
 - Add the bounded native companion configuration-pull component. Keep verified
   external data available offline, separate selection from running readback,
   and preserve SQLite crash recovery and process ownership. Native heartbeat

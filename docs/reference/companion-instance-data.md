@@ -78,6 +78,20 @@ consumer readback.
 This client is a tested component. The running coordinator and normal
 Save/enrollment workflow are not yet connected to it.
 
+## Unassigned presence
+
+The existing `HeartbeatSender` also accepts an installed identity without a
+`DroneConfig`. This startup input reports the existing zero position sentinel
+and no configured address; only a measured NetBird address may populate the
+top-level IP. Its interface report uses the same validated identity snapshot.
+It does not load fleet files, consult stale swarm runtime state or imply FC
+readiness. Replacing the installed identity or mode invalidates that owner.
+
+Coordinator import no longer constructs a checkout-backed aircraft record.
+Legacy startup still constructs its normal record in `main`; the identity-only
+presence path is available for the managed lifecycle integration, not yet enabled
+by bootstrap. Runtime adoption remains the next task.
+
 ## Remaining integration
 
 ### Implemented receiver delivery boundary
