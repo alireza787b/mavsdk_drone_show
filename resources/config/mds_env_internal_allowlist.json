@@ -131,6 +131,12 @@
       "reason": "Inherited session-context file descriptor supplied by the mission supervisor, not a persisted setting."
     },
     {
+      "name": "MDS_PROJECT_DATA_CONTEXT_FD",
+      "domain": "runtime",
+      "scope": "process",
+      "reason": "Single-use inherited selected fleet input from the mission supervisor; never persist or expose as an operator setting."
+    },
+    {
       "name": "MDS_ACTION_RESULT",
       "domain": "runtime",
       "scope": "process",
