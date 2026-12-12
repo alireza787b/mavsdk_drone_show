@@ -3142,7 +3142,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "55497449f8d0a88e0fc77c9b0798a0e9fd74746c018d98d8f64147a7372ee819",
+      "content_hash": "18084b2676abe06dcd300c581a437e679e0e7208f645f816fa10ac41e44d8e17",
       "heading": "Enrollment Follow-Up",
       "id": "mds.init_setup:030-01-enrollment-follow-up",
       "links": [],
@@ -3156,7 +3156,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "## Enrollment Follow-Up\n\nBootstrap and candidate announce do not finish fleet enrollment on their own.\nThe announce payload includes the node's canonical `runtime_mode` from\n`/etc/mds/node_identity.json`, so a SITL node cannot pollute the REAL enrollment\nqueue and a REAL node cannot pollute the SITL queue.\n\nIn **Fleet Enrollment**, select the detected aircraft. **Link aircraft** uses an existing project definition. **Enroll aircraft** can create a definition for a new member of the current project. Use **Replace existing slot** for a spare airframe or **Recover existing node** when the same airframe returns with a rebuilt companion.\n\nReview one control address for this station. Current LAN and VPN IPv4 addresses appear by interface when a recent heartbeat reports the same companion UUID, hardware ID and runtime mode as its bootstrap announcement. When one option is clear, review it under **Control address** and use **Change** to pick another. Choose the interface reachable from the station. If the interface list is empty, you can choose the saved aircraft address or enter a custom address you have verified. Older companions can still show their single reported address. Inspect the saved station record and check the aircraft’s reported settings in Fleet Ops. [Mission Config and enrollment recovery](project-setup.md)\n\nEnrollment measures last contact on the station clock when it receives an accepted heartbeat. The timestamp of an interface observation is checked separately. A companion can be online while its interface list is stale. A returning companion can report a new IP while its enrolled control address stays the same.\n\nCheck the installation log:\n\n```bash\ncat /var/log/mds/mds_init.log\n```",
+      "text": "## Enrollment Follow-Up\n\nFor the local modernization candidate, enrollment and a successful Git update\ndo not yet prove that the companion received its database-backed fleet data.\nThe external cache and selected-reader contract have their own acceptance;\nautomatic delivery and runtime integration remain open.\n[Current implementation boundary](../reference/companion-instance-data.md).\n\nBootstrap and candidate announce do not finish fleet enrollment on their own.\nThe announce payload includes the node's canonical `runtime_mode` from\n`/etc/mds/node_identity.json`, so a SITL node cannot pollute the REAL enrollment\nqueue and a REAL node cannot pollute the SITL queue.\n\nIn **Fleet Enrollment**, select the detected aircraft. **Link aircraft** uses an existing project definition. **Enroll aircraft** can create a definition for a new member of the current project. Use **Replace existing slot** for a spare airframe or **Recover existing node** when the same airframe returns with a rebuilt companion.\n\nReview one control address for this station. Current LAN and VPN IPv4 addresses appear by interface when a recent heartbeat reports the same companion UUID, hardware ID and runtime mode as its bootstrap announcement. When one option is clear, review it under **Control address** and use **Change** to pick another. Choose the interface reachable from the station. If the interface list is empty, you can choose the saved aircraft address or enter a custom address you have verified. Older companions can still show their single reported address. Inspect the saved station record and check the aircraft’s reported settings in Fleet Ops. [Mission Config and enrollment recovery](project-setup.md)\n\nEnrollment measures last contact on the station clock when it receives an accepted heartbeat. The timestamp of an interface observation is checked separately. A companion can be online while its interface list is stale. A returning companion can report a new IP while its enrolled control address stays the same.\n\nCheck the installation log:\n\n```bash\ncat /var/log/mds/mds_init.log\n```",
       "title": "MDS init setup"
     },
     {
@@ -18797,7 +18797,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 47,
-      "content_hash": "ed6357c81d61d51fa681cef7a6c1ff9de530cbb57853a849f8481e9196f80e4d",
+      "content_hash": "545a3a29e8a4fa2daaa0a5d249c4817feb611bc113ae2139b333353a960ecf45",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
