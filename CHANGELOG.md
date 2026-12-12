@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Reconcile accepted companion configuration on authenticated reconnect using
+  applied station transport, formation and origin with portable project metadata.
+  Share the composer with admin review, fence stale conditional/object requests,
+  and retain project/credential scope during address recovery.
+
 - Bind receiver assignments to an optional effective station configuration digest
   while retaining saved project provenance. Verify immutable receiver data against
   that pin, preserve migrated legacy receipts and recheck mutable station inputs

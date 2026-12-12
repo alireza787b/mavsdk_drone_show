@@ -67,7 +67,8 @@ def review(api):
 def publish(api):
     baseline = review(api)
     return api.client.put(ADMIN_PATH, headers=headers(api.admin), json={
-        key: baseline[key] for key in ("target", "project_id", "resource_revision", "expected_generation", "mission_source_digest")})
+        key: baseline[key] for key in ("target", "project_id", "resource_revision", "expected_generation", "mission_source_digest",
+                                     "effective_configuration_digest")})
 
 
 def test_review_publish_and_fetch_use_real_identity_and_machine_credentials(api):
@@ -109,9 +110,7 @@ def test_admin_and_viewer_tokens_are_not_native_receiver_credentials(api):
     assert api.client.get(ADMIN_PATH, headers=headers(api.drone)).status_code == 403
 
 
-def test_unassigned_and_stale_review_are_truthful(api):
-    response = api.client.get(FETCH_PATH, params=api.query, headers=headers(api.drone))
-    assert response.status_code == 404
+def test_stale_review_cannot_create_an_assignment(api):
     data = review(api)
     data["target"]["node_uuid"] = "different-node"
     response = api.client.put(ADMIN_PATH, headers=headers(api.admin), json={
@@ -160,7 +159,8 @@ def test_installed_mission_review_fetch_and_conditional_receipts_are_bound(api, 
     assert stale.status_code == 409
     unchanged = api.client.get(FETCH_PATH, params=api.query,
         headers={**headers(api.drone), 'If-None-Match': fetched.headers['etag']})
-    assert unchanged.status_code == 304
+    assert unchanged.status_code == 200
+    assert unchanged.json()["projection"]["revision"] == 2
     second = publish(api)
     assert second.status_code == 200, second.text
     updated = api.client.get(FETCH_PATH, params=api.query,

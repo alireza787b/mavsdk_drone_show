@@ -1,4 +1,4 @@
-"""Administrative receiver review and read-only native configuration delivery."""
+"""Administrative receiver review and authenticated native configuration delivery."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -12,13 +12,13 @@ from starlette.responses import StreamingResponse
 
 from auth_runtime import require_admin_request
 from fleet_candidates import FleetCandidateConflictError
+from receiver_publication import (
+    current_publication, enrolled_receiver, prepare_publication, read_publication,
+)
 from api_routes.project_request_body import read_project_body
 from src.project_data.contracts import MAX_REVISION, RevisionConflict
-from src.project_data.deployments import DeploymentStore
 from src.project_data.node_cache import FleetPlanProjection
-from src.project_data.receiver_configuration import ReceiverConfigurationStore, ReceiverTarget
-from src.project_data.station_mission_assets import installed_show_selection_digest
-from src.project_data.workspace import selection
+from src.project_data.receiver_configuration import ReceiverTarget
 
 
 NATIVE_CONFIGURATION_ROUTE = "/api/v1/fleet/configuration"
@@ -57,6 +57,7 @@ class ConfigurationReview(BaseModel):
     resource_revision: int = Field(gt=0, le=MAX_REVISION)
     expected_generation: int | None = Field(ge=1, le=MAX_REVISION)
     mission_source_digest: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
+    effective_configuration_digest: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
 
 
 class ConfigurationReviewView(ConfigurationReview):
@@ -91,62 +92,39 @@ def _storage_errors():
                             headers={"Cache-Control": "no-store"}) from None
 
 
-def _service(deps):
-    if getattr(deps, "active_station_store", lambda: None)() is None:
-        raise RuntimeError("Configuration delivery requires the managed station snapshot")
-    service = deps.get_project_service(create=False)
-    if service is None:
-        raise LookupError("No station project")
-    return service
-
-
-def _target(candidate, configured, workspace_generation):
-    return ReceiverTarget(candidate_id=candidate.candidate_id, node_uuid=candidate.node_uuid,
-        hw_id=int(candidate.hw_id), runtime_mode=candidate.runtime_mode,
-        token_id=candidate.machine_token_id, endpoint=configured["ip"],
-        workspace_generation=workspace_generation)
-
-
 def _review(deps, hw_id, *, authenticated=False, save=None, actor=None):
-    service = _service(deps)
-    with deps.fleet_candidate_registry.enrolled_receiver(
-        str(hw_id), runtime_mode=deps.project_mode, load_config=deps.load_config,
-        require_unique_machine_principal=authenticated,
-    ) as (candidate, configured):
+    def receiver():
+        return enrolled_receiver(deps, hw_id, authenticated=authenticated)
+
+    with receiver() as inputs:
+        service = inputs[0]
         with service.catalog._transaction(write=False):
-            generation, project_id = selection(service.catalog)
-            if not project_id:
-                raise LookupError("No station project")
-            record = service.get_resource(project_id, "fleet-plan")
-            if record is None:
-                raise LookupError("No saved fleet")
-            target = _target(candidate, configured, generation)
-            head = DeploymentStore(service).current_configuration_in_transaction()
-            baseline = {"target": target.model_dump(), "project_id": project_id,
-                        "resource_revision": record["revision"],
-                        "expected_generation": head["generation"] if head else None,
-                        "mission_source_digest": installed_show_selection_digest(service)}
-        if save is not None:
-            if (save.target != target or save.project_id != project_id
-                    or save.resource_revision != record["revision"]):
-                raise RevisionConflict("Aircraft enrollment or project changed. Reload the current configuration.")
-            result = ReceiverConfigurationStore(service).prepare(
-                target=target, project_id=project_id, resource_revision=save.resource_revision,
-                expected_generation=save.expected_generation, actor=actor,
-                mission_source_digest=save.mission_source_digest)
-            return {**result, "operational_adoption": False}
-        return {**baseline, "operational_adoption": False}
+            basis = read_publication(*inputs)
+    if save is None:
+        return ConfigurationReviewView(
+            target=basis.target, project_id=basis.project_id, resource_revision=basis.resource_revision,
+            expected_generation=basis.expected_generation, mission_source_digest=basis.mission_source_digest,
+            effective_configuration_digest=basis.effective_digest)
+    # Existing clients may omit the new pin only when the effective data equals their saved plan.
+    expected_pin = save.effective_configuration_digest
+    if expected_pin is None and basis.effective_equals_project:
+        expected_pin = basis.effective_digest
+    if (
+        save.target, save.project_id, save.resource_revision, save.mission_source_digest, expected_pin
+    ) != (
+        basis.target, basis.project_id, basis.resource_revision, basis.mission_source_digest, basis.effective_digest
+    ):
+        raise RevisionConflict("Aircraft enrollment or station configuration changed. Reload the current review.")
+    result = prepare_publication(receiver, service, basis, actor=actor, expected_generation=save.expected_generation)
+    return {**result, "operational_adoption": False}
 
 
-def _fetch(deps, request, hw_id, node_uuid, runtime_mode):
+def _fetch(deps, request, hw_id, node_uuid, runtime_mode, *, publish_missing):
     if runtime_mode != deps.project_mode:
         raise HTTPException(403, "This receiver belongs to a different runtime mode.")
-    service = _service(deps)
     authenticated = _api_auth(request)
-    with deps.fleet_candidate_registry.enrolled_receiver(
-        str(hw_id), runtime_mode=runtime_mode, load_config=deps.load_config,
-        require_unique_machine_principal=authenticated,
-    ) as (candidate, configured):
+
+    def authorize(candidate):
         if candidate.node_uuid != node_uuid:
             raise HTTPException(403, "Receiver identity does not match enrollment.")
         if authenticated:
@@ -154,17 +132,9 @@ def _fetch(deps, request, hw_id, node_uuid, runtime_mode):
             if (context.get("kind") != "bearer" or "drone" not in context.get("scopes", ())
                     or (context.get("token") or {}).get("id") != candidate.machine_token_id):
                 raise HTTPException(403, "Use the API credential reviewed for this receiver.")
-        # Snapshot workspace and target under the catalog owner; current() fences
-        # a concurrent workspace change again before reading its retained intent.
-        with service.catalog._transaction(write=False):
-            generation, project_id = selection(service.catalog)
-            if not project_id:
-                raise LookupError("No station project")
-            target = _target(candidate, configured, generation)
-        result = ReceiverConfigurationStore(service).current(target)
-        if result is None:
-            raise LookupError("Awaiting a reviewed receiver assignment")
-        return result
+
+    return current_publication(deps, hw_id, authenticated=authenticated, authorize=authorize,
+                               publish_missing=publish_missing)
 
 
 def create_receiver_configuration_router(deps):
@@ -196,7 +166,7 @@ def create_receiver_configuration_router(deps):
             runtime_mode: Literal["real", "sitl"] = Query()):
         response.headers["Cache-Control"] = "no-store"
         with _storage_errors():
-            result = _fetch(deps, request, hw_id, node_uuid, runtime_mode)
+            result = _fetch(deps, request, hw_id, node_uuid, runtime_mode, publish_missing=True)
         tag = f'"configuration:{result["intent_id"]}"'
         response.headers["ETag"] = tag
         if request.headers.get("If-None-Match") == tag:
@@ -210,7 +180,7 @@ def create_receiver_configuration_router(deps):
             intent_id: str = Query(pattern=r'^[0-9a-f-]{36}$'),
             sha256: str = Query(pattern=r'^[0-9a-f]{64}$')):
         with _storage_errors():
-            result = _fetch(deps, request, hw_id, node_uuid, runtime_mode)
+            result = _fetch(deps, request, hw_id, node_uuid, runtime_mode, publish_missing=False)
             if result['intent_id'] != intent_id:
                 raise RevisionConflict('Receiver assignment changed. Fetch its current configuration.')
             projection = FleetPlanProjection.model_validate(result['projection'])
@@ -218,7 +188,7 @@ def create_receiver_configuration_router(deps):
                                if asset.sha256 == sha256), None) if projection.mission_assets else None
             if descriptor is None:
                 raise LookupError('Object is not in this receiver assignment')
-            stream = _service(deps).assets.open(sha256, expected_size=descriptor.size_bytes)
+            stream = deps.get_project_service(create=False).assets.open(sha256, expected_size=descriptor.size_bytes)
             try:
                 return _ObjectResponse(stream, descriptor)
             except BaseException:

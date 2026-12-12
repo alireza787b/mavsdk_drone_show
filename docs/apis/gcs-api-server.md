@@ -2850,6 +2850,39 @@ opaque handles.
 See [GCS Auth Guide](../guides/gcs-auth.md) for bootstrap flags, roles, token
 rotation, SSH recovery, and API-auth rollout guidance.
 
+### Companion configuration delivery
+
+`GET /api/v1/fleet/configuration?hw_id=…&node_uuid=…&runtime_mode=…`
+returns the accepted receiver's immutable configuration intent. Machine-auth
+installations require its reviewed, unique drone-scoped bearer credential.
+A matching `If-None-Match` returns 304 only while the project, effective station
+configuration, installed mission sources and receiver binding still match.
+A normal authenticated reconnect can finish publication after an interrupted
+save; it cannot enroll an aircraft or authorize a different project workspace.
+
+The effective configuration contains active station transport, applied formation
+and active origin, with saved callsign, color, notes and typed custom fields for
+matching project definitions. Empty applied formation/origin stay empty.
+Planned project connection changes do not replace the live connection.
+Per-position show and per-hardware trajectory objects use these effective IDs.
+The project revision/digest remain provenance in the existing assignment history.
+
+`GET /api/v1/fleet/configuration/object` accepts `intent_id` and `sha256` with the
+same receiver identity. It authorizes only an object in the current intent,
+streams its verified bytes, and never creates an assignment. A superseded intent
+returns 409; fetch configuration again before requesting its new objects.
+
+Admin `GET`/`PUT /api/v1/system/projects/current/configuration/receiver/{hw_id}`
+review and prepare through the same composer. PUT echoes the reviewed target,
+project/resource revision, expected assignment generation, mission-source digest
+and effective-configuration digest. A changed basis returns 409. Legacy callers
+may omit the effective digest only when applied data equal their saved plan.
+After a workspace restore/switch, retain explicit reviewed delivery authority;
+passive identity or credential observations cannot grant a new scope.
+
+Saved, published, selected on the companion and running are separate states.
+`operational_adoption: false` is not a consumer readback or mission-ready result.
+
 ### Fleet Enrollment Runtime Domains
 
 On an active SQLite station the queue advertises `decision_replay_supported`. The Accept and Recover POST bodies accept an optional UUID `request_id`. A matching retry returns the original decision. Reusing the UUID with another candidate, operation or payload returns HTTP 409. Look up a decision at `GET /api/v1/fleet/candidates/{candidate_id}/decisions/{request_id}`. A 200 identifies the recorded operation and its validation warnings. Only HTTP 404 with `detail.code = enrollment_decision_not_found` identifies a missing receipt for this candidate. Check the current candidate and project definition separately. Receipts cover the station decision, while project linking uses its own revision check. This workflow uses the existing single GCS registry writer per installation.

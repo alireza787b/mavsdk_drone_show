@@ -33,7 +33,7 @@ class ReceiverTarget(BaseModel):
     workspace_generation: int = Field(gt=0, le=MAX_REVISION)
 
 
-def _configuration_digest(envelope):
+def effective_configuration_digest(envelope):
     return hashlib.sha256(canonical_bytes(envelope)).hexdigest()
 
 
@@ -70,7 +70,7 @@ class ReceiverConfigurationStore:
         effective = None
         if (pin := assignment.get("effective_configuration_digest")) is not None:
             effective = {"schema_version": value.schema_version, "data": value.payload}
-            if _configuration_digest(effective) != pin:
+            if effective_configuration_digest(effective) != pin:
                 raise ValueError("Receiver projection differs from its pinned effective configuration")
             self._receiver_row(target, effective)
         # The immutable intent's object hash binds its receiver-specific manifest.
@@ -123,7 +123,7 @@ class ReceiverConfigurationStore:
             return
         # Acquire the station snapshot before the catalog transaction and hold it through commit.
         with recheck() as current:
-            if current is None or _configuration_digest(self._validate_effective_configuration(current)) != expected:
+            if current is None or effective_configuration_digest(self._validate_effective_configuration(current)) != expected:
                 raise RevisionConflict("Station effective configuration changed. Review again.")
             yield
 
@@ -141,7 +141,7 @@ class ReceiverConfigurationStore:
         effective_digest = None
         if effective_configuration is not None:
             effective_configuration = self._validate_effective_configuration(effective_configuration)
-            effective_digest = _configuration_digest(effective_configuration)
+            effective_digest = effective_configuration_digest(effective_configuration)
         elif recheck_effective_configuration is not None:
             raise ValueError("An effective configuration is required for a station recheck")
         with self.catalog._transaction(write=False):
@@ -196,28 +196,35 @@ class ReceiverConfigurationStore:
         target = ReceiverTarget.model_validate(target.model_dump())
         with self.catalog._transaction(write=False):
             assignment = self.deployments.current_configuration_in_transaction()
-            if assignment is None:
-                return None
-            self._workspace(target, assignment["project_id"])
-            # Renewing one receiver does not revoke another receiver's reviewed
-            # grant for the identical plan. A different plan never inherits it.
-            row = self.catalog._db.execute("""SELECT i.generation,i.project_id,i.resource_revision,i.resource_digest,
-                a.mission_source_digest,a.effective_configuration_digest FROM configuration_delivery_intents i
-                JOIN configuration_assignments a USING(deployment_id,generation)
-                WHERE i.deployment_id=? AND i.hw_id=? ORDER BY i.generation DESC LIMIT 1""",
-                (assignment["deployment_id"], str(target.hw_id))).fetchone()
-            if row is None or any(row[key] != assignment.get(key)
-                                  for key in ("project_id", "resource_revision", "resource_digest",
-                                              "mission_source_digest", "effective_configuration_digest")):
-                return None
-            changed_pin = self.catalog._db.execute("""SELECT 1 FROM configuration_assignments
-                WHERE deployment_id=? AND generation>? AND
-                    (project_id<>? OR resource_revision<>? OR mission_source_digest IS NOT ?
-                     OR effective_configuration_digest IS NOT ?) LIMIT 1""",
-                (assignment["deployment_id"], row["generation"],
-                 assignment["project_id"], assignment["resource_revision"], assignment.get("mission_source_digest"),
-                 assignment.get("effective_configuration_digest"))).fetchone()
-            if changed_pin:
-                # Returning to older plan bytes still needs a new receiver grant.
-                return None
-            return self._read({**assignment, "generation": row["generation"]}, target)
+            return self._current_in_transaction(assignment, target)
+
+    def _current_in_transaction(self, assignment, target, *, obsolete_target_is_missing=False):
+        if not self.catalog._db.in_transaction:
+            raise RuntimeError("Receiver intent requires the catalog transaction")
+        if assignment is None:
+            return None
+        self._workspace(target, assignment["project_id"])
+        # Renewing one receiver does not revoke another receiver's reviewed
+        # grant for the identical plan. A different plan never inherits it.
+        row = self.catalog._db.execute("""SELECT i.target,i.generation,i.project_id,i.resource_revision,i.resource_digest,
+            a.mission_source_digest,a.effective_configuration_digest FROM configuration_delivery_intents i
+            JOIN configuration_assignments a USING(deployment_id,generation)
+            WHERE i.deployment_id=? AND i.hw_id=? ORDER BY i.generation DESC LIMIT 1""",
+            (assignment["deployment_id"], str(target.hw_id))).fetchone()
+        if row is None or any(row[key] != assignment.get(key)
+                              for key in ("project_id", "resource_revision", "resource_digest",
+                                          "mission_source_digest", "effective_configuration_digest")):
+            return None
+        changed_pin = self.catalog._db.execute("""SELECT 1 FROM configuration_assignments
+            WHERE deployment_id=? AND generation>? AND
+                (project_id<>? OR resource_revision<>? OR mission_source_digest IS NOT ?
+                 OR effective_configuration_digest IS NOT ?) LIMIT 1""",
+            (assignment["deployment_id"], row["generation"],
+             assignment["project_id"], assignment["resource_revision"], assignment.get("mission_source_digest"),
+             assignment.get("effective_configuration_digest"))).fetchone()
+        if changed_pin:
+            # Returning to older plan bytes still needs a new receiver grant.
+            return None
+        if obsolete_target_is_missing and row["target"] != canonical_bytes(target.model_dump()).decode():
+            return None
+        return self._read({**assignment, "generation": row["generation"]}, target)

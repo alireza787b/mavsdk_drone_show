@@ -237,6 +237,14 @@ class ActiveStationStore:
             row = db.execute("SELECT payload FROM replacement_receipts WHERE id=?", (receipt_id,)).fetchone()
             return None if row is None else decode_json(row[0])
 
+    def latest_enrollment_decision(self, candidate_id: str) -> dict | None:
+        """Read the committed decision, including its original machine principal."""
+        with self._scope(write=False) as db:
+            row = db.execute("""SELECT payload FROM replacement_receipts
+                WHERE json_extract(payload, '$.event.candidate_id')=?
+                ORDER BY rowid DESC LIMIT 1""", (candidate_id,)).fetchone()
+        return decode_json(row[0])["event"] if row is not None else None
+
     def has_decision_history(self) -> bool:
         with self._scope(write=False) as db:
             return db.execute("SELECT 1 FROM replacement_receipts LIMIT 1").fetchone() is not None
