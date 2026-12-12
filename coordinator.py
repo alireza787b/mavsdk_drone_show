@@ -122,7 +122,7 @@ def safe_init(
             return None
 
 
-def validate_startup_prerequisites() -> bool:
+def validate_startup_prerequisites(*, native_context=None) -> bool:
     """
     Validate that necessary files and configurations exist before starting.
 
@@ -133,7 +133,7 @@ def validate_startup_prerequisites() -> bool:
 
     # Check config file exists
     config_file = Params.config_file_name
-    if not os.path.exists(config_file):
+    if native_context is None and not os.path.exists(config_file):
         issues.append(f"Config file not found: {config_file}")
 
     # Check venv exists (for real mode)
@@ -247,7 +247,7 @@ async def schedule_missions_async(drone_setup_instance):
 # Main Loop
 # -----------------------------------------------------------------------------
 
-def main_loop():
+def main_loop(*, stop_heartbeat=True):
     """
     Main loop of the coordinator application.
     Monitors drone state changes, updates LED status via ConnectivityChecker,
@@ -347,7 +347,7 @@ def main_loop():
         if drone_comms:
             drone_comms.stop_communication()
             logger.info("Drone communication stopped.")
-        if heartbeat_sender:
+        if heartbeat_sender and stop_heartbeat:
             heartbeat_sender.stop()
             logger.info("HeartbeatSender stopped.")
         if pos_id_auto_detector:
@@ -358,17 +358,22 @@ def main_loop():
 # Main Entry Point
 # -----------------------------------------------------------------------------
 
-def main():
+def main(*, runtime=None):
     """
     Main entry point for the coordinator application.
     Initializes all necessary components and starts the main loop.
 
     Uses safe_init() wrapper for error handling and LED feedback during startup.
     """
-    global drone_config, drone_comms, drone_setup, heartbeat_sender, _startup_state
+    global drones, drone_config, drone_comms, drone_setup, heartbeat_sender, _startup_state
 
     # Resolve runtime inputs at startup, never as an import-time file read.
-    drone_config = DroneConfig(drones)
+    if runtime is not None:
+        drones = runtime.drones
+    drone_config = runtime.configuration() if runtime is not None else DroneConfig(drones)
+    if drone_config is None:
+        logger.info("Awaiting the station's aircraft configuration; presence remains available.")
+        return
 
     logger.info("=" * 60)
     logger.info("Starting the coordinator application...")
@@ -382,7 +387,7 @@ def main():
 
     # Validate prerequisites
     _startup_state = StartupState.VALIDATION
-    if not validate_startup_prerequisites():
+    if not validate_startup_prerequisites(native_context=drone_config.native_context):
         logger.error("Startup prerequisites not met - check configuration")
         if led_controller:
             led_controller.set_color(*LEDColors.ERROR)
@@ -439,13 +444,13 @@ def main():
 
         # Start the HeartbeatSender to send periodic heartbeat signals
         _startup_state = StartupState.HEARTBEAT_INIT
-        heartbeat_sender = safe_init(
+        heartbeat_sender = runtime.heartbeat if runtime is not None else safe_init(
             "HeartbeatSender",
             lambda: HeartbeatSender(drone_config),
             led_controller,
             critical=False  # Non-critical - can run without heartbeat
         )
-        if heartbeat_sender:
+        if heartbeat_sender and runtime is None:
             heartbeat_sender.start()
             logger.info("HeartbeatSender has been started.")
 
@@ -487,7 +492,7 @@ def main():
         logger.info("=" * 60)
 
         # Enter the main application loop
-        main_loop()
+        main_loop(stop_heartbeat=runtime is None)
 
     except StartupError as e:
         logger.critical(f"Startup failed: {e}")

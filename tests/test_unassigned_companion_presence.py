@@ -48,7 +48,7 @@ def test_presence_requires_exactly_one_configuration_source(setup):
         HeartbeatSender(Mock(), identity=identity)
 
 
-def test_unassigned_heartbeat_uses_one_identity_snapshot(setup, monkeypatch):
+def test_unassigned_heartbeat_never_publishes_across_identity_change(setup, monkeypatch):
     _, identity, state = setup
     monkeypatch.setattr("src.heartbeat_sender.Params.runtime_mode", "real")
     load = Mock(side_effect=[identity, {**identity, "node_uuid": "replacement"}])
@@ -57,9 +57,10 @@ def test_unassigned_heartbeat_uses_one_identity_snapshot(setup, monkeypatch):
     monkeypatch.setattr(sender, "_get_netbird_ip", lambda: None)
     monkeypatch.setattr(sender, "_get_network_info", lambda: {})
     monkeypatch.setattr("src.heartbeat_sender.netifaces.interfaces", lambda: [])
-    sender.send_heartbeat()
-    assert state["seen"][0]["body"]["network_info"]["enrollment_endpoints"]["node_uuid"] == "node-a"
-    assert load.call_count == 1
+    with pytest.raises(ValueError):
+        sender.send_heartbeat()
+    assert state['seen'] == []
+    assert load.call_count == 2
 
 
 def test_interface_probe_failure_preserves_uuid_bound_presence(setup, monkeypatch):

@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Compose managed companion presence and configuration pulling in one explicit
+  startup lifecycle. Keep selected versus constructed inputs distinct, preserve
+  pinned readers across reconnects, and reuse that record/sender in the local
+  coordinator integration. Normal service cutover remains pending acceptance.
+
 - Pass pinned managed fleet inputs to supervised action and Smart Swarm children
   through the existing private descriptor mechanism, preserving command channels
   and process sessions. Validate installed identity and avoid child cache/file

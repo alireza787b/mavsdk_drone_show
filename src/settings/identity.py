@@ -104,3 +104,16 @@ def resolve_hw_id_info(hw_id: Optional[int] = None) -> NodeIdentityInfo:
 def resolve_hw_id(hw_id: Optional[int] = None) -> Optional[int]:
     """Return just the resolved hardware ID integer."""
     return resolve_hw_id_info(hw_id).hw_id
+
+
+def require_installed_identity(expected):
+    """Fence a managed operation against installed and effective node identity."""
+    from src.enrollment_endpoints import EndpointIdentity
+    from .runtime import resolve_runtime_mode
+    installed = load_node_identity() or {}
+    identity = EndpointIdentity.model_validate({"node_uuid": installed.get("node_uuid"),
+        "hw_id": str(installed.get("hw_id")), "runtime_mode": installed.get("runtime_mode")})
+    if (identity.model_dump() != expected.model_dump() or resolve_hw_id() != int(identity.hw_id)
+            or resolve_runtime_mode().mode != identity.runtime_mode):
+        raise ValueError("Installed identity changed; restart the managed owner")
+    return identity

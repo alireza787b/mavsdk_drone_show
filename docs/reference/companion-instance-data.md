@@ -139,6 +139,30 @@ cannot bypass that boundary. Existing legacy/SITL execution remains available
 without managed inputs. This is a local component milestone, not permission to
 enable a partially migrated coordinator in production.
 
+## Managed startup lifecycle
+
+`CompanionRuntime` composes the existing pull and heartbeat owners on the
+caller's asyncio lifecycle. Entering starts identity-only presence without
+constructing fleet readers. `refresh()` performs one bounded fetch;
+`poll(stop, interval=…)` reuses it on the caller's existing loop and cadence.
+Only one polling task is allowed, and close cancels/awaits it before releasing
+storage. No new daemon or operator setting is introduced.
+
+`configuration()` returns no record while unassigned. Once selected data is
+available, it constructs one `DroneConfig` and hands it to the same heartbeat
+sender. Subsequent requests return that object, even if newer data is received.
+Status separates `selected` from `constructed` input and reports
+`pending_activation` when they differ. Constructed input does not imply active
+sockets, FC readiness or successful mission execution. No consumer receipt is
+created merely by this construction.
+
+The explicit coordinator integration `main(runtime=…)` uses that record and
+existing heartbeat, avoiding checkout prerequisites and a second sender. An
+unassigned call starts no operational readers. This is the local integration
+entry; normal service startup is still legacy until remaining executor/assets
+and end-to-end admission checks are complete. Replacing the installed identity
+invalidates the managed owner instead of retargeting it to a peer.
+
 ## Remaining integration
 
 ### Implemented receiver delivery boundary

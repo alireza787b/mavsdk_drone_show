@@ -1,0 +1,121 @@
+"""One managed startup lifecycle for presence and selected configuration.
+
+The caller supplies its existing asyncio loop and polling cadence. Storage
+selection does not replace running consumers. Full service activation belongs
+to the coordinator once remaining executor/assets acceptance is complete.
+"""
+from __future__ import annotations
+
+import asyncio
+import math
+import threading
+
+from src.drone_config import DroneConfig
+from src.heartbeat_sender import HeartbeatSender
+from .companion_pull import CompanionConfigurationPull
+
+
+class CompanionRuntime:
+    def __init__(self, paths, *, identity, process_boot_id):
+        self._lock = threading.RLock()
+        self._entered = False
+        self._closed = False
+        self._configuration = None
+        self.drones = {}
+        self._inputs = (paths, dict(identity), process_boot_id)
+        self._pull = None
+        self.heartbeat = None
+        self._poll_task = None
+
+    async def __aenter__(self):
+        with self._lock:
+            if self._entered or self._closed:
+                raise RuntimeError("Managed runtime cannot be reentered")
+            self._entered = True
+        try:
+            paths, identity, process_boot_id = self._inputs
+            self._pull = CompanionConfigurationPull(paths, identity=identity, process_boot_id=process_boot_id)
+            self.heartbeat = HeartbeatSender(identity=self._pull.identity.model_dump())
+            self.heartbeat.start()
+        except BaseException:
+            await self.aclose()
+            raise
+        return self
+
+    def _require_active(self):
+        if not self._entered or self._closed:
+            raise RuntimeError("Managed runtime is not active")
+        self._pull.status()  # Also fences a replaced store/process owner.
+
+    async def refresh(self):
+        with self._lock:
+            self._require_active()
+        await self._pull.refresh()
+        return self.status()
+
+    def configuration(self):
+        """Construct once from a verified selection; no operational-ready claim."""
+        with self._lock:
+            self._require_active()
+            if self._configuration is not None:
+                return self._configuration
+            context = self._pull.selected_context()
+            if context is None:
+                return None
+            config = DroneConfig(self.drones, hw_id=context.hw_id, native_context=context)
+            self.heartbeat.install_configuration(config)
+            self._configuration = config
+            return config
+
+    def status(self):
+        with self._lock:
+            self._require_active()
+            result = self._pull.status()
+            context = self._configuration.native_context if self._configuration is not None else None
+            constructed = {"revision": context.revision, "digest": context.digest} if context else None
+            selected = result['selected']
+            return {**result, "constructed": constructed, "pending_activation": bool(constructed and selected and
+                    (constructed['revision'], constructed['digest']) != (selected['revision'], selected['digest']))}
+
+    async def poll(self, stop: asyncio.Event, *, interval: float):
+        if isinstance(interval, bool) or not isinstance(interval, (int, float)) or not math.isfinite(interval) or interval <= 0:
+            raise ValueError("Polling interval must be finite and positive")
+        with self._lock:
+            self._require_active()
+            if self._poll_task is not None:
+                raise RuntimeError("Managed runtime already has a polling task")
+            self._poll_task = asyncio.current_task()
+        try:
+            while not stop.is_set():
+                await self.refresh()
+                try:
+                    await asyncio.wait_for(stop.wait(), timeout=interval)
+                except TimeoutError:
+                    pass
+        finally:
+            with self._lock:
+                self._poll_task = None
+
+    async def aclose(self):
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+        try:
+            task = self._poll_task
+            if task is not None and task is not asyncio.current_task():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+        finally:
+            try:
+                if self.heartbeat is not None:
+                    self.heartbeat.stop()
+            finally:
+                if self._pull is not None:
+                    await self._pull.aclose()
+
+    async def __aexit__(self, *_):
+        await self.aclose()

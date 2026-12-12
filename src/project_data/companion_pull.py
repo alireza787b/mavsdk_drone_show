@@ -18,6 +18,7 @@ import httpx
 from pydantic import ConfigDict
 
 from src.enrollment_endpoints import EndpointIdentity
+from src.settings.identity import require_installed_identity
 from src.gcs_auth_client import gcs_api_url, gcs_auth_headers
 from .active_station import decode_json
 from .contracts import MAX_PAYLOAD_BYTES, RevisionConflict, canonical_bytes, identifier
@@ -39,6 +40,7 @@ class CompanionConfigurationPull:
             "node_uuid": identity.get("node_uuid"), "hw_id": str(identity.get("hw_id")),
             "runtime_mode": identity.get("runtime_mode")})
         identifier(self.identity.node_uuid)
+        self._require_installed_identity()
         if paths.mode != self.identity.runtime_mode:
             raise PairingMismatch("Installed runtime mode differs from the configuration storage mode")
         self.paths, self.process_boot_id = paths, identifier(process_boot_id)
@@ -86,6 +88,12 @@ class CompanionConfigurationPull:
     def identity(self):
         return self._identity
 
+    def _require_installed_identity(self):
+        try:
+            require_installed_identity(self.identity)
+        except ValueError:
+            raise PairingMismatch("Installed companion identity or mode changed") from None
+
     async def __aenter__(self):
         self._require_owner()
         return self
@@ -116,6 +124,7 @@ class CompanionConfigurationPull:
             raise RuntimeError("Native configuration owner is closed")
         if self._pid != os.getpid():
             raise RuntimeError("Native configuration owner belongs to another process")
+        self._require_installed_identity()
         self._owner_identity.require_descriptor(self._owner_fd)
         self._owner_identity.require_current()
 

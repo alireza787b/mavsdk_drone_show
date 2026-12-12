@@ -13,7 +13,9 @@ from src.drone_config import DroneConfig
 from src.gcs_auth_client import gcs_auth_headers, gcs_api_url, preserve_machine_auth
 from src.network_status import build_network_info
 from src.enrollment_endpoints import EndpointIdentity, EndpointReport, InterfaceAddress
-from src.settings.identity import load_node_identity
+from src.settings.identity import load_node_identity, resolve_hw_id
+from src.settings.runtime import resolve_runtime_mode
+from src.project_data.native_context import SelectedNativeContext
 from src.swarm_runtime_state import read_runtime_swarm_assignment
 
 logger = get_logger("heartbeat")
@@ -43,11 +45,28 @@ class HeartbeatSender:
                 raise ValueError("Presence identity differs from the running mode")
             self._presence_identity = (validated.node_uuid, validated.hw_id, validated.runtime_mode)
         self.drone_config = drone_config
+        self._configuration_lock = threading.Lock()
         self.interval = Params.heartbeat_interval
         self.gcs_ip = Params.GCS_IP  # Use centralized GCS IP from Params
         self.gcs_port = Params.gcs_api_port
         self.running = False
+        self._stopped = False
+        self._stop_event = threading.Event()
         self.thread = None
+
+    def install_configuration(self, config):
+        """One startup handover, preserving the sender's installed identity."""
+        context = getattr(config, "native_context", None)
+        if self._presence_identity is None or not isinstance(context, SelectedNativeContext):
+            raise ValueError("Managed presence requires selected native inputs")
+        if (context._projection.device_uuid, str(config.hw_id), context.mode) != self._presence_identity:
+            raise ValueError("Configuration does not belong to this presence owner")
+        if context.hw_id != config.hw_id:
+            raise ValueError("A peer observation cannot own local presence")
+        with self._configuration_lock:
+            if self.drone_config is not None and self.drone_config is not config:
+                raise ValueError("Presence is already bound to running configuration")
+            self.drone_config = config
 
     def start(self):
         """
@@ -60,8 +79,12 @@ class HeartbeatSender:
         if self.running:
             logger.warning("HeartbeatSender is already running.")
             return
+        if self.thread and self.thread.is_alive():
+            raise RuntimeError("The previous heartbeat worker is still stopping")
 
         self.running = True
+        self._stopped = False
+        self._stop_event.clear()
         self.thread = threading.Thread(target=self._heartbeat_loop, daemon=True)
         self.thread.start()
         logger.info("HeartbeatSender started.")
@@ -71,6 +94,8 @@ class HeartbeatSender:
         Stop the heartbeat thread.
         """
         self.running = False
+        self._stopped = True
+        self._stop_event.set()
         if self.thread and self.thread.is_alive():
             self.thread.join(timeout=2)
         logger.info("HeartbeatSender stopped.")
@@ -84,7 +109,7 @@ class HeartbeatSender:
                 self.send_heartbeat()
             except Exception as e:
                 logger.error(f"HeartbeatSender encountered an error: {e}", exc_info=True)
-            time.sleep(self.interval)
+            self._stop_event.wait(self.interval)
 
     def send_heartbeat(self):
         """
@@ -97,27 +122,31 @@ class HeartbeatSender:
         """
         # API payloads use string IDs for backward compatibility across mixed
         # drone/GCS versions, even though local config stores hw_id as int.
+        with self._configuration_lock:
+            config = self.drone_config
         if self._presence_identity is not None:
             node_uuid, hw_id, runtime_mode = self._presence_identity
             installed = load_node_identity() or {}
             if (installed.get("node_uuid"), str(installed.get("hw_id")), installed.get("runtime_mode")) != (
-                    node_uuid, hw_id, runtime_mode) or runtime_mode != Params.runtime_mode:
+                    node_uuid, hw_id, runtime_mode) or runtime_mode != Params.runtime_mode or (
+                    resolve_hw_id() != int(hw_id) or resolve_runtime_mode().mode != runtime_mode):
                 raise ValueError("Installed identity changed; restart the presence owner")
             # Zero is the existing unassigned wire sentinel, not a configured slot.
-            pos_id = detected_pos_id = 0
+            pos_id = config.pos_id if config is not None else 0
+            detected_pos_id = config.detected_pos_id if config is not None else 0
         else:
-            hw_id = str(self.drone_config.hw_id)
-            pos_id = self.drone_config.pos_id
-            detected_pos_id = self.drone_config.detected_pos_id
+            hw_id = str(config.hw_id)
+            pos_id = config.pos_id
+            detected_pos_id = config.detected_pos_id
 
         # Attempt to discover the Netbird IP that starts with "100."
         netbird_ip = self._get_netbird_ip()
-        if not netbird_ip and self.drone_config is not None:
+        if not netbird_ip and config is not None:
             # Fallback to the IP from config if no netbird IP found
-            netbird_ip = self.drone_config.config.get('ip', 'unknown')
+            netbird_ip = config.config.get('ip', 'unknown')
 
         # Get comprehensive network info for heartbeat
-        assignment = read_runtime_swarm_assignment(active_only=True) if self.drone_config is not None else None
+        assignment = read_runtime_swarm_assignment(active_only=True) if config is not None else None
         network_info = self._get_network_info()
         if assignment and str(assignment.get("hw_id")) == hw_id and assignment.get("session_id"):
             try:
@@ -141,6 +170,13 @@ class HeartbeatSender:
         }
 
         url = gcs_api_url(Params.gcs_heartbeat_endpoint, host=self.gcs_ip, port=self.gcs_port)
+        # A stopped lifecycle cannot publish a slow observation acquired earlier.
+        if self._stopped:
+            return
+        if self._presence_identity is not None:
+            latest = load_node_identity() or {}
+            if (latest.get('node_uuid'), str(latest.get('hw_id')), latest.get('runtime_mode')) != self._presence_identity:
+                raise ValueError("Installed identity changed during observation; restart presence")
         logger.debug(f"Sending heartbeat to {url} with data={data}")
         
         try:
