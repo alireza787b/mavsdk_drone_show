@@ -39,6 +39,7 @@ prompt_input() {{ printf -v "$3" '%s' '{choice}'; }}
 confirm() {{ return 1; }}
 systemctl() {{
     if [[ "$1" == is-active ]]; then {'return 0' if active else 'return 1'}; fi
+    if [[ "$1" == is-enabled ]]; then return 1; fi
     if [[ "$1" == show ]]; then echo '{unit_state}'; return 0; fi
     printf 'systemctl:%s\\n' "$*" >> '{calls}'
 }}
@@ -245,3 +246,59 @@ main --autostart -y
 """], cwd=ROOT, capture_output=True, text=True, check=False)
     assert result.returncode == (0 if phase_status == 0 else 1), result.stdout + result.stderr
     assert calls.read_text().splitlines() == (["verify", "startup:true"] if phase_status == 0 else ["verify"])
+
+
+@pytest.mark.parametrize("state,enabled,expected", [
+    ("activating", False, []), ("deactivating", True, []),
+    ("inactive", True, ["start mds-gcs.service"]),
+    ("active", True, []), ("failed", True, ["start mds-gcs.service"]),
+])
+def test_run_now_keeps_systemd_as_owner(tmp_path, state, enabled, expected):
+    install = tmp_path / "software"
+    (install / "app").mkdir(parents=True)
+    launcher = install / "app/linux_dashboard_start.sh"
+    launcher.write_text("#!/bin/bash\nexit 92\n")
+    launcher.chmod(0o700)
+    calls = tmp_path / "calls"
+    result = subprocess.run(["bash", "-c", f"""
+set -euo pipefail
+source '{ROOT / "tools/mds_gcs_init.sh"}'
+gcs_state_get_value() {{ case "$1" in verified) echo true ;; install_dir) echo '{install}' ;; esac; }}
+NON_INTERACTIVE=false
+prompt_input() {{ printf -v "$3" 1; }}
+systemctl() {{
+    case "$1" in
+        is-active) return {0 if state == 'active' else 1} ;;
+        is-enabled) return {0 if enabled else 1} ;;
+        show) echo '{state}' ;;
+        *) echo "$*" >> '{calls}' ;;
+    esac
+}}
+run_mode
+"""], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (calls.read_text().splitlines() if calls.exists() else []) == expected
+
+
+def test_completed_resume_reports_success_only_after_startup_policy(tmp_path):
+    result = subprocess.run(["bash", "-c", f"""
+set -euo pipefail
+GCS_STATE_FILE='{tmp_path / "state.json"}'
+GCS_LOG_FILE='{tmp_path / "install.log"}'
+source '{ROOT / "tools/mds_gcs_init.sh"}'
+gcs_init_logging() {{ :; }}
+check_root() {{ return 0; }}
+print_gcs_banner() {{ :; }}
+gcs_first_install_options() {{ :; }}
+gcs_state_init() {{ :; }}
+gcs_state_set_value() {{ :; }}
+gcs_state_get_value() {{ echo true; }}
+run_all_phases() {{ :; }}
+configure_gcs_autostart() {{ echo 'startup policy settled'; }}
+print_summary() {{ :; }}
+print_next_steps() {{ echo 'next step'; }}
+main --resume -y
+"""], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "All verifications passed" in result.stdout
+    assert result.stdout.index("startup policy settled") < result.stdout.index("Initialization Complete") < result.stdout.index("next step")

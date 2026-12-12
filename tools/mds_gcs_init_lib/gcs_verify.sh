@@ -311,7 +311,7 @@ print_next_steps() {
     local install_dir="${GCS_INSTALL_DIR:-$(pwd)}"
 
     printf '\nOn this server, open the MDS directory\n  cd %q\n' "$install_dir"
-    printf '\nChoose Run now or Start at boot\n  sudo ./tools/mds_gcs_init.sh --run\n'
+    printf '\nRun now or change startup\n  sudo ./tools/mds_gcs_init.sh --run\n'
     printf '\nFor browser access through SSH, follow docs/guides/gcs-setup.md.\n'
     printf 'Check the API on this server with curl -fsS http://127.0.0.1:%s/api/v1/system/health\n' "${MDS_DEFAULT_GCS_API_PORT:-5030}"
 }
@@ -343,8 +343,6 @@ run_verify_phase() {
     print_section "Summary"
 
     if [[ $errors -eq 0 ]]; then
-        echo ""
-        echo -e "  ${CHECK} ${GREEN}All verifications passed!${NC}"
         gcs_state_set_value "verified" "true"
         gcs_state_set_value "verified_at" "$(date -Iseconds)"
     else
@@ -354,9 +352,5 @@ run_verify_phase() {
     fi
 
     print_summary
-    print_next_steps
-
-    echo ""
-    log_success "GCS Initialization Complete!"
     return 0
 }

@@ -211,9 +211,12 @@ SERVICE COMMANDS (from the installed MDS directory):
     sudo ./tools/mds_gcs_init.sh --run --no-autostart -y
     # Inspect, restart, stop or read the single systemd service
     sudo systemctl status mds-gcs.service
+    systemctl is-enabled mds-gcs.service
+    sudo systemctl start mds-gcs.service
     sudo systemctl restart mds-gcs.service
     sudo systemctl stop mds-gcs.service
     sudo journalctl -u mds-gcs.service -n 50 --no-pager
+    sudo journalctl -u mds-gcs.service -f
     # Full guide: docs/guides/gcs-setup.md#start-at-boot
 
 PHASES:
@@ -632,6 +635,19 @@ run_mode() {
     case "$choice" in
         1)
             [[ "$service_active" == true ]] && return 0
+            local service_state
+            service_state=$(systemctl show --property=ActiveState --value mds-gcs.service 2>/dev/null || true)
+            case "$service_state" in
+                active|activating|deactivating|reloading)
+                    printf 'GCS systemd service is %s. Check systemctl status mds-gcs.service.\n' "$service_state"
+                    return 0
+                    ;;
+            esac
+            if systemctl is-enabled --quiet mds-gcs.service 2>/dev/null; then
+                systemctl start mds-gcs.service || return 1
+                printf 'GCS started through systemd.\n'
+                return 0
+            fi
             runtime_user=$(get_existing_gcs_env_value MDS_GCS_RUNTIME_USER "$GCS_CONFIG_FILE" || true)
             if [[ -n "$runtime_user" && "$runtime_user" != "$(id -un)" ]]; then
                 exec runuser -u "$runtime_user" -- env MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" "$startup_script"
@@ -788,6 +804,11 @@ main() {
             rm -f -- "${GCS_STATE_FILE}.first-install"
         fi
         _GCS_COMPLETED="true"
+        if [[ "$(gcs_state_get_value verified false)" == true ]]; then
+            log_success "All verifications passed!"
+        fi
+        log_success "GCS Initialization Complete!"
+        print_next_steps
         exit 0
     else
         exit 1

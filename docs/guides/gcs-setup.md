@@ -69,8 +69,8 @@ and 5030 in Ubuntu’s firewall by default.
    ```
 
 4. Open the startup chooser and select **Run now** for this walkthrough.
-   Boot startup was selected during installation; it takes effect on the next
-   server boot. Run now reuses an active service when one is already running.
+   Boot startup was selected during installation. Run now starts that systemd
+   service immediately, or reuses it if it is already running.
 
    ```bash
    cd ~/mavsdk_drone_show
@@ -460,13 +460,18 @@ Do not change Node packages or the build command to work around missing memory.
 
 ```bash
 cd ~/mavsdk_drone_show
-sudo ./tools/mds_gcs_init.sh --resume --auth --auth-admin-password-file /root/mds-admin.pass -y
+sudo ./tools/mds_gcs_init.sh --resume --auth --auth-admin-password-file /root/mds-admin.pass --autostart -y
 ```
 
 Resume keeps completed setup phases and retries the failed ones. Continue only
 after **All verifications passed**. If the same error returns, keep the reported
 diagnostic log and `/var/log/mds/mds_gcs_init.log` for support. Share logs after
 checking them for private details; never share the password file.
+
+Keep the startup option you originally chose: the example retries **Start at
+boot**. Use `--no-autostart` for manual startup. Without either option, Resume
+preserves systemd's existing policy; a startup choice not yet applied before a
+failure needs its option repeated.
 
 ### SSH Key Issues
 
@@ -711,8 +716,9 @@ policy. A fresh unattended install without either option remains manual.
 To change it later, open the same setup chooser and select **Start at boot**
 or **Disable start at boot**.
 An installed service keeps its existing account and configuration. A new
-service uses the default root account. Autostart takes effect on the next
-server boot; use **Run now** for the current manual session.
+service uses the default root account. Boot startup takes effect on the next
+server boot. **Run now** starts the same service immediately when boot startup
+is enabled.
 
 ```bash
 cd ~/mavsdk_drone_show
@@ -736,7 +742,8 @@ Systemd's enabled state is the saved startup choice; MDS does not keep a second
 startup preference in its database or create a cron/tmux boot supervisor.
 The manual Run now session and systemd service use the same station account,
 configuration and databases. After enabling boot startup, reboot at a suitable
-time with `sudo reboot`; the manual session ends and systemd takes over.
+time with `sudo reboot` to verify startup. An earlier manual session ends at
+reboot; do not start a second supervisor alongside it.
 
 ### Service quick reference
 
