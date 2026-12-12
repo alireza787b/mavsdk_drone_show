@@ -52,6 +52,30 @@ change an existing consumer's position ID, transport address or configuration.
 An explicit lifecycle/admission boundary must adopt it; sockets and running
 missions must not silently switch because a pointer changed.
 
+## Installed show snapshot boundary
+
+The local candidate's `snapshot_installed_shows` prepares Standard and Custom
+Show objects from their existing **installed station selections**, independently
+of saved project drafts. Standard Show chooses its CSV by position ID, not
+hardware ID. A missing position and an explicitly empty installation omit that
+role; an unreviewed legacy installation requires its existing installation review.
+Private rollback packages remain valid sources.
+
+The snapshot records source content and installation generation, verifies or
+imports complete objects outside SQLite, and offers a detached manifest. Cached
+objects are verified and reused without staging another copy. Imports check the
+expected digest before permanent publication. The eventual publisher must recheck
+the snapshot inside its catalog transaction: station selection, catalog/store
+identity and verified objects' file identity/change metadata must still match.
+These short metadata checks do not hash CSVs while holding SQLite. As elsewhere
+in the local store, this detects ordinary replacement and change; it is not
+attestation against privileged filesystem manipulation.
+
+This snapshot component is not connected to receiver publication yet. Hover,
+trajectory and executor integration remain separate acceptance work; a populated
+network manifest is still rejected before native binding until complete object
+transfer is implemented.
+
 ## Native pull owner
 
 `CompanionConfigurationPull` is the native client of the assignment endpoint.

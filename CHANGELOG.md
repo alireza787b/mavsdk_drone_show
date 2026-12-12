@@ -9,6 +9,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Prepare installed Standard/Custom Show snapshots in the existing object store,
+  independently of draft edits, preserving rollback generations and position-ID
+  selection. Reuse verified objects, reject unexpected imports before publishing
+  bytes, and retain a short transactional selection/object recheck. Receiver
+  delivery and executor integration remain pending.
+
 - Add typed optional mission-asset manifests and complete-object checks to the
   existing companion cache, preserving legacy wire bytes and SQLite schema.
   Keep status metadata reads separate from bulk integrity verification. Station

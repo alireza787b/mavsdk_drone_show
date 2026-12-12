@@ -182,6 +182,51 @@ def test_corrupt_object_rejected_on_read_verify_and_dedup_without_overwrite(tmp_
     assert not _staging(store)
 
 
+def test_dedup_rejects_oversized_winner_before_reading(tmp_path, monkeypatch):
+    store = AssetStore(tmp_path / 'assets')
+    data = b'bounded duplicate'
+    info = store.put(data)
+    path = _object_path(store, info.sha256)
+    path.chmod(0o600)
+    with path.open('wb') as stream:
+        stream.truncate(4 * 1024 * 1024)
+    opened = store._open_object
+    reads = []
+    class Observed:
+        def __init__(self, stream):
+            self.stream = stream
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            self.stream.close()
+        def fileno(self):
+            return self.stream.fileno()
+        def read(self, size):
+            reads.append(size)
+            return self.stream.read(size)
+        def seek(self, offset):
+            return self.stream.seek(offset)
+    monkeypatch.setattr(store, '_open_object', lambda *args: Observed(opened(*args)))
+    with pytest.raises(AssetCorruptionError):
+        store.put(data)
+    assert reads == []
+    assert not _staging(store)
+
+
+def test_expected_digest_is_checked_before_publication_and_keeps_caller_stream(tmp_path):
+    store = AssetStore(tmp_path / 'assets')
+    incoming = io.BytesIO(b'changed source')
+    expected = _digest(b'reviewed source')
+    with pytest.raises(AssetCorruptionError, match='expected digest'):
+        store.put(incoming, expected_sha256=expected)
+    assert not incoming.closed
+    assert not list((store.root / 'objects').glob('*/*'))
+    assert not _staging(store)
+    accepted = store.put(b'reviewed source', expected_sha256=expected)
+    assert accepted.sha256 == expected
+    assert store.verify(expected) == accepted
+
+
 @pytest.mark.parametrize("kind", ["symlink", "directory", "fifo"])
 def test_unsafe_object_rejected_without_following_or_blocking(tmp_path, kind):
     store = AssetStore(tmp_path / "assets")

@@ -200,21 +200,29 @@ class AssetStore:
 
     def size(self, digest: str) -> int:
         """Inspect object size for preflight; use open or verify to trust its bytes."""
+        return self.stat(digest).st_size
+
+    def stat(self, digest: str) -> os.stat_result:
+        """Inspect the pinned object handle; metadata alone does not verify bytes."""
         _validate_digest(digest)
         with self._root() as root_fd, _directory(root_fd, "objects", private=True) as objects_fd:
             with _directory(objects_fd, digest[:2], private=True) as shard_fd:
                 with self._open_object(shard_fd, digest) as handle:
-                    return os.fstat(handle.fileno()).st_size
+                    return os.fstat(handle.fileno())
 
-    def put(self, source: BinaryIO | bytes, *, max_bytes: int = DEFAULT_MAX_BYTES) -> AssetInfo:
+    def put(self, source: BinaryIO | bytes, *, max_bytes: int = DEFAULT_MAX_BYTES,
+            expected_sha256: str | None = None) -> AssetInfo:
         """Stream, sync and atomically publish bytes without replacing an inode.
 
         The byte limit is enforced while consuming the stream (at most one
         byte past the limit is requested). Caller-owned streams remain open.
         Deduplication verifies the winner's complete bytes before success.
+        An expected digest is checked before any permanent object is linked.
         """
         if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
             raise AssetError("max_bytes must be a positive integer")
+        if expected_sha256 is not None:
+            _validate_digest(expected_sha256)
         if isinstance(source, bytes):
             source = io.BytesIO(source)
         if not callable(getattr(source, "read", None)):
@@ -250,8 +258,10 @@ class AssetStore:
                     staged.flush()
                     os.fchmod(staged.fileno(), 0o444)
                     os.fsync(staged.fileno())
-                os.fsync(staging_fd)
                 digest = checksum.hexdigest()
+                if expected_sha256 is not None and digest != expected_sha256:
+                    raise AssetCorruptionError('Incoming asset differs from its expected digest')
+                os.fsync(staging_fd)
                 with _directory(root_fd, "objects", private=True) as objects_fd:
                     with _directory(objects_fd, digest[:2], create=True, private=True) as shard_fd:
                         try:
@@ -261,7 +271,7 @@ class AssetStore:
                             )
                         except FileExistsError:
                             with self._open_object(shard_fd, digest) as existing:
-                                self._verify_handle(existing, digest)
+                                self._verify_handle(existing, digest, expected_size=size)
                                 # A concurrent winner might not yet have synced
                                 # its publication; sync before our own receipt.
                                 os.fsync(existing.fileno())
