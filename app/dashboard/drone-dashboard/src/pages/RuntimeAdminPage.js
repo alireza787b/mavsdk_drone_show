@@ -473,7 +473,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
         </OperatorNotice>
       ) : null}
 
-      {effectiveRestartRequired ? (
+      {effectiveRestartRequired && !restartWatch ? (
         <OperatorNotice tone="warning" title="Restart required">
           Apply the saved mode.
         </OperatorNotice>

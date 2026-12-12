@@ -371,6 +371,7 @@ describe('RuntimeAdminPage', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Set runtime mode to SITL' }));
       fireEvent.click(screen.getByRole('button', { name: 'Apply runtime changes and restart GCS' }));
       expect(await screen.findByRole('progressbar', { name: 'Station reconnecting' })).toBeVisible();
+      expect(screen.queryByText('Restart required')).not.toBeInTheDocument();
       await act(async () => { jest.advanceTimersByTime(125000); });
       expect(screen.getByText('Restart unconfirmed')).toBeVisible();
       fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
