@@ -78,6 +78,9 @@ from src.led_controller import LEDController
 from src.mission_startup import GroundStartRejected, arm_with_px4
 from src.enums import Mission
 from src.params import Params
+from src.project_data.child_context_transport import consume_child_context
+
+NATIVE_CONTEXT = consume_child_context()
 from src.postflight_mode import finish_grounded_recovery
 
 # Unified logging system
@@ -510,7 +513,7 @@ async def perform_action(action, altitude=None, branch=None, request_payload=Non
             )
         return
 
-    HW_ID = ConfigLoader.get_hw_id()
+    HW_ID = NATIVE_CONTEXT.hw_id if NATIVE_CONTEXT is not None else ConfigLoader.get_hw_id()
 
     if action != "update_code":
         # Vehicle actions require a canonical companion identity and config.
@@ -525,7 +528,7 @@ async def perform_action(action, altitude=None, branch=None, request_payload=Non
             )
             return
 
-        drone_config = ConfigLoader.read_config(HW_ID)  # Returns raw CSV row dict (keys: hw_id, pos_id, ip, mavlink_port, serial_port, baudrate)
+        drone_config = ConfigLoader.read_config(HW_ID, **({"native_context": NATIVE_CONTEXT} if NATIVE_CONTEXT else {}))
         if not drone_config:
             logger.error("Drone config not found, cannot proceed.")
             fail(

@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Pass pinned managed fleet inputs to supervised action and Smart Swarm children
+  through the existing private descriptor mechanism, preserving command channels
+  and process sessions. Validate installed identity and avoid child cache/file
+  fallback. Managed asset-dependent executors remain pending integration.
+
 - Use one pinned configuration for managed companion roster, peer observations,
   saved formation and swarm/origin API reads. Keep live swarm ownership separate
   and prevent checkout show fallback when managed show positions are unavailable.

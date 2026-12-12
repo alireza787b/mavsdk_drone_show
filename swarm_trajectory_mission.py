@@ -125,6 +125,9 @@ from src.mission_startup import (
 )
 from src.enums import Mission
 from src.params import Params
+from src.project_data.child_context_transport import consume_child_context
+
+NATIVE_CONTEXT = consume_child_context()
 from src.px4_flight_modes import describe_px4_custom_mode
 from src.synchronized_start import evaluate_synchronized_start, resolve_requested_start_time
 from src.trajectory_runtime_state import TrajectoryProgressRecorder
@@ -202,6 +205,8 @@ def read_config(filename: str) -> Drone:
         Drone: Namedtuple containing drone configuration if found, else None.
     """
     logger = logging.getLogger(__name__)
+    if NATIVE_CONTEXT is not None:
+        raise ValueError("Managed trajectory assets are not available in the inherited fleet context")
     try:
         import json
         with open(filename, 'r') as f:
@@ -2081,6 +2086,8 @@ async def run_swarm_trajectory_mission(
         position_id_override (int): Override position ID (default: use HW_ID).
         end_behavior_override (str): Override end behavior.
     """
+    if NATIVE_CONTEXT is not None:
+        raise ValueError("Managed trajectory assets have not been integrated into this executor")
     logger = logging.getLogger(__name__)
     mavsdk_server = None
     drone = None

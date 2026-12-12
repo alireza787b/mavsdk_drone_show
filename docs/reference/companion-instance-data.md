@@ -117,6 +117,28 @@ scheduled children, standalone missions and managed show assets still require
 their remaining acceptance checks. Legacy construction without a selected
 context retains its existing readers.
 
+## Supervised mission inputs
+
+For explicitly managed action and Smart Swarm children, `DroneSetup` passes the
+receiver's pinned canonical projection through a private anonymous file and the
+existing `pass_fds` mechanism. This data channel does not carry node credentials,
+cache ownership or flight-command capability. Existing action result, takeoff,
+swarm context, reentry and control-release channels remain separate.
+
+The child takes and closes the descriptor once, validates its bounded canonical
+data and installed UUID/HW/mode, then uses that immutable snapshot. Managed local
+identity stays pinned even if installed identity changes after acceptance.
+Malformed present input is an error, never a request to read checkout files.
+With no inherited input, legacy/manual behavior remains unchanged. This internal
+descriptor variable is not an operator setting.
+
+Only reviewed child entry points receive managed data. Managed show, custom-show,
+hover, trajectory and QuickScout execution remain unavailable until their asset
+and input integration is completed. Custom CSV and position-override entry paths
+cannot bypass that boundary. Existing legacy/SITL execution remains available
+without managed inputs. This is a local component milestone, not permission to
+enable a partially migrated coordinator in production.
+
 ## Remaining integration
 
 ### Implemented receiver delivery boundary

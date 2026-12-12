@@ -47,6 +47,9 @@ from src.gcs_api_routes import (
 )
 from src.led_controller import LEDController
 from src.params import Params
+from src.project_data.child_context_transport import consume_child_context
+
+NATIVE_CONTEXT = consume_child_context()
 from src.gcs_auth_client import gcs_auth_headers
 from src.action_safety import (
     observe_authoritative_vehicle_state,
@@ -807,6 +810,10 @@ def read_config(filename: str):
     """
     logger = logging.getLogger(__name__)
     global DRONE_CONFIG
+    if NATIVE_CONTEXT is not None:
+        DRONE_CONFIG = {str(row["hw_id"]): {**row, "hw_id": str(row["hw_id"])}
+                        for row in NATIVE_CONTEXT.payload["fleet"]}
+        return
     try:
         import json
         with open(filename, 'r') as f:
@@ -869,6 +876,9 @@ def read_swarm(filename: str):
         filename (str): Path to the swarm JSON file.
     """
     logger = logging.getLogger(__name__)
+    if NATIVE_CONTEXT is not None:
+        replace_swarm_config(NATIVE_CONTEXT.payload["swarm"], source_name="selected native inputs", announce_level=logging.INFO)
+        return
     try:
         import json
         with open(filename, 'r') as f:
@@ -2046,7 +2056,7 @@ async def run_smart_swarm(lifecycle: SmartSwarmRuntimeLifecycle):
     # --------------------------- #
 
     # Read hardware ID from the canonical runtime identity model
-    HW_ID = ConfigLoader.get_hw_id()
+    HW_ID = NATIVE_CONTEXT.hw_id if NATIVE_CONTEXT is not None else ConfigLoader.get_hw_id()
     _record_link_event("session_start")
     if HW_ID is None:
         logger.error("Hardware ID not found.")

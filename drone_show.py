@@ -128,6 +128,9 @@ from src.mission_startup import (
 )
 from src.drone_api_routes import DRONE_LOCAL_POSITION_ROUTE
 from src.params import Params
+from src.project_data.child_context_transport import consume_child_context
+
+NATIVE_CONTEXT = consume_child_context()
 from src.synchronized_start import evaluate_synchronized_start, resolve_requested_start_time
 from src import origin_cache  # Phase 2: Origin caching system
 
@@ -232,6 +235,8 @@ def read_config(filename: str) -> Drone:
         Drone: Namedtuple containing drone configuration if found, else None.
     """
     logger = logging.getLogger(__name__)
+    if NATIVE_CONTEXT is not None:
+        raise ValueError("Managed show assets are not available in the inherited fleet context")
     try:
         with open(filename, 'r') as f:
             data = json.load(f)
@@ -1769,6 +1774,8 @@ async def run_drone(synchronized_start_time, custom_csv=None, auto_launch_positi
         mission_type (int or None): Mission type (1=DRONE_SHOW_FROM_CSV, 3=CUSTOM_CSV, 106=HOVER_TEST).
                                     Required for Phase 2 strict filtering.
     """
+    if NATIVE_CONTEXT is not None:
+        raise ValueError("Managed show assets have not been integrated into this executor")
     logger = logging.getLogger(__name__)
     mavsdk_server = None
     try:

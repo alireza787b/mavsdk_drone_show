@@ -46,6 +46,8 @@ from src.gcs_api_routes import (
     GCS_COMMAND_REPORT_EXECUTION_START_ROUTE,
 )
 from src.gcs_auth_client import gcs_auth_headers
+from src.project_data.native_context import SelectedNativeContext
+from src.project_data.child_context_transport import PROJECT_CONTEXT_FD_ENV, prepare_child_context
 from src.swarm_runtime_state import read_runtime_swarm_assignment
 from src.action_runners.coordinated_takeoff import INDEPENDENT_TAKEOFF_ENV, TAKEOFF_CONTEXT_FD_ENV
 from src.mission_timing import (
@@ -1034,6 +1036,7 @@ class DroneSetup:
             swarm_context = None
             reentry_context = None
             takeoff_context = None
+            project_context = None
             try:
                 process_kwargs = {
                     "stdout": asyncio.subprocess.PIPE,
@@ -1044,6 +1047,7 @@ class DroneSetup:
                     "start_new_session": True,
                 }
                 child_env = os.environ.copy()
+                child_env.pop(PROJECT_CONTEXT_FD_ENV, None)
                 child_env.pop("MDS_BORROW_MAVSDK_SERVER", None)
                 child_env.pop(INDEPENDENT_TAKEOFF_ENV, None)
                 child_env.pop(TAKEOFF_CONTEXT_FD_ENV, None)
@@ -1094,6 +1098,15 @@ class DroneSetup:
                         takeoff_context.seek(0)
                         child_env[TAKEOFF_CONTEXT_FD_ENV] = str(takeoff_context.fileno())
                         process_kwargs["pass_fds"] += (takeoff_context.fileno(),)
+                native_context = getattr(self.drone_config, "native_context", None)
+                if isinstance(native_context, SelectedNativeContext):
+                    if native_context.hw_id != self.drone_config.hw_id:
+                        raise ValueError("A peer observation cannot launch local missions")
+                    if script_name not in {"actions.py", "smart_swarm.py"}:
+                        raise ValueError("Managed inputs/assets are not integrated for this mission executor")
+                    project_context = prepare_child_context(native_context)
+                    child_env[PROJECT_CONTEXT_FD_ENV] = str(project_context.fileno())
+                    process_kwargs["pass_fds"] = (*process_kwargs.get("pass_fds", ()), project_context.fileno())
                 try:
                     process = await asyncio.create_subprocess_exec(
                         *command,
@@ -1120,6 +1133,8 @@ class DroneSetup:
                     swarm_context.close()
                 if takeoff_context is not None:
                     takeoff_context.close()
+                if project_context is not None:
+                    project_context.close()
                 process_key = self._build_process_key(script_name, command_id)
                 process_record = RunningMissionProcess(
                     process_key=process_key,
@@ -1149,6 +1164,8 @@ class DroneSetup:
                     state=State.MISSION_EXECUTING.value,
                 )
             except Exception as e:
+                if project_context is not None:
+                    project_context.close()
                 if reentry_context is not None:
                     reentry_context.close()
                 if swarm_context is not None:
