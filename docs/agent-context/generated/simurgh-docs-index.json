@@ -2740,7 +2740,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "8fde8ad942a9c66d6660842d9a36bd0d4c37f92274fff86a108e1402c9597a1d",
+      "content_hash": "04c79f4a66983accb9f0c29da355785047083eb614ae38fa4f0c7bac5f347ae7",
       "heading": "Device name",
       "id": "mds.init_setup:010-01-device-name",
       "links": [],
@@ -2754,7 +2754,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "### Device name\n\nSetup offers **Keep NAME** by default and **Use droneX** for the selected hardware\nID. The Linux name, MDS hardware ID, callsign and PX4 system ID are separate.\nChanging a role or hardware ID does not rename the board or replace its node UUID.\n\nFor an unattended install, omit the name option to keep the current name.\nTo request a custom OS name, add `--hostname bench-04` to the companion command.\nLinux validates and persists that explicit choice through `hostnamectl`.\n\nAn unfinished name request is retried by `--resume`. To replace a failed request,\nrerun with `--resume --hostname NAME`. A completed rename is not replayed on later\nreruns. `--dry-run` previews the name without queuing an OS change.\n\nKeep the known management address while verifying a renamed board. LAN `.local`\nand VPN DNS names are managed by their own network services; the Linux name alone\ndoes not establish remote name resolution.\n\nThat `sudo -u droneshow` step uses the human/admin account's sudo permission.\nIt does **not** require or check a `droneshow` password. Depending on the site's\nsudo policy, it may ask for the human/admin user's password; if that account has\npasswordless sudo, it will not prompt. For automation, test with `sudo -n -u\ndroneshow ...`; `sudo -n` fails instead of prompting, which makes credential\ngaps visible.\n\nDo not create a shared password for `droneshow` as a normal fleet practice. Keep\nit locked or key-only. If a deployment needs direct service-user SSH, install a\nnamed authorized key for that deployment and record it in the site handoff.",
+      "text": "### Device name\n\nSetup offers **Keep NAME** by default and **Use droneX** for the selected hardware\nID. The Linux name, MDS hardware ID, callsign and PX4 system ID are separate.\nChanging a role or hardware ID does not rename the board or replace its node UUID.\n\nFor an unattended install, omit the name option to keep the current name.\nTo request a custom OS name, add `--hostname bench-04` to the companion command.\nLinux validates and persists that explicit choice through `hostnamectl`.\n\nAn unfinished name request is retried by `--resume`. To replace a failed request,\nrerun with `--resume --hostname NAME`. A completed rename is not replayed on later\nreruns. `--dry-run` previews the name without queuing an OS change.\nSetup shows the device name, including before/after values when changed, without\nrequiring verbose mode. Names containing line breaks are rejected before they\ncan become a pending recovery request. A failed recovery cannot retain an old\noverall completed status.\n\nKeep the known management address while verifying a renamed board. LAN `.local`\nand VPN DNS names are managed by their own network services; the Linux name alone\ndoes not establish remote name resolution.\n\nThat `sudo -u droneshow` step uses the human/admin account's sudo permission.\nIt does **not** require or check a `droneshow` password. Depending on the site's\nsudo policy, it may ask for the human/admin user's password; if that account has\npasswordless sudo, it will not prompt. For automation, test with `sudo -n -u\ndroneshow ...`; `sudo -n` fails instead of prompting, which makes credential\ngaps visible.\n\nDo not create a shared password for `droneshow` as a normal fleet practice. Keep\nit locked or key-only. If a deployment needs direct service-user SSH, install a\nnamed authorized key for that deployment and record it in the site handoff.",
       "title": "MDS init setup"
     },
     {
@@ -3122,7 +3122,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "1b01b9ef5359a0e53247adbf64c0f45012b3bfa0584840561799cc76c67a34e4",
+      "content_hash": "afe2e751d882b06f7ec475a03429c5d9254e334e16c6eb46b7988ff6afa30661",
       "heading": "Station address during provisioning",
       "id": "mds.init_setup:029-01-station-address-during-provisioning",
       "links": [],
@@ -3136,7 +3136,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "## Station address during provisioning\n\nUse a common GCS host for companions that can reach the same station. Set it once\nin the provisioning inputs supplied to that group. A node on a different network\ncan have its own installation override. The companion reads its installed settings\nfrom `/etc/mds/local.env`. Restoring a Mission Config project preserves the\nreceiving installation’s endpoint and token file.\n\n| Existing setting | Consumer |\n| --- | --- |\n| `--gcs-ip` / `MDS_GCS_IP`, with `MDS_GCS_API_PORT` | The companion's native heartbeat and execution callbacks use the host and port. The management helpers use them when no explicit API URL is set. |\n| `--gcs-api-url` / `MDS_GCS_API_BASE_URL` | Candidate announcement and boot-status reporting can use a distinct HTTP(S) management endpoint, including a reverse proxy. |\n| MAVLink profile | Delivery of MAVLink traffic has its own endpoints, ports and direction. |\n\nA DNS name can remain stable across address changes where DNS is available on\nthe participating networks. Rerunning bootstrap preserves a saved endpoint unless a replacement is supplied. On `--resume`, completed phases stay completed. To announce immediately to a new station, run `mds_node_announce.sh` after updating the destination. For a site with an overlay, provision a destination\nthe companion can reach from that overlay. Check enrollment and heartbeat\nseparately when validating a new installation. [CLI settings](mds-init-cli-reference.md)",
+      "text": "## Station address during provisioning\n\nUse a common GCS host for companions that can reach the same station. Set it once\nin the provisioning inputs supplied to that group. A node on a different network\ncan have its own installation override. The companion reads its installed settings\nfrom `/etc/mds/local.env`. Restoring a Mission Config project preserves the\nreceiving installation’s endpoint and token file.\n\n| Existing setting | Consumer |\n| --- | --- |\n| `--gcs-ip` / `MDS_GCS_IP`, with `MDS_GCS_API_PORT` | The companion's native heartbeat and execution callbacks use the host and port. The management helpers use them when no explicit API URL is set. |\n| `--gcs-api-url` / `MDS_GCS_API_BASE_URL` | Candidate announcement and boot-status reporting can use a distinct HTTP(S) management endpoint, including a reverse proxy. |\n| MAVLink profile | Delivery of MAVLink traffic has its own endpoints, ports and direction. |\n\nA DNS name can remain stable across address changes where DNS is available on\nthe participating networks. Rerunning bootstrap preserves a saved endpoint unless\na replacement is supplied. On `--resume`, completed phases are reused except for\nexplicitly requested setup changes. Saved GCS connection settings are refreshed\neven when identity was previously completed. To announce immediately, run\n`sudo ./tools/mds_node_announce.sh` after updating the destination, then verify the\nsame aircraft UUID/slot in Enrollment rather than adding a duplicate. Announcement\ndoes not prove a working FC stream. For a site with an overlay, provision a destination\nthe companion can reach from that overlay. Check enrollment and heartbeat\nseparately when validating a new installation. [CLI settings](mds-init-cli-reference.md)",
       "title": "MDS init setup"
     },
     {
@@ -18778,7 +18778,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 47,
-      "content_hash": "1c7616797b226c03265f25d18afc780424b75ebe436f8e0bd03284f7d65ddd50",
+      "content_hash": "8bba18029e7396dcaa3e717bd5aa0d463a3861b962cb48733ae3a3495ecec2bd",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",

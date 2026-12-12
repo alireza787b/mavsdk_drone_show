@@ -124,12 +124,13 @@ def prepare_init_script(tmp_path, lib_overrides=None):
         .replace('readonly MDS_LOG_DIR="/var/log/mds"', f'readonly MDS_LOG_DIR={shlex.quote(str(tmp_path))}')
         + "\ncheck_root() { return 0; }\nset_led_state() { :; }\n"
     )
-    (libs / "identity.sh").write_text(f"""
-source {shlex.quote(str(IDENTITY_LIB))}
-record_hostname() {{ return 99; }}
-write_node_identity_manifest() {{ :; }}
-write_bootstrap_report() {{ :; }}
-""")
+    if "identity.sh" not in lib_overrides:
+        (libs / "identity.sh").write_text(f"""
+    source {shlex.quote(str(IDENTITY_LIB))}
+    record_hostname() {{ return 99; }}
+    write_node_identity_manifest() {{ :; }}
+    write_bootstrap_report() {{ :; }}
+    """)
     return init_script
 
 
@@ -261,3 +262,118 @@ setup_local_env 9 '' https://example.org/mds.git main
     assert "MDS_MAVLINK_MANAGEMENT_MODE=fleet-merge\n" in rendered
     assert "MDS_MAVLINK_ANYWHERE_DASHBOARD_LISTEN=127.0.0.1:8777\n" in rendered
     assert "MDS_MAVLINK_ANYWHERE_REF=v9.2\n" in rendered
+
+
+@pytest.mark.parametrize("resumed_request", [False, True])
+def test_init_resume_applies_requested_name_without_replacing_identity(tmp_path, resumed_request):
+    init_script = prepare_init_script(tmp_path, {"identity.sh": f"""
+hostname() {{ cat '{tmp_path / "os-name"}'; }}
+hostnamectl() {{ printf '%s\\n' "${{!#}}" > '{tmp_path / "os-name"}'; }}
+write_node_identity_manifest() {{ :; }}
+write_bootstrap_report() {{ :; }}
+"""})
+    phases = shlex.split(init_script.read_text().split('declare -a PHASES=(', 1)[1].split(')', 1)[0])
+    state = {"phases": {phase: {"status": "completed"} for phase in phases}, "values": {
+        "hw_id": 9, "node_uuid": "stable-node", "pending_hostname": "recovered-board" if resumed_request else "",
+    }}
+    (tmp_path / "init_state.json").write_text(json.dumps(state))
+    (tmp_path / "os-name").write_text("old-board\n")
+    local_env = tmp_path / "local.env"
+    local_env.write_text("MDS_HW_ID=9\nMDS_MODE=real\nMDS_ROLE_HINT=spare\nMDS_LOG_LEVEL=DEBUG\n")
+    identity = tmp_path / "node_identity.json"
+    identity.write_text('{"node_uuid":"stable-node","hw_id":9}')
+    args = ["bash", str(init_script), "--resume", "-y"]
+    if not resumed_request:
+        args += ["--hostname", "recovered-board"]
+    result = subprocess.run(args, env=os.environ | {"MDS_REPO_ROOT": str(TOOLS.parent)},
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert (tmp_path / "os-name").read_text().strip() == "recovered-board"
+    saved = json.loads((tmp_path / "init_state.json").read_text())
+    assert saved["values"]["node_uuid"] == "stable-node"
+    assert saved["values"]["pending_hostname"] == ""
+    assert saved["values"]["hostname"] == "recovered-board"
+    assert identity.read_text() == '{"node_uuid":"stable-node","hw_id":9}'
+    assert "MDS_HW_ID=9\n" in local_env.read_text()
+    assert "MDS_ROLE_HINT=spare\n" in local_env.read_text()
+    rerun = subprocess.run(["bash", str(init_script), "--resume", "-y"],
+                           env=os.environ | {"MDS_REPO_ROOT": str(TOOLS.parent)},
+                           capture_output=True, text=True, check=False)
+    assert rerun.returncode == 0, rerun.stderr + rerun.stdout
+    assert "Skipping identity (already completed)" in (tmp_path / "mds_init.log").read_text()
+    assert "interrupted or failed" not in result.stdout + rerun.stdout
+
+
+@pytest.mark.parametrize("failure", ["hostname", "station_refresh"])
+def test_failed_recovery_invalidates_previous_overall_completion(tmp_path, failure):
+    init_script = prepare_init_script(tmp_path, {"identity.sh": f"""
+hostname() {{ printf 'old-board\\n'; }}
+hostnamectl() {{ return 1; }}
+write_node_identity_manifest() {{ :; }}
+write_bootstrap_report() {{ :; }}
+{'refresh_bootstrap_gcs_env() { return 1; }' if failure == 'station_refresh' else ''}
+"""})
+    phases = shlex.split(init_script.read_text().split('declare -a PHASES=(', 1)[1].split(')', 1)[0])
+    state = {"phases": {phase: {"status": "completed"} for phase in [*phases, "completed"]},
+             "values": {"hw_id": 9, "node_uuid": "stable-node"}}
+    (tmp_path / "init_state.json").write_text(json.dumps(state))
+    (tmp_path / "local.env").write_text("MDS_HW_ID=9\nMDS_MODE=real\n")
+    result = subprocess.run(["bash", str(init_script), "--resume", "-y", "--hostname", "recovered-board"],
+                            env=os.environ | {"MDS_REPO_ROOT": str(TOOLS.parent)},
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 1, result.stderr + result.stdout
+    saved = json.loads((tmp_path / "init_state.json").read_text())
+    assert saved["phases"]["completed"]["status"] != "completed"
+    assert saved["values"]["node_uuid"] == "stable-node"
+    assert "completed successfully!" not in result.stdout
+    if failure == "hostname":
+        assert saved["phases"]["identity"]["status"] == "failed"
+        assert saved["phases"]["completed"]["status"] == "failed"
+
+
+def test_recovery_preview_cannot_certify_a_previously_failed_installation(tmp_path):
+    init_script = prepare_init_script(tmp_path, {"identity.sh": """
+hostname() { printf 'old-board\\n'; }
+hostnamectl() { return 99; }
+write_node_identity_manifest() { :; }
+write_bootstrap_report() { :; }
+"""})
+    phases = shlex.split(init_script.read_text().split('declare -a PHASES=(', 1)[1].split(')', 1)[0])
+    state = {"phases": {phase: {"status": "completed"} for phase in phases}, "values": {"hw_id": 9}}
+    state["phases"]["identity"]["status"] = "failed"
+    state["phases"]["completed"] = {"status": "failed"}
+    (tmp_path / "init_state.json").write_text(json.dumps(state))
+    (tmp_path / "local.env").write_text("MDS_HW_ID=9\nMDS_MODE=real\n")
+    result = subprocess.run(["bash", str(init_script), "--resume", "-y", "--dry-run", "--hostname", "recovered-board"],
+                            env=os.environ | {"MDS_REPO_ROOT": str(TOOLS.parent)},
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr + result.stdout
+    saved = json.loads((tmp_path / "init_state.json").read_text())
+    assert saved["phases"] == state["phases"]
+
+
+@pytest.mark.parametrize("repository_status,expected", [("FAIL", 1), ("WARN", 0), ("SKIP", 0)])
+def test_native_component_failure_reaches_installer_completion(tmp_path, repository_status, expected):
+    # Keep the real repository check for a missing installation; isolate host services.
+    checks = "hw_id runtime_mode connectivity_backend python_env mavsdk local_env firewall service_status ntp mavlink_router serial_config netbird network smart_wifi_manager".split()
+    overrides = "\n".join(f"verify_{name}() {{ :; }}" for name in checks)
+    if repository_status != "FAIL":
+        overrides += f'\nverify_repository() {{ verify_set_result repository "{repository_status}:Not required by fixture"; }}'
+    init_script = prepare_init_script(tmp_path, {"verify.sh": overrides})
+    phases = shlex.split(init_script.read_text().split('declare -a PHASES=(', 1)[1].split(')', 1)[0])
+    state = {"phases": {phase: {"status": "completed"} for phase in [*phases, "completed"]},
+             "values": {"hw_id": 9}}
+    state["phases"]["verify"]["status"] = "failed"
+    (tmp_path / "init_state.json").write_text(json.dumps(state))
+    (tmp_path / "local.env").write_text("MDS_HW_ID=9\nMDS_MODE=real\n")
+    result = subprocess.run(["bash", str(init_script), "--resume", "-y"],
+                            env=os.environ | {"MDS_REPO_ROOT": str(TOOLS.parent),
+                                              "MDS_INSTALL_DIR": str(tmp_path / "missing-install")},
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == expected, result.stderr + result.stdout
+    saved = json.loads((tmp_path / "init_state.json").read_text())
+    assert saved["phases"]["completed"]["status"] == ("failed" if expected else "completed")
+    assert saved["phases"]["verify"]["status"] == ("failed" if expected else "completed")
+    if expected:
+        assert "SOME CHECKS FAILED" in result.stdout
+        assert "MDS initialization completed successfully!" not in result.stdout

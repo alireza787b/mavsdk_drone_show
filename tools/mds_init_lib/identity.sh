@@ -64,11 +64,64 @@ get_repo_commit() {
 # HOSTNAME CONFIGURATION
 # =============================================================================
 
-# Hostnames belong to OS provisioning, independently of MDS hardware slots.
+# Save an explicit name before the reboot-capable setup phase. Never replay a
+# completed name change just because the hardware slot or formation changed.
+prepare_hostname_request() {
+    if [[ "${HOSTNAME_SELECTION_EXPLICIT:-false}" != true && "${RESUME:-false}" == true ]]; then
+        # Inspect JSON first: shell command substitution drops trailing newlines.
+        if [[ -f "$MDS_STATE_FILE" ]] && jq -e '(.values.pending_hostname // "") | test("[\r\n]")' "$MDS_STATE_FILE" >/dev/null 2>&1; then
+            log_error "Device name must be a single line. Retry with --hostname NAME."
+            return 1
+        fi
+        NODE_HOSTNAME_REQUESTED=$(state_get_value pending_hostname "")
+        [[ -z "$NODE_HOSTNAME_REQUESTED" ]] || HOSTNAME_SELECTION_EXPLICIT=true
+    fi
+    if [[ "${NODE_HOSTNAME_REQUESTED:-}" == *$'\n'* || "${NODE_HOSTNAME_REQUESTED:-}" == *$'\r'* ]]; then
+        log_error "Device name must be a single line. Retry with --hostname NAME."
+        return 1
+    fi
+    if [[ "${HOSTNAME_SELECTION_EXPLICIT:-false}" == true ]] && ! is_dry_run; then
+        state_set_value pending_hostname "$NODE_HOSTNAME_REQUESTED" || return 1
+    fi
+}
+
+# The native OS owner validates and persists an explicitly selected name.
 record_hostname() {
-    local current_hostname
+    local current_hostname previous_hostname requested_name="${NODE_HOSTNAME_REQUESTED:-}" choice
     current_hostname=$(hostname) || return 1
-    log_info "Keeping OS hostname: $current_hostname"
+    previous_hostname="$current_hostname"
+
+    if [[ "${HOSTNAME_SELECTION_EXPLICIT:-false}" != true ]] && can_prompt; then
+        printf '\nDevice name\n  [1] Keep %s\n  [2] Use drone%s\n\n' "$current_hostname" "$DRONE_ID"
+        prompt_input "Device name" "1" choice || return 1
+        case "$choice" in
+            1) requested_name="" ;;
+            2) requested_name="drone${DRONE_ID}" ;;
+            *) log_error "Choose 1 or 2."; return 1 ;;
+        esac
+    fi
+
+    if [[ -n "$requested_name" ]]; then
+        if is_dry_run; then
+            log_step "[DRY-RUN] Would set OS hostname: $current_hostname -> $requested_name"
+        else
+            state_set_value pending_hostname "$requested_name" || return 1
+            if ! hostnamectl --static set-hostname -- "$requested_name"; then
+                log_error "Hostname update failed. Check hostnamectl before retrying setup."
+                return 1
+            fi
+            state_set_value hostname_before "$current_hostname" || return 1
+            current_hostname=$(hostname) || return 1
+        fi
+    fi
+    if ! is_dry_run; then
+        state_set_value pending_hostname "" || return 1
+    fi
+    if [[ -n "$requested_name" ]] && ! is_dry_run; then
+        log_success "Device name: $previous_hostname -> $current_hostname"
+    else
+        log_step "Device name: $current_hostname"
+    fi
     state_set_value "hostname" "$current_hostname"
 }
 

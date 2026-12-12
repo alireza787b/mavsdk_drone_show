@@ -73,6 +73,8 @@ source_library "announce.sh"
 
 # Configuration (set via CLI or defaults)
 DRONE_ID=""
+NODE_HOSTNAME_REQUESTED=""
+HOSTNAME_SELECTION_EXPLICIT=false
 REPO_URL="${MDS_REPO_URL:-}"
 BRANCH="${MDS_BRANCH:-}"
 USE_HTTPS="false"
@@ -169,6 +171,9 @@ DESCRIPTION:
 
 REQUIRED (interactive prompts if missing):
     -d, --drone-id ID           Hardware ID for this drone (1-999)
+
+DEVICE NAME:
+    --hostname NAME            Explicit OS hostname (default: keep existing)
 
 REPOSITORY OPTIONS:
     -r, --repo-url URL          Git repository URL
@@ -319,7 +324,7 @@ parse_args() {
     # Use getopt for proper argument parsing
     local PARSED_ARGS
     PARSED_ARGS=$(getopt -o d:r:b:yvh \
-        --long drone-id:,repo-url:,branch:,fork:,https,git-auth-token-file:,git-ssh-key-file:,netbird-key:,netbird-url:,static-ip:,gateway:,gcs-ip:,gcs-api-url:,gcs-api-token-file:,connectivity-backend:,smart-wifi-mode:,smart-wifi-config:,smart-wifi-import-mode:,smart-wifi-dashboard:,skip-smart-wifi-dashboard,mavsdk-version:,mavsdk-url:,mavlink-auto,mavlink-skip,mavlink-uart:,mavlink-baud:,mavlink-endpoints:,mavlink-push-endpoint:,mavlink-input:,mavlink-input-port:,mavlink-repo-url:,mavlink-ref:,mavlink-install-dir:,mavlink-dashboard:,skip-mavlink-dashboard,skip-firewall,skip-netbird,skip-ntp,skip-services,skip-mavsdk,skip-venv,yes,dry-run,report-json:,announce-report-json:,announce-timeout:,resume,force,verbose,debug,help \
+        --long drone-id:,hostname:,repo-url:,branch:,fork:,https,git-auth-token-file:,git-ssh-key-file:,netbird-key:,netbird-url:,static-ip:,gateway:,gcs-ip:,gcs-api-url:,gcs-api-token-file:,connectivity-backend:,smart-wifi-mode:,smart-wifi-config:,smart-wifi-import-mode:,smart-wifi-dashboard:,skip-smart-wifi-dashboard,mavsdk-version:,mavsdk-url:,mavlink-auto,mavlink-skip,mavlink-uart:,mavlink-baud:,mavlink-endpoints:,mavlink-push-endpoint:,mavlink-input:,mavlink-input-port:,mavlink-repo-url:,mavlink-ref:,mavlink-install-dir:,mavlink-dashboard:,skip-mavlink-dashboard,skip-firewall,skip-netbird,skip-ntp,skip-services,skip-mavsdk,skip-venv,yes,dry-run,report-json:,announce-report-json:,announce-timeout:,resume,force,verbose,debug,help \
         -n 'mds_node_init.sh' -- "$@") || {
         echo "Error: Invalid arguments. Use --help for usage." >&2
         exit 1
@@ -331,6 +336,15 @@ parse_args() {
         case "$1" in
             -d|--drone-id)
                 DRONE_ID="$2"
+                shift 2
+                ;;
+            --hostname)
+                if [[ -z "$2" ]]; then
+                    echo "Error: --hostname requires a name; omit it to keep the current name." >&2
+                    exit 1
+                fi
+                NODE_HOSTNAME_REQUESTED="$2"
+                HOSTNAME_SELECTION_EXPLICIT=true
                 shift 2
                 ;;
             -r|--repo-url)
@@ -579,6 +593,7 @@ parse_args() {
 
     # Export all configuration for use by libraries
     export DRONE_ID REPO_URL BRANCH USE_HTTPS GIT_AUTH_TOKEN_FILE GIT_SSH_KEY_FILE
+    export NODE_HOSTNAME_REQUESTED HOSTNAME_SELECTION_EXPLICIT
     export NETBIRD_KEY NETBIRD_URL STATIC_IP GATEWAY GCS_IP GCS_API_URL GCS_API_TOKEN_FILE
     export MDS_CONNECTIVITY_BACKEND SMART_WIFI_MANAGER_MODE SMART_WIFI_MANAGER_IMPORT_MODE
     export SMART_WIFI_MANAGER_PROFILE_SOURCE SMART_WIFI_MANAGER_CONFIG_FILE
@@ -623,12 +638,18 @@ MDS_TOTAL_PHASES="${#PHASES[@]}"
 run_phase() {
     local phase="$1"
 
+    if [[ "$phase" == mavlink_setup || "$phase" == identity ]]; then
+        prepare_hostname_request || return 1
+    fi
+
     # Check if phase should be skipped (resume mode)
     if [[ "$RESUME" == "true" ]]; then
         local status
         status=$(state_get_phase "$phase")
 
-        if [[ "$status" == "completed" && ! ( "$phase" == "connectivity" && "$CONNECTIVITY_SELECTION_EXPLICIT" == "true" ) ]]; then
+        if [[ "$status" == "completed" &&
+              ! ( "$phase" == "connectivity" && "$CONNECTIVITY_SELECTION_EXPLICIT" == "true" ) &&
+              ! ( "$phase" == "identity" && "$HOSTNAME_SELECTION_EXPLICIT" == true ) ]]; then
             log_info "Skipping ${phase} (already completed)"
             return 0
         fi
@@ -736,6 +757,7 @@ run_all_phases() {
 # =============================================================================
 
 main() {
+    _MDS_COMPLETED=false
     # Parse command line arguments
     parse_args "$@"
     enable_non_interactive_without_tty
@@ -755,6 +777,10 @@ main() {
 
     # Initialize state
     state_init
+    # A previous successful install cannot certify a recovery still in progress.
+    if ! is_dry_run; then
+        state_set_phase "completed" "in_progress"
+    fi
 
     if [[ "$RESUME" == "true" && "$(state_get_phase identity)" == "completed" ]]; then
         if ! refresh_bootstrap_gcs_env; then
@@ -798,6 +824,9 @@ main() {
 
     # Final status
     echo ""
+    if [[ $exit_code -ne 0 ]] && ! is_dry_run; then
+        state_set_phase "completed" "failed"
+    fi
     if [[ $exit_code -eq 0 ]]; then
         write_node_identity_manifest "${DRONE_ID:-$(state_get_value hw_id "")}" "completed" || true
     else
@@ -806,6 +835,8 @@ main() {
     write_bootstrap_report "$exit_code" || true
 
     if [[ $exit_code -eq 0 ]]; then
+        _MDS_COMPLETED=true
+        state_set_phase "completed" "completed"
         log_success "MDS initialization completed successfully!"
         set_led_state "STARTUP_COMPLETE"
     else

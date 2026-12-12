@@ -44,8 +44,8 @@ Use this order for a first board or an additional aircraft:
 1. **Access:** record the human/admin SSH login, reachable LAN/VPN address and
    sudo access. A VPN device name is not necessarily its Linux login. Confirm
    the board model, OS, architecture, free storage and stable power before install.
-   Keep the hostname chosen during OS setup. MDS records it without renaming
-   the board when its hardware ID changes or setup is rerun.
+   Keep the hostname chosen during OS setup, or deliberately choose **Use droneX**
+   during companion setup. Later hardware ID or role changes leave the name alone.
 2. **Identity:** reserve a unique hardware ID on GCS. A hostname, callsign,
    position slot and leader/follower role are different settings. Do not copy
    another aircraft's `node_identity.json`, credentials or complete SD image.
@@ -170,6 +170,28 @@ Use the human/admin account for SSH, then run service-user commands explicitly:
 ssh <human-user>@<node-ip>
 sudo -u droneshow -H bash -lc 'cd ~/mavsdk_drone_show && git status --short --branch'
 ```
+
+### Device name
+
+Setup offers **Keep NAME** by default and **Use droneX** for the selected hardware
+ID. The Linux name, MDS hardware ID, callsign and PX4 system ID are separate.
+Changing a role or hardware ID does not rename the board or replace its node UUID.
+
+For an unattended install, omit the name option to keep the current name.
+To request a custom OS name, add `--hostname bench-04` to the companion command.
+Linux validates and persists that explicit choice through `hostnamectl`.
+
+An unfinished name request is retried by `--resume`. To replace a failed request,
+rerun with `--resume --hostname NAME`. A completed rename is not replayed on later
+reruns. `--dry-run` previews the name without queuing an OS change.
+Setup shows the device name, including before/after values when changed, without
+requiring verbose mode. Names containing line breaks are rejected before they
+can become a pending recovery request. A failed recovery cannot retain an old
+overall completed status.
+
+Keep the known management address while verifying a renamed board. LAN `.local`
+and VPN DNS names are managed by their own network services; the Linux name alone
+does not establish remote name resolution.
 
 That `sudo -u droneshow` step uses the human/admin account's sudo permission.
 It does **not** require or check a `droneshow` password. Depending on the site's
@@ -463,7 +485,13 @@ receiving installation’s endpoint and token file.
 | MAVLink profile | Delivery of MAVLink traffic has its own endpoints, ports and direction. |
 
 A DNS name can remain stable across address changes where DNS is available on
-the participating networks. Rerunning bootstrap preserves a saved endpoint unless a replacement is supplied. On `--resume`, completed phases stay completed. To announce immediately to a new station, run `mds_node_announce.sh` after updating the destination. For a site with an overlay, provision a destination
+the participating networks. Rerunning bootstrap preserves a saved endpoint unless
+a replacement is supplied. On `--resume`, completed phases are reused except for
+explicitly requested setup changes. Saved GCS connection settings are refreshed
+even when identity was previously completed. To announce immediately, run
+`sudo ./tools/mds_node_announce.sh` after updating the destination, then verify the
+same aircraft UUID/slot in Enrollment rather than adding a duplicate. Announcement
+does not prove a working FC stream. For a site with an overlay, provision a destination
 the companion can reach from that overlay. Check enrollment and heartbeat
 separately when validating a new installation. [CLI settings](mds-init-cli-reference.md)
 

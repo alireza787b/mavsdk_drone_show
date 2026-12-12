@@ -16,14 +16,31 @@ These parameters are required but can be provided interactively if omitted:
 |--------|-------------|
 | `-d, --drone-id ID` | Hardware ID for this drone (1-999) |
 
+## Device Name
+
+Interactive setup offers **Keep NAME** (default) or **Use droneX** after the
+hardware ID is known. Non-interactive setup keeps the current OS name.
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--hostname NAME` | Explicit custom OS name; native `hostnamectl` applies it | Keep existing |
+
+The name is installation metadata, independent of hardware ID, callsign, PX4
+system ID and stable node UUID. A rename does not change those identities or
+the SSH login. `--dry-run` prints the proposed before/after names without
+queuing a rename. Line breaks are rejected before saving the request.
+
 ## Repository Options
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `-r, --repo-url URL` | Git repository URL | `git@github.com:alireza787b/mavsdk_drone_show.git` |
+| `-r, --repo-url URL` | Git repository URL | `https://github.com/alireza787b/mavsdk_drone_show.git` for ordinary setup |
 | `-b, --branch BRANCH` | Git branch to use | `main` |
 | `--fork OWNER[/REPO]` | Use GitHub fork shorthand (`OWNER/mavsdk_drone_show`) or explicit owner/repo path | - |
-| `--https` | Use HTTPS instead of SSH for git operations | SSH |
+| `--https` | Prefer HTTPS for repository setup | Ordinary public setup already uses HTTPS |
+
+Ordinary setup selects the public HTTPS repository automatically. These
+options also support existing installations and explicit custom forks.
 
 ## Optional Components
 
@@ -278,6 +295,20 @@ Resume interrupted installation:
 ```bash
 sudo ./tools/mds_node_init.sh --resume
 ```
+
+An unfinished rename is retried during recovery, including when the identity
+phase was previously completed. Replace an invalid or unwanted pending name
+with an explicit new request:
+
+```bash
+sudo ./tools/mds_node_init.sh --resume --hostname bench-04
+```
+
+Recovery invalidates the previous overall completion marker while it runs; a
+failed phase leaves the installation incomplete. The pending rename remains
+until it succeeds. A normal later `--resume` does not replay a completed rename.
+Keep the known management IP while checking the new name and your network's
+DNS or `.local` discovery separately.
 
 Force complete reinstall:
 ```bash

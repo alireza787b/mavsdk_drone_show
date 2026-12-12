@@ -627,6 +627,7 @@ BOOTSTRAP OPTIONS:
 
 PASSTHROUGH OPTIONS (to mds_node_init.sh):
     -d, --drone-id ID   Hardware ID for this drone (1-999)
+    --hostname NAME    Explicit OS hostname (default: keep existing)
     -y, --yes           Non-interactive mode
     --https             Use HTTPS for git operations
     --netbird-key KEY   Netbird VPN setup key

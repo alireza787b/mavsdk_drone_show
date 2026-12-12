@@ -62,3 +62,18 @@ run_mode
     if not active:
         assert "Run now" in result.stdout
         assert "Start at boot" in result.stdout
+
+
+@pytest.mark.parametrize("outcome", [0, 7])
+def test_run_entrypoint_reports_its_actual_completion(outcome):
+    result = subprocess.run(["bash", "-c", f"""
+set -euo pipefail
+source '{ROOT / "tools/mds_gcs_init.sh"}'
+gcs_init_logging() {{ :; }}
+run_mode() {{ return {outcome}; }}
+log_info() {{ :; }}
+log_warn() {{ printf '%s\\n' "$*"; }}
+main --run -y
+"""], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode == outcome
+    assert ("interrupted or failed" in result.stdout) == (outcome != 0)

@@ -297,6 +297,11 @@ state_set_phase() {
     local phase="$1"
     local status="$2"
 
+    # A preview must not certify phases that have not actually run.
+    if is_dry_run; then
+        return 0
+    fi
+
     if [[ -f "${MDS_STATE_FILE}" ]] && command -v jq &>/dev/null; then
         local timestamp
         timestamp=$(date -Iseconds)
@@ -317,7 +322,7 @@ state_set_value() {
     if [[ -f "${MDS_STATE_FILE}" ]] && command -v jq &>/dev/null; then
         local tmp_file="${MDS_STATE_FILE}.tmp"
 
-        jq ".values.${key} = \"${value}\"" "${MDS_STATE_FILE}" > "${tmp_file}" && \
+        jq --arg key "$key" --arg value "$value" '.values[$key] = $value' "${MDS_STATE_FILE}" > "${tmp_file}" && \
             mv "${tmp_file}" "${MDS_STATE_FILE}"
     fi
 }
@@ -329,10 +334,14 @@ state_get_value() {
 
     if [[ -f "${MDS_STATE_FILE}" ]] && command -v jq &>/dev/null; then
         local value
-        value=$(jq -r ".values.${key} // \"\"" "${MDS_STATE_FILE}" 2>/dev/null)
-        [[ -n "$value" ]] && echo "$value" || echo "$default"
+        value=$(jq -r --arg key "$key" '.values[$key] // ""' "${MDS_STATE_FILE}" 2>/dev/null)
+        if [[ -n "$value" ]]; then
+            printf '%s\n' "$value"
+        else
+            printf '%s\n' "$default"
+        fi
     else
-        echo "$default"
+        printf '%s\n' "$default"
     fi
 }
 

@@ -671,6 +671,7 @@ gcs_cleanup_handler() {
 # =============================================================================
 
 main() {
+    _GCS_COMPLETED=false
     # Parse command line arguments
     parse_arguments "$@"
     enable_non_interactive_without_tty
@@ -684,8 +685,10 @@ main() {
 
     # Handle run mode
     if [[ "$MODE" == "run" ]]; then
-        run_mode
-        exit $?
+        local run_result=0
+        run_mode || run_result=$?
+        [[ "$run_result" -ne 0 ]] || _GCS_COMPLETED=true
+        exit "$run_result"
     fi
 
     # Configure mode

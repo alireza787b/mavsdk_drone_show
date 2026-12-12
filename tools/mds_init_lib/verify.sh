@@ -491,24 +491,25 @@ verify_netbird() {
 # Run all verifications
 run_all_verifications() {
     log_step "Running verification checks..."
+    local result=0
 
-    verify_hw_id
-    verify_runtime_mode
-    verify_connectivity_backend
-    verify_repository
-    verify_python_env
-    verify_mavsdk
-    verify_local_env
-    verify_firewall
-    verify_service_status
-    verify_ntp
-    verify_mavlink_router
-    verify_serial_config
-    verify_netbird
-    verify_network
-    verify_smart_wifi_manager
+    verify_hw_id || result=1
+    verify_runtime_mode || result=1
+    verify_connectivity_backend || result=1
+    verify_repository || result=1
+    verify_python_env || result=1
+    verify_mavsdk || result=1
+    verify_local_env || result=1
+    verify_firewall || result=1
+    verify_service_status || result=1
+    verify_ntp || result=1
+    verify_mavlink_router || result=1
+    verify_serial_config || result=1
+    verify_netbird || result=1
+    verify_network || result=1
+    verify_smart_wifi_manager || result=1
 
-    return 0
+    return "$result"
 }
 
 # Run recovery.sh health check if available
@@ -725,7 +726,8 @@ run_verify_phase() {
 
     print_section "Component Verification"
 
-    run_all_verifications
+    local result=0
+    run_all_verifications || result=$?
 
     print_section "Summary Report"
 
@@ -746,10 +748,10 @@ run_verify_phase() {
 
     display_next_steps
 
-    # Mark initialization as complete
-    _MDS_COMPLETED=true
-    state_set_phase "completed" "completed"
-
-    log_success "MDS initialization verification complete"
-    return 0
+    if [[ "$result" -eq 0 ]]; then
+        log_success "MDS initialization verification complete"
+    else
+        log_error "Installation checks failed. Review the failed components above."
+    fi
+    return "$result"
 }
