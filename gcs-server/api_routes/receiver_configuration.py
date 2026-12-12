@@ -16,6 +16,7 @@ from src.project_data.contracts import MAX_REVISION, RevisionConflict
 from src.project_data.deployments import DeploymentStore
 from src.project_data.node_cache import FleetPlanProjection
 from src.project_data.receiver_configuration import ReceiverConfigurationStore, ReceiverTarget
+from src.project_data.station_mission_assets import installed_show_selection_digest
 from src.project_data.workspace import selection
 
 
@@ -29,6 +30,7 @@ class ConfigurationReview(BaseModel):
     project_id: str = Field(min_length=1, max_length=80)
     resource_revision: int = Field(gt=0, le=MAX_REVISION)
     expected_generation: int | None = Field(ge=1, le=MAX_REVISION)
+    mission_source_digest: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
 
 
 class ConfigurationReviewView(ConfigurationReview):
@@ -96,14 +98,16 @@ def _review(deps, hw_id, *, authenticated=False, save=None, actor=None):
             head = DeploymentStore(service).current_configuration_in_transaction()
             baseline = {"target": target.model_dump(), "project_id": project_id,
                         "resource_revision": record["revision"],
-                        "expected_generation": head["generation"] if head else None}
+                        "expected_generation": head["generation"] if head else None,
+                        "mission_source_digest": installed_show_selection_digest(service)}
         if save is not None:
             if (save.target != target or save.project_id != project_id
                     or save.resource_revision != record["revision"]):
                 raise RevisionConflict("Aircraft enrollment or project changed. Reload the current configuration.")
             result = ReceiverConfigurationStore(service).prepare(
                 target=target, project_id=project_id, resource_revision=save.resource_revision,
-                expected_generation=save.expected_generation, actor=actor)
+                expected_generation=save.expected_generation, actor=actor,
+                mission_source_digest=save.mission_source_digest)
             return {**result, "operational_adoption": False}
         return {**baseline, "operational_adoption": False}
 

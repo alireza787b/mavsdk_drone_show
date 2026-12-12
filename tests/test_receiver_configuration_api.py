@@ -67,7 +67,7 @@ def review(api):
 def publish(api):
     baseline = review(api)
     return api.client.put(ADMIN_PATH, headers=headers(api.admin), json={
-        key: baseline[key] for key in ("target", "project_id", "resource_revision", "expected_generation")})
+        key: baseline[key] for key in ("target", "project_id", "resource_revision", "expected_generation", "mission_source_digest")})
 
 
 def test_review_publish_and_fetch_use_real_identity_and_machine_credentials(api):
@@ -139,3 +139,32 @@ def test_legacy_file_station_does_not_claim_atomic_delivery(api):
     api.deps.active_station_store = lambda: None
     assert api.client.get(ADMIN_PATH, headers=headers(api.admin)).status_code == 503
     assert api.client.get(FETCH_PATH, params=api.query, headers=headers(api.drone)).status_code == 503
+
+
+def test_installed_mission_review_fetch_and_conditional_receipts_are_bound(api, tmp_path):
+    from tests.test_receiver_mission_assignment import install
+    baseline = review(api)
+    install(api.service, baseline['project_id'], api.target, tmp_path, 'installed')
+    ready = review(api)
+    assert ready['mission_source_digest'] is not None
+    first = publish(api)
+    assert first.status_code == 200, first.text
+    manifest = first.json()['projection']['mission_assets']
+    assert manifest['assets']['standard_show']['selector'] == 7
+    fetched = api.client.get(FETCH_PATH, params=api.query, headers=headers(api.drone))
+    assert fetched.status_code == 200
+    assert fetched.json() == first.json()
+    install(api.service, baseline['project_id'], api.target, tmp_path, 'changed')
+    stale = api.client.put(ADMIN_PATH, headers=headers(api.admin),
+        json={key: ready[key] for key in ready if key != 'operational_adoption'})
+    assert stale.status_code == 409
+    unchanged = api.client.get(FETCH_PATH, params=api.query,
+        headers={**headers(api.drone), 'If-None-Match': fetched.headers['etag']})
+    assert unchanged.status_code == 304
+    second = publish(api)
+    assert second.status_code == 200, second.text
+    updated = api.client.get(FETCH_PATH, params=api.query,
+        headers={**headers(api.drone), 'If-None-Match': fetched.headers['etag']})
+    assert updated.status_code == 200
+    assert updated.json()['intent_id'] != first.json()['intent_id']
+    assert updated.json()['projection']['revision'] == 2

@@ -297,7 +297,7 @@ def _station_report(paths, *, expected_backup=None):
     station = ActiveStationStore(paths.active_station, paths.mode, read_only=True)
     # This report only reads the workspace and project snapshot shared since v8.
     # The GCS owns the writable upgrade.
-    with closing(ProjectCatalog(paths.catalog, read_only=True, compatible_read_versions=(8, 9, 10))) as catalog:
+    with closing(ProjectCatalog(paths.catalog, read_only=True, compatible_read_versions=(8, 9, 10, 11))) as catalog:
         project = read_workspace(catalog)["project"]
         if project is None:
             raise ValueError("Existing station has no current project. Open Mission Config to review it.")

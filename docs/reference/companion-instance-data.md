@@ -71,10 +71,19 @@ These short metadata checks do not hash CSVs while holding SQLite. As elsewhere
 in the local store, this detects ordinary replacement and change; it is not
 attestation against privileged filesystem manipulation.
 
-This snapshot component is not connected to receiver publication yet. Hover,
-trajectory and executor integration remain separate acceptance work; a populated
-network manifest is still rejected before native binding until complete object
-transfer is implemented.
+Receiver preparation now binds that installed-source digest to its immutable
+assignment. The existing private review includes this source pin and refuses a
+changed installation at commit. A show-only install or rollback advances the
+assignment; receiver replacement can preserve another receiver's grant only
+across identical fleet and source pins. Returning to older content requires a
+new grant. Existing fleet-only intent bytes remain readable after the additive
+catalog upgrade. Two unreviewed installation pointers retain the legacy form;
+a partly reviewed pair requires coherent installation review.
+
+Hover, trajectory and executor integration remain separate acceptance work. A
+populated network manifest is still rejected before native binding until complete
+object transfer is implemented. These are internal component boundaries; the
+normal Save/enrollment publication workflow remains pending integration.
 
 ## Native pull owner
 

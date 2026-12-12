@@ -9,6 +9,10 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Bind installed mission sources to immutable receiver-assignment generations,
+  including show-only install and rollback. Preserve old fleet-only intents and
+  unaffected peer grants; reject stale source review and historical-grant revival.
+
 - Prepare installed Standard/Custom Show snapshots in the existing object store,
   independently of draft edits, preserving rollback generations and position-ID
   selection. Reuse verified objects, reject unexpected imports before publishing

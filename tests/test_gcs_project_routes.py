@@ -93,7 +93,8 @@ def _retained_assignment(storage, project_id):
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("INSERT INTO deployment_context VALUES (1, 'station', 'test')")
         connection.execute(
-            "INSERT INTO configuration_assignments VALUES "
+            "INSERT INTO configuration_assignments "
+            "(deployment_id,generation,project_id,domain,resource_id,resource_revision,actor,created_at) VALUES "
             "('station', 1, ?, 'fleet-plan', 'default', 1, 'test', 'test')", (project_id,),
         )
 
@@ -1154,6 +1155,7 @@ def test_v7_migration_preserves_and_only_selects_unambiguous_old_project(tmp_pat
         previous.execute("DROP TABLE project_workspace_history")
         previous.execute("DROP TABLE project_workspace_legacy")
         previous.execute("DROP INDEX project_audit_sequence")
+        previous.execute('ALTER TABLE configuration_assignments DROP COLUMN mission_source_digest')
         previous.execute("PRAGMA user_version=7")
         expected = previous.execute("SELECT * FROM revisions ORDER BY project_id").fetchall()
     catalog = ProjectCatalog(path)

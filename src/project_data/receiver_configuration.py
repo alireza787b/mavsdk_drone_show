@@ -15,6 +15,7 @@ from .catalog import _now
 from .contracts import MAX_PAYLOAD_BYTES, MAX_REVISION, RevisionConflict, canonical_bytes
 from .deployments import DeploymentStore
 from .node_cache import FleetPlanProjection, build_projection
+from .station_mission_assets import installed_show_selection_digest, snapshot_installed_shows
 from .workspace import selection
 
 
@@ -57,13 +58,17 @@ class ReceiverConfigurationStore:
         value = FleetPlanProjection.model_validate(json.loads(encoded))
         if canonical_bytes(value.model_dump()) != encoded:
             raise ValueError("Receiver projection is not canonical")
-        expected = self._projection(assignment, target)
+        if (value.mission_assets is None) != (assignment.get('mission_source_digest') is None):
+            raise ValueError('Receiver mission manifest differs from its immutable assignment')
+        # The immutable intent's object hash binds its receiver-specific manifest.
+        # Never reconstruct it from today's installed station selection.
+        expected = self._projection(assignment, target, mission_assets=value.mission_assets)
         if value != expected or row["projection_digest"] != value.digest:
             raise ValueError("Receiver projection differs from its reviewed assignment")
         return {"intent_id": row["intent_id"], "projection": value.model_dump()}
 
     @staticmethod
-    def _projection(assignment, target):
+    def _projection(assignment, target, *, mission_assets=None):
         record = assignment["configuration"]
         return build_projection(
             deployment_id=assignment["deployment_id"], project_id=assignment["project_id"],
@@ -71,20 +76,38 @@ class ReceiverConfigurationStore:
             # Stable per enrollment; subsequent data revisions use the same local pairing.
             incarnation=str(uuid5(NAMESPACE_URL, "mds-enrollment:" + target.candidate_id)),
             revision=assignment["generation"], payload=record["payload"]["data"],
-            schema_version=record["payload"]["schema_version"], source_catalog_digest=record["digest"])
+            schema_version=record["payload"]["schema_version"], source_catalog_digest=record["digest"],
+            mission_assets=mission_assets)
+
+    def _saved_record(self, target, project_id, resource_revision):
+        self._workspace(target, project_id)
+        record = self.service.get_resource(project_id, 'fleet-plan')
+        if record is None or record['revision'] != resource_revision:
+            raise RevisionConflict('Saved fleet changed. Reload and review its current revision.')
+        own = next((row for row in record['payload']['data']['fleet'] if row['hw_id'] == target.hw_id), None)
+        if own is None or host_address(own['ip']) != host_address(target.endpoint):
+            raise RevisionConflict('Save the current aircraft definition before delivering its configuration.')
+        return record, own
 
     def prepare(self, *, target: ReceiverTarget, project_id: str, resource_revision: int,
-                expected_generation: int | None, actor: str):
+                expected_generation: int | None, actor: str, mission_source_digest: str | None = None):
         # Revalidate nested caller models at the administrative boundary.
         target = ReceiverTarget.model_validate(target.model_dump())
+        with self.catalog._transaction(write=False):
+            record, own = self._saved_record(target, project_id, resource_revision)
+            if installed_show_selection_digest(self.service) != mission_source_digest:
+                raise RevisionConflict('Installed mission sources changed. Review the current selection.')
+            position = own['pos_id']
+        snapshot = (snapshot_installed_shows(self.service, hw_id=target.hw_id, pos_id=position)
+                    if mission_source_digest is not None else None)
+        if snapshot is not None and snapshot.selection_digest != mission_source_digest:
+            raise RevisionConflict('Installed mission sources changed. Review the current selection.')
         with self.catalog._transaction():
-            self._workspace(target, project_id)
-            record = self.service.get_resource(project_id, "fleet-plan")
-            if record is None or record["revision"] != resource_revision:
-                raise RevisionConflict("Saved fleet changed. Reload and review its current revision.")
-            own = next((row for row in record["payload"]["data"]["fleet"] if row["hw_id"] == target.hw_id), None)
-            if own is None or host_address(own["ip"]) != host_address(target.endpoint):
-                raise RevisionConflict("Save the current aircraft definition before delivering its configuration.")
+            record, own = self._saved_record(target, project_id, resource_revision)
+            if own['pos_id'] != position or installed_show_selection_digest(self.service) != mission_source_digest:
+                raise RevisionConflict('Aircraft position or installed mission sources changed. Review again.')
+            if snapshot is not None:
+                snapshot.require_current(self.service)
             head = self.deployments.current_configuration_in_transaction()
             stale_basis = expected_generation != (head["generation"] if head else None)
             previous = (self.catalog._db.execute("""SELECT target FROM configuration_delivery_intents
@@ -94,14 +117,14 @@ class ReceiverConfigurationStore:
                          and previous["target"] != canonical_bytes(target.model_dump()).decode())
             assignment = self.deployments.select_configuration_in_transaction(
                 project_id, resource_revision, expected_generation=expected_generation, actor=actor,
-                advance_generation=renew)
+                advance_generation=renew, mission_source_digest=mission_source_digest)
             retained = self._read(assignment, target)
             if retained is not None:
                 return retained
             if stale_basis:
                 # Only a retained exact-target receipt proves an uncertain prior save.
                 raise RevisionConflict("Assignment changed. Reload before preparing another receiver.")
-            projection = self._projection(assignment, target)
+            projection = self._projection(assignment, target, mission_assets=snapshot.manifest if snapshot else None)
             stored = self.service.assets.put(canonical_bytes(projection.model_dump()), max_bytes=MAX_PAYLOAD_BYTES)
             intent_id = str(uuid4())
             self.catalog._db.execute("""INSERT INTO configuration_delivery_intents
@@ -122,18 +145,20 @@ class ReceiverConfigurationStore:
             self._workspace(target, assignment["project_id"])
             # Renewing one receiver does not revoke another receiver's reviewed
             # grant for the identical plan. A different plan never inherits it.
-            row = self.catalog._db.execute("""SELECT generation,project_id,resource_revision,resource_digest
-                FROM configuration_delivery_intents WHERE deployment_id=? AND hw_id=?
-                ORDER BY generation DESC LIMIT 1""",
+            row = self.catalog._db.execute("""SELECT i.generation,i.project_id,i.resource_revision,i.resource_digest,
+                a.mission_source_digest FROM configuration_delivery_intents i
+                JOIN configuration_assignments a USING(deployment_id,generation)
+                WHERE i.deployment_id=? AND i.hw_id=? ORDER BY i.generation DESC LIMIT 1""",
                 (assignment["deployment_id"], str(target.hw_id))).fetchone()
             if row is None or any(row[key] != assignment[key]
-                                  for key in ("project_id", "resource_revision", "resource_digest")):
+                                  for key in ("project_id", "resource_revision", "resource_digest")) or (
+                    row['mission_source_digest'] != assignment.get('mission_source_digest')):
                 return None
             changed_pin = self.catalog._db.execute("""SELECT 1 FROM configuration_assignments
                 WHERE deployment_id=? AND generation>? AND
-                    (project_id<>? OR resource_revision<>?) LIMIT 1""",
+                    (project_id<>? OR resource_revision<>? OR mission_source_digest IS NOT ?) LIMIT 1""",
                 (assignment["deployment_id"], row["generation"],
-                 assignment["project_id"], assignment["resource_revision"])).fetchone()
+                 assignment["project_id"], assignment["resource_revision"], assignment.get('mission_source_digest'))).fetchone()
             if changed_pin:
                 # Returning to older plan bytes still needs a new receiver grant.
                 return None

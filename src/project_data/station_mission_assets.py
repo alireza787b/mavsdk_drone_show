@@ -26,6 +26,24 @@ def _selections(service):
     return standard._selection(service.catalog), custom._selection(service.catalog)
 
 
+def _selection_digest(stations):
+    return hashlib.sha256(canonical_bytes(
+        [[station.revision, station.current] for station in stations])).hexdigest()
+
+
+def installed_show_selection_digest(service) -> str | None:
+    """Cheap pin in the caller's transaction; two unreviewed selections stay fleet-only."""
+    with service.catalog._access():
+        if not service.catalog._db.in_transaction:
+            raise RuntimeError('Installed mission source review requires the catalog transaction')
+        stations = _selections(service)
+        if all(not station.revision for station in stations):
+            return None
+        if any(not station.revision for station in stations):
+            raise RevisionConflict('Review both station show installations before preparing mission delivery.')
+        return _selection_digest(stations)
+
+
 def _file_version(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
@@ -103,8 +121,7 @@ def snapshot_installed_shows(service, *, hw_id: int, pos_id: int) -> InstalledSh
                 source_generation=station.revision, selector=selector)
     manifest = MissionAssets(version=1, assets=assets)
     manifest.require_receiver(hw_id=hw_id, pos_id=pos_id)
-    selection_digest = hashlib.sha256(canonical_bytes(
-        [[station.revision, station.current] for station in stations])).hexdigest()
+    selection_digest = _selection_digest(stations)
     result = InstalledShowSnapshot(tokens, canonical_bytes(manifest.model_dump()),
                                    service.assets._identity, tuple(sorted(versions.items())), selection_digest)
     with service.catalog._transaction(write=False):
