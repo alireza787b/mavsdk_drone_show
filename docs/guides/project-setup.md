@@ -6,7 +6,7 @@ Open **Mission Config** in the sidebar. It opens the station’s current aircraf
 
 ## First use
 
-A freshly initialized REAL station opens an empty saved roster. Choose **Add aircraft** or open **Backup → Choose backup ZIP**. A fresh SITL station opens **Public Demo** with five definitions, a five-slot Skybrush show and one shared Custom Show path ready to preview. The installer can also restore a project before the dashboard starts. [First station project](gcs-setup.md#first-station-project)
+A freshly initialized REAL station opens an empty saved roster. Choose **Add aircraft** or open **Backup → Choose backup ZIP**. A fresh SITL station opens **Public Demo** with five definitions, a five-slot Skybrush show and one shared Custom Show path ready to preview. The installer can also restore a project before the dashboard starts. Fresh installation publishes that project’s Standard and Custom Show choices into the external station store, including explicit empty choices when no design is supplied. Ordinary reinstall preserves the installed choices. [First station project](gcs-setup.md#first-station-project)
 
 ![First opening of Mission Config on a REAL station with an empty roster and the Add aircraft and Backup controls](../assets/operator-workspaces/project-fresh-real.png)
 

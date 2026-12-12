@@ -369,3 +369,19 @@ def apply_installation(service, legacy_dir, *, action, project_id, workspace_gen
         if action == "rollback" or not station.revision or selected != station.current:
             station = station.commit(catalog, _TABLE, selected, previous, actor)
     return _describe(station, head, project)
+
+
+def initialize_empty(service):
+    """Publish an explicit empty choice during fresh unpublished station setup only."""
+    with service.catalog._transaction(write=False):
+        current = _selection(service.catalog)
+    if current.revision:
+        _verified_directory(service, current.current)
+        return current
+    _publish(service, {}, lambda _: None)
+    with service.catalog._transaction():
+        latest = _selection(service.catalog)
+        if latest.token() != current.token():
+            raise RevisionConflict("Installed show changed during fresh initialization")
+        _verified_directory(service, {})
+        return current.commit(service.catalog, "station_skybrush_show", {}, None, "bootstrap")

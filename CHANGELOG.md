@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Initialize fresh Standard and Custom Show station selections in external storage
+  from the starter or restored project. Publish explicit empty choices where no
+  design is supplied, preserve existing selections on reinstall, and leave an
+  interrupted first installation unpublished for a clean retry.
+
 - Store generated Swarm Trajectory workspaces and installed session inventories
   outside Git. Reuse staged publication with catalog-bound crash recovery,
   current-mode clearing and stopped private-workspace migration. Bind station

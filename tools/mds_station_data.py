@@ -354,6 +354,15 @@ def initialize_station(paths: ProjectPaths, *, restore_bundle: Path | None = Non
             project_id = saved["project"]["project_id"]
             choose_workspace(service, project_id, expected_tag=read_workspace(catalog)["etag"],
                              candidate_etag=preview["candidate_etag"] if preview else None, actor="bootstrap")
+            from src.project_data import show_installation as standard, custom_show_installation as custom
+            absent = staged.mode_root / ".fresh-no-legacy-show"
+            for owner in (standard, custom):
+                review = owner.review_installation(service, absent)
+                if review["project"] is None:
+                    owner.initialize_empty(service)
+                else:
+                    owner.apply_installation(service, absent, action="install", actor="bootstrap",
+                        **{key: review[key] for key in ("project_id", "workspace_generation", "show_revision", "station_revision")})
             from src.project_data.hover_installation import seed_stock
             seed_stock(service)
 

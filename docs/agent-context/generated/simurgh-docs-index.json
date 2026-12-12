@@ -7117,7 +7117,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "bff53f589c7b39c87b4f896a2476a89d2c71d44cda639c2eb7dd543e229861b7",
+      "content_hash": "849f4fd3ba053885cc30c2908982cf327b853405bf8432ca377816e367e541b1",
       "heading": "First use",
       "id": "mds.project_setup:002-01-first-use",
       "links": [],
@@ -7130,7 +7130,7 @@
         "project",
         "configuration"
       ],
-      "text": "## First use\n\nA freshly initialized REAL station opens an empty saved roster. Choose **Add aircraft** or open **Backup → Choose backup ZIP**. A fresh SITL station opens **Public Demo** with five definitions, a five-slot Skybrush show and one shared Custom Show path ready to preview. The installer can also restore a project before the dashboard starts. [First station project](gcs-setup.md#first-station-project)\n\n![First opening of Mission Config on a REAL station with an empty roster and the Add aircraft and Backup controls](../assets/operator-workspaces/project-fresh-real.png)\n\nOn an existing installation without a current project, choose **Use station setup** to review the installed fleet, formation and origin. If the station has additional fields, inspect their names and include them. Confirm **Use station setup**. A station can also start from a compatible project ZIP using **Restore backup**. If an older installation contains several saved setups, select the one that belongs to this station once. The earlier records remain recoverable.",
+      "text": "## First use\n\nA freshly initialized REAL station opens an empty saved roster. Choose **Add aircraft** or open **Backup → Choose backup ZIP**. A fresh SITL station opens **Public Demo** with five definitions, a five-slot Skybrush show and one shared Custom Show path ready to preview. The installer can also restore a project before the dashboard starts. Fresh installation publishes that project’s Standard and Custom Show choices into the external station store, including explicit empty choices when no design is supplied. Ordinary reinstall preserves the installed choices. [First station project](gcs-setup.md#first-station-project)\n\n![First opening of Mission Config on a REAL station with an empty roster and the Add aircraft and Backup controls](../assets/operator-workspaces/project-fresh-real.png)\n\nOn an existing installation without a current project, choose **Use station setup** to review the installed fleet, formation and origin. If the station has additional fields, inspect their names and include them. Confirm **Use station setup**. A station can also start from a compatible project ZIP using **Restore backup**. If an older installation contains several saved setups, select the one that belongs to this station once. The earlier records remain recoverable.",
       "title": "Mission Config"
     },
     {
@@ -18933,7 +18933,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 10,
-      "content_hash": "5d336b560e9d67558f3758a9a0db4d77367bb892980a2e6208936f50e26bbf88",
+      "content_hash": "21eed213f47ddba66b5f2247a4dd1293138e43d7d5b603740163ff41f8e3dce7",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
