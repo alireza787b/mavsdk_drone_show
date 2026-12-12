@@ -77,3 +77,61 @@ main --run -y
 """], cwd=ROOT, capture_output=True, text=True, check=False)
     assert result.returncode == outcome
     assert ("interrupted or failed" in result.stdout) == (outcome != 0)
+
+
+@pytest.mark.parametrize("status", [0, 7])
+def test_managed_dashboard_preparation_has_calm_progress_and_retains_diagnostics(tmp_path, status):
+    diagnostic = "npm warn deprecated example-package: maintainer detail"
+    result = subprocess.run(["bash", "-c", f"""
+set -euo pipefail
+GCS_LOG_FILE='{tmp_path / "installer.log"}'
+source '{ROOT / "tools/mds_gcs_init.sh"}'
+GCS_INSTALL_DIR='{tmp_path}'
+check_dashboard_exists() {{ return 0; }}
+is_dry_run() {{ return 1; }}
+managed_installer_dashboard() {{
+    printf '%s\\n' '{diagnostic}' >&2
+    printf '%s\\n' '{tmp_path / "verified-build"}'
+    return {status}
+}}
+start_progress() {{ printf 'PROGRESS: %s\\n' "$1"; }}
+stop_progress() {{ printf 'PROGRESS STOPPED\\n'; }}
+gcs_state_set_value() {{ :; }}
+run_nodejs_env_phase
+"""], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode == status, result.stdout + result.stderr
+    assert "Preparing dashboard" in result.stdout
+    assert "PROGRESS STOPPED" in result.stdout
+    assert diagnostic not in result.stdout + result.stderr
+    logs = list(tmp_path.glob("dashboard-prepare.*.log"))
+    assert len(logs) == 1
+    assert diagnostic in logs[0].read_text()
+    if status:
+        assert str(logs[0]) in result.stdout + result.stderr
+        assert "Dashboard ready" not in result.stdout
+    else:
+        assert f"Dashboard ready at {tmp_path / 'verified-build'}" in result.stdout
+
+
+@pytest.mark.parametrize("contents,expected", [("", 1), ("\n \t", 1), ("lab-only-password\n", 0)])
+def test_password_file_is_checked_before_installation_phases(tmp_path, contents, expected):
+    password_file = tmp_path / "admin.pass"
+    password_file.write_text(contents)
+    marker = tmp_path / "installation-started"
+    result = subprocess.run(["bash", "-c", f"""
+set -euo pipefail
+GCS_STATE_FILE='{tmp_path / "state.json"}'
+GCS_LOG_FILE='{tmp_path / "installer.log"}'
+source '{ROOT / "tools/mds_gcs_init.sh"}'
+check_root() {{ return 0; }}
+gcs_init_logging() {{ :; }}
+print_gcs_banner() {{ :; }}
+gcs_first_install_options() {{ touch '{marker}'; return 1; }}
+main --auth --auth-admin-password-file '{password_file}' -y
+"""], cwd=ROOT, capture_output=True, text=True, check=False)
+    # The valid input deliberately stops at the first stateful operation.
+    assert result.returncode == 1
+    assert marker.exists() == (expected == 0)
+    if expected:
+        assert "password file is empty" in result.stdout + result.stderr
+    assert "lab-only-password" not in result.stdout + result.stderr

@@ -730,6 +730,16 @@ main() {
 
     # Serialize first-install publication and checkpoint updates across invocations.
     if [[ "$DRY_RUN" != true ]]; then
+        if [[ "$AUTH_ENABLED" != false && -n "$AUTH_ADMIN_PASSWORD_FILE" ]]; then
+            if [[ ! -f "$AUTH_ADMIN_PASSWORD_FILE" || ! -r "$AUTH_ADMIN_PASSWORD_FILE" ]]; then
+                log_error "Admin password file is not readable. Repeat the guide's password step."
+                exit 1
+            fi
+            if ! LC_ALL=C grep -q '[^[:space:]]' -- "$AUTH_ADMIN_PASSWORD_FILE"; then
+                log_error "Admin password file is empty. Repeat the guide's password step before installing."
+                exit 1
+            fi
+        fi
         mkdir -p -- "$(dirname "$GCS_STATE_FILE")"
         exec {gcs_install_lock}>>"${GCS_STATE_FILE}.lock"
         flock -n "$gcs_install_lock" || { log_error "Another GCS installation is running."; exit 1; }

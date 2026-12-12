@@ -289,8 +289,16 @@ run_nodejs_env_phase() {
         log_error "Dashboard not found at $(get_dashboard_path)"
         return 1
     fi
-    local build
-    build=$(managed_installer_dashboard prepare) || return 1
+    local build diagnostic_log result=0
+    diagnostic_log=$(mktemp "${GCS_LOG_FILE%/*}/dashboard-prepare.XXXXXX.log") || return 1
+    log_step "Preparing dashboard (first install may take several minutes)..."
+    start_progress "Preparing dashboard" "downloading dependencies and building"
+    build=$(managed_installer_dashboard prepare 2>"$diagnostic_log") || result=$?
+    stop_progress
+    if [[ "$result" -ne 0 ]]; then
+        log_error "Dashboard preparation failed. Details: $diagnostic_log"
+        return "$result"
+    fi
     gcs_state_set_value "dashboard_path" "$(get_dashboard_path)"
     gcs_state_set_value "dashboard_built" "true"
     log_success "Dashboard ready at $build"

@@ -38,15 +38,23 @@ Use a fresh Ubuntu server with a `sudo` login and Internet access. For browser a
    read -rsp 'MDS admin password: ' mds_admin_password; printf '\n'
    ```
 
-   Save it for the installer in the same terminal.
+   Save it for the installer in the same terminal. Continue when **Password saved** appears.
 
    ```bash
-   sudo install -m 600 /dev/null /root/mds-admin.pass
-   printf '%s\n' "$mds_admin_password" | sudo tee /root/mds-admin.pass >/dev/null
+   if [[ -n "${mds_admin_password:-}" ]]; then
+     sudo install -m 600 /dev/null /root/mds-admin.pass
+     printf '%s\n' "$mds_admin_password" | sudo tee /root/mds-admin.pass >/dev/null
+     sudo test -s /root/mds-admin.pass && printf 'Password saved\n'
+   else
+     printf 'No password entered. Repeat the password prompt above.\n'
+   fi
    unset mds_admin_password
    ```
 
-3. Run the installer. It reads the dashboard password from the file in step 2. Wait for **All verifications passed** before continuing.
+3. Run the installer. It reads the dashboard password from the file in step 2.
+   A first install downloads dependencies and may take several minutes. Wait
+   for **All verifications passed** before continuing. If it stops, use
+   [Resume a failed installation](#resume-a-failed-installation).
 
    ```bash
    set -o pipefail
@@ -426,6 +434,26 @@ cd ~/mavsdk_drone_show/app
 ---
 
 ## Troubleshooting
+
+### Resume a failed installation
+
+Stop at the first failed phase; do not try to launch an incomplete installation.
+For **Admin password file is empty** or **password is required**, repeat
+Quick Start step 2 in the same terminal and wait for **Password saved**.
+
+If a dependency download reports a connection or TLS error, restore a working
+Internet connection and retry the failed installation once. Keep certificate
+verification enabled and keep the dependency lockfile unchanged.
+
+```bash
+cd ~/mavsdk_drone_show
+sudo ./tools/mds_gcs_init.sh --resume --auth --auth-admin-password-file /root/mds-admin.pass -y
+```
+
+Resume keeps completed setup phases and retries the failed ones. Continue only
+after **All verifications passed**. If the same error returns, keep the reported
+diagnostic log and `/var/log/mds/mds_gcs_init.log` for support. Share logs after
+checking them for private details; never share the password file.
 
 ### SSH Key Issues
 
