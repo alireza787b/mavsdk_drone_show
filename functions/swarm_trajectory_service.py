@@ -1146,7 +1146,7 @@ def get_elevation_batch_payload(
     }
 
 
-def create_processing_job_payload(force_clear: bool = False, auto_reload: bool = True, *, station_service=None) -> Dict:
+def create_processing_job_payload(force_clear: bool = False, auto_reload: bool = True, *, station_service=None, on_complete=None) -> Dict:
     job_id = str(uuid.uuid4())
     now = time.time()
     with _PROCESSING_JOB_LOCK:
@@ -1218,6 +1218,9 @@ def create_processing_job_payload(force_clear: bool = False, auto_reload: bool =
                 error_message=str(exc),
                 message="Swarm Trajectory processing failed.",
             )
+        finally:
+            if on_complete is not None:
+                on_complete()
 
     future = _PROCESSING_JOB_EXECUTOR.submit(_run_job)
     with _PROCESSING_JOB_LOCK:

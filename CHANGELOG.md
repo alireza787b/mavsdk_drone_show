@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Prepare accepted offline receivers from committed station data at startup and
+  after relevant saves. Coalesce notifications in one GCS worker, keep bulk work
+  off the application loop, isolate receiver conflicts and drain storage before
+  shutdown. Background trajectory generation signals after completion.
+
 - Reconcile accepted companion configuration on authenticated reconnect using
   applied station transport, formation and origin with portable project metadata.
   Share the composer with admin review, fence stale conditional/object requests,

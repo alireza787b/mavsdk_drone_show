@@ -2857,8 +2857,14 @@ returns the accepted receiver's immutable configuration intent. Machine-auth
 installations require its reviewed, unique drone-scoped bearer credential.
 A matching `If-None-Match` returns 304 only while the project, effective station
 configuration, installed mission sources and receiver binding still match.
-A normal authenticated reconnect can finish publication after an interrupted
-save; it cannot enroll an aircraft or authorize a different project workspace.
+One station-owned background worker prepares accepted receivers at GCS startup
+and after committed project, station, enrollment and mission-source changes.
+Offline receivers are included. Repeated notifications coalesce, publication
+uses local storage without aircraft requests, and one receiver requiring review
+does not prevent its peers from progressing. The worker drains storage work
+before the station catalog closes. A normal authenticated reconnect can also
+finish publication after an interrupted save; it cannot enroll an aircraft or
+authorize a different project workspace.
 
 The effective configuration contains active station transport, applied formation
 and active origin, with saved callsign, color, notes and typed custom fields for

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from receiver_publication_worker import notify_configuration_saved
+
 import sqlite3
 import time
 from typing import Any
@@ -117,6 +119,7 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
 
 
     async def _reconcile_runtime_fleet(warnings: list[str]) -> None:
+        notify_configuration_saved(deps)
         reconciler = getattr(deps, "reconcile_background_services", None)
         if not callable(reconciler):
             return
@@ -132,6 +135,7 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
         else:
             candidate, warnings, replayed = await run_in_threadpool(deps.submit_fleet_decision, candidate_id, payload)
             if replayed:
+                notify_configuration_saved(deps)
                 return candidate, warnings
         await finish_reviewed_link(candidate, review, actor, warnings)
         await _reconcile_runtime_fleet(warnings)

@@ -1,6 +1,8 @@
 """Admin-only desired-project library; never selects or activates a runtime."""
 from __future__ import annotations
 
+from receiver_publication_worker import notify_configuration_saved
+
 import re
 import sqlite3
 from pathlib import Path
@@ -249,6 +251,7 @@ def create_project_router(deps) -> APIRouter:
             raise _invalid(exc) from None
         except (OSError, RuntimeError, sqlite3.Error):
             raise HTTPException(status_code=503, detail="Project storage unavailable.") from None
+        notify_configuration_saved(deps)
         response.headers["ETag"] = _etag(updated, generation)
         return _configuration_response(deps.project_mode, updated)
 

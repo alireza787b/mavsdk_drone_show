@@ -3,6 +3,7 @@ import sqlite3
 from pathlib import Path
 from typing import Literal
 
+from receiver_publication_worker import notify_configuration_saved
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
@@ -102,6 +103,8 @@ def create_station_installation_router(deps, kind):
         """Install the reviewed design on this GCS or restore its previous station copy."""
         actor = project_show_actor(request)
         response.headers["Cache-Control"] = "no-store"
-        return await run_in_threadpool(review_or_apply, change, actor)
+        result = await run_in_threadpool(review_or_apply, change, actor)
+        notify_configuration_saved(deps)
+        return result
 
     return router

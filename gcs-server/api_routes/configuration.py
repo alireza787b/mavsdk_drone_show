@@ -7,6 +7,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
+from receiver_publication_worker import notify_configuration_saved
 from fastapi import APIRouter, HTTPException, Path as PathParam, Request, Response
 from fastapi.responses import JSONResponse
 
@@ -188,6 +189,7 @@ def create_configuration_router(deps: Any) -> APIRouter:
                     if reviewed.strip() != "*" and current not in [tag.strip() for tag in reviewed.split(",")]:
                         raise HTTPException(412, "The station fleet changed. Review the latest settings before saving.")
                 deps.save_config(report["updated_config"])
+            notify_configuration_saved(deps)
             await _reconcile_runtime_fleet()
             deps.log_system_event("✅ Configuration saved successfully", "INFO", "config")
 

@@ -3,6 +3,7 @@
 import asyncio
 from typing import Any, Optional
 
+from receiver_publication_worker import notify_configuration_saved
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from auth_runtime import authorize_websocket
@@ -127,9 +128,11 @@ def _validate_swarm_cycle_constraints(payload: Any) -> None:
 def _persist_assignments(deps, assignments, before):
     if getattr(deps, "active_station_store", lambda: None)() is None:
         deps.save_swarm(assignments)
+        notify_configuration_saved(deps)
         return
     try:
         deps.save_swarm(assignments, expected=before)
+        notify_configuration_saved(deps)
     except FormationEditConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 

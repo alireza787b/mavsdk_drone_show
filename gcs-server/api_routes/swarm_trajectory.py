@@ -10,6 +10,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from receiver_publication_worker import ReceiverPublicationWorker, notify_configuration_saved
 from api_errors import DEFAULT_ERROR_RESPONSES, build_error_payload
 from api_routes.project_request_body import read_project_body
 from api_routes.project_trajectory_source import add_trajectory_source_routes
@@ -262,6 +263,8 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
                 [member.model_dump() for member in payload.assignments], payload.revision, **station_options())
         except deps.swarm_trajectory_service.SwarmTrajectoryError as exc:
             return _swarm_error_response(request, exc)
+        finally:
+            notify_configuration_saved(deps)
 
     @router.get(
         "/api/v1/swarm-trajectories/leaders",
@@ -304,6 +307,8 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         except Exception as exc:
             _log_swarm_internal_error(deps, f"Failed to upload swarm trajectory for leader {leader_id}", exc)
             return _swarm_problem_response(request, status_code=500)
+        finally:
+            notify_configuration_saved(deps)
 
     @router.post(
         "/api/v1/swarm-trajectories/process",
@@ -334,6 +339,8 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         except Exception as exc:
             _log_swarm_internal_error(deps, "Failed to process swarm trajectories", exc)
             return _swarm_problem_response(request, status_code=500)
+        finally:
+            notify_configuration_saved(deps)
 
     @router.post(
         "/api/v1/swarm-trajectories/process/jobs",
@@ -349,9 +356,11 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         await require_idle_trajectory()
         try:
             process_request = payload or SwarmTrajectoryProcessRequest()
+            worker = getattr(deps, "configuration_publication", None)
+            completion = {"on_complete": worker.notify} if isinstance(worker, ReceiverPublicationWorker) else {}
             result = deps.swarm_trajectory_service.create_processing_job_payload(
                 force_clear=process_request.force_clear,
-                auto_reload=process_request.auto_reload, **station_options(),
+                auto_reload=process_request.auto_reload, **station_options(), **completion,
             )
             return SwarmTrajectoryProcessingJobResponse.model_validate(result)
         except deps.swarm_trajectory_service.SwarmTrajectoryError as exc:
@@ -536,6 +545,8 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         except Exception as exc:
             _log_swarm_internal_error(deps, "Failed to clear processed swarm trajectories", exc)
             return _swarm_problem_response(request, status_code=500)
+        finally:
+            notify_configuration_saved(deps)
 
     @router.post(
         "/api/v1/swarm-trajectories/clear",
@@ -554,6 +565,8 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         except Exception as exc:
             _log_swarm_internal_error(deps, "Failed to clear all swarm trajectories", exc)
             return _swarm_problem_response(request, status_code=500)
+        finally:
+            notify_configuration_saved(deps)
 
     @router.post(
         "/api/v1/swarm-trajectories/clear-leader/{leader_id}",
@@ -578,6 +591,8 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         except Exception as exc:
             _log_swarm_internal_error(deps, f"Failed to clear leader trajectory for drone {leader_id}", exc)
             return _swarm_problem_response(request, status_code=500)
+        finally:
+            notify_configuration_saved(deps)
 
     @router.delete(
         "/api/v1/swarm-trajectories/remove/{leader_id}",
@@ -602,6 +617,8 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         except Exception as exc:
             _log_swarm_internal_error(deps, f"Failed to remove leader trajectory for drone {leader_id}", exc)
             return _swarm_problem_response(request, status_code=500)
+        finally:
+            notify_configuration_saved(deps)
 
     @router.get("/api/v1/swarm-trajectories/download/{drone_id}", tags=["Swarm Trajectories"])
     async def download_drone_trajectory(
@@ -687,6 +704,8 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         except Exception as exc:
             _log_swarm_internal_error(deps, f"Failed to clear trajectory for drone {drone_id}", exc)
             return _swarm_problem_response(request, status_code=500)
+        finally:
+            notify_configuration_saved(deps)
 
     @router.post(
         "/api/v1/swarm-trajectories/commit",

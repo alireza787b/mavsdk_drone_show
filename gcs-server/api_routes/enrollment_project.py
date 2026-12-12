@@ -1,6 +1,8 @@
 """Connect a reviewed enrollment to one project definition, independently of device state."""
 from __future__ import annotations
 
+from receiver_publication_worker import notify_configuration_saved
+
 import sqlite3
 
 from fastapi import HTTPException, Request
@@ -103,7 +105,9 @@ def add_enrollment_project_routes(router, deps):
         if not review:
             raise HTTPException(428, "Review the project definition first.")
         try:
-            return save_enrolled_definition(deps, deps.get_fleet_candidate(candidate_id), review, actor)
+            result = save_enrolled_definition(deps, deps.get_fleet_candidate(candidate_id), review, actor)
+            notify_configuration_saved(deps)
+            return result
         except FleetCandidateNotFoundError:
             raise HTTPException(404, "Aircraft enrollment was not found.") from None
         except (RevisionConflict, ValueError):

@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from receiver_publication_worker import notify_configuration_saved
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 
@@ -318,6 +319,7 @@ def create_origin_router(deps: Any) -> APIRouter:
                 }
             origin_data["timestamp"] = datetime.now(timezone.utc).isoformat()
             deps.save_origin(origin_data)
+            notify_configuration_saved(deps)
             return _build_origin_response(origin_data)
         except HTTPException:
             raise

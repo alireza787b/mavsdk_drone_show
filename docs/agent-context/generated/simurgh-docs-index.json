@@ -1,5 +1,5 @@
 {
-  "chunk_count": 954,
+  "chunk_count": 955,
   "chunks": [
     {
       "audience": "developer",
@@ -10665,7 +10665,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "a07387f9710c2913d19699c49260bcf1089da92a93e210b3571a4777c8fc69e0",
+      "content_hash": "bbcc2045d5f268f624a54c09f88806276d4f5d2951fad24918eb967093aac757",
       "heading": "Companion configuration delivery",
       "id": "mds.gcs_api:147-01-companion-configuration-delivery",
       "links": [],
@@ -10678,7 +10678,26 @@
         "api",
         "gcs"
       ],
-      "text": "### Companion configuration delivery\n\n`GET /api/v1/fleet/configuration?hw_id=…&node_uuid=…&runtime_mode=…`\nreturns the accepted receiver's immutable configuration intent. Machine-auth\ninstallations require its reviewed, unique drone-scoped bearer credential.\nA matching `If-None-Match` returns 304 only while the project, effective station\nconfiguration, installed mission sources and receiver binding still match.\nA normal authenticated reconnect can finish publication after an interrupted\nsave; it cannot enroll an aircraft or authorize a different project workspace.\n\nThe effective configuration contains active station transport, applied formation\nand active origin, with saved callsign, color, notes and typed custom fields for\nmatching project definitions. Empty applied formation/origin stay empty.\nPlanned project connection changes do not replace the live connection.\nPer-position show and per-hardware trajectory objects use these effective IDs.\nThe project revision/digest remain provenance in the existing assignment history.\n\n`GET /api/v1/fleet/configuration/object` accepts `intent_id` and `sha256` with the\nsame receiver identity. It authorizes only an object in the current intent,\nstreams its verified bytes, and never creates an assignment. A superseded intent\nreturns 409; fetch configuration again before requesting its new objects.\n\nAdmin `GET`/`PUT /api/v1/system/projects/current/configuration/receiver/{hw_id}`\nreview and prepare through the same composer. PUT echoes the reviewed target,\nproject/resource revision, expected assignment generation, mission-source digest\nand effective-configuration digest. A changed basis returns 409. Legacy callers\nmay omit the effective digest only when applied data equal their saved plan.\nAfter a workspace restore/switch, retain explicit reviewed delivery authority;\npassive identity or credential observations cannot grant a new scope.\n\nSaved, published, selected on the companion and running are separate states.\n`operational_adoption: false` is not a consumer readback or mission-ready result.",
+      "text": "### Companion configuration delivery\n\n`GET /api/v1/fleet/configuration?hw_id=…&node_uuid=…&runtime_mode=…`\nreturns the accepted receiver's immutable configuration intent. Machine-auth\ninstallations require its reviewed, unique drone-scoped bearer credential.\nA matching `If-None-Match` returns 304 only while the project, effective station\nconfiguration, installed mission sources and receiver binding still match.\nOne station-owned background worker prepares accepted receivers at GCS startup\nand after committed project, station, enrollment and mission-source changes.\nOffline receivers are included. Repeated notifications coalesce, publication\nuses local storage without aircraft requests, and one receiver requiring review\ndoes not prevent its peers from progressing. The worker drains storage work\nbefore the station catalog closes. A normal authenticated reconnect can also\nfinish publication after an interrupted save; it cannot enroll an aircraft or\nauthorize a different project workspace.\n\nThe effective configuration contains active station transport, applied formation\nand active origin, with saved callsign, color, notes and typed custom fields for\nmatching project definitions. Empty applied formation/origin stay empty.\nPlanned project connection changes do not replace the live connection.\nPer-position show and per-hardware trajectory objects use these effective IDs.\nThe project revision/digest remain provenance in the existing assignment history.\n\n`GET /api/v1/fleet/configuration/object` accepts `intent_id` and `sha256` with the\nsame receiver identity. It authorizes only an object in the current intent,\nstreams its verified bytes, and never creates an assignment. A superseded intent\nreturns 409; fetch configuration again before requesting its new objects.",
+      "title": "GCS API server guide"
+    },
+    {
+      "audience": "developer",
+      "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
+      "content_hash": "2e5ede4a2b560bb1e648b2ee02a0481efd011e1dd51d6264a188bec6449ec29d",
+      "heading": "Companion configuration delivery",
+      "id": "mds.gcs_api:147-02-companion-configuration-delivery",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/apis/gcs-api-server.md",
+      "resource_id": "mds.gcs_api",
+      "route_hint": null,
+      "summary": "GCS API surface and integration guide.",
+      "tags": [
+        "api",
+        "gcs"
+      ],
+      "text": "Admin `GET`/`PUT /api/v1/system/projects/current/configuration/receiver/{hw_id}`\nreview and prepare through the same composer. PUT echoes the reviewed target,\nproject/resource revision, expected assignment generation, mission-source digest\nand effective-configuration digest. A changed basis returns 409. Legacy callers\nmay omit the effective digest only when applied data equal their saved plan.\nAfter a workspace restore/switch, retain explicit reviewed delivery authority;\npassive identity or credential observations cannot grant a new scope.\n\nSaved, published, selected on the companion and running are separate states.\n`operational_adoption: false` is not a consumer readback or mission-ready result.",
       "title": "GCS API server guide"
     },
     {
@@ -19003,8 +19022,8 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "chunk_count": 177,
-      "content_hash": "49fa48ba39fd840108f9100c7a8431873b6fc83b291c35d3d021d20ee01f72a9",
+      "chunk_count": 178,
+      "content_hash": "cafbecac033be8ce745b65287db251fe41c6361f9310c4136889b2e18a69d336",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",

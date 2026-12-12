@@ -122,6 +122,7 @@ def get_command_submission_coordinator() -> CommandSubmissionCoordinator:
 # Import SAR router
 from api_routes.fleet_candidates import create_fleet_candidates_router
 from api_routes.receiver_configuration import create_receiver_configuration_router
+from receiver_publication_worker import ReceiverPublicationWorker
 from api_routes.fleet_sidecars import create_fleet_sidecars_router
 from sar.routes import create_sar_router
 from api_routes.auth import create_auth_router
@@ -867,6 +868,7 @@ def _build_background_telemetry_record(hw_id: Any, ip: str, data: Dict[str, Any]
 project_mode = Params.runtime_mode
 _project_service_provider = ProjectServiceProvider(code_root=BASE_DIR, mode=project_mode)
 get_project_service = _project_service_provider.get
+configuration_publication = None
 
 
 @asynccontextmanager
@@ -938,6 +940,10 @@ async def lifespan(app: FastAPI):
     from ulog_copies import get_ulog_copies
 
     copy_maintenance = asyncio.create_task(get_ulog_copies().maintain())
+    global configuration_publication
+    configuration_publication = ReceiverPublicationWorker(sys.modules[__name__],
+                                                          authenticated=AuthSettings.from_env().api_auth_enabled)
+    await configuration_publication.start()
     try:
         yield
     finally:
@@ -952,7 +958,10 @@ async def lifespan(app: FastAPI):
         await background_services.stop()
         await fleet_rpc_service.close()
         tracker.close()
-        _project_service_provider.close()
+        try:
+            await configuration_publication.close()
+        finally:
+            _project_service_provider.close()
         log_system_event("GCS FastAPI server stopped", "INFO", "shutdown")
 
 
