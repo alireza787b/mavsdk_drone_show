@@ -1,5 +1,6 @@
 """Reviewed receiver projection uses the catalog's one immutable assignment."""
 import json
+from contextlib import contextmanager
 from copy import deepcopy
 from uuid import uuid4
 
@@ -8,6 +9,7 @@ import pytest
 from src.project_data.assets import AssetStore
 from src.project_data.catalog import ProjectCatalog
 from src.project_data.contracts import RevisionConflict
+from src.project_data.node_cache import projection_digest
 from src.project_data.receiver_configuration import ReceiverConfigurationStore, ReceiverTarget
 from src.project_data.service import ProjectService
 from src.project_data.workspace import choose_workspace, read_workspace
@@ -182,3 +184,89 @@ def test_rollback_of_global_pin_does_not_resurrect_a_historical_receiver_grant(p
         store.deployments.select_configuration(project, 2, expected_generation=1, actor="operator")
     store.deployments.select_configuration(project, 1, expected_generation=2, actor="operator")
     assert store.current(target) is None
+
+
+def test_effective_projection_keeps_saved_project_provenance(prepared):
+    service, project, target = prepared
+    saved = service.get_resource(project, "fleet-plan")
+    effective = deepcopy(saved["payload"])
+    effective["data"]["swarm"] = [{"hw_id": 2}, {"hw_id": 1, "follow": 2}]
+    effective["data"]["origin"] = {"lat": 35, "lon": -120, "alt": 52, "alt_source": "manual"}
+    effective["data"]["fleet"][0]["ip"] = "192.0.2.21"
+    moved = target.model_copy(update={"endpoint": "192.0.2.21"})
+    with pytest.raises(RevisionConflict, match="aircraft definition"):
+        prepare(prepared, effective_configuration=effective)
+    first = prepare((service, project, moved), effective_configuration=effective)
+    projection = first["projection"]
+    assert projection["source_catalog_digest"] == saved["digest"]
+    assert projection["payload"]["swarm"][0]["follow"] == "2"
+    assert projection["payload"]["origin"]["alt"] == 52
+    assert projection["payload"]["fleet"][0]["ip"] == "192.0.2.21"
+    assert projection["payload"]["fleet"][0]["extensions"] == {"enabled": False, "count": 0}
+    store = ReceiverConfigurationStore(service)
+    history = store.deployments.history()
+    assert [(row["resource_revision"], row["resource_digest"], row["effective_configuration_digest"])
+            for row in history] == [(1, saved["digest"], projection_digest(projection["payload"], schema_version=2))]
+    assert service.get_resource(project, "fleet-plan") == saved
+    assert prepare((service, project, moved), effective_configuration=effective) == first
+    effective["data"]["origin"]["alt"] = 89
+    assert store.current(moved) == first
+    with pytest.raises(RevisionConflict):
+        store.current(moved.model_copy(update={"token_id": "tok_changed"}))
+    with pytest.raises(RevisionConflict):
+        prepare((service, project, moved), effective_configuration=effective)
+
+
+def test_effective_rollback_never_reuses_an_older_peer_grant(prepared):
+    service, project, target = prepared
+    original = service.get_resource(project, "fleet-plan")["payload"]
+    changed = deepcopy(original)
+    changed["data"]["origin"] = {"lat": 35, "lon": -120, "alt": 52, "alt_source": "manual"}
+    store = ReceiverConfigurationStore(service)
+    peer = target.model_copy(update={"candidate_id": "sitl:peer", "hw_id": 2,
+                                     "node_uuid": str(uuid4()), "endpoint": "192.0.2.12"})
+
+    def publish(receiver, body, basis):
+        return store.prepare(target=receiver, project_id=project, resource_revision=1,
+                             expected_generation=basis, actor="operator", effective_configuration=body)
+
+    first_peer = publish(peer, original, None)
+    assert publish(target, original, 1)["projection"]["revision"] == 1
+    assert publish(target, changed, 1)["projection"]["revision"] == 2
+    assert store.current(peer) is None
+    assert publish(target, original, 2)["projection"]["revision"] == 3
+    assert store.current(peer) is None
+    assert publish(peer, original, 3)["intent_id"] != first_peer["intent_id"]
+    history = store.deployments.history()
+    assert history[0]["effective_configuration_digest"] == history[2]["effective_configuration_digest"]
+    assert history[0]["effective_configuration_digest"] != history[1]["effective_configuration_digest"]
+
+
+def test_stored_effective_projection_must_match_assignment_pin(prepared):
+    service, project, target = prepared
+    effective = service.get_resource(project, "fleet-plan")["payload"]
+    prepare(prepared, effective_configuration=effective)
+    # Simulate a corrupted assignment pin while retaining the exact intent object.
+    service.catalog._db.execute("DROP TRIGGER immutable_assignment_update")
+    service.catalog._db.execute("UPDATE configuration_assignments SET effective_configuration_digest=?", ("a" * 64,))
+    with pytest.raises(ValueError, match="effective configuration"):
+        ReceiverConfigurationStore(service).current(target)
+
+
+def test_effective_publication_rechecks_station_basis_before_catalog_write(prepared):
+    service, project, _ = prepared
+    planned = service.get_resource(project, "fleet-plan")["payload"]
+    current = deepcopy(planned)
+
+    @contextmanager
+    def recheck():
+        assert not service.catalog._db.in_transaction
+        yield current
+        assert not service.catalog._db.in_transaction
+
+    current["data"]["origin"] = {"lat": 35, "lon": -120, "alt": 52, "alt_source": "manual"}
+    with pytest.raises(RevisionConflict, match="effective configuration"):
+        prepare(prepared, effective_configuration=planned, recheck_effective_configuration=recheck)
+    assert ReceiverConfigurationStore(service).deployments.history() == []
+    assert prepare(prepared, effective_configuration=current,
+                   recheck_effective_configuration=recheck)["projection"]["payload"]["origin"]["alt"] == 52

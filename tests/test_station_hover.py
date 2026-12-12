@@ -177,6 +177,7 @@ def test_object_replacement_before_commit_keeps_selection(service, tmp_path, mon
 
 def test_v12_catalog_upgrade_preserves_prior_station_data(paths):
     with closing(ProjectCatalog(paths.catalog)) as catalog, catalog._transaction():
+        catalog._db.execute('ALTER TABLE configuration_assignments DROP COLUMN effective_configuration_digest')
         catalog._db.execute('DROP TABLE station_trajectory_sessions')
         catalog._db.execute('DROP TABLE station_trajectory')
         catalog._db.execute('DROP TABLE station_hover')

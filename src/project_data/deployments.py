@@ -1,4 +1,4 @@
-"""Station-local assignment of an existing immutable fleet-plan revision."""
+"""Station-local assignment of a saved fleet plan and optional effective inputs."""
 from __future__ import annotations
 
 from uuid import uuid4
@@ -24,14 +24,19 @@ class DeploymentStore:
             raise ValueError("Deployment assignment head is missing")
         return row
 
-    def _assignment(self, deployment_id, generation, project_id, revision, mission_source_digest=None):
+    def _assignment(self, deployment_id, generation, project_id, revision,
+                    mission_source_digest, effective_configuration_digest):
         record = self._service.get_revision(project_id, "fleet-plan", revision)
         if record is None:
             raise LookupError("Configuration revision not found")
-        return {"deployment_id": deployment_id, "generation": generation, "project_id": project_id,
-                "resource_revision": revision, "resource_digest": record["digest"],
-                "configuration": record, "scope": "desired_assignment_only",
-                **({'mission_source_digest': digest(mission_source_digest)} if mission_source_digest is not None else {})}
+        assignment = {"deployment_id": deployment_id, "generation": generation, "project_id": project_id,
+                      "resource_revision": revision, "resource_digest": record["digest"],
+                      "configuration": record, "scope": "desired_assignment_only"}
+        if mission_source_digest is not None:
+            assignment["mission_source_digest"] = digest(mission_source_digest)
+        if effective_configuration_digest is not None:
+            assignment["effective_configuration_digest"] = digest(effective_configuration_digest)
+        return assignment
 
     def current_configuration(self) -> dict | None:
         with self._catalog._transaction(write=False):
@@ -46,7 +51,8 @@ class DeploymentStore:
             if row is None:
                 return None
             return self._assignment(row["deployment_id"], row["generation"], row["project_id"],
-                                    row["resource_revision"], row['mission_source_digest'])
+                                    row["resource_revision"], row["mission_source_digest"],
+                                    row["effective_configuration_digest"])
 
     def history(self, limit: int = 100) -> list[dict]:
         """Read the newest audited assignments first."""
@@ -58,28 +64,34 @@ class DeploymentStore:
             result = []
             for row in rows:
                 assignment = self._assignment(row["deployment_id"], row["generation"],
-                                              row["project_id"], row["resource_revision"], row['mission_source_digest'])
+                                              row["project_id"], row["resource_revision"], row["mission_source_digest"],
+                                              row["effective_configuration_digest"])
                 result.append({**assignment, "actor": row["actor"], "created_at": row["created_at"]})
             return result
 
     def select_configuration(self, project_id: str, resource_revision: int, *,
                              expected_generation: int | None, actor: str, advance_generation: bool = False,
-                             mission_source_digest: str | None = None) -> dict:
+                             mission_source_digest: str | None = None,
+                             effective_configuration_digest: str | None = None) -> dict:
         with self._catalog._transaction():
             return self.select_configuration_in_transaction(
                 project_id, resource_revision, expected_generation=expected_generation, actor=actor,
-                advance_generation=advance_generation, mission_source_digest=mission_source_digest)
+                advance_generation=advance_generation, mission_source_digest=mission_source_digest,
+                effective_configuration_digest=effective_configuration_digest)
 
     def select_configuration_in_transaction(self, project_id: str, resource_revision: int, *,
                                             expected_generation: int | None, actor: str,
                                             advance_generation: bool = False,
-                                            mission_source_digest: str | None = None) -> dict:
+                                            mission_source_digest: str | None = None,
+                                            effective_configuration_digest: str | None = None) -> dict:
         """A changed receiver binding may need a fresh generation for the same plan."""
         if type(advance_generation) is not bool:
             raise ValueError("Generation renewal must be a Boolean")
         actor = label(actor, maximum=128)
         if mission_source_digest is not None:
             mission_source_digest = digest(mission_source_digest)
+        if effective_configuration_digest is not None:
+            effective_configuration_digest = digest(effective_configuration_digest)
         revision_number(resource_revision)
         if expected_generation is not None:
             revision_number(expected_generation)
@@ -91,7 +103,8 @@ class DeploymentStore:
             previous = head["generation"] if head is not None else None
             same_pin = (head is not None and head["project_id"] == project_id
                         and head["resource_revision"] == resource_revision
-                        and head['mission_source_digest'] == mission_source_digest)
+                        and head["mission_source_digest"] == mission_source_digest
+                        and head["effective_configuration_digest"] == effective_configuration_digest)
             current_basis = expected_generation == previous
             if not current_basis:
                 # A lost response can repeat the immediately preceding CAS.
@@ -99,17 +112,21 @@ class DeploymentStore:
                 if not (same_pin and head["actor"] == actor and (expected_generation or 0) + 1 == previous):
                     raise RevisionConflict("Reviewed configuration assignment changed; review again")
             if same_pin and (not advance_generation or not current_basis):
-                return self._assignment(head["deployment_id"], previous, project_id, resource_revision, mission_source_digest)
+                return self._assignment(head["deployment_id"], previous, project_id, resource_revision,
+                                        mission_source_digest, effective_configuration_digest)
             deployment_id = head["deployment_id"] if head is not None else str(uuid4())
             generation = revision_number((previous or 0) + 1)
-            assignment = self._assignment(deployment_id, generation, project_id, resource_revision, mission_source_digest)
+            assignment = self._assignment(deployment_id, generation, project_id, resource_revision,
+                                          mission_source_digest, effective_configuration_digest)
             created = _now()
             if head is None:
                 db.execute("INSERT INTO deployment_context VALUES (1, ?, ?)", (deployment_id, created))
             db.execute("""INSERT INTO configuration_assignments
-                (deployment_id,generation,project_id,domain,resource_id,resource_revision,actor,created_at,mission_source_digest)
-                VALUES (?, ?, ?, 'fleet-plan', 'default', ?, ?, ?, ?)""",
-                       (deployment_id, generation, project_id, resource_revision, actor, created, mission_source_digest))
+                (deployment_id,generation,project_id,domain,resource_id,resource_revision,actor,created_at,
+                 mission_source_digest,effective_configuration_digest)
+                VALUES (?, ?, ?, 'fleet-plan', 'default', ?, ?, ?, ?, ?)""",
+                       (deployment_id, generation, project_id, resource_revision, actor, created,
+                        mission_source_digest, effective_configuration_digest))
             db.execute("""INSERT INTO configuration_assignment_head VALUES (1, ?, ?)
                 ON CONFLICT(singleton) DO UPDATE SET generation=excluded.generation""", (deployment_id, generation))
             db.execute("""INSERT INTO audit_events VALUES

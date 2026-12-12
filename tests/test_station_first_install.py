@@ -66,13 +66,15 @@ def test_restored_project_and_attachments_are_verified_without_enrolling_aircraf
         maintenance.initialize_station(paths, restore_bundle=SAMPLE)
 
 
-@pytest.mark.parametrize("version", [8, 9, 10, 11, 12, 13])
+@pytest.mark.parametrize("version", [8, 9, 10, 11, 12, 13, 14])
 def test_reconfigure_previous_station_before_first_writable_open(tmp_path, version):
     paths = ProjectPaths(tmp_path / "external", "real")
     original = maintenance.initialize_station(paths)
     with closing(sqlite3.connect(paths.catalog)) as db:
-        db.execute('DROP TABLE station_trajectory_sessions')
-        db.execute('DROP TABLE station_trajectory')
+        db.execute('ALTER TABLE configuration_assignments DROP COLUMN effective_configuration_digest')
+        if version < 14:
+            db.execute('DROP TABLE station_trajectory_sessions')
+            db.execute('DROP TABLE station_trajectory')
         if version < 13:
             db.execute('DROP TABLE station_hover')
         if version < 12:

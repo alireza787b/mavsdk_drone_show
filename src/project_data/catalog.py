@@ -28,7 +28,7 @@ from .storage_identity import FileIdentity
 
 from . import workspace
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 _SCHEMA = (
     "CREATE TABLE projects (project_id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL)",
     """CREATE TABLE revisions (
@@ -81,7 +81,7 @@ def inspect_catalog_schema(connection: sqlite3.Connection) -> int:
     This is not a resource-content or database-integrity verification.
     """
     version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, SCHEMA_VERSION):
+    if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, SCHEMA_VERSION):
         raise SchemaVersionError(f"Unsupported project catalog schema {version}")
     existing = {row[0] for row in connection.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
@@ -114,9 +114,12 @@ def inspect_catalog_schema(connection: sqlite3.Connection) -> int:
     if version >= 7 and "delivery_epoch" not in {
             row[1] for row in connection.execute("PRAGMA table_info(configuration_delivery_intents)")}:
         raise SchemaVersionError("Configuration delivery continuity schema is incomplete")
-    if version >= 12 and 'mission_source_digest' not in {
-            row[1] for row in connection.execute('PRAGMA table_info(configuration_assignments)')}:
-        raise SchemaVersionError('Configuration mission source schema is incomplete')
+    if version >= 12:
+        assignment_columns = {row[1] for row in connection.execute('PRAGMA table_info(configuration_assignments)')}
+        if 'mission_source_digest' not in assignment_columns:
+            raise SchemaVersionError('Configuration mission source schema is incomplete')
+        if version >= 15 and 'effective_configuration_digest' not in assignment_columns:
+            raise SchemaVersionError('Effective configuration assignment schema is incomplete')
     return version
 
 
@@ -304,6 +307,13 @@ class ProjectCatalog:
                             session_id TEXT PRIMARY KEY NOT NULL, package_digest TEXT NOT NULL)""")
                     version = prior + 1
                     self._db.execute(f"PRAGMA user_version={version}")
+                if version == 14:
+                    self._db.execute('''ALTER TABLE configuration_assignments
+                        ADD COLUMN effective_configuration_digest TEXT
+                        CHECK(effective_configuration_digest IS NULL OR (length(effective_configuration_digest)=64
+                            AND effective_configuration_digest NOT GLOB '*[^0-9a-f]*'))''')
+                    version = 15
+                    self._db.execute('PRAGMA user_version=15')
                 if version != SCHEMA_VERSION:
                     raise SchemaVersionError(f"Unsupported project catalog schema {version}")
         except BaseException:

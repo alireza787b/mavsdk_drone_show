@@ -1,5 +1,5 @@
 {
-  "chunk_count": 952,
+  "chunk_count": 953,
   "chunks": [
     {
       "audience": "developer",
@@ -7060,7 +7060,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
-      "content_hash": "eb0f3d67c44ea7d55f7a6d8fbde6a5719f45e1a9253593609eea6bb4e3c2171f",
+      "content_hash": "23e11d54c2c35c59fcdcb43a5f1cd81c6040ca222376a1f2456a4c4f2bf60737",
       "heading": "Restore and verify",
       "id": "mds.station_recovery:008-01-restore-and-verify",
       "links": [],
@@ -7073,7 +7073,26 @@
         "project",
         "recovery"
       ],
-      "text": "## Restore and verify\n\n1. Keep the replacement isolated from the fleet. Provision the same supported MDS revision, runtime dependencies and service account. Restore the verified station backup into an empty destination, including its original file ownership and effective path bindings. The service home, port and mount paths determine which stores open. Linux user and group IDs determine who can access those stores.\n2. With writers still stopped, compare the restored file inventory and checksums to the backup and run a SQLite integrity check on the restored databases. If the runtime account has different numeric IDs, use the backup inventory to map its old ownership to its new IDs on the recovered files and directories. Check any named ACL entries too. Preserve root-owned files, other owners and private modes. As the destination service account, verify access to the private auth records and signing keys, and write access to each SQLite file and its parent directory. An unrelated local account should still be unable to read the credentials.\n3. Run the normal installer configuration against the restored system environment and start **one** GCS instance. An unattended rerun uses its installed auth settings unless explicitly overridden. The bootstrap option `--restore-bundle` imports a portable project on first install. A whole-station replacement already has its project and active databases.\n4. Sign in as the original operator. Open the saved project and verify a known asset, both enrolled identities where applicable, the pending assignment and its exact revision. Download a retained log with the aircraft offline and verify its checksum. Check a second account's access, machine authentication, effective station settings and the expected histories. Account-owned copies retain their original expiry.\n5. For cutover, stop the source and verify only the intended instance is reachable. If rolling back before accepting changes, stop the replacement, restore the previous routing and restart the original station. If the replacement accepted new writes, preserve it and reconcile those records before switching back. Returning to the older snapshot discards intervening edits.",
+      "text": "## Restore and verify\n\nCatalog schema 15 retains the effective configuration digest with an assignment.\nKeep the catalog and its receiver projection objects in the same backup. For a\ndowngrade across schema 15, restore the older release and its pre-upgrade station\nsnapshot.",
+      "title": "Recover a ground station"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
+      "content_hash": "8117d0110703991e880871b5a8d6f8d565022eab913faa308576ddc174985663",
+      "heading": "Restore and verify",
+      "id": "mds.station_recovery:008-02-restore-and-verify",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/station-recovery.md",
+      "resource_id": "mds.station_recovery",
+      "route_hint": null,
+      "summary": "Back up and verify station-owned project data, enrolled identities, access, settings assignments and retained ULogs.",
+      "tags": [
+        "project",
+        "recovery"
+      ],
+      "text": "1. Keep the replacement isolated from the fleet. Provision the same supported MDS revision, runtime dependencies and service account. Restore the verified station backup into an empty destination, including its original file ownership and effective path bindings. The service home, port and mount paths determine which stores open. Linux user and group IDs determine who can access those stores.\n2. With writers still stopped, compare the restored file inventory and checksums to the backup and run a SQLite integrity check on the restored databases. If the runtime account has different numeric IDs, use the backup inventory to map its old ownership to its new IDs on the recovered files and directories. Check any named ACL entries too. Preserve root-owned files, other owners and private modes. As the destination service account, verify access to the private auth records and signing keys, and write access to each SQLite file and its parent directory. An unrelated local account should still be unable to read the credentials.\n3. Run the normal installer configuration against the restored system environment and start **one** GCS instance. An unattended rerun uses its installed auth settings unless explicitly overridden. The bootstrap option `--restore-bundle` imports a portable project on first install. A whole-station replacement already has its project and active databases.\n4. Sign in as the original operator. Open the saved project and verify a known asset, both enrolled identities where applicable, the pending assignment and its exact revision. Download a retained log with the aircraft offline and verify its checksum. Check a second account's access, machine authentication, effective station settings and the expected histories. Account-owned copies retain their original expiry.\n5. For cutover, stop the source and verify only the intended instance is reachable. If rolling back before accepting changes, stop the replacement, restore the previous routing and restart the original station. If the replacement accepted new writes, preserve it and reconcile those records before switching back. Returning to the older snapshot discards intervening edits.",
       "title": "Recover a ground station"
     },
     {
@@ -7081,7 +7100,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "content_hash": "3359a7cbf93432e6238357002bb7250b3323fd91ffa0184d61cd485fe93e070a",
       "heading": "Restore and verify",
-      "id": "mds.station_recovery:008-02-restore-and-verify",
+      "id": "mds.station_recovery:008-03-restore-and-verify",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
@@ -18916,8 +18935,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
-      "chunk_count": 10,
-      "content_hash": "1f94d8294f35fd3ff85d5689595156f9b13df290cfa9e49ede01c9e10fb1de43",
+      "chunk_count": 11,
+      "content_hash": "0dad1bcd48329c81ffb67b12eb48af0f416e0db3d5ee4e4d08f5e676ac33d3ce",
       "id": "mds.station_recovery",
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",

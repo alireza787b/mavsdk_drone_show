@@ -144,6 +144,11 @@ If a review expires, inspect the new report before applying it. If a retained co
 
 ## Restore and verify
 
+Catalog schema 15 retains the effective configuration digest with an assignment.
+Keep the catalog and its receiver projection objects in the same backup. For a
+downgrade across schema 15, restore the older release and its pre-upgrade station
+snapshot.
+
 1. Keep the replacement isolated from the fleet. Provision the same supported MDS revision, runtime dependencies and service account. Restore the verified station backup into an empty destination, including its original file ownership and effective path bindings. The service home, port and mount paths determine which stores open. Linux user and group IDs determine who can access those stores.
 2. With writers still stopped, compare the restored file inventory and checksums to the backup and run a SQLite integrity check on the restored databases. If the runtime account has different numeric IDs, use the backup inventory to map its old ownership to its new IDs on the recovered files and directories. Check any named ACL entries too. Preserve root-owned files, other owners and private modes. As the destination service account, verify access to the private auth records and signing keys, and write access to each SQLite file and its parent directory. An unrelated local account should still be unable to read the credentials.
 3. Run the normal installer configuration against the restored system environment and start **one** GCS instance. An unattended rerun uses its installed auth settings unless explicitly overridden. The bootstrap option `--restore-bundle` imports a portable project on first install. A whole-station replacement already has its project and active databases.

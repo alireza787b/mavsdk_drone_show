@@ -278,6 +278,7 @@ def test_v13_upgrade_rolls_back_if_writing_session_history_fails(paths_for_cli, 
         service = ProjectService(catalog, AssetStore(paths.assets))
         stock = hover.seed_stock(service)
         with catalog._transaction():
+            catalog._db.execute('ALTER TABLE configuration_assignments DROP COLUMN effective_configuration_digest')
             catalog._db.execute('DROP TABLE station_trajectory_sessions')
             catalog._db.execute('DROP TABLE station_trajectory')
             catalog._db.execute('PRAGMA user_version=13')

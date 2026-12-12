@@ -1,4 +1,5 @@
 """Show-only changes belong to the same immutable assignment journal as fleet data."""
+from copy import deepcopy
 from uuid import uuid4
 
 import pytest
@@ -65,6 +66,27 @@ def test_missing_review_source_cannot_drop_installed_assets(prepared, tmp_path):
     with pytest.raises(RevisionConflict):
         prepare(prepared, None, None)
     assert ReceiverConfigurationStore(service).deployments.current_configuration() is None
+
+
+def test_effective_position_selects_the_matching_installed_object(prepared, tmp_path):
+    service, project, target = prepared
+    install(service, project, target, tmp_path, 'first')
+    planned = service.get_resource(project, 'fleet-plan')['payload']
+    effective = deepcopy(planned)
+    effective['data']['fleet'][0]['pos_id'] = 2
+    effective['data']['fleet'][1]['pos_id'] = 7
+    selected = source(prepared)
+    first = prepare(prepared, None, selected)
+    store = ReceiverConfigurationStore(service)
+    next_intent = store.prepare(target=target, project_id=project, resource_revision=1,
+        expected_generation=1, actor='operator', mission_source_digest=selected, effective_configuration=effective)
+    assets = next_intent['projection']['mission_assets']['assets']
+    assert next_intent['projection']['payload']['fleet'][0]['pos_id'] == 2
+    assert assets['standard_show']['selector'] == 2
+    assert assets['standard_show']['sha256'] != first['projection']['mission_assets']['assets']['standard_show']['sha256']
+    assert assets['custom_show'] == first['projection']['mission_assets']['assets']['custom_show']
+    assert store.current(target) == next_intent
+    assert service.get_resource(project, 'fleet-plan')['payload'] == planned
 
 
 def test_package_rollback_does_not_revive_an_old_peer_grant(prepared, tmp_path):

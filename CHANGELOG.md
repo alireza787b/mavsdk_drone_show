@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Bind receiver assignments to an optional effective station configuration digest
+  while retaining saved project provenance. Verify immutable receiver data against
+  that pin, preserve migrated legacy receipts and recheck mutable station inputs
+  before committing a prepared assignment.
+
 - Initialize fresh Standard and Custom Show station selections in external storage
   from the starter or restored project. Publish explicit empty choices where no
   design is supplied, preserve existing selections on reinstall, and leave an
