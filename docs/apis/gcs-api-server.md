@@ -705,7 +705,7 @@ heartbeat-age stale cue (`MDS_OVERVIEW_STALE_SEC`, default 10 seconds);
 and positive; the stale cue is capped at the retention window. These fields do
 not change telemetry freshness, native armability, readiness or command admission.
 
-`readiness_status`, `readiness_summary`, `preflight_blockers`, and `status_messages` are the operator-facing fields the dashboard now uses for "Ready to Fly" and live PX4 preflight feedback.
+`readiness_status`, `readiness_summary`, and `preflight_warnings` describe MDS telemetry observations. `status_messages` provides recent PX4 messages. Takeoff review returns source-labeled operation admission and advisory findings. PX4 arm results arrive through tracked execution.
 
 `gps_raw_valid` describes raw GPS fix evidence. `gps_raw_altitude_m` is raw GPS altitude above MSL from `GPS_RAW_INT`; dashboards may show it as an altitude fallback, but must not use it for map placement. `global_position_valid` describes whether PX4 has published a usable mappable global coordinate. These are intentionally separate: a board can have a 3D GPS fix while `position_lat=0` and `position_long=0` because the estimator has not emitted a valid `GLOBAL_POSITION_INT` yet. Dashboards must not map `0,0,0` as a real aircraft position.
 

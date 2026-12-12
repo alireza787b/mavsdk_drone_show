@@ -3,6 +3,14 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import SwarmOperations from './SwarmOperations';
 import { fetchGcsResource } from '../services/gcsApiService';
 import { submitCommandWithLifecycleFeedback, trackCommandReceipt } from '../utilities/commandLifecycleFeedback';
+let mockAirspace = {};
+jest.mock('./ui/Px4ArmingStatus', () => ({
+  ...jest.requireActual('./ui/Px4ArmingStatus'),
+  usePx4Fleet: () => ({ rows: Object.fromEntries(['1','2','3'].map(id => [id, {
+    telemetry_available: true, is_armed: false, landed_state: 1, heartbeat_age_ms: 0, landed_state_age_ms: 0,
+    ...mockAirspace[id],
+  }])), now: Date.now(), refresh: () => {} }),
+}));
 jest.mock('../services/gcsApiService', () => ({ fetchGcsResource: jest.fn() }));
 jest.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ loading: false, user: { username: 'operator' } }) }));
 jest.mock('../utilities/commandLifecycleFeedback', () => ({ submitCommandWithLifecycleFeedback: jest.fn(), trackCommandReceipt: jest.fn() }));
@@ -21,8 +29,11 @@ const chooseRecipients = ids => {
 const preview = { runtime_mode: 'SITL', revision: 'revision', start_admissions: decisions, clusters: [{ cluster_id: '1', members: [
   { hw_id: '1', follow: '0', available: true, armed: false, frame: 'ned' },
   { hw_id: '2', follow: '1', available: true, armed: false, frame: 'ned', offset_x: 6 },
-], partial_exclusion_hw_ids: [] }] };
+], partial_exclusion_hw_ids: [], altitude_warning: {
+  active: true, spread_m: 1.2, threshold_m: 1, reference: 'fused_global_msl', members: [],
+} }] };
 beforeEach(() => {
+  mockAirspace = {};
   jest.clearAllMocks(); sessionStorage.clear();
   mockMonitors.length = 0;
   fetchGcsResource.mockImplementation((path) => Promise.resolve({ data: path.startsWith('/api/v1/commands/takeoff-readiness') ? takeoffReadiness : preview }));
@@ -46,6 +57,7 @@ test('default actions use the whole cluster and Start sends only after confirmat
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledWith(
     expect.objectContaining({ target_drone_ids: ['1', '2'], smart_swarm_start: expect.objectContaining({ cluster_id: '1', revision: 'revision' }) }), expect.anything()));
 });
+
 test('takeoff is separate, default 10 m and cancelled confirmation sends nothing', async () => {
   await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Takeoff' }));
   expect(screen.getByRole('spinbutton', { name: 'Takeoff height' })).toHaveValue(10);
@@ -72,7 +84,7 @@ test('finishing takeoff automatically enables confirmation but never sends Start
       ...decisions, '1': { hw_id: '1', status: 'waiting', message: 'Finishing takeoff' },
     } } });
     await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
-    await screen.findByText('Finishing takeoff · Drone 1');
+    await screen.findByText('Drone 1 · Finishing takeoff');
     expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeDisabled();
     fetchGcsResource.mockResolvedValue({ data: preview });
     await act(async () => { jest.advanceTimersByTime(1100); });
@@ -95,7 +107,7 @@ test('formation setup links are visible, scoped and never dispatch a command', a
 test('stale or absent node evidence cannot enable Start', async () => {
   fetchGcsResource.mockResolvedValue({ data: { ...preview, start_admissions: {} } });
   await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
-  await screen.findByText('Checking aircraft');
+  await screen.findByText('Start evidence unavailable');
   expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeDisabled();
 });
 
@@ -177,6 +189,7 @@ test('disappeared explicit cluster does not silently become another cluster', as
   } finally { jest.useRealTimers(); }
 });
 test('takeoff never silently removes the airborne member of a reviewed cluster', async () => {
+  mockAirspace['2'] = { is_armed: true, landed_state: 2 };
   const mixedPreview = { ...preview, clusters: [{ ...preview.clusters[0], members: [
     preview.clusters[0].members[0], { ...preview.clusters[0].members[1], armed: true, landed_state: 2, relative_altitude_m: -5 },
   ] }] };
@@ -186,7 +199,7 @@ test('takeoff never silently removes the airborne member of a reviewed cluster',
   await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Takeoff' }));
   expect(within(screen.getByRole('dialog')).getByText('Aircraft 1')).toBeInTheDocument();
   expect(within(screen.getByRole('dialog')).getByText('Aircraft 2')).toBeInTheDocument();
-  await screen.findByText('Aircraft already airborne');
+  await screen.findByText('Aircraft must be disarmed and on the ground');
   expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
@@ -339,4 +352,24 @@ test('immediate RTL retains reviewed targets when the formation preview is unava
   fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm Immediate RTL' }));
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledWith(
     expect.objectContaining({ mission_type: 104, target_drone_ids: ['1', '2'] }), expect.anything()));
+});
+
+test.each([
+  ['Waiting for fresh leader position', 'Waiting for leader data', '1/2 engaged'],
+  ['Leader data delayed; slowing smoothly', 'Data delayed', '2/2 engaged'],
+])('reports acquisition and later delay independently of cached link counters', async (detail, label, count) => {
+  const now = Date.now();
+  const cluster = preview.clusters[0];
+  const [leader, follower] = cluster.members;
+  const link = { hw_id: '2', leader_hw_id: '1', session_id: 'run', state: 'missing', accepted: 0, valid_until_ms: now + 8000 };
+  const node = (phase, reason) => ({ command_id: 'run', has_session: true, report: { phase, detail: reason, received_at_ms: now } });
+  fetchGcsResource.mockResolvedValue({ data: {
+    ...preview, observed_at_ms: now, runtime_nodes: { '1': node('active'), '2': node('tracking_degraded', detail) },
+    clusters: [{ ...cluster, members: [leader, { ...follower, link_observation: link }] }],
+  } });
+  await mounted();
+  const row = screen.getByRole('button', { name: 'Drone 2' });
+  expect(row).toHaveTextContent(label);
+  expect(row).toHaveAccessibleDescription(expect.stringContaining(label));
+  expect(screen.getByText(count)).toBeVisible();
 });

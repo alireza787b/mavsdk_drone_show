@@ -60,7 +60,7 @@ export function buildQuickScoutLaunchReadiness({
     const hwId = normalizeId(drone?.[FIELD_NAMES.HW_ID] || drone?.hw_ID || drone?.hw_id);
     const identity = getDroneDisplayIdentity(drone);
     const runtimeStatus = getDroneRuntimeStatus(drone, referenceNowMs);
-    const readiness = getDroneReadinessModel(drone, runtimeStatus);
+    const readiness = getDroneReadinessModel(drone, runtimeStatus, referenceNowMs);
 
     if (drone?.[FIELD_NAMES.IS_ARMED]) {
       counts.armed += 1;
@@ -91,21 +91,11 @@ export function buildQuickScoutLaunchReadiness({
       return;
     }
 
-    if (readiness.status === 'warning') {
-      counts.review += 1;
-      warningsByKey[`readiness-${hwId}`] = {
-        key: `readiness-${hwId}`,
-        label: identity.primary,
-        detail: readiness.summary || readiness.statusLabel,
-      };
-      return;
-    }
-
-    counts.blocked += 1;
-    blockersByKey[`readiness-${hwId}`] = {
+    counts.review += 1;
+    warningsByKey[`readiness-${hwId}`] = {
       key: `readiness-${hwId}`,
       label: identity.primary,
-      detail: readiness.summary || readiness.statusLabel,
+      detail: `MDS observation: ${readiness.summary}`,
     };
   });
 

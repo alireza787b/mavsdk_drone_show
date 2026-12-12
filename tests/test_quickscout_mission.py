@@ -143,9 +143,8 @@ async def test_run_mission_bootstraps_canonical_mavsdk_server_and_stops_it(monke
     async def arm_after_test_readiness(_drone, **_kwargs):
         await _drone.action.arm()
 
-    monkeypatch.setattr(qsm, "arm_with_preflight_gate", arm_after_test_readiness)
+    monkeypatch.setattr(qsm, "arm_with_px4", arm_after_test_readiness)
     monkeypatch.setattr(qsm.LEDController, "get_instance", MagicMock(return_value=fake_led))
-    monkeypatch.setattr(qsm, "wait_for_local_startup_ready", AsyncMock(return_value={"readiness_status": "ready"}))
     monkeypatch.setattr(qsm.Params, "QUICKSCOUT_PROGRESS_REPORT_INTERVAL_SEC", 0.01, raising=False)
     monkeypatch.setattr(qsm.Params, "QUICKSCOUT_PROGRESS_STREAM_TIMEOUT_SEC", 0.01, raising=False)
     monkeypatch.setattr(qsm.Params, "QUICKSCOUT_FINISHED_CHECK_TIMEOUT_SEC", 0.05, raising=False)
@@ -202,7 +201,6 @@ async def test_run_mission_fails_fast_when_connection_confirmation_times_out(mon
     monkeypatch.setattr(qsm, "report_progress", MagicMock())
     monkeypatch.setattr(qsm.LEDController, "get_instance", MagicMock(return_value=fake_led))
     monkeypatch.setattr(qsm, "wait_for_drone_connection", AsyncMock(side_effect=TimeoutError("no connection")))
-    monkeypatch.setattr(qsm, "wait_for_local_startup_ready", AsyncMock(return_value={"readiness_status": "ready"}))
     monkeypatch.setattr(
         qsm,
         "get_local_home_position",

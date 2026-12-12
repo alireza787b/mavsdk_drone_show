@@ -343,6 +343,7 @@ class CommandPayloadRequest(BaseModel):
         description="Typed relative-move payload for PRECISION_MOVE",
     )
     smart_swarm: Optional[SmartSwarmSession] = None
+    accept_swarm_readiness_advisories: Optional[bool] = Field(default=None, strict=True)
     swarm_trajectory: Optional[SwarmTrajectoryPackage] = None
 
     @field_validator("mission_type", mode="before")
@@ -357,6 +358,8 @@ class CommandPayloadRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_mission_payload(self) -> "CommandPayloadRequest":
+        if self.accept_swarm_readiness_advisories is not None and self.mission_type != Mission.SMART_SWARM.value:
+            raise ValueError("accept_swarm_readiness_advisories is only valid for SMART_SWARM")
         if self.takeoff_mode is not None and self.mission_type != Mission.TAKE_OFF.value:
             raise ValueError("takeoff_mode is only valid for TAKE_OFF")
         if self.expected_control_command_id is not None:

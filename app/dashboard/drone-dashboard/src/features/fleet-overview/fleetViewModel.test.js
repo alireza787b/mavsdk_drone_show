@@ -8,12 +8,26 @@ const live = (id = '1', extra = {}) => ({
   is_armed: false, landed_state: 1,
   position_lat: 35.7, position_long: 51.4, global_position_valid: true,
   position_alt: 1200, gps_fix_type: 3, gps_raw_timestamp_ms: NOW, satellites_visible: 12,
-  hdop: 0.8, vdop: 1.1, battery_remaining_percent: 80, battery_voltage: 16.1,
+  hdop: 0.8, vdop: 1.1, battery_remaining_percent: 80, battery_voltage: 16.1, battery_timestamp_ms: NOW,
   ...extra,
 });
 const build = (drone, nowMs = NOW) => buildAircraftViewModel(drone, nowMs);
 
 describe('fleet presentation truth', () => {
+  test('only a current, same-mode PX4 report gives a ground preflight verdict', () => {
+    const mode = 50593792;
+    const report = { source: 'px4_events', mode: 'Hold', custom_mode: mode, can_arm: false,
+      expires_at_gcs_ms: NOW + 1000, revision: 'a'.repeat(24), mode_problems: [{ severity: 'ERROR', message: 'No valid position estimate' }] };
+    const drone = live('1', { flight_mode: mode, px4_arming_report: report });
+    expect(build(drone).preflight).toMatchObject({ can_arm: false, mode: 'Hold', label: 'PX4 cannot arm' });
+    expect(build({ ...drone, px4_arming_report: { ...report, can_arm: true, mode_problems: [] } }).preflight.label).toBe('PX4 can arm');
+    expect(build({ ...drone, px4_arming_report: { ...report, can_arm: true } }).preflight.label).toBe('PX4 can arm');
+    expect(build({ ...drone, telemetry_available: false }).preflight).not.toBeNull();
+    expect(build(drone, NOW + 1000).preflight).toBeNull();
+    for (const override of [{ is_armed: true }, { landed_state: 2 }, { flight_mode: 131072 }]) {
+      expect(build({ ...drone, ...override }).preflight).toBeNull();
+    }
+  });
   test.each([1, 3, 100])('keeps %s aircraft distinct and stable, without a 64-ID presentation limit', (count) => {
     const drones = Array.from({ length: count }, (_, i) => live(String(i + 1)));
     const first = buildFleetViewModel(drones, { nowMs: NOW });
@@ -27,7 +41,7 @@ describe('fleet presentation truth', () => {
   test('missing telemetry and active system status never manufacture GPS, battery, altitude or phase', () => {
     const aircraft = build({ hw_id: '1', system_status: 4 });
     expect(aircraft.gps).toMatchObject({ fixType: null, label: 'Unknown', satellites: null, hdop: null, vdop: null, current: false });
-    expect(aircraft.battery).toMatchObject({ remaining: null, available: false, text: 'Unknown' });
+    expect(aircraft.battery).toMatchObject({ remaining: null, available: false, text: 'Unavailable' });
     expect(aircraft.altitude.value).toBeNull();
     expect(aircraft.armed).toBeNull();
     expect(aircraft.flightState).toBe('Unknown');
@@ -36,6 +50,29 @@ describe('fleet presentation truth', () => {
     expect(build({ hw_id: '1', flight_mode: 65536, mission: 0 })).toMatchObject({
       flightMode: { label: 'Unknown', known: false }, mission: { label: 'Unknown', known: false },
     });
+  });
+
+  test('keeps an observed state 0 out of fleet alerts', () => {
+    const drone = live('3', { system_status: 0, heartbeat_timestamp_ms: NOW, preflight_last_update: NOW,
+      readiness_status: 'warning', preflight_warnings: [
+        { source: 'telemetry', message: 'MAVLink system state UNINIT' },
+        { source: 'mds_observation', message: 'Flight controller status unknown' },
+        { source: 'mds_observation', message: 'Other telemetry caution' },
+      ] });
+    const model = build(drone);
+    expect(model.systemStatusCode).toBe(0);
+    expect(model.preflight).toBeNull();
+    expect(model.issues.map(issue => issue.reason)).toEqual(['Other telemetry caution']);
+    expect(build({ ...drone, heartbeat_timestamp_ms: 0 }).systemStatusCode).toBeNull();
+  });
+
+  test('distinguishes unavailable, voltage-only and zero-percent battery samples', () => {
+    const missing = { ...live('3'), battery_voltage: 0, battery_remaining_percent: null, battery_timestamp_ms: 0 };
+    expect(build(missing).battery).toMatchObject({ available: false, current: false, text: 'Unavailable' });
+    expect(build({ ...missing, battery_voltage: 16.4, battery_timestamp_ms: NOW }).battery)
+      .toMatchObject({ available: true, remaining: null, current: true, text: '16.4V' });
+    expect(build({ ...missing, battery_remaining_percent: 0, battery_timestamp_ms: NOW }).battery)
+      .toMatchObject({ available: true, current: true, text: '0%' });
   });
 
   test('fresh but incomplete telemetry is not filled with invented fixes or DOP', () => {
@@ -190,11 +227,11 @@ describe('fleet presentation truth', () => {
   });
 
   test('readiness requires native evidence, never absence of issues, and ages independently of heartbeat', () => {
-    expect(build(live()).readiness).toMatchObject({ status: 'unknown', label: 'Unknown' });
-    expect(build(live('1', { readiness_status: 'ready' })).readiness.status).toBe('ready');
-    expect(build(live('1', { readiness_status: 'warning' })).readiness.status).toBe('warning');
-    expect(build(live('1', { readiness_status: 'ready', preflight_blockers: [{ message: 'Heading blocked' }] })).readiness.status).toBe('blocked');
-    const stale = live('1', { readiness_status: 'ready', heartbeat_last_seen: NOW / 1000, update_time: (NOW - 20000) / 1000 });
+    expect(build(live()).readiness).toMatchObject({ status: 'unknown', label: 'Unverified' });
+    expect(build(live('1', { readiness_status: 'ready', preflight_last_update: NOW })).readiness.status).toBe('ready');
+    expect(build(live('1', { readiness_status: 'warning', preflight_last_update: NOW })).readiness.status).toBe('warning');
+    expect(build(live('1', { readiness_status: 'ready', preflight_last_update: NOW, preflight_blockers: [{ message: 'Heading blocked' }] })).readiness.status).toBe('warning');
+    const stale = live('1', { readiness_status: 'ready', preflight_last_update: NOW, heartbeat_last_seen: NOW / 1000, update_time: (NOW - 20000) / 1000 });
     expect(build(stale).readiness).toMatchObject({ status: 'unknown', summary: '' });
   });
 });

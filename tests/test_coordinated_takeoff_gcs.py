@@ -209,6 +209,36 @@ async def test_recovery_fences_old_stage_and_requires_conditional_hold(monkeypat
     assert (await report(tracker, cid, caps, '2', 0))['decision'] == 'abort'
 
 
+
+@pytest.mark.asyncio
+async def test_release_committed_between_status_read_and_abort_is_recovered(monkeypatch):
+    from api_routes.takeoff import fail_coordinated_takeoff
+
+    tracker, cid, _ = await operation()
+    get_status = tracker.get_status
+    async def read_before_release(command_id):
+        status = await get_status(command_id)
+        assert status["coordinated_takeoff"]["release_at_unix_ms"] is None
+        tracker._commands[cid].params["_coordinated_takeoff"].update(
+            phase="released", release_at_unix_ms=1,
+        )
+        return status
+
+    monkeypatch.setattr(tracker, "get_status", read_before_release)
+    rpc = SimpleNamespace(review_takeoff_recovery=AsyncMock(return_value=["2"]))
+    deps = SimpleNamespace(get_command_tracker=lambda: tracker, get_fleet_rpc_service=lambda: rpc,
+        load_config=lambda: [{"hw_id": hw} for hw in ["1", "2"]])
+    submit = AsyncMock()
+    monkeypatch.setattr("command_submission.submit_tracked_command", submit)
+
+    await fail_coordinated_takeoff(deps, cid, "Takeoff failed during release", "1")
+
+    rpc.review_takeoff_recovery.assert_awaited_once_with([{"hw_id": "2"}])
+    request = submit.await_args.args[1]
+    assert request.expected_control_command_id == cid
+    assert request.target_drone_ids == ["2"]
+
+
 def test_machine_route_is_not_a_public_operator_bypass():
     from auth_runtime import _is_machine_endpoint
     assert _is_machine_endpoint('POST', '/api/v1/command-reports/takeoff-stage')
@@ -271,3 +301,59 @@ async def test_recovery_never_selects_pilot_takeover_rtl_ground_or_stale(mode, l
             is_armed=True, landed_state=landed, heartbeat_age_ms=age, landed_state_age_ms=age))
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         assert await FleetRPCService(_params(), client=client).review_takeoff_recovery(_drones(1)) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case,expected", [
+    ("failed_outer", "unavailable"), ("contradictory_flags", "unavailable"),
+    ("wrong_policy", "unavailable"), ("wrong_mission", "unavailable"),
+    ("legacy_blocked", "blocked"), ("expired_blocked", "unavailable"),
+    ("expired_after_fanout", "unavailable"),
+    ("report_expires_first", "ready"), ("old_report_no_lease", "ready"),
+    ("report_survives_observation", "unavailable"),
+])
+async def test_takeoff_review_respects_source_and_independent_leases(monkeypatch, case, expected):
+    from fleet_rpc import FleetRPCService
+    from tests.test_fleet_rpc import _params, _drones
+    from src.px4_flight_modes import PX4_TAKEOFF_CUSTOM_MODE
+    import fleet_rpc
+
+    clock = [100.0]
+    monkeypatch.setattr(fleet_rpc.time, "monotonic", lambda: clock[0])
+    positive = case not in {"legacy_blocked", "expired_blocked", "expired_after_fanout", "report_survives_observation"}
+    observation = dict(schema_version=1, observation_id="test", source="fixture", observed_at_ms=1000,
+        valid_until_ms=2000, require_global_position=case != "wrong_policy", ready=positive,
+        mission_type=1 if case == "wrong_mission" else 10,
+        admission=dict(predicate="takeoff_ground_disarmed", ready=positive, checks={
+            "connection_live": True, "connection_continuous": True, "armed_fresh": True,
+            "landed_state_fresh": True, "disarmed": True, "on_ground": positive,
+        }))
+    if case != "legacy_blocked":
+        observation["launch_admission"] = dict(source="mds_observation", code="fixture", detail="fixture",
+                                                status="ready" if positive else "blocked")
+    lease = 0 if case == "expired_blocked" else 10 if case in {"expired_after_fanout", "report_survives_observation"} else 700
+    report = dict(source="px4", mode="Takeoff", custom_mode=PX4_TAKEOFF_CUSTOM_MODE,
+                  can_arm_or_run=False, mode_problems=[], remaining_valid_ms=5 if case == "report_expires_first" else 600)
+    if case == "old_report_no_lease":
+        report.pop("remaining_valid_ms")
+
+    async def respond(request):
+        return httpx.Response(200, json=dict(hw_id="1", success=case != "failed_outer",
+            ready=positive and case not in {"failed_outer", "contradictory_flags"}, summary="fixture",
+            observation=observation, coordinated_takeoff_supported=True,
+            remaining_valid_ms=lease, server_processing_ms=0, px4_arming_report=report))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        service = FleetRPCService(_params(), client=client)
+        bounded_map = service._bounded_map
+        async def fanout(*args, **kwargs):
+            result = await bounded_map(*args, **kwargs)
+            clock[0] += 0.02
+            return result
+        monkeypatch.setattr(service, "_bounded_map", fanout)
+        value = (await service.review_takeoff(_drones(1)))["1"]
+    assert value["status"] == expected
+    if case in {"report_expires_first", "old_report_no_lease"}:
+        assert value.get("px4_arming_report") is None
+    if case == "report_survives_observation":
+        assert 0 < value["px4_arming_report"]["remaining_valid_ms"] < 600

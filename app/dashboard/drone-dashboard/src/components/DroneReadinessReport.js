@@ -2,7 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { FaCheckCircle, FaExclamationTriangle, FaInfoCircle, FaTimesCircle } from 'react-icons/fa';
 
-import { getDroneReadinessModel } from '../utilities/droneReadiness';
+import { getDroneReadinessModel, readinessSourceLabel } from '../utilities/droneReadiness';
 import '../styles/DroneReadinessReport.css';
 
 function getStatusIcon(status) {
@@ -27,11 +27,11 @@ function renderMessageList(messages, emptyLabel) {
     <ul className="drone-readiness__list">
       {messages.map((message, index) => (
         <li
-          key={`${message.source}-${message.message}-${index}`}
+          key={`${readinessSourceLabel(message.source)}-${message.message}-${index}`}
           className={`drone-readiness__list-item ${message.severity || 'warning'}`}
         >
-          <span className={`drone-readiness__message-source ${message.source} ${message.severity || 'warning'}`}>
-            {message.source}
+          <span className={`drone-readiness__message-source ${readinessSourceLabel(message.source)} ${message.severity || 'warning'}`}>
+            {readinessSourceLabel(message.source)}
           </span>
           <span className="drone-readiness__message-text">{message.message}</span>
         </li>
@@ -41,7 +41,7 @@ function renderMessageList(messages, emptyLabel) {
 }
 
 function getCompactDetailsLabel(readiness) {
-  if (readiness.blockers.length === 0 && readiness.warnings.length > 0 && readiness.recentMessages.length === 0) {
+  if (readiness.warnings.length > 0 && readiness.recentMessages.length === 0) {
     return `${readiness.warnings.length} ${readiness.warnings.length === 1 ? 'advisory' : 'advisories'}`;
   }
 
@@ -72,14 +72,10 @@ const DroneReadinessReport = ({ drone = {}, runtimeStatus = null, variant = 'com
         </div>
 
         <div className="drone-readiness__detail-grid">
-          <div className="drone-readiness__section">
-            <h4>Blocking Issues</h4>
-            {renderMessageList(readiness.blockers, 'No active blocking issues.')}
-          </div>
-          <div className="drone-readiness__section">
-            <h4>Warnings</h4>
-            {renderMessageList(readiness.warnings, 'No readiness warnings.')}
-          </div>
+          {readiness.warnings.length > 0 && <div className="drone-readiness__section">
+            <h4>MDS observations</h4>
+            {renderMessageList(readiness.warnings, '')}
+          </div>}
         </div>
 
         {readiness.recentMessages.length > 0 && (
@@ -91,7 +87,7 @@ const DroneReadinessReport = ({ drone = {}, runtimeStatus = null, variant = 'com
 
         {readiness.checks.length > 0 && (
           <div className="drone-readiness__section">
-            <h4>Readiness Checks</h4>
+            <h4>MDS telemetry checks</h4>
             <div className="drone-readiness__checks">
               {readiness.checks.map((check) => (
                 <div key={check.id} className={`drone-readiness__check ${check.ready ? 'ready' : 'blocked'}`}>
@@ -126,14 +122,10 @@ const DroneReadinessReport = ({ drone = {}, runtimeStatus = null, variant = 'com
             <span>{getCompactDetailsLabel(readiness)}</span>
           </summary>
           <div className="drone-readiness__details-body">
-            <div className="drone-readiness__section">
-              <h4>Blocking Issues</h4>
-              {renderMessageList(readiness.blockers, 'No active blocking issues.')}
-            </div>
-            <div className="drone-readiness__section">
-              <h4>Warnings</h4>
-              {renderMessageList(readiness.warnings, 'No readiness warnings.')}
-            </div>
+            {readiness.warnings.length > 0 && <div className="drone-readiness__section">
+              <h4>MDS observations</h4>
+              {renderMessageList(readiness.warnings, '')}
+            </div>}
             {readiness.recentMessages.length > 0 && (
               <div className="drone-readiness__section">
                 <h4>Recent PX4 Messages</h4>

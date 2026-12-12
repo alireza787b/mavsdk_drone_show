@@ -209,6 +209,42 @@ async def test_pilot_takeover_during_zero_seed_prevents_offboard_start(swarm_run
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", [None, "UNKNOWN", "TAKEOFF", "RETURN_TO_LAUNCH", "LAND", "OFFBOARD"])
+async def test_follower_requires_fresh_eligible_px4_mode_before_seed_or_start(swarm_runtime, monkeypatch, mode):
+    authority = ControlAuthority()
+    if mode is not None:
+        authority.update_mode(mode, leader=False)
+    monkeypatch.setattr(swarm_runtime, "CONTROL_AUTHORITY", authority)
+    drone = types.SimpleNamespace(offboard=types.SimpleNamespace(
+        set_velocity_body=AsyncMock(), start=AsyncMock(),
+    ))
+
+    assert not await swarm_runtime.ensure_offboard_active_for_follower(drone, logging.getLogger(__name__), "test")
+
+    drone.offboard.set_velocity_body.assert_not_awaited()
+    drone.offboard.start.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_mode_that_expires_during_seed_fences_offboard_request(swarm_runtime, monkeypatch, tmp_path):
+    from src.mavsdk_server_ownership import MotionControlLease
+    monkeypatch.setattr("src.mavsdk_server_ownership.tempfile.gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(swarm_runtime, "FOLLOWER_MOTION_LEASE", None)
+    authority = ControlAuthority()
+    authority.update_mode("HOLD", leader=False)
+    monkeypatch.setattr(swarm_runtime, "CONTROL_AUTHORITY", authority)
+    async def seed(_value):
+        authority.mode_at -= 5
+    drone = types.SimpleNamespace(offboard=types.SimpleNamespace(set_velocity_body=seed, start=AsyncMock()))
+    try:
+        assert not await swarm_runtime.ensure_offboard_active_for_follower(drone, logging.getLogger(__name__), "test")
+        assert authority.never_requested_follower_control()
+        drone.offboard.start.assert_not_awaited()
+    finally:
+        await swarm_runtime.cancel_follower_tasks(logging.getLogger(__name__))
+
+
+@pytest.mark.asyncio
 async def test_follower_handover_waits_for_action_motion_lease(swarm_runtime, monkeypatch, tmp_path, reporting_aircraft):
     from src.mavsdk_server_ownership import MotionControlLease
     monkeypatch.setattr("src.mavsdk_server_ownership.tempfile.gettempdir", lambda: str(tmp_path))
@@ -254,6 +290,61 @@ def _valid_global_sample(now_ms: int) -> dict:
         "emitted_at_ms": now_ms - 20,
         "stream_seq": 7,
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("origin_source", ["px4", "local_api", "unavailable", "stalled_origin", "invalid_origin", "invalid_fallback"])
+async def test_follower_start_uses_local_origin_without_reading_leader_home(swarm_runtime, monkeypatch, origin_source):
+    runtime = swarm_runtime
+    coords = {"latitude": 47.397742, "longitude": 8.545594, "altitude": 488.0}
+    origin = AsyncMock(return_value=types.SimpleNamespace(
+        latitude_deg=coords["latitude"], longitude_deg=coords["longitude"], altitude_m=coords["altitude"]))
+    if origin_source == "stalled_origin":
+        async def stall():
+            await asyncio.Future()
+        origin.side_effect = stall
+        monkeypatch.setattr(runtime.Params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 0.02)
+    elif origin_source == "invalid_origin":
+        origin.return_value.altitude_m = float("nan")
+    elif origin_source != "px4":
+        origin.side_effect = RuntimeError("origin telemetry unavailable")
+    drone = types.SimpleNamespace(telemetry=types.SimpleNamespace(get_gps_global_origin=origin))
+    fallback = coords if origin_source in {"local_api", "stalled_origin", "invalid_origin"} else None
+    if origin_source == "invalid_fallback":
+        fallback = dict(coords, latitude=91)
+    local_api = Mock(return_value=fallback)
+    monkeypatch.setattr(runtime, "fetch_home_position", local_api)
+    monkeypatch.setattr(runtime.ConfigLoader, "get_hw_id", lambda: 2)
+    monkeypatch.setattr(runtime, "DRONE_CONFIG", {"1": {"ip": "leader.invalid"}, "2": {"ip": "follower.invalid"}})
+    monkeypatch.setattr(runtime, "SWARM_CONFIG", {"2": {"follow": 1, "offset_x": 0, "offset_y": 0, "offset_z": 0, "frame": "ned"}})
+    monkeypatch.setattr(runtime, "read_config", Mock())
+    monkeypatch.setattr(runtime, "read_swarm", Mock())
+    monkeypatch.setattr(runtime, "refresh_swarm_config_from_gcs", AsyncMock())
+    monkeypatch.setattr(runtime, "publish_runtime_assignment", Mock())
+    monkeypatch.setattr(runtime, "start_mavsdk_server", Mock())
+    monkeypatch.setattr(runtime, "initialize_drone", AsyncMock(return_value=drone))
+    monkeypatch.setattr(runtime, "watch_control_authority", AsyncMock())
+    monkeypatch.setattr(runtime.asyncio, "sleep", AsyncMock())
+
+    class StartupObserved(Exception):
+        pass
+
+    async def accept_motion(_drone, _logger, reason):
+        assert reason == "startup"
+        assert runtime.REFERENCE_POS == coords
+        assert runtime.apply_leader_state_sample(_valid_global_sample(int(time.time() * 1000)), "ws")
+        raise StartupObserved
+
+    monkeypatch.setattr(runtime, "ensure_follower_runtime", accept_motion)
+    lifecycle = types.SimpleNamespace()
+    with pytest.raises(SystemExit if origin_source in {"unavailable", "invalid_fallback"} else StartupObserved):
+        async with asyncio.timeout(1):
+            await runtime.run_smart_swarm(lifecycle)
+    await lifecycle.authority_task
+    if origin_source == "px4":
+        local_api.assert_not_called()
+    else:
+        local_api.assert_called_once_with("127.0.0.1", runtime.Params.drone_api_port, runtime.Params.get_drone_gps_origin_URI)
 
 
 def test_apply_leader_state_sample_accepts_fresh_authoritative_global_motion(
@@ -686,6 +777,49 @@ async def test_runtime_boundary_repeats_authoritative_airborne_observation(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("silent", [True, False])
+async def test_connection_must_confirm_before_airborne_probe(swarm_runtime, monkeypatch, silent):
+    closed = asyncio.Event()
+    async def states():
+        try:
+            yield types.SimpleNamespace(is_connected=False)
+            if silent:
+                await asyncio.Future()
+        finally:
+            closed.set()
+    drone = types.SimpleNamespace(connect=AsyncMock(), core=types.SimpleNamespace(connection_state=states))
+    monkeypatch.setattr(swarm_runtime, "System", lambda **kwargs: drone)
+    monkeypatch.setattr(swarm_runtime.Params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 0.02)
+    monkeypatch.setattr(swarm_runtime.LEDController, "get_instance", staticmethod(Mock))
+    airborne = AsyncMock()
+    monkeypatch.setattr(swarm_runtime, "require_authoritative_airborne_state", airborne)
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(1):
+            await swarm_runtime.initialize_drone()
+    assert closed.is_set()
+    airborne.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_swarm_initialization_uses_airborne_evidence_without_health_probe(swarm_runtime, monkeypatch):
+    async def connected():
+        yield types.SimpleNamespace(is_connected=True)
+
+    drone = types.SimpleNamespace(
+        connect=AsyncMock(), core=types.SimpleNamespace(connection_state=connected),
+        telemetry=types.SimpleNamespace(health=Mock(side_effect=AssertionError("health is advisory"))),
+    )
+    monkeypatch.setattr(swarm_runtime, "System", lambda **_kwargs: drone)
+    monkeypatch.setattr(swarm_runtime.LEDController, "get_instance", staticmethod(Mock))
+    airborne = AsyncMock()
+    monkeypatch.setattr(swarm_runtime, "require_authoritative_airborne_state", airborne)
+
+    assert await swarm_runtime.initialize_drone(start_offboard=False) is drone
+    airborne.assert_awaited_once_with(drone)
+    drone.telemetry.health.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_runtime_boundary_rejects_non_airborne_authoritative_state(
     swarm_runtime,
     monkeypatch,
@@ -754,6 +888,7 @@ async def test_control_loop_fails_over_when_initial_leader_lock_never_arrives(
 
     async def failover(_drone, _logger, reason):
         failover_calls.append(reason)
+        assert swarm_runtime.RUNTIME_DETAIL == "Waiting for fresh leader position"
         swarm_runtime.IS_LEADER = True
 
     class _Offboard:

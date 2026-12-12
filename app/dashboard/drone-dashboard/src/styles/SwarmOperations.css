@@ -84,6 +84,44 @@
   .swarm-ops__actions button { padding: var(--spacing-xs); font-size: var(--font-size-sm); }
 }
 
+.swarm-ops__header h3 + small { color:var(--color-text-secondary); }
+.swarm-ops__start-status { display:grid; gap:.3rem; justify-items:start; }
+.swarm-ops__start-status > span + span { font-size:.85rem; }
+.swarm-ops__confirmation details li small { display:block; color:var(--color-text-secondary); }
+.swarm-ops__confirmation .swarm-ops__advisory { display:flex; flex-direction:row; align-items:center; gap:.5rem; margin:0; }
+
+.swarm-ops__review-targets {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+}
+.swarm-ops__review-targets strong { color: var(--color-text-primary); }
+.swarm-ops__review-targets small { flex: 0 0 auto; }
+.swarm-ops__start-status { padding-block: var(--spacing-xs) var(--spacing-sm); }
+.swarm-ops__start-status .operator-status-badge {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.swarm-ops__review-checks,
+.swarm-ops__confirmation > .px4-mission-reports { border-block-start: 1px solid var(--color-border-primary); }
+.swarm-ops__confirmation > details > summary { padding-inline: 0; }
+.swarm-ops__review-checks > summary::-webkit-details-marker { display: none; }
+.swarm-ops__review-checks[open] > summary .operator-review-chevron { transform: rotate(90deg); }
+.operator-console .operator-confirm-dialog__message .swarm-ops__review-checks ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.operator-console .operator-confirm-dialog__message .swarm-ops__review-checks li {
+  margin: 0;
+  padding-block: .45rem;
+  border-top: 1px solid var(--color-border-primary);
+  color: var(--color-text-primary);
+}
+.swarm-ops__review-checks li p { margin: .2rem 0 0; color: var(--color-text-secondary); }
+
 .swarm-height-advisory { min-width: 0; border: 1px solid var(--color-border-primary); border-inline-start: 3px solid var(--color-border-primary); background: var(--color-bg-primary); font-size: var(--font-size-sm); }
 .swarm-height-advisory--warning { border-inline-start-color: var(--color-warning); }
 .swarm-height-advisory--unknown { border-inline-start-color: var(--color-info, var(--color-border-primary)); }

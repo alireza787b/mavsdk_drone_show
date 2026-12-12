@@ -11,7 +11,7 @@ jest.mock('../services/droneApiService', () => ({ ...jest.requireActual('../serv
 jest.mock('../utilities/commandLifecycleFeedback', () => ({ trackCommandReceipt: jest.fn() }));
 
 const fleet = ['1', '2', '3'].map(hw_id => ({ hw_id, name: `Aircraft ${hw_id}`, pos_id: hw_id,
-  telemetry_fresh: true, ready_to_arm: true, armed: false }));
+  telemetry_fresh: true, ready_to_arm: false, armed: false }));
 const info = () => ({ data: { exists: true, sha256: 'a'.repeat(64) }, receivedAt: performance.now() });
 beforeEach(() => {
   sessionStorage.clear(); jest.clearAllMocks();

@@ -55,6 +55,7 @@ import asyncio
 import json
 from src.mavsdk_runtime import udp_listen_url
 from mavsdk_grpc.system import System
+from src.px4_preflight_telemetry import Px4PreflightReport, REPORT_KEYS, current_preflight_report
 
 from mds_logging import get_logger
 from mds_logging.api_schemas import (
@@ -67,13 +68,14 @@ from mds_logging.api_schemas import (
 from src.live_armability_contract import LiveArmabilityTrustEnvelope
 from src.async_stream_utils import managed_async_stream
 from src.latest_state_publisher import LatestStatePublisher, SubscriberLimitExceeded
-from src.px4_flight_modes import decode_px4_custom_mode, PX4_MAIN_MODE_AUTO
+from src.px4_flight_modes import decode_px4_custom_mode, PX4_MAIN_MODE_AUTO, PX4_TAKEOFF_CUSTOM_MODE
 from src.command_execution_contract import (
     DroneExecutionOutcome,
     format_pending_superseded_execution_error,
     is_legacy_schema_outcome_rejection,
     mission_requires_launch_armability_probe,
     ground_start_observation_ready,
+    independent_takeoff,
 )
 from src.launch_preparation_protocol import (
     LAUNCH_PREPARATION_TOKEN_HEADER,
@@ -238,6 +240,7 @@ ERROR_SYMBOL = RED + "❌" + RESET
 # ============================================================================
 
 class ReadinessCheckResponse(BaseModel):
+    source: str = "mds_observation"
     id: str
     label: str
     ready: bool
@@ -324,6 +327,11 @@ class DroneStateResponse(BaseModel):
     position_source: str = "unavailable"
     position_unavailable_reason: Optional[str] = None
     readiness_status: str = "unknown"
+    px4_arming_report: Optional[Px4PreflightReport] = None
+    px4_takeoff_arming_report: Optional[Px4PreflightReport] = None
+    px4_report_epoch: Optional[str] = None
+    coordinated_takeoff_supported: bool = True
+    px4_node_monotonic_ms: Optional[int] = None
     readiness_summary: str = "Readiness unavailable"
     readiness_checks: List[ReadinessCheckResponse] = Field(default_factory=list)
     preflight_blockers: List[ReadinessMessageResponse] = Field(default_factory=list)
@@ -506,7 +514,7 @@ def _bounded_readiness_lease_ms(
 
     observation = envelope.observation
     if (
-        not envelope.ready
+        not envelope.admitted
         or observation is None
         or not observation.ready
         or observation.require_global_position is not require_global_position
@@ -1661,7 +1669,9 @@ class DroneAPIServer:
                 if state.is_connected:
                     return
 
-    async def _probe_live_armability(self, require_global_position: bool = True, mission_type: int | None = None) -> Dict[str, Any]:
+    async def _probe_live_armability(
+        self, require_global_position: bool = True, mission_type: int | None = None, *, include_px4_report=False,
+    ) -> Dict[str, Any]:
         probe_started_monotonic = time.monotonic()
         probe_timeout = safe_float(
             getattr(self.params, "LIVE_ARMABILITY_PROBE_TIMEOUT_SEC", 6.0),
@@ -1687,25 +1697,51 @@ class DroneAPIServer:
                         timeout=connect_timeout,
                     )
                     await self._wait_for_mavsdk_connection(drone)
-                    result = await probe_offboard_armability(
+                    probe = probe_offboard_armability(
                         drone,
                         require_global_position=require_global_position,
-                        timeout=probe_timeout,
+                        timeout=min(probe_timeout, 1.8) if include_px4_report else probe_timeout,
                         logger=logger,
                         mission_type=mission_type,
                     )
+                    result = await probe
                 finally:
                     if started_server:
                         await asyncio.to_thread(
                             self._stop_live_probe_server,
                             mavsdk_server,
                         )
+            if include_px4_report:
+                observer = getattr(self.drone_config, 'px4_arming_observer', None)
+                mode = self.drone_config.custom_mode
+                reports = observer.snapshot(mode)[1] if observer is not None else ()
+                expected = PX4_TAKEOFF_CUSTOM_MODE if mission_type == Mission.TAKE_OFF.value else mode
+                report = next((item for item in reports if item['custom_mode'] == expected), None)
+                result['px4_arming_report'] = ({
+                    'source': 'px4', 'mode': report['mode'], 'can_arm_or_run': report['can_arm'],
+                    'mode_problems': report['mode_problems'], 'custom_mode': report['custom_mode'],
+                    'remaining_valid_ms': report['remaining_valid_ms'],
+                } if report is not None else None)
             response_generated_at_ms = int(time.time() * 1000)
             observation = result.get("observation") if isinstance(result.get("observation"), dict) else {}
             try:
                 valid_until_ms = int(observation.get("valid_until_ms"))
             except (TypeError, ValueError):
                 valid_until_ms = 0
+            remaining_valid_ms = max(0, valid_until_ms - response_generated_at_ms)
+            if observation and not remaining_valid_ms:
+                message = "MDS observation expired; check aircraft again."
+                observation = {
+                    **observation,
+                    "ready": False,
+                    "launch_admission": {
+                        "source": "mds_observation",
+                        "status": "unavailable",
+                        "code": "observation_expired",
+                        "detail": message,
+                    },
+                }
+                result = {**result, "ready": False, "summary": message, "observation": observation}
             return {
                 "hw_id": str(self.drone_config.hw_id),
                 "success": True,
@@ -1713,7 +1749,7 @@ class DroneAPIServer:
                 # Freshness crosses hosts as durations, never as comparable
                 # wall-clock instants. The GCS subtracts transport time from
                 # this node-computed remaining lease.
-                "remaining_valid_ms": max(0, valid_until_ms - response_generated_at_ms),
+                "remaining_valid_ms": remaining_valid_ms,
                 "server_processing_ms": max(
                     0,
                     int((time.monotonic() - probe_started_monotonic) * 1000),
@@ -1729,9 +1765,9 @@ class DroneAPIServer:
                 "success": False,
                 "ready": False,
                 "summary": (
-                    f"Timed out waiting for live armability probe: {error_detail}"
+                    f"MDS observation: live aircraft state timed out: {error_detail}"
                     if timed_out
-                    else f"Live armability probe unavailable: {error_detail}"
+                    else f"MDS observation: live aircraft state unavailable: {error_detail}"
                 ),
                 "blockers": (
                     ["live armability probe timed out"]
@@ -2040,7 +2076,8 @@ class DroneAPIServer:
         an observation that expired while another command committed.
         """
         mission_type = int(command.mission_type)
-        launch_required = mission_requires_launch_armability_probe(mission_type)
+        launch_required = (mission_requires_launch_armability_probe(mission_type)
+                           and not independent_takeoff(mission_type, command.takeoff_mode))
         if not launch_required:
             if launch_preparation_token is not None:
                 return _LaunchCommitAdmission(
@@ -2186,13 +2223,7 @@ class DroneAPIServer:
                     "Commit-time readiness did not prove the required global-position policy"
                 ),
             )
-        if not ground_start_observation_ready(mission_type, envelope.observation):
-            return _LaunchCommitAdmission(
-                command=command, launch_required=True, authorized=False,
-                error_code=CommandErrorCode.PREFLIGHT_FAILED.value,
-                error_detail='Commit-time ground-start readiness was not confirmed for this mission',
-            )
-        if not envelope.ready:
+        if not envelope.admitted:
             blockers = (
                 envelope.observation.blockers
                 if envelope.observation is not None
@@ -2202,7 +2233,9 @@ class DroneAPIServer:
                 command=command,
                 launch_required=True,
                 authorized=False,
-                error_code=CommandErrorCode.PREFLIGHT_FAILED.value,
+                error_code=(CommandErrorCode.INVALID_STATE.value
+                            if envelope.observation and envelope.observation.launch_admission
+                            else CommandErrorCode.PREFLIGHT_FAILED.value),
                 error_detail=(
                     "; ".join(blockers)
                     or envelope.summary
@@ -2210,6 +2243,12 @@ class DroneAPIServer:
                 ),
             )
 
+        if not ground_start_observation_ready(mission_type, envelope.observation):
+            return _LaunchCommitAdmission(
+                command=command, launch_required=True, authorized=False,
+                error_code=CommandErrorCode.PREFLIGHT_FAILED.value,
+                error_detail='Commit-time ground-start readiness was not confirmed for this mission',
+            )
         return _LaunchCommitAdmission(
             command=command,
             launch_required=True,
@@ -2249,6 +2288,17 @@ class DroneAPIServer:
             payload['timestamp'] = 0
 
         payload['server_time'] = server_time_ms
+        now = time.monotonic()
+        payload['px4_node_monotonic_ms'] = int(now * 1000)
+        observer = getattr(self.drone_config, 'px4_arming_observer', None)
+        if observer is not None:
+            epoch, reports = observer.snapshot(payload['flight_mode'], now=now)
+            payload['px4_report_epoch'] = epoch
+            by_mode = {report['custom_mode']: report for report in reports}
+            payload[REPORT_KEYS[0]] = by_mode.get(payload['flight_mode'])
+            payload[REPORT_KEYS[1]] = by_mode.get(PX4_TAKEOFF_CUSTOM_MODE)
+        for key in REPORT_KEYS:
+            payload[key] = current_preflight_report(payload, key)
         payload['trajectory_execution'] = read_trajectory_runtime(
             command_id=getattr(self.drone_config, 'current_command_id', None) or '')
         payload['smart_swarm_start_admission'] = evaluate_smart_swarm_start_admission(
@@ -2312,12 +2362,18 @@ class DroneAPIServer:
         """Define all API routes (same as Flask version)"""
 
         @self.app.get(DRONE_STATE_ROUTE, response_model=DroneStateResponse)
-        async def get_drone_state():
+        async def get_drone_state(request: Request):
             """Endpoint to retrieve the current state of the drone."""
             try:
                 drone_state = self.drone_communicator.get_drone_state()
                 if drone_state:
-                    return self._serialize_drone_state_payload(drone_state)
+                    payload = self._serialize_drone_state_payload(drone_state)
+                    known = request.headers.get('X-MDS-PX4-Revisions', '').split(',')
+                    for key in REPORT_KEYS:
+                        report = payload[key]
+                        if report and report['revision'] in known:
+                            report['mode_problems'] = None
+                    return payload
                 else:
                     raise HTTPException(status_code=404, detail="Drone State not found")
             except HTTPException:
@@ -2339,9 +2395,14 @@ class DroneAPIServer:
                 raise HTTPException(status_code=500, detail=f"error_in_get_swarm_state: {str(exc)}")
 
         @self.app.get(DRONE_LIVE_ARMABILITY_ROUTE, response_model=LiveArmabilityResponse)
-        async def get_live_armability(require_global_position: bool = True, mission_type: Optional[int] = None):
+        async def get_live_armability(
+            require_global_position: bool = True, mission_type: Optional[int] = None, include_px4_report: bool = False,
+        ):
             """Run an on-demand MAVSDK launch-readiness probe."""
-            result = await self._probe_live_armability(require_global_position=require_global_position, mission_type=mission_type)
+            report_options = {"include_px4_report": True} if include_px4_report else {}
+            result = await self._probe_live_armability(
+                require_global_position=require_global_position, mission_type=mission_type, **report_options,
+            )
             return LiveArmabilityResponse(**result)
 
         @self.app.post(
@@ -2355,6 +2416,8 @@ class DroneAPIServer:
             started = time.monotonic()
             preparation_epoch = self._launch_preparation_store.epoch
             command = request.command
+            if independent_takeoff(command.mission_type, command.takeoff_mode):
+                raise HTTPException(409, detail="Independent Takeoff uses direct command submission")
             command_id = command.command_id
             target_hw_id = command.target_hw_id
             local_hw_id = str(self.drone_config.hw_id)
@@ -2435,7 +2498,7 @@ class DroneAPIServer:
                     ),
                 )
 
-            if not envelope.ready:
+            if not envelope.admitted:
                 return LaunchPreparationResponse(
                     status="rejected",
                     coordinated_takeoff_supported=True,
@@ -2452,10 +2515,12 @@ class DroneAPIServer:
                         0,
                         int((time.monotonic() - started) * 1_000),
                     ),
-                    error_code=CommandErrorCode.PREFLIGHT_FAILED.value,
+                    error_code=(CommandErrorCode.INVALID_STATE.value
+                                if envelope.observation and envelope.observation.launch_admission
+                                else CommandErrorCode.PREFLIGHT_FAILED.value),
                     error_detail=(
                         "; ".join(envelope.observation.blockers if envelope.observation else envelope.blockers)
-                        or "Current PX4 launch readiness conditions were not met"
+                        or "Current aircraft admission conditions were not met"
                     ),
                 )
 
@@ -2823,7 +2888,9 @@ class DroneAPIServer:
                 )
 
                 # Check state preconditions
-                state_check = self._check_state_preconditions(mission_type)
+                state_check = self._check_state_preconditions(
+                    mission_type, accept_swarm_readiness_advisories=command.accept_swarm_readiness_advisories is True,
+                )
                 if not state_check['valid']:
                     logger.warning(f"Command rejected due to state: {state_check['message']}")
                     response = CommandAckResponse(
@@ -2955,7 +3022,8 @@ class DroneAPIServer:
                 except ValueError:
                     mission_name = f"MISSION_{mission_type}"
 
-                logger.info(f"Command accepted: {mission_name} (trigger: {trigger_time})")
+                logger.info(f"Command accepted: {mission_name} (trigger: {trigger_time})",
+                            extra={"mds_extra": {"command_id": command_id}})
                 response = CommandAckResponse(
                     status="accepted",
                     command_id=command_id,
@@ -3104,12 +3172,14 @@ class DroneAPIServer:
                 )
 
         @self.app.get(DRONE_NAVIGATION_HOME_ROUTE, response_model=HomePositionResponse)
-        async def get_home_pos():
+        async def get_home_pos(require_px4: bool = False):
             """
             Endpoint to retrieve the home position of the drone.
             Returns JSON response containing the home position coordinates and a timestamp.
             """
             try:
+                if require_px4 and self.drone_config.px4_home_position_set is not True:
+                    raise HTTPException(status_code=404, detail="PX4 home reference unavailable")
                 home_pos = self.drone_config.home_position
                 if home_pos:
                     home_pos_with_timestamp = {
@@ -3143,7 +3213,7 @@ class DroneAPIServer:
                         'longitude': gps_origin.get('lon'),
                         'altitude': gps_origin.get('alt'),
                         'origin_time_usec': gps_origin.get('time_usec'),
-                        'timestamp': int(time.time() * 1000)
+                        'timestamp': gps_origin.get('observed_at_ms', 0)
                     }
                     logger.debug(f"Retrieved GPS global origin: {gps_origin_with_timestamp}")
                     return gps_origin_with_timestamp
@@ -3842,7 +3912,26 @@ class DroneAPIServer:
                 async with self._drone_state_publisher.subscribe() as updates:
                     await websocket.accept()
                     self.active_websockets.append(websocket)
-                    await self._drone_state_publisher.send(updates, websocket, timeout=3.0)
+                    if websocket.query_params.get('px4_reports') == '1':
+                        await asyncio.wait_for(websocket.send_json({
+                            'type': 'px4_clock', 'monotonic_ms': time.monotonic_ns() // 1_000_000,
+                        }), timeout=3.0)
+                        revisions = {}
+                        def compact(frame):
+                            payload = json.loads(frame)
+                            for key in REPORT_KEYS:
+                                report = payload.get(key)
+                                if report is not None:
+                                    revision = (payload['px4_report_epoch'], report['revision'])
+                                    if revisions.get(key) == revision:
+                                        report['mode_problems'] = None
+                                    revisions[key] = revision
+                                else:
+                                    revisions.pop(key, None)
+                            return json.dumps(payload, separators=(',', ':'))
+                        await self._drone_state_publisher.send(updates, websocket, timeout=3.0, transform=compact)
+                    else:
+                        await self._drone_state_publisher.send(updates, websocket, timeout=3.0)
             except SubscriberLimitExceeded:
                 await websocket.close(code=1013)
             except WebSocketDisconnect:
@@ -4765,7 +4854,7 @@ class DroneAPIServer:
 
         return {'valid': True, 'message': 'Validation passed'}
 
-    def _check_state_preconditions(self, mission_type: int) -> Dict[str, Any]:
+    def _check_state_preconditions(self, mission_type: int, *, accept_swarm_readiness_advisories=False) -> Dict[str, Any]:
         """
         Check if drone state allows this command.
 
@@ -4776,6 +4865,7 @@ class DroneAPIServer:
         if mission_type == Mission.SMART_SWARM.value:
             admission = evaluate_smart_swarm_start_admission(
                 self.drone_config, max_age_sec=self.params.LOCAL_MAVLINK_STALE_TIMEOUT_SEC,
+                accept_advisories=accept_swarm_readiness_advisories,
             )
             return {'valid': admission.status == 'ready', 'message': admission.message,
                     'error_code': admission.error_code, 'detail': admission.reason_code}

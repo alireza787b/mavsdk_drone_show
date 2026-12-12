@@ -40,7 +40,7 @@ export function showReadiness({ workspace, operation, mode, origin, deviations, 
     && new Set(assigned).size === assigned.length
     && assigned.every(slot => slots.map(String).includes(slot))
     && assigned.every(slot => allFleet.filter(d => String(d.pos_id) === slot).length === 1);
-  const fleetReady = fleet.length > 0 && fleet.every((d) => d.telemetry_fresh && d.ready_to_arm && d.armed === false);
+  const fleetReady = fleet.length > 0 && fleet.every((d) => d.telemetry_fresh && d.armed === false);
   const globalAuto = mode === 'global-auto';
   const originReady = !globalAuto || (origin?.lat != null && origin?.lon != null && origin.lat !== '' && origin.lon !== '');
   const geometrySummary = deviations?.summary || {};

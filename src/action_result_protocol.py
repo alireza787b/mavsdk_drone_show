@@ -60,10 +60,12 @@ _FINAL_STATE_PRIORITY_KEYS = (
     "absolute_altitude_m",
     "baseline_absolute_altitude_m",
     "observed_climb_m",
+    "requested_height_confirmed",
     "flight_mode",
     "outcome",
 )
 _EVIDENCE_PRIORITY_KEYS = (
+    "source",
     "action",
     "exception_type",
     "blockers",

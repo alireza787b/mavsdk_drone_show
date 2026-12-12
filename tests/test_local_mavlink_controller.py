@@ -101,6 +101,42 @@ def state_message(kind, *, system=1, component=1, **fields):
                            get_srcComponent=lambda: component, **fields)
 
 
+@pytest.mark.parametrize('interruption', ['fc_reboot', 'listener_reset', 'heartbeat_gap'])
+def test_origin_cache_expires_with_native_clock_generation(mock_drone_config, monkeypatch, interruption):
+    now = [30.]
+    monkeypatch.setattr('threading.Thread.start', lambda self: None)
+    monkeypatch.setattr('src.px4_arming_report.time.monotonic', lambda: now[0])
+    monkeypatch.setattr(LocalMavlinkController, '_open_mavlink_connection', lambda self: Mock())
+    build_controller(mock_drone_config)
+    controller = LocalMavlinkController(mock_drone_config, SimpleNamespace(local_mavlink_refresh_interval=1))
+    monkeypatch.setattr(controller, '_now_ms', lambda: int(now[0] * 1000))
+    controller.process_message(vehicle_heartbeat())
+    position = state_message('GLOBAL_POSITION_INT', time_boot_ms=120_000, lat=350000000,
+                             lon=510000000, alt=120000, vx=0, vy=0, vz=0)
+    controller.process_message(position)
+    origin = state_message('GPS_GLOBAL_ORIGIN', latitude=350000000, longitude=510000000,
+                           altitude=120000, time_usec=119_000_000)
+    controller.process_message(origin)
+    assert mock_drone_config.gps_global_origin['alt'] == 120
+
+    if interruption == 'fc_reboot':
+        position.time_boot_ms = 500
+        controller.process_message(position)
+    elif interruption == 'listener_reset':
+        controller._reset_mavlink_connection('fixture disconnect')
+    else:
+        now[0] += 6
+        controller.process_message(vehicle_heartbeat())
+    assert mock_drone_config.gps_global_origin is None
+
+    now[0] += 1
+    origin.altitude = 123000
+    origin.time_usec = 500_000
+    controller.process_message(origin)
+    assert mock_drone_config.gps_global_origin['alt'] == 123
+    assert mock_drone_config.gps_global_origin['observed_at_ms'] == int(now[0] * 1000)
+
+
 def test_process_heartbeat_timestamps_the_exact_armed_sample(mock_drone_config, monkeypatch):
     controller = build_controller(mock_drone_config)
     monkeypatch.setattr(controller, "_now_ms", lambda: 1_765_000_000_123)
@@ -371,19 +407,29 @@ def test_shared_px4_mode_description_covers_mission_diagnostics():
     assert describe_px4_custom_mode(6 << 16) == "Offboard"
 
 
+def _report_current_readiness_inputs(controller):
+    now = controller._now_ms()
+    controller.drone_config.heartbeat_timestamp_ms = now
+    controller.drone_config.gps_raw_timestamp_ms = now
+    controller._sensor_observed_at_ms = now
+    controller._home_observed_at_ms = now
+
+
 def test_update_pre_arm_status_reports_ready(mock_drone_config):
     controller = build_controller(mock_drone_config)
+    _report_current_readiness_inputs(controller)
 
     controller._update_pre_arm_status()
 
     assert mock_drone_config.is_ready_to_arm is True
     assert mock_drone_config.readiness_status == "ready"
-    assert mock_drone_config.readiness_summary == "Ready to fly"
+    assert mock_drone_config.readiness_summary == "No MDS telemetry flags"
     assert mock_drone_config.preflight_blockers == []
 
 
-def test_update_pre_arm_status_requires_home_position_before_takeoff(mock_drone_config):
+def test_update_pre_arm_status_observes_missing_home(mock_drone_config):
     controller = build_controller(mock_drone_config)
+    _report_current_readiness_inputs(controller)
     mock_drone_config.home_position = None
     mock_drone_config.px4_home_position_set = False
     mock_drone_config.is_armed = False
@@ -392,14 +438,17 @@ def test_update_pre_arm_status_requires_home_position_before_takeoff(mock_drone_
     controller._update_pre_arm_status()
 
     assert mock_drone_config.is_ready_to_arm is False
-    assert mock_drone_config.readiness_status == "blocked"
-    assert any("home position" in blocker["message"].lower() for blocker in mock_drone_config.preflight_blockers)
+    assert mock_drone_config.readiness_status == "warning"
+    assert mock_drone_config.preflight_blockers == []
+    assert any(warning["source"] == "mds_observation" and "Home position" in warning["message"]
+               for warning in mock_drone_config.preflight_warnings)
     home_check = next(check for check in mock_drone_config.readiness_checks if check["id"] == "home")
     assert home_check["ready"] is False
 
 
 def test_update_pre_arm_status_allows_missing_home_when_already_airborne(mock_drone_config):
     controller = build_controller(mock_drone_config)
+    _report_current_readiness_inputs(controller)
     mock_drone_config.home_position = None
     mock_drone_config.px4_home_position_set = False
     mock_drone_config.is_armed = True
@@ -413,45 +462,31 @@ def test_update_pre_arm_status_allows_missing_home_when_already_airborne(mock_dr
     assert home_check["ready"] is True
 
 
-def test_update_pre_arm_status_treats_uninit_system_state_as_advisory_when_px4_health_is_good(mock_drone_config):
+def test_uninit_is_a_telemetry_advisory(mock_drone_config):
     controller = build_controller(mock_drone_config)
+    _report_current_readiness_inputs(controller)
     mock_drone_config.system_status = 0
-    mock_drone_config.base_mode = 29
-    mock_drone_config.custom_mode = 100925440
-    mock_drone_config.home_position = {"lat": 35.0, "long": 51.0, "alt": 1278.0}
-    mock_drone_config.is_armed = False
 
     controller._update_pre_arm_status()
 
-    assert mock_drone_config.is_ready_to_arm is True
-    assert mock_drone_config.readiness_status == "ready"
-    assert "telemetry advisory" in mock_drone_config.readiness_summary.lower()
+    assert mock_drone_config.readiness_status == "warning"
     assert mock_drone_config.preflight_blockers == []
-    assert any(
-        "system state reports uninit" in warning["message"].lower()
-        for warning in mock_drone_config.preflight_warnings
-    )
     system_check = next(check for check in mock_drone_config.readiness_checks if check["id"] == "system")
-    assert system_check["ready"] is True
-    assert "treated as advisory" in system_check["detail"].lower()
+    assert system_check["source"] == "mds_observation"
+    assert system_check["detail"] == "Flight controller status unknown"
 
 
-def test_process_status_text_surfaces_px4_blocker(mock_drone_config):
+def test_process_status_text_keeps_px4_message_in_history(mock_drone_config):
     controller = build_controller(mock_drone_config)
-    msg = SimpleNamespace(
-        text="Preflight Fail: ekf2 missing data",
-        severity=4,
-        id=0,
-        chunk_seq=0,
-    )
+    _report_current_readiness_inputs(controller)
+    msg = SimpleNamespace(text="Preflight Fail: ekf2 missing data", severity=4, id=0, chunk_seq=0)
 
     controller.process_status_text(msg)
 
-    assert mock_drone_config.is_ready_to_arm is False
-    assert mock_drone_config.readiness_status == "blocked"
-    assert mock_drone_config.preflight_blockers
-    assert "ekf2 missing data" in mock_drone_config.preflight_blockers[0]["message"].lower()
-    assert mock_drone_config.status_messages
+    assert mock_drone_config.readiness_status == "ready"
+    assert mock_drone_config.preflight_blockers == []
+    assert mock_drone_config.status_messages[0]["source"] == "px4"
+    assert "ekf2 missing data" in mock_drone_config.status_messages[0]["message"]
 
 
 @pytest.mark.parametrize('message,preflight,blocked', [
@@ -485,7 +520,8 @@ def test_open_mavlink_connection_uses_explicit_udpin(mock_drone_config, monkeypa
 
     captured = {}
 
-    def fake_connection(connection_string):
+    def fake_connection(connection_string, **identity):
+        assert identity == {"source_system": 244, "source_component": 190}
         captured["connection_string"] = connection_string
         return object()
 
@@ -693,6 +729,21 @@ def test_process_battery_status_marks_unknown_optional_values_unavailable(mock_d
     assert mock_drone_config.battery_timestamp_ms > 0
 
 
+def test_missing_battery_packet_does_not_refresh_a_sample(mock_drone_config):
+    controller = build_controller(mock_drone_config)
+    controller.process_battery_status(SimpleNamespace(voltages=[16600], battery_remaining=100))
+    mock_drone_config.battery_timestamp_ms = 123
+    controller.process_battery_status(SimpleNamespace(voltages=[65535], battery_remaining=-1))
+    assert mock_drone_config.battery_timestamp_ms == 123
+    assert mock_drone_config.battery == 16.6
+    assert mock_drone_config.battery_remaining_percent == 100
+
+    controller.process_battery_status(SimpleNamespace(voltages=[65535], battery_remaining=0))
+    assert mock_drone_config.battery == 0.0
+    assert mock_drone_config.battery_remaining_percent == 0
+    assert mock_drone_config.battery_timestamp_ms > 123
+
+
 def test_process_attitude_tracks_yaw_rate(mock_drone_config):
     controller = build_controller(mock_drone_config)
     msg = SimpleNamespace(yaw=1.0, roll=0.0, pitch=0.0, pitchspeed=0.0, yawspeed=0.5)
@@ -732,3 +783,22 @@ def test_invalid_yaw_rate_is_unavailable_not_nan_or_fake_zero(mock_drone_config)
     controller = build_controller(mock_drone_config)
     controller.process_attitude(SimpleNamespace(yaw=1.0, yawspeed=float('nan')))
     assert mock_drone_config.yaw_rate_deg_s is None
+
+
+def test_reconnect_does_not_reuse_sensor_and_gps_observations(mock_drone_config, monkeypatch):
+    controller = build_controller(mock_drone_config)
+    _report_current_readiness_inputs(controller)
+    old_heartbeat = mock_drone_config.heartbeat_timestamp_ms
+    controller.mav = Mock()
+    controller.local_mavlink_port = 12550
+    monkeypatch.setattr(controller, "_open_mavlink_connection", lambda: Mock())
+    monkeypatch.setattr(controller, "_now_ms", lambda: old_heartbeat + 1000)
+
+    controller._reset_mavlink_connection("test link loss")
+    assert mock_drone_config.readiness_status == "unknown"
+    controller.process_message(vehicle_heartbeat())
+
+    assert mock_drone_config.readiness_status == "warning"
+    assert mock_drone_config.preflight_blockers == []
+    assert all(item["source"] == "mds_observation" for item in mock_drone_config.preflight_warnings)
+    assert any(item["message"] == "GPS observation unavailable" for item in mock_drone_config.preflight_warnings)

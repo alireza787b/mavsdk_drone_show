@@ -7,7 +7,7 @@ async def read_start_admissions(deps, drones, *, scoped=False):
     if scoped:
         for row in decisions.values():
             if row.get('status') == 'ready' and row.get('scoped_start_supported') is not True:
-                row.update(status='blocked', message='Update aircraft software for selected Start', valid_for_ms=0)
+                row.update(status='blocked', source='coordination', message='Update aircraft software for selected Start', valid_for_ms=0)
     return decisions
 
 
@@ -32,7 +32,7 @@ async def read_reference_admissions(deps, ids):
     follows = {str(row['hw_id']): str(row.get('follow', 0)) for row in deps.load_swarm()}
     for hw, row in decisions.items():
         if row.get('swarm_active') and str(row.get('live_follow')) != follows.get(hw):
-            row.update(status='waiting', message='Formation update pending', valid_for_ms=0)
+            row.update(status='waiting', source='coordination', message='Formation update pending', valid_for_ms=0)
     return decisions
 
 

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { FaArrowDown, FaPause, FaPlay } from 'react-icons/fa';
 import { OperatorNotice, PageActionBar } from '../ui';
 import useLogStream from '../../hooks/useLogStream';
 import useLogSessions from '../../features/log-workspace/useLogSessions';
@@ -8,19 +9,21 @@ import { LIVE_TIME_WINDOWS } from '../../constants/logConstants';
 import LogTable from './LogTable';
 import LogExportDialog from './LogExportDialog';
 
-export default function RuntimeLogsWorkspace({ tab, droneId, sourceLabel, context, registry, now }) {
-  const [level, setLevel] = useState('WARNING'), [component, setComponent] = useState(''), [search, setSearch] = useState('');
+export default function RuntimeLogsWorkspace({ tab, droneId, sourceLabel, context, registry, now, commandId, commandAt }) {
+  const [level, setLevel] = useState(commandId ? 'INFO' : 'WARNING'), [component, setComponent] = useState(''), [search, setSearch] = useState('');
   const [start, setStart] = useState(''), [end, setEnd] = useState(''), [windowValue, setWindowValue] = useState('all');
   const [paused, setPaused] = useState(false), [exportOpen, setExportOpen] = useState(false), [clearEpoch, setClearEpoch] = useState(0);
+  const [following, setFollowing] = useState(false);
   const live = tab === 'live';
+  const searchText = commandId || search;
   let query = {}, queryError = '';
-  try { query = historyQuery({ level, component, search, start, end }); } catch (error) { queryError = error.message; }
+  try { query = historyQuery({ level, component, search: searchText, start, end }); } catch (error) { queryError = error.message; }
   const stream = useLogStream({ enabled: live, level, component: component || null, droneId, paused, contextKey: context });
-  const history = useLogSessions({ droneId, enabled: !live, query, queryError });
+  const history = useLogSessions({ droneId, enabled: !live, query, queryError, commandId, commandAt });
   const duration = LIVE_TIME_WINDOWS.find(item => item.value === windowValue)?.durationMs;
   const anchor = paused ? stream.frozenAt : now;
-  const entries = useMemo(() => live ? stream.entries.filter(entry => matchesLog(entry, search) && (!duration || (Number.isFinite(Date.parse(entry.ts)) && Date.parse(entry.ts) >= anchor - duration))) : history.page.lines,
-    [live, stream.entries, search, duration, anchor, history.page.lines]);
+  const entries = useMemo(() => live ? stream.entries.filter(entry => matchesLog(entry, searchText) && (!duration || (Number.isFinite(Date.parse(entry.ts)) && Date.parse(entry.ts) >= anchor - duration))) : history.page.lines,
+    [live, stream.entries, searchText, duration, anchor, history.page.lines]);
   const components = buildComponentCatalog(live ? stream.entries : history.page.lines, registry);
   const activeFilters = [component, !live && start, !live && end, live && windowValue !== 'all'].filter(Boolean).length;
   const status = live ? ({ connected: 'Connected', loading: 'Connecting', reconnecting: 'Reconnecting', offline: 'Source unavailable', idle: 'Not connected' }[stream.status] || 'Unknown')
@@ -28,7 +31,7 @@ export default function RuntimeLogsWorkspace({ tab, droneId, sourceLabel, contex
   const coverage = live ? stream.coverage : history.page.coverage;
   return <section className="logs-runtime" aria-label={live ? 'Live logs' : 'Recorded sessions'}>
     <div className="logs-toolbar"><span className={`logs-source-state is-${stream.status}`} role="status">{status}{live && paused ? ' · Frozen' : ''}</span>
-      <label className="logs-search"><span className="logs-visually-hidden">Search logs</span><input type="search" aria-label="Search logs" placeholder="Search logs" value={search} onChange={event => setSearch(event.target.value)} maxLength={256} /></label>
+      {!commandId && <label className="logs-search"><span className="logs-visually-hidden">Search logs</span><input type="search" aria-label="Search logs" placeholder="Search logs" value={search} onChange={event => setSearch(event.target.value)} maxLength={256} /></label>}
       <label><span className="logs-visually-hidden">Minimum severity</span><select aria-label="Minimum severity" value={level} onChange={event => setLevel(event.target.value)}>
         <option value="WARNING">Warnings+</option><option value="ERROR">Errors+</option><option value="CRITICAL">Critical</option><option value="INFO">Info+</option><option value="DEBUG">All levels</option></select></label>
       <details className="logs-filter-menu"><summary>Filters{activeFilters ? ` · ${activeFilters}` : ''}</summary><div className="logs-filter-fields">
@@ -36,7 +39,14 @@ export default function RuntimeLogsWorkspace({ tab, droneId, sourceLabel, contex
         {live ? <label>Time window<select aria-label="Live time window" value={windowValue} onChange={event => setWindowValue(event.target.value)}>{LIVE_TIME_WINDOWS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
           : <><label>After (UTC)<input type="text" aria-label="After UTC" placeholder="YYYY-MM-DDTHH:mm:ssZ" value={start} onChange={event => setStart(event.target.value)} /></label><label>Through (UTC)<input type="text" aria-label="Through UTC" placeholder="YYYY-MM-DDTHH:mm:ssZ" value={end} onChange={event => setEnd(event.target.value)} /></label></>}
       </div></details>
-      <PageActionBar primary={live ? <button type="button" className="operator-button operator-button--ghost" onClick={() => setPaused(value => !value)}>{paused ? 'Follow latest' : 'Freeze view'}</button> : <button type="button" className="operator-button operator-button--ghost" disabled={history.listBusy} onClick={history.refresh}>Refresh</button>}
+      <PageActionBar primary={live ? <>
+        <button type="button" className="operator-button operator-button--ghost"
+          onClick={() => { setPaused(value => !value); setFollowing(false); }}>
+          {paused ? <FaPlay aria-hidden="true" /> : <FaPause aria-hidden="true" />} {paused ? 'Resume updates' : 'Freeze view'}
+        </button>
+        <button type="button" className="operator-button operator-button--ghost" aria-pressed={following}
+          onClick={() => { setPaused(false); setFollowing(value => !value); }}><FaArrowDown aria-hidden="true" /> Follow latest</button>
+      </> : <button type="button" className="operator-button operator-button--ghost" disabled={history.listBusy} onClick={history.refresh}>Refresh</button>}
         secondary={live ? <button type="button" className="operator-button operator-button--ghost" onClick={() => { stream.clear(); setClearEpoch(value => value + 1); }}>Clear view</button>
           : <button type="button" className="operator-button operator-button--ghost" disabled={!history.sessions.length || Boolean(queryError)} onClick={() => setExportOpen(true)}>Export</button>} />
     </div>
@@ -47,7 +57,7 @@ export default function RuntimeLogsWorkspace({ tab, droneId, sourceLabel, contex
     {queryError && !live && <OperatorNotice tone="warning" title="Invalid UTC range">{queryError}</OperatorNotice>}
     {live && stream.error && <OperatorNotice tone="warning" title="Live source unavailable">{stream.error}</OperatorNotice>}
     {!live && (history.listError || history.page.error) && <OperatorNotice tone="warning" title="Session read unavailable">{history.listError || history.page.error}</OperatorNotice>}
-    <LogTable entries={queryError && !live ? [] : entries} loading={!live && history.page.status === 'loading'} autoScroll={live && !paused} sourceLabel={sourceLabel}
+    <LogTable entries={queryError && !live ? [] : entries} loading={!live && history.page.status === 'loading'} autoScroll={live && !paused && following} sourceLabel={sourceLabel}
       identity={`${context}:${droneId ?? 'gcs'}:${tab}:${history.sessionId}:${clearEpoch}`} emptyStateTitle={live ? stream.connected ? 'No matching events in the retained buffer.' : 'Waiting for the selected log source.' : 'No matching records in this session page.'} />
     <footer className="logs-coverage"><span>{entries.length} shown · {live ? 'bounded live buffer' : `page ${history.pageNumber}`}{live && paused ? ` · ${stream.pending} pending` : ''}</span>
       {(stream.discarded > 0 && live) && <span className="logs-warning">{stream.discarded} browser records discarded</span>}

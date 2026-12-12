@@ -122,7 +122,10 @@ from mavsdk_grpc.action import ActionError
 from tenacity import retry, stop_after_attempt, wait_fixed
 
 from src.led_controller import LEDController
-from src.mission_startup import arm_with_preflight_gate
+from src.mission_startup import (
+    ArmOutcomeUnknown, LaunchPreflightError, arm_with_px4, disarm_after_unknown_arm,
+    load_global_execution_reference, report_mission_startup_failure,
+)
 from src.drone_api_routes import DRONE_LOCAL_POSITION_ROUTE
 from src.params import Params
 from src.synchronized_start import evaluate_synchronized_start, resolve_requested_start_time
@@ -1373,96 +1376,14 @@ async def validate_drone_position(drone: System, origin: dict, config: dict):
         raise ValueError(f"Position validation failed: {e}")
 
 
-async def pre_flight_checks(drone: System, require_global_position: bool):
-    """
-    Perform pre-flight checks to ensure the drone is ready for flight, including:
-    - Checking the health of the global and home position via MAVSDK
-    - Fetching the GPS global origin using MAVSDK when health is valid
-    - Implementing a fallback mechanism using current position if origin request fails
-    
-    Args:
-        drone (System): MAVSDK drone system instance
+async def load_execution_reference(drone: System, require_global_position: bool):
+    """Load the navigation reference used by the mission geometry."""
+    if not require_global_position:
+        return None
+    reference = await load_global_execution_reference(drone, timeout=Params.PRE_FLIGHT_TIMEOUT)
+    logging.getLogger(__name__).info("Mission navigation reference loaded from %s.", reference["source"])
+    return reference
 
-    Returns:
-        dict: GPS global origin data containing latitude, longitude, and altitude
-    """
-    logger = logging.getLogger(__name__)
-    logger.info("Starting pre-flight checks.")
-
-    led_controller = LEDController.get_instance()
-    led_controller.set_color(255, 255, 0)  # Yellow = in progress
-
-    start_time = time.time()
-    gps_origin = None
-    health_checks_passed = False
-
-    try:
-        if require_global_position:
-            # Phase 1: Wait for health checks to pass with timeout
-            logger.info("Waiting for health checks...")
-            async for health in drone.telemetry.health():
-                # Check timeout first
-                if time.time() - start_time > Params.PRE_FLIGHT_TIMEOUT:
-                    logger.error("Pre-flight checks timed out during health verification")
-                    led_controller.set_color(255, 0, 0)
-                    raise TimeoutError("Health check phase timed out")
-
-                if health.is_global_position_ok and health.is_home_position_ok:
-                    logger.info("Global position and home position checks passed")
-                    health_checks_passed = True
-                    break  # Exit health check loop
-
-                # Log missing requirements
-                if not health.is_global_position_ok:
-                    logger.warning("Waiting for global position estimate...")
-                if not health.is_home_position_ok:
-                    logger.warning("Waiting for home position initialization...")
-                
-                await asyncio.sleep(1)
-
-            if not health_checks_passed:
-                raise RuntimeError("Failed to pass health checks")
-
-            # Phase 2: Get GPS origin (with fallback)
-            try:
-                origin = await drone.telemetry.get_gps_global_origin()
-                gps_origin = {
-                    'latitude': origin.latitude_deg,
-                    'longitude': origin.longitude_deg,
-                    'altitude': origin.altitude_m
-                }
-                logger.info(f"Retrieved GPS global origin: {gps_origin}")
-            except mavsdk.telemetry.TelemetryError as e:
-                logger.warning(f"GPS origin request failed: {e}, using fallback...")
-                # Get single position update as fallback
-                async for position in drone.telemetry.position():
-                    gps_origin = {
-                        'latitude': position.latitude_deg,
-                        'longitude': position.longitude_deg,
-                        'altitude': position.absolute_altitude_m
-                    }
-                    logger.info(f"Using fallback position: {gps_origin}")
-                    break  # Exit after first position update
-
-            # Final validation
-            if not gps_origin:
-                logger.error("Failed to obtain GPS origin")
-                led_controller.set_color(255, 0, 0)
-                raise ValueError("No GPS origin available")
-
-            logger.info("Pre-flight checks completed successfully")
-            led_controller.set_color(0, 255, 0)  # Green = success
-            return gps_origin
-
-        else:
-            logger.info("Skipping GPS health checks for LOCAL mode / non-GPS execution")
-            led_controller.set_color(0, 255, 0)
-            return None
-
-    except Exception as e:
-        logger.exception("Critical error in pre-flight checks")
-        led_controller.set_color(255, 0, 0)
-        raise
 
 async def arming_and_starting_offboard_mode(drone: System, home_position: dict):
     """
@@ -1497,12 +1418,7 @@ async def arming_and_starting_offboard_mode(drone: System, home_position: dict):
         logger.info("Setting Hold flight mode.")
         await drone.action.hold()
 
-        # Step 3: Wait for PX4 armability, then arm with bounded retries.
-        await arm_with_preflight_gate(
-            drone,
-            require_global_position=bool(Params.REQUIRE_GLOBAL_POSITION and home_position),
-            logger=logger,
-        )
+        await arm_with_px4(drone, logger=logger)
 
         # Step 4: Set an initial offboard velocity setpoint
         logger.info("Setting initial velocity setpoint for offboard mode.")
@@ -1533,20 +1449,18 @@ async def arming_and_starting_offboard_mode(drone: System, home_position: dict):
         # From this point on, LED control will be managed by CSV waypoints during trajectory execution
         logger.info("Offboard mode started. LED control transferred to trajectory CSV colors.")
 
-    except OffboardError as error:
-        # Handle specific Offboard mode errors
-        logger.error(f"Offboard error encountered: {error}")
-        await drone.action.disarm()
-        led_controller.set_color(255, 0, 0)  # Red: Error state
+    except LaunchPreflightError:
         raise
-
-    except Exception as e:
-        # Handle general exceptions and ensure the drone is disarmed
-        logger.exception("Unexpected error during arming and starting offboard mode.")
-        await drone.action.disarm()
-        led_controller.set_color(255, 0, 0)  # Red: Error state
-        raise e
-
+    except Exception as error:
+        logger.exception("Error during arming and offboard startup.")
+        try:
+            if isinstance(error, ArmOutcomeUnknown):
+                await disarm_after_unknown_arm(drone, logger)
+            else:
+                await drone.action.disarm()
+        except Exception:
+            logger.exception("Could not disarm during offboard startup recovery")
+        raise
 
 
 async def compute_position_drift():
@@ -1899,7 +1813,7 @@ async def run_drone(synchronized_start_time, custom_csv=None, auto_launch_positi
             logger.warning("AUTO_GLOBAL_ORIGIN_MODE not defined in params.py, defaulting to False")
 
         # Step 4: Pre-flight Checks
-        home_position = await pre_flight_checks(
+        home_position = await load_execution_reference(
             drone,
             require_global_position=effective_use_global_setpoints,
         )
@@ -2155,7 +2069,8 @@ async def run_drone(synchronized_start_time, custom_csv=None, auto_launch_positi
         logger.info("Mission completed successfully.")
         sys.exit(0)
 
-    except Exception:
+    except Exception as error:
+        report_mission_startup_failure(error)
         logger.exception("Error running drone.")
         sys.exit(1)
     finally:

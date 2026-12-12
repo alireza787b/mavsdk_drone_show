@@ -1,0 +1,143 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { FaCheckCircle, FaChevronRight, FaClipboardList, FaRegClock, FaRedo, FaStopCircle } from 'react-icons/fa';
+import { useObservationResource } from '../../contexts/ObservationContext';
+import { normalizeTelemetryResponse } from '../../constants/fieldMappings';
+import { unwrapFleetTelemetryPayload, fetchGcsResource } from '../../services/gcsApiService';
+import useObservationClock from '../../hooks/useObservationClock';
+import { px4ArmingVerdict } from '../../utilities/px4Arming';
+import '../../styles/Px4ArmingStatus.css';
+
+export function usePx4Fleet(enabled = true) {
+  const resource = useObservationResource(enabled ? 'telemetry' : null, '', true);
+  const now = useObservationClock();
+  const rows = useMemo(() => normalizeTelemetryResponse(unwrapFleetTelemetryPayload(resource.response?.data || {}), {
+    receivedAtMs: resource.receivedAtMs,
+    serverNowMs: resource.response?.headers?.['x-mds-server-time'] ?? resource.response?.data?.timestamp,
+  }), [resource.response, resource.receivedAtMs]);
+  return { rows, now, loading: resource.loading, receivedAt: resource.receivedAtMs, refresh: resource.refresh };
+}
+
+export function useCurrentPx4Verdict(verdict) {
+  const [, expire] = useState(0);
+  const deadline = verdict?.local_deadline_ms;
+  useEffect(() => {
+    if (!Number.isFinite(deadline) || deadline <= performance.now()) return undefined;
+    const timer = setTimeout(() => expire(value => value + 1), Math.ceil(deadline - performance.now()));
+    return () => clearTimeout(timer);
+  }, [deadline]);
+  return Number.isFinite(deadline) && deadline <= performance.now() ? null : verdict;
+}
+
+function ArmingGlyph({ verdict }) {
+  const Icon = verdict?.can_arm ? FaCheckCircle : FaStopCircle;
+  const label = verdict && `${verdict.label} · ${verdict.mode}`;
+  return <span className="px4-arming-slot">
+    {verdict && <span className={`px4-arming-badge is-${verdict.can_arm ? 'allowed' : 'blocked'}`}
+      role="img" title={label} aria-label={label}><Icon aria-hidden="true" /></span>}
+  </span>;
+}
+
+export function Px4ArmingBadge({ verdict }) {
+  return <ArmingGlyph verdict={useCurrentPx4Verdict(verdict)} />;
+}
+
+function RecheckPx4({ refresh }) {
+  return <button type="button" className="operator-button operator-button--ghost px4-arming-recheck"
+    aria-label="Recheck PX4 report" title="Recheck PX4 report" onClick={refresh}>
+    <FaRedo aria-hidden="true" />
+  </button>;
+}
+
+export function Px4ArmingDetails({ hwId, verdict: report, refresh }) {
+  const verdict = useCurrentPx4Verdict(report);
+  const [details, setDetails] = useState(null);
+  const [recheck, setRecheck] = useState(0);
+  const revision = verdict?.revision;
+  const mode = verdict?.mode;
+  const [unavailable, setUnavailable] = useState(null);
+  const requestKey = JSON.stringify([hwId, revision, recheck]);
+  const saved = details?.hwId === hwId ? details : null;
+  const isCurrent = Boolean(saved && saved.revision === revision);
+  useEffect(() => {
+    if (!revision || !hwId || isCurrent) return undefined;
+    let active = true;
+    const controller = new AbortController();
+    fetchGcsResource(`/api/v1/fleet/aircraft/${encodeURIComponent(hwId)}/px4-arming-report`,
+      { params: { revision }, signal: controller.signal, timeout: 5000 }).then(({ data }) => {
+      if (!active) return;
+      if (data?.revision === revision && Array.isArray(data.mode_problems)) {
+        setDetails({ hwId, mode, revision, mode_problems: data.mode_problems });
+      } else setUnavailable(requestKey);
+    }).catch(() => { if (active) setUnavailable(requestKey); });
+    return () => { active = false; controller.abort(); };
+  }, [hwId, revision, mode, isCurrent, requestKey]);
+  const reasons = saved?.mode_problems;
+  const refreshDetails = () => {
+    refresh();
+    setRecheck(value => value + 1);
+  };
+  return <div className="px4-arming-details">
+    <div className="px4-arming-details__header">
+      <div className="px4-arming-details__verdict">
+        {verdict ? <ArmingGlyph verdict={verdict} /> : <FaRegClock aria-hidden="true" />}
+        <strong>{verdict ? `${verdict.label} · ${verdict.mode}` : 'PX4 report unavailable'}</strong>
+      </div>
+      {refresh && <RecheckPx4 refresh={refreshDetails} />}
+    </div>
+    {verdict && !isCurrent && <p className="px4-arming-evidence" role="status">
+      {unavailable === requestKey ? 'PX4 reasons unavailable' : 'Loading PX4 reasons…'}
+    </p>}
+    {reasons?.length > 0 && <div className="px4-arming-evidence">
+      {isCurrent ? 'PX4 reasons' : `Last reported · ${saved.mode}`}
+    </div>}
+    {reasons?.length > 0 && <ul className="px4-arming-reasons" aria-label="PX4 reasons">{reasons.map((reason, index) =>
+      <li className="px4-arming-reason" key={`${reason.message}:${index}`}>
+        {reason.description ? <details>
+          <summary><span>{reason.message}</span><FaChevronRight aria-hidden="true" /></summary>
+          <p>{reason.description}</p>
+        </details> : <span>{reason.message}</span>}
+      </li>)}</ul>}
+  </div>;
+}
+
+function ReportTriggerContents({ verdict, text }) {
+  return <>
+    {verdict ? <ArmingGlyph verdict={verdict} /> : <FaRegClock className="px4-arming-trigger__unknown" aria-hidden="true" />}
+    <span>{text}</span>
+    <FaChevronRight className="operator-review-chevron" aria-hidden="true" />
+  </>;
+}
+
+export function Px4ArmingReportButton({ name, verdict: report, expanded, controls, onClick }) {
+  const verdict = useCurrentPx4Verdict(report);
+  return <button type="button" className="operator-review-trigger" aria-label={`PX4 report for ${name}`}
+    aria-expanded={expanded} aria-controls={expanded ? controls : undefined} onClick={onClick}>
+    <ReportTriggerContents verdict={verdict} text="PX4" />
+  </button>;
+}
+
+export function Px4ArmingDisclosure({ hwId, verdict: report, refresh, name }) {
+  const [open, setOpen] = useState(false);
+  const verdict = useCurrentPx4Verdict(report);
+  return <details className="px4-arming-disclosure" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary className="operator-review-trigger" aria-label={`PX4 report for ${name || `H${hwId}`}`}>
+      <ReportTriggerContents verdict={verdict} text={name || 'PX4 report'} />
+    </summary>
+    {open && <Px4ArmingDetails hwId={hwId} verdict={report} refresh={refresh} />}
+  </details>;
+}
+
+export function Px4MissionIndicators({ ids, rows, now, refresh, takeoff = false }) {
+  const [open, setOpen] = useState(false);
+  if (!ids.length) return null;
+  return <details className="px4-arming-disclosure px4-mission-reports" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary className="operator-review-trigger">
+      <FaClipboardList aria-hidden="true" /><span>PX4 reports</span>
+      <FaChevronRight className="operator-review-chevron" aria-hidden="true" />
+    </summary>
+    {open && <div className="px4-mission-reports__list">
+      {[...new Set(ids.map(String).filter(Boolean))].map(id =>
+        <Px4ArmingDisclosure key={id} hwId={id} name={`H${id}`} verdict={px4ArmingVerdict(rows[id], now, takeoff)} refresh={refresh} />)}
+    </div>}
+  </details>;
+}

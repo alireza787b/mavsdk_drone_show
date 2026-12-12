@@ -2136,7 +2136,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "be4f1e14936dcaf92bac9f26dd9e42802af23260aa21f53e61087748c8fb8c49",
+      "content_hash": "485b945d0dd8e403ea60e943b5c19c4d11045a446d2e4d3c8f92745d848d6ab3",
       "heading": "Capture the spacing already on the field",
       "id": "mds.smart_swarm_operator_workflow:004-02-capture-the-spacing-already-on-the-field",
       "links": [],
@@ -2151,7 +2151,7 @@
         "formation",
         "capture"
       ],
-      "text": "| Height | Use it when |\n|---|---|\n| **Same height** (ground default) | All aircraft should follow at the same intended height. |\n| **Current** (settled-airborne default) | Preserve the estimated height differences of the captured cluster. |\n| **Keep plan** | Retain the saved relative heights. |\n\n**Current** is available only when native samples confirm every member is airborne\nand its height was stable during capture. It uses the common PX4 global MSL datum,\nnever each aircraft's separate height above home or local-down origin. This copies\nestimates, not surveyed physical heights. A disabled Current option has an info\ncontrol explaining what to resolve. Mixed/uncertain states or unstable airborne\nheight have no automatic choice: select the intended available Height explicitly.\nOnce you deliberately select Height, Refresh preserves that choice. Before a\ndeliberate selection, a new successful capture can update the automatic default.\nThe scene shows the chosen heights before Use capture; nothing moves until a\nseparate explicit mission action. Symbols are not physical footprints and the\ngrid is a reference plane, not terrain. The read-only 3D scene also works without WebGL.\n\n![Current heights selected during a settled airborne capture](../assets/smart-swarm/capture-current-heights.png)",
+      "text": "| Height | Use it when |\n|---|---|\n| **Same height** (ground default) | All aircraft should follow at the same intended height. |\n| **Current** (settled-airborne default) | Preserve the estimated height differences of the captured cluster. |\n| **Keep plan** | Retain the saved relative heights. |\n\n**Current** is available only when native samples confirm every member is airborne\nand its height was stable during capture. It uses the common PX4 global MSL datum,\nnever each aircraft's separate height above home or local-down origin. This copies\nestimates, not surveyed physical heights. A disabled Current option has an info\ncontrol explaining what to resolve. Mixed/uncertain states or unstable airborne\nheight have no automatic choice: select the intended available Height explicitly.\nOnce you deliberately select Height, Refresh preserves that choice. Before a\ndeliberate selection, a new successful capture can update the automatic default.\nThe scene and selected aircraft's **Height from leader** readout show the same\ndraft (0 m for **Same height**) before Use capture; nothing moves until a\nseparate explicit mission action. Symbols are not physical footprints and the\ngrid is a reference plane, not terrain. The read-only 3D scene also works without WebGL.\n\n![Current heights selected during a settled airborne capture](../assets/smart-swarm/capture-current-heights.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2178,7 +2178,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "e760f72d32ff3ec92212ea2c96e7ee4cca15afc95d953880fd718a76e7631ad3",
+      "content_hash": "a0e9ef623cbd57aa48a676f032cef515492043329853a0476656cec151ba0f51",
       "heading": "Take off and start following",
       "id": "mds.smart_swarm_operator_workflow:006-01-take-off-and-start-following",
       "links": [],
@@ -2193,13 +2193,13 @@
         "formation",
         "capture"
       ],
-      "text": "## Take off and start following\n\n1. Open **Smart Swarm -> Operate**. The complete first cluster is selected in\n **To** by default; no extra selection step is needed. Confirm that cluster and\n fresh aircraft states. Overview inspection and command targets do not select\n this cluster. Resolve any named PX4 or connectivity blocker.\n2. Select **Takeoff**. Review the aircraft selection and altitude. For a group,\n **All armed first** waits for every selected aircraft before releasing takeoff.\n It reduces partial launches; it cannot make a distributed launch atomic.\n3. Confirm takeoff and watch every aircraft reach a stable hover. Manual/RC or\n QGC takeoff is supported too; an earlier MDS Takeoff command is not required.\n4. Select **Start Swarm**, review the formation and confirm. Wait for follower\n engagement on every member before moving the leader.\n5. Begin with gentle translation. For Leader-relative, test a slow heading change separately:\n followers need additional motion to travel around the leader as it turns.\n\n![Takeoff review separates aircraft selection from launch mode](../assets/smart-swarm/capture-03-takeoff.png)\n\n![Operate defaults to the full cluster with controls above the status roster; synthetic SITL aircraft](../assets/smart-swarm/operate-recipients.png)",
+      "text": "## Take off and start following\n\n1. Open **Smart Swarm -> Operate**. The complete first cluster is selected in\n **To** by default; no extra selection step is needed. Confirm that cluster and\n fresh aircraft states. Overview inspection and command targets do not select\n this cluster. Resolve any named PX4 or connectivity blocker.\n2. Select **Takeoff**. Review the aircraft selection and altitude. For a group,\n **All armed first** waits for every selected aircraft before releasing takeoff.\n It reduces partial launches; it cannot make a distributed launch atomic.\n3. Confirm takeoff and watch every aircraft reach a stable hover. Manual/RC or\n QGC takeoff is supported too; an earlier MDS Takeoff command is not required.\n4. Select **Start Swarm**, review the formation and confirm. Wait for follower\n engagement on every member before moving the leader.\n5. Begin with gentle translation. For Leader-relative, test a slow heading change separately:\n followers need additional motion to travel around the leader as it turns.\n\nOpen the **PX4** control on an aircraft row to read the Takeoff verdict and\nnative reasons below that aircraft. In the **Start Swarm** review, use **PX4\nreports** to inspect the current-mode verdict for a recipient. Tap a reason\nto expand its explanation when PX4 provides one. The review actions stay\nvisible while you scroll.\n\n\n![Operate defaults to the full cluster with controls above the status roster; synthetic SITL aircraft](../assets/smart-swarm/operate-recipients.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "5422a737bc114172d1c9519dc13eccff5fc997ca6b598da8bdecd8dfefcb0056",
+      "content_hash": "17c08431367edd10c424ce91c966f54638d43f0aea575829d8c1cddbc15cec66",
       "heading": "Command a subset or retry one follower",
       "id": "mds.smart_swarm_operator_workflow:007-01-command-a-subset-or-retry-one-follower",
       "links": [],
@@ -2214,7 +2214,7 @@
         "formation",
         "capture"
       ],
-      "text": "### Command a subset or retry one follower\n\n1. Open **To**, select the intended aircraft and choose **Use N aircraft**.\n **Cluster** restores the full displayed formation. Cancel changes nothing.\n2. Select **Start Swarm**. For a follower-only Start, the review identifies its\n required **Leader reference**; no Start is sent to that source aircraft.\n3. Confirm when ready, then verify the selected follower reports Following.\n An already-running selected follower must first be stopped with\n **Other actions → Stop following**, or finish its previous action.\n\n![To stages an exact recipient choice on a phone](../assets/smart-swarm/operate-recipient-picker.png)\n\n![Follower-only Start identifies its read-only leader reference; synthetic SITL review](../assets/smart-swarm/operate-selected-follower.png)\n\nSources may be flying manually or already leading. They must have fresh native\nairborne evidence and not be taking off, returning or landing. An active relay\nmust have applied the saved follow relationship. Resolve any named issue;\nthere is no automatic inclusion or force bypass. Reference-based Start requires\nupdated companion software. The same Start receipt is looked up if its result\nis uncertain; changing To does not replace that pending command.\n\n**To** controls Takeoff, Start, Managed Return and individual **Other actions**.\nDeselecting an aircraft does not stop existing following or edit its role.\n**Hold all** alone recovers the entire displayed cluster, regardless of To.\nAn accepted reduced Takeoff becomes the To choice for the next Start and Return;\ncancelling the Takeoff review leaves To unchanged. Choices are remembered for\neach cluster/operator/runtime in this browser session. A first visit selects\nthe full cluster; polls, reconnects and new members never silently add targets.\n\n![One recipient choice across launch, following and return](../assets/smart-swarm/command-scope.svg)",
+      "text": "### Command a subset or retry one follower\n\n1. Open **To**, select the intended aircraft and choose **Use N aircraft**.\n **Cluster** restores the full displayed formation. Cancel changes nothing.\n2. Select **Start Swarm**. For a follower-only Start, the review identifies its\n required **Leader reference**; no Start is sent to that source aircraft.\n The review leads with the most urgent current issue. Expand **Aircraft checks**\n to see per-aircraft reasons. During a link interruption, open reasons stay\n under **Last reported checks**.\n3. Confirm when ready, then verify the selected follower reports Following.\n An already-running selected follower must first be stopped with\n **Other actions → Stop following**, or finish its previous action.\n\n![To stages an exact recipient choice on a phone](../assets/smart-swarm/operate-recipient-picker.png)\n\n![Follower-only Start identifies its read-only leader reference; synthetic SITL review](../assets/smart-swarm/operate-selected-follower.png)\n\nSources may be flying manually or already leading. They must have fresh native\nairborne evidence and not be taking off, returning or landing. An active relay\nmust have applied the saved follow relationship. Resolve any named issue;\nthere is no automatic inclusion or force bypass. Reference-based Start requires\nupdated companion software. The same Start receipt is looked up if its result\nis uncertain; changing To does not replace that pending command.\n\n**To** controls Takeoff, Start, Managed Return and individual **Other actions**.\nDeselecting an aircraft does not stop existing following or edit its role.\n**Hold all** alone recovers the entire displayed cluster, regardless of To.\nAn accepted reduced Takeoff becomes the To choice for the next Start and Return;\ncancelling the Takeoff review leaves To unchanged. Choices are remembered for\neach cluster/operator/runtime in this browser session. A first visit selects\nthe full cluster; polls, reconnects and new members never silently add targets.\n\n![One recipient choice across launch, following and return](../assets/smart-swarm/command-scope.svg)",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2351,10 +2351,13 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "76ea6d2b1d2062fe18cc30f7e41e98a10514971831b1af86a10a0c06490e892a",
+      "content_hash": "de88ba3cb501e14835263d729ec617eb1b1577b0f7191523d8a76683fed3ac7c",
       "heading": "Inspect a follower’s link",
       "id": "mds.smart_swarm_operator_workflow:013-01-inspect-a-follower-s-link",
-      "links": [],
+      "links": [
+        "https://docs.px4.io/v1.17/en/flight_modes_mc/return",
+        "https://docs.px4.io/v1.17/en/msg_docs/VehicleLocalPosition"
+      ],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
       "resource_id": "mds.smart_swarm_operator_workflow",
@@ -2366,7 +2369,7 @@
         "formation",
         "capture"
       ],
-      "text": "## Inspect a follower’s link\n\nIn **Operate**, the mark beside the leader ID shows the follower’s last reported\nupdate state. A clock means delayed, a broken link means missing, and a question\nmark means the observation is unavailable or expired. Select the follower to\nsee the sampled position and heading ages, longest update gap, and transport.\nUse **Session counts** for accepted, rejected, duplicate and fallback totals.\nSelecting a row only opens its details. The target selection stays in **To**.\n\n![Example follower reporting delayed updates in the aircraft inspector](../assets/smart-swarm/follower-link-details.png)",
+      "text": "## Inspect a follower’s link\n\n**Waiting for leader data** means the follower has yet to accept a motion update\nfrom its assigned leader. PX4 can already show Offboard at this point. Smart Swarm\nuses the leader’s live position and motion plus the follower’s own navigation origin\nto express global coordinates in the follower’s local frame. Each aircraft keeps\nits own PX4 home for Return. [PX4 local-position reference](https://docs.px4.io/v1.17/en/msg_docs/VehicleLocalPosition) · [PX4 multicopter Return](https://docs.px4.io/v1.17/en/flight_modes_mc/return)\n\nIn **Operate**, the mark beside the leader ID shows the follower’s last reported\nupdate state. A clock means delayed, a broken link means missing, and a question\nmark means the observation is unavailable or expired. Select the follower to\nsee the sampled position and heading ages, longest update gap, and transport.\nUse **Session counts** for accepted, rejected, duplicate and fallback totals.\nSelecting a row only opens its details. The target selection stays in **To**.\n\n![Example follower reporting delayed updates in the aircraft inspector](../assets/smart-swarm/follower-link-details.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -3356,7 +3359,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "e9a26aee1fd355f9b82aec8aabc95add82bdda255c86f7d450c0d05d69adc805",
+      "content_hash": "bff5874ad9668ad732f4a2609afa0a96b079686f8c158bd6d470f380c5dd39d7",
       "heading": "Synced",
       "id": "mds.fleet_ops:005-01-synced",
       "links": [],
@@ -3369,7 +3372,7 @@
         "fleet",
         "operations"
       ],
-      "text": "### Synced\n\nThe node reports the same revision as the GCS, a clean worktree and zero commits ahead or behind. Aircraft presence and flight readiness have their own indicators.\n\nAfter a confirmed apply, Fleet Ops waits for the exact target branch and\ncommit, a clean worktree, and zero ahead/behind drift. The bounded verification\nwindow defaults to 150 seconds through\n`MDS_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC`. That budget covers the node's startup\njitter, fetch/reset, post-sync validation, runtime reconcile, deferred restart,\nand final status polling. Nodes are checked concurrently, so the deadline is\nnot multiplied by fleet size. Override it only for a measured deployment path;\naccepted values are 30 through 900 seconds, and invalid or out-of-range values\nfall back to 150 seconds. Changing it requires a GCS restart.\n\nFleet Ops also surfaces the latest node-local git-sync runtime summary. If\n`service_reload_status=warning` and a deferred action ends in\n`manual_unit_update_required`, the repository sync succeeded but the node could\nnot install an updated systemd unit file with its current controlled sudoers.\nRerun the node installer or refresh sudoers before expecting service unit\nchanges to apply automatically.\n\nFor SITL containers, `service_reload_status=skipped` is expected. SITL does not\nown real-node systemd units inside the git-sync path, so Fleet Ops treats that\nstate as healthy/not applicable rather than drift.\n\nThe **Review software** filter covers more than commit mismatch. It includes repository\ndrift, node-local git-sync runtime warnings, and sidecar desired/applied hash\ndrift so a synced commit cannot hide an unapplied service or profile update.",
+      "text": "### Synced\n\nThe node reports the same revision as the GCS, a clean worktree and zero commits ahead or behind. Aircraft presence and flight readiness have their own indicators.\n\nAfter a confirmed apply, Fleet Ops waits for the exact target branch and\ncommit, a clean worktree, and zero ahead/behind drift. The bounded verification\nwindow defaults to 150 seconds through\n`MDS_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC`. That budget covers the node's startup\njitter, fetch/reset, post-sync validation, runtime reconcile, deferred restart,\nand final status polling. Nodes are checked concurrently, so the deadline is\nnot multiplied by fleet size. Override it only for a measured deployment path;\naccepted values are 30 through 900 seconds, and invalid or out-of-range values\nfall back to 150 seconds. Changing it requires a GCS restart.\n\nFleet Ops also surfaces the latest node-local git-sync runtime summary. If\n`service_reload_status=warning` and a deferred action ends in\n`manual_unit_update_required`, the repository sync succeeded but the node could\nnot install an updated systemd unit file with its current controlled sudoers.\nRerun the node installer or refresh sudoers before expecting service unit\nchanges to apply automatically.\n\nFor SITL containers, `service_reload_status=skipped` is expected. SITL does not\nown real-node systemd units inside the git-sync path, so Fleet Ops treats that\nstate as healthy/not applicable rather than drift.\n\nThe **Review software** filter shows confirmed repository differences. The\n**Attention** filter includes unconfirmed revisions, node-local git-sync\nruntime warnings, and managed sidecar configuration issues.",
       "title": "Fleet Ops guide"
     },
     {
@@ -3394,7 +3397,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "0979235d4b7f7e46af83d8cf0f4bf882a20e76b1181d3ed9d2a11c5f19c83cfb",
+      "content_hash": "b6e92e1a5942e30b68783b47819d3d50a37fe33bdbd30c82ded18d640c7fa3e0",
       "heading": "MAVLink",
       "id": "mds.fleet_ops:007-01-mavlink",
       "links": [],
@@ -3407,7 +3410,7 @@
         "fleet",
         "operations"
       ],
-      "text": "### MAVLink\n\nFor real nodes, this reports managed `mavlink-anywhere` posture when the node\nprovides it. For SITL, managed `mavlink-anywhere` is not expected because SITL\ncontainers use embedded `mavlink-routerd`.\n\nFleet Ops treats `config_hash_match=false` as sidecar drift even when the\nrouter service is active. That means the service may be running, but the last\nrecorded reconcile does not match the current desired sidecar ownership inputs.\nThe node also reports normalized sidecar contract fields when available:\n`tool`, `mode`, `service_state`, `installed_ref`, `desired_hash`,\n`applied_hash`, `local_hash`, `drift_state`, `profile_summary`, and\n`last_apply_result`. Detail dialogs show sanitized MAVLink input sources and\nfleet endpoints when the node has synced a release that reports them. These are\nsafe status fields; they do not contain Wi-Fi passwords, tokens, private keys,\nsecret-file paths, or raw profile bodies.",
+      "text": "### MAVLink\n\nFor real nodes, this reports managed `mavlink-anywhere` posture when the node\nprovides it. For SITL, managed `mavlink-anywhere` is not expected because SITL\ncontainers use embedded `mavlink-routerd`.\n\nFor fleet-managed MAVLink configurations, `config_hash_match=false` indicates\nsidecar drift even when the router service is active. It means the last\nrecorded reconcile differs from the current desired configuration.\nFor locally owned configurations, Fleet Ops shows **Locally managed** and\nreports router and dashboard service problems separately from the hash comparison.\nThe node also reports normalized sidecar contract fields when available:\n`tool`, `mode`, `service_state`, `installed_ref`, `desired_hash`,\n`applied_hash`, `local_hash`, `drift_state`, `profile_summary`, and\n`last_apply_result`. Detail dialogs show sanitized MAVLink input sources and\nfleet endpoints when the node has synced a release that reports them. These are\nsafe status fields; they do not contain Wi-Fi passwords, tokens, private keys,\nsecret-file paths, or raw profile bodies.",
       "title": "Fleet Ops guide"
     },
     {
@@ -7821,7 +7824,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "4fb8c301c70a3a820f0c9e8cacb3d7875f53c24847bf88a8a9c6dfceecc48d38",
+      "content_hash": "069e8ba161d6547f34b89633fe97a59daf519383cd380ab89ff7c0ba91b88cf8",
       "heading": "`GET /api/v1/fleet/telemetry`",
       "id": "mds.gcs_api:041-02-get-api-v1-fleet-telemetry",
       "links": [],
@@ -7834,7 +7837,7 @@
         "api",
         "gcs"
       ],
-      "text": "`display_policy` is an additive Overview display contract. `stale_sec` is the\nheartbeat-age stale cue (`MDS_OVERVIEW_STALE_SEC`, default 10 seconds);\n`available_sec` is the heartbeat retention window from the effective canonical\n`MDS_PRESENCE_STALE_SEC` presence threshold (default 60 seconds). Both are finite\nand positive; the stale cue is capped at the retention window. These fields do\nnot change telemetry freshness, native armability, readiness or command admission.\n\n`readiness_status`, `readiness_summary`, `preflight_blockers`, and `status_messages` are the operator-facing fields the dashboard now uses for \"Ready to Fly\" and live PX4 preflight feedback.\n\n`gps_raw_valid` describes raw GPS fix evidence. `gps_raw_altitude_m` is raw GPS altitude above MSL from `GPS_RAW_INT`; dashboards may show it as an altitude fallback, but must not use it for map placement. `global_position_valid` describes whether PX4 has published a usable mappable global coordinate. These are intentionally separate: a board can have a 3D GPS fix while `position_lat=0` and `position_long=0` because the estimator has not emitted a valid `GLOBAL_POSITION_INT` yet. Dashboards must not map `0,0,0` as a real aircraft position.\n\n`relative_altitude_m` and the `relative_home` altitude source are nullable until the drone reports `home_position_set=true`. GCS also revalidates legacy node payloads so a pre-home `GLOBAL_POSITION_INT.relative_alt` cannot be mislabeled as home-relative altitude.\n\n`distance_to_home_m` is a nullable horizontal distance from the drone's current valid global position to PX4's authoritative home position; dashboards should show `n/a` until current position is valid and `home_position_set=true`. A companion fallback cache is not authoritative home.",
+      "text": "`display_policy` is an additive Overview display contract. `stale_sec` is the\nheartbeat-age stale cue (`MDS_OVERVIEW_STALE_SEC`, default 10 seconds);\n`available_sec` is the heartbeat retention window from the effective canonical\n`MDS_PRESENCE_STALE_SEC` presence threshold (default 60 seconds). Both are finite\nand positive; the stale cue is capped at the retention window. These fields do\nnot change telemetry freshness, native armability, readiness or command admission.\n\n`readiness_status`, `readiness_summary`, and `preflight_warnings` describe MDS telemetry observations. `status_messages` provides recent PX4 messages. Takeoff review returns source-labeled operation admission and advisory findings. PX4 arm results arrive through tracked execution.\n\n`gps_raw_valid` describes raw GPS fix evidence. `gps_raw_altitude_m` is raw GPS altitude above MSL from `GPS_RAW_INT`; dashboards may show it as an altitude fallback, but must not use it for map placement. `global_position_valid` describes whether PX4 has published a usable mappable global coordinate. These are intentionally separate: a board can have a 3D GPS fix while `position_lat=0` and `position_long=0` because the estimator has not emitted a valid `GLOBAL_POSITION_INT` yet. Dashboards must not map `0,0,0` as a real aircraft position.\n\n`relative_altitude_m` and the `relative_home` altitude source are nullable until the drone reports `home_position_set=true`. GCS also revalidates legacy node payloads so a pre-home `GLOBAL_POSITION_INT.relative_alt` cannot be mislabeled as home-relative altitude.\n\n`distance_to_home_m` is a nullable horizontal distance from the drone's current valid global position to PX4's authoritative home position; dashboards should show `n/a` until current position is valid and `home_position_set=true`. A companion fallback cache is not authoritative home.",
       "title": "GCS API server guide"
     },
     {
@@ -10809,7 +10812,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
-      "content_hash": "2a660d6c026bbec6f7f5b8cd92b58fa4221ac403af46507f1fe01d1d29cd3345",
+      "content_hash": "1fe894644026000fe11f3a766500c81893dbcd5393909c6203cd6d9e5dc31a28",
       "heading": "Trigger Timing and Synchronization",
       "id": "mds.drone_show:011-02-trigger-timing-and-synchronization",
       "links": [],
@@ -10823,7 +10826,7 @@
         "skybrush",
         "mission"
       ],
-      "text": "- keep clocks synchronized, especially on real hardware\n- rehearse the actual delay window you intend to use\n- verify the fleet is already `READY` before scheduling the trigger\n- if the browser and GCS clocks diverge materially, the dashboard warns about the offset, but scheduling still follows the GCS clock\n- offboard startup now also waits for MAVSDK/PX4 armability before arming, so transient pre-arm blockers are retried locally instead of immediately failing the mission start\n- GCS launch dispatch now also performs a live per-drone MAVSDK armability probe for launch-from-ground missions, so passive telemetry alone cannot falsely clear a drone that PX4 would still refuse to arm\n- strict synchronized missions now expose the same fail-closed doctrine in-page and in the confirmation dialog: if dispatch or startup slips beyond the safe pre-trigger / late-start window, they abort instead of pretending the choreography stayed in sync\n- telemetry launch-readiness now treats `home_position_set` as actual PX4 HOME_POSITION truth, not just \"a GPS position sample was seen once\", so origin / takeoff readiness no longer gets falsely cleared by a fallback position cache\n- `Command Control` now keeps a persistent live command monitor showing the normalized lifecycle stages (`awaiting_ack`, `scheduled`, `pending_execution`, `executing`, `finishing`, terminal outcome), the current acceptance/error counts, a same-target `Cancel Mission` path when operators need to abort before trigger time or stop a live mission cleanly, and a recent-command strip so a newer dispatch does not silently erase the previous command snapshot from view\n- that command monitor now also rehydrates from the backend command history endpoints after a dashboard refresh/navigation event, and the same shared lifecycle stream now accepts updates from `Command Control`, per-drone airborne overrides, and `Smart Swarm Runtime`, so operators do not lose command context just because they changed route or used a different control surface",
+      "text": "- keep clocks synchronized, especially on real hardware\n- rehearse the actual delay window you intend to use\n- verify the fleet is already `READY` before scheduling the trigger\n- if the browser and GCS clocks diverge materially, the dashboard warns about the offset, but scheduling still follows the GCS clock\n- Offboard startup requests native PX4 arming and retries explicit denials within a bounded budget. Mission geometry uses the required navigation reference, and MDS health and battery observations remain advisory.\n- GCS launch dispatch now also performs a live per-drone MAVSDK armability probe for launch-from-ground missions, so passive telemetry alone cannot falsely clear a drone that PX4 would still refuse to arm\n- strict synchronized missions now expose the same fail-closed doctrine in-page and in the confirmation dialog: if dispatch or startup slips beyond the safe pre-trigger / late-start window, they abort instead of pretending the choreography stayed in sync\n- telemetry launch-readiness now treats `home_position_set` as actual PX4 HOME_POSITION truth, not just \"a GPS position sample was seen once\", so origin / takeoff readiness no longer gets falsely cleared by a fallback position cache\n- `Command Control` now keeps a persistent live command monitor showing the normalized lifecycle stages (`awaiting_ack`, `scheduled`, `pending_execution`, `executing`, `finishing`, terminal outcome), the current acceptance/error counts, a same-target `Cancel Mission` path when operators need to abort before trigger time or stop a live mission cleanly, and a recent-command strip so a newer dispatch does not silently erase the previous command snapshot from view\n- that command monitor now also rehydrates from the backend command history endpoints after a dashboard refresh/navigation event, and the same shared lifecycle stream now accepts updates from `Command Control`, per-drone airborne overrides, and `Smart Swarm Runtime`, so operators do not lose command context just because they changed route or used a different control surface",
       "title": "Drone Show guide"
     },
     {
@@ -10891,7 +10894,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
-      "content_hash": "a56ee235f7c6a4af9b64bd8037c18e80a5817df68840d6ce47f61be80c835d26",
+      "content_hash": "b451c2f4221127ebabb0badc26fb1a6ea6fba09892ae020ce54fecd14e1701b3",
       "heading": "Overrides and Safety Actions",
       "id": "mds.drone_show:013-01-overrides-and-safety-actions",
       "links": [],
@@ -10905,7 +10908,7 @@
         "skybrush",
         "mission"
       ],
-      "text": "## Overrides and Safety Actions\n\nGeneric flight actions remain available during or after a show:\n\n- `HOLD`\n- `LAND`\n- `RTL`\n- `KILL` only for true emergency cases\n\nThese are still per-drone commands. Rehearse your abort policy before flight testing so operators know when to use:\n\n- a single-drone override\n- a group/fleet action from the dashboard controls\n- a mission cancel followed by explicit recovery commands\n\nOperational dashboard note:\n\n- the per-drone override strip on each overview card is intentionally treated as an airborne intervention surface\n- when a drone is still disarmed, the controls stay visibly unavailable instead of pretending they are useful on the ground\n- when telemetry is unavailable, the card tells the operator to recover link authority before attempting a per-drone override\n- the per-drone `Mission` badge now reflects the live/current mission field; if the drone is idle the badge falls back to `No Mission`, and the last mission remains secondary history context instead of replacing the live label\n- the overview Actions tab now keeps flight/test overrides compact by default, while still allowing optional GCS-clock scheduling for those actions when operators need a delayed takeoff or rehearsal start\n- standalone `TAKEOFF` now reuses the same bounded PX4 armability retry gate as the synchronized mission launchers, so operators get the same \"retry briefly, then fail loudly\" startup posture instead of a one-shot arm attempt\n- those standalone scheduled actions remain best-effort after acceptance; they do not inherit the strict offboard fail-closed queue window used by Drone Show / Custom CSV / Swarm Trajectory\n- maintenance and danger actions remain immediate so recovery operations do not silently inherit a delayed trigger",
+      "text": "## Overrides and Safety Actions\n\nGeneric flight actions remain available during or after a show:\n\n- `HOLD`\n- `LAND`\n- `RTL`\n- `KILL` only for true emergency cases\n\nThese are still per-drone commands. Rehearse your abort policy before flight testing so operators know when to use:\n\n- a single-drone override\n- a group/fleet action from the dashboard controls\n- a mission cancel followed by explicit recovery commands\n\nOperational dashboard note:\n\n- the per-drone override strip on each overview card is intentionally treated as an airborne intervention surface\n- when a drone is still disarmed, the controls stay visibly unavailable instead of pretending they are useful on the ground\n- when telemetry is unavailable, the card tells the operator to recover link authority before attempting a per-drone override\n- the per-drone `Mission` badge now reflects the live/current mission field; if the drone is idle the badge falls back to `No Mission`, and the last mission remains secondary history context instead of replacing the live label\n- the overview Actions tab now keeps flight/test overrides compact by default, while still allowing optional GCS-clock scheduling for those actions when operators need a delayed takeoff or rehearsal start\n- Standalone `TAKEOFF` shares the native PX4 arming path with synchronized missions and requires fresh disarmed and on-ground state for ground-start admission.\n- those standalone scheduled actions remain best-effort after acceptance; they do not inherit the strict offboard fail-closed queue window used by Drone Show / Custom CSV / Swarm Trajectory\n- maintenance and danger actions remain immediate so recovery operations do not silently inherit a delayed trigger",
       "title": "Drone Show guide"
     },
     {
@@ -16596,7 +16599,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.logging_system/markdown",
-      "content_hash": "cc5574fd1cc15087c13d75d64d072d1120be16addae973cde4c6adcb2c4dcd1a",
+      "content_hash": "95695b09771ec4bd1c54721251f99060f958e81086c9e96f378043de9b8ffbe8",
       "heading": "Real-Time Streaming",
       "id": "mds.logging_system:035-01-real-time-streaming",
       "links": [],
@@ -16609,7 +16612,7 @@
         "logs",
         "diagnostics"
       ],
-      "text": "### Real-Time Streaming\n\nThe Log Viewer uses Server-Sent Events (SSE) for real-time streaming:\n- 200ms batch interval prevents UI thrashing\n- 5000-line ring buffer prevents memory bloat\n- Auto-reconnect on connection loss\n- **Freeze view** freezes display, not logging or flight. Pending rows remain\n bounded; overflow and stream/replay gaps are reported. **Follow latest** resumes\n the display. **Clear view** removes browser rows only.\n- Stable `epoch:sequence` SSE IDs support bounded retained replay. Named `status`\n and `gap` events disclose coverage separately from real log records. Silence,\n reconnecting and unavailable sources are not replaced with fabricated events.\n- Live time windows advance with the wall clock, or the deliberately frozen\n display clock. For complete recorded evidence, use Sessions rather than the\n live buffer.",
+      "text": "### Real-Time Streaming\n\nThe Log Viewer uses Server-Sent Events (SSE) for real-time streaming:\n- 200ms batch interval prevents UI thrashing\n- 5000-line ring buffer prevents memory bloat\n- Auto-reconnect on connection loss\n- **Freeze view** freezes display, not logging or flight. Pending rows remain\n bounded; overflow and stream/replay gaps are reported. **Resume updates** resumes\n the display. **Clear view** removes browser rows only.\n- Stable `epoch:sequence` SSE IDs support bounded retained replay. Named `status`\n and `gap` events disclose coverage separately from real log records. Silence,\n reconnecting and unavailable sources are not replaced with fabricated events.\n- The live list keeps its scroll position by default. Choose **Follow latest**\n to track new records. **View command logs** in command activity opens recorded sessions\n filtered by that receipt. Pick GCS or one of its target aircraft as the source.\n The workspace checks up to five sessions near the receipt; use **Session**\n to inspect another recorded session.\n- Live time windows advance with the wall clock, or the deliberately frozen\n display clock. For complete recorded evidence, use Sessions rather than the\n live buffer.",
       "title": "MDS logging system guide"
     },
     {
@@ -17768,7 +17771,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "chunk_count": 18,
-      "content_hash": "c4beba19eba2b0e4dbdc8acf6c5f859f504ac5aacdf7de8474748834eb6098b8",
+      "content_hash": "6bc0718e9d830d4fe5da45f83c700553a4bf76242bc71e8d72e1d675c854a1af",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -17803,7 +17806,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "chunk_count": 12,
-      "content_hash": "569a541d059144b56ccbf67df3fb4b0382b01ba606749c6d093650ccc9dd4394",
+      "content_hash": "2b5fd4e1bc80116bf176dba6d21d0d2029ff1effc9f92219858c5ba25ebb70c8",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -17885,7 +17888,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 170,
-      "content_hash": "36561874be8bd1bb2dd58d00fa18e647672253f629bfffd6574d0eefc7a62dac",
+      "content_hash": "328ea5fe6ae448176a0a0ac589baf799fce7366198b36250264f7d818a75cd95",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",
@@ -17939,7 +17942,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.drone_show/markdown",
       "chunk_count": 20,
-      "content_hash": "9288bf93281486e05e98aa4878b4d8a7f3f8321f2dff563b91f747ab91f72a1b",
+      "content_hash": "b0d7eca041b1feb23e6a0d65e54e8294f0d8de4bacdee164acf144e14dcfe99b",
       "id": "mds.drone_show",
       "mime_type": "text/markdown",
       "path": "docs/features/drone-show.md",
@@ -18009,7 +18012,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.logging_system/markdown",
       "chunk_count": 42,
-      "content_hash": "ca8c1ac975c42909009cf4127fb6af668e09c645b10edf34c34809ae98b106da",
+      "content_hash": "8250cd1660b38352878a8403a515e2818d366bc443cdd97c9179db3008394cad",
       "id": "mds.logging_system",
       "mime_type": "text/markdown",
       "path": "docs/guides/logging-system.md",

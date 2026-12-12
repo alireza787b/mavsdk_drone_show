@@ -47,7 +47,7 @@ from src.gcs_api_routes import (
 )
 from src.gcs_auth_client import gcs_auth_headers
 from src.swarm_runtime_state import read_runtime_swarm_assignment
-from src.action_runners.coordinated_takeoff import TAKEOFF_CONTEXT_FD_ENV
+from src.action_runners.coordinated_takeoff import INDEPENDENT_TAKEOFF_ENV, TAKEOFF_CONTEXT_FD_ENV
 from src.mission_timing import (
     mission_preparation_lead_seconds,
     mission_uses_synchronized_show_executor,
@@ -1045,6 +1045,7 @@ class DroneSetup:
                 }
                 child_env = os.environ.copy()
                 child_env.pop("MDS_BORROW_MAVSDK_SERVER", None)
+                child_env.pop(INDEPENDENT_TAKEOFF_ENV, None)
                 child_env.pop(TAKEOFF_CONTEXT_FD_ENV, None)
                 for name in (CONTROL_RELEASE_FD_ENV, CONTROL_RELEASE_OWNER_ENV, CONTROL_RELEASE_COMMAND_ENV):
                     child_env.pop(name, None)
@@ -1077,6 +1078,8 @@ class DroneSetup:
                         env=child_env,
                         pass_fds=(action_result_write_fd,),
                     )
+                    if mission_type == Mission.TAKE_OFF.value and getattr(self.drone_config, "takeoff_mode", None) == "independent":
+                        child_env[INDEPENDENT_TAKEOFF_ENV] = "1"
                     if mission_type == Mission.TAKE_OFF.value and getattr(self.drone_config, "takeoff_mode", None) == "coordinated":
                         capability = self._get_command_report_capability(command_id)
                         if not command_id or not capability:

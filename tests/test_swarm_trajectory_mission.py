@@ -2,9 +2,11 @@ import sys
 import types
 from io import StringIO
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
+
+from src import mission_startup
 
 for module_name in ("aiogrpc", "psutil", "requests"):
     sys.modules.setdefault(module_name, MagicMock())
@@ -51,7 +53,7 @@ async def test_invalid_route_never_arms_or_executes(monkeypatch, load_result):
     monkeypatch.setattr(stm, "stop_mavsdk_server", MagicMock())
     monkeypatch.setattr(stm.asyncio, "sleep", AsyncMock())
     monkeypatch.setattr(stm, "initial_setup_and_connection", AsyncMock(return_value=drone))
-    monkeypatch.setattr(stm, "pre_flight_checks", AsyncMock(return_value={}))
+    monkeypatch.setattr(stm, "load_execution_reference", AsyncMock(return_value={}))
     reader = MagicMock(side_effect=SystemExit(1)) if load_result is None else MagicMock(return_value=load_result)
     monkeypatch.setattr(stm, "read_swarm_trajectory_file", reader)
     arm = AsyncMock()
@@ -106,7 +108,7 @@ def _stream_side_effect(values):
 
 
 @pytest.mark.asyncio
-async def test_pre_flight_checks_prefers_px4_global_origin_reference(monkeypatch):
+async def test_load_execution_reference_prefers_px4_global_origin_reference(monkeypatch):
     drone = MagicMock()
     health_ok = types.SimpleNamespace(
         is_global_position_ok=True,
@@ -126,7 +128,7 @@ async def test_pre_flight_checks_prefers_px4_global_origin_reference(monkeypatch
     monkeypatch.setattr(stm.Params, "REQUIRE_GLOBAL_POSITION", True)
     monkeypatch.setattr(stm.Params, "PRE_FLIGHT_TIMEOUT", 5)
 
-    reference = await stm.pre_flight_checks(drone)
+    reference = await stm.load_execution_reference(drone)
 
     assert reference == {
         "latitude": 35.7001,
@@ -137,7 +139,7 @@ async def test_pre_flight_checks_prefers_px4_global_origin_reference(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_pre_flight_checks_falls_back_to_current_position_reference(monkeypatch):
+async def test_load_execution_reference_falls_back_to_current_position_reference(monkeypatch):
     drone = MagicMock()
     health_ok = types.SimpleNamespace(
         is_global_position_ok=True,
@@ -163,7 +165,7 @@ async def test_pre_flight_checks_falls_back_to_current_position_reference(monkey
     monkeypatch.setattr(stm.Params, "REQUIRE_GLOBAL_POSITION", True)
     monkeypatch.setattr(stm.Params, "PRE_FLIGHT_TIMEOUT", 5)
 
-    reference = await stm.pre_flight_checks(drone)
+    reference = await stm.load_execution_reference(drone)
 
     assert reference == {
         "latitude": 35.701,
@@ -372,7 +374,6 @@ async def test_execute_end_behavior_raises_when_all_recoveries_fail():
 
 @pytest.mark.asyncio
 async def test_arming_and_starting_offboard_mode_uses_shared_prearm_gate(monkeypatch):
-    monkeypatch.setattr(stm, 'require_native_ground_start', AsyncMock())
     drone = MagicMock()
     drone.action.hold = AsyncMock()
     drone.offboard.set_velocity_body = AsyncMock()
@@ -382,13 +383,12 @@ async def test_arming_and_starting_offboard_mode_uses_shared_prearm_gate(monkeyp
     monkeypatch.setattr(stm.LEDController, "get_instance", MagicMock(return_value=led_controller))
     monkeypatch.setattr(stm.Params, "REQUIRE_GLOBAL_POSITION", False)
 
-    with patch.object(stm, "arm_with_preflight_gate", new=AsyncMock()) as arm_with_preflight_gate:
+    with patch.object(stm, "arm_with_px4", new=AsyncMock()) as arm_with_px4:
         await stm.arming_and_starting_offboard_mode(drone, global_reference=None)
 
     drone.action.hold.assert_awaited_once()
-    arm_with_preflight_gate.assert_awaited_once()
-    assert arm_with_preflight_gate.await_args.kwargs["require_global_position"] is False
-    assert arm_with_preflight_gate.await_args.kwargs['mission_type'] == stm.Mission.SWARM_TRAJECTORY.value
+    arm_with_px4.assert_awaited_once()
+    assert arm_with_px4.await_args.kwargs["ground_start"] is True
     drone.offboard.start.assert_awaited_once()
 
 
@@ -407,7 +407,7 @@ def _native_ground_state_drone(armed, landed):
 @pytest.mark.parametrize('armed,landed', [(True, 'ON_GROUND'), (False, 'IN_AIR'), (False, 'UNKNOWN')])
 async def test_native_ground_rejection_issues_no_executor_control_commands(armed, landed):
     drone = _native_ground_state_drone(armed, landed)
-    with pytest.raises(stm.GroundStartRejected):
+    with pytest.raises(mission_startup.GroundStartRejected):
         await stm.arming_and_starting_offboard_mode(drone, None)
     assert drone.action.mock_calls == []
     assert drone.offboard.mock_calls == []
@@ -418,25 +418,43 @@ async def test_second_prearm_gate_failure_does_not_hold_or_disarm_before_ownersh
     drone = _native_ground_state_drone(False, 'ON_GROUND')
     monkeypatch.setattr(stm.Params, 'REQUIRE_GLOBAL_POSITION', False)
     monkeypatch.setattr(stm.LEDController, 'get_instance', MagicMock(return_value=MagicMock()))
-    monkeypatch.setattr(stm, 'arm_with_preflight_gate', AsyncMock(side_effect=RuntimeError('ground proof expired')))
-    with pytest.raises(stm.GroundStartRejected, match='before arming'):
+    monkeypatch.setattr(stm, 'arm_with_px4', AsyncMock(side_effect=RuntimeError('ground proof expired')))
+    with pytest.raises(RuntimeError, match='ground proof expired'):
         await stm.arming_and_starting_offboard_mode(drone, None)
     assert drone.action.mock_calls == []
     assert drone.offboard.mock_calls == []
 
 
 @pytest.mark.asyncio
-async def test_ground_rejection_in_outer_runner_does_not_land_or_stop_pilot_vehicle(monkeypatch):
-    drone = _native_ground_state_drone(True, 'IN_AIR')
+@pytest.mark.parametrize(("deny_first_arm", "armed", "landed"), [
+    pytest.param(False, True, "IN_AIR", id="initial-pilot-flight"),
+    pytest.param(True, True, "IN_AIR", id="denied-then-pilot-flight"),
+    pytest.param(True, None, "ON_GROUND", id="denied-then-state-unavailable"),
+])
+async def test_ground_rejection_in_outer_runner_does_not_issue_cleanup(
+    monkeypatch, deny_first_arm, armed, landed,
+):
+    drone = _native_ground_state_drone(armed, landed)
+    if deny_first_arm:
+        monkeypatch.setattr(mission_startup, 'ActionError', RuntimeError)
+        monkeypatch.setattr(stm.Params, 'OFFBOARD_ARM_MAX_ATTEMPTS', 2)
+        drone.telemetry.armed.side_effect = [_stream_once(False), _stream_once(armed)]
+        drone.telemetry.landed_state.side_effect = [
+            _stream_once(SimpleNamespace(name='ON_GROUND')),
+            _stream_once(SimpleNamespace(name=landed)),
+        ]
+    drone.action.arm = AsyncMock(side_effect=RuntimeError('COMMAND_DENIED'))
+    drone.action.disarm = AsyncMock()
     drone.telemetry.position.return_value = _stream_once(SimpleNamespace(
         latitude_deg=35.0, longitude_deg=51.0, absolute_altitude_m=120.0))
     monkeypatch.setattr(stm, 'start_mavsdk_server', MagicMock(return_value=object()))
     monkeypatch.setattr(stm, 'stop_mavsdk_server', MagicMock())
     monkeypatch.setattr(stm.asyncio, 'sleep', AsyncMock())
     monkeypatch.setattr(stm, 'initial_setup_and_connection', AsyncMock(return_value=drone))
-    monkeypatch.setattr(stm, 'pre_flight_checks', AsyncMock(return_value={}))
+    monkeypatch.setattr(stm, 'load_execution_reference', AsyncMock(return_value={}))
     monkeypatch.setattr(stm, 'read_swarm_trajectory_file', MagicMock(return_value=[
         (float(i), 35.0, 51.0, 120.0) for i in range(11)]))
+    monkeypatch.setattr(stm.LEDController, 'get_instance', MagicMock())
     stop = AsyncMock()
     land = AsyncMock()
     current_armed = AsyncMock(return_value=True)
@@ -446,10 +464,11 @@ async def test_ground_rejection_in_outer_runner_does_not_land_or_stop_pilot_vehi
     with pytest.raises(SystemExit) as error:
         await stm.run_swarm_trajectory_mission(None, position_id_override=1)
     assert error.value.code == 1
-    stop.assert_not_awaited()
-    land.assert_not_awaited()
+    assert drone.action.arm.await_count == int(deny_first_arm)
+    assert drone.telemetry.armed.call_count == 1 + int(deny_first_arm)
+    assert (drone.action.disarm.await_count, stop.await_count, land.await_count) == (0, 0, 0)
     current_armed.assert_not_awaited()
-    assert drone.action.mock_calls == []
+    assert drone.action.mock_calls == ([call.arm()] if deny_first_arm else [])
     assert drone.offboard.mock_calls == []
 
 
@@ -460,7 +479,7 @@ async def test_preflight_failure_before_ownership_does_not_trigger_outer_flight_
     monkeypatch.setattr(stm, 'stop_mavsdk_server', MagicMock())
     monkeypatch.setattr(stm.asyncio, 'sleep', AsyncMock())
     monkeypatch.setattr(stm, 'initial_setup_and_connection', AsyncMock(return_value=drone))
-    monkeypatch.setattr(stm, 'pre_flight_checks', AsyncMock(side_effect=RuntimeError('no preflight state')))
+    monkeypatch.setattr(stm, 'load_execution_reference', AsyncMock(side_effect=RuntimeError('no preflight state')))
     stop = AsyncMock()
     land = AsyncMock()
     monkeypatch.setattr(stm, 'stop_offboard_mode', stop)
@@ -475,7 +494,6 @@ async def test_preflight_failure_before_ownership_does_not_trigger_outer_flight_
 
 @pytest.mark.asyncio
 async def test_arming_and_starting_offboard_mode_skips_drift_for_fallback_reference(monkeypatch):
-    monkeypatch.setattr(stm, 'require_native_ground_start', AsyncMock())
     drone = MagicMock()
     drone.action.hold = AsyncMock()
     drone.offboard.set_velocity_body = AsyncMock()
@@ -487,14 +505,14 @@ async def test_arming_and_starting_offboard_mode_skips_drift_for_fallback_refere
     stm.initial_position_drift = stm.PositionNedYaw(9.0, 9.0, 9.0, 0.0)
 
     with patch.object(stm, "compute_position_drift", new=AsyncMock()) as compute_position_drift:
-        with patch.object(stm, "arm_with_preflight_gate", new=AsyncMock()) as arm_with_preflight_gate:
+        with patch.object(stm, "arm_with_px4", new=AsyncMock()) as arm_with_px4:
             await stm.arming_and_starting_offboard_mode(
                 drone,
                 global_reference={"source": "fallback_position"},
             )
 
     compute_position_drift.assert_not_awaited()
-    arm_with_preflight_gate.assert_awaited_once()
+    arm_with_px4.assert_awaited_once()
     assert stm.initial_position_drift is None
 
 
@@ -540,7 +558,7 @@ async def test_run_swarm_trajectory_mission_exits_failure_when_mission_runtime_r
     with patch.object(stm, "start_mavsdk_server", return_value=mavsdk_server):
         with patch.object(stm.asyncio, "sleep", new=AsyncMock()):
             with patch.object(stm, "initial_setup_and_connection", new=AsyncMock(return_value=drone)):
-                with patch.object(stm, "pre_flight_checks", new=AsyncMock(return_value=MagicMock())):
+                with patch.object(stm, "load_execution_reference", new=AsyncMock(return_value=MagicMock())):
                     with patch.object(stm, "arming_and_starting_offboard_mode", new=AsyncMock()):
                         with patch.object(stm, "read_swarm_trajectory_file", return_value=waypoints):
                             with patch.object(

@@ -1,0 +1,48 @@
+import React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { Px4ArmingDetails } from './Px4ArmingStatus';
+import { fetchGcsResource } from '../../services/gcsApiService';
+
+jest.mock('../../services/gcsApiService', () => ({ fetchGcsResource: jest.fn() }));
+
+test('an unavailable report retains expanded historical reasons without refetching on recovery', async () => {
+  const verdict = { label: 'PX4 cannot arm', mode: 'Hold', revision: 'source-revision' };
+  fetchGcsResource.mockResolvedValue({ data: {
+    revision: verdict.revision,
+    mode_problems: [{ message: 'No valid position estimate', description: 'Details from PX4' }],
+  } });
+  const { rerender } = render(<Px4ArmingDetails hwId="3" verdict={verdict} />);
+  const row = (await screen.findByText('No valid position estimate')).closest('details');
+  fireEvent.click(row.querySelector('summary'));
+  expect(row).toHaveAttribute('open');
+
+  rerender(<Px4ArmingDetails hwId="3" verdict={null} />);
+  expect(screen.getByText('PX4 report unavailable')).toBeVisible();
+  expect(screen.getByText('Last reported · Hold')).toBeVisible();
+  expect(screen.getByText('Details from PX4')).toBeVisible();
+
+  rerender(<Px4ArmingDetails hwId="3" verdict={verdict} />);
+  expect(screen.getByText('PX4 cannot arm · Hold')).toBeVisible();
+  expect(screen.getByText('Details from PX4')).toBeVisible();
+  expect(screen.queryByText('Last reported · Hold')).not.toBeInTheDocument();
+  expect(fetchGcsResource).toHaveBeenCalledTimes(1);
+  rerender(<Px4ArmingDetails hwId="2" verdict={null} />);
+  expect(screen.queryByText('No valid position estimate')).not.toBeInTheDocument();
+});
+
+test('unavailable cached reasons can be retried without losing the current verdict', async () => {
+  const verdict = { can_arm: false, label: 'PX4 cannot arm', mode: 'Hold', revision: 'source-revision' };
+  const refresh = jest.fn();
+  fetchGcsResource.mockRejectedValueOnce(new Error('Timeout')).mockResolvedValueOnce({ data: {
+    revision: verdict.revision,
+    mode_problems: [{ message: 'No valid position estimate' }],
+  } });
+  render(<Px4ArmingDetails hwId="3" verdict={verdict} refresh={refresh} />);
+  expect(screen.getByText('Loading PX4 reasons…')).toBeVisible();
+  expect(await screen.findByText('PX4 reasons unavailable')).toBeVisible();
+  expect(screen.getByText('PX4 cannot arm · Hold')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Recheck PX4 report' }));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText('No valid position estimate')).toBeVisible();
+  expect(screen.queryByText('PX4 reasons unavailable')).not.toBeInTheDocument();
+});

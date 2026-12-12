@@ -1,3 +1,4 @@
+import { Px4MissionIndicators } from './ui/Px4ArmingStatus';
 import React, { useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 
@@ -45,7 +46,7 @@ const CommandPreflightSummary = ({
       unavailable: 0,
       ready: 0,
       review: 0,
-      blocked: 0,
+      unverified: 0,
       armed: 0,
       disarmed: 0,
       armUnknown: 0,
@@ -62,7 +63,7 @@ const CommandPreflightSummary = ({
       const identity = drone ? getDroneDisplayIdentity(drone) : { primary: `HW ${hwId}` };
       const droneGitStatus = gitStatusByDrone[hwId];
       const runtimeStatus = getDroneRuntimeStatus(drone, referenceNowMs);
-      const readiness = getDroneReadinessModel(drone, runtimeStatus);
+      const readiness = getDroneReadinessModel(drone, runtimeStatus, referenceNowMs);
       const liveTelemetry = runtimeStatus.level === 'online'
         && drone?.[FIELD_NAMES.TELEMETRY_AVAILABLE] !== false;
       const ready = liveTelemetry && readiness.isReady;
@@ -73,7 +74,7 @@ const CommandPreflightSummary = ({
 
       if (ready) counts.ready += 1;
       else if (liveTelemetry && readiness.status === 'warning') counts.review += 1;
-      else counts.blocked += 1;
+      else counts.unverified += 1;
 
       if (liveTelemetry && drone?.[FIELD_NAMES.IS_ARMED] === true) counts.armed += 1;
       else if (liveTelemetry && drone?.[FIELD_NAMES.IS_ARMED] === false) counts.disarmed += 1;
@@ -95,15 +96,7 @@ const CommandPreflightSummary = ({
           key: `readiness-${hwId}`,
           group: 'readiness',
           label: identity.primary,
-          detail: liveTelemetry ? readiness.statusLabel : 'Live readiness unavailable',
-          state: !liveTelemetry || readiness.status === 'blocked' ? 'danger' : 'warning',
-        });
-      } else if (readiness.warnings.length > 0) {
-        exceptions.push({
-          key: `readiness-warning-${hwId}`,
-          group: 'readiness',
-          label: identity.primary,
-          detail: readiness.warnings[0].message,
+          detail: readiness.summary,
           state: 'warning',
         });
       }
@@ -174,11 +167,11 @@ const CommandPreflightSummary = ({
     },
     {
       key: 'readiness',
-      label: 'Readiness',
+      label: 'MDS observations',
       value: `${summary.counts.ready}/${summary.counts.configured}`,
-      detail: `${summary.counts.review} review · ${summary.counts.blocked} blocked`,
-      state: !summary.counts.configured ? 'neutral' : summary.counts.blocked > 0 ? 'danger' : summary.exceptions.some((exception) => exception.group === 'readiness' && exception.state === 'warning') ? 'warning' : 'good',
-      tooltip: `${summary.counts.ready} targets are ready, ${summary.counts.review} need review, and ${summary.counts.blocked} are blocked for launch or dispatch. Advisory warnings do not block an armable target.`,
+      detail: `${summary.counts.review} review · ${summary.counts.unverified} unverified`,
+      state: !summary.counts.configured ? 'neutral' : summary.counts.review || summary.counts.unverified ? 'warning' : 'good',
+      tooltip: `${summary.counts.ready} targets have no telemetry flags, ${summary.counts.review} have advisory observations, and ${summary.counts.unverified} lack current observations.`,
       exceptionCount: metricExceptionCounts.readiness || 0,
     },
     {
@@ -207,16 +200,9 @@ const CommandPreflightSummary = ({
     : summary.exceptions;
   const displayedExceptions = matchingExceptions.slice(0, MAX_VISIBLE_EXCEPTIONS);
   const hasTargets = summary.counts.configured > 0;
-  const hasReadinessBlocker = summary.counts.ready < summary.counts.configured;
-  const hasReadinessCaution = summary.exceptions.some(
-    (exception) => exception.group === 'readiness' && exception.state === 'warning',
-  );
-  const overallState = !hasTargets ? 'neutral' : hasReadinessBlocker ? 'danger' : hasReadinessCaution ? 'warning' : 'good';
-  const overallLabel = !hasTargets ? 'NO TARGETS' : hasReadinessBlocker
-    ? 'NOT READY'
-    : hasReadinessCaution
-      ? 'READY · CAUTION'
-      : 'READY';
+  const hasObservations = summary.counts.ready < summary.counts.configured;
+  const overallState = !hasTargets ? 'neutral' : hasObservations ? 'warning' : 'good';
+  const overallLabel = !hasTargets ? 'NO TARGETS' : hasObservations ? 'CHECK TELEMETRY' : 'TELEMETRY CLEAR';
 
   const handleMetricClick = (metric) => {
     if (!metric.exceptionCount) {
@@ -227,10 +213,10 @@ const CommandPreflightSummary = ({
   };
 
   return (
-    <section className="command-preflight" aria-label="Command preflight summary">
+    <section className="command-preflight" aria-label="Command telemetry summary">
       <div className="command-preflight__header">
         <div className="command-preflight__header-copy">
-          <h3>Flight readiness</h3>
+          <h3>Fleet telemetry</h3>
           <div className="command-preflight__header-meta">
             <span className={`command-preflight__state command-preflight__state--${overallState}`}>
               <span className="command-preflight__state-dot" aria-hidden="true" />
@@ -243,7 +229,8 @@ const CommandPreflightSummary = ({
           </div>
         </div>
       </div>
-
+      <Px4MissionIndicators ids={targetMode === 'all' ? drones.map(drone => normalizeId(drone?.[FIELD_NAMES.HW_ID])) : targetDroneIds}
+        rows={Object.fromEntries(drones.map(drone => [normalizeId(drone?.[FIELD_NAMES.HW_ID]), drone]))} now={referenceNowMs} />
       <div className="command-preflight__grid">
         {metrics.map((metric) => (
           <button

@@ -41,6 +41,12 @@
   ],
   "keys": [
     {
+      "name": "MDS_INDEPENDENT_TAKEOFF",
+      "domain": "commands",
+      "scope": "process",
+      "reason": "Parent-to-child action marker for the accepted independent Takeoff request; not a persistent operator setting."
+    },
+    {
       "name": "MDS_UI_CHROME",
       "domain": "frontend",
       "scope": "test",

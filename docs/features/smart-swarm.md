@@ -74,6 +74,14 @@ Validator note:
 - the Smart Swarm validator restores the selected saved swarm assignments after a successful reassignment drill, so a temporary runtime reassignment does not become the new saved SITL baseline
 - it does **not** magically put landed aircraft back onto Drone Show staging slots; cross-mode launch validation still needs a deliberate launch-geometry reset between mission families
 
+A Start review can continue with unverified MDS observations when an operator
+checks the acknowledgement. This bypasses the cached target advisory review
+for that command. The aircraft still checks native airborne evidence before
+starting the controller. A follower requires a fresh eligible native PX4 mode
+before requesting Offboard and checks it again after seeding the setpoint.
+Active operations, PX4 recovery, and required leader references retain their
+admission checks.
+
 ## Operator Model
 
 Operator controls say **Geographic** for `ned` and **Leader-relative** for `body`.
@@ -298,6 +306,12 @@ or `Ready`. Confirmation enables when every reviewed target is eligible;
 it never automatically sends Start when readiness changes. Optional LED
 indication does not delay Take Off completion. Manual/QGC takeoff remains
 supported without requiring an earlier MDS Take Off command.
+
+Operate also shows a yellow master-caution style advisory when fresh fused
+aircraft heights differ by more than 1 m. At least two valid PX4 global position
+samples must be current; receipt of unrelated telemetry does not refresh their
+age. No advisory does not prove that heights agree. This is an operator warning only.
+PX4 and the aircraft-side admission remain authoritative for launch decisions.
 
 Confirmation repeats the node review before dispatch; node acceptance and the
 existing required-role barrier still handle a state change after that review.

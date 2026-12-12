@@ -181,6 +181,7 @@ class SmartSwarmSession(BaseModel):
 class SwarmStartRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     cluster_id: str | None = None
+    accept_swarm_readiness_advisories: bool | None = Field(default=None, strict=True)
     revision: str
     excluded_hw_ids: list[str] = Field(default_factory=list)
     target_hw_ids: list[str] | None = Field(default=None, min_length=1)

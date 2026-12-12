@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from pymavlink import mavutil
 
+from src.px4_arming_report import Px4ArmingObserver
 from src.attitude_math import body_rates_to_heading_rate_deg_s
 from src.px4_flight_modes import (
     PX4_MAIN_MODE_AUTO,
@@ -19,6 +20,7 @@ from src.px4_flight_modes import (
 )
 
 
+READINESS_OBSERVATION_MAX_AGE_MS = 10_000
 STATUS_TEXT_RETENTION_MS = 120000
 STATUS_TEXT_MAX_MESSAGES = 8
 STATUS_TEXT_BUFFER_RETENTION_S = 5
@@ -45,6 +47,8 @@ class LocalMavlinkController:
         self.debug_enabled = debug_enabled
         self.drone_config = drone_config
         self._initialize_source_binding()
+        self.arming_observer = Px4ArmingObserver(drone_config.hw_id, on_disconnect=self._clear_navigation_origin)
+        drone_config.px4_arming_observer = self.arming_observer
         self.home_position_logged = False
         self._status_text_buffers: Dict[int, Dict[str, Any]] = {}
         self._status_messages: OrderedDict[str, Dict[str, Any]] = OrderedDict()
@@ -52,7 +56,9 @@ class LocalMavlinkController:
         self.message_filter = [
             'GLOBAL_POSITION_INT', 'HOME_POSITION', 'BATTERY_STATUS', 'GPS_GLOBAL_ORIGIN',
             'ATTITUDE', 'HEARTBEAT', 'GPS_RAW_INT', 'SYS_STATUS', 'LOCAL_POSITION_NED',
-            'STATUSTEXT', 'EXTENDED_SYS_STATE'
+            'STATUSTEXT', 'EXTENDED_SYS_STATE', 'FILE_TRANSFER_PROTOCOL',
+            'UNKNOWN_397', 'UNKNOWN_410', 'UNKNOWN_411', 'UNKNOWN_413',
+            'COMPONENT_METADATA', 'EVENT', 'CURRENT_EVENT_SEQUENCE', 'RESPONSE_EVENT_ERROR'
         ]
         
         self.local_mavlink_port = int(getattr(params, 'local_mavlink_port', 12550))
@@ -74,6 +80,9 @@ class LocalMavlinkController:
     def _initialize_source_binding(self) -> None:
         """Discover one FC independently of node HW_ID and retain it for life."""
         self._autopilot_source = None
+        self._readiness_epoch_ms = 0
+        self._sensor_observed_at_ms = 0
+        self._home_observed_at_ms = 0
         self._foreign_fc_components = set()
         self._source_issues_reported = set()
         config = getattr(self.drone_config, 'config', None)
@@ -149,7 +158,7 @@ class LocalMavlinkController:
         """Open a fresh UDP listener for the locally routed MAVLink stream."""
         connection_string = f"udpin:127.0.0.1:{self.local_mavlink_port}"
         self.log_debug(f"Opening LocalMavlinkController on {connection_string}")
-        return mavutil.mavlink_connection(connection_string)
+        return mavutil.mavlink_connection(connection_string, source_system=244, source_component=190)
 
     def _reset_mavlink_connection(self, reason: str) -> None:
         """Reopen the listener, never its FC identity binding, after silence/errors.
@@ -158,17 +167,25 @@ class LocalMavlinkController:
         identity requires routing/config review and a new controller instance;
         silence is not authority to select a different aircraft.
         """
+        observer = getattr(self, 'arming_observer', None)
+        if observer is not None:
+            observer.invalidate(disconnected=True)
         try:
             self.mav.close()
         except Exception:
             pass
 
         self.mav = self._open_mavlink_connection()
+        self._readiness_epoch_ms = self._now_ms()
+        self._update_pre_arm_status()
         logging.warning(
             "Reinitialized local MAVLink listener on port %s after %s.",
             self.local_mavlink_port,
             reason,
         )
+
+    def _clear_navigation_origin(self):
+        self.drone_config.gps_global_origin = None
 
     def log_debug(self, message):
         """Logs a debug message if debugging is enabled."""
@@ -204,6 +221,12 @@ class LocalMavlinkController:
                 self._reset_mavlink_connection(f"receive error ({type(exc).__name__})")
                 continue
 
+            if self._autopilot_source is not None:
+                try:
+                    self.arming_observer.tick(self.mav, self._autopilot_source)
+                except OSError as exc:
+                    logging.debug("PX4 Events request unavailable: %s", exc)
+
             if msg is not None:
                 accepted = self.process_message(msg)
                 if accepted and consecutive_timeouts > 0:
@@ -236,7 +259,19 @@ class LocalMavlinkController:
         if msg_type == 'HEARTBEAT':
             if self.process_heartbeat(msg):
                 self.latest_messages[msg_type] = msg
+                observer = getattr(self, 'arming_observer', None)
+                if observer is not None:
+                    observer.heartbeat(self.drone_config.custom_mode, self.drone_config.is_armed)
                 return True
+            return False
+
+        observer = getattr(self, 'arming_observer', None)
+        if msg_type.startswith('UNKNOWN_') or msg_type in (
+            'FILE_TRANSFER_PROTOCOL', 'COMPONENT_METADATA', 'EVENT', 'CURRENT_EVENT_SEQUENCE', 'RESPONSE_EVENT_ERROR',
+        ):
+            if observer is not None and self._autopilot_source is not None:
+                if msg_type != 'FILE_TRANSFER_PROTOCOL' or self._accept_bound_source(msg, msg_type):
+                    observer.observe(msg, self._autopilot_source, self.mav)
             return False
 
         # No arbitrary first packet may establish an aircraft, or refresh any
@@ -247,6 +282,8 @@ class LocalMavlinkController:
         self.latest_messages[msg_type] = msg
 
         if msg_type == 'GLOBAL_POSITION_INT':
+            if observer is not None:
+                observer.observe_boot_time(getattr(msg, 'time_boot_ms', None))
             self.process_global_position_int(msg)
         elif msg_type == 'HOME_POSITION':
             self.set_home_position(msg)
@@ -268,6 +305,8 @@ class LocalMavlinkController:
             self.process_status_text(msg)
         elif msg_type == 'EXTENDED_SYS_STATE':
             self.process_extended_sys_state(msg)
+            if observer is not None:
+                observer.landed(self.drone_config.landed_state == 1)
         else:
             self.log_debug(f"Received unhandled message type: {msg.get_type()}")
             return False
@@ -454,7 +493,7 @@ class LocalMavlinkController:
         return names.get(system_status, f'UNKNOWN({system_status})')
 
     def process_status_text(self, msg):
-        """Capture recent PX4 warnings/errors so readiness issues are visible in telemetry and UI."""
+        """Capture recent PX4 warnings and errors for diagnostic history."""
         message = self._collect_status_text(msg)
         if not message:
             return
@@ -582,7 +621,7 @@ class LocalMavlinkController:
         self.drone_config.heartbeat_timestamp_ms = now_ms
         self._mark_telemetry_update(now_ms)
 
-        # Update pre-arm readiness based on system status and sensor health
+        # Refresh the MDS telemetry observations.
         self._update_pre_arm_status()
 
         # Get flight mode name for logging
@@ -614,240 +653,67 @@ class LocalMavlinkController:
                       
     def _update_pre_arm_status(self):
         """
-        Update the readiness report from both live telemetry and recent PX4 status text.
+        Keep current MDS observations and recent PX4 messages distinct.
 
-        `is_ready_to_arm` stays as a simple boolean for compatibility, but the
-        detailed readiness state is published through:
-        - readiness_status / readiness_summary
-        - readiness_checks
-        - preflight_blockers / preflight_warnings
-        - status_messages
+        Readiness names are retained on the wire for compatibility.
         """
         now_ms = self._now_ms()
         recent_status_messages = self._get_recent_status_messages(now_ms)
 
-        has_live_vehicle_state = any([
-            self.drone_config.system_status > 0,
-            self.drone_config.last_update_timestamp > 0,
-            bool(recent_status_messages),
-        ])
+        def is_current(observed_at_ms):
+            return (observed_at_ms > 0 and observed_at_ms >= self._readiness_epoch_ms
+                    and 0 <= now_ms - observed_at_ms <= READINESS_OBSERVATION_MAX_AGE_MS)
 
-        if not has_live_vehicle_state:
+        self.drone_config.status_messages = recent_status_messages[-STATUS_TEXT_MAX_MESSAGES:]
+        if not is_current(self.drone_config.heartbeat_timestamp_ms):
             self.drone_config.is_ready_to_arm = False
             self.drone_config.readiness_status = "unknown"
-            self.drone_config.readiness_summary = "Waiting for PX4 telemetry"
+            self.drone_config.readiness_summary = "MDS telemetry observations unavailable"
             self.drone_config.readiness_checks = []
             self.drone_config.preflight_blockers = []
             self.drone_config.preflight_warnings = []
-            self.drone_config.status_messages = []
             self.drone_config.preflight_last_update = now_ms
             return
 
-        px4_blockers = [
-            self._build_message('px4', message['severity'], message['message'], message['timestamp'])
-            for message in recent_status_messages
-            if message.get('category') == 'preflight' and message.get('blocks_readiness')
-        ]
-        px4_warnings = [
-            self._build_message('px4', message['severity'], message['message'], message['timestamp'])
-            for message in recent_status_messages
-            if message.get('category') == 'preflight' and not message.get('blocks_readiness')
-        ]
-
+        system_state = self._get_system_status_name(self.drone_config.system_status)
         system_ready = self.drone_config.system_status >= mavutil.mavlink.MAV_STATE_STANDBY
-        imu_sensors_ready = (
-            self.drone_config.is_gyrometer_calibration_ok and
-            self.drone_config.is_accelerometer_calibration_ok
-        )
+        imu_ready = self.drone_config.is_gyrometer_calibration_ok and self.drone_config.is_accelerometer_calibration_ok
         mag_ready = self.drone_config.is_magnetometer_calibration_ok
-        gps_fix_ok = getattr(self.drone_config, 'gps_fix_type', 0) >= 3
-
-        main_mode, _sub_mode = self._decode_px4_custom_mode(self.drone_config.custom_mode)
-        mode_requires_gps = main_mode in {PX4_MAIN_MODE_POSCTL, PX4_MAIN_MODE_AUTO}
-        takeoff_requires_gps = not bool(getattr(self.drone_config, 'is_armed', False))
-        gps_required = bool(getattr(self, 'require_global_position', False)) or takeoff_requires_gps or mode_requires_gps
-        # Home is an explicit launch prerequisite, not a proxy for every
-        # position-dependent airborne mode.  Once already armed, a vehicle in
-        # Hold can remain healthy on local-position evidence even if the home
-        # sample becomes temporarily unavailable.
-        home_required = takeoff_requires_gps
-        home_ready = bool(getattr(self.drone_config, 'px4_home_position_set', False))
-
-        if gps_required:
-            gps_ready = gps_fix_ok and self.drone_config.hdop > 0 and self.drone_config.hdop < 2.0
-        else:
-            gps_ready = True
-
-        sensors_ready = imu_sensors_ready and mag_ready
-
-        has_strong_live_signal = any([
-            bool(getattr(self.drone_config, 'base_mode', 0)),
-            bool(getattr(self.drone_config, 'custom_mode', 0)),
-            bool(getattr(self.drone_config, 'px4_home_position_set', False)),
-            getattr(self.drone_config, 'gps_fix_type', 0) >= 3,
-        ])
-        system_state_name = self._get_system_status_name(self.drone_config.system_status)
-        system_state_advisory = None
-        system_ready_effective = system_ready
-        if (
-            not system_ready
-            and self.drone_config.system_status == mavutil.mavlink.MAV_STATE_UNINIT
-            and has_strong_live_signal
-            and len(px4_blockers) == 0
-        ):
-            system_ready_effective = True
-            system_state_advisory = self._build_message(
-                'telemetry',
-                'warning',
-                (
-                    f"Vehicle system state reports {system_state_name}, but PX4 preflight is healthy and "
-                    "live telemetry is present. Treating the MAVLink system-state field as advisory."
-                ),
-                now_ms,
-            )
-
-        heuristic_blockers: List[Dict[str, Any]] = []
-        if not system_ready and not system_state_advisory:
-            heuristic_blockers.append(self._build_message(
-                'telemetry',
-                'error',
-                f"Vehicle system state is {system_state_name}; not yet ready for arming.",
-                now_ms,
-            ))
-        if not imu_sensors_ready:
-            heuristic_blockers.append(self._build_message(
-                'telemetry',
-                'error',
-                "IMU health is incomplete; gyro and accelerometer must both report healthy.",
-                now_ms,
-            ))
-        if not mag_ready:
-            heuristic_blockers.append(self._build_message(
-                'telemetry',
-                'error',
-                "Magnetometer health is incomplete; heading is not yet trustworthy for arming.",
-                now_ms,
-            ))
-        if gps_required and not gps_ready:
-            requirement_context = "takeoff readiness" if takeoff_requires_gps and not mode_requires_gps else "the current flight mode"
-            if not gps_fix_ok:
-                gps_message = f"GPS fix is below 3D while {requirement_context} requires GPS."
-            else:
-                gps_message = f"GPS quality is insufficient for {requirement_context} (HDOP={self.drone_config.hdop:.2f})."
-            heuristic_blockers.append(self._build_message('telemetry', 'error', gps_message, now_ms))
-        if home_required and not home_ready:
-            heuristic_blockers.append(self._build_message(
-                'telemetry',
-                'error',
-                "Takeoff readiness is waiting for PX4 home position.",
-                now_ms,
-            ))
-
-        heuristic_warnings: List[Dict[str, Any]] = []
-        if system_state_advisory:
-            heuristic_warnings.append(system_state_advisory)
-        if not gps_required and getattr(self.drone_config, 'gps_fix_type', 0) < 3:
-            heuristic_warnings.append(self._build_message(
-                'telemetry',
-                'warning',
-                "GPS is not required for the current airborne mode, but fix quality is currently low.",
-                now_ms,
-            ))
-
-        blockers = self._dedupe_messages(px4_blockers + heuristic_blockers)
-        warnings = self._dedupe_messages(px4_warnings + heuristic_warnings)
-        readiness_checks = [
-            {
-                'id': 'system',
-                'label': 'Vehicle status',
-                'ready': system_ready_effective,
-                'detail': (
-                    f"PX4 system state: {system_state_name} "
-                    "(treated as advisory because live PX4 preflight is healthy)"
-                    if system_state_advisory else
-                    f"PX4 system state: {system_state_name}"
-                ),
-            },
-            {
-                'id': 'imu',
-                'label': 'IMU health',
-                'ready': imu_sensors_ready,
-                'detail': "Gyro and accelerometer health",
-            },
-            {
-                'id': 'mag',
-                'label': 'Magnetometer',
-                'ready': mag_ready,
-                'detail': "Compass / heading health",
-            },
-            {
-                'id': 'gps',
-                'label': 'GPS requirement',
-                'ready': gps_ready,
-                'detail': (
-                    f"GPS required now: {'yes' if gps_required else 'no'}; "
-                    f"fix={getattr(self.drone_config, 'gps_fix_type', 0)}, hdop={self.drone_config.hdop:.2f}"
-                ),
-            },
-            {
-                'id': 'home',
-                'label': 'Home position',
-                'ready': (not home_required) or home_ready,
-                'detail': (
-                    "PX4 home position is set"
-                    if home_ready else
-                    ("Awaiting PX4 home position before takeoff." if home_required else "Home position is not required in the current mode.")
-                ),
-            },
-            {
-                'id': 'px4',
-                'label': 'PX4 arming report',
-                'ready': len(px4_blockers) == 0,
-                'detail': (
-                    "No active PX4 preflight blockers"
-                    if not px4_blockers else
-                    f"{len(px4_blockers)} active PX4 preflight blocker(s)"
-                ),
-            },
+        fix = getattr(self.drone_config, 'gps_fix_type', 0)
+        hdop = self.drone_config.hdop
+        home_ready = (self.drone_config.px4_home_position_set and self._home_observed_at_ms > 0
+                      and self._home_observed_at_ms >= self._readiness_epoch_ms)
+        main_mode, _ = self._decode_px4_custom_mode(self.drone_config.custom_mode)
+        disarmed = not bool(getattr(self.drone_config, 'is_armed', False))
+        gps_relevant = (disarmed or getattr(self, 'require_global_position', False)
+                        or main_mode in {PX4_MAIN_MODE_POSCTL, PX4_MAIN_MODE_AUTO})
+        gps_current = is_current(self.drone_config.gps_raw_timestamp_ms)
+        gps_ready = gps_current and fix >= 3 and 0 < hdop < 2.0
+        sensor_current = is_current(self._sensor_observed_at_ms)
+        system_detail = ('Flight controller status unknown' if self.drone_config.system_status == mavutil.mavlink.MAV_STATE_UNINIT
+                         else f'MAVLink system state {system_state}')
+        checks = [
+            ('system', 'Vehicle status', system_ready, system_detail),
+            ('imu', 'IMU health', sensor_current and imu_ready, 'Gyro and accelerometer health incomplete or unavailable'),
+            ('mag', 'Magnetometer', sensor_current and mag_ready, 'Magnetometer health incomplete or unavailable'),
+            ('gps', 'GPS quality', not gps_relevant or gps_ready, f'GPS fix {fix}, HDOP {hdop:.2f}' if gps_current else 'GPS observation unavailable'),
+            ('home', 'Home position', not disarmed or home_ready, 'Home position unavailable'),
         ]
-
-        self.drone_config.is_ready_to_arm = (
-            system_ready_effective
-            and sensors_ready
-            and gps_ready
-            and ((not home_required) or home_ready)
-            and not blockers
-        )
-        if blockers:
-            readiness_status = "blocked"
-            readiness_summary = blockers[0]['message']
-        elif warnings and not system_state_advisory:
-            readiness_status = "warning"
-            readiness_summary = warnings[0]['message']
-        else:
-            readiness_status = "ready"
-            readiness_summary = (
-                "Ready to fly with telemetry advisory"
-                if system_state_advisory else
-                "Ready to fly"
-            )
-
-        self.drone_config.readiness_status = readiness_status
-        self.drone_config.readiness_summary = readiness_summary
-        self.drone_config.readiness_checks = readiness_checks
-        self.drone_config.preflight_blockers = blockers
-        self.drone_config.preflight_warnings = warnings
-        self.drone_config.status_messages = recent_status_messages[-STATUS_TEXT_MAX_MESSAGES:]
+        observations = [
+            self._build_message('mds_observation', 'warning', detail, now_ms)
+            for _id, _label, ready, detail in checks if not ready
+        ]
+        self.drone_config.is_ready_to_arm = not observations
+        self.drone_config.readiness_status = 'warning' if observations else 'ready'
+        self.drone_config.readiness_summary = observations[0]['message'] if observations else 'No MDS telemetry flags'
+        self.drone_config.readiness_checks = [
+            {'id': key, 'label': label, 'ready': ready, 'detail': detail if not ready or key in {'system', 'gps'}
+             else 'Reported', 'source': 'mds_observation'}
+            for key, label, ready, detail in checks
+        ]
+        self.drone_config.preflight_blockers = []
+        self.drone_config.preflight_warnings = observations
         self.drone_config.preflight_last_update = now_ms
-
-        self.log_debug(
-            "Pre-arm checks: "
-            f"system={system_ready_effective} (raw={system_state_name}), imu={imu_sensors_ready}, mag={mag_ready}, "
-            f"gps_required={gps_required}, gps_ready={gps_ready}, "
-            f"home_required={home_required}, home_ready={home_ready} "
-            f"(fix={getattr(self.drone_config, 'gps_fix_type', 0)}, hdop={self.drone_config.hdop}) "
-            f"px4_blockers={len(px4_blockers)} -> ready={self.drone_config.is_ready_to_arm}"
-        )
 
     @staticmethod
     def _decode_px4_custom_mode(custom_mode: int):
@@ -876,6 +742,7 @@ class LocalMavlinkController:
         """
         Process the SYS_STATUS message and update sensor health statuses.
         """
+        self._sensor_observed_at_ms = self._now_ms()
         # Check if sensors are healthy and calibrated
         self.drone_config.is_gyrometer_calibration_ok = (msg.onboard_control_sensors_health & mavutil.mavlink.MAV_SYS_STATUS_SENSOR_3D_GYRO) != 0
         self.drone_config.is_accelerometer_calibration_ok = (msg.onboard_control_sensors_health & mavutil.mavlink.MAV_SYS_STATUS_SENSOR_3D_ACCEL) != 0
@@ -933,6 +800,7 @@ class LocalMavlinkController:
                 'long': msg.longitude / 1E7,
                 'alt': msg.altitude / 1E3
             }
+            self._home_observed_at_ms = self._now_ms()
             self.drone_config.px4_home_position_set = True
             self.drone_config.home_position_source = 'px4'
 
@@ -964,7 +832,8 @@ class LocalMavlinkController:
                 'lat': msg.latitude / 1e7,
                 'lon': msg.longitude / 1e7,
                 'alt': msg.altitude / 1e3,
-                'time_usec': msg.time_usec
+                'time_usec': msg.time_usec,
+                'observed_at_ms': self._now_ms(),
             }
             self.log_debug(f"Updated GPS global origin: {self.drone_config.gps_global_origin}")
         else:
@@ -1031,20 +900,17 @@ class LocalMavlinkController:
         """
         voltages = getattr(msg, 'voltages', None)
         first_voltage_mv = voltages[0] if voltages else None
-        if first_voltage_mv not in (None, 0, 65535):
-            self.drone_config.battery = first_voltage_mv / 1E3  # Convert from mV to V
-            self.log_debug(f"Updated battery voltage to: {self.drone_config.battery}V")
-        else:
-            logging.warning('BATTERY_STATUS voltage is unavailable; preserving the previous voltage evidence')
-
+        voltage = first_voltage_mv / 1E3 if isinstance(first_voltage_mv, int) and 0 < first_voltage_mv < 65535 else None
         remaining = getattr(msg, 'battery_remaining', None)
-        try:
-            remaining = int(remaining)
-        except (TypeError, ValueError):
-            remaining = -1
-        self.drone_config.battery_remaining_percent = (
-            float(remaining) if 0 <= remaining <= 100 else None
-        )
+        remaining = float(remaining) if isinstance(remaining, int) and 0 <= remaining <= 100 else None
+        if voltage is None and remaining is None:
+            self.log_debug("BATTERY_STATUS has no voltage or charge sample")
+            return
+
+        # The legacy voltage field uses zero for absent evidence. Keep the
+        # measurement fields and their shared timestamp from the same packet.
+        self.drone_config.battery = voltage if voltage is not None else 0.0
+        self.drone_config.battery_remaining_percent = remaining
 
         charge_state = getattr(msg, 'charge_state', None)
         try:

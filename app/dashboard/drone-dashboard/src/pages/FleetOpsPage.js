@@ -112,8 +112,10 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', gitStatusOver
     return rows.filter(row => {
       if (filter === 'online' && !row.online) return false;
       if (filter === 'offline' && row.online) return false;
-      if (filter === 'attention' && !(row.online && row.needsAttention)) return false;
-      if (filter === 'drift' && !(row.hasDrift && (row.gitStatus?.reviewable ?? row.online))) return false;
+      const reviewable = row.gitStatus?.reviewable ?? row.online;
+      const sourceAttention = reviewable && (row.sync.state !== 'synced' || row.hasMaintenanceDrift);
+      if (filter === 'attention' && !(sourceAttention || (row.online && row.needsAttention))) return false;
+      if (filter === 'drift' && !(reviewable && row.sync.state === 'drifted')) return false;
       return !needle || [`Aircraft ${row.posId}`, `P${row.posId}`, `H${row.hwId}`, row.ip, row.branch, row.commit]
         .some(value => String(value || '').toLowerCase().includes(needle));
     });

@@ -119,7 +119,10 @@ from src.flight_timeout_utils import (
     calculate_swarm_rtl_completion_timeout,
 )
 from src.drone_api_routes import DRONE_LOCAL_POSITION_ROUTE, DRONE_STATE_ROUTE
-from src.mission_startup import arm_with_preflight_gate, require_native_ground_start, GroundStartRejected
+from src.mission_startup import (
+    ArmOutcomeUnknown, GroundStartRejected, LaunchPreflightError, arm_with_px4, disarm_after_unknown_arm,
+    load_global_execution_reference, report_mission_startup_failure,
+)
 from src.enums import Mission
 from src.params import Params
 from src.px4_flight_modes import describe_px4_custom_mode
@@ -1283,94 +1286,13 @@ async def initial_setup_and_connection():
         raise
 
 
-async def pre_flight_checks(drone: System):
-    """
-    Perform pre-flight checks and return the global execution reference.
-
-    The returned reference prefers PX4's GPS global origin, but may fall back to
-    the current global position sample if the origin RPC is unavailable. This
-    execution reference is used for launch-readiness gating and recovery logic;
-    it does not redefine the authored global route geometry.
-    """
-    logger = logging.getLogger(__name__)
-    logger.info("Starting pre-flight checks.")
-
-    led_controller = LEDController.get_instance()
-    led_controller.set_color(255, 255, 0)  # Yellow = in progress
-
-    start_time = time.time()
-    global_reference = None
-    health_checks_passed = False
-
-    try:
-        if Params.REQUIRE_GLOBAL_POSITION:
-            # Phase 1: Wait for health checks to pass with timeout
-            logger.info("Waiting for health checks...")
-            async for health in drone.telemetry.health():
-                # Check timeout first
-                if time.time() - start_time > Params.PRE_FLIGHT_TIMEOUT:
-                    logger.error("Pre-flight checks timed out during health verification")
-                    led_controller.set_color(255, 0, 0)
-                    raise TimeoutError("Health check phase timed out")
-
-                if health.is_global_position_ok and health.is_home_position_ok:
-                    logger.info("Global position and home position checks passed")
-                    health_checks_passed = True
-                    break  # Exit health check loop
-
-                # Log missing requirements
-                if not health.is_global_position_ok:
-                    logger.warning("Waiting for global position estimate...")
-                if not health.is_home_position_ok:
-                    logger.warning("Waiting for home position initialization...")
-                
-                await asyncio.sleep(1)
-
-            if not health_checks_passed:
-                raise RuntimeError("Failed to pass health checks")
-
-            # Phase 2: Get the global execution reference (with fallback)
-            try:
-                origin = await drone.telemetry.get_gps_global_origin()
-                global_reference = {
-                    'latitude': origin.latitude_deg,
-                    'longitude': origin.longitude_deg,
-                    'altitude': origin.altitude_m,
-                    'source': 'gps_global_origin',
-                }
-                logger.info(f"Retrieved PX4 GPS global origin reference: {global_reference}")
-            except mavsdk.telemetry.TelemetryError as e:
-                logger.warning(f"GPS origin request failed: {e}, using current global position fallback...")
-                # Get single position update as fallback
-                async for position in drone.telemetry.position():
-                    global_reference = {
-                        'latitude': position.latitude_deg,
-                        'longitude': position.longitude_deg,
-                        'altitude': position.absolute_altitude_m,
-                        'source': 'fallback_position',
-                    }
-                    logger.info(f"Using fallback global position reference: {global_reference}")
-                    break  # Exit after first position update
-
-            # Final validation
-            if not global_reference:
-                logger.error("Failed to obtain any global execution reference")
-                led_controller.set_color(255, 0, 0)
-                raise ValueError("No global execution reference available")
-
-            logger.info("Pre-flight checks completed successfully")
-            led_controller.set_color(0, 255, 0)  # Green = success
-            return global_reference
-
-        else:
-            logger.info("Skipping global position check per configuration")
-            led_controller.set_color(0, 255, 0)
-            return None
-
-    except Exception as e:
-        logger.exception("Critical error in pre-flight checks")
-        led_controller.set_color(255, 0, 0)
-        raise
+async def load_execution_reference(drone: System):
+    """Load the navigation reference used by the mission geometry."""
+    if not Params.REQUIRE_GLOBAL_POSITION:
+        return None
+    reference = await load_global_execution_reference(drone, timeout=Params.PRE_FLIGHT_TIMEOUT)
+    logging.getLogger(__name__).info("Mission navigation reference loaded from %s.", reference["source"])
+    return reference
 
 
 async def arming_and_starting_offboard_mode(drone: System, global_reference: dict, *, on_arm_attempt=None):
@@ -1380,13 +1302,10 @@ async def arming_and_starting_offboard_mode(drone: System, global_reference: dic
     Args:
         drone: MAVSDK drone system instance.
         global_reference: Launch-time global execution reference returned by
-            pre_flight_checks(). This is usually PX4 GPS global origin, with a
+            load_execution_reference(). This is usually PX4 GPS global origin, with a
             bounded fallback to the current global position sample if needed.
     """
     logger = logging.getLogger(__name__)
-    # Outside the cleanup handler: rejecting an airborne/unconfirmed vehicle
-    # must not issue HOLD, DISARM or LAND to a vehicle we never controlled.
-    await require_native_ground_start(drone)
     arm_requested = False
 
     def mark_arm_attempt():
@@ -1421,13 +1340,10 @@ async def arming_and_starting_offboard_mode(drone: System, global_reference: dic
         else:
             logger.info("Skipping position offset computation (global position check disabled or no global reference).")
 
-        # No mode command is sent until native ground/readiness admission has
-        # passed and this process has issued its first arm request.
-        await arm_with_preflight_gate(
+        await arm_with_px4(
             drone,
-            require_global_position=bool(Params.REQUIRE_GLOBAL_POSITION and global_reference),
             logger=logger,
-            mission_type=Mission.SWARM_TRAJECTORY.value,
+            ground_start=True,
             on_arm_attempt=mark_arm_attempt,
         )
         arm_requested = True
@@ -1460,23 +1376,17 @@ async def arming_and_starting_offboard_mode(drone: System, global_reference: dic
         led_controller.set_color(255, 255, 255)  # White: Ready to fly
         logger.info("LED set to white: Drone is ready to fly.")
 
-    except OffboardError as error:
-        if not arm_requested:
-            raise GroundStartRejected('Ground mission stopped before acquiring flight control') from error
-        # Handle specific Offboard mode errors
-        logger.error(f"Offboard error encountered: {error}")
-        await drone.action.disarm()
-        led_controller.set_color(255, 0, 0)  # Red: Error state
+    except Exception as error:
+        # A ground rejection can follow an explicit PX4 denial during a retry.
+        if arm_requested and not isinstance(error, (GroundStartRejected, LaunchPreflightError)):
+            try:
+                if isinstance(error, ArmOutcomeUnknown):
+                    await disarm_after_unknown_arm(drone, logger)
+                else:
+                    await drone.action.disarm()
+            except Exception:
+                logger.exception("Could not disarm during offboard startup recovery")
         raise
-
-    except Exception as e:
-        if not arm_requested:
-            raise GroundStartRejected(f'Ground mission stopped before arming: {e}') from e
-        # Handle general exceptions and ensure the drone is disarmed
-        logger.exception("Unexpected error during arming and starting offboard mode.")
-        await drone.action.disarm()
-        led_controller.set_color(255, 0, 0)  # Red: Error state
-        raise e
 
 
 async def compute_position_drift():
@@ -2199,7 +2109,7 @@ async def run_swarm_trajectory_mission(
         drone = await initial_setup_and_connection()
 
         # Step 3: Pre-flight Checks
-        global_reference = await pre_flight_checks(drone)
+        global_reference = await load_execution_reference(drone)
 
         # Step 4: Capture precise launch position from telemetry
         launch_lat = launch_lon = launch_alt = None
@@ -2281,14 +2191,15 @@ async def run_swarm_trajectory_mission(
         progress.report('completed')
         sys.exit(0)
 
-    except GroundStartRejected as error:
-        progress.report('failed')
-        logger.error('%s; no flight-control command was issued.', error)
-        sys.exit(1)
-    except Exception:
+    except Exception as error:
+        report_mission_startup_failure(error)
         progress.report('failed')
         logger.exception("Error running drone.")
-        if drone is not None and control_started:
+        if (
+            drone is not None
+            and control_started
+            and not isinstance(error, (GroundStartRejected, LaunchPreflightError))
+        ):
             try:
                 await stop_offboard_mode(drone)
             except Exception:

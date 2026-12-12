@@ -167,6 +167,7 @@ Port = 24550
             "status_source": "script",
             "mode": "fleet-merge",
             "ref": "v3.0.10",
+            "runtime_present": "true",
             "router_service": "active",
             "dashboard_service": "active",
             "desired_config_hash": "abc123",

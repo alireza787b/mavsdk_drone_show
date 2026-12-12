@@ -89,7 +89,7 @@ describe('fleetOpsViewModel', () => {
     expect(viewModel.rows[1]).toMatchObject({
       posId: '2',
       needsAttention: true,
-      hasDrift: true,
+      hasMaintenanceDrift: false,
       sync: expect.objectContaining({ state: 'drifted' }),
       auth: expect.objectContaining({ tone: 'warning' }),
     });
@@ -116,6 +116,23 @@ describe('fleetOpsViewModel', () => {
       tone: 'warning',
     });
   });
+
+  test.each([['active', 'muted'], ['failed', 'danger']])(
+    'reports local ownership and preserves a %s router service report',
+    (routerServiceStatus, tone) => {
+      expect(classifyMavlinkRuntime({
+        management_mode: 'local',
+        drift_state: 'unmanaged',
+        router_service_status: routerServiceStatus,
+        config_hash_match: false,
+      }, 'real')).toMatchObject({
+        state: 'local',
+        label: 'Locally managed',
+        tone,
+        detail: expect.stringContaining(`Router ${routerServiceStatus}`),
+      });
+    },
+  );
 
   test('marks node-local git sync runtime warnings as operator attention', () => {
     expect(classifyGitSyncRuntime({

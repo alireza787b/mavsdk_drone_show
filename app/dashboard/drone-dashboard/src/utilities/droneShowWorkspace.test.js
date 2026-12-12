@@ -7,8 +7,8 @@ const base = {
 
 const operation = {
   fleet: [
-    { hw_id: '10', pos_id: '1', telemetry_fresh: true, ready_to_arm: true, armed: false },
-    { hw_id: '20', pos_id: '2', telemetry_fresh: true, ready_to_arm: true, armed: false },
+    { hw_id: '10', pos_id: '1', telemetry_fresh: true, ready_to_arm: false, armed: false },
+    { hw_id: '20', pos_id: '2', telemetry_fresh: true, ready_to_arm: false, armed: false },
   ],
 };
 

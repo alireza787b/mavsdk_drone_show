@@ -175,6 +175,21 @@ test('new dispatched notice expires after 10 seconds, failures need acknowledgem
 });
 
 
+test('continues past dispatch and shows individually confirmed landings', async () => {
+  jest.useFakeTimers();
+  try {
+    fetchGcsResource.mockResolvedValueOnce({ data: waiting })
+      .mockResolvedValueOnce({ data: { ...waiting, state: 'dispatched', rtl_results: { '1': 'landed', '2': 'in_progress' } } })
+      .mockResolvedValue({ data: { ...waiting, state: 'dispatched', rtl_results: { '1': 'landed', '2': 'landed' } } });
+    render(<SequentialReturnControl {...props} compact />);
+    await act(async () => {});
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(screen.getByText('Return sent · 1/2 landed')).toBeInTheDocument();
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(screen.getByText('Landed · 2/2')).toBeInTheDocument();
+  } finally { jest.useRealTimers(); }
+});
+
 test('stopped return recovers stop and later Hold evidence and offers review without sending', async () => {
   const review = jest.fn();
   fetchGcsResource.mockResolvedValue({ data: { ...waiting, state: 'failed', commands: [], message: 'Hold not confirmed',
@@ -232,6 +247,15 @@ test('status loss retains presentation through grace and leaves the action avail
     expect(screen.getByRole('button', { name: 'Managed Return' })).toBeEnabled();
     expect(postGcsResource).not.toHaveBeenCalled();
   } finally { jest.useRealTimers(); }
+});
+
+test('opening the page during the landing phase shows the existing Return receipt', async () => {
+  fetchGcsResource.mockResolvedValue({ data: { ...waiting, state: 'dispatched',
+    rtl_results: { '1': 'landed', '2': 'in_progress' } } });
+  render(<SequentialReturnControl {...props} compact />);
+
+  expect(await screen.findByText('Return sent · 1/2 landed')).toBeInTheDocument();
+  expect(postGcsResource).not.toHaveBeenCalled();
 });
 
 test('a late manual lookup cannot undo a receipt confirmed by the background poll', async () => {

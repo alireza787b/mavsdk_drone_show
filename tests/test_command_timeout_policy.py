@@ -20,12 +20,10 @@ class _MockParams:
     COMMAND_TRACKING_SMART_SWARM_TIMEOUT_SEC = 21_600
     ACTION_MAVSDK_SERVER_START_TIMEOUT_SEC = 10
     ACTION_VEHICLE_CONNECTION_TIMEOUT_SEC = 10
-    TAKEOFF_PREFLIGHT_TIMEOUT_SEC = 30
     TAKEOFF_ARMED_CONFIRM_TIMEOUT_SEC = 10
     TAKEOFF_STATE_TRANSITION_TIMEOUT_SEC = 15
     TAKEOFF_ALTITUDE_CONFIRM_TIMEOUT_SEC = 60
     TAKEOFF_FINAL_STATE_CONFIRM_TIMEOUT_SEC = 20
-    OFFBOARD_ARM_HEALTH_TIMEOUT_SEC = 15
     OFFBOARD_ARM_MAX_ATTEMPTS = 3
     OFFBOARD_ARM_ACTION_TIMEOUT_SEC = 15
     OFFBOARD_ARM_RETRY_DELAY_SEC = 2
@@ -47,8 +45,8 @@ class _MockParams:
 def test_estimate_command_tracking_timeout_for_takeoff_covers_full_terminal_lifecycle():
     timeout_ms = estimate_command_tracking_timeout_ms(Mission.TAKE_OFF, params=_MockParams)
 
-    assert calculate_takeoff_tracking_timeout(params=_MockParams) == 307
-    assert timeout_ms == 307_000
+    assert calculate_takeoff_tracking_timeout(params=_MockParams) == 242
+    assert timeout_ms == 242_000
 
 
 def test_update_code_tracker_outlives_dispatch_and_postcondition_verification():

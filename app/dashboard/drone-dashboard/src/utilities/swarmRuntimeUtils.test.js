@@ -186,6 +186,7 @@ describe('swarmRuntimeUtils', () => {
           heartbeat_last_seen: nowMs,
           is_ready_to_arm: true,
           readiness_status: 'ready',
+          preflight_last_update: nowMs,
           readiness_summary: 'Ready to fly',
           preflight_blockers: [],
           preflight_warnings: [],
