@@ -497,6 +497,8 @@ OPTIONS:
     --install-dir PATH  Installation directory (default: ${INSTALL_DIR})
     --station-mode MODE  Start in real or sitl mode (fresh GCS)
     --restore-bundle ZIP Start from an exported project (fresh GCS)
+    --autostart         Start GCS at boot and keep it running with systemd
+    --no-autostart      Use manual startup (preserved if neither is supplied)
     -h, --help          Show this help message
 
     All other options are passed to mds_gcs_init.sh

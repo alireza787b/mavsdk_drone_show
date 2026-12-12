@@ -178,3 +178,70 @@ verify_repository
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"Configured Repo: {remote}" in result.stdout
     assert "Repo Authority: MATCH" in result.stdout
+
+
+@pytest.mark.parametrize("requested,interactive,choice,enabled,expected", [
+    ("", False, "", False, []), ("", False, "", True, []),
+    ("", True, "1", False, ["enable mds-gcs.service"]),
+    ("", True, "2", True, ["disable mds-gcs.service"]),
+    ("true", False, "", False, ["enable mds-gcs.service"]),
+    ("false", False, "", True, ["disable mds-gcs.service"]),
+])
+def test_installation_and_later_startup_choice_have_one_native_owner(tmp_path, requested, interactive, choice, enabled, expected):
+    calls = tmp_path / "calls"
+    result = subprocess.run(["bash", "-c", f"""
+set -euo pipefail
+source '{ROOT / "tools/mds_gcs_init.sh"}'
+GCS_AUTOSTART='{requested}'
+NON_INTERACTIVE={str(not interactive).lower()}
+prompt_input() {{ printf -v "$3" '%s' '{choice}'; }}
+systemctl() {{
+    case "$1" in
+        is-enabled) return {0 if enabled else 1} ;;
+        show) printf 'loaded\\n' ;;
+        *) printf '%s\\n' "$*" >> '{calls}' ;;
+    esac
+}}
+configure_gcs_autostart
+"""], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    actual = calls.read_text().splitlines() if calls.exists() else []
+    assert actual == expected
+    assert "--now" not in result.stdout
+    if interactive:
+        assert "Start at boot" in result.stdout
+        assert "Manual startup" in result.stdout
+
+
+@pytest.mark.parametrize("option,value", [("--autostart", "true"), ("--no-autostart", "false")])
+def test_startup_options_are_available_through_the_existing_entry(option, value):
+    result = subprocess.run(["bash", "-c", f"""
+set -euo pipefail
+source '{ROOT / "tools/mds_gcs_init.sh"}'
+parse_arguments --run {option} -y
+printf 'startup=%s\\n' "$GCS_AUTOSTART"
+"""], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"startup={value}" in result.stdout
+
+
+@pytest.mark.parametrize("phase_status", [0, 7])
+def test_installation_applies_startup_only_after_successful_verification(tmp_path, phase_status):
+    calls = tmp_path / "calls"
+    result = subprocess.run(["bash", "-c", f"""
+set -euo pipefail
+GCS_STATE_FILE='{tmp_path / "state.json"}'
+GCS_LOG_FILE='{tmp_path / "install.log"}'
+source '{ROOT / "tools/mds_gcs_init.sh"}'
+gcs_init_logging() {{ :; }}
+check_root() {{ return 0; }}
+print_gcs_banner() {{ :; }}
+gcs_first_install_options() {{ return 0; }}
+gcs_state_init() {{ :; }}
+gcs_state_set_value() {{ :; }}
+run_all_phases() {{ printf 'verify\\n' >> '{calls}'; return {phase_status}; }}
+configure_gcs_autostart() {{ printf 'startup:%s\\n' "$GCS_AUTOSTART" >> '{calls}'; }}
+main --autostart -y
+"""], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode == (0 if phase_status == 0 else 1), result.stdout + result.stderr
+    assert calls.read_text().splitlines() == (["verify", "startup:true"] if phase_status == 0 else ["verify"])

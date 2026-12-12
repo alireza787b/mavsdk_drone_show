@@ -55,6 +55,7 @@ done
 
 # Mode selection
 MODE="configure"  # configure or run
+GCS_AUTOSTART=""  # Empty preserves systemd's existing boot policy.
 
 # Repository options
 REPO_URL="${MDS_REPO_URL:-}"
@@ -130,6 +131,8 @@ DESCRIPTION:
 MODE SELECTION:
     --configure         Configure mode (default) - full setup
     --run               Run mode - guide to startup script
+    --autostart         Start GCS at boot and keep it running (systemd)
+    --no-autostart      Disable boot startup; leave the current session running
 
 REPOSITORY OPTIONS:
     -r, --repo-url URL  Git repository URL
@@ -202,6 +205,17 @@ EXAMPLES:
     # Run mode (after configuration)
     sudo ./mds_gcs_init.sh --run
 
+SERVICE COMMANDS (from the installed MDS directory):
+    # Change startup later using the same setup entry
+    sudo ./tools/mds_gcs_init.sh --run --autostart -y
+    sudo ./tools/mds_gcs_init.sh --run --no-autostart -y
+    # Inspect, restart, stop or read the single systemd service
+    sudo systemctl status mds-gcs.service
+    sudo systemctl restart mds-gcs.service
+    sudo systemctl stop mds-gcs.service
+    sudo journalctl -u mds-gcs.service -n 50 --no-pager
+    # Full guide: docs/guides/gcs-setup.md#start-at-boot
+
 PHASES:
     1. prereqs      - System validation, base packages
     2. python       - Python 3.11+ installation
@@ -226,7 +240,7 @@ parse_arguments() {
     # Use getopt for robust argument parsing
     local PARSED_ARGS
     PARSED_ARGS=$(getopt -o r:b:yvh \
-        --long configure,run \
+        --long configure,run,autostart,no-autostart \
         --long repo-url:,branch:,https,git-auth-token-file:,git-ssh-key-file: \
         --long install-dir:,station-mode:,restore-bundle: \
         --long auth,no-auth,api-auth,no-api-auth,auth-admin-user:,auth-admin-password-file:,auth-session-ttl-hours:,auth-secure-cookies \
@@ -249,6 +263,14 @@ parse_arguments() {
                 ;;
             --run)
                 MODE="run"
+                shift
+                ;;
+            --autostart)
+                GCS_AUTOSTART=true
+                shift
+                ;;
+            --no-autostart)
+                GCS_AUTOSTART=false
                 shift
                 ;;
 
@@ -592,7 +614,13 @@ run_mode() {
         log_info "GCS is already running as mds-gcs.service"
     fi
 
-    printf '\n  [1] Run now\n  [2] Start at boot\n\n'
+    if [[ -n "$GCS_AUTOSTART" ]]; then
+        GCS_INSTALL_DIR="$install_dir"
+        configure_gcs_autostart
+        return
+    fi
+
+    printf '\n  [1] Run now\n  [2] Start at boot\n  [3] Disable start at boot\n\n'
     if [[ "$NON_INTERACTIVE" == true ]]; then
         GCS_INSTALL_DIR="$install_dir"
         print_next_steps
@@ -611,27 +639,15 @@ run_mode() {
             exec env MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" "$startup_script"
             ;;
         2)
-            local unit_state
-            unit_state=$(systemctl show --property=LoadState --value mds-gcs.service 2>/dev/null || true)
-            case "$unit_state" in
-                not-found)
-                    MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" bash "$install_dir/tools/install_gcs_service.sh" || return 1
-                    ;;
-                loaded) ;;
-                masked)
-                    log_error "mds-gcs.service is masked. Review the service before enabling autostart."
-                    return 1
-                    ;;
-                *)
-                    log_error "Could not read the GCS systemd service. Check systemd before enabling autostart."
-                    return 1
-                    ;;
-            esac
-            systemctl enable mds-gcs.service || return 1
-            printf 'Autostart enabled for the next boot.\n'
+            GCS_INSTALL_DIR="$install_dir"
+            set_gcs_autostart true || return 1
+            ;;
+        3)
+            GCS_INSTALL_DIR="$install_dir"
+            set_gcs_autostart false || return 1
             ;;
         *)
-            log_error "Choose 1 or 2."
+            log_error "Choose 1, 2 or 3."
             return 1
             ;;
     esac
@@ -767,6 +783,7 @@ main() {
 
     # Run all phases
     if run_all_phases; then
+        configure_gcs_autostart || exit 1
         if [[ "${GCS_FIRST_INSTALL:-false}" == true ]]; then
             rm -f -- "${GCS_STATE_FILE}.first-install"
         fi

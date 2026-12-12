@@ -11,6 +11,57 @@
 [[ -n "${_MDS_GCS_SERVICES_LOADED:-}" ]] && return 0
 _MDS_GCS_SERVICES_LOADED=1
 
+# systemd owns the saved boot policy; no parallel installer setting or supervisor.
+set_gcs_autostart() {
+    local enabled="$1" install_dir="${GCS_INSTALL_DIR:-$(pwd)}" unit_state
+    if is_dry_run; then
+        log_step "[DRY-RUN] Start at boot: $enabled"
+        return 0
+    fi
+    unit_state=$(systemctl show --property=LoadState --value mds-gcs.service 2>/dev/null || true)
+    case "$unit_state" in
+        not-found)
+            if [[ "$enabled" == false ]]; then
+                printf 'Manual startup selected.\n'
+                return 0
+            fi
+            MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" bash "$install_dir/tools/install_gcs_service.sh" || return 1
+            ;;
+        loaded) ;;
+        masked)
+            log_error "mds-gcs.service is masked. Review the service before changing startup."
+            return 1
+            ;;
+        *)
+            log_error "Could not read the GCS systemd service. Check systemd before changing startup."
+            return 1
+            ;;
+    esac
+    if [[ "$enabled" == true ]]; then
+        systemctl enable mds-gcs.service || return 1
+        printf 'Autostart enabled for the next boot. systemd keeps GCS running.\n'
+    else
+        systemctl disable mds-gcs.service || return 1
+        printf 'Autostart disabled. The current GCS session keeps running.\n'
+    fi
+}
+
+configure_gcs_autostart() {
+    local requested="${GCS_AUTOSTART:-}" choice default=2
+    if [[ -z "$requested" && "${NON_INTERACTIVE:-false}" != true ]]; then
+        systemctl is-enabled --quiet mds-gcs.service 2>/dev/null && default=1
+        printf '\nStartup\n  [1] Start at boot — keep GCS running\n  [2] Manual startup\n\n'
+        prompt_input "Startup" "$default" choice || return 1
+        case "$choice" in
+            1) requested=true ;;
+            2) requested=false ;;
+            *) log_error "Choose 1 or 2."; return 1 ;;
+        esac
+    fi
+    [[ -n "$requested" ]] || return 0
+    set_gcs_autostart "$requested"
+}
+
 gcs_git_sync_service_user() {
     printf '%s\n' "${MDS_GCS_RUNTIME_USER:-$(id -un 2>/dev/null || echo root)}"
 }

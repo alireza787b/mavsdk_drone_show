@@ -54,4 +54,4 @@ EOF
 chmod 0644 "$unit"
 mv -f -- "$unit" /etc/systemd/system/mds-gcs.service
 systemctl daemon-reload
-printf 'Service installed. Start at boot with sudo systemctl enable --now mds-gcs.service\n'
+printf 'GCS systemd service installed.\n'

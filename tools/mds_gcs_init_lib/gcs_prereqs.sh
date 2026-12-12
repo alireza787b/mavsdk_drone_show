@@ -157,7 +157,7 @@ check_disk_space_prereq() {
 # Check available RAM
 check_ram_prereq() {
     if is_dry_run; then
-        echo -e "  ${DIM}[DRY-RUN] Would check RAM (min ${GCS_MIN_RAM_MB}MB, recommended ${GCS_RECOMMENDED_RAM_MB}MB)${NC}"
+        echo -e "  ${DIM}[DRY-RUN] Would check RAM (runtime minimum ${GCS_MIN_RAM_MB}MB; source build uses an 8 GB server)${NC}"
         return 0
     fi
 
@@ -171,26 +171,11 @@ check_ram_prereq() {
         log_error "Insufficient RAM: ${total_ram_mb}MB available, ${GCS_MIN_RAM_MB}MB minimum required"
         return 1
     elif [[ $total_ram_mb -lt $GCS_RECOMMENDED_RAM_MB ]]; then
-        log_warn "RAM: ${total_ram_mb}MB available (recommended: ${GCS_RECOMMENDED_RAM_MB}MB)"
-        echo ""
-        echo -e "  ${YELLOW}┌────────────────────────────────────────────────────────────────────────────┐${NC}"
-        echo -e "  ${YELLOW}│${NC}  ${WHITE}⚠ LOW MEMORY WARNING${NC}"
-        echo -e "  ${YELLOW}├────────────────────────────────────────────────────────────────────────────┤${NC}"
-        echo -e "  ${YELLOW}│${NC}  Your system has ${total_ram_mb}MB RAM (recommended: ${GCS_RECOMMENDED_RAM_MB}MB)"
-        echo -e "  ${YELLOW}│${NC}"
-        echo -e "  ${YELLOW}│${NC}  ${WHITE}npm build may fail with 'JavaScript heap out of memory' error.${NC}"
-        echo -e "  ${YELLOW}│${NC}  If this happens, you can:"
-        echo -e "  ${YELLOW}│${NC}    1. Add swap space: ${CYAN}sudo fallocate -l 2G /swapfile${NC}"
-        echo -e "  ${YELLOW}│${NC}       ${CYAN}sudo chmod 600 /swapfile && sudo mkswap /swapfile${NC}"
-        echo -e "  ${YELLOW}│${NC}       ${CYAN}sudo swapon /swapfile${NC}"
-        echo -e "  ${YELLOW}│${NC}    2. Or increase NODE_OPTIONS: ${CYAN}export NODE_OPTIONS='--max-old-space-size=1536'${NC}"
-        echo -e "  ${YELLOW}│${NC}"
-        echo -e "  ${YELLOW}└────────────────────────────────────────────────────────────────────────────┘${NC}"
-        echo ""
+        log_warn "RAM: ${total_ram_mb}MB available. Use an 8 GB server for source installation; see the GCS setup guide."
         gcs_state_set_value "low_memory_warning" "true"
         return 0
     else
-        log_success "RAM: ${total_ram_mb}MB available (recommended: ${GCS_RECOMMENDED_RAM_MB}MB)"
+        log_success "RAM: ${total_ram_mb}MB available (source installation: 8 GB server)"
         return 0
     fi
 }

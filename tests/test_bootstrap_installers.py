@@ -4107,3 +4107,37 @@ EOF
     )
 
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("terminal,attached", [("dumb", False), ("xterm", True)])
+def test_dashboard_does_not_attach_an_unsupported_terminal(tmp_path, terminal, attached):
+    import pty
+
+    fixture = tmp_path / "app" / "linux_dashboard_start.sh"
+    fixture.parent.mkdir()
+    (tmp_path / "gcs-server").mkdir()
+    fixture.write_text((REPO_ROOT / "app/linux_dashboard_start.sh").read_text().split("# MAIN EXECUTION", 1)[0])
+    calls = tmp_path / "tmux-calls"
+    slave_master, slave = pty.openpty()
+    try:
+        result = subprocess.run(["bash", "-c", f"""
+set -euo pipefail
+source '{fixture}'
+export TERM={terminal}
+RUN_GCS_SERVER=false
+RUN_GUI_APP=false
+DEPLOYMENT_MODE=production
+tmux() {{
+    [[ "$1" != has-session ]] || return 1
+    printf '%s\\n' "$1" >> '{calls}'
+}}
+sleep() {{ :; }}
+tmux_wait_for_pane_ready() {{ :; }}
+start_services_in_tmux
+"""], stdin=slave, stdout=slave, stderr=slave, timeout=5, cwd=REPO_ROOT,
+            env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)}, check=False)
+    finally:
+        os.close(slave)
+        os.close(slave_master)
+    assert result.returncode == 0
+    assert ("attach-session" in calls.read_text().splitlines()) == attached

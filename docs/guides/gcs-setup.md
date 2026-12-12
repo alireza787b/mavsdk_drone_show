@@ -59,15 +59,18 @@ and 5030 in Ubuntu’s firewall by default.
    A first install downloads dependencies and may take several minutes. Wait
    for **All verifications passed** before continuing. If it stops, use
    [Resume a failed installation](#resume-a-failed-installation).
+   This command selects **Start at boot**. Use `--no-autostart` instead if you
+   want to start MDS manually each time.
 
    ```bash
    set -o pipefail
    curl -fsSL https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/main/tools/install_gcs.sh | \
-     sudo bash -s -- --auth --auth-admin-password-file /root/mds-admin.pass -y
+     sudo bash -s -- --auth --auth-admin-password-file /root/mds-admin.pass --autostart -y
    ```
 
-4. Choose how to start the dashboard. Select **Run now** for this walkthrough.
-   **Start at boot** enables the systemd service for the next server boot.
+4. Open the startup chooser and select **Run now** for this walkthrough.
+   Boot startup was selected during installation; it takes effect on the next
+   server boot. Run now reuses an active service when one is already running.
 
    ```bash
    cd ~/mavsdk_drone_show
@@ -206,6 +209,7 @@ sudo ./tools/mds_gcs_init.sh \
 | `--station-mode real\|sitl` | Choose the first runtime mode on a fresh installation. Default REAL. |
 | `--restore-bundle ZIP` | Initialize the chosen mode from an MDS project ZIP. |
 | `--run` | Start services only (skip setup) |
+| `--autostart` / `--no-autostart` | Enable or disable systemd boot startup. May also be used with `--run` to change it later. |
 
 ### Common Options
 
@@ -698,9 +702,14 @@ When using the constrained GCS self-update path:
 
 ### Start at boot
 
-On a standard Ubuntu install, systemd can run the dashboard and API at boot and
-bring them back if either process exits. Run the setup chooser on the server
-and select **Start at boot**.
+On Ubuntu, the single `mds-gcs.service` runs the dashboard and API at boot and
+restarts them if either process exits. Interactive installation asks **Startup**:
+choose **Start at boot** or **Manual startup**. Unattended installation accepts
+`--autostart` or `--no-autostart`; omitting both preserves the current systemd
+policy. A fresh unattended install without either option remains manual.
+
+To change it later, open the same setup chooser and select **Start at boot**
+or **Disable start at boot**.
 An installed service keeps its existing account and configuration. A new
 service uses the default root account. Autostart takes effect on the next
 server boot; use **Run now** for the current manual session.
@@ -714,6 +723,37 @@ Open the dashboard through the same SSH tunnel. The service uses the mode saved
 in **Diagnose → Runtime**, and **Save + restart** restarts the service. View logs
 with `sudo journalctl -u mds-gcs.service -f`. Existing deployments with their own
 service units should continue using those units.
+
+For unattended changes, use the same entry point:
+
+```bash
+sudo ./tools/mds_gcs_init.sh --run --autostart -y
+# Or disable future boot startup without stopping the current session:
+sudo ./tools/mds_gcs_init.sh --run --no-autostart -y
+```
+
+Systemd's enabled state is the saved startup choice; MDS does not keep a second
+startup preference in its database or create a cron/tmux boot supervisor.
+The manual Run now session and systemd service use the same station account,
+configuration and databases. After enabling boot startup, reboot at a suitable
+time with `sudo reboot`; the manual session ends and systemd takes over.
+
+### Service quick reference
+
+The installer also lists these commands in `./tools/mds_gcs_init.sh --help`.
+
+| Task | Command |
+| --- | --- |
+| Boot startup state | `systemctl is-enabled mds-gcs.service` |
+| Running state | `sudo systemctl status mds-gcs.service` |
+| Start now | `sudo systemctl start mds-gcs.service` |
+| Restart | `sudo systemctl restart mds-gcs.service` |
+| Stop until started again or next boot | `sudo systemctl stop mds-gcs.service` |
+| Recent logs | `sudo journalctl -u mds-gcs.service -n 50 --no-pager` |
+| Follow logs | `sudo journalctl -u mds-gcs.service -f` |
+
+Use service commands once systemd owns the running station. Manual tmux logs
+are separate; they are used only for a Run now session outside systemd.
 
 ### Managing the Services
 

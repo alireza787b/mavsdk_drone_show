@@ -1546,7 +1546,7 @@ start_services_in_tmux() {
     fi
     
     show_tmux_instructions
-    if [[ -t 0 && -t 1 ]]; then
+    if [[ -t 0 && -t 1 ]] && tput clear >/dev/null 2>&1; then
         tmux attach-session -t "$session"
     fi
 }
