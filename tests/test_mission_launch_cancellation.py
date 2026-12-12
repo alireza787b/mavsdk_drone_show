@@ -3,7 +3,7 @@ import asyncio
 import os
 import signal
 import sys
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -181,3 +181,34 @@ async def test_cancel_before_spawn_closes_result_and_swarm_channels(launch, monk
             os.fstat(descriptor)
     assert all(stream.closed for stream in inherited)
     assert setup.get_recent_command_record('cancelled-show')['phase'] == 'failed'
+
+
+@pytest.mark.asyncio
+async def test_cancelled_async_unavailability_does_not_start_popen_fallback(launch, monkeypatch):
+    setup, config, inherited = launch
+    entered, finish = asyncio.Event(), asyncio.Event()
+    async def unavailable(*args, **kwargs):
+        entered.set()
+        await finish.wait()
+        raise NotImplementedError
+    fallback = Mock(side_effect=AssertionError('cancelled fallback attempted'))
+    monkeypatch.setattr('src.drone_setup.asyncio.create_subprocess_exec', unavailable)
+    monkeypatch.setattr('src.drone_setup.subprocess.Popen', fallback)
+    task = asyncio.create_task(setup.execute_mission_script('drone_show.py', ''))
+    await entered.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.sleep(0)
+    finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert len(inherited) == 2
+    assert all(stream.closed for stream in inherited)
+    assert setup.get_recent_command_record('cancelled-show')['phase'] == 'failed'
+    assert not setup.running_processes
+    assert setup._active_mission_owner_token is None
+    assert (config.mission, config.state) == (Mission.NONE.value, State.IDLE.value)
+    setup._report_execution_to_gcs.assert_not_awaited()
+    setup._report_execution_start_to_gcs.assert_not_awaited()
+    assert fallback.call_count == 0, "Popen fallback was attempted after cancellation"

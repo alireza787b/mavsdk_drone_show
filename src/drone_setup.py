@@ -977,10 +977,13 @@ class DroneSetup:
 
     async def _spawn_mission_process(self, command, process_kwargs) -> tuple[Optional[ManagedProcess], Optional[asyncio.CancelledError]]:
         """Drain the spawn receipt even when the launching handler is cancelled."""
+        cancelled = None
         async def spawn():
             try:
                 return await asyncio.create_subprocess_exec(*command, **process_kwargs)
             except NotImplementedError:
+                if cancelled is not None:
+                    raise cancelled
                 logger.warning(
                     f"Async subprocess execution is unavailable. Falling back to subprocess.Popen for '{os.path.basename(command[1])}'."
                 )
@@ -989,7 +992,6 @@ class DroneSetup:
                 return subprocess.Popen(command, **popen_kwargs)
 
         spawn_task = asyncio.ensure_future(spawn())
-        cancelled = None
         while True:
             try:
                 return await asyncio.shield(spawn_task), cancelled
