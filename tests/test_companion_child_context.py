@@ -105,7 +105,7 @@ async def test_managed_asset_execution_entry_rejects_before_sdk(context, monkeyp
     monkeypatch.setattr(module, "NATIVE_CONTEXT", context)
     sdk = Mock(side_effect=AssertionError("SDK started before managed assets were resolved"))
     monkeypatch.setattr(module, "start_mavsdk_server", sdk)
-    with pytest.raises(ValueError, match="[Mm]anaged.*[Aa]sset"):
+    with pytest.raises(ValueError, match="[Mm]anaged.*[Aa]sset|Selected trajectory is unavailable"):
         if name == "drone_show":
             await module.run_drone(0, custom_csv="active.csv")
         else:

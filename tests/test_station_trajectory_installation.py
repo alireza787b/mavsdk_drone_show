@@ -8,6 +8,7 @@ import pytest
 
 from functions.swarm_session_manager import SwarmSessionManager
 from functions.swarm_trajectory_utils import get_swarm_trajectory_folders
+from functions import swarm_trajectory_service  # Import its GCS dependencies before fixture-only env overrides.
 from src.project_data import trajectory_installation as installed
 from src.project_data.assets import AssetStore
 from src.project_data.catalog import ProjectCatalog
@@ -23,6 +24,7 @@ def local(tmp_path, monkeypatch):
     installed.prepare_workspace(paths)
     monkeypatch.setenv('MDS_DATA_ROOT', str(paths.root))
     monkeypatch.setenv('MDS_ACTIVE_CONFIG_BACKEND', 'sqlite')
+    monkeypatch.setattr('functions.swarm_trajectory_utils.Params.sim_mode', False)
     monkeypatch.setattr('src.params.Params.sim_mode', False)
     manager = SwarmSessionManager()
     monkeypatch.setattr(manager, 'formation', lambda: [{'hw_id': 7, 'follow': 0}])
@@ -213,6 +215,7 @@ def test_stopped_import_into_new_station_keeps_original_session(tmp_path, monkey
     original_paths.initialize()
     old = installed.prepare_workspace(original_paths)
     formation = [{'hw_id': 7, 'follow': 0, 'offset_x': 0., 'offset_y': 0., 'offset_z': 0., 'frame': 'ned'}]
+    monkeypatch.setattr('functions.swarm_trajectory_utils.Params.sim_mode', False)
     monkeypatch.setattr('src.params.Params.sim_mode', False)
     monkeypatch.setenv('MDS_ACTIVE_CONFIG_BACKEND', 'sqlite')
     monkeypatch.setenv('MDS_DATA_ROOT', str(original_paths.root))
