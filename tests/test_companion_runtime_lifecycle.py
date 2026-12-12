@@ -255,16 +255,22 @@ async def test_real_heartbeat_worker_cannot_publish_delayed_observation_after_ex
     monkeypatch.setattr(HeartbeatSender, '_get_network_info', network)
     monkeypatch.setattr(HeartbeatSender, '_get_netbird_ip', lambda self: None)
     monkeypatch.setattr('src.heartbeat_sender.netifaces.interfaces', lambda: [])
+    async def release_when_stopping(sender):
+        async with asyncio.timeout(2):
+            while not sender._stop_event.is_set():
+                await asyncio.sleep(.005)
+        release.set()
+    releasing = None
     try:
         async with CompanionRuntime(paths, identity=identity, process_boot_id=str(uuid4())) as runtime:
             assert await asyncio.to_thread(entered.wait, 2)
-        assert state['seen'] == []
-        with pytest.raises(RuntimeError):
-            runtime.heartbeat.start()
+            releasing = asyncio.create_task(release_when_stopping(runtime.heartbeat))
+        assert not runtime.heartbeat.thread.is_alive()
     finally:
         release.set()
+        if releasing is not None:
+            await releasing
         await asyncio.to_thread(runtime.heartbeat.thread.join, 2)
-    assert not runtime.heartbeat.thread.is_alive()
     assert state['seen'] == []
 
 

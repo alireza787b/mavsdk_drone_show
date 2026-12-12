@@ -18,6 +18,7 @@ from .companion_pull import CompanionConfigurationPull
 class CompanionRuntime:
     def __init__(self, paths, *, identity, process_boot_id):
         self._lock = threading.RLock()
+        self._close_lock = asyncio.Lock()
         self._entered = False
         self._closed = False
         self._configuration = None
@@ -97,25 +98,37 @@ class CompanionRuntime:
                 self._poll_task = None
 
     async def aclose(self):
-        with self._lock:
-            if self._closed:
-                return
-            self._closed = True
-        try:
-            task = self._poll_task
-            if task is not None and task is not asyncio.current_task():
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
-        finally:
+        async with self._close_lock:
+            with self._lock:
+                if self._closed:
+                    return
+                self._closed = True
             try:
-                if self.heartbeat is not None:
-                    self.heartbeat.stop()
+                task = self._poll_task
+                if task is not None and task is not asyncio.current_task():
+                    task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        if asyncio.current_task().cancelling():
+                            raise
             finally:
-                if self._pull is not None:
-                    await self._pull.aclose()
+                try:
+                    if self.heartbeat is not None:
+                        stopping = asyncio.create_task(asyncio.to_thread(self.heartbeat.stop, wait=True))
+                        try:
+                            await asyncio.shield(stopping)
+                        except asyncio.CancelledError:
+                            while not stopping.done():
+                                try:
+                                    await asyncio.shield(stopping)
+                                except asyncio.CancelledError:
+                                    continue
+                            stopping.result()
+                            raise
+                finally:
+                    if self._pull is not None:
+                        await self._pull.aclose()
 
     async def __aexit__(self, *_):
         await self.aclose()

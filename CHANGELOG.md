@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Retain the managed companion cache owner until its heartbeat thread has
+  actually stopped. Join off the asyncio loop, drain cancelled cleanup and
+  serialize overlapping close calls; distinguish bounded legacy stopping from
+  a completed stop.
+
 - Prepare accepted offline receivers from committed station data at startup and
   after relevant saves. Coalesce notifications in one GCS worker, keep bulk work
   off the application loop, isolate receiver conflicts and drain storage before

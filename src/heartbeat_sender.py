@@ -89,16 +89,16 @@ class HeartbeatSender:
         self.thread.start()
         logger.info("HeartbeatSender started.")
 
-    def stop(self):
-        """
-        Stop the heartbeat thread.
-        """
+    def stop(self, *, wait=False):
+        """Request stop; managed owners wait for the worker before releasing storage."""
         self.running = False
         self._stopped = True
         self._stop_event.set()
         if self.thread and self.thread.is_alive():
-            self.thread.join(timeout=2)
-        logger.info("HeartbeatSender stopped.")
+            self.thread.join(timeout=None if wait else 2)
+        stopped = not (self.thread and self.thread.is_alive())
+        logger.info("HeartbeatSender %s.", "stopped" if stopped else "stopping")
+        return stopped
 
     def _heartbeat_loop(self):
         """

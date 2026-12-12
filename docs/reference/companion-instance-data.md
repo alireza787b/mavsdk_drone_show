@@ -230,8 +230,13 @@ mission/SITL acceptance remain in the release work order.
 caller's asyncio lifecycle. Entering starts identity-only presence without
 constructing fleet readers. `refresh()` performs one bounded fetch;
 `poll(stop, interval=…)` reuses it on the caller's existing loop and cadence.
-Only one polling task is allowed, and close cancels/awaits it before releasing
-storage. No new daemon or operator setting is introduced.
+Only one polling task is allowed. Close serializes overlapping callers and
+cancels/awaits that task. It then joins the actual heartbeat worker off the
+asyncio loop, draining cancellation before releasing the pull/cache owner.
+A slow observation or HTTP request cannot leave an old sender running after
+managed storage ownership transfers. The sender's bounded legacy stop reports
+whether it stopped; managed cleanup requests a completed join. No new daemon
+or operator setting is introduced.
 
 `configuration()` returns no record while unassigned. Once selected data is
 available, it constructs one `DroneConfig` and hands it to the same heartbeat
