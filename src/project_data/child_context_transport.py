@@ -32,6 +32,24 @@ def resolve_mission_context():
     return load_standalone_inputs(Path(__file__).resolve().parents[2])
 
 
+def resolve_paired_mission_context(input_name, discard_input, *, environ=None):
+    """A supervised mission needs its projection and mission-specific input together."""
+    environment = os.environ if environ is None else environ
+    project = PROJECT_CONTEXT_FD_ENV in environment
+    mission = input_name in environment
+    if project or mission:
+        try:
+            context = consume_child_context(environ=environment)
+            if not (project and mission):
+                raise ValueError('Incomplete supervised mission descriptor handoff')
+            return context, True
+        except BaseException:
+            discard_input(environ=environment)
+            raise
+    from .standalone_inputs import load_standalone_inputs
+    return load_standalone_inputs(Path(__file__).resolve().parents[2]), False
+
+
 def prepare_child_context(context):
     if not isinstance(context, SelectedNativeContext):
         raise ValueError("Expected selected native inputs")

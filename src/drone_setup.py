@@ -48,6 +48,7 @@ from src.gcs_api_routes import (
 from src.gcs_auth_client import gcs_auth_headers
 from src.project_data.native_context import SelectedNativeContext
 from src.project_data.child_context_transport import PROJECT_CONTEXT_FD_ENV, prepare_child_context
+from src.quickscout_inputs import QUICKSCOUT_INPUT_ENV, prepare_quickscout_input
 from src.project_data.mission_input_transport import (
     MISSION_INPUT_FD_ENV, encode_mission_fd, mission_asset_role, prepare_mission_descriptor,
 )
@@ -1097,6 +1098,7 @@ class DroneSetup:
                 child_env = os.environ.copy()
                 child_env.pop(PROJECT_CONTEXT_FD_ENV, None)
                 child_env.pop(MISSION_INPUT_FD_ENV, None)
+                child_env.pop(QUICKSCOUT_INPUT_ENV, None)
                 child_env.pop("MDS_BORROW_MAVSDK_SERVER", None)
                 child_env.pop(INDEPENDENT_TAKEOFF_ENV, None)
                 child_env.pop(TAKEOFF_CONTEXT_FD_ENV, None)
@@ -1151,7 +1153,7 @@ class DroneSetup:
                 if isinstance(native_context, SelectedNativeContext):
                     if native_context.hw_id != self.drone_config.hw_id:
                         raise ValueError("A peer observation cannot launch local missions")
-                    if script_name not in {"actions.py", "smart_swarm.py", "drone_show.py"}:
+                    if script_name not in {"actions.py", "smart_swarm.py", "drone_show.py", "quickscout_mission.py"}:
                         raise ValueError("Managed inputs/assets are not integrated for this mission executor")
                     project_context = prepare_child_context(native_context)
                     child_env[PROJECT_CONTEXT_FD_ENV] = str(project_context.fileno())
@@ -1162,6 +1164,10 @@ class DroneSetup:
                             raise ValueError('Show executor does not match the accepted mission')
                         mission_input = prepare_mission_descriptor(native_context, role)
                         child_env[MISSION_INPUT_FD_ENV] = encode_mission_fd(mission_input)
+                        process_kwargs['pass_fds'] += (mission_input.stream.fileno(),)
+                    elif script_name == 'quickscout_mission.py':
+                        mission_input = prepare_quickscout_input(self.drone_config, command_id)
+                        child_env[QUICKSCOUT_INPUT_ENV] = mission_input.encode()
                         process_kwargs['pass_fds'] += (mission_input.stream.fileno(),)
                 process, launch_cancelled = await self._spawn_mission_process(command, process_kwargs)
                 if process is None and launch_cancelled is not None:
@@ -2713,8 +2719,11 @@ class DroneSetup:
         self.drone_config.state = State.MISSION_EXECUTING.value
         self.drone_config.trigger_time = 0
 
-        args = ["--waypoints-file", waypoints_file, "--mission-id", mission_id,
+        args = ["--waypoints-file", waypoints_file, f"--mission-id={mission_id}",
                 "--hw-id", hw_id, "--return-behavior", return_behavior]
+        command_id = self._normalize_command_id(getattr(self.drone_config, 'current_command_id', None))
+        if command_id:
+            args.append(f'--command-id={command_id}')
         logger.info(f"Starting QuickScout mission {mission_id}")
         return await self.execute_mission_script("quickscout_mission.py", args)
 

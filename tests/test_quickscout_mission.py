@@ -266,6 +266,7 @@ async def test_monitor_active_mission_finishes_without_progress_callbacks(monkey
 
 def test_progress_report_contains_metrics_only_and_checks_http_acceptance(monkeypatch):
     response = MagicMock()
+    response.status_code = 200
     post = MagicMock(return_value=response)
     monkeypatch.setattr(qsm.requests, "post", post)
     monkeypatch.setattr(
@@ -292,6 +293,8 @@ def test_progress_report_contains_metrics_only_and_checks_http_acceptance(monkey
             "distance_covered_m": 12.5,
         },
         headers={"Authorization": "Bearer configured-token"},
+        auth=qsm.preserve_machine_auth,
+        allow_redirects=False,
         timeout=2,
     )
     response.raise_for_status.assert_called_once_with()

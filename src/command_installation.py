@@ -10,6 +10,7 @@ verified.
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import stat
 import tempfile
@@ -113,6 +114,8 @@ class StagedJsonArtifact:
     backup_path: Optional[Path] = None
     target_existed: bool = False
     installed: bool = False
+    sha256: Optional[str] = None
+    size_bytes: Optional[int] = None
 
     def commit(self) -> None:
         """Publish this artifact atomically, preserving the prior file."""
@@ -203,6 +206,7 @@ def stage_json_artifact(*, target: Path, payload: Any, purpose: str) -> StagedJs
         ensure_ascii=False,
         allow_nan=False,
     ) + "\n"
+    encoded = serialized.encode('utf-8')
 
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -218,15 +222,17 @@ def stage_json_artifact(*, target: Path, payload: Any, purpose: str) -> StagedJs
         )
         staged_path = Path(raw_path)
         os.fchmod(file_descriptor, 0o600)
-        with os.fdopen(file_descriptor, "w", encoding="utf-8") as handle:
+        with os.fdopen(file_descriptor, "wb") as handle:
             file_descriptor = None
-            handle.write(serialized)
+            handle.write(encoded)
             handle.flush()
             os.fsync(handle.fileno())
         return StagedJsonArtifact(
             target=target,
             staged_path=staged_path,
             purpose=purpose,
+            sha256=hashlib.sha256(encoded).hexdigest(),
+            size_bytes=len(encoded),
         )
     except BaseException:
         if file_descriptor is not None:

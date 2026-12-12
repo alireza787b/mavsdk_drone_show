@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Bind managed QuickScout input to the exact command-installed bytes and existing
+  node identity through readonly exec transport. Validate waypoints before SDK
+  entry, preserve command rollback/cancellation and legacy standalone behavior,
+  and attribute progress through the installed station URL without redirects.
+
 - Keep installed Hover data in a per-mode catalog selection and the existing
   external object store. Fresh initialization validates and seeds the release
   fixture; existing stations use reviewed import and rollback. Include reviewed

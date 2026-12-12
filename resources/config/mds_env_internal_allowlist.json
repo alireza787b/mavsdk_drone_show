@@ -831,6 +831,12 @@
       "domain": "runtime",
       "scope": "test",
       "reason": "Earlier software snapshot used by the isolated enrollment storage compatibility test."
+    },
+    {
+      "name": "MDS_QUICKSCOUT_INPUT_FD",
+      "domain": "runtime",
+      "scope": "process",
+      "reason": "Command-bound readonly QuickScout input descriptor metadata; private launcher transport, not an operator setting."
     }
   ]
 }

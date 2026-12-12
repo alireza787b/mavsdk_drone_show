@@ -43,6 +43,8 @@ def _build_communicator(tmp_path: Path, monkeypatch, *, config_type=FailOnceConf
         update_branch="old-branch",
         quickscout_mission_id="old-mission",
         quickscout_waypoints_file="/old/quickscout.json",
+        quickscout_waypoints_sha256='a' * 64,
+        quickscout_waypoints_size=100,
         quickscout_return_behavior="hold",
         precision_move_request_file="/old/precision.json",
         auto_global_origin=True,
@@ -71,6 +73,8 @@ def _command_snapshot(config):
         "update_branch",
         "quickscout_mission_id",
         "quickscout_waypoints_file",
+        "quickscout_waypoints_sha256",
+        "quickscout_waypoints_size",
         "quickscout_return_behavior",
         "precision_move_request_file",
         "auto_global_origin",
@@ -292,6 +296,9 @@ def test_successful_quickscout_install_returns_typed_proof_and_private_artifact(
     ]
     assert stat.S_IMODE(artifact.stat().st_mode) == 0o600
     assert config.quickscout_waypoints_file == str(artifact)
+    import hashlib
+    assert config.quickscout_waypoints_sha256 == hashlib.sha256(artifact.read_bytes()).hexdigest()
+    assert config.quickscout_waypoints_size == artifact.stat().st_size
     assert config.current_command_id == "quickscout-command"
     assert config.precision_move_request_file is None
     assert config.update_branch is None

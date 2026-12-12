@@ -34,21 +34,8 @@ def discard_mission_descriptor(*, environ=None):
 
 
 def resolve_show_context(*, environ=None):
-    from .child_context_transport import PROJECT_CONTEXT_FD_ENV, consume_child_context
-    environment = os.environ if environ is None else environ
-    project = PROJECT_CONTEXT_FD_ENV in environment
-    mission = MISSION_INPUT_FD_ENV in environment
-    if project or mission:
-        try:
-            context = consume_child_context(environ=environment)
-            if not (project and mission):
-                raise ValueError('Incomplete supervised mission descriptor handoff')
-            return context, True
-        except BaseException:
-            discard_mission_descriptor(environ=environment)
-            raise
-    from .standalone_inputs import load_standalone_inputs
-    return load_standalone_inputs(Path(__file__).resolve().parents[2]), False
+    from .child_context_transport import resolve_paired_mission_context
+    return resolve_paired_mission_context(MISSION_INPUT_FD_ENV, discard_mission_descriptor, environ=environ)
 
 
 def mission_asset_role(mission_type):
@@ -57,7 +44,7 @@ def mission_asset_role(mission_type):
     return roles.get(mission_type) if type(mission_type) is int else None
 
 
-def _require_identity(context):
+def require_mission_identity(context):
     if not isinstance(context, SelectedNativeContext):
         raise ValueError('Expected managed mission context')
     require_installed_identity(EndpointIdentity(node_uuid=context._projection.device_uuid,
@@ -116,16 +103,16 @@ class MissionInput:
             self.stream.seek(0)
 
     def require_identity(self):
-        _require_identity(self.context)
+        require_mission_identity(self.context)
 
 
 def open_selected_mission_input(context, role):
-    _require_identity(context)
+    require_mission_identity(context)
     paths = ProjectPaths.resolve(code_root=Path(__file__).resolve().parents[2], mode=context.mode)
     store = AssetStore(paths.assets, create=False)
     stream = context.open_mission_asset(store, role)
     try:
-        _require_identity(context)
+        require_mission_identity(context)
         return MissionInput(context, role, stream)
     except BaseException:
         stream.close()
@@ -134,7 +121,7 @@ def open_selected_mission_input(context, role):
 
 def prepare_mission_descriptor(context, role):
     """Keep supervisor control responsive; the child hashes this exact handle before use."""
-    _require_identity(context)
+    require_mission_identity(context)
     expected = context.mission_asset(role)
     if expected is None:
         raise ValueError('Managed mission assets are unavailable for this role')
@@ -163,7 +150,7 @@ def consume_mission_input(context, role, *, environ=None, require_descriptor=Fal
         raise ValueError('Invalid inherited mission input')
     descriptor, stream = payload['fd'], None
     try:
-        _require_identity(context)
+        require_mission_identity(context)
         if payload['role'] != role:
             raise ValueError('Inherited mission input differs from the requested mission role')
         expected = context.mission_asset(role)
@@ -186,7 +173,7 @@ def consume_mission_input(context, role, *, environ=None, require_descriptor=Fal
                 or (before.st_mtime_ns, before.st_ctime_ns, before.st_size) != (
                     after.st_mtime_ns, after.st_ctime_ns, after.st_size)):
             raise ValueError('Inherited mission bytes differ from selected input')
-        _require_identity(context)
+        require_mission_identity(context)
         stream.seek(0)
         return MissionInput(context, role, stream)
     except BaseException:

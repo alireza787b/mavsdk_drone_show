@@ -12,6 +12,7 @@ Usage:
 
 import os
 import sys
+from urllib.parse import quote
 import json
 import time
 import asyncio
@@ -33,13 +34,20 @@ except ModuleNotFoundError:  # pragma: no cover - exercised in lightweight envs 
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'src'))
 from drone_api_routes import DRONE_NAVIGATION_HOME_ROUTE
-from gcs_auth_client import gcs_auth_headers
+from src.gcs_auth_client import gcs_auth_headers, gcs_api_url, preserve_machine_auth
 from params import Params
 from led_controller import LEDController
 from mds_logging import get_logger
 from mission_startup import MissionNavigationUnavailable, arm_with_px4, report_mission_startup_failure
 
 logger = get_logger("quickscout")
+from src.quickscout_inputs import (
+    QUICKSCOUT_INPUT_ENV, consume_quickscout_input, discard_quickscout_input, resolve_quickscout_context,
+)
+from src.project_data.mission_input_transport import require_mission_identity
+
+NATIVE_CONTEXT, SUPERVISED_INPUT = resolve_quickscout_context()
+_WAYPOINT_DEFAULTS = {'alt_msl': 50.0, 'speed_ms': 5.0, 'camera_interval_s': 2.0}
 
 
 def check_mavsdk_server_running(port):
@@ -385,6 +393,7 @@ def parse_args():
                         choices=['return_home', 'land_current', 'hold_position'],
                         help='End-of-mission behavior')
     parser.add_argument('--gcs-url', default=None, help='GCS server URL for progress reports')
+    parser.add_argument('--command-id', default=None, help='Accepted MDS command identity')
     return parser.parse_args()
 
 
@@ -401,6 +410,38 @@ def coerce_optional_float(value, default):
     return float(value)
 
 
+def validate_waypoints(points):
+    """Apply existing numeric conversions/defaults before managed runtime startup."""
+    result, camera_running = [], False
+    for index, point in enumerate(points):
+        try:
+            normalized = dict(point)
+            for key, bound in (('lat', 90), ('lng', 180)):
+                value = float(point[key])
+                if not math.isfinite(value) or not -bound <= value <= bound:
+                    raise ValueError(f'Invalid {key}')
+                normalized[key] = value
+            survey = point.get('is_survey_leg', True)
+            for key, default in _WAYPOINT_DEFAULTS.items():
+                if key == 'camera_interval_s' and not (survey and not camera_running):
+                    continue
+                value = coerce_optional_float(point.get(key), default)
+                if not math.isfinite(value):
+                    raise ValueError(f'Invalid {key}')
+                if point.get(key) is not None:
+                    normalized[key] = value
+            if point.get('yaw_deg') is not None:
+                value = float(point['yaw_deg'])
+                if not math.isfinite(value):
+                    raise ValueError('Invalid yaw_deg')
+                normalized['yaw_deg'] = value
+            camera_running = bool(survey)
+            result.append(normalized)
+        except (KeyError, TypeError, ValueError, OverflowError) as error:
+            raise ValueError(f'Invalid QuickScout waypoint {index + 1}: {error}') from error
+    return result
+
+
 def report_progress(gcs_url, mission_id, hw_id, waypoint_index, total_waypoints, distance_m=0):
     """Report progress to GCS server from a worker thread (best effort)."""
     if not gcs_url:
@@ -413,13 +454,15 @@ def report_progress(gcs_url, mission_id, hw_id, waypoint_index, total_waypoints,
             'distance_covered_m': distance_m,
         }
         response = requests.post(
-            f"{gcs_url}/api/sar/mission/{mission_id}/progress",
+            f"{gcs_url}/api/sar/mission/{quote(str(mission_id), safe='')}/progress",
             json=data,
             headers=gcs_auth_headers(),
+            auth=preserve_machine_auth,
+            allow_redirects=False,
             timeout=2,
         )
         response.raise_for_status()
-        return True
+        return 200 <= response.status_code < 300
     except Exception as exc:
         logger.warning(
             "QuickScout progress report was not accepted for mission=%s hw_id=%s: %s",
@@ -431,6 +474,28 @@ def report_progress(gcs_url, mission_id, hw_id, waypoint_index, total_waypoints,
 
 
 async def run_mission(args):
+    try:
+        if NATIVE_CONTEXT is None:
+            if SUPERVISED_INPUT or QUICKSCOUT_INPUT_ENV in os.environ:
+                raise ValueError('Incomplete supervised QuickScout input')
+            return await _run_mission(args)
+        if not SUPERVISED_INPUT:
+            raise ValueError('Managed QuickScout requires its supervised accepted command input')
+        points = validate_waypoints(consume_quickscout_input(NATIVE_CONTEXT, args))
+        station = gcs_api_url('/').rstrip('/')
+        if args.gcs_url and args.gcs_url.rstrip('/') != station:
+            raise ValueError('QuickScout progress endpoint differs from the installed station')
+        from copy import copy
+        admitted = copy(args)
+        admitted.gcs_url = station
+        require_mission_identity(NATIVE_CONTEXT)
+        return await _run_mission(admitted, _managed_waypoints=points)
+    finally:
+        if QUICKSCOUT_INPUT_ENV in os.environ:
+            discard_quickscout_input()
+
+
+async def _run_mission(args, *, _managed_waypoints=None):
     """Main mission execution."""
     led = None
     mavsdk_server = None
@@ -443,7 +508,7 @@ async def run_mission(args):
         led.set_color(0, 0, 255)  # Blue: initializing
 
     logger.info(f"Loading waypoints from {args.waypoints_file}")
-    waypoints = load_waypoints(args.waypoints_file)
+    waypoints = _managed_waypoints if _managed_waypoints is not None else load_waypoints(args.waypoints_file)
     total_waypoints = len(waypoints)
     logger.info(f"Loaded {total_waypoints} waypoints for mission {args.mission_id}")
 
@@ -453,9 +518,7 @@ async def run_mission(args):
 
     gcs_url = args.gcs_url
     if not gcs_url:
-        gcs_ip = os.environ.get('GCS_IP', '127.0.0.1')
-        gcs_port = getattr(Params, 'gcs_port', 5000)
-        gcs_url = f"http://{gcs_ip}:{gcs_port}"
+        gcs_url = gcs_api_url('/').rstrip('/')
 
     grpc_port = getattr(Params, 'DEFAULT_GRPC_PORT', 50040)
     connect_timeout = max(float(getattr(Params, 'LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC', 5.0)), 10.0)
@@ -508,9 +571,9 @@ async def run_mission(args):
         for i, wp in enumerate(waypoints):
             lat = wp['lat']
             lng = wp['lng']
-            alt_msl = coerce_optional_float(wp.get('alt_msl', 50.0), 50.0)
+            alt_msl = coerce_optional_float(wp.get('alt_msl'), _WAYPOINT_DEFAULTS['alt_msl'])
             is_survey = wp.get('is_survey_leg', True)
-            speed = coerce_optional_float(wp.get('speed_ms', 5.0), 5.0)
+            speed = coerce_optional_float(wp.get('speed_ms'), _WAYPOINT_DEFAULTS['speed_ms'])
             yaw = coerce_optional_float(wp.get('yaw_deg'), float('nan'))
 
             relative_alt = alt_msl - home_alt_msl
@@ -525,7 +588,7 @@ async def run_mission(args):
                 camera_running = False
 
             camera_interval = (
-                coerce_optional_float(wp.get('camera_interval_s', 2.0), 2.0)
+                coerce_optional_float(wp.get('camera_interval_s'), _WAYPOINT_DEFAULTS['camera_interval_s'])
                 if camera_action == MissionItem.CameraAction.START_PHOTO_INTERVAL
                 else float('nan')
             )

@@ -318,6 +318,36 @@ These are local reader boundaries, not flight qualification or automatic service
 activation. Swarm Trajectory sources, QuickScout, normal Save/enrollment
 publication and default managed startup remain pending.
 
+## QuickScout command inputs
+
+QuickScout waypoints remain owned by the existing reversible command installer.
+The installer records the exact staged UTF-8 bytes' full SHA-256 and length in
+the same native state transaction as the file, mission and command IDs. The
+shorter semantic hash in the filename is only a collision-resistant basename;
+it is not the input's verified digest. Failed installation restores both the
+previous bytes and fields. Another command family clears the QuickScout pin.
+
+Managed launch appends a readonly file descriptor beside the existing private
+fleet context, using the established exec/session and cancellation owner. The
+supervisor checks metadata without hashing on the control loop. The child binds
+node UUID/HW/mode, command ID, mission ID and return behavior; hashes bounded
+actual bytes, parses the waypoint array and checks required coordinates and
+existing numeric conversions/defaults before SDK entry. Every owned descriptor
+closes on acceptance or failure. Closed standard descriptors are promoted above
+FD 2, as with the private projection transport. A partial handoff cannot fall
+back to a pathname. An inherited fleet selection alone does not authenticate
+an unrelated standalone command file. Unpaired explicit standalone use retains
+its existing workflow.
+
+Progress uses the installed GCS endpoint, including HTTPS, port and proxy prefix;
+local telemetry stays on the loopback navigation API. Managed explicit endpoints
+must match the installed destination. Identifiers remain data in URL components
+and CLI arguments. Machine headers retain their installed owner, redirects are
+disabled, and only 2xx responses count as accepted progress. A progress response
+never establishes execution, pilot release or permission to replay a command.
+These boundaries are local input/reporting acceptance; final managed startup
+and end-to-end mission qualification remain in the release work order.
+
 ## Remaining integration
 
 ### Implemented receiver delivery boundary

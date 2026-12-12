@@ -504,6 +504,8 @@ class DroneCommunicator:
                 ("ground_test_request_file", None),
                 ("quickscout_mission_id", None),
                 ("quickscout_waypoints_file", None),
+                ("quickscout_waypoints_sha256", None),
+                ("quickscout_waypoints_size", None),
                 ("quickscout_return_behavior", None),
                 ("precision_move_request_file", None),
                 ("smart_swarm_request", command_data.get("smart_swarm")),
@@ -571,17 +573,16 @@ class DroneCommunicator:
                     waypoints,
                     normalized_command_id or mission_id,
                 )
-                artifacts.append(
-                    stage_json_artifact(
-                        target=target,
-                        payload=waypoints,
-                        purpose="QuickScout waypoints",
-                    )
+                waypoints_artifact = stage_json_artifact(
+                    target=target, payload=waypoints, purpose="QuickScout waypoints",
                 )
+                artifacts.append(waypoints_artifact)
                 updates.extend(
                     [
                         ("quickscout_mission_id", mission_id),
                         ("quickscout_waypoints_file", str(target)),
+                        ("quickscout_waypoints_sha256", waypoints_artifact.sha256),
+                        ("quickscout_waypoints_size", waypoints_artifact.size_bytes),
                         ("quickscout_return_behavior", return_behavior),
                     ]
                 )

@@ -85,6 +85,8 @@ class DroneState:
         self.ground_test_request_file: Optional[str] = None
         self.quickscout_mission_id: Optional[str] = None
         self.quickscout_waypoints_file: Optional[str] = None
+        self.quickscout_waypoints_sha256: Optional[str] = None
+        self.quickscout_waypoints_size: Optional[int] = None
         self.quickscout_return_behavior: Optional[str] = None
         self.precision_move_request_file: Optional[str] = None
         self.smart_swarm_request: Optional[Dict[str, Any]] = None

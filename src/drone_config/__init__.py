@@ -267,6 +267,22 @@ class DroneConfig:
         self._state.quickscout_waypoints_file = value
 
     @property
+    def quickscout_waypoints_sha256(self) -> Optional[str]:
+        return self._state.quickscout_waypoints_sha256
+
+    @quickscout_waypoints_sha256.setter
+    def quickscout_waypoints_sha256(self, value: Optional[str]):
+        self._state.quickscout_waypoints_sha256 = value
+
+    @property
+    def quickscout_waypoints_size(self) -> Optional[int]:
+        return self._state.quickscout_waypoints_size
+
+    @quickscout_waypoints_size.setter
+    def quickscout_waypoints_size(self, value: Optional[int]):
+        self._state.quickscout_waypoints_size = value
+
+    @property
     def quickscout_return_behavior(self) -> Optional[str]:
         return self._state.quickscout_return_behavior
 
