@@ -51,6 +51,8 @@ Select a detected aircraft to see its silhouette and slot. **Suggested slot** co
 
 On a SQLite station, **Enroll aircraft** and **Recover aircraft** save the fleet change and its decision receipt together. If the reply is interrupted, choose **Check save**. You can reload the same browser tab first. A recorded decision opens the aircraft for review. If the station has no receipt, **Retry save** repeats the original decision when the aircraft and reviewed settings still match. **Review aircraft** opens the current setup. Closing the tab ends browser-side recovery. An older or file-backed station requires checking the roster manually after an interrupted reply.
 
+After reinstalling a companion, review its new UUID and control address and choose **Recover aircraft** for the existing hardware ID. The recovered companion keeps the station slot. The previous enrollment appears as **Superseded** in the same runtime mode. Settings staged for the old UUID stay with that identity. Review and stage the preset for the recovered companion before sending it.
+
 The registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)
 
 ## Export or restore

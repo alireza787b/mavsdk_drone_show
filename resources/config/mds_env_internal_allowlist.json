@@ -41,6 +41,12 @@
   ],
   "keys": [
     {
+      "name": "MDS_MAVSDK_PROBE_USER",
+      "domain": "runtime",
+      "scope": "process",
+      "reason": "Initializer-to-child identity for the bounded SDK CLI probe; derived from the runtime account, never persisted or edited through Settings."
+    },
+    {
       "name": "MDS_INDEPENDENT_TAKEOFF",
       "domain": "commands",
       "scope": "process",

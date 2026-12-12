@@ -9,7 +9,9 @@ from uuid import UUID, uuid4
 import pytest
 
 from fleet_candidates import FleetCandidateConflictError, FleetCandidateRegistry
-from schemas import FleetCandidateAcceptRequest, FleetCandidateAnnounceRequest, FleetCandidateRecoverRequest
+from schemas import (
+    FleetCandidateAcceptRequest, FleetCandidateAnnounceRequest, FleetCandidateRecoverRequest, FleetCandidateState,
+)
 from src.project_data.active_station import ActiveStationStore, build_staged_database
 
 
@@ -71,7 +73,7 @@ def _disk(store, registry):
     return store.read_pair(), registry.state_path.read_bytes(), registry.events_path.read_bytes()
 
 
-def _crash(root, action, phase, key):
+def _crash(root, action, phase, key, candidate):
     store, registry = _open(root)
 
     def stop(*args):
@@ -96,13 +98,13 @@ def _crash(root, action, phase, key):
         registry._deliver_event_locked = partial_event
     elif phase == 'after_event':
         store.finish_receipt = stop
-    _submit(store, registry, action, _request(action, key))
+    _submit(store, registry, action, _request(action, key), candidate)
     if phase == 'lost_reply':
         stop()
 
 
-def _terminate_writer(root, action, phase, key=KEY):
-    writer = multiprocessing.get_context('fork').Process(target=_crash, args=(root, action, phase, key))
+def _terminate_writer(root, action, phase, key=KEY, candidate=CANDIDATE):
+    writer = multiprocessing.get_context('fork').Process(target=_crash, args=(root, action, phase, key, candidate))
     writer.start()
     writer.join(10)
     if writer.is_alive():
@@ -186,6 +188,42 @@ def test_recover_a_b_a_distinguishes_replay_from_new_decision(tmp_path):
     assert 'candidate.announced' in [e['event_type'] for e in events]
     assert 'historic' in [e['event_type'] for e in events]
     assert [e['event_type'] for e in events if e['event_type'] == 'candidate.recovered'] == ['candidate.recovered'] * 3
+
+
+@pytest.mark.parametrize('phase', ['before_commit', 'after_commit', 'torn_event', 'after_event', 'lost_reply'])
+def test_reinstalled_receiver_owns_slot_after_recovery_and_retry(tmp_path, phase):
+    store, registry = _seed(tmp_path, 'accept')
+    load = lambda: store.read('fleet')
+    original = _announce(store, registry, 12, 'original')
+    original_request = _request('recover', uuid4(), ip='192.0.2.12')
+    historical = _submit(store, registry, 'recover', original_request, original.candidate_id)
+    for state in (FleetCandidateState.IGNORED, FleetCandidateState.REJECTED):
+        inactive = _announce(store, registry, 12, state.value)
+        registry.update_candidate_state(inactive.candidate_id, new_state=state, load_config=load)
+    replacement = _announce(store, registry, 12, 'reinstalled')
+    before = _disk(store, registry)
+    _terminate_writer(tmp_path, 'recover', phase, candidate=replacement.candidate_id)
+    store, registry = _open(tmp_path)
+    if phase == 'before_commit':
+        assert _disk(store, registry) == before
+    recovered, _ = _submit(store, registry, 'recover', _request('recover'), replacement.candidate_id)
+    durable = _disk(store, registry)
+    assert _submit(store, registry, 'recover', original_request, original.candidate_id) == historical
+    assert _disk(store, registry) == durable
+    with registry.enrolled_receiver('12', runtime_mode='sitl', load_config=load) as (receiver, row):
+        assert receiver.node_uuid == recovered.node_uuid == 'reinstalled'
+        assert receiver.heartbeat_status == 'unknown'
+        assert row == _expected_fleet('recover')[0]
+    assert store.read_pair() == (_expected_fleet('recover'), FORMATION)
+    assert not store.pending_receipts()
+    events = [json.loads(line) for line in durable[2][len(before[2]):].splitlines()]
+    assert [entry['event_type'] for entry in events] == ['candidate.recovered']
+    assert events[0]['superseded_candidate_ids'] == [original.candidate_id]
+    assert _announce(store, registry, 12, 'original').registration_state == FleetCandidateState.SUPERSEDED
+    for state in (FleetCandidateState.IGNORED, FleetCandidateState.REJECTED):
+        assert registry.get_candidate(f'sitl:{state.value}', load_config=load).registration_state == state
+    with pytest.raises(FleetCandidateConflictError, match='superseded'):
+        _submit(store, registry, 'recover', _request('recover', uuid4()), original.candidate_id)
 
 
 @pytest.mark.parametrize('collision', ['payload', 'action', 'candidate'])

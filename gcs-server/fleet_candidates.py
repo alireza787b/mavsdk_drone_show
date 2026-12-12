@@ -305,15 +305,26 @@ class FleetCandidateRegistry:
             return
         for receipt_id, receipt in store.pending_receipts().items():
             candidate = FleetCandidateRecord.model_validate(receipt["event"]["payload"])
-            current = self._candidates.get(candidate.candidate_id)
-            resolved = candidate.model_dump(mode="json", exclude=_LIVE_ENDPOINT_FIELDS)
-            if current != resolved and current != receipt["previous_candidate"]:
-                raise FleetCandidateConflictError("Fleet candidate changed before enrollment history was saved")
-            self._store_candidate_locked(candidate)
-            self._persist_state_locked()
+            self._project_decision_locked(receipt["previous_candidate"], candidate, receipt.get("previously_accepted", []))
             self._deliver_event_locked(receipt)
             store.finish_receipt(receipt_id)
         self._delivery_pending = False
+
+    def _project_decision_locked(self, previous, candidate, previously_accepted):
+        changes = [(previous, candidate.model_dump(mode="json", exclude=_LIVE_ENDPOINT_FIELDS))]
+        for old in previously_accepted:
+            changes.append((old, {**old, "registration_state": FleetCandidateState.SUPERSEDED.value}))
+        # SQLite delivery can restart before or after the registry save. Check all rows before changing any.
+        for before, after in changes:
+            if self._candidates.get(after["candidate_id"]) not in (before, after):
+                raise FleetCandidateConflictError("Fleet candidate changed before enrollment history was saved")
+        self._candidates.update((after["candidate_id"], after) for _, after in changes)
+        self._persist_state_locked()
+
+    @staticmethod
+    def _require_current_candidate(record):
+        if record.get("registration_state") == FleetCandidateState.SUPERSEDED.value:
+            raise FleetCandidateConflictError("This candidate was superseded. Review the current aircraft.")
 
     def _decision_subject_locked(self, candidate_id):
         record = self._require_candidate_locked(candidate_id)
@@ -354,23 +365,31 @@ class FleetCandidateRegistry:
                     receipt_id = f"{action}:{uuid.uuid4()}"
                 if store is not None and previous.get("runtime_mode") != store.mode:
                     raise FleetCandidateConflictError("Select an aircraft from the active station mode")
-                if previous.get("registration_state") == FleetCandidateState.SUPERSEDED.value:
-                    raise FleetCandidateConflictError("This candidate was superseded. Review the current aircraft.")
+                self._require_current_candidate(previous)
                 fleet = store.read("fleet") if store is not None else list(load_config())
                 candidate, warnings, fleet = plan(dict(previous), request, fleet, validate_and_process_config)
+                displaced = [] if accepting else [
+                    other for other in self._other_candidates_locked(previous)
+                    if other.get("hw_id") == candidate.hw_id
+                    and other.get("registration_state") == FleetCandidateState.ACCEPTED
+                ]
+                if displaced and not candidate.node_uuid:
+                    raise FleetCandidateConflictError("Recovery of an enrolled receiver requires a companion UUID.")
+                affected = {"superseded_candidate_ids": [old["candidate_id"] for old in displaced]} if displaced else {}
                 if store is None:
                     save_config(fleet)
-                    self._store_candidate_locked(candidate)
-                    self._persist_state_locked()
-                    self._append_event_locked(event_type, candidate_id, candidate.model_dump(mode="json"))
+                    self._project_decision_locked(previous, candidate, displaced)
+                    self._append_event_locked(event_type, candidate_id, candidate.model_dump(mode="json"), **affected)
                 else:
                     store.write("fleet", fleet)
                     self._stage_decision_locked(receipt_id, event_type, previous, candidate, request, warnings,
-                                                operation=action, candidate_id=candidate_id)
+                                                operation=action, candidate_id=candidate_id,
+                                                previously_accepted=displaced, event_details=affected)
             self._deliver_receipts_locked()
             return candidate, warnings, False
 
-    def _stage_decision_locked(self, receipt_id, event_type, previous, candidate, request, warnings, **metadata):
+    def _stage_decision_locked(self, receipt_id, event_type, previous, candidate, request, warnings,
+                               *, event_details=None, **metadata):
         offset, separator = self._event_position()
         # An exception at COMMIT may hide the outcome. Recheck the outbox before the next registry operation.
         self._delivery_pending = True
@@ -378,7 +397,7 @@ class FleetCandidateRegistry:
             **metadata, "request": request.model_dump(mode="json"), "warnings": warnings,
             "previous_candidate": previous, "event_offset": offset, "separator": separator,
             "event": {"timestamp": _now_ms(), "candidate_id": candidate.candidate_id, "event_type": event_type,
-                      "payload": candidate.model_dump(mode="json")},
+                      "payload": candidate.model_dump(mode="json"), **(event_details or {})},
         })
 
     @contextmanager
@@ -387,12 +406,13 @@ class FleetCandidateRegistry:
             self._deliver_receipts_locked()
             yield
 
-    def _append_event_locked(self, event_type: str, candidate_id: str, payload: dict[str, Any]) -> None:
+    def _append_event_locked(self, event_type: str, candidate_id: str, payload: dict[str, Any], **details) -> None:
         event = {
             "timestamp": _now_ms(),
             "event_type": event_type,
             "candidate_id": candidate_id,
             "payload": payload,
+            **details,
         }
         with self._open_events_for_append() as stream:
             # Preserve an older journal ending without a newline.
@@ -958,6 +978,7 @@ class FleetCandidateRegistry:
                         return FleetCandidateRecord.model_validate(receipt["event"]["payload"]), receipt["warnings"]
                     fleet = store.read("fleet")
                     load_swarm = partial(store.read, "swarm")
+                self._require_current_candidate(previous)
                 fleet, swarm, candidate, warnings = self._plan_replacement_locked(
                     dict(previous), request, fleet, load_swarm, validate_and_process_config,
                 )
@@ -1143,6 +1164,7 @@ class FleetCandidateRegistry:
     ) -> FleetCandidateRecord:
         with self._reconciled():
             record = self._require_candidate_locked(candidate_id)
+            self._require_current_candidate(record)
             record["registration_state"] = new_state.value
             record["conflict_reasons"] = []
             if reason:

@@ -397,6 +397,45 @@ def _announce_interface_heartbeat(registry, heartbeat, load_config):
     ), load_config=load_config)
 
 
+def test_file_backed_recovery_only_retires_the_previous_slot_in_its_mode(tmp_path, monkeypatch):
+    registry = FleetCandidateRegistry(tmp_path / "candidates.json", tmp_path / "events.jsonl")
+    now = 1_800_000_000_000
+    monkeypatch.setattr(fleet_candidates, "_now_ms", lambda: now)
+    rows = [{"hw_id": 101, "pos_id": 1, "ip": "192.168.1.101"},
+            {"hw_id": 102, "pos_id": 2, "ip": "192.168.1.102"}]
+    load = lambda: rows
+    def save(updated):
+        rows[:] = updated
+
+    callbacks = dict(load_config=load, save_config=save, validate_and_process_config=_validate_stub)
+    for mode, hw, node in (("sitl", "101", "simulation"), ("real", "102", "neighbor"),
+                           ("real", "101", "original"), ("real", "101", "reinstalled")):
+        announced = registry.announce_candidate(FleetCandidateAnnounceRequest(
+            runtime_mode=mode, hw_id=hw, node_uuid=node,
+        ), load_config=load)
+        registry.recover_candidate(announced.candidate_id, FleetCandidateRecoverRequest(), **callbacks)
+    registry = FleetCandidateRegistry(registry.state_path, registry.events_path)
+    heartbeat = _interface_heartbeat(now, node="original")
+    seen = registry.observe_heartbeat(heartbeat, load_config=load)
+    assert seen.node_uuid == "original" and seen.registration_state == FleetCandidateState.SUPERSEDED
+    for mode, hw, node in (("sitl", "101", "simulation"), ("real", "102", "neighbor"),
+                           ("real", "101", "reinstalled")):
+        with registry.enrolled_receiver(hw, runtime_mode=mode, load_config=load) as (active, row):
+            assert active.node_uuid == node and str(row["hw_id"]) == hw
+            assert active.last_heartbeat is None
+    with pytest.raises(FleetCandidateConflictError, match="superseded"):
+        registry.update_candidate_state(seen.candidate_id, new_state=FleetCandidateState.IGNORED, load_config=load)
+    with pytest.raises(FleetCandidateConflictError, match="superseded"):
+        registry.replace_candidate(seen.candidate_id, FleetCandidateReplaceRequest(target_hw_id=102), **callbacks,
+                                   load_swarm=lambda: [], save_swarm=lambda _: pytest.fail("unexpected write"))
+    anonymous = registry.announce_candidate(FleetCandidateAnnounceRequest(runtime_mode="real", hw_id="101"),
+                                            load_config=load)
+    before = registry.state_path.read_bytes(), registry.events_path.read_bytes()
+    with pytest.raises(FleetCandidateConflictError, match="requires a companion UUID"):
+        registry.recover_candidate(anonymous.candidate_id, FleetCandidateRecoverRequest(), **callbacks)
+    assert (registry.state_path.read_bytes(), registry.events_path.read_bytes()) == before
+
+
 @pytest.mark.parametrize("operation", ["accept", "replace", "recover"])
 def test_only_the_manually_reviewed_interface_address_is_saved(tmp_path, monkeypatch, operation):
     now = 1_800_000_000_000

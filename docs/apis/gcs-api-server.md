@@ -2854,6 +2854,8 @@ rotation, SSH recovery, and API-auth rollout guidance.
 
 On an active SQLite station the queue advertises `decision_replay_supported`. The Accept and Recover POST bodies accept an optional UUID `request_id`. A matching retry returns the original decision. Reusing the UUID with another candidate, operation or payload returns HTTP 409. Look up a decision at `GET /api/v1/fleet/candidates/{candidate_id}/decisions/{request_id}`. A 200 identifies the recorded operation and its validation warnings. Only HTTP 404 with `detail.code = enrollment_decision_not_found` identifies a missing receipt for this candidate. Check the current candidate and project definition separately. Receipts cover the station decision, while project linking uses its own revision check. This workflow uses the existing single GCS registry writer per installation.
 
+A fresh Recover for an identified companion marks earlier accepted enrollment records for the same hardware ID and runtime mode as `superseded`. The `candidate.recovered` journal event lists any displaced records in `superseded_candidate_ids`. Read current enrollment to select a receiver after a reinstall. If an earlier software version left two accepted UUIDs for one slot, verify the intended UUID and address and submit a newly reviewed Recover for that candidate. Replaying a historical receipt returns its original result.
+
 `GET /api/v1/fleet/candidates` defaults to the current GCS runtime mode so SITL
 and REAL candidates do not appear in the same operator queue. Use
 `runtime_mode=real`, `runtime_mode=sitl`, or `runtime_mode=all` only when

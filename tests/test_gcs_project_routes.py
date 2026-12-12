@@ -1570,6 +1570,7 @@ def test_enrolled_receiver_staging_and_reviewed_dispatch(storage, monkeypatch, t
     import httpx
     from api_routes import management
     from fleet_candidates import FleetCandidateRegistry
+    from schemas import FleetCandidateAnnounceRequest, FleetCandidateRecoverRequest
 
     client = storage.client
     deps = storage.deps
@@ -1580,7 +1581,8 @@ def test_enrolled_receiver_staging_and_reviewed_dispatch(storage, monkeypatch, t
     registry_path.write_text(json.dumps({"version": 1, "candidates": [record]}))
     deps.fleet_candidate_registry = FleetCandidateRegistry(str(registry_path), str(tmp_path / "events.jsonl"))
     candidates = deps.fleet_candidate_registry._candidates
-    deps.load_config = lambda: [{"hw_id": 1, "ip": "192.0.2.1"}]
+    fleet = [{"hw_id": 1, "pos_id": 1, "ip": "192.0.2.1"}]
+    deps.load_config = lambda: fleet
     url = _PRESET + "/receiver/1"
     proxy = "/api/v1/system/env/fleet/nodes/1"
     guest = _client(deps, context=None)
@@ -1614,10 +1616,12 @@ def test_enrolled_receiver_staging_and_reviewed_dispatch(storage, monkeypatch, t
     late_reply = threading.Event()
     release_reply = threading.Event()
 
+    expected_host, expected_uuid = fleet[0]["ip"], receiver["node_uuid"]
+
     def native(request):
         body = json.loads(request.content)
-        assert str(request.url.host) == "192.0.2.1"
-        assert body["expected_identity"] == {"node_uuid": receiver["node_uuid"], "runtime_mode": "sitl"}
+        assert str(request.url.host) == expected_host
+        assert body["expected_identity"] == {"node_uuid": expected_uuid, "runtime_mode": "sitl"}
         assert "staged_preset" not in body
         calls.append(body)
         if len(calls) == 3:
@@ -1650,10 +1654,6 @@ def test_enrolled_receiver_staging_and_reviewed_dispatch(storage, monkeypatch, t
     assert client.get(url).status_code == 409
     assert client.patch(proxy, json=body).status_code == 409
     del candidates["cloned"]
-    candidates["enrolled-1"]["node_uuid"] = "new-physical-receiver"
-    assert client.get(url).json()["staged"] is None
-    assert client.patch(proxy, json=body).status_code == 409
-    candidates["enrolled-1"]["node_uuid"] = receiver["node_uuid"]
     # A reply delayed in transit cannot block or clear a newer station assignment.
     with ThreadPoolExecutor(max_workers=1) as pool:
         in_flight = pool.submit(client.patch, proxy, json=body)
@@ -1680,8 +1680,27 @@ def test_enrolled_receiver_staging_and_reviewed_dispatch(storage, monkeypatch, t
     restaged = client.put(url, json=dict(stage, expected_stage_id=None)).json()["staged"]
     assert restaged["stage_id"] != newest["stage_id"]
     body["staged_preset"] = restaged
+    expected_host, expected_uuid = "192.0.2.12", "reinstalled-companion"
+    registry = deps.fleet_candidate_registry
+    reinstalled = registry.announce_candidate(FleetCandidateAnnounceRequest(
+        runtime_mode="sitl", hw_id="1", node_uuid=expected_uuid, primary_control_ip=expected_host,
+    ), load_config=deps.load_config)
+
+    def save_fleet(updated):
+        fleet[:] = updated
+
+    registry.recover_candidate(reinstalled.candidate_id, FleetCandidateRecoverRequest(ip=expected_host),
+                               load_config=deps.load_config, save_config=save_fleet,
+                               validate_and_process_config=lambda rows: {"updated_config": rows})
+    recovered = client.get(url).json()
+    assert recovered["receiver"]["node_uuid"] == expected_uuid and recovered["staged"] is None
+    assert client.patch(proxy, json=body).status_code == 409
+    assert client.put(url, json=dict(stage, expected_stage_id=None)).status_code == 409
+    stage.update(receiver=recovered["receiver"], expected_stage_id=None)
+    body["staged_preset"] = client.put(url, json=stage).json()["staged"]
+    assert client.patch(proxy, json=body).status_code == 200
     other_project = _create(storage).json()["project"]["project_id"]
     _select_project(client, other_project)
     _select_project(client, project)
     assert client.patch(proxy, json=body).status_code == 409
-    assert len(calls) == 3
+    assert len(calls) == 4

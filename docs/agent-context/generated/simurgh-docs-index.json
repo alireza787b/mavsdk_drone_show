@@ -7155,7 +7155,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "2c8b5ef078e0f87a9ca59f81ab26e729dbdd05e5cea830ff4ac9b7b5594e1b33",
+      "content_hash": "30b76ff743e04cda6c8dd6f84df305adb32a70fb364e52e94134053589097c15",
       "heading": "Connect detected hardware",
       "id": "mds.project_setup:004-02-connect-detected-hardware",
       "links": [],
@@ -7168,7 +7168,7 @@
         "project",
         "configuration"
       ],
-      "text": "On a SQLite station, **Enroll aircraft** and **Recover aircraft** save the fleet change and its decision receipt together. If the reply is interrupted, choose **Check save**. You can reload the same browser tab first. A recorded decision opens the aircraft for review. If the station has no receipt, **Retry save** repeats the original decision when the aircraft and reviewed settings still match. **Review aircraft** opens the current setup. Closing the tab ends browser-side recovery. An older or file-backed station requires checking the roster manually after an interrupted reply.\n\nThe registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)",
+      "text": "On a SQLite station, **Enroll aircraft** and **Recover aircraft** save the fleet change and its decision receipt together. If the reply is interrupted, choose **Check save**. You can reload the same browser tab first. A recorded decision opens the aircraft for review. If the station has no receipt, **Retry save** repeats the original decision when the aircraft and reviewed settings still match. **Review aircraft** opens the current setup. Closing the tab ends browser-side recovery. An older or file-backed station requires checking the roster manually after an interrupted reply.\n\nAfter reinstalling a companion, review its new UUID and control address and choose **Recover aircraft** for the existing hardware ID. The recovered companion keeps the station slot. The previous enrollment appears as **Superseded** in the same runtime mode. Settings staged for the old UUID stay with that identity. Review and stage the preset for the recovered companion before sending it.\n\nThe registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)",
       "title": "Mission Config"
     },
     {
@@ -10608,7 +10608,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "121e09fecd213898b0c0af8232a32de21c879f173bf5738424595ac101f2b15e",
+      "content_hash": "af1c990c0a2fe22eb4ca47be18c95e008e4668859bf869dbb15d7e04d23ac65d",
       "heading": "Fleet Enrollment Runtime Domains",
       "id": "mds.gcs_api:147-01-fleet-enrollment-runtime-domains",
       "links": [],
@@ -10621,7 +10621,7 @@
         "api",
         "gcs"
       ],
-      "text": "### Fleet Enrollment Runtime Domains\n\nOn an active SQLite station the queue advertises `decision_replay_supported`. The Accept and Recover POST bodies accept an optional UUID `request_id`. A matching retry returns the original decision. Reusing the UUID with another candidate, operation or payload returns HTTP 409. Look up a decision at `GET /api/v1/fleet/candidates/{candidate_id}/decisions/{request_id}`. A 200 identifies the recorded operation and its validation warnings. Only HTTP 404 with `detail.code = enrollment_decision_not_found` identifies a missing receipt for this candidate. Check the current candidate and project definition separately. Receipts cover the station decision, while project linking uses its own revision check. This workflow uses the existing single GCS registry writer per installation.\n\n`GET /api/v1/fleet/candidates` defaults to the current GCS runtime mode so SITL\nand REAL candidates do not appear in the same operator queue. Use\n`runtime_mode=real`, `runtime_mode=sitl`, or `runtime_mode=all` only when\nintentionally auditing another domain. Bootstrap announce payloads should include\n`runtime_mode`; `tools/mds_node_announce.sh` derives it from\n`/etc/mds/node_identity.json`.",
+      "text": "### Fleet Enrollment Runtime Domains\n\nOn an active SQLite station the queue advertises `decision_replay_supported`. The Accept and Recover POST bodies accept an optional UUID `request_id`. A matching retry returns the original decision. Reusing the UUID with another candidate, operation or payload returns HTTP 409. Look up a decision at `GET /api/v1/fleet/candidates/{candidate_id}/decisions/{request_id}`. A 200 identifies the recorded operation and its validation warnings. Only HTTP 404 with `detail.code = enrollment_decision_not_found` identifies a missing receipt for this candidate. Check the current candidate and project definition separately. Receipts cover the station decision, while project linking uses its own revision check. This workflow uses the existing single GCS registry writer per installation.\n\nA fresh Recover for an identified companion marks earlier accepted enrollment records for the same hardware ID and runtime mode as `superseded`. The `candidate.recovered` journal event lists any displaced records in `superseded_candidate_ids`. Read current enrollment to select a receiver after a reinstall. If an earlier software version left two accepted UUIDs for one slot, verify the intended UUID and address and submit a newly reviewed Recover for that candidate. Replaying a historical receipt returns its original result.\n\n`GET /api/v1/fleet/candidates` defaults to the current GCS runtime mode so SITL\nand REAL candidates do not appear in the same operator queue. Use\n`runtime_mode=real`, `runtime_mode=sitl`, or `runtime_mode=all` only when\nintentionally auditing another domain. Bootstrap announce payloads should include\n`runtime_mode`; `tools/mds_node_announce.sh` derives it from\n`/etc/mds/node_identity.json`.",
       "title": "GCS API server guide"
     },
     {
@@ -18895,7 +18895,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 10,
-      "content_hash": "94582fa6f3424cfa772835454eaaa1e272b605b9c13bf8d150fbcf9ce741b9a3",
+      "content_hash": "5d336b560e9d67558f3758a9a0db4d77367bb892980a2e6208936f50e26bbf88",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -18928,7 +18928,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 176,
-      "content_hash": "a53a28e3520dfcbef1f8c933c25d969b1ca9a92c70af83e01bc6f90c983f0523",
+      "content_hash": "ff56c46905f65ff8fe58ced8c056aea1cb4adbd4402de752bfac7a1eb09f9fcb",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",
