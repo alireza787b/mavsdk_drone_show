@@ -28,6 +28,7 @@ from src.enums import Mission, State
 from src.telemetry_display import build_altitude_report, build_gps_report
 from src.drone_config import DroneConfig
 from src.params import Params
+from src.project_data.native_context import SelectedNativeContext
 from src.smart_swarm_contract import SwarmLinkObservation
 from src.swarm_runtime_state import read_runtime_swarm_assignment
 from src.swarm_state_cache import SwarmAssignmentCache
@@ -53,6 +54,10 @@ class DroneCommunicator:
             drones (Dict[str, DroneConfig]): Dictionary of all drones.
         """
         self.drone_config = drone_config
+        context = getattr(drone_config, "native_context", None)
+        self._native_context = context if isinstance(context, SelectedNativeContext) else None
+        if self._native_context is not None and context.hw_id != drone_config.hw_id:
+            raise ValueError("A peer observation cannot own the local communicator")
         self.params = params
         self.drones = drones
         self.enable_udp_telemetry = params.enable_udp_telemetry
@@ -100,6 +105,10 @@ class DroneCommunicator:
         try:
             offline = getattr(self.params, 'offline_swarm', Params.offline_swarm)
             url = getattr(self.params, 'swarm_url', Params.swarm_url)
+            if self._native_context is not None:
+                latest = self._native_context.swarm_entry(int(self.drone_config.hw_id))
+                self._swarm_assignment_cache.install_saved(latest)
+                return
             if not offline and url:
                 if not allow_network:
                     return
@@ -374,6 +383,8 @@ class DroneCommunicator:
 
     def get_nodes(self) -> List[Dict[str, Any]]:
         """Retrieve node information from config file."""
+        if self._native_context is not None:
+            return self._native_context.payload["fleet"]
         if self.nodes is None:
             try:
                 import json
@@ -818,9 +829,18 @@ class DroneCommunicator:
             if header == 77 and terminator == 88 and len(data) == Params.telem_packet_size:
                 telemetry_data = struct.unpack(Params.telem_struct_fmt, data)
                 hw_id = telemetry_data[1]
+                if self._native_context is not None and (hw_id <= 0 or hw_id == self._native_context.hw_id):
+                    return
                 if hw_id not in self.drones:
                     logger.info(f"Receiving Telemetry from NEW Drone ID= {hw_id}")
-                    self.drones[hw_id] = DroneConfig(self.drones, hw_id)
+                    if self._native_context is not None:
+                        try:
+                            self.drones[hw_id] = self.drone_config.create_peer(self.drones, hw_id)
+                        except LookupError:
+                            logger.debug("Ignoring telemetry outside the installed fleet: %s", hw_id)
+                            return
+                    else:
+                        self.drones[hw_id] = DroneConfig(self.drones, hw_id)
                 self._update_drone_config_from_telemetry(hw_id, telemetry_data)
             else:
                 logger.error(f"Received packet of incorrect size or header. Got {len(data)} bytes.")
@@ -1096,7 +1116,7 @@ class DroneCommunicator:
                         logger.error(f"Error receiving packet: {e}")
             
             # Handle swarm mission if active
-            if self.drone_config.mission == Mission.SMART_SWARM.value and self.drone_config.state != 0 and int(self.drone_config.swarm.get('follow', 0)) != 0:
+            if self.drone_config.mission == Mission.SMART_SWARM.value and self.drone_config.state != 0 and int((self.drone_config.swarm or {}).get('follow', 0)) != 0:
                 self.drone_config.calculate_setpoints()
 
     def start_communication(self) -> None:

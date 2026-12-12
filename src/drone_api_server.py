@@ -109,6 +109,7 @@ SIDECAR_PROFILE_PROXY_DEFAULTS = {
 
 # Project imports
 from src.drone_config import DroneConfig
+from src.project_data.native_context import SelectedNativeContext
 from src.constants import NetworkDefaults
 from src.coordinate_utils import latlon_to_ne, get_expected_position_from_trajectory
 from src.command_contract import DroneCommandRequest
@@ -1017,6 +1018,10 @@ class DroneAPIServer:
         self.params = params
         self.drone_communicator = None  # Will be set later
         self.drone_config = drone_config
+        context = getattr(drone_config, "native_context", None)
+        self._native_context = context if isinstance(context, SelectedNativeContext) else None
+        if self._native_context is not None and context.hw_id != drone_config.hw_id:
+            raise ValueError("A peer observation cannot own the local API")
 
         # WebSocket connection management
         self.active_websockets: List[WebSocket] = []
@@ -3302,9 +3307,13 @@ class DroneAPIServer:
                 if not pos_id:
                     pos_id = self.drone_config.hw_id
 
-                initial_north, initial_east = get_expected_position_from_trajectory(
-                    pos_id, self.params.sim_mode, base_dir=BASE_DIR
-                )
+                if self._native_context is not None:
+                    initial = self.drone_config.all_configs.get(int(pos_id), {})
+                    initial_north, initial_east = initial.get("x"), initial.get("y")
+                else:
+                    initial_north, initial_east = get_expected_position_from_trajectory(
+                        pos_id, self.params.sim_mode, base_dir=BASE_DIR
+                    )
 
                 if initial_north is None or initial_east is None:
                     raise HTTPException(
@@ -5016,6 +5025,8 @@ class DroneAPIServer:
         while older drone-local paths may still have a legacy raw list or CSV.
         Keep the route envelope stable so GCS/UI/API consumers see one shape.
         """
+        if self._native_context is not None:
+            return {"version": 1, "assignments": self._native_context.payload["swarm"]}
         path = Path(file_path)
         if path.suffix.lower() == ".json":
             payload = load_json(str(path))
@@ -5037,6 +5048,9 @@ class DroneAPIServer:
 
     def _get_origin_from_gcs(self):
         """Fetches the origin coordinates from the GCS."""
+        if self._native_context is not None:
+            origin = self._native_context.payload["origin"]
+            return {"lat": origin["lat"], "lon": origin["lon"]} if origin else None
         try:
             gcs_ip = self.params.GCS_IP
             if not gcs_ip:

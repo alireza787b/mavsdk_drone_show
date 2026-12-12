@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Use one pinned configuration for managed companion roster, peer observations,
+  saved formation and swarm/origin API reads. Keep live swarm ownership separate
+  and prevent checkout show fallback when managed show positions are unavailable.
+  Automatic coordinator activation and mission-child integration remain pending.
+
 - Let the existing companion heartbeat report unassigned presence from installed
   identity without borrowing a shipped fleet position/address or stale flight
   state. Defer coordinator fleet construction until startup; managed lifecycle

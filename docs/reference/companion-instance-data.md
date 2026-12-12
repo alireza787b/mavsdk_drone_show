@@ -92,6 +92,31 @@ Legacy startup still constructs its normal record in `main`; the identity-only
 presence path is available for the managed lifecycle integration, not yet enabled
 by bootstrap. Runtime adoption remains the next task.
 
+## Managed native readers
+
+When explicitly constructed from `SelectedNativeContext`, the aircraft facade,
+communicator and companion API retain that same snapshot. Peer roster reads
+return detached data. UDP peer observations may use only aircraft in that
+snapshot, with independent telemetry state and no copied command/setup owner.
+A peer observation cannot become the local API or communicator receiver.
+
+Saved formation reads use the selected context rather than a legacy online
+URL or checkout file. An absent formation row is a valid empty saved assignment;
+live Smart Swarm ownership remains independent and retains its existing expiry.
+The API keeps the existing swarm envelope and returns the selected origin.
+An absent origin stays absent, without borrowing a station/network fallback.
+
+Position-deviation checks cannot use checkout show files with managed inputs.
+Until verified managed show positions are supplied, they report unavailable
+through the existing response contract. Selecting a newer plan in storage does
+not alter a bound communicator, API or peer observation. The lifecycle owner
+must explicitly construct/admit replacement consumers at the agreed boundary.
+
+These readers are component integration. Bootstrap/coordinator activation,
+scheduled children, standalone missions and managed show assets still require
+their remaining acceptance checks. Legacy construction without a selected
+context retains its existing readers.
+
 ## Remaining integration
 
 ### Implemented receiver delivery boundary

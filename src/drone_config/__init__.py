@@ -67,6 +67,12 @@ class DroneConfig:
         swarm = ConfigLoader.read_swarm(self._hw_id, **inputs) if self._hw_id else None
         all_configs = ConfigLoader.load_all_configs(**inputs)
 
+        self._initialize_data(drones, self._hw_id, native_context, config, swarm, all_configs)
+
+    def _initialize_data(self, drones, hw_id, native_context, config, swarm, all_configs):
+        self._hw_id = hw_id
+        self._native_context = native_context
+
         # Determine pos_id from config or hw_id
         pos_id = int(config.get('pos_id', self._hw_id)) if config else (int(self._hw_id) if self._hw_id else 0)
 
@@ -82,6 +88,26 @@ class DroneConfig:
 
         # Create mutable state
         self._state = DroneState(drones)
+
+    @property
+    def native_context(self):
+        """The receiver's pinned inputs, shared by its local peer observations."""
+        return self._native_context
+
+    def create_peer(self, drones, hw_id):
+        """Create independent telemetry state from this receiver's fleet snapshot.
+
+        A peer observation is not another enrolled receiver or command owner.
+        """
+        if self._native_context is None:
+            return DroneConfig(drones, hw_id)
+        if hw_id == self._native_context.hw_id:
+            raise ValueError("The local receiver is not a peer observation")
+        row = self._native_context.fleet_entry(hw_id)
+        peer = object.__new__(DroneConfig)
+        peer._initialize_data(drones, hw_id, self._native_context, row,
+                              self._native_context.swarm_entry(hw_id), self.all_configs)
+        return peer
 
     # =========================================================================
     # Configuration Properties (from DroneConfigData)
