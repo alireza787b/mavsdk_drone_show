@@ -323,7 +323,7 @@ async def test_probe_capacity_does_not_consume_http_capacity():
             lambda drone, data, error: samples.append((drone['hw_id'], data, error)),
             client=client, ws_connect=connect).run())
         try:
-            await until(lambda: len({row[0] for row in samples}) == 12)
+            await until(lambda: len({row[0] for row in samples}) == 12 and peak == 2)
             assert peak == 2
             assert all(row[1] is not None and row[2] is None for row in samples)
         finally:

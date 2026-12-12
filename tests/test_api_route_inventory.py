@@ -43,6 +43,7 @@ GCS_EXPECTED_HTTP = {
     "GET": {
         "/api/v1/system/projects",
         "/api/v1/system/projects/current",
+        "/api/v1/system/projects/current/configuration/receiver/{hw_id}",
         "/api/v1/system/projects/current/parameter-profiles",
         "/api/v1/system/projects/current/parameter-profiles/{profile_id}",
         "/api/v1/system/projects/current/settings-preset",
@@ -59,6 +60,7 @@ GCS_EXPECTED_HTTP = {
         "/.well-known/oauth-protected-resource/{resource_path:path}",
         "/api/v1/system/health",
         "/api/v1/fleet/telemetry",
+        "/api/v1/fleet/configuration",
         "/api/v1/fleet/aircraft/{hw_id}/px4-arming-report",
         "/api/v1/fleet/heartbeats",
         "/api/v1/fleet/action-readiness",
@@ -312,6 +314,7 @@ GCS_EXPECTED_HTTP = {
     "PUT": {
         "/api/v1/fleet/candidates/{candidate_id}/project-definition",
         "/api/v1/system/projects/current",
+        "/api/v1/system/projects/current/configuration/receiver/{hw_id}",
         "/api/v1/system/projects/current/parameter-profiles/{profile_id}",
         "/api/v1/system/projects/current/settings-preset",
         "/api/v1/system/projects/current/settings-preset/receiver/{hw_id}",
