@@ -130,6 +130,14 @@ def _build_swarm_trajectory_policy_payload(params: Any) -> dict[str, Any]:
 def create_swarm_trajectory_router(deps: Any) -> APIRouter:
     router = APIRouter(responses=DEFAULT_ERROR_RESPONSES)
 
+    def station_options():
+        if getattr(deps, 'active_station_store', lambda: None)() is None:
+            return {}
+        service = deps.get_project_service(create=False)
+        if service is None:
+            raise HTTPException(503, 'Managed trajectory station storage is unavailable')
+        return {'station_service': service}
+
     async def require_idle_trajectory():
         try:
             active = await deps.get_command_tracker().get_active_commands()
@@ -229,7 +237,7 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
                 tags=['Swarm Trajectories'])
     async def get_workspace(request: Request):
         try:
-            return await asyncio.to_thread(deps.swarm_trajectory_service.get_workspace_payload)
+            return await asyncio.to_thread(deps.swarm_trajectory_service.get_workspace_payload, **station_options())
         except deps.swarm_trajectory_service.SwarmTrajectoryError as exc:
             return _swarm_error_response(request, exc)
 
@@ -250,8 +258,8 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
     async def save_formation(request: Request, payload: TrajectoryFormationRequest):
         await require_idle_trajectory()
         try:
-            return deps.swarm_trajectory_service.save_formation_payload(
-                [member.model_dump() for member in payload.assignments], payload.revision)
+            return await asyncio.to_thread(deps.swarm_trajectory_service.save_formation_payload,
+                [member.model_dump() for member in payload.assignments], payload.revision, **station_options())
         except deps.swarm_trajectory_service.SwarmTrajectoryError as exc:
             return _swarm_error_response(request, exc)
 
@@ -285,10 +293,10 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         """Upload CSV trajectory for a specific top-level leader."""
         await require_idle_trajectory()
         try:
-            payload = deps.swarm_trajectory_service.save_uploaded_trajectory(
+            payload = await asyncio.to_thread(deps.swarm_trajectory_service.save_uploaded_trajectory,
                 leader_id=leader_id,
                 filename=file.filename or "",
-                content=await file.read(),
+                content=await file.read(), **station_options(),
             )
             return SwarmTrajectoryUploadResponse.model_validate(payload)
         except deps.swarm_trajectory_service.SwarmTrajectoryError as exc:
@@ -317,7 +325,7 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
                 partial(
                     deps.swarm_trajectory_service.process_trajectories_payload,
                     force_clear=process_request.force_clear,
-                    auto_reload=process_request.auto_reload,
+                    auto_reload=process_request.auto_reload, **station_options(),
                 ),
             )
             return SwarmTrajectoryProcessResponse.model_validate(result)
@@ -343,7 +351,7 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
             process_request = payload or SwarmTrajectoryProcessRequest()
             result = deps.swarm_trajectory_service.create_processing_job_payload(
                 force_clear=process_request.force_clear,
-                auto_reload=process_request.auto_reload,
+                auto_reload=process_request.auto_reload, **station_options(),
             )
             return SwarmTrajectoryProcessingJobResponse.model_validate(result)
         except deps.swarm_trajectory_service.SwarmTrajectoryError as exc:
@@ -521,7 +529,7 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         await require_idle_trajectory()
         try:
             loop = asyncio.get_running_loop()
-            result = await loop.run_in_executor(None, deps.swarm_trajectory_service.clear_processed_payload)
+            result = await loop.run_in_executor(None, partial(deps.swarm_trajectory_service.clear_processed_payload, **station_options()))
             return SwarmTrajectoryClearProcessedResponse.model_validate(result)
         except deps.swarm_trajectory_service.SwarmTrajectoryError as exc:
             return _swarm_error_response(request, exc)
@@ -539,7 +547,7 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
         await require_idle_trajectory()
         try:
             loop = asyncio.get_running_loop()
-            result = await loop.run_in_executor(None, deps.swarm_trajectory_service.clear_all_payload)
+            result = await loop.run_in_executor(None, partial(deps.swarm_trajectory_service.clear_all_payload, **station_options()))
             return SwarmTrajectoryClearAllResponse.model_validate(result)
         except deps.swarm_trajectory_service.SwarmTrajectoryError as exc:
             return _swarm_error_response(request, exc)
@@ -562,7 +570,7 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
             loop = asyncio.get_running_loop()
             result = await loop.run_in_executor(
                 None,
-                partial(deps.swarm_trajectory_service.clear_leader_trajectory_payload, leader_id),
+                partial(deps.swarm_trajectory_service.clear_leader_trajectory_payload, leader_id, **station_options()),
             )
             return SwarmTrajectoryClearLeaderResponse.model_validate(result)
         except deps.swarm_trajectory_service.SwarmTrajectoryError as exc:
@@ -586,7 +594,7 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
             loop = asyncio.get_running_loop()
             result = await loop.run_in_executor(
                 None,
-                partial(deps.swarm_trajectory_service.remove_leader_trajectory_payload, leader_id),
+                partial(deps.swarm_trajectory_service.remove_leader_trajectory_payload, leader_id, **station_options()),
             )
             return SwarmTrajectoryRemoveLeaderResponse.model_validate(result)
         except deps.swarm_trajectory_service.SwarmTrajectoryError as exc:
@@ -671,7 +679,7 @@ def create_swarm_trajectory_router(deps: Any) -> APIRouter:
             loop = asyncio.get_running_loop()
             result = await loop.run_in_executor(
                 None,
-                partial(deps.swarm_trajectory_service.clear_individual_drone_payload, drone_id),
+                partial(deps.swarm_trajectory_service.clear_individual_drone_payload, drone_id, **station_options()),
             )
             return SwarmTrajectoryClearDroneResponse.model_validate(result)
         except deps.swarm_trajectory_service.SwarmTrajectoryError as exc:

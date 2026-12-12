@@ -6,6 +6,8 @@ import os
 import logging
 import math
 import threading
+from contextlib import nullcontext
+from pathlib import Path
 import pandas as pd
 from typing import Dict, Any, List
 
@@ -19,6 +21,8 @@ from functions.swarm_trajectory_utils import get_swarm_trajectory_folders
 from functions.swarm_session_manager import SwarmSessionManager
 from functions.swarm_trajectory_package import StagedTrajectoryPackage
 from src.params import Params
+from src.project_data import trajectory_installation as station_trajectory
+from src.project_data.station_files import sync_directory
 
 logger = logging.getLogger(__name__)
 _PROCESSING_LOCK = threading.Lock()
@@ -305,7 +309,20 @@ def get_processing_recommendation() -> Dict[str, Any]:
     session_manager = SwarmSessionManager()
     return session_manager.get_processing_recommendation()
 
-def process_swarm_trajectories(force_clear: bool = False, auto_reload: bool = True) -> Dict[str, Any]:
+def process_swarm_trajectories(force_clear: bool = False, auto_reload: bool = True, *, station_service=None) -> Dict[str, Any]:
+    """One writer owns preflight, formation capture, generation and publication."""
+    try:
+        folders = get_swarm_trajectory_folders()
+        with _PROCESSING_LOCK, station_trajectory.workspace_writer(station_service, folders.get('base')):
+            if station_service is not None:
+                current = station_trajectory.selection(station_service.catalog)
+                StagedTrajectoryPackage.recover(folders, current)
+            return _process_swarm_trajectories(force_clear, auto_reload, station_service=station_service)
+    except Exception as error:
+        return {'success': False, 'error': str(error), 'processing_stage': 'initialization'}
+
+
+def _process_swarm_trajectories(force_clear: bool = False, auto_reload: bool = True, *, station_service=None) -> Dict[str, Any]:
     """
     Smart trajectory processing with change detection and session management
 
@@ -354,6 +371,8 @@ def process_swarm_trajectories(force_clear: bool = False, auto_reload: bool = Tr
             session_manager,
             recommendation,
             reloaded_leaders=reloaded_leaders,
+            _workspace_locked=True,
+            **({'station_service': station_service} if station_service is not None else {}),
         )
 
     except Exception as e:
@@ -369,10 +388,16 @@ def _execute_trajectory_processing(
     session_manager: SwarmSessionManager,
     recommendation: Dict[str, Any],
     reloaded_leaders: List[int] | None = None,
+    *, station_service=None, _workspace_locked=False,
 ) -> Dict[str, Any]:
     """Generate in staging and publish only a complete successful package."""
-    with _PROCESSING_LOCK:
-        folders = get_swarm_trajectory_folders()
+    folders = get_swarm_trajectory_folders()
+    guard = nullcontext() if _workspace_locked else _PROCESSING_LOCK
+    workspace = nullcontext() if _workspace_locked else station_trajectory.workspace_writer(station_service, folders.get('base'))
+    with guard, workspace:
+        if station_service is not None:
+            old_selection = station_trajectory.selection(station_service.catalog)
+            StagedTrajectoryPackage.recover(folders, old_selection)
         session_file = os.path.join(os.path.dirname(folders['processed']), '.trajectory_session.json')
         try:
             expected_inputs = session_manager.input_identity()
@@ -385,9 +410,26 @@ def _execute_trajectory_processing(
                     result['published'] = False
                     result.setdefault('error', 'Generation incomplete. Previous package was preserved; resolve missing routes and generate again.')
                     return result
-                session = staged.publish(lambda: session_manager.create_processing_session(
-                    result['processed_leaders'], result['processed_drones'], expected_inputs=expected_inputs,
-                ))
+                def save_session():
+                    session = session_manager.create_processing_session(
+                        result['processed_leaders'], result['processed_drones'], expected_inputs=expected_inputs)
+                    if station_service is not None:
+                        sync_directory(Path(folders['base']))
+                        try:
+                            station_trajectory.install_processed(station_service, session_manager, session,
+                                                                expected_token=old_selection.token())
+                        except BaseException:
+                            # A storage check can fail after COMMIT. Preserve the journal
+                            # if the outcome changed or we cannot read the original selection.
+                            staged.preserve_recovery = True
+                            observed = station_trajectory.selection(station_service.catalog)
+                            staged.preserve_recovery = observed.token() != old_selection.token()
+                            raise
+                    return session
+
+                if station_service is not None:
+                    staged.record_recovery_basis(old_selection)
+                session = staged.publish(save_session)
                 result['session_id'] = session.session_id
                 result['published'] = True
                 return result

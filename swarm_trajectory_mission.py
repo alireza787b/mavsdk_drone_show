@@ -125,9 +125,12 @@ from src.mission_startup import (
 )
 from src.enums import Mission
 from src.params import Params
-from src.project_data.child_context_transport import consume_child_context
+from src.project_data.mission_input_transport import (
+    resolve_show_context, consume_mission_input, discard_mission_descriptor, MISSION_INPUT_FD_ENV,
+)
+from src.swarm_trajectory_csv import iter_global_trajectory, trajectory_padding_steps
 
-NATIVE_CONTEXT = consume_child_context()
+NATIVE_CONTEXT, SUPERVISED_INPUT = resolve_show_context()
 from src.px4_flight_modes import describe_px4_custom_mode
 from src.synchronized_start import evaluate_synchronized_start, resolve_requested_start_time
 from src.trajectory_runtime_state import TrajectoryProgressRecorder
@@ -306,7 +309,7 @@ def pad_trajectory_for_time_gap(waypoints: list) -> list:
     logger.info(f"Padding trajectory: copy first position from t=0 to t={first_time:.1f}s")
 
     # Pad from t=0 to first_time with copied first waypoint position
-    pad_steps = max(int(first_time / 0.1), 1)  # 10Hz rate
+    pad_steps = trajectory_padding_steps(first_time)  # Existing 10Hz padding, bounded before allocation.
 
     for i in range(pad_steps):
         t = i * first_time / pad_steps
@@ -327,107 +330,28 @@ def pad_trajectory_for_time_gap(waypoints: list) -> list:
     return padded_waypoints
 
 
-def read_swarm_trajectory_file(position_id: int, expected_sha256: str = None) -> list:
-    """
-    Read and adjust the swarm trajectory waypoints from a CSV file.
-    File path: shapes[_sitl]/swarm_trajectory/processed/Drone {position_id}.csv
-
-    CSV format: t,lat,lon,alt,vx,vy,vz,ax,ay,az,yaw,mode,ledr,ledg,ledb
-
-    Args:
-        position_id (int): Position ID for the drone trajectory file.
-
-    Returns:
-        list: List of trajectory waypoints with lat/lon/alt coordinates.
-    """
+def read_swarm_trajectory_file(position_id: int, expected_sha256: str = None, *, source=None) -> list:
+    """Parse one verified global route; the caller owns a supplied text stream."""
     logger = logging.getLogger(__name__)
-    waypoints = []
-
-    # Get trajectory file path using Params method
-    filename = Params.get_swarm_trajectory_file_path(position_id)
-    
+    filename = 'selected trajectory' if source is not None else Params.get_swarm_trajectory_file_path(position_id)
+    owned = source is None
     try:
-        with open(filename, 'rb') as source:
-            contents = source.read()
-        if expected_sha256 is not None and hashlib.sha256(contents).hexdigest() != expected_sha256:
-            raise ValueError('Trajectory file differs from the reviewed package; synchronize and review again')
-        # Parse the same bytes that were hashed, even if sync replaces the file.
-        with io.StringIO(contents.decode('utf-8-sig'), newline='') as csvfile:
-            reader = csv.DictReader(csvfile)
-            rows = list(reader)
-
-            if not rows:
-                logger.error(f"Trajectory file '{filename}' is empty.")
-                sys.exit(1)
-
-            # Read and collect all waypoints
-            for idx, row in enumerate(rows):
-                try:
-                    t = float(row["t"])
-                    # Positions in lat/lon/alt (global coordinates)
-                    px = float(row["lat"])  # lat -> px for processing
-                    py = float(row["lon"])  # lon -> py for processing
-                    pz = float(row["alt"])  # altitude must never default to sea level
-
-                    # Velocities in NED
-                    vx = float(row.get("vx", 0.0))
-                    vy = float(row.get("vy", 0.0))
-                    vz = float(row.get("vz", 0.0))
-
-                    # Accelerations in NED
-                    ax = float(row.get("ax", 0.0))
-                    ay = float(row.get("ay", 0.0))
-                    az = float(row.get("az", 0.0))
-
-                    yaw = float(row.get("yaw", 0.0))
-                    if not all(math.isfinite(value) for value in
-                               (t, px, py, pz, vx, vy, vz, ax, ay, az, yaw)):
-                        raise ValueError("Trajectory coordinates and motion values must be finite")
-                    if not -90 <= px <= 90 or not -180 <= py <= 180:
-                        raise ValueError("Trajectory latitude/longitude is outside geographic bounds")
-                    if t < 0 or (waypoints and t <= waypoints[-1][0]):
-                        raise ValueError("Trajectory time must be nonnegative and strictly increasing")
-                    ledr = clamp_led_value(row.get("ledr", 255))
-                    ledg = clamp_led_value(row.get("ledg", 255))
-                    ledb = clamp_led_value(row.get("ledb", 255))
-                    mode = row.get("mode", "0")
-
-                    waypoints.append(
-                        (
-                            t,
-                            px,
-                            py,
-                            pz,
-                            vx,
-                            vy,
-                            vz,
-                            ax,
-                            ay,
-                            az,
-                            yaw,
-                            mode,
-                            ledr,
-                            ledg,
-                            ledb,
-                        )
-                    )
-                except (ValueError, KeyError) as error:
-                    # Skipping a bad sample would silently change the flown route.
-                    raise ValueError(f"Invalid trajectory row {idx + 2}: {error}") from error
-
-            logger.info(f"Trajectory file '{filename}' loaded with {len(waypoints)} waypoints.")
-
-            # Apply simple trajectory padding to fill time gap from t=0
-            waypoints = pad_trajectory_for_time_gap(waypoints)
-
-    except FileNotFoundError:
-        logger.exception(f"Trajectory file '{filename}' not found.")
+        if source is None:
+            with open(filename, 'rb') as stream:
+                contents = stream.read()
+            if expected_sha256 is not None and hashlib.sha256(contents).hexdigest() != expected_sha256:
+                raise ValueError('Trajectory file differs from the reviewed package; synchronize and review again')
+            source = io.StringIO(contents.decode('utf-8-sig'), newline='')
+        waypoints = [point[:-3] + tuple(clamp_led_value(value) for value in point[-3:])
+                     for point in iter_global_trajectory(source, require_runtime=NATIVE_CONTEXT is not None)]
+        logger.info("Trajectory '%s' loaded with %s waypoints.", filename, len(waypoints))
+        return pad_trajectory_for_time_gap(waypoints)
+    except Exception as error:
+        logger.exception("Error reading trajectory '%s': %s", filename, error)
         sys.exit(1)
-    except Exception as e:
-        logger.exception(f"Error reading trajectory file '{filename}': {e}")
-        sys.exit(1)
-
-    return waypoints
+    finally:
+        if owned and source is not None:
+            source.close()
 
 
 # ----------------------------- #
@@ -2071,12 +1995,48 @@ def stop_mavsdk_server(mavsdk_server):
 #         Main Runner           #
 # ----------------------------- #
 
-async def run_swarm_trajectory_mission(
+async def run_swarm_trajectory_mission(synchronized_start_time, position_id_override=None,
+    end_behavior_override=None, expected_trajectory_sha256=None, command_id=None,
+    expected_trajectory_revision=None):
+    try:
+        if NATIVE_CONTEXT is None:
+            if SUPERVISED_INPUT or MISSION_INPUT_FD_ENV in os.environ:
+                raise ValueError('Incomplete supervised trajectory input')
+            return await _run_swarm_trajectory_mission(synchronized_start_time, position_id_override,
+                end_behavior_override, expected_trajectory_sha256, command_id)
+        descriptor = NATIVE_CONTEXT.mission_asset('swarm_trajectory')
+        if descriptor is None:
+            raise ValueError('Selected trajectory is unavailable for this hardware identity')
+        if position_id_override is not None and position_id_override != NATIVE_CONTEXT.hw_id:
+            raise ValueError('Trajectory selector must match hardware identity, not a show slot')
+        if SUPERVISED_INPUT and (expected_trajectory_sha256 is None or expected_trajectory_revision is None):
+            raise ValueError('Supervised trajectory requires its accepted package identity')
+        if (expected_trajectory_sha256 is not None and expected_trajectory_sha256 != descriptor['sha256']
+                or expected_trajectory_revision is not None and expected_trajectory_revision != descriptor['source_revision']):
+            raise ValueError('Selected trajectory differs from the accepted package')
+        with consume_mission_input(NATIVE_CONTEXT, 'swarm_trajectory', require_descriptor=SUPERVISED_INPUT) as selected:
+            try:
+                with selected.text() as text:
+                    points = read_swarm_trajectory_file(NATIVE_CONTEXT.hw_id, source=text)
+            except SystemExit as error:
+                raise ValueError('Selected trajectory CSV is invalid') from error
+            if len(points) < 10:
+                raise ValueError('Selected trajectory has fewer than ten runtime samples')
+            selected.require_identity()
+        return await _run_swarm_trajectory_mission(synchronized_start_time, NATIVE_CONTEXT.hw_id,
+            end_behavior_override, descriptor['sha256'], command_id, _managed_waypoints=points)
+    finally:
+        if MISSION_INPUT_FD_ENV in os.environ:
+            discard_mission_descriptor()
+
+
+async def _run_swarm_trajectory_mission(
     synchronized_start_time,
     position_id_override=None,
     end_behavior_override=None,
     expected_trajectory_sha256=None,
     command_id=None,
+    *, _managed_waypoints=None,
 ):
     """
     Run the swarm trajectory mission with the provided configurations.
@@ -2086,8 +2046,6 @@ async def run_swarm_trajectory_mission(
         position_id_override (int): Override position ID (default: use HW_ID).
         end_behavior_override (str): Override end behavior.
     """
-    if NATIVE_CONTEXT is not None:
-        raise ValueError("Managed trajectory assets have not been integrated into this executor")
     logger = logging.getLogger(__name__)
     mavsdk_server = None
     drone = None
@@ -2155,7 +2113,8 @@ async def run_swarm_trajectory_mission(
             logger.info(f"Using position ID from config: {position_id} (HW_ID: {HW_ID})")
 
         # Validate the complete route before waiting for launch or arming.
-        waypoints = read_swarm_trajectory_file(position_id=position_id, expected_sha256=expected_trajectory_sha256)
+        waypoints = (_managed_waypoints if _managed_waypoints is not None else
+                     read_swarm_trajectory_file(position_id=position_id, expected_sha256=expected_trajectory_sha256))
         if len(waypoints) < 10:
             logger.error("Trajectory too short: %s waypoints", len(waypoints))
             sys.exit(1)
@@ -2233,6 +2192,7 @@ def main():
     """
     parser = argparse.ArgumentParser(description='Swarm Trajectory Mission Script')
     parser.add_argument('--trajectory_sha256', help='Reviewed trajectory content identity')
+    parser.add_argument('--trajectory_revision', help='Reviewed processing session identity')
     parser.add_argument('--command_id', help='Managed execution identity for progress reporting')
     parser.add_argument('--start_time', type=float, help='Synchronized start UNIX time')
     parser.add_argument(
@@ -2281,6 +2241,7 @@ def main():
                 position_id_override=args.position_id,
                 end_behavior_override=args.end_behavior,
                 expected_trajectory_sha256=args.trajectory_sha256,
+                expected_trajectory_revision=args.trajectory_revision,
                 command_id=args.command_id,
             )
         )

@@ -13,6 +13,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from functools import wraps
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -30,8 +31,10 @@ from functions.swarm_trajectory_processor import (
     process_swarm_trajectories,
     validate_leader_trajectory_dataframe,
 )
-from functions.swarm_trajectory_utils import get_project_root, get_swarm_trajectory_folders
+from functions.swarm_trajectory_utils import get_swarm_trajectory_folders
+from functions.swarm_trajectory_package import StagedTrajectoryPackage
 from src.params import Params
+from src.project_data import trajectory_installation as station_trajectory
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +66,22 @@ def _processing_failure_status_code(result: Dict) -> int:
     return 400
 
 
+def _workspace_mutation(function):
+    @wraps(function)
+    def mutate(*args, station_service=None, **kwargs):
+        if station_service is None:
+            return function(*args, **kwargs)
+        folders = get_swarm_trajectory_folders()
+        with station_trajectory.workspace_writer(station_service, folders['base']):
+            current = station_trajectory.selection(station_service.catalog)
+            StagedTrajectoryPackage.recover(folders, current)
+            if current.current:
+                # Retire before touching files: process death cannot republish an invalidated package.
+                station_trajectory.clear_selection(station_service, expected_token=current.token())
+            return function(*args, **kwargs)
+    return mutate
+
+
 def _load_swarm_structure() -> Dict:
     swarm_data = read_formation(get_swarm_trajectory_folders()['base'], fallback=load_swarm)['assignments']
     return analyze_swarm_structure(swarm_data)
@@ -72,6 +91,7 @@ def get_formation_payload() -> Dict:
     return {'success': True, **read_formation(get_swarm_trajectory_folders()['base'], fallback=load_swarm)}
 
 
+@_workspace_mutation
 def save_formation_payload(assignments: List[Dict], revision: str) -> Dict:
     try:
         return {'success': True, **save_formation(assignments, revision,
@@ -108,12 +128,6 @@ def _remove_file(path: Path, removed_files: List[str], label: str) -> bool:
 
 def _clear_current_session() -> None:
     SwarmSessionManager().clear_session()
-
-
-def _clear_session_file(session_file: Path, cleared_items: List[str]) -> None:
-    if session_file.exists():
-        session_file.unlink()
-        cleared_items.append(str(session_file.relative_to(Path(get_project_root()))))
 
 
 def _build_follow_map(structure: Dict) -> Dict[int, int]:
@@ -637,6 +651,7 @@ def get_swarm_leaders_payload() -> Dict:
     }
 
 
+@_workspace_mutation
 def save_uploaded_trajectory(leader_id: int, filename: str, content: bytes) -> Dict:
     if not filename or not filename.endswith(".csv"):
         raise SwarmTrajectoryError("File must be CSV format", status_code=400)
@@ -668,8 +683,9 @@ def save_uploaded_trajectory(leader_id: int, filename: str, content: bytes) -> D
     }
 
 
-def process_trajectories_payload(force_clear: bool = False, auto_reload: bool = True) -> Dict:
-    result = process_swarm_trajectories(force_clear=force_clear, auto_reload=auto_reload)
+def process_trajectories_payload(force_clear: bool = False, auto_reload: bool = True, *, station_service=None) -> Dict:
+    result = process_swarm_trajectories(force_clear=force_clear, auto_reload=auto_reload,
+                                        **({'station_service': station_service} if station_service is not None else {}))
     if result.get("success"):
         return result
 
@@ -679,7 +695,29 @@ def process_trajectories_payload(force_clear: bool = False, auto_reload: bool = 
     )
 
 
-def get_dispatch_package_payload(target_hw_ids: List[str]) -> Dict:
+def get_dispatch_package_payload(target_hw_ids: List[str], *, station_service=None) -> Dict:
+    if station_service is None:
+        return _dispatch_package(target_hw_ids)
+    try:
+        manager = SwarmSessionManager()
+        root = station_trajectory._workspace(station_service, manager)
+        from src.project_data.station_files import station_storage_lease
+        with station_storage_lease(root):
+            if any(root.glob('.trajectory-stage-*')):
+                raise SwarmTrajectoryError('Finish or recover trajectory publication before dispatch', 409)
+            package = _dispatch_package(target_hw_ids)
+            with station_service.catalog._transaction(write=False):
+                selected = station_trajectory.selection(station_service.catalog)
+                if (not selected.current or selected.current['session_id'] != package['revision']
+                        or any(selected.current['files'].get(hw, {}).get('sha256') != checksum
+                               for hw, checksum in package['files'].items())):
+                    raise SwarmTrajectoryError('Installed trajectory differs from this workspace; generate and receive current inputs', 409)
+            return package
+    except (OSError, ValueError, RuntimeError) as error:
+        raise SwarmTrajectoryError(f'Trajectory package is unavailable: {error}', 503) from error
+
+
+def _dispatch_package(target_hw_ids: List[str]) -> Dict:
     """Read an exact launch identity; refuse files changed while being reviewed."""
     manager = SwarmSessionManager()
     session = manager.get_current_session()
@@ -710,12 +748,13 @@ def get_processing_recommendation_payload() -> Dict:
     }
 
 
-def get_workspace_payload() -> Dict:
+def get_workspace_payload(*, station_service=None) -> Dict:
     status_payload = get_processing_status_payload()
     validation = get_validation_payload(status_payload)
     identity = None
     if validation['ready']:
-        identity = get_dispatch_package_payload([str(i) for i in validation['processed_drone_ids']])
+        identity = get_dispatch_package_payload([str(i) for i in validation['processed_drone_ids']],
+            **({'station_service': station_service} if station_service is not None else {}))
         if identity['revision'] != status_payload['status']['session']['session_id']:
             raise SwarmTrajectoryError('Package changed; refresh mission review', 409)
     return {'status': status_payload['status'], 'validation': validation,
@@ -1107,7 +1146,7 @@ def get_elevation_batch_payload(
     }
 
 
-def create_processing_job_payload(force_clear: bool = False, auto_reload: bool = True) -> Dict:
+def create_processing_job_payload(force_clear: bool = False, auto_reload: bool = True, *, station_service=None) -> Dict:
     job_id = str(uuid.uuid4())
     now = time.time()
     with _PROCESSING_JOB_LOCK:
@@ -1148,7 +1187,8 @@ def create_processing_job_payload(force_clear: bool = False, auto_reload: bool =
             message="Processing leader/follower trajectories.",
         )
         try:
-            result = process_trajectories_payload(force_clear=force_clear, auto_reload=auto_reload)
+            result = process_trajectories_payload(force_clear=force_clear, auto_reload=auto_reload,
+                                                  **({'station_service': station_service} if station_service is not None else {}))
             _update_processing_job(
                 job_id,
                 status="succeeded",
@@ -1221,6 +1261,7 @@ def cancel_processing_job_payload(job_id: str) -> Dict:
     return _serialize_processing_job(job_id)
 
 
+@_workspace_mutation
 def clear_processed_payload() -> Dict:
     result = clear_processed_data()
     if result.get("success"):
@@ -1232,42 +1273,32 @@ def clear_processed_payload() -> Dict:
     )
 
 
+@_workspace_mutation
 def clear_all_payload() -> Dict:
-    project_root = Path(get_project_root())
-    cleared_items: List[str] = []
-
-    for sim_mode in (False, True):
-        folders = get_swarm_trajectory_folders(sim_mode=sim_mode)
-        base_dir = Path(folders["base"])
-        session_file = base_dir / ".trajectory_session.json"
-
-        for key in ("raw", "processed", "plots"):
-            directory = Path(folders[key])
-            if not directory.exists():
-                continue
-
-            files = [path for path in directory.iterdir() if path.is_file()]
-            if not files:
-                continue
-
-            for file_path in files:
-                file_path.unlink()
-                cleared_items.append(str(file_path.relative_to(project_root)))
-
-        _clear_session_file(session_file, cleared_items)
-
-        swarm_traj_dir = base_dir / "swarm_trajectory"
-        if not swarm_traj_dir.exists():
-            continue
-
-        for file_path in swarm_traj_dir.rglob("*"):
-            if not file_path.is_file():
-                continue
-
-            lower_name = file_path.name.lower()
-            if file_path.suffix.lower() in {".csv", ".jpg", ".png", ".kml"} or "trajectory" in lower_name or "cluster" in lower_name:
-                file_path.unlink()
-                cleared_items.append(str(file_path.relative_to(project_root)))
+    folders = get_swarm_trajectory_folders()
+    base = Path(folders['base'])
+    targets = []
+    for key in ('raw', 'processed', 'plots'):
+        directory = Path(folders[key])
+        if directory.exists():
+            if directory.parent != base or directory.resolve() != directory:
+                raise SwarmTrajectoryError('Trajectory workspace folder changed before clearing', 409)
+            targets.extend(path for path in directory.iterdir() if path.is_file())
+    session = base / '.trajectory_session.json'
+    if session.is_file():
+        targets.append(session)
+    legacy = base / 'swarm_trajectory'
+    if legacy.exists():
+        if legacy.resolve() != legacy:
+            raise SwarmTrajectoryError('Trajectory workspace folder changed before clearing', 409)
+        for path in legacy.rglob('*'):
+            name = path.name.lower()
+            if path.is_file() and (path.suffix.lower() in {'.csv', '.jpg', '.png', '.kml'}
+                                   or 'trajectory' in name or 'cluster' in name):
+                targets.append(path)
+    cleared_items = [str(path.relative_to(base)) for path in targets]
+    for path in targets:
+        path.unlink()
 
     if not cleared_items:
         return {
@@ -1283,6 +1314,7 @@ def clear_all_payload() -> Dict:
     }
 
 
+@_workspace_mutation
 def remove_leader_trajectory_payload(leader_id: int) -> Dict:
     folders = get_swarm_trajectory_folders()
     structure = _load_swarm_structure()
@@ -1336,8 +1368,8 @@ def remove_leader_trajectory_payload(leader_id: int) -> Dict:
     }
 
 
-def clear_leader_trajectory_payload(leader_id: int) -> Dict:
-    result = remove_leader_trajectory_payload(leader_id)
+def clear_leader_trajectory_payload(leader_id: int, *, station_service=None) -> Dict:
+    result = remove_leader_trajectory_payload(leader_id, station_service=station_service)
     return {
         "success": True,
         "message": f"Drone {leader_id} and associated trajectories cleared successfully",
@@ -1404,6 +1436,7 @@ def get_cluster_kml_download(leader_id: int) -> Tuple[bytes, str]:
     return content, f"Cluster_Leader_{leader_id}.kml"
 
 
+@_workspace_mutation
 def clear_individual_drone_payload(drone_id: int) -> Dict:
     swarm_data = fetch_swarm_data()
     swarm_df = pd.DataFrame(swarm_data)

@@ -589,6 +589,7 @@ def test_main_defers_immediate_start_until_local_startup_gate(monkeypatch):
         position_id=None,
         end_behavior=None,
         trajectory_sha256=None,
+        trajectory_revision=None,
         command_id=None,
     )
     logger = MagicMock()
@@ -610,6 +611,7 @@ def test_main_defers_immediate_start_until_local_startup_gate(monkeypatch):
         position_id_override=None,
         end_behavior_override=None,
         expected_trajectory_sha256=None,
+        expected_trajectory_revision=None,
         command_id=None,
     )
     asyncio_run.assert_called_once_with("fake-coro")

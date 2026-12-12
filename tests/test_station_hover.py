@@ -177,13 +177,16 @@ def test_object_replacement_before_commit_keeps_selection(service, tmp_path, mon
 
 def test_v12_catalog_upgrade_preserves_prior_station_data(paths):
     with closing(ProjectCatalog(paths.catalog)) as catalog, catalog._transaction():
+        catalog._db.execute('DROP TABLE station_trajectory_sessions')
+        catalog._db.execute('DROP TABLE station_trajectory')
         catalog._db.execute('DROP TABLE station_hover')
         catalog._db.execute('PRAGMA user_version=12')
         catalog._db.execute("INSERT INTO projects VALUES ('old-project','Old project','2026-12-12')")
     with closing(ProjectCatalog(paths.catalog, read_only=True, compatible_read_versions=(12,))) as old:
         assert old._db.execute('PRAGMA user_version').fetchone()[0] == 12
     with closing(ProjectCatalog(paths.catalog)) as upgraded:
-        assert upgraded._db.execute('PRAGMA user_version').fetchone()[0] == 13
+        from src.project_data.catalog import SCHEMA_VERSION
+        assert upgraded._db.execute('PRAGMA user_version').fetchone()[0] == SCHEMA_VERSION
         assert hover.selection(upgraded).revision == 0
         assert upgraded._db.execute('SELECT name FROM projects').fetchone()[0] == 'Old project'
 

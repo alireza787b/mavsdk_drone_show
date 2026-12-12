@@ -9,6 +9,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Store generated Swarm Trajectory workspaces and installed session inventories
+  outside Git. Reuse staged publication with catalog-bound crash recovery,
+  current-mode clearing and stopped private-workspace migration. Bind station
+  dispatch, receiver snapshots, native admission and parsing to the same hardware,
+  session and object hashes; bound runtime samples before padding allocation.
+
 - Bind managed QuickScout input to the exact command-installed bytes and existing
   node identity through readonly exec transport. Validate waypoints before SDK
   entry, preserve command rollback/cancellation and legacy standalone behavior,

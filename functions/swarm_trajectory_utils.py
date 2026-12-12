@@ -3,6 +3,7 @@ Swarm Trajectory Utilities
 Common utilities for swarm trajectory processing
 """
 
+import os
 from pathlib import Path
 
 from src.params import Params
@@ -21,7 +22,13 @@ def get_swarm_trajectory_folders(sim_mode=None, base_dir=None):
     use_sim_mode = Params.sim_mode if sim_mode is None else sim_mode
     shared_dir = getattr(Params, "SWARM_TRAJECTORY_SHARED_DIR", "").strip()
 
-    if use_sim_mode and shared_dir:
+    if base_dir is None and os.environ.get('MDS_ACTIVE_CONFIG_BACKEND') == 'sqlite':
+        from src.project_data.paths import ProjectPaths
+        paths = ProjectPaths.resolve(code_root=Path(get_project_root()), mode='sitl' if use_sim_mode else 'real')
+        base_path = paths.mode_root / 'swarm_trajectory'
+        if base_path.resolve() != base_path or not base_path.is_dir():
+            raise ValueError('Prepare or restore the external station trajectory workspace before using it')
+    elif base_dir is None and use_sim_mode and shared_dir:
         base_path = Path(shared_dir).resolve()
     else:
         root_dir = get_project_root(base_dir=base_dir)

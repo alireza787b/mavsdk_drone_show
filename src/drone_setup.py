@@ -1153,7 +1153,7 @@ class DroneSetup:
                 if isinstance(native_context, SelectedNativeContext):
                     if native_context.hw_id != self.drone_config.hw_id:
                         raise ValueError("A peer observation cannot launch local missions")
-                    if script_name not in {"actions.py", "smart_swarm.py", "drone_show.py", "quickscout_mission.py"}:
+                    if script_name not in {"actions.py", "smart_swarm.py", "drone_show.py", "quickscout_mission.py", "swarm_trajectory_mission.py"}:
                         raise ValueError("Managed inputs/assets are not integrated for this mission executor")
                     project_context = prepare_child_context(native_context)
                     child_env[PROJECT_CONTEXT_FD_ENV] = str(project_context.fileno())
@@ -1168,6 +1168,18 @@ class DroneSetup:
                     elif script_name == 'quickscout_mission.py':
                         mission_input = prepare_quickscout_input(self.drone_config, command_id)
                         child_env[QUICKSCOUT_INPUT_ENV] = mission_input.encode()
+                        process_kwargs['pass_fds'] += (mission_input.stream.fileno(),)
+                    elif script_name == 'swarm_trajectory_mission.py':
+                        from src.swarm_trajectory_contract import SwarmTrajectoryPackage
+                        if mission_type != Mission.SWARM_TRAJECTORY.value:
+                            raise ValueError('Trajectory executor differs from the accepted mission')
+                        package = SwarmTrajectoryPackage.model_validate(self.drone_config.swarm_trajectory_request)
+                        descriptor = native_context.mission_asset('swarm_trajectory')
+                        if descriptor is None or (package.revision, package.files.get(str(native_context.hw_id))) != (
+                                descriptor['source_revision'], descriptor['sha256']):
+                            raise ValueError('Selected trajectory differs from the accepted package')
+                        mission_input = prepare_mission_descriptor(native_context, 'swarm_trajectory')
+                        child_env[MISSION_INPUT_FD_ENV] = encode_mission_fd(mission_input)
                         process_kwargs['pass_fds'] += (mission_input.stream.fileno(),)
                 process, launch_cancelled = await self._spawn_mission_process(command, process_kwargs)
                 if process is None and launch_cancelled is not None:
@@ -2680,10 +2692,11 @@ class DroneSetup:
             digest = package.files[hardware_id]
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             return await self._fail_pending_command(f'Trajectory package identity is missing or invalid: {exc}')
-        action = f"--position_id {hardware_id} --trajectory_sha256 {digest}"
+        action = ['--position_id', hardware_id, '--trajectory_sha256', digest,
+                  '--trajectory_revision', package.revision]
         command_id = self._normalize_command_id(getattr(self.drone_config, 'current_command_id', None))
         if command_id:
-            action = ['--position_id', hardware_id, '--trajectory_sha256', digest, '--command_id', command_id]
+            action.append(f'--command_id={command_id}')
         return await self._execute_immediate_script_mission(
             "Swarm Trajectory Mission",
             "swarm_trajectory_mission.py",

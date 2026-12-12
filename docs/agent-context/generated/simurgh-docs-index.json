@@ -1,5 +1,5 @@
 {
-  "chunk_count": 951,
+  "chunk_count": 952,
   "chunks": [
     {
       "audience": "developer",
@@ -7022,9 +7022,28 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
+      "content_hash": "b604605674acf156e7cf583586a4143c8ea428ff8f1f7ed2d29817a758d2a252",
+      "heading": "Recover generated trajectory workspaces",
+      "id": "mds.station_recovery:006-01-recover-generated-trajectory-workspaces",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/station-recovery.md",
+      "resource_id": "mds.station_recovery",
+      "route_hint": null,
+      "summary": "Back up and verify station-owned project data, enrolled identities, access, settings assignments and retained ULogs.",
+      "tags": [
+        "project",
+        "recovery"
+      ],
+      "text": "### Recover generated trajectory workspaces\n\nA managed station keeps its working Swarm Trajectory files under\n`MDS_DATA_ROOT/<mode>/swarm_trajectory`. Include that directory, its mode catalog\nand the whole object store in the same private snapshot. Capture an old station's\nactual REAL workspace and configured SITL shared mount independently before\nreplacing its checkout. Preserve its authored routes through the normal project\nbackup too.\n\nWith all source/destination writers stopped, review the exact old directory.\nSet `ROOT` and `MODE` as above, and use the actual absolute source path:\n\n```bash\nvenv/bin/python tools/mds_station_data.py trajectory-workspace \\\n --mode \"$MODE\" --data-root \"$ROOT\" --source /absolute/old/swarm_trajectory\n```\n\nInspect the returned inventory, put its `review` digest into `TOKEN`, and copy:\n\n```bash\nvenv/bin/python tools/mds_station_data.py trajectory-workspace \\\n --mode \"$MODE\" --data-root \"$ROOT\" --source /absolute/old/swarm_trajectory \\\n --apply-review \"$TOKEN\" --services-stopped\n```\n\nThe command retains source files and verifies any reusable session against its\nformation, inputs and complete outputs before selecting it. A stale package is\npreserved as source data and reports `requires_processing`; use **Process** in\nthe existing workspace before dispatch. A publication recovery directory must\nbe reconciled before migration or dispatch. Preserve an ambiguous copy rather\nthan deleting it. For downgrade across schema 14, restore the matching older\nrelease and its pre-upgrade station snapshot.",
+      "title": "Recover a ground station"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "content_hash": "e08c3fb2f24432cf903b2d9f45ceecaff12ce0400926587022a6e4b458b0de4e",
       "heading": "Recover space from older show installations",
-      "id": "mds.station_recovery:006-01-recover-space-from-older-show-installations",
+      "id": "mds.station_recovery:007-01-recover-space-from-older-show-installations",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
@@ -7043,7 +7062,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "content_hash": "eb0f3d67c44ea7d55f7a6d8fbde6a5719f45e1a9253593609eea6bb4e3c2171f",
       "heading": "Restore and verify",
-      "id": "mds.station_recovery:007-01-restore-and-verify",
+      "id": "mds.station_recovery:008-01-restore-and-verify",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
@@ -7062,7 +7081,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "content_hash": "3359a7cbf93432e6238357002bb7250b3323fd91ffa0184d61cd485fe93e070a",
       "heading": "Restore and verify",
-      "id": "mds.station_recovery:007-02-restore-and-verify",
+      "id": "mds.station_recovery:008-02-restore-and-verify",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",
@@ -18897,8 +18916,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
-      "chunk_count": 9,
-      "content_hash": "06c9aa74b3491211de5470360519b9da4dd2180e9202aafa6d11abb5950e6996",
+      "chunk_count": 10,
+      "content_hash": "1f94d8294f35fd3ff85d5689595156f9b13df290cfa9e49ede01c9e10fb1de43",
       "id": "mds.station_recovery",
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",

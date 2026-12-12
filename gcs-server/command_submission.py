@@ -452,8 +452,14 @@ async def submit_tracked_command(
     if resolved_mission == deps.Mission.SWARM_TRAJECTORY:
         from src.swarm_trajectory_contract import SwarmTrajectoryPackage
         try:
-            package = SwarmTrajectoryPackage.model_validate(
-                deps.swarm_trajectory_service.get_dispatch_package_payload(target_hw_ids))
+            station_options = {}
+            if getattr(deps, 'active_station_store', lambda: None)() is not None:
+                service = deps.get_project_service(create=False)
+                if service is None:
+                    raise ValueError('Managed trajectory station storage is unavailable')
+                station_options['station_service'] = service
+            package = SwarmTrajectoryPackage.model_validate(await asyncio.to_thread(
+                deps.swarm_trajectory_service.get_dispatch_package_payload, target_hw_ids, **station_options))
             if command.swarm_trajectory is not None and command.swarm_trajectory != package:
                 raise ValueError('The reviewed trajectory package changed; review it again')
         except Exception as exc:

@@ -28,7 +28,7 @@ from .storage_identity import FileIdentity
 
 from . import workspace
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 _SCHEMA = (
     "CREATE TABLE projects (project_id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL)",
     """CREATE TABLE revisions (
@@ -81,7 +81,7 @@ def inspect_catalog_schema(connection: sqlite3.Connection) -> int:
     This is not a resource-content or database-integrity verification.
     """
     version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, SCHEMA_VERSION):
+    if version not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, SCHEMA_VERSION):
         raise SchemaVersionError(f"Unsupported project catalog schema {version}")
     existing = {row[0] for row in connection.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
@@ -107,6 +107,8 @@ def inspect_catalog_schema(connection: sqlite3.Connection) -> int:
         required.add("station_skybrush_show")
     if version >= 13:
         required.add("station_hover")
+    if version >= 14:
+        required.update({"station_trajectory", "station_trajectory_sessions"})
     if (version == 0 and existing) or (version > 0 and not required <= existing):
         raise SchemaVersionError("Unrecognized database is not a supported catalog")
     if version >= 7 and "delivery_epoch" not in {
@@ -288,15 +290,20 @@ class ProjectCatalog:
                             AND mission_source_digest NOT GLOB '*[^0-9a-f]*'))''')
                     version = 12
                     self._db.execute('PRAGMA user_version=12')
-                if version == 12:
-                    self._db.execute("""CREATE TABLE station_hover (
+                for prior, table in ((12, "station_hover"), (13, "station_trajectory")):
+                    if version != prior:
+                        continue
+                    self._db.execute(f"""CREATE TABLE {table} (
                         id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL CHECK(revision>=0),
                         current_package TEXT, previous_package TEXT, actor TEXT,
                         CHECK((revision=0 AND current_package IS NULL AND previous_package IS NULL)
                            OR (revision>0 AND current_package IS NOT NULL AND actor IS NOT NULL)))""")
-                    self._db.execute("INSERT INTO station_hover(id,revision) VALUES(1,0)")
-                    version = 13
-                    self._db.execute("PRAGMA user_version=13")
+                    self._db.execute(f"INSERT INTO {table}(id,revision) VALUES(1,0)")
+                    if prior == 13:
+                        self._db.execute("""CREATE TABLE station_trajectory_sessions (
+                            session_id TEXT PRIMARY KEY NOT NULL, package_digest TEXT NOT NULL)""")
+                    version = prior + 1
+                    self._db.execute(f"PRAGMA user_version={version}")
                 if version != SCHEMA_VERSION:
                     raise SchemaVersionError(f"Unsupported project catalog schema {version}")
         except BaseException:

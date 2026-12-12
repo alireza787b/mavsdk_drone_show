@@ -24,7 +24,7 @@ from src.project_data.active_station import ActiveStationStore, build_staged_dat
 from src.project_data.assets import AssetStore
 from src.project_data.bundles import backup_selection_tag, import_project, verify_project_bundle
 from src.project_data.catalog import ProjectCatalog, require_rollback_journal_header
-from src.project_data.contracts import MAX_PAYLOAD_BYTES, canonical_bytes
+from src.project_data.contracts import MAX_PAYLOAD_BYTES, RevisionConflict, canonical_bytes
 from src.project_data.paths import ProjectPaths
 from src.project_data.resources import FleetEntry, validate_resource
 from src.project_data.runtime_migration import stage_runtime, verify_runtime
@@ -298,7 +298,7 @@ def _station_report(paths, *, expected_backup=None):
     station = ActiveStationStore(paths.active_station, paths.mode, read_only=True)
     # This report only reads the workspace and project snapshot shared since v8.
     # The GCS owns the writable upgrade.
-    with closing(ProjectCatalog(paths.catalog, read_only=True, compatible_read_versions=(8, 9, 10, 11, 12))) as catalog:
+    with closing(ProjectCatalog(paths.catalog, read_only=True, compatible_read_versions=(8, 9, 10, 11, 12, 13))) as catalog:
         project = read_workspace(catalog)["project"]
         if project is None:
             raise ValueError("Existing station has no current project. Open Mission Config to review it.")
@@ -339,6 +339,8 @@ def initialize_station(paths: ProjectPaths, *, restore_bundle: Path | None = Non
     with tempfile.TemporaryDirectory(dir=paths.root, prefix=".station-init-") as tmp:
         staged = ProjectPaths(Path(tmp), paths.mode)
         staged.initialize()
+        from src.project_data.trajectory_installation import prepare_workspace
+        prepare_workspace(staged)
         with closing(ProjectCatalog(staged.catalog)) as catalog:
             service = ProjectService(catalog, AssetStore(staged.assets))
             empty = {"fleet": [], "swarm": [], "origin": None}
@@ -434,6 +436,12 @@ def main(argv=None):
     action = sidecars.add_mutually_exclusive_group()
     action.add_argument("--services-stopped", action="store_true", help="copy the reviewed files with writers stopped")
     action.add_argument("--first-install", action="store_true", help="initialize an empty fresh installation")
+    trajectory = commands.add_parser('trajectory-workspace', help='review and copy an existing station trajectory workspace')
+    trajectory.add_argument('--mode', choices=('real', 'sitl'), required=True)
+    trajectory.add_argument('--data-root', type=Path, required=True)
+    trajectory.add_argument('--source', type=Path, required=True, help='absolute legacy workspace or shared SITL mount')
+    trajectory.add_argument('--apply-review', metavar='DIGEST', help='copy the previously reviewed inventory')
+    trajectory.add_argument('--services-stopped', action='store_true', help='confirm source and destination writers are stopped')
     initialize = commands.add_parser(
         "initialize",
         help="create a fresh external SQLite station and select a starter project",
@@ -458,6 +466,39 @@ def main(argv=None):
     add_hover_command(commands)
     args = parser.parse_args(argv)
     try:
+        if args.command == 'trajectory-workspace':
+            from src.project_data import trajectory_installation as trajectories
+            paths = ProjectPaths.resolve(code_root=CODE_ROOT, mode=args.mode, environ={'MDS_DATA_ROOT': str(args.data_root)})
+            inventory = trajectories.review_workspace(args.source)
+            review = trajectories.review_digest(paths, args.source, inventory)
+            result = {'mode': paths.mode, 'source': str(args.source), 'entries': len(inventory), 'review': review}
+            if args.apply_review is not None:
+                if not args.services_stopped:
+                    raise ValueError('Stop source and destination writers before copying the trajectory workspace')
+                with station_storage_lease(paths.mode_root, maintenance=True):
+                    workspace = trajectories.prepare_workspace(paths, source=args.source, expected_digest=args.apply_review)
+                    result['workspace'] = str(workspace)
+                    result['package'] = {'state': 'no_session'}
+                    if (workspace / '.trajectory_session.json').exists():
+                        from functions.swarm_session_manager import SwarmSessionManager
+                        manager = SwarmSessionManager(captured_workspace=workspace, mode=paths.mode)
+                        session = manager.get_current_session()
+                        if session is None:
+                            result['package'] = {'state': 'requires_processing', 'reason': 'Invalid captured session'}
+                        else:
+                            with closing(ProjectCatalog(paths.catalog)) as catalog:
+                                service = ProjectService(catalog, AssetStore(paths.assets, create=False))
+                                reviewed = trajectories.selection(catalog)
+                                try:
+                                    selected = trajectories.install_processed(service, manager, session, expected_token=reviewed.token())
+                                except (ValueError, RevisionConflict) as exc:
+                                    # The complete private workspace remains available for review and Process.
+                                    result['package'] = {'state': 'requires_processing', 'reason': str(exc)}
+                                else:
+                                    result['package'] = {'state': 'verified', 'session_id': session.session_id,
+                                                         'generation': selected.revision}
+            print(json.dumps(result, indent=2))
+            return 0
         if args.command == "prepare-sidecars":
             report = prepare_sidecars(CODE_ROOT, args.station_root, args.data_root,
                                       services_stopped=args.services_stopped, first_install=args.first_install)

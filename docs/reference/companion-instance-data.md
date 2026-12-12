@@ -217,12 +217,12 @@ Malformed present input is an error, never a request to read checkout files.
 With no inherited input, legacy/manual behavior remains unchanged. This internal
 descriptor variable is not an operator setting.
 
-Only reviewed child entry points receive managed data. Managed show, custom-show,
-hover, trajectory and QuickScout execution remain unavailable until their asset
-and input integration is completed. Custom CSV and position-override entry paths
-cannot bypass that boundary. Existing legacy/SITL execution remains available
-without managed inputs. This is a local component milestone, not permission to
-enable a partially migrated coordinator in production.
+Reviewed action, Smart Swarm, Standard/Custom/Hover, Swarm Trajectory and
+QuickScout child inputs now use the same private projection transport, with
+separate role/command data descriptors where needed. Custom CSV and
+position-override entry paths cannot bypass those bindings. Existing legacy/SITL
+construction remains compatible. End-to-end normal service activation and
+mission/SITL acceptance remain in the release work order.
 
 ## Managed startup lifecycle
 
@@ -315,8 +315,50 @@ legacy behavior. This standalone reader is for separate processes, not a second
 reader connection inside the live cache-owner process.
 
 These are local reader boundaries, not flight qualification or automatic service
-activation. Swarm Trajectory sources, QuickScout, normal Save/enrollment
-publication and default managed startup remain pending.
+activation. Normal Save/enrollment publication, default managed startup and
+end-to-end mission acceptance remain pending.
+
+## Generated Swarm Trajectory inputs
+
+Managed station generation uses one external workspace under the mode root:
+`swarm_trajectory/`, including raw sources, mission formation, generated paths,
+plots and session metadata. Explicit offline fixture roots and legacy SITL
+shared mounts keep their established paths. Fresh initialization prepares an
+empty workspace; stopped migration inventories/copies an existing private tree
+without replacing its originals. Authored routes keep their project ZIP owner.
+
+Schema 14 adds a current/previous station selection and immutable session/hash
+history. Both Process entry points use the same writer lease from formation
+capture through publication. Generated CSVs share the existing runtime parser's
+finite/global/time checks and effective sample bounds, including bounded 10 Hz
+padding and the child's ten-sample minimum. Verify the complete output digest
+against its session before importing new objects. Imports bind each expected
+hash, reuse verified objects and occur outside SQLite. The final short catalog
+CAS binds session, full hardware-ID inventory, object identities and monotonic
+source generation. The private backup includes workspace, catalog and objects.
+
+A durable publication basis distinguishes interruption before or after catalog
+commit. Reopen under the writer lease recovers the prior files or verifies the
+newly committed session before discarding recovery material. Pending publication
+blocks dispatch and assignment snapshots. Managed workspace mutation retires
+its installed trajectory role before changing files; interruption cannot leave
+the invalidated package publishable. Old immutable objects remain available to
+already-pinned consumers. A failed edit can require Process again to install the
+workspace; it does not restore authority merely because old bytes remain.
+Clear operates only on the current mode, never the other mode's data.
+
+The receiver snapshot includes this role only for a matching hardware ID; show
+position slots do not choose trajectory files. Source revision is the existing
+32-character processing session, source generation is the station revision.
+GCS dispatch must match the installed session and hashes. Both native prepare
+and commit verify the selected external object on a worker; scheduler and child
+retain session as well as digest. Managed parsing closes its verified stream
+and rechecks installed identity before SDK entry. Existing native PX4/global
+execution and pilot/command ownership remain unchanged.
+
+[Stopped workspace migration](../guides/station-recovery.md#recover-generated-trajectory-workspaces).
+These storage/parser boundaries do not establish flight qualification, default
+managed service activation or final migration readiness.
 
 ## QuickScout command inputs
 

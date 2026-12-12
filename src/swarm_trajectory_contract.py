@@ -23,12 +23,24 @@ class SwarmTrajectoryPackage(BaseModel):
         return files
 
 
-def verify_local_package(package, hardware_id, trajectory_path):
+def verify_local_package(package, hardware_id, trajectory_path, *, native_context=None):
     """Prove file presence/identity during node prepare/commit, without arming."""
     parsed = SwarmTrajectoryPackage.model_validate(package)
     expected = parsed.files.get(str(hardware_id))
     if expected is None:
         raise ValueError('This aircraft is missing from the reviewed trajectory package')
+    if native_context is not None:
+        from src.project_data.mission_input_transport import open_selected_mission_input
+        if str(native_context.hw_id) != str(hardware_id):
+            raise ValueError('Trajectory verification requires the installed hardware identity')
+        asset = native_context.mission_asset('swarm_trajectory')
+        if asset is None or (asset['sha256'], asset['source_revision']) != (expected, parsed.revision):
+            raise ValueError('Selected trajectory differs from the reviewed package; receive current inputs and review again')
+        try:
+            with open_selected_mission_input(native_context, 'swarm_trajectory'):
+                return
+        except (OSError, LookupError) as error:
+            raise ValueError('Selected trajectory object is unavailable') from error
     try:
         with Path(trajectory_path).open('rb') as source:
             actual = hashlib.file_digest(source, 'sha256').hexdigest()

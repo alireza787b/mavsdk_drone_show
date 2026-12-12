@@ -798,7 +798,7 @@ def test_process_swarm_trajectories_reports_auto_reloaded_leaders(monkeypatch):
     monkeypatch.setattr(swarm_trajectory_processor, 'ensure_formation_snapshot', lambda: None)
     monkeypatch.setattr(swarm_trajectory_processor, 'auto_reload_missing_leaders', lambda uploaded: [5])
 
-    def fake_execute(available_leaders, session_manager, recommendation, reloaded_leaders=None):
+    def fake_execute(available_leaders, session_manager, recommendation, reloaded_leaders=None, *, _workspace_locked=False):
         return {
             'success': True,
             'available_leaders': available_leaders,

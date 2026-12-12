@@ -1990,6 +1990,13 @@ class DroneAPIServer:
         if not await self._ulog_service.authorize_job(job_id, access_token):
             raise HTTPException(status_code=404, detail=f"ULog download job {job_id} not found")
 
+    async def _verify_trajectory_package(self, package):
+        context = self._native_context
+        hardware_id = str(self.drone_config.hw_id)
+        path = None if context is not None else self.params.get_swarm_trajectory_file_path(hardware_id)
+        kwargs = {'native_context': context} if context is not None else {}
+        await asyncio.to_thread(verify_local_package, package, hardware_id, path, **kwargs)
+
     async def _evaluate_launch_commit_admission(
         self,
         command: DroneCommandRequest,
@@ -2058,8 +2065,7 @@ class DroneAPIServer:
 
         if mission_type == Mission.SWARM_TRAJECTORY.value:
             try:
-                await asyncio.to_thread(verify_local_package, command.swarm_trajectory,
-                    str(self.drone_config.hw_id), self.params.get_swarm_trajectory_file_path(self.drone_config.hw_id))
+                await self._verify_trajectory_package(command.swarm_trajectory)
             except ValueError as exc:
                 return _LaunchCommitAdmission(command=command, launch_required=True, authorized=False,
                     error_code=CommandErrorCode.PREFLIGHT_FAILED.value, error_detail=str(exc))
@@ -2374,8 +2380,7 @@ class DroneAPIServer:
 
             if command.mission_type == Mission.SWARM_TRAJECTORY.value:
                 try:
-                    await asyncio.to_thread(verify_local_package, command.swarm_trajectory,
-                        local_hw_id, self.params.get_swarm_trajectory_file_path(local_hw_id))
+                    await self._verify_trajectory_package(command.swarm_trajectory)
                 except ValueError as exc:
                     raise HTTPException(409, detail={'error_code': CommandErrorCode.PREFLIGHT_FAILED.value,
                         'message': str(exc), 'error_detail': 'No launch token was issued'}) from exc

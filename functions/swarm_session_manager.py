@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Dict, Any, List, Optional, Tuple
 from dataclasses import dataclass, asdict
 
-from functions.trajectory_formation import fetch_swarm_data
+from functions.trajectory_formation import fetch_swarm_data, read_formation
 from functions.swarm_trajectory_utils import get_swarm_trajectory_folders
 
 logger = logging.getLogger(__name__)
@@ -33,14 +33,28 @@ class ProcessingSession:
 class SwarmSessionManager:
     """Manages swarm trajectory processing sessions and change detection"""
 
-    def __init__(self):
-        self.folders = get_swarm_trajectory_folders()
+    def __init__(self, *, captured_workspace=None, mode=None):
+        self.captured_mode = mode
+        if captured_workspace is None:
+            self.folders = get_swarm_trajectory_folders()
+        else:
+            if mode not in {'real', 'sitl'}:
+                raise ValueError('Select the captured workspace mode')
+            self.folders = {part: str(captured_workspace / part) for part in ('raw', 'processed', 'plots')}
+            self.folders['base'] = str(captured_workspace)
         self.session_file = os.path.join(self.folders['base'], '.trajectory_session.json')
+
+    def formation(self):
+        if self.captured_mode is None:
+            return fetch_swarm_data()
+        def missing_saved_formation():
+            raise ValueError('Captured trajectory workspace has no saved formation')
+        return read_formation(self.folders['base'], fallback=missing_saved_formation)['assignments']
 
     def generate_swarm_fingerprint(self) -> str:
         """Generate fingerprint of current swarm configuration"""
         try:
-            swarm_data = fetch_swarm_data()
+            swarm_data = self.formation()
             # Sort by hw_id for consistent fingerprinting
             sorted_data = sorted(swarm_data, key=lambda x: x.get('hw_id', 0))
 
@@ -74,7 +88,7 @@ class SwarmSessionManager:
                 'swarm_follower_led_color': getattr(Params, 'swarm_follower_led_color', None),
                 'swarm_smoothing_factor': getattr(Params, 'swarm_smoothing_factor', None),
                 'swarm_formation_spacing': getattr(Params, 'swarm_formation_spacing', None),
-                'sim_mode': getattr(Params, 'sim_mode', False)
+                'sim_mode': (self.captured_mode == 'sitl' if self.captured_mode else getattr(Params, 'sim_mode', False))
             }
 
             param_str = json.dumps(param_data, sort_keys=True)
@@ -101,7 +115,7 @@ class SwarmSessionManager:
                     continue
 
                 with open(file_path, 'rb') as trajectory_file:
-                    content_hash = hashlib.sha256(trajectory_file.read()).hexdigest()
+                    content_hash = hashlib.file_digest(trajectory_file, 'sha256').hexdigest()
 
                 file_fingerprints.append({
                     'filename': filename,
@@ -193,7 +207,7 @@ class SwarmSessionManager:
     def get_expected_top_leaders(self) -> List[int]:
         """Get current top-level leader IDs from swarm configuration."""
         try:
-            swarm_data = fetch_swarm_data()
+            swarm_data = self.formation()
             leaders = []
             for drone in swarm_data:
                 try:

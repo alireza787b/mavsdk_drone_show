@@ -1277,7 +1277,8 @@ class TestActionMissionHandlerRouting:
             ("_execute_reboot_sys", "System Reboot Mission", "actions.py", "--action=reboot_sys", None),
             ("_execute_precision_move", "Precision Move Mission", "actions.py", "--action=precision_move --request-file=/tmp/precision_move_1_cmd-xyz.json", "recovery"),
             ("_execute_test_led", "LED Test Mission", "test_led_controller.py", "--action=start", None),
-            ("_execute_swarm_trajectory", "Swarm Trajectory Mission", "swarm_trajectory_mission.py", "--position_id 1 --trajectory_sha256 " + 'a' * 64, "normal"),
+            ("_execute_swarm_trajectory", "Swarm Trajectory Mission", "swarm_trajectory_mission.py",
+             ['--position_id', '1', '--trajectory_sha256', 'a' * 64, '--trajectory_revision', 'test-revision'], "normal"),
         ],
     )
     async def test_handlers_use_execute_immediate_launcher(

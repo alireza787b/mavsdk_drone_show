@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import custom_show_installation as custom, show_installation as standard
 from . import hover_installation as hover
+from . import trajectory_installation as trajectory
 from .assets import AssetInfo
 from .contracts import RevisionConflict, canonical_bytes, revision_number
 from .custom_show_schema import MAX_CUSTOM_SHOW_BYTES
@@ -26,7 +27,8 @@ from .storage_identity import DirectoryIdentity
 
 
 def _selections(service):
-    return standard._selection(service.catalog), custom._selection(service.catalog), hover.selection(service.catalog)
+    return (standard._selection(service.catalog), custom._selection(service.catalog),
+            hover.selection(service.catalog), trajectory.selection(service.catalog))
 
 
 def _selection_digest(stations):
@@ -34,6 +36,8 @@ def _selection_digest(stations):
              'selections': [[station.revision, station.current] for station in stations[:2]]}
     if stations[2].revision:
         value['hover'] = [stations[2].revision, stations[2].current]
+    if stations[3].revision:
+        value['trajectory'] = [stations[3].revision, stations[3].current]
     return hashlib.sha256(canonical_bytes(value)).hexdigest()
 
 
@@ -158,6 +162,12 @@ def snapshot_installed_shows(service, *, hw_id: int, pos_id: int) -> InstalledSh
         descriptor, version = hover.verified_descriptor(service, stations[2])
         assets['hover'] = descriptor
         versions[descriptor.sha256] = version
+    if stations[3].revision:
+        selected = trajectory.verified_descriptor(service, stations[3], hw_id)
+        if selected is not None:
+            descriptor, version = selected
+            assets['swarm_trajectory'] = descriptor
+            versions[descriptor.sha256] = version
     manifest = MissionAssets(version=CURRENT_MISSION_ASSETS_VERSION, assets=assets, show_starts=starts)
     manifest.require_receiver(hw_id=hw_id, pos_id=pos_id)
     selection_digest = _selection_digest(stations)

@@ -89,6 +89,39 @@ preserves an existing station's installed Hover choice; a new station uses the
 release default. For downgrade across schema 13, recover the matching older
 release and its pre-upgrade station snapshot.
 
+### Recover generated trajectory workspaces
+
+A managed station keeps its working Swarm Trajectory files under
+`MDS_DATA_ROOT/<mode>/swarm_trajectory`. Include that directory, its mode catalog
+and the whole object store in the same private snapshot. Capture an old station's
+actual REAL workspace and configured SITL shared mount independently before
+replacing its checkout. Preserve its authored routes through the normal project
+backup too.
+
+With all source/destination writers stopped, review the exact old directory.
+Set `ROOT` and `MODE` as above, and use the actual absolute source path:
+
+```bash
+venv/bin/python tools/mds_station_data.py trajectory-workspace \
+  --mode "$MODE" --data-root "$ROOT" --source /absolute/old/swarm_trajectory
+```
+
+Inspect the returned inventory, put its `review` digest into `TOKEN`, and copy:
+
+```bash
+venv/bin/python tools/mds_station_data.py trajectory-workspace \
+  --mode "$MODE" --data-root "$ROOT" --source /absolute/old/swarm_trajectory \
+  --apply-review "$TOKEN" --services-stopped
+```
+
+The command retains source files and verifies any reusable session against its
+formation, inputs and complete outputs before selecting it. A stale package is
+preserved as source data and reports `requires_processing`; use **Process** in
+the existing workspace before dispatch. A publication recovery directory must
+be reconciled before migration or dispatch. Preserve an ambiguous copy rather
+than deleting it. For downgrade across schema 14, restore the matching older
+release and its pre-upgrade station snapshot.
+
 ### Recover space from older show installations
 
 1. Stop all GCS instances and other processes using the mode’s files. Take and verify the private station backup described above. Run the following commands as the station service account. Set `ROOT` to its absolute MDS data root and `MODE` to `real` or `sitl`.
