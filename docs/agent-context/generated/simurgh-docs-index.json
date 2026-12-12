@@ -2580,7 +2580,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "c06facc5dca67a7ad451f6ec5bac462f1c50667363ed63aff79ccb819d715490",
+      "content_hash": "d51d07397cb1d0f4e4933c21fbc88d6e285446d87ec9049e9ecc1113a30d9632",
       "heading": "Software Requirements",
       "id": "mds.init_setup:005-01-software-requirements",
       "links": [],
@@ -2594,7 +2594,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "### Software Requirements\n\n- Raspberry Pi OS or another Debian-family Linux distribution (64-bit recommended)\n- Python 3.11 or later (included in latest Raspberry Pi OS)\n- Internet connectivity for package downloads\n\nAn Ubuntu 24.04 x86_64 VM with systemd can rehearse companion installation,\nREAL-mode service startup and GCS enrollment. Without a flight controller,\nchoose **Manual setup** when asked about MAVLink routing, then confirm **Continue\nwith initialization (configure mavlink later)?**. Check Raspberry Pi UART and\nlive flight-controller telemetry separately on the actual hardware.",
+      "text": "### Software Requirements\n\n- Raspberry Pi OS or another Debian-family Linux distribution (64-bit recommended)\n- Python 3.11 or later (included in latest Raspberry Pi OS)\n- Internet connectivity for package downloads\n\nAn Ubuntu 24.04 x86_64 VM with systemd can rehearse companion installation,\nREAL-mode service startup and GCS enrollment. Without a flight controller,\nchoose **Manual setup** when asked about MAVLink routing, then confirm **Continue\nwith initialization (configure mavlink later)?**. Check Raspberry Pi UART and\nlive flight-controller telemetry separately on the actual hardware. For an\nunattended no-FC rehearsal, `--mavlink-skip` keeps routing unconfigured; it does\nnot certify a working MAVLink connection.",
       "title": "MDS init setup"
     },
     {
@@ -18797,7 +18797,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 47,
-      "content_hash": "ae62bd1c9108116a471ceddffdc655141d6e309d8093cff914e0c6a6e6d3786e",
+      "content_hash": "03717b22055effa4692fd56d8dcda2b0b19410036c133b21f6e1d4e0f9b1642e",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",

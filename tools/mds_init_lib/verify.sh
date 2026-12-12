@@ -11,6 +11,9 @@
 [[ -n "${_MDS_VERIFY_LOADED:-}" ]] && return 0
 _MDS_VERIFY_LOADED=1
 
+# shellcheck source=tools/mds_init_lib/gcs_api.sh
+source "$(dirname "${BASH_SOURCE[0]}")/gcs_api.sh"
+
 # =============================================================================
 # COMPONENT VERIFICATION
 # =============================================================================
@@ -421,24 +424,27 @@ verify_serial_config() {
 
 # Verify network connectivity
 verify_network() {
-    local connectivity="none"
+    local gcs_api_url status="FAIL"
+    local internet="Internet HTTPS failed" station="no station configured"
 
-    if ping -c 1 -W 2 8.8.8.8 &>/dev/null; then
-        connectivity="internet"
-    elif ping -c 1 -W 2 192.168.1.1 &>/dev/null; then
-        connectivity="local"
+    if probe_internet_https; then
+        internet="Internet HTTPS OK"
+        status="PASS"
     fi
 
-    if [[ "$connectivity" == "internet" ]]; then
-        verify_set_result "network" "PASS:Internet connected"
-        return 0
-    elif [[ "$connectivity" == "local" ]]; then
-        verify_set_result "network" "WARN:Local only"
-        return 0
+    if gcs_api_url="$(resolve_gcs_api_base_url "${GCS_API_URL:-}" "${MDS_LOCAL_ENV}" "${GCS_IP:-}")"; then
+        # A protected endpoint's HTTP response also establishes reachability.
+        if curl --silent --max-time 5 --proto '=http,https' -- "${gcs_api_url}/api/v1/system/health" &>/dev/null; then
+            station="station reachable"
+            [[ "$status" == "PASS" ]] || status="WARN"
+        else
+            station="station check failed"
+            [[ "$status" == "FAIL" ]] || status="WARN"
+        fi
     fi
 
-    verify_set_result "network" "FAIL:No connectivity"
-    return 1
+    verify_set_result "network" "${status}:${internet}, ${station}"
+    [[ "$status" != "FAIL" ]]
 }
 
 # Verify NetBird VPN

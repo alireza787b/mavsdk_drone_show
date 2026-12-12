@@ -159,6 +159,10 @@ check_disk_space() {
     return 1
 }
 
+probe_internet_https() {
+    curl --silent --max-time 5 https://api.github.com &>/dev/null
+}
+
 # Check internet connectivity
 check_internet() {
     log_step "Checking internet connectivity..."
@@ -174,7 +178,7 @@ check_internet() {
     done
 
     # Try curl as fallback
-    if curl -s --max-time 5 https://api.github.com &>/dev/null; then
+    if probe_internet_https; then
         log_success "Internet connectivity verified (via HTTPS)"
         state_set_value "internet_check" "https"
         return 0

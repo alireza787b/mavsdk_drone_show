@@ -56,8 +56,18 @@ run_mavsdk_phase() {
         log_info "[DRY-RUN] Would verify/provision manifest-pinned MAVSDK (explicit overrides are custom)"
         return 0
     fi
-    env MDS_INSTALL_DIR="${MDS_INSTALL_DIR}" bash "${MDS_INSTALL_DIR}/tools/download_mavsdk_server.sh" "${args[@]}" || return 1
-    chown "${MDS_USER}:${MDS_USER}" "${MAVSDK_BINARY}"
+    local runtime_dir="${MDS_INSTALL_DIR}/runtime_data" sdk_dir="${MDS_INSTALL_DIR}/runtime_data/mavsdk"
+    if [[ -L "$runtime_dir" || -L "$sdk_dir" ]]; then
+        log_error "MAVSDK runtime directories must not redirect through symlinks"
+        return 1
+    fi
+    # Repair only installer-owned SDK state left by earlier root provisioning.
+    install -d -o "$MDS_USER" -g "$MDS_USER" -m 700 "$runtime_dir" "$sdk_dir" || return 1
+    chown -R --no-dereference "${MDS_USER}:${MDS_USER}" "$sdk_dir" || return 1
+    if [[ -e "$MAVSDK_BINARY" || -L "$MAVSDK_BINARY" ]]; then
+        chown --no-dereference "${MDS_USER}:${MDS_USER}" "$MAVSDK_BINARY" || return 1
+    fi
+    sudo -u "$MDS_USER" env MDS_INSTALL_DIR="${MDS_INSTALL_DIR}" bash "${MDS_INSTALL_DIR}/tools/download_mavsdk_server.sh" "${args[@]}" || return 1
     local verified_version compatibility
     verified_version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["verified_server_version"] or "unverified")' "$provenance")
     compatibility=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["compatibility"])' "$provenance")

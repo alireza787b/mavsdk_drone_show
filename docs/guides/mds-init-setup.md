@@ -37,7 +37,9 @@ An Ubuntu 24.04 x86_64 VM with systemd can rehearse companion installation,
 REAL-mode service startup and GCS enrollment. Without a flight controller,
 choose **Manual setup** when asked about MAVLink routing, then confirm **Continue
 with initialization (configure mavlink later)?**. Check Raspberry Pi UART and
-live flight-controller telemetry separately on the actual hardware.
+live flight-controller telemetry separately on the actual hardware. For an
+unattended no-FC rehearsal, `--mavlink-skip` keeps routing unconfigured; it does
+not certify a working MAVLink connection.
 
 ## Quick Start
 

@@ -56,6 +56,61 @@ def test_gcs_network_preflight_accepts_https_without_icmp():
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize(("station_source", "internet", "station_http", "expected"), [
+    ("explicit", True, 401, "PASS:Internet HTTPS OK, station reachable"),
+    ("saved", False, 401, "WARN:Internet HTTPS failed, station reachable"),
+    ("host", True, 0, "WARN:Internet HTTPS OK, station check failed"),
+    ("none", True, 0, "PASS:Internet HTTPS OK, no station configured"),
+    ("host", False, 0, "FAIL:Internet HTTPS failed, station check failed"),
+    ("none", False, 0, "FAIL:Internet HTTPS failed, no station configured"),
+])
+def test_node_network_verification_uses_https_and_configured_station(tmp_path, station_source, internet, station_http, expected):
+    proxy = "https://station.example:5443/proxy"
+    station_urls = {"explicit": proxy, "saved": proxy, "host": "http://[2001:db8::10]:5443"}
+    station_url = station_urls.get(station_source, "")
+    local_env = tmp_path / "local.env"
+    local_env.write_text({
+        "saved": f"MDS_GCS_API_BASE_URL='{proxy}/api/v1/'\n",
+        "host": "MDS_GCS_IP=2001:db8::10\nMDS_GCS_API_PORT=5443\n",
+    }.get(station_source, ""))
+    explicit_url = f"{proxy}/api/v1/fleet/candidates/announce/" if station_source == "explicit" else ""
+    probes = tmp_path / "probes"
+    result = run_bash(f"""
+        set -eu
+        unset MDS_GCS_API_BASE_URL MDS_GCS_IP MDS_GCS_API_PORT GCS_IP
+        MDS_LOCAL_ENV="{local_env}"
+        GCS_API_URL="{explicit_url}"
+        source tools/mds_init_lib/prereqs.sh
+        source tools/mds_init_lib/verify.sh
+        ping() {{ printf 'unexpected ICMP\\n' >> "{probes}"; return 1; }}
+        curl() {{
+            local url="${{@: -1}}" option
+            printf '%s\\n' "$url" >> "{probes}"
+            case "$url" in
+                https://api.github.com) {str(internet).lower()} ;;
+                "{station_url}/api/v1/system/health")
+                    [[ {station_http} != 0 ]] || return 7
+                    for option; do
+                        case "$option" in -f|--fail*) return 22 ;; esac
+                    done
+                    printf 'Unauthorized\\n'
+                    ;;
+                *) return 7 ;;
+            esac
+        }}
+        result=0
+        verify_network || result=$?
+        printf '%s\\n' "$(verify_get_result network)"
+        exit "$result"
+    """)
+    assert result.stdout.strip() == expected, result.stderr
+    assert result.returncode == int(expected.startswith("FAIL:"))
+    expected_probes = ["https://api.github.com"]
+    if station_url:
+        expected_probes.append(f"{station_url}/api/v1/system/health")
+    assert probes.read_text().splitlines() == expected_probes
+
+
 @pytest.mark.parametrize("drone_port_applied", [True, False])
 def test_node_firewall_applies_and_verifies_ports_through_library_loader(tmp_path, drone_port_applied):
     rules = tmp_path / "rules"
