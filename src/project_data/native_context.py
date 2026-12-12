@@ -58,6 +58,12 @@ class SelectedNativeContext:
         asset = manifest.assets.get(role) if manifest is not None else None
         return asset.model_dump() if asset is not None else None
 
+    def show_start_positions(self) -> dict:
+        manifest = self._projection.mission_assets
+        positions = {row['pos_id'] for row in self._projection.payload['fleet']}
+        return {int(key): value.model_dump() for key, value in (manifest.show_starts or {}).items()
+                if int(key) in positions} if manifest else {}
+
     def open_mission_asset(self, store, role: str):
         """Verify actual bytes when a consumer opens its pinned input."""
         asset = self.mission_asset(role)

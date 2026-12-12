@@ -7,7 +7,9 @@ transaction. Draft project heads and legacy checkout files are not input owners.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 import hashlib
+import io
 import os
 from pathlib import Path
 
@@ -15,9 +17,9 @@ from . import custom_show_installation as custom, show_installation as standard
 from .assets import AssetInfo
 from .contracts import RevisionConflict, canonical_bytes, revision_number
 from .custom_show_schema import MAX_CUSTOM_SHOW_BYTES
-from .mission_assets import MissionAsset, MissionAssets
+from .mission_assets import MissionAsset, MissionAssets, CURRENT_MISSION_ASSETS_VERSION
 from .show_artifacts import open_regular
-from .show_package_schema import MAX_SHOW_ASSET_BYTES
+from .show_package_schema import MAX_SHOW_ASSET_BYTES, trajectory_slot
 from .station_files import open_directory
 from .storage_identity import DirectoryIdentity
 
@@ -28,7 +30,8 @@ def _selections(service):
 
 def _selection_digest(stations):
     return hashlib.sha256(canonical_bytes(
-        [[station.revision, station.current] for station in stations])).hexdigest()
+        {'mission_assets_version': CURRENT_MISSION_ASSETS_VERSION,
+         'selections': [[station.revision, station.current] for station in stations]})).hexdigest()
 
 
 def installed_show_selection_digest(service) -> str | None:
@@ -46,6 +49,27 @@ def installed_show_selection_digest(service) -> str | None:
 
 def _file_version(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+@lru_cache(maxsize=8)
+def _show_starts(directory, inventory):
+    """Like package verification, reuse offsets only while every file identity matches."""
+    from src.coordinate_utils import read_trajectory_start
+    result = []
+    for name, metadata in inventory[1]:
+        if not name.startswith('processed/'):
+            continue
+        slot = trajectory_slot(Path(name).name)
+        with standard._open_local(directory, name, metadata) as stream:
+            text = io.TextIOWrapper(stream, encoding='utf-8-sig', newline='')
+            try:
+                north, east = read_trajectory_start(text)
+            finally:
+                text.detach()
+        if north is None or east is None:
+            raise ValueError('Installed show has no valid launch position')
+        result.append((str(slot), north, east))
+    return tuple(result)
 
 
 @dataclass(frozen=True)
@@ -103,7 +127,7 @@ def snapshot_installed_shows(service, *, hw_id: int, pos_id: int) -> InstalledSh
     if any(not station.revision for station in stations):
         raise RevisionConflict('Review the station show installation before preparing mission delivery.')
 
-    assets, versions = {}, {}
+    assets, versions, starts = {}, {}, {}
     for role, station, relative, selector, limit in (
         ('standard_show', stations[0], f'processed/Drone {pos_id}.csv', pos_id, MAX_SHOW_ASSET_BYTES),
         ('custom_show', stations[1], 'active.csv', None, MAX_CUSTOM_SHOW_BYTES),
@@ -111,7 +135,8 @@ def snapshot_installed_shows(service, *, hw_id: int, pos_id: int) -> InstalledSh
         module = standard if role == 'standard_show' else custom
         directory = module._verified_directory(service, station.current)
         if role == 'standard_show':
-            directory, _ = directory
+            directory, inventory = directory
+            starts = {slot: {'x': north, 'y': east} for slot, north, east in _show_starts(directory, inventory)}
         checksum = station.current.get('files', {}).get(relative)
         if checksum is not None:
             stored, version = _copy(service, directory, relative, checksum, limit)
@@ -119,7 +144,7 @@ def snapshot_installed_shows(service, *, hw_id: int, pos_id: int) -> InstalledSh
             assets[role] = MissionAsset(sha256=stored.sha256, size_bytes=stored.size_bytes,
                 source_revision=hashlib.sha256(canonical_bytes(station.current)).hexdigest(),
                 source_generation=station.revision, selector=selector)
-    manifest = MissionAssets(version=1, assets=assets)
+    manifest = MissionAssets(version=CURRENT_MISSION_ASSETS_VERSION, assets=assets, show_starts=starts)
     manifest.require_receiver(hw_id=hw_id, pos_id=pos_id)
     selection_digest = _selection_digest(stations)
     result = InstalledShowSnapshot(tokens, canonical_bytes(manifest.model_dump()),

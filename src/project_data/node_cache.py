@@ -77,6 +77,25 @@ class BootMismatch(RevisionConflict):
     """This owner/readback belongs to a boot that is not current in the ledger."""
 
 
+def inspect_node_schema(db, *, allow_empty=False):
+    version = db.execute('PRAGMA user_version').fetchone()[0]
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if version == 0 and not tables and allow_empty:
+        return version
+    if version != SCHEMA_VERSION or tables != {'cache_context', 'staged_plans', 'cache_receipts'}:
+        raise SchemaVersionError('Unsupported node cache database schema')
+    return version
+
+
+def require_empty_unpaired_assets(paths):
+    """Bootstrap directories are not pairing; received artifacts need their ledger."""
+    if paths.assets.exists() or paths.assets.is_symlink():
+        if (paths.assets.resolve() != paths.assets or not paths.assets.is_dir() or any(
+                child.name not in {'objects', '.staging'} or child.is_symlink()
+                or not child.is_dir() or any(child.iterdir()) for child in paths.assets.iterdir())):
+            raise FileNotFoundError('Native artifacts exist without their configuration ledger; restore the installed data')
+
+
 def _body(payload: dict, schema_version: int = 1, mission_assets=None) -> dict:
     if type(schema_version) is not int or schema_version not in (1, 2):
         raise ValueError("Unsupported fleet-plan projection schema")
@@ -176,6 +195,26 @@ def build_projection(*, deployment_id: str, project_id: str, device_uuid: str,
     )
 
 
+def read_staged_projection(db, assets, scope, revision):
+    """Decode the same immutable object for the owner and standalone read-only snapshot."""
+    row = db.execute('SELECT * FROM staged_plans WHERE revision=?', (revision,)).fetchone()
+    if row is None:
+        raise KeyError('Fleet-plan revision is not staged')
+    size = assets.size(row['digest'])
+    if not 0 < size <= MAX_PAYLOAD_BYTES:
+        raise ValueError('Stored projection exceeds its byte limit')
+    with assets.open(row['digest'], expected_size=size) as source:
+        encoded = source.read(MAX_PAYLOAD_BYTES + 1)
+    body = json.loads(encoded)
+    if (not isinstance(body, dict) or set(body) not in (
+            {'schema_version', 'data'}, {'schema_version', 'data', 'mission_assets'})
+            or canonical_bytes(body) != encoded):
+        raise ValueError('Stored fleet-plan projection is not a canonical schema envelope')
+    return FleetPlanProjection(**scope, revision=revision, digest=row['digest'],
+        schema_version=body['schema_version'], payload=body['data'], source_catalog_digest=row['source_catalog_digest'],
+        **({'mission_assets': body['mission_assets']} if 'mission_assets' in body else {}))
+
+
 class NodeConfigCache:
     """One fixed pairing's installation ledger; not a second project catalog.
 
@@ -210,8 +249,7 @@ class NodeConfigCache:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA query_only=ON")
             db.execute("BEGIN")
-            if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-                raise SchemaVersionError("Unsupported installed node cache schema")
+            inspect_node_schema(db)
             row = db.execute("SELECT * FROM cache_context WHERE singleton=1").fetchone()
             if row is None:
                 raise SchemaVersionError("Installed node cache pairing is missing")
@@ -260,13 +298,7 @@ class NodeConfigCache:
         self._db.row_factory = sqlite3.Row
         try:
             self._identity.require_current()
-            version = self._db.execute("PRAGMA user_version").fetchone()[0]
-            tables = {row[0] for row in self._db.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'")}
-            required = {"cache_context", "staged_plans", "cache_receipts"}
-            if (version not in (0, SCHEMA_VERSION) or (version == 0 and (tables or not create))
-                    or (version == SCHEMA_VERSION and tables != required)):
-                raise SchemaVersionError("Unsupported node cache database schema")
+            version = inspect_node_schema(self._db, allow_empty=create)
             self._db.execute("PRAGMA foreign_keys=ON")
             self._db.execute("PRAGMA synchronous=FULL")
             journal_pragma = "PRAGMA journal_mode=DELETE" if create else "PRAGMA journal_mode"
@@ -427,21 +459,7 @@ class NodeConfigCache:
             return self._append_receipt("staged", projection.revision, projection.digest)
 
     def _projection(self, revision: int) -> FleetPlanProjection:
-        row = self._db.execute("SELECT * FROM staged_plans WHERE revision=?", (revision,)).fetchone()
-        if row is None:
-            raise KeyError("Fleet-plan revision is not staged")
-        with self.assets.open(row["digest"]) as source:
-            encoded = source.read(MAX_PAYLOAD_BYTES + 1)
-        if len(encoded) > MAX_PAYLOAD_BYTES:
-            raise ValueError("Stored projection exceeds its byte limit")
-        body = json.loads(encoded)
-        if (not isinstance(body, dict) or set(body) not in ({"schema_version", "data"}, {"schema_version", "data", "mission_assets"})
-                or canonical_bytes(body) != encoded):
-            raise ValueError("Stored fleet-plan projection is not a canonical schema envelope")
-        return FleetPlanProjection(**self._scope, revision=revision, digest=row["digest"],
-                                   schema_version=body["schema_version"], payload=body["data"],
-                                   source_catalog_digest=row["source_catalog_digest"],
-                                   **({'mission_assets': body['mission_assets']} if 'mission_assets' in body else {}))
+        return read_staged_projection(self._db, self.assets, self._scope, revision)
 
     def get_staged(self, revision: int) -> FleetPlanProjection:
         with self._transaction(write=False):

@@ -77,6 +77,28 @@ def test_manifest_changes_are_included_in_content_digest():
         FleetPlanProjection.model_validate(tampered)
 
 
+def test_v2_show_start_map_is_typed_and_legacy_manifest_bytes_remain_exact():
+    original = manifest()
+    assert projected(original).model_dump()['mission_assets'] == original
+    updated = {**original, 'version': 2, 'show_starts': {'1': {'x': 12.0, 'y': -4.0}, '9': {'x': 99.0, 'y': 99.0}}}
+    value = projected(updated)
+    from src.project_data.native_context import SelectedNativeContext
+    from src.drone_config.config_loader import ConfigLoader
+    context = SelectedNativeContext.from_projection(value, process_boot_id='consumer', hw_id=1, mode='sitl')
+    assert ConfigLoader.load_all_configs(native_context=context) == {1: {'x': 12.0, 'y': -4.0}}
+    detached = ConfigLoader.load_all_configs(native_context=context)
+    detached[1]['x'] = 999
+    assert ConfigLoader.load_all_configs(native_context=context)[1]['x'] == 12.0
+    for starts in [{'01': {'x': 0., 'y': 0.}}, {'1': {'x': float('nan'), 'y': 0.}},
+                   {'1': {'x': 0., 'y': 0., 'unknown': 1}}, {}]:
+        with pytest.raises(ValueError):
+            projected({**updated, 'show_starts': starts})
+    with pytest.raises(ValueError):
+        projected({**original, 'show_starts': None})
+    with pytest.raises(ValueError):
+        projected({**updated, 'assets': {}})
+
+
 @pytest.mark.parametrize('role,source', [('standard_show', 'latest'), ('standard_show', 'a' * 32),
     ('custom_show', 'package'), ('hover', 'A' * 64), ('swarm_trajectory', 'a' * 64)])
 def test_source_revisions_match_existing_role_owner(role, source):
@@ -158,9 +180,9 @@ def test_status_does_not_hash_large_objects_or_claim_their_consumption(open_cach
         assert digest != hashlib.sha256(CSV).hexdigest(), 'status hashed mission CSV'
         return verify(digest)
     monkeypatch.setattr(cache.assets, 'verify', metadata_only)
-    def open_metadata_only(digest):
+    def open_metadata_only(digest, **kwargs):
         assert digest != hashlib.sha256(CSV).hexdigest(), 'status opened mission CSV'
-        return open_asset(digest)
+        return open_asset(digest, **kwargs)
     monkeypatch.setattr(cache.assets, 'open', open_metadata_only)
     assert cache.status()['selected']['digest'] == candidate.digest
     assert cache.status()['consumers'] == {}

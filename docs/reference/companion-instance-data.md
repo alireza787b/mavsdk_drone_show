@@ -80,7 +80,8 @@ new grant. Existing fleet-only intent bytes remain readable after the additive
 catalog upgrade. Two unreviewed installation pointers retain the legacy form;
 a partly reviewed pair requires coherent installation review.
 
-Hover, trajectory and executor integration remain separate acceptance work.
+Standard/Custom reader integration is described below. Hover and Swarm
+Trajectory source ownership and executor acceptance remain separate work.
 These are internal component boundaries; normal Save/enrollment publication and
 the default managed service entry remain pending integration.
 
@@ -252,13 +253,41 @@ reopen verification on a worker and closes a returned owner if the awaiting
 task was canceled. Direct synchronous construction remains available for
 non-async tools. Cancellation cannot leave an abandoned ownership lock.
 
-This is the local manifest/cache foundation. Station installed-package snapshot,
-package-only generation changes, receiver-authorized object streaming and native
-download/consumer integration are the following work. Until those owners are
-connected, the native machine client rejects a populated network manifest for
-review before creating a pairing or stage. The station still publishes the
-qualified fleet-only form. Do not report this foundation as working asset delivery
-or enable managed show executors based on it.
+Installed Standard/Custom snapshots, source-generation binding and authenticated
+object transfer now use this manifest. Format 2 adds finite launch-position
+metadata from the verified installed Standard Show package. Format 1 remains
+readable without this field; adding the format-2 metadata advances the station
+source pin. The native fleet facade exposes only launch slots in its pinned
+fleet, while the metadata can describe additional installed package slots.
+
+### Standard and Custom Show readers
+
+Supervised show children receive their admitted context and a readonly mission
+object descriptor through the established private `pass_fds` transport. Both
+parts are required; a partial handoff cannot use legacy checkout files. The
+supervisor opens a metadata-checked handle without hashing on its control loop.
+The child verifies role, installed UUID/HW/mode, size, SHA-256 and file change
+metadata before parsing. Existing publication validators check the whole CSV,
+then the existing runtime parser produces detached waypoints. Identity is checked
+again before runtime entry, and the CSV handle closes before execution.
+
+Standard Show uses its selected position ID, pinned launch map and project
+origin. Auto Origin requires that geometry before SDK startup; a format-1 input
+without it cannot request that mode. Custom Show retains its existing global/
+local zeroing rules. A command-attached show origin must agree with the selected
+project; managed commands never stage a mutable legacy origin file.
+
+A separately invoked show process with no inherited transport reads one selected
+snapshot through readonly SQLite and the same schema/object validators. It never
+claims cache ownership or changes boot, stage or selection. Missing/corrupt,
+unpaired, wrong-mode or hot-journal data fail explicitly; the writable cache
+owner performs SQLite recovery. A genuinely unmanaged installation keeps its
+legacy behavior. This standalone reader is for separate processes, not a second
+reader connection inside the live cache-owner process.
+
+These are local reader boundaries, not flight qualification or automatic service
+activation. Hover/Swarm Trajectory sources, QuickScout, normal Save/enrollment
+publication and default managed startup remain pending.
 
 ## Remaining integration
 
@@ -318,9 +347,9 @@ retention/backup handling. No automatic GC or command replay is added.
   subprocesses to that same admitted selection. Preserve existing flight-command
   ownership and live Smart Swarm formation contracts.
 - Connect selected show/trajectory artifacts and their launch-position readers.
-  A fleet plan alone supplies no show positions: the context-backed
-  `load_all_configs()` returns an empty mapping instead of consulting checkout
-  trajectories. This adapter alone does not qualify show execution.
+  Format-2 installed-show inputs now supply the pinned fleet launch positions;
+  absent metadata never consults checkout trajectories. Remaining mission sources
+  and end-to-end execution acceptance still require integration.
 - Inventory explicit legacy `mav_sys_id` pins and migrate them through a typed
   supported owner before adopting existing hardware; arbitrary additional fields
   are metadata, not transport overrides.

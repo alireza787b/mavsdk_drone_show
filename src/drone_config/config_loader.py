@@ -211,9 +211,7 @@ class ConfigLoader:
             Dictionary mapping pos_id to {x, y} position data.
         """
         if native_context is not None:
-            # A fleet plan has no selected show artifacts or launch positions.
-            # Never substitute checkout trajectories for managed input.
-            return {}
+            return native_context.show_start_positions()
         import json
         all_configs: Dict[int, Dict[str, float]] = {}
         try:

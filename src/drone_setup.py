@@ -48,6 +48,9 @@ from src.gcs_api_routes import (
 from src.gcs_auth_client import gcs_auth_headers
 from src.project_data.native_context import SelectedNativeContext
 from src.project_data.child_context_transport import PROJECT_CONTEXT_FD_ENV, prepare_child_context
+from src.project_data.mission_input_transport import (
+    MISSION_INPUT_FD_ENV, encode_mission_fd, mission_asset_role, prepare_mission_descriptor,
+)
 from src.swarm_runtime_state import read_runtime_swarm_assignment
 from src.action_runners.coordinated_takeoff import INDEPENDENT_TAKEOFF_ENV, TAKEOFF_CONTEXT_FD_ENV
 from src.mission_timing import (
@@ -972,6 +975,45 @@ class DroneSetup:
                 'phase': str(record.phase),
             }
 
+    async def _spawn_mission_process(self, command, process_kwargs) -> tuple[Optional[ManagedProcess], Optional[asyncio.CancelledError]]:
+        """Drain the spawn receipt even when the launching handler is cancelled."""
+        async def spawn():
+            try:
+                return await asyncio.create_subprocess_exec(*command, **process_kwargs)
+            except NotImplementedError:
+                logger.warning(
+                    f"Async subprocess execution is unavailable. Falling back to subprocess.Popen for '{os.path.basename(command[1])}'."
+                )
+                popen_kwargs = dict(process_kwargs)
+                popen_kwargs.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                return subprocess.Popen(command, **popen_kwargs)
+
+        spawn_task = asyncio.ensure_future(spawn())
+        cancelled = None
+        while True:
+            try:
+                return await asyncio.shield(spawn_task), cancelled
+            except asyncio.CancelledError as exc:
+                cancelled = cancelled or exc
+                if spawn_task.cancelled():
+                    return None, cancelled
+            except Exception:
+                if cancelled is not None:
+                    return None, cancelled
+                raise
+
+    async def _stop_cancelled_mission_launch(self, record: RunningMissionProcess) -> bool:
+        """Prove a late-created controller stopped before releasing its owner."""
+        if record.process.returncode is None:
+            if not self._signal_process(record, force=True):
+                return False
+            try:
+                await asyncio.wait_for(self._communicate_with_process(record.process), timeout=5.0)
+            except Exception:
+                logger.exception("Could not reap cancelled mission launch '%s'", record.script_name)
+                return False
+        return self._stop_process_group_remainders(record)
+
     async def execute_mission_script(self, script_name: str, action: str) -> tuple:
         """
         Launches a mission script asynchronously (so it won't block new commands).
@@ -1037,6 +1079,10 @@ class DroneSetup:
             reentry_context = None
             takeoff_context = None
             project_context = None
+            mission_input = None
+            process_record = None
+            launch_cancelled = None
+            launched = False
             try:
                 process_kwargs = {
                     "stdout": asyncio.subprocess.PIPE,
@@ -1048,6 +1094,7 @@ class DroneSetup:
                 }
                 child_env = os.environ.copy()
                 child_env.pop(PROJECT_CONTEXT_FD_ENV, None)
+                child_env.pop(MISSION_INPUT_FD_ENV, None)
                 child_env.pop("MDS_BORROW_MAVSDK_SERVER", None)
                 child_env.pop(INDEPENDENT_TAKEOFF_ENV, None)
                 child_env.pop(TAKEOFF_CONTEXT_FD_ENV, None)
@@ -1102,39 +1149,21 @@ class DroneSetup:
                 if isinstance(native_context, SelectedNativeContext):
                     if native_context.hw_id != self.drone_config.hw_id:
                         raise ValueError("A peer observation cannot launch local missions")
-                    if script_name not in {"actions.py", "smart_swarm.py"}:
+                    if script_name not in {"actions.py", "smart_swarm.py", "drone_show.py"}:
                         raise ValueError("Managed inputs/assets are not integrated for this mission executor")
                     project_context = prepare_child_context(native_context)
                     child_env[PROJECT_CONTEXT_FD_ENV] = str(project_context.fileno())
                     process_kwargs["pass_fds"] = (*process_kwargs.get("pass_fds", ()), project_context.fileno())
-                try:
-                    process = await asyncio.create_subprocess_exec(
-                        *command,
-                        **process_kwargs,
-                    )
-                except NotImplementedError:
-                    logger.warning(
-                        f"Async subprocess execution is unavailable. Falling back to subprocess.Popen for '{script_name}'."
-                    )
-                    popen_kwargs = dict(process_kwargs)
-                    popen_kwargs["stdout"] = subprocess.PIPE
-                    popen_kwargs["stderr"] = subprocess.PIPE
-                    process = subprocess.Popen(
-                        command,
-                        **popen_kwargs,
-                    )
-                if action_result_write_fd is not None:
-                    os.close(action_result_write_fd)
-                    action_result_write_fd = None
-                if control_release_write_fd is not None:
-                    os.close(control_release_write_fd)
-                    control_release_write_fd = None
-                if swarm_context is not None:
-                    swarm_context.close()
-                if takeoff_context is not None:
-                    takeoff_context.close()
-                if project_context is not None:
-                    project_context.close()
+                    if script_name == 'drone_show.py':
+                        role = mission_asset_role(mission_type)
+                        if role not in {'standard_show', 'custom_show', 'hover'}:
+                            raise ValueError('Show executor does not match the accepted mission')
+                        mission_input = prepare_mission_descriptor(native_context, role)
+                        child_env[MISSION_INPUT_FD_ENV] = encode_mission_fd(mission_input)
+                        process_kwargs['pass_fds'] += (mission_input.stream.fileno(),)
+                process, launch_cancelled = await self._spawn_mission_process(command, process_kwargs)
+                if process is None and launch_cancelled is not None:
+                    raise launch_cancelled
                 process_key = self._build_process_key(script_name, command_id)
                 process_record = RunningMissionProcess(
                     process_key=process_key,
@@ -1156,6 +1185,8 @@ class DroneSetup:
                         control_release_read_fd, self._read_control_release, process_record)
                 self._active_mission_owner_token = process_record.ownership_token
                 self._active_mission_command_id = command_id
+                if launch_cancelled is not None:
+                    raise launch_cancelled
                 self._remember_recent_command(
                     command_id,
                     mission_type=mission_type,
@@ -1163,22 +1194,46 @@ class DroneSetup:
                     phase="executing",
                     state=State.MISSION_EXECUTING.value,
                 )
-            except Exception as e:
-                if project_context is not None:
-                    project_context.close()
-                if reentry_context is not None:
-                    reentry_context.close()
-                if swarm_context is not None:
-                    swarm_context.close()
-                if takeoff_context is not None:
-                    takeoff_context.close()
-                for result_fd in (action_result_write_fd, action_result_read_fd,
-                                  control_release_write_fd, control_release_read_fd):
-                    if result_fd is not None:
+                launched = True
+            except asyncio.CancelledError:
+                stopped = True
+                if process_record is not None:
+                    stop_task = asyncio.create_task(self._stop_cancelled_mission_launch(process_record))
+                    while True:
                         try:
-                            os.close(result_fd)
-                        except OSError:
-                            pass
+                            stopped = await asyncio.shield(stop_task)
+                            break
+                        except asyncio.CancelledError:
+                            if stop_task.cancelled():
+                                stopped = False
+                                break
+                            continue
+                    if stopped:
+                        if self.running_processes.get(process_record.process_key) is process_record:
+                            self.running_processes.pop(process_record.process_key)
+                        if self._active_mission_owner_token == process_record.ownership_token:
+                            self._active_mission_owner_token = None
+                            self._active_mission_command_id = None
+                    else:
+                        logger.critical("Cancelled mission launch '%s' retains process ownership because shutdown is unconfirmed.", script_name)
+                        launched = True
+                        asyncio.create_task(self._monitor_script_process(process_record))
+                detached_claim = AcceptedCommandClaim(
+                    command_id=None,
+                    mission_type=command_claim.mission_type,
+                    trigger_time=command_claim.trigger_time,
+                    ground_test_request_file=command_claim.ground_test_request_file,
+                )
+                if (stopped and self._claim_still_current(detached_claim)
+                        and self.drone_config.trigger_time == command_claim.trigger_time):
+                    self._reset_mission_state(success=False)
+                self._remember_recent_command(
+                    command_id, mission_type=mission_type,
+                    trigger_time=command_claim.trigger_time,
+                    phase="failed" if stopped else "executing",
+                )
+                raise
+            except Exception as e:
                 logger.error(f"Exception running '{script_name}': {e}", exc_info=True)
                 self._reset_mission_state(success=False)
                 await self._report_execution_to_gcs(
@@ -1193,6 +1248,27 @@ class DroneSetup:
                     phase="failed",
                 )
                 return (False, f"Exception: {str(e)}")
+            finally:
+                for resource in (project_context, mission_input, swarm_context, takeoff_context):
+                    if resource is not None:
+                        resource.close()
+                result_fds = [action_result_write_fd, control_release_write_fd]
+                if not launched:
+                    if reentry_context is not None:
+                        reentry_context.close()
+                    if process_record is not None:
+                        self._close_control_release_reader(process_record)
+                        process_record.action_result_read_fd = None
+                        process_record.swarm_reentry_context = None
+                    else:
+                        result_fds.append(control_release_read_fd)
+                    result_fds.append(action_result_read_fd)
+                for result_fd in result_fds:
+                    if result_fd is not None:
+                        try:
+                            os.close(result_fd)
+                        except OSError:
+                            pass
 
         # Do not hold the scheduler/API state transaction while waiting on a
         # GCS callback. A slow or unavailable GCS must never delay a safety

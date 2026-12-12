@@ -9,6 +9,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Read selected Standard/Custom Show inputs from verified external objects before
+  runtime entry. Preserve launch slots and origin from one admitted projection,
+  validate the complete CSV, require paired supervised descriptors and fence
+  identity changes. Standalone children use readonly installed selection without
+  claiming the cache owner; unmanaged parsing remains compatible.
+
 - Stream only mission objects authorized by the receiver's current assignment.
   Download bounded identity-encoded bytes into private staging, verify before
   native selection, preserve prior data on interruption, and keep bulk storage
@@ -22,13 +28,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 - Prepare installed Standard/Custom Show snapshots in the existing object store,
   independently of draft edits, preserving rollback generations and position-ID
   selection. Reuse verified objects, reject unexpected imports before publishing
-  bytes, and retain a short transactional selection/object recheck. Receiver
-  delivery and executor integration remain pending.
+  bytes, and retain a short transactional selection/object recheck.
 
 - Add typed optional mission-asset manifests and complete-object checks to the
   existing companion cache, preserving legacy wire bytes and SQLite schema.
-  Keep status metadata reads separate from bulk integrity verification. Station
-  publication, streaming and executor activation remain pending integration.
+  Keep status metadata reads separate from bulk integrity verification.
 
 - Compose managed companion presence and configuration pulling in one explicit
   startup lifecycle. Keep selected versus constructed inputs distinct, preserve

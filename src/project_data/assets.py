@@ -176,8 +176,8 @@ class AssetStore:
             os.close(descriptor)
             raise
 
-    def open(self, digest: str, *, expected_size: int | None = None) -> BinaryIO:
-        """Return a verified binary reader at offset zero; caller closes it."""
+    def open_for_verification(self, digest: str, *, expected_size: int | None = None) -> BinaryIO:
+        """Pin a readonly handle for a verifying consumer; metadata is not content proof."""
         _validate_digest(digest)
         if expected_size is not None and (type(expected_size) is not int or expected_size < 0):
             raise AssetError('Expected asset size must be a nonnegative integer')
@@ -186,12 +186,24 @@ class AssetStore:
             with self._root() as root_fd, _directory(root_fd, "objects", private=True) as objects_fd:
                 with _directory(objects_fd, digest[:2], private=True) as shard_fd:
                     handle = self._open_object(shard_fd, digest)
-                    self._verify_handle(handle, digest, expected_size)
+                    if expected_size is not None and os.fstat(handle.fileno()).st_size != expected_size:
+                        raise AssetCorruptionError('Asset length differs from its declared size')
         except BaseException:
             if handle is not None:
                 handle.close()
             raise
         return handle
+
+    def open(self, digest: str, *, expected_size: int | None = None) -> BinaryIO:
+        """Return a verified binary reader at offset zero; caller closes it."""
+        handle = self.open_for_verification(digest, expected_size=expected_size)
+        try:
+            self._verify_handle(handle, digest, expected_size)
+            self.require_storage_current()
+            return handle
+        except BaseException:
+            handle.close()
+            raise
 
     def verify(self, digest: str, *, expected_size: int | None = None) -> AssetInfo:
         """Hash a stored object, rejecting missing, unsafe or corrupt objects."""

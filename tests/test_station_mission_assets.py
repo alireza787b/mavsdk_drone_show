@@ -52,6 +52,9 @@ def test_snapshot_selects_position_and_installed_bytes_without_holding_sqlite(in
             assert stream.read() == path.read_bytes()
     assert manifest.assets['standard_show'].selector == 2
     assert manifest.assets['custom_show'].selector is None
+    assert manifest.version == 2
+    assert {key: value.model_dump() for key, value in manifest.show_starts.items()} == {
+        '2': {'x': 2.0, 'y': 0.0}, '10': {'x': 10.0, 'y': 0.0}}
     manifest.assets.clear()
     assert len(pinned.manifest.assets) == 2  # Detached view, not mutable review authority.
     with pytest.raises(RuntimeError, match='transaction'):
@@ -69,6 +72,21 @@ def test_saved_draft_does_not_replace_installed_package(installed, tmp_path):
     assert snapshot(service).selection_digest == first.selection_digest
     with service.catalog._transaction(write=False):
         first.require_current(service)
+
+
+def test_geometry_is_read_once_per_verified_installed_package(installed, monkeypatch):
+    import src.coordinate_utils as coordinates
+    from src.project_data.station_mission_assets import snapshot_installed_shows
+    actual = coordinates.read_trajectory_start
+    reads = []
+    def counted(stream):
+        reads.append(True)
+        return actual(stream)
+    monkeypatch.setattr(coordinates, 'read_trajectory_start', counted)
+    first = snapshot(installed[0])
+    other = snapshot_installed_shows(installed[0], hw_id=2, pos_id=10)
+    assert first.manifest.show_starts == other.manifest.show_starts
+    assert len(reads) == 2
 
 
 def test_package_change_and_rollback_have_new_generations(installed, tmp_path):

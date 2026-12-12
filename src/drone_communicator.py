@@ -512,9 +512,16 @@ class DroneCommunicator:
                 ("use_global_setpoints", command_data.get("use_global_setpoints")),
             ]
 
+            if self._native_context is not None and mission == Mission.DRONE_SHOW_FROM_CSV.value and 'origin' in command_data:
+                requested = self._normalize_origin(command_data['origin'])
+                selected = self._native_context.payload['origin']
+                if selected is None or any(requested[key] != selected[key] for key in ('lat', 'lon', 'alt')):
+                    raise ValueError('Command origin differs from the selected project origin; synchronize configuration first')
+
             if (
                 mission == Mission.DRONE_SHOW_FROM_CSV.value
                 and command_data.get("auto_global_origin")
+                and self._native_context is None
             ):
                 origin_directory = Path.home() / ".mavsdk_drone_show"
                 ensure_private_directory(origin_directory)

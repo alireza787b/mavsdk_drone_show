@@ -10,6 +10,7 @@ import os
 import re
 import stat
 import tempfile
+from pathlib import Path
 from uuid import uuid4
 
 from src.enrollment_endpoints import EndpointIdentity
@@ -20,6 +21,15 @@ from .native_context import SelectedNativeContext
 
 PROJECT_CONTEXT_FD_ENV = "MDS_PROJECT_DATA_CONTEXT_FD"
 MAX_CONTEXT_BYTES = MAX_PAYLOAD_BYTES + 8192
+
+
+def resolve_mission_context():
+    """Supervised input wins; an independently invoked paired child reads one snapshot."""
+    inherited = consume_child_context()
+    if inherited is not None:
+        return inherited
+    from .standalone_inputs import load_standalone_inputs
+    return load_standalone_inputs(Path(__file__).resolve().parents[2])
 
 
 def prepare_child_context(context):

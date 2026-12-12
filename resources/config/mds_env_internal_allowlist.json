@@ -137,6 +137,12 @@
       "reason": "Single-use inherited selected fleet input from the mission supervisor; never persist or expose as an operator setting."
     },
     {
+      "name": "MDS_MISSION_INPUT_FD",
+      "domain": "runtime",
+      "scope": "process",
+      "reason": "Role-bound readonly mission descriptor from the supervisor, verified by the child before parsing; never persist or expose as an operator setting."
+    },
+    {
       "name": "MDS_ACTION_RESULT",
       "domain": "runtime",
       "scope": "process",

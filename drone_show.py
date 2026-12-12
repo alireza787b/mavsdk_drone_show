@@ -94,6 +94,7 @@ import sys
 import time
 import asyncio
 import csv
+from contextlib import nullcontext
 import json
 import logging
 from src.postflight_mode import finish_grounded_recovery
@@ -128,17 +129,20 @@ from src.mission_startup import (
 )
 from src.drone_api_routes import DRONE_LOCAL_POSITION_ROUTE
 from src.params import Params
-from src.project_data.child_context_transport import consume_child_context
+from src.project_data.mission_input_transport import (
+    consume_mission_input, mission_asset_role, resolve_show_context, discard_mission_descriptor,
+    MISSION_INPUT_FD_ENV,
+)
 
-NATIVE_CONTEXT = consume_child_context()
+NATIVE_CONTEXT, SUPERVISED_INPUT = resolve_show_context()
 from src.synchronized_start import evaluate_synchronized_start, resolve_requested_start_time
 from src import origin_cache  # Phase 2: Origin caching system
 
 from drone_show_src.utils import (
-    read_hw_id,
+    read_hw_id as _legacy_read_hw_id,
     clamp_led_value,
     global_to_local,
-    get_expected_position_from_trajectory,
+    get_expected_position_from_trajectory as _legacy_expected_position,
 )
 
 # Unified logging system
@@ -167,6 +171,17 @@ drift_delta = 0.0  # Drift delta (to adjust waypoint times)
 
 
 CONFIG_FILE_NAME = Params.config_file_name
+
+
+def read_hw_id():
+    return NATIVE_CONTEXT.hw_id if NATIVE_CONTEXT is not None else _legacy_read_hw_id()
+
+
+def get_expected_position_from_trajectory(pos_id, sim_mode=False):
+    if NATIVE_CONTEXT is not None:
+        value = NATIVE_CONTEXT.show_start_positions().get(pos_id)
+        return (value['x'], value['y']) if value is not None else (None, None)
+    return _legacy_expected_position(pos_id, sim_mode)
 
 # ----------------------------- #
 #         Helper Functions      #
@@ -236,7 +251,11 @@ def read_config(filename: str) -> Drone:
     """
     logger = logging.getLogger(__name__)
     if NATIVE_CONTEXT is not None:
-        raise ValueError("Managed show assets are not available in the inherited fleet context")
+        row = NATIVE_CONTEXT.fleet_entry()
+        position = NATIVE_CONTEXT.show_start_positions().get(row['pos_id'])
+        if position is None:
+            raise ValueError('Managed show assets have no selected launch position')
+        return Drone(NATIVE_CONTEXT.hw_id, row['pos_id'], position['x'], position['y'], row['ip'], row['mavlink_port'])
     try:
         with open(filename, 'r') as f:
             data = json.load(f)
@@ -459,7 +478,7 @@ def read_trajectory_file(
     waypoints = []
 
     try:
-        with open(filename, newline="") as csvfile:
+        with (nullcontext(filename) if hasattr(filename, 'read') else open(filename, newline="")) as csvfile:
             reader = csv.DictReader(csvfile)
             rows = list(reader)
 
@@ -663,7 +682,7 @@ async def perform_trajectory(
     blend_start_lat = None
     blend_start_lon = None
     blend_start_alt = None
-    blending_enabled = effective_auto_origin_mode and origin_source in ['command', 'gcs', 'cache']
+    blending_enabled = effective_auto_origin_mode and origin_source in ['command', 'gcs', 'cache', 'project']
 
     if blending_enabled:
         logger.info(f"🔀 Phase 2 blending enabled (origin source: {origin_source})")
@@ -1167,6 +1186,11 @@ async def fetch_origin_with_fallback(drone: System):
     Raises:
         ValueError: If all fetch attempts fail
     """
+    if NATIVE_CONTEXT is not None:
+        origin = NATIVE_CONTEXT.payload['origin']
+        if origin is None:
+            raise ValueError('Managed show origin is unavailable in the selected input')
+        return {key: origin[key] for key in ('lat', 'lon', 'alt')} | {'source': 'project'}
     logger = logging.getLogger(__name__)
     led = LEDController.get_instance()
 
@@ -1759,6 +1783,47 @@ def stop_mavsdk_server(mavsdk_server):
 
 
 async def run_drone(synchronized_start_time, custom_csv=None, auto_launch_position=False, auto_global_origin=None, use_global_setpoints=None, mission_type=None):
+    try:
+        return await _prepare_run_drone(synchronized_start_time, custom_csv, auto_launch_position,
+                                       auto_global_origin, use_global_setpoints, mission_type)
+    finally:
+        if MISSION_INPUT_FD_ENV in os.environ:
+            discard_mission_descriptor()
+
+
+async def _prepare_run_drone(synchronized_start_time, custom_csv=None, auto_launch_position=False, auto_global_origin=None, use_global_setpoints=None, mission_type=None):
+    if NATIVE_CONTEXT is None:
+        if SUPERVISED_INPUT or MISSION_INPUT_FD_ENV in os.environ:
+            raise ValueError('Incomplete supervised mission descriptor handoff')
+        return await _run_drone(synchronized_start_time, custom_csv, auto_launch_position,
+                                auto_global_origin, use_global_setpoints, mission_type)
+    if mission_type is None and custom_csv is None:
+        mission_type = 1
+    role = mission_asset_role(mission_type)
+    if role not in {'standard_show', 'custom_show', 'hover'} or NATIVE_CONTEXT.mission_asset(role) is None:
+        raise ValueError('Managed show asset role is unavailable; specify the selected mission type')
+    if role == 'standard_show' and custom_csv is not None:
+        raise ValueError('Standard Show cannot request a Custom Show filename')
+    global_mode = getattr(Params, 'USE_GLOBAL_SETPOINTS', True) if use_global_setpoints is None else use_global_setpoints
+    auto_origin = getattr(Params, 'AUTO_GLOBAL_ORIGIN_MODE', False) if auto_global_origin is None else auto_global_origin
+    auto_origin = bool(auto_origin and global_mode and role == 'standard_show')
+    if auto_origin and NATIVE_CONTEXT.payload['origin'] is None:
+        raise ValueError('Managed show origin is unavailable in the selected input')
+    if auto_origin and NATIVE_CONTEXT.fleet_entry()['pos_id'] not in NATIVE_CONTEXT.show_start_positions():
+        raise ValueError('Managed show launch geometry is unavailable in the selected input')
+    zero = not auto_origin if role == 'standard_show' else (not global_mode or bool(auto_launch_position))
+    with consume_mission_input(NATIVE_CONTEXT, role, require_descriptor=SUPERVISED_INPUT) as selected:
+        selected.validate_show()
+        if role == 'standard_show':
+            selected.first_position()
+        with selected.text() as text:
+            points = read_trajectory_file(text, auto_launch_position=zero, initial_x=0.0, initial_y=0.0)
+        selected.require_identity()
+    return await _run_drone(synchronized_start_time, custom_csv, auto_launch_position,
+        auto_global_origin, use_global_setpoints, mission_type, _managed_waypoints=points)
+
+
+async def _run_drone(synchronized_start_time, custom_csv=None, auto_launch_position=False, auto_global_origin=None, use_global_setpoints=None, mission_type=None, *, _managed_waypoints=None):
     """
     Run the drone with the provided configurations.
 
@@ -1774,8 +1839,6 @@ async def run_drone(synchronized_start_time, custom_csv=None, auto_launch_positi
         mission_type (int or None): Mission type (1=DRONE_SHOW_FROM_CSV, 3=CUSTOM_CSV, 106=HOVER_TEST).
                                     Required for Phase 2 strict filtering.
     """
-    if NATIVE_CONTEXT is not None:
-        raise ValueError("Managed show assets have not been integrated into this executor")
     logger = logging.getLogger(__name__)
     mavsdk_server = None
     try:
@@ -1897,7 +1960,7 @@ async def run_drone(synchronized_start_time, custom_csv=None, auto_launch_positi
                 logger.info(f"✅ Using drone show origin (source: {origin_source})")
 
                 # Validate drone position (abort if too far from expected)
-                if origin_source in ['command', 'gcs', 'cache']:
+                if origin_source in ['command', 'gcs', 'cache', 'project']:
                     # Only validate if we have a proper origin (not current_position fallback)
                     try:
                         deviation = await validate_drone_position(
@@ -1973,7 +2036,9 @@ async def run_drone(synchronized_start_time, custom_csv=None, auto_launch_positi
         await arming_and_starting_offboard_mode(drone, home_position)
 
         # Step 6: Load and adjust trajectory
-        if custom_csv:
+        if _managed_waypoints is not None:
+            waypoints = _managed_waypoints
+        elif custom_csv:
             trajectory_filename = os.path.join(
                 'shapes_sitl' if Params.sim_mode else 'shapes',
                 custom_csv

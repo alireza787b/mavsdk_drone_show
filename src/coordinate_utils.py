@@ -9,6 +9,7 @@ that were previously scattered across multiple files.
 """
 
 import csv
+from contextlib import nullcontext
 import logging
 import math
 import os
@@ -97,7 +98,7 @@ def latlon_to_ne(
 def read_trajectory_start(path: Path) -> Tuple[Optional[float], Optional[float]]:
     """Read the required horizontal launch offsets from one processed show CSV."""
     try:
-        with path.open(encoding="utf-8-sig", newline="") as handle:
+        with (nullcontext(path) if hasattr(path, 'read') else path.open(encoding="utf-8-sig", newline="")) as handle:
             row = next(csv.DictReader(handle), None)
         if row is None:
             return None, None

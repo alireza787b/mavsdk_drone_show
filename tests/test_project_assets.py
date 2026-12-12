@@ -412,3 +412,19 @@ def test_concurrent_identical_writers_share_one_object_and_clean_own_stages(tmp_
         results[0].sha256,
     ]
     assert not _staging(store)
+
+
+def test_verified_open_rechecks_root_after_hash(tmp_path, monkeypatch):
+    store = AssetStore(tmp_path / 'assets')
+    info = store.put(b'pinned content')
+    verify = store._verify_handle
+    handles = []
+    def replace(handle, *args):
+        handles.append(handle)
+        verify(handle, *args)
+        store.root.rename(tmp_path / 'retired-assets')
+        AssetStore(store.root)
+    monkeypatch.setattr(store, '_verify_handle', replace)
+    with pytest.raises(AssetError):
+        store.open(info.sha256)
+    assert handles[0].closed

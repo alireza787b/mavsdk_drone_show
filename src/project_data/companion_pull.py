@@ -27,7 +27,7 @@ from .active_station import decode_json
 from .assets import AssetStore, AssetCorruptionError
 from .contracts import MAX_PAYLOAD_BYTES, RevisionConflict, canonical_bytes, identifier
 from .native_context import SelectedNativeContext
-from .node_cache import FleetPlanProjection, NodeConfigCache, PairingMismatch
+from .node_cache import FleetPlanProjection, NodeConfigCache, PairingMismatch, require_empty_unpaired_assets
 from .storage_identity import FileIdentity
 
 
@@ -97,13 +97,8 @@ class CompanionConfigurationPull:
                 raise RuntimeError("Another native configuration owner is already running") from None
             self._cache = NodeConfigCache.open_installed(paths, device_uuid=self.identity.node_uuid,
                 hw_id=int(self.identity.hw_id), runtime_mode=self.identity.runtime_mode, boot_id=self.process_boot_id)
-            if self._cache is None and (paths.assets.exists() or paths.assets.is_symlink()):
-                # Empty bootstrap directories are not an installed pairing;
-                # received objects without their ledger require explicit restore.
-                if (paths.assets.resolve() != paths.assets or not paths.assets.is_dir() or any(
-                        child.name not in {"objects", ".staging"} or child.is_symlink()
-                        or not child.is_dir() or any(child.iterdir()) for child in paths.assets.iterdir())):
-                    raise FileNotFoundError("Native artifacts exist without their configuration ledger; restore the installed data")
+            if self._cache is None:
+                require_empty_unpaired_assets(paths)
             if self._cache is not None and self._cache.load_selected() is not None:
                 self._state = "offline_cache"
             ca = os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE")
