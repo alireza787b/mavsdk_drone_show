@@ -101,6 +101,33 @@ def test_missing_asset_cannot_stage_or_select_and_prior_selection_survives(open_
     assert cache.load_selected() == candidate
 
 
+def test_native_owner_guard_is_rechecked_after_bulk_verification(open_cache, monkeypatch):
+    from src.project_data.mission_assets import MissionAssets
+    cache = open_cache()
+    legacy = build_projection(**SCOPE, revision=1, payload=_plan())
+    _select(cache, legacy)
+    candidate = projected(manifest(), revision=2)
+    cache.assets.put(CSV)
+    allowed = True
+    actual = MissionAssets.verify_objects
+    def invalidate(self, store):
+        nonlocal allowed
+        actual(self, store)
+        allowed = False
+    def guard():
+        if not allowed:
+            raise RuntimeError('native owner changed')
+    monkeypatch.setattr(MissionAssets, 'verify_objects', invalidate)
+    with pytest.raises(RuntimeError, match='owner changed'):
+        cache.stage(candidate, require_current=guard)
+    assert cache.status()['highest_staged_revision'] == 1
+    cache.stage(candidate)
+    allowed = True
+    with pytest.raises(RuntimeError, match='owner changed'):
+        cache.select(2, candidate.digest, expected_selected_revision=1, require_current=guard)
+    assert cache.load_selected() == legacy
+
+
 def test_corrupt_blob_is_rejected_on_retry_selection_and_reopen(open_cache, paths):
     cache = open_cache()
     info = cache.assets.put(CSV)
@@ -198,7 +225,7 @@ def test_native_context_opens_verified_asset_and_returns_detached_descriptor(ope
 
 
 @pytest.mark.asyncio
-async def test_unimplemented_asset_transfer_does_not_create_partial_receiver_binding(tmp_path, monkeypatch):
+async def test_manifest_metadata_alone_does_not_create_receiver_binding(tmp_path, monkeypatch):
     import json
     from uuid import uuid4
     from src.project_data.companion_pull import CompanionConfigurationPull
@@ -223,7 +250,8 @@ async def test_unimplemented_asset_transfer_does_not_create_partial_receiver_bin
             yield canonical_bytes({'intent_id': str(uuid4()), 'projection': value.model_dump(), 'operational_adoption': False})
     async with CompanionConfigurationPull(paths, identity=identity, process_boot_id=str(uuid4())) as pull:
         response = httpx.Response(200, stream=Body())
-        assert await pull._receive(response) == 'review_required'
+        received = await pull._receive(response)
+        assert received.projection == value
         assert pull.selected_context() is None
         assert not (paths.mode_root / 'node/config-cache.sqlite3').exists()
 

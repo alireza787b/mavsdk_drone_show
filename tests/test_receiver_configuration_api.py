@@ -168,3 +168,25 @@ def test_installed_mission_review_fetch_and_conditional_receipts_are_bound(api, 
     assert updated.status_code == 200
     assert updated.json()['intent_id'] != first.json()['intent_id']
     assert updated.json()['projection']['revision'] == 2
+
+
+def test_object_transfer_requires_current_intent_identity_and_scoped_digest(api, tmp_path):
+    from tests.test_receiver_mission_assignment import install
+    baseline = review(api)
+    install(api.service, baseline['project_id'], api.target, tmp_path, 'installed')
+    first = publish(api).json()
+    asset = first['projection']['mission_assets']['assets']['standard_show']
+    query = {**api.query, 'intent_id': first['intent_id'], 'sha256': asset['sha256']}
+    path = FETCH_PATH + '/object'
+    fetched = api.client.get(path, params=query, headers=headers(api.drone))
+    assert fetched.status_code == 200, fetched.text
+    assert len(fetched.content) == asset['size_bytes']
+    import hashlib
+    assert hashlib.sha256(fetched.content).hexdigest() == asset['sha256']
+    assert fetched.headers['cache-control'] == 'no-store'
+    assert int(fetched.headers['content-length']) == asset['size_bytes']
+    assert api.client.get(path, params=query, headers=headers(api.other)).status_code == 403
+    assert api.client.get(path, params={**query, 'sha256': 'b' * 64}, headers=headers(api.drone)).status_code == 404
+    install(api.service, baseline['project_id'], api.target, tmp_path, 'changed')
+    assert publish(api).status_code == 200
+    assert api.client.get(path, params=query, headers=headers(api.drone)).status_code == 409

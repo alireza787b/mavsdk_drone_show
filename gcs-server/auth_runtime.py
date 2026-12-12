@@ -32,6 +32,7 @@ PUBLIC_PATHS = {
 DOC_PATHS = {"/docs", "/redoc", "/openapi.json"}
 MACHINE_ENDPOINTS = {
     ("GET", "/api/v1/fleet/configuration"),
+    ("GET", "/api/v1/fleet/configuration/object"),
     ("GET", "/api/v1/config/swarm"),
     ("POST", "/api/v1/command-reports/swarm-runtime"),
     ("POST", "/api/v1/command-reports/swarm-recovery"),

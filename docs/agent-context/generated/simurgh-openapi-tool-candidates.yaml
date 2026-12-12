@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 278
+candidate_count: 279
 candidates:
 - callable: false
   classification:
@@ -2338,6 +2338,82 @@ candidates:
     operation_id: fetch_configuration_api_v1_fleet_configuration_get
     path: /api/v1/fleet/configuration
     summary: Fetch Configuration
+    tags:
+    - Companion configuration
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    - configuration
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - receiver-specific private configuration delivery, not model evidence
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.configuration.object
+  parameters:
+  - description: ''
+    in: query
+    name: hw_id
+    required: true
+    schema:
+      exclusiveMinimum: 0
+      title: Hw Id
+      type: integer
+  - description: ''
+    in: query
+    name: node_uuid
+    required: true
+    schema:
+      maxLength: 80
+      minLength: 1
+      title: Node Uuid
+      type: string
+  - description: ''
+    in: query
+    name: runtime_mode
+    required: true
+    schema:
+      enum:
+      - real
+      - sitl
+      title: Runtime Mode
+      type: string
+  - description: ''
+    in: query
+    name: intent_id
+    required: true
+    schema:
+      pattern: ^[0-9a-f-]{36}$
+      title: Intent Id
+      type: string
+  - description: ''
+    in: query
+    name: sha256
+    required: true
+    schema:
+      pattern: ^[0-9a-f]{64}$
+      title: Sha256
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: fetch_object_api_v1_fleet_configuration_object_get
+    path: /api/v1/fleet/configuration/object
+    summary: Fetch Object
     tags:
     - Companion configuration
 - callable: false
@@ -11271,7 +11347,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 79f22ce376ab605cb85bf03b59f3c032e5481bcd0818a270fd418019ef2d1b09
+  openapi_sha256: d0e4867ab33644f3f6100cacd9cb3eecd7610fffcfc1bbb5ac047c68173c3b41
   title: GCS Server API
   version: '5.5'
 summary:

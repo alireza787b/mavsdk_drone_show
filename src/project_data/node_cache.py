@@ -390,7 +390,7 @@ class NodeConfigCache:
             raise RevisionConflict("A new stage must advance the highest received revision")
         return None
 
-    def stage(self, projection: FleetPlanProjection | dict) -> dict:
+    def stage(self, projection: FleetPlanProjection | dict, *, require_current=None) -> dict:
         """Persist complete typed bytes before their stage receipt; never select.
 
         A failed database/asset receipt may leave an unreferenced complete asset.
@@ -401,17 +401,23 @@ class NodeConfigCache:
         projection = FleetPlanProjection.model_validate(json.loads(canonical_bytes(value)))
         self._check_scope(projection.model_dump())
         with self._transaction(write=False):
+            if require_current is not None:
+                require_current()
             retry = self._stage_retry(projection)
         if projection.mission_assets is not None:
             projection.mission_assets.verify_objects(self.assets)
         if retry is not None:
             with self._transaction(write=False):
+                if require_current is not None:
+                    require_current()
                 return self._stage_retry(projection)
         encoded = canonical_bytes(_body(projection.payload, projection.schema_version, projection.mission_assets))
         stored = self.assets.put(encoded, max_bytes=MAX_PAYLOAD_BYTES)
         if not hmac.compare_digest(stored.sha256, projection.digest):
             raise ValueError("Stored projection differs from the validated configuration")
         with self._transaction():
+            if require_current is not None:
+                require_current()
             retry = self._stage_retry(projection)
             if retry is not None:
                 return retry
@@ -442,7 +448,8 @@ class NodeConfigCache:
             self._context()
             return self._projection(revision_number(revision))
 
-    def select(self, revision: int, digest: str, *, expected_selected_revision: int | None) -> dict:
+    def select(self, revision: int, digest: str, *, expected_selected_revision: int | None,
+               require_current=None) -> dict:
         """CAS durable desired intent; native input admission is a separate step.
 
         No native consumer is invoked and no applied/verified claim is created.
@@ -458,6 +465,8 @@ class NodeConfigCache:
         if candidate.mission_assets is not None:
             candidate.mission_assets.verify_objects(self.assets)
         with self._transaction():
+            if require_current is not None:
+                require_current()
             context = self._context()
             projection = self._projection(revision)
             if not hmac.compare_digest(projection.digest, digest):

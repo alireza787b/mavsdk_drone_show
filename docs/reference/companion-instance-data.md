@@ -80,10 +80,9 @@ new grant. Existing fleet-only intent bytes remain readable after the additive
 catalog upgrade. Two unreviewed installation pointers retain the legacy form;
 a partly reviewed pair requires coherent installation review.
 
-Hover, trajectory and executor integration remain separate acceptance work. A
-populated network manifest is still rejected before native binding until complete
-object transfer is implemented. These are internal component boundaries; the
-normal Save/enrollment publication workflow remains pending integration.
+Hover, trajectory and executor integration remain separate acceptance work.
+These are internal component boundaries; normal Save/enrollment publication and
+the default managed service entry remain pending integration.
 
 ## Native pull owner
 
@@ -99,6 +98,29 @@ Only a complete validated receiver projection can be staged and selected. An
 ETag is tied to that verified selection; an older response cannot replace newer
 data. Local status and selected inputs remain readable while a fetch waits.
 Changing or closing the process owner fences late publication.
+
+Mission objects use the same installed endpoint and reviewed machine principal,
+through `GET /api/v1/fleet/configuration/object`, scoped to current intent and
+receiver identity. The route serves only a digest in that manifest, with a pinned
+verified handle that closes on completion or disconnect. A superseded intent
+must refresh configuration before fetching more objects. Existing trusted-LAN
+auth posture is unchanged; the resource is excluded from agent-tool promotion.
+
+The native client closes the configuration response before fetching objects.
+Each object has a separate 120-second transfer budget, the existing HTTP idle
+timeout, declared-length bound and expected SHA-256. Redirects, encoded bodies,
+wrong size and wrong bytes cannot become data. Private staging is removed on
+normal failure/cancellation; completed local objects are verified and reused.
+The first pairing is created only after required network objects are complete.
+A subsequent local storage failure can retain a bound-but-unselected cache for
+explicit retry, as in the existing fleet-only path. Process death can leave its
+private staging debris, consistent with the object's existing no-GC contract.
+
+Bulk verification and publication run on a worker; status reads remain separate.
+Cancellation fences stage/select and drains outstanding file operations before
+closing borrowed streams. Conditional responses verify the selected manifest's
+objects and recheck its revision after hashing. These operations do not record
+consumer application or activate missions.
 
 Reopening uses the cache's existing pairing, rather than a second pairing file.
 SQLite can recover its own interrupted transaction before the binding is read;

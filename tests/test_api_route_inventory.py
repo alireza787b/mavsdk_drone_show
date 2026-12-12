@@ -61,6 +61,7 @@ GCS_EXPECTED_HTTP = {
         "/api/v1/system/health",
         "/api/v1/fleet/telemetry",
         "/api/v1/fleet/configuration",
+        "/api/v1/fleet/configuration/object",
         "/api/v1/fleet/aircraft/{hw_id}/px4-arming-report",
         "/api/v1/fleet/heartbeats",
         "/api/v1/fleet/action-readiness",

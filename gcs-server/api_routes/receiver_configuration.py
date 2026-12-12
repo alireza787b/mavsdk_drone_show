@@ -8,6 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import StreamingResponse
 
 from auth_runtime import require_admin_request
 from fleet_candidates import FleetCandidateConflictError
@@ -22,6 +23,31 @@ from src.project_data.workspace import selection
 
 NATIVE_CONFIGURATION_ROUTE = "/api/v1/fleet/configuration"
 REVIEW_ROUTE = "/api/v1/system/projects/current/configuration/receiver/{hw_id}"
+
+
+class _ObjectResponse(StreamingResponse):
+    """Keep the verified handle pinned and close it even on a disconnected client."""
+    def __init__(self, stream, descriptor):
+        self._stream = stream
+        def chunks():
+            remaining = descriptor.size_bytes
+            while remaining:
+                chunk = stream.read(min(1024 * 1024, remaining))
+                if not chunk:
+                    raise OSError('Mission object changed while streaming')
+                remaining -= len(chunk)
+                yield chunk
+            if stream.read(1):
+                raise OSError('Mission object grew while streaming')
+        super().__init__(chunks(), media_type='application/octet-stream', headers={
+            'Cache-Control': 'no-store', 'Content-Length': str(descriptor.size_bytes),
+            'ETag': f'"sha256:{descriptor.sha256}"'})
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._stream.close()
 
 
 class ConfigurationReview(BaseModel):
@@ -176,5 +202,27 @@ def create_receiver_configuration_router(deps):
         if request.headers.get("If-None-Match") == tag:
             return Response(status_code=304, headers={"ETag": tag, "Cache-Control": "no-store"})
         return result
+
+    @router.get(NATIVE_CONFIGURATION_ROUTE + '/object', response_class=StreamingResponse)
+    def fetch_object(request: Request, hw_id: int = Query(gt=0),
+            node_uuid: str = Query(min_length=1, max_length=80),
+            runtime_mode: Literal['real', 'sitl'] = Query(),
+            intent_id: str = Query(pattern=r'^[0-9a-f-]{36}$'),
+            sha256: str = Query(pattern=r'^[0-9a-f]{64}$')):
+        with _storage_errors():
+            result = _fetch(deps, request, hw_id, node_uuid, runtime_mode)
+            if result['intent_id'] != intent_id:
+                raise RevisionConflict('Receiver assignment changed. Fetch its current configuration.')
+            projection = FleetPlanProjection.model_validate(result['projection'])
+            descriptor = next((asset for asset in projection.mission_assets.assets.values()
+                               if asset.sha256 == sha256), None) if projection.mission_assets else None
+            if descriptor is None:
+                raise LookupError('Object is not in this receiver assignment')
+            stream = _service(deps).assets.open(sha256, expected_size=descriptor.size_bytes)
+            try:
+                return _ObjectResponse(stream, descriptor)
+            except BaseException:
+                stream.close()
+                raise
 
     return router

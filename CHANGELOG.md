@@ -9,6 +9,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Stream only mission objects authorized by the receiver's current assignment.
+  Download bounded identity-encoded bytes into private staging, verify before
+  native selection, preserve prior data on interruption, and keep bulk storage
+  work off the asyncio loop. Conditional replies also verify selected objects
+  and recheck selection identity; cancellation fences publication and drains I/O.
+
 - Bind installed mission sources to immutable receiver-assignment generations,
   including show-only install and rollback. Preserve old fleet-only intents and
   unaffected peer grants; reject stale source review and historical-grant revival.
