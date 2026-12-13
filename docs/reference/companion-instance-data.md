@@ -696,6 +696,20 @@ for recovery. Existing operation reports expose each real stage. Unlabeled
 legacy containers retain their existing lifecycle pending stopped conversion;
 normal shell creation/default managed activation are still qualification work.
 
+The managed creation owner publishes a host-private setup receipt atomically
+with a genuinely new slot. Only its pending initialization can run stopped
+`--fresh` preparation. Established slots require their verified clean history;
+an absent ledger, unmarked older slot or legacy container requires recovery or
+stopped conversion. Replacing a simulator requires its reviewed full ID and
+keeps the same host lock over retirement, removal and creation.
+
+Creation records its attempt before submitting it to Docker, publishes the
+exact-ID launch file before start and checks the result afterward. A lost
+response is reconciled against that recorded container and mount binding;
+an ambiguous outcome never triggers another create or start. The receipt and
+resources remain inspectable. This owner uses standard Docker SDK arguments;
+the normal shell/dashboard adapter and default activation remain unfinished.
+
 The same stopped maintenance CLI exposes `--native-run-status --stopped` to
 read the verified generation under the existing installation lock. It does not
 prepare or clear history. Host lifecycle automation uses that storage-UID read

@@ -147,64 +147,79 @@ def managed_slot_action(client, container, action, *, runtime_root, code_root, r
     if not isinstance(cid, str) or not _FULL_ID.fullmatch(cid):
         raise ValueError('Managed SITL operations require the full Docker container ID')
     hw_id, policy = labels
-    report = progress or (lambda _stage: None)
     with slot_maintenance_lock(runtime_root, hw_id) as slot_dir:
         slot = prepare_slot(runtime_root, hw_id=hw_id, code_root=code_root)
-        target = client.containers.get(cid)
-        engine = client.info()['ID']
-        _verify_target(target, cid, labels, engine, slot, readonly_sources)
-        image = target.attrs.get('Image')
-        if not isinstance(image, str) or not _IMAGE_ID.fullmatch(image):
-            raise ValueError('The managed simulator has no pinned maintenance image')
-        base = _base_dir(target.attrs)
-        mounts = [Mount(row['Destination'], row['Source'], type='bind', read_only=not row['RW'])
-                  for row in target.attrs['Mounts'] if row['Destination'] != _LAUNCH_MOUNT]
-        report('Stopping')
-        target.update(restart_policy=_NO_POLICY.copy())
-        state = target.attrs.get('State') or {}
-        if state.get('Running') or state.get('Restarting'):
-            target.stop(timeout=10)
-        if target.wait(condition='not-running', timeout=20).get('Error'):
-            raise ValueError('Docker could not confirm the managed simulator stopped')
-        target.reload()
-        _verify_target(target, cid, labels, client.info()['ID'], slot, readonly_sources)
-        state = target.attrs.get('State')
-        _require_exited(state)
-        finished_at = state['FinishedAt']
-        policy_after_stop = target.attrs['HostConfig'].get('RestartPolicy') or {}
-        if policy_after_stop.get('Name') not in ('', 'no'):
-            raise ValueError('Managed SITL automatic restart is still enabled')
+        return managed_slot_action_locked(client, container, action, slot=slot, slot_dir=slot_dir,
+                                          readonly_sources=readonly_sources, progress=progress)
 
-        report('Checking saved state for')
-        response = _worker(client, image, base, slot, ['--native-run-status'], mounts)
-        run = response.get('run') if isinstance(response, dict) and response.get('status') == 'native_run' else None
-        if not isinstance(run, dict) or run.get('state') not in ('active', 'clean'):
-            raise ValueError('The stopped simulator returned no native run status')
-        if run['state'] == 'active':
-            report('Releasing previous run for')
-            generation = run.get('generation')
-            proof = stopped_evidence(target.attrs, engine, slot, generation, readonly_sources=readonly_sources)
-            with TemporaryDirectory(prefix='.stop-proof-', dir=slot_dir) as temporary:
-                proof_dir = Path(temporary)
-                (proof_dir / 'stopped.json').write_text(json.dumps(proof))
-                reply = _worker(client, image, base, slot, ['--retire-native-run', generation, '--container-evidence',
-                                                            _PROOF_MOUNT + '/stopped.json'], mounts, proof_dir)
-            if (not isinstance(reply, dict) or reply.get('status') != 'retired'
-                    or reply.get('generation') != generation or reply.get('method') != 'docker-private-pid-exited'):
-                raise ValueError('The exact stopped simulator generation was not retired')
 
-        target.reload()
-        _verify_target(target, cid, labels, client.info()['ID'], slot, readonly_sources)
-        state = target.attrs.get('State')
-        _require_exited(state)
-        final_restart = target.attrs['HostConfig'].get('RestartPolicy') or {}
-        if state['FinishedAt'] != finished_at or final_restart.get('Name') not in ('', 'no'):
-            raise ValueError('The managed simulator changed after stopped verification')
-        if action == 'restart':
-            report('Starting')
-            target.update(restart_policy={'Name': policy})
-            target.start()
-        elif action == 'remove':
-            report('Removing')
-            target.remove(force=False)
-        return True
+def managed_slot_action_locked(client, container, action, *, slot, slot_dir, readonly_sources=(), progress=None):
+    """Run the inspected lifecycle under the slot flock already held by the caller."""
+    labels = _managed_labels(container.attrs)
+    if labels is None or labels[0] != slot['identity']['hw_id']:
+        raise ValueError('The exact managed simulator no longer belongs to this slot')
+    if action not in ('restart', 'stop', 'remove'):
+        raise ValueError('Unsupported managed SITL lifecycle action')
+    cid = container.id
+    if not isinstance(cid, str) or not _FULL_ID.fullmatch(cid):
+        raise ValueError('Managed SITL operations require the full Docker container ID')
+    _, policy = labels
+    report = progress or (lambda _stage: None)
+    target = client.containers.get(cid)
+    engine = client.info()['ID']
+    _verify_target(target, cid, labels, engine, slot, readonly_sources)
+    image = target.attrs.get('Image')
+    if not isinstance(image, str) or not _IMAGE_ID.fullmatch(image):
+        raise ValueError('The managed simulator has no pinned maintenance image')
+    base = _base_dir(target.attrs)
+    mounts = [Mount(row['Destination'], row['Source'], type='bind', read_only=not row['RW'])
+              for row in target.attrs['Mounts'] if row['Destination'] != _LAUNCH_MOUNT]
+    report('Stopping')
+    target.update(restart_policy=_NO_POLICY.copy())
+    state = target.attrs.get('State') or {}
+    if state.get('Running') or state.get('Restarting'):
+        target.stop(timeout=10)
+    if target.wait(condition='not-running', timeout=20).get('Error'):
+        raise ValueError('Docker could not confirm the managed simulator stopped')
+    target.reload()
+    _verify_target(target, cid, labels, client.info()['ID'], slot, readonly_sources)
+    state = target.attrs.get('State')
+    _require_exited(state)
+    finished_at = state['FinishedAt']
+    policy_after_stop = target.attrs['HostConfig'].get('RestartPolicy') or {}
+    if policy_after_stop.get('Name') not in ('', 'no'):
+        raise ValueError('Managed SITL automatic restart is still enabled')
+
+    report('Checking saved state for')
+    response = _worker(client, image, base, slot, ['--native-run-status'], mounts)
+    run = response.get('run') if isinstance(response, dict) and response.get('status') == 'native_run' else None
+    if not isinstance(run, dict) or run.get('state') not in ('active', 'clean'):
+        raise ValueError('The stopped simulator returned no native run status')
+    if run['state'] == 'active':
+        report('Releasing previous run for')
+        generation = run.get('generation')
+        proof = stopped_evidence(target.attrs, engine, slot, generation, readonly_sources=readonly_sources)
+        with TemporaryDirectory(prefix='.stop-proof-', dir=slot_dir) as temporary:
+            proof_dir = Path(temporary)
+            (proof_dir / 'stopped.json').write_text(json.dumps(proof))
+            reply = _worker(client, image, base, slot, ['--retire-native-run', generation, '--container-evidence',
+                                                        _PROOF_MOUNT + '/stopped.json'], mounts, proof_dir)
+        if (not isinstance(reply, dict) or reply.get('status') != 'retired'
+                or reply.get('generation') != generation or reply.get('method') != 'docker-private-pid-exited'):
+            raise ValueError('The exact stopped simulator generation was not retired')
+
+    target.reload()
+    _verify_target(target, cid, labels, client.info()['ID'], slot, readonly_sources)
+    state = target.attrs.get('State')
+    _require_exited(state)
+    final_restart = target.attrs['HostConfig'].get('RestartPolicy') or {}
+    if state['FinishedAt'] != finished_at or final_restart.get('Name') not in ('', 'no'):
+        raise ValueError('The managed simulator changed after stopped verification')
+    if action == 'restart':
+        report('Starting')
+        target.update(restart_policy={'Name': policy})
+        target.start()
+    elif action == 'remove':
+        report('Removing')
+        target.remove(force=False)
+    return True
