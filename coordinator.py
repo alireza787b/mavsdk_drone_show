@@ -546,6 +546,10 @@ def main(*, runtime=None, stop_event=None):
                 logger.info("Managed native configuration activated.")
             main_loop(stop_event=stop_event, check_workers=check_workers)
 
+        if runtime is not None:
+            runtime.native_drained(drone_config, spawned_children=(drone_setup.controller_spawn_attempted
+                                   or api_server.native_helper_spawn_attempted))
+
     except StartupError as e:
         _startup_state = StartupState.FAILED
         logger.critical(f"Startup failed: {e}")

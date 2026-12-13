@@ -46,6 +46,7 @@ class HeartbeatSender:
             self._presence_identity = (validated.node_uuid, validated.hw_id, validated.runtime_mode)
         self.drone_config = drone_config
         self._configuration_lock = threading.Lock()
+        self._native_lifecycle = None
         self.interval = Params.heartbeat_interval
         self.gcs_ip = Params.GCS_IP  # Use centralized GCS IP from Params
         self.gcs_port = Params.gcs_api_port
@@ -53,6 +54,11 @@ class HeartbeatSender:
         self._stopped = False
         self._stop_event = threading.Event()
         self.thread = None
+
+    def set_native_lifecycle(self, status):
+        """Publish the owner's bounded snapshot without querying it from this thread."""
+        with self._configuration_lock:
+            self._native_lifecycle = dict(status)
 
     def install_configuration(self, config):
         """One startup handover, preserving the sender's installed identity."""
@@ -133,6 +139,7 @@ class HeartbeatSender:
         # drone/GCS versions, even though local config stores hw_id as int.
         with self._configuration_lock:
             config = self.drone_config
+            native_lifecycle = self._native_lifecycle
         if self._presence_identity is not None:
             node_uuid, hw_id, runtime_mode = self._presence_identity
             installed = load_node_identity() or {}
@@ -157,6 +164,8 @@ class HeartbeatSender:
         # Get comprehensive network info for heartbeat
         assignment = read_runtime_swarm_assignment(active_only=True) if config is not None else None
         network_info = self._get_network_info()
+        if native_lifecycle is not None:
+            network_info = {**network_info, 'native_lifecycle': native_lifecycle}
         if assignment and str(assignment.get("hw_id")) == hw_id and assignment.get("session_id"):
             try:
                 self._log_swarm_network(hw_id, assignment, network_info)

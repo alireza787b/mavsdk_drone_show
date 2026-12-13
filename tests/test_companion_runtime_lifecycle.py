@@ -222,6 +222,7 @@ async def test_native_stop_returns_actual_presence_to_identity_only(setup, monke
         runtime.native_stopped(config)
         runtime.native_stopped(config)
         assert not runtime.status()['native_started']
+        assert runtime.status()['native_lifecycle']['state'] == 'draining'
         runtime.heartbeat.send_heartbeat()
         posts = [item['body'] for item in state['seen'] if 'body' in item]
         assert [item['pos_id'] for item in posts] == [8, 0]

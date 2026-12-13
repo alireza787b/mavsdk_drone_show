@@ -277,7 +277,8 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
     borrowed = HeartbeatSender(identity={'node_uuid': 'node-a', 'hw_id': 1, 'runtime_mode': 'real'})
     runtime = SimpleNamespace(drones={}, configuration=lambda: config, heartbeat=borrowed, command_history=None,
                               native_started=borrowed.install_configuration,
-                              native_stopped=lambda selected: borrowed.clear_configuration(selected))
+                              native_stopped=lambda selected: borrowed.clear_configuration(selected),
+                              native_drained=lambda selected, **kwargs: None)
     if failure == 'detector':
         params.auto_detection_enabled = True
         def failed_detector(_):

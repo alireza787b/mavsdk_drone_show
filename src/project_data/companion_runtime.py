@@ -27,6 +27,8 @@ class CompanionRuntime:
         self._closed = False
         self._configuration = None
         self._native_configuration = None
+        self.native_shutdown_verified = False
+        self._native_lifecycle = {'state': 'awaiting_configuration'}
         self.drones = {}
         self._inputs = (paths, dict(identity), process_boot_id)
         self._pull = None
@@ -44,6 +46,7 @@ class CompanionRuntime:
             if self._stop is not None and self._stop.is_set():
                 return self
             self.heartbeat = HeartbeatSender(identity=self._pull.identity.model_dump())
+            self.heartbeat.set_native_lifecycle(self._native_lifecycle)
             self.heartbeat.start()
         except BaseException:
             await self.aclose()
@@ -97,13 +100,35 @@ class CompanionRuntime:
                 self._native_configuration = config
             elif self._native_configuration is not config:
                 raise ValueError("Native startup was already bound to another configuration")
+            self.set_native_lifecycle('active', generation=self._inputs[2])
             return config
+
+    def set_native_lifecycle(self, state, *, generation=None, reason=None):
+        if state not in {'awaiting_configuration', 'starting', 'active', 'draining', 'recovery_required', 'stopped'}:
+            raise ValueError('Unknown native lifecycle state')
+        with self._lock:
+            snapshot = {'state': state}
+            if generation is not None:
+                snapshot['generation'] = str(generation)[:64]
+            if reason is not None:
+                snapshot['reason'] = str(reason)[:160]
+            self._native_lifecycle = snapshot
+            if self.heartbeat is not None:
+                self.heartbeat.set_native_lifecycle(snapshot)
+
+    def native_drained(self, config, *, spawned_children):
+        """Only a completed no-child teardown currently proves complete coverage."""
+        with self._lock:
+            if config is not self._configuration or self._native_configuration is not None:
+                raise ValueError('Native resources have not withdrawn their configuration')
+            self.native_shutdown_verified = not spawned_children
 
     def native_stopped(self, config):
         """Return to installed-identity presence before native resources drain."""
         with self._lock:
             if config is not self._configuration:
                 raise ValueError("Native stop configuration is different from the constructed configuration")
+            self.set_native_lifecycle('draining', generation=self._inputs[2])
             if self._native_configuration is not None:
                 self.heartbeat.clear_configuration(config)
                 self._native_configuration = None
@@ -116,7 +141,7 @@ class CompanionRuntime:
             native = self._native_configuration.native_context if self._native_configuration is not None else None
             constructed = {"revision": context.revision, "digest": context.digest} if context else None
             selected = result['selected']
-            return {**result, "constructed": constructed,
+            return {**result, "constructed": constructed, 'native_lifecycle': dict(self._native_lifecycle),
                     "native_started": bool(native), "pending_activation": bool(constructed and selected and
                     (constructed['revision'], constructed['digest']) != (selected['revision'], selected['digest']))}
 

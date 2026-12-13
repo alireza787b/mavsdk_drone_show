@@ -584,6 +584,26 @@ uncertain command or authorize swarm re-entry. Those remain custody/adoption
 acceptance before normal service activation.
 
 
+### Installed native-run ownership
+
+Stopped preparation also initializes one `native_run` row in that same ledger.
+Ordinary startup never creates a clean row. With the exclusive configuration-pull
+lock retained, the entry claims its process generation before any native listener
+or controller can start. A previous active run, a missing provisioned row or an
+unsupported schema leaves the successor in identity-only presence and polling.
+Its existing heartbeat network metadata reports `native_lifecycle` and the
+recovery reason; received configuration can advance without opening command
+admission or disturbing the old controller.
+
+A completed idle teardown that never attempted a controller spawn may retire
+only its exact generation. Partial startup, cancellation during a claim and
+unverified descendant cleanup leave it active. In this local checkpoint, even a
+completed child does not prove that all of its descendants exited. There is no
+timeout, PID-absence inference, automatic reset or manual bypass. External
+systemd/container clearance, deliberate same-process handoff and default
+service/SITL activation remain separate release acceptance. Do not delete the
+record or command history to make a restart appear clean.
+
 ### Local execution settlement
 
 The installed API and scheduler share the checked command-history owner. A

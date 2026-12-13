@@ -183,6 +183,7 @@ class DroneSetup:
         self.params = params
         self.drone_config = drone_config
         self.command_history = command_history
+        self.controller_spawn_attempted = False
         self._settlement_write_task = None
         self._settlement_retry_at = 0.0
         self._mission_monitor_tasks = {}
@@ -1041,6 +1042,7 @@ class DroneSetup:
 
     async def _spawn_mission_process(self, command, process_kwargs) -> tuple[Optional[ManagedProcess], Optional[asyncio.CancelledError]]:
         """Drain the spawn receipt even when the launching handler is cancelled."""
+        self.controller_spawn_attempted = True
         cancelled = None
         async def spawn():
             try:

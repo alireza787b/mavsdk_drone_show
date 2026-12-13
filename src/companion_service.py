@@ -5,6 +5,7 @@ import asyncio
 import os
 from pathlib import Path
 import signal
+import sqlite3
 import threading
 from uuid import uuid4
 
@@ -15,6 +16,7 @@ from src.params import Params
 from src.project_data.companion_runtime import CompanionRuntime
 from src.project_data.paths import ProjectPaths
 from src.project_data.companion_commands import bind_command_storage
+from src.project_data.native_run import RunCustody
 from src.settings.identity import load_node_identity, require_installed_identity
 from src.settings.runtime import resolve_runtime_mode
 
@@ -35,12 +37,10 @@ def _run_native(runtime, stop):
             raise RuntimeError(f'Native coordinator failed with exit {exc.code}') from exc
 
 
-async def _finish_native(task, stop):
-    stop.set()
-    if task is None:
-        return
+async def _join_owned(task):
+    """Do not release the installation lock while an off-loop operation runs."""
     try:
-        await asyncio.shield(task)
+        return await asyncio.shield(task)
     except asyncio.CancelledError:
         while not task.done():
             try:
@@ -49,6 +49,22 @@ async def _finish_native(task, stop):
                 continue
         task.result()
         raise
+
+
+async def _finish_native(task, stop):
+    stop.set()
+    if task is not None:
+        await _join_owned(task)
+
+
+def _claim_native(custody, generation):
+    # Provenance helps an outside supervisor identify the old run; it never
+    # authorizes this process to retire another generation.
+    boot = Path('/proc/sys/kernel/random/boot_id')
+    provenance = {'pid': os.getpid(), 'host_boot_id': boot.read_text().strip() if boot.exists() else None,
+                  'service_invocation': os.environ.get('INVOCATION_ID')}
+    claimed = custody.begin(generation, containment=provenance)
+    return claimed, custody.status()
 
 
 async def run_installed(stop):
@@ -85,6 +101,26 @@ async def run_installed(stop):
                 if stop.is_set():
                     return
                 selected.result()
+                custody = RunCustody(commands.history)
+                generation = runtime.status()['process_boot_id']
+                try:
+                    claimed, previous = await _join_owned(asyncio.create_task(asyncio.to_thread(_claim_native, custody, generation)))
+                except (ValueError, sqlite3.Error, OSError) as exc:
+                    logger.error('Native run requires recovery: %s', exc)
+                    claimed, previous = False, {}
+                if not claimed:
+                    runtime.set_native_lifecycle('recovery_required', generation=previous.get('generation'),
+                                                 reason='Previous native run needs recovery')
+                    logger.warning('Native admission closed; identity presence and configuration polling remain active')
+                    await asyncio.wait((polling, terminated), return_when=asyncio.FIRST_COMPLETED)
+                    if polling.done():
+                        await polling
+                        if not stop.is_set():
+                            raise RuntimeError('Configuration polling stopped before its owner')
+                    return
+                runtime.set_native_lifecycle('starting', generation=generation)
+                if stop.is_set():
+                    return
                 native = asyncio.create_task(asyncio.to_thread(_run_native, runtime, native_stop))
                 await asyncio.wait((native, polling, terminated), return_when=asyncio.FIRST_COMPLETED)
                 if polling.done():
@@ -98,6 +134,9 @@ async def run_installed(stop):
             finally:
                 try:
                     await _finish_native(native, native_stop)
+                    if native is not None and runtime.native_shutdown_verified:
+                        await _join_owned(asyncio.create_task(asyncio.to_thread(custody.finish, generation)))
+                        runtime.set_native_lifecycle('stopped', generation=generation)
                 finally:
                     selected.cancel()
                     terminated.cancel()

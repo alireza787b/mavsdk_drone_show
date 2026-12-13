@@ -59,9 +59,10 @@ def listening(number):
 
 
 @contextmanager
-def installed_process(setup, tmp_path, *, occupied_mav=False, default_logs=False, legacy_log=None):
+def installed_process(setup, tmp_path, *, occupied_mav=False, default_logs=False, legacy_log=None,
+                      prepare_storage=True, before_entry=""):
     paths, identity, _ = setup
-    if paths.mode_root.resolve() == paths.mode_root and not (paths.mode_root / 'node').is_symlink():
+    if prepare_storage and paths.mode_root.resolve() == paths.mode_root and not (paths.mode_root / 'node').is_symlink():
         from src.project_data.companion_commands import prepare_command_storage
         prepare_command_storage(paths, identity=identity, code_root=Path(__file__).resolve().parents[1],
             environ={}, fresh=True, stopped=True)
@@ -88,10 +89,15 @@ Params.enable_connectivity_check = False
 Params.local_mavlink_port = {mav_port}
 Params.LOCAL_MAVLINK_TIMEOUT_SEC = 1
 Params.heartbeat_interval = .05
+from src.heartbeat_sender import HeartbeatSender
+# These entry tests exercise local presence, not the host's VPN/RF discovery.
+HeartbeatSender._get_netbird_ip = lambda self: None
+HeartbeatSender._get_network_info = lambda self: {{}}
 from src.drone_config.config_loader import ConfigLoader
 def forbidden(*args, **kwargs):
     raise AssertionError('legacy checkout configuration was read')
 ConfigLoader.read_file = forbidden
+{before_entry}
 runpy.run_path({str(code / 'tools/run_companion.py')!r}, run_name='__main__')
 '''
     with (tmp_path / 'installed-process.log').open('w+') as output:

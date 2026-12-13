@@ -1016,6 +1016,7 @@ class DroneAPIServer:
         )
 
         self.params = params
+        self.native_helper_spawn_attempted = False
         self._server = None
         self._server_thread = None
         self._server_failure = None
@@ -1548,6 +1549,7 @@ class DroneAPIServer:
             return None, False
 
         mavsdk_server_path = self._find_mavsdk_server_binary()
+        self.native_helper_spawn_attempted = True
         process = subprocess.Popen(
             [mavsdk_server_path, "-p", str(grpc_port), udp_listen_url(udp_port)],
             stdout=subprocess.DEVNULL,

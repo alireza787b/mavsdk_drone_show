@@ -17,6 +17,7 @@ import tempfile
 from src.enrollment_endpoints import EndpointIdentity
 from src.node_command_history import NodeCommandHistory
 from .storage_identity import FileIdentity
+from .native_run import RunCustody
 from .runtime_migration import _copy_or_hash, _write
 from .station_files import publish_directory, sync_directory
 
@@ -229,6 +230,7 @@ def prepare_command_storage(paths, *, identity, code_root, environ=None,
             receipt = json.loads((directory / RECEIPT).read_bytes())
             if receipt['source'] != (str(source) if not fresh else None):
                 raise ValueError('Existing prepared source differs; refusing to replace command history')
+            RunCustody(result.history).prepare_stopped()
             return result.assignment
         initial = _inventory(source, identity['hw_id'])
         legacy = _inventory(default_source, identity['hw_id']) if source != default_source else initial
@@ -276,9 +278,12 @@ def prepare_command_storage(paths, *, identity, code_root, environ=None,
                 raise ValueError('Legacy command source changed during conversion')
             with closing(sqlite3.connect(staged_db)) as db:
                 _database_binding(db, identity, directory, create=True)
+            RunCustody(NodeCommandHistory(identity['hw_id'], path=staged_db, require_existing=True)).prepare_stopped()
             if explicit:
                 with closing(sqlite3.connect(assignment.with_name(filename))) as db:
                     _database_binding(db, identity, directory, create=True)
+                RunCustody(NodeCommandHistory(identity['hw_id'], path=assignment.with_name(filename),
+                                             require_existing=True)).prepare_stopped()
                 staged_db.unlink()
             receipt = dict(version=1, identity=identity, assignment=str(assignment), explicit=explicit,
                            override_raw=env.get(ENV_PATH) if explicit else None,
