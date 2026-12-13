@@ -49,7 +49,6 @@ from mds_logging.drone import init_drone_logging
 from mds_logging import get_logger, register_component
 
 register_component("coordinator", "drone", "System initialization and heartbeat")
-init_drone_logging()
 logger = get_logger("coordinator")
 
 # -----------------------------------------------------------------------------
@@ -469,7 +468,6 @@ def main(*, runtime=None, stop_event=None):
                     logger.info("Skipping time synchronization in simulation mode.")
                 else:
                     drone_setup.synchronize_time()
-                    logger.info("Time synchronized.")
 
             if stop_event.is_set():
                 return
@@ -556,4 +554,5 @@ def main(*, runtime=None, stop_event=None):
         sys.exit(1)
 
 if __name__ == "__main__":
+    init_drone_logging()
     main()

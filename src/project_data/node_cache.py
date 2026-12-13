@@ -87,8 +87,15 @@ def inspect_node_schema(db, *, allow_empty=False):
     return version
 
 
+def _require_no_orphan_sqlite_sidecars(path):
+    if not os.path.lexists(path) and any(os.path.lexists(path.with_name(path.name + suffix))
+                                       for suffix in ('-journal', '-wal', '-shm')):
+        raise FileNotFoundError('Native SQLite sidecars exist without their configuration ledger; restore the installed data')
+
+
 def require_empty_unpaired_assets(paths):
     """Bootstrap directories are not pairing; received artifacts need their ledger."""
+    _require_no_orphan_sqlite_sidecars(paths.mode_root / 'node' / 'config-cache.sqlite3')
     if paths.assets.exists() or paths.assets.is_symlink():
         if (paths.assets.resolve() != paths.assets or not paths.assets.is_dir() or any(
                 child.name not in {'objects', '.staging'} or child.is_symlink()
@@ -239,6 +246,7 @@ class NodeConfigCache:
         try:
             info = path.lstat()
         except FileNotFoundError:
+            _require_no_orphan_sqlite_sidecars(path)
             return None
         identity = FileIdentity(path, info.st_dev, info.st_ino)
         identity.require_current()
@@ -282,6 +290,7 @@ class NodeConfigCache:
         if self.path.is_symlink() or self.path.parent.resolve() != self.path.parent:
             raise ValueError("Node cache path must not follow a symlink")
         if create:
+            _require_no_orphan_sqlite_sidecars(self.path)
             self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             # Create an empty private regular file without opening a second
             # descriptor to SQLite's inode. Closing one can drop live POSIX locks.

@@ -280,6 +280,36 @@ entry; normal service startup is still legacy until remaining executor/assets
 and end-to-end admission checks are complete. Replacing the installed identity
 invalidates the managed owner instead of retargeting it to a peer.
 
+### Explicit installed process entry
+
+`tools/run_companion.py` is the fixed installed entry under local qualification.
+It uses the service account's `ProjectPaths`, installed identity and a new process
+boot ID. Missing, damaged, wrong-mode or redirected input does not select a
+checkout configuration. Orphan SQLite journal/WAL/SHM files are retained for
+recovery rather than treated as a fresh pairing.
+
+One runtime starts identity-only presence and supervises the existing pull
+poller. `wait_configuration()` checks the verified local cache first and then
+waits on that poller's updates; it adds no second fetch loop. Native startup can
+finish while a station fetch is delayed. A received newer selection stays
+pending against the constructed native inputs; this entry does not silently
+replace a running mission configuration. Native or poll failure reaches the
+outer owner. SIGINT/SIGTERM and cancellation drain native work, then presence
+and storage. Repeated cancellation during cache opening cannot abandon a newly
+acquired owner, and a stop during that opening starts no late sender.
+
+The chosen process entry initializes logging once. Managed logging defaults to
+the external mode's `logs` directory after validating that it cannot redirect;
+existing `MDS_LOG_DIR` and `DRONE_LOG_FILE` precedence is preserved. Ordinary
+legacy source invocation still initializes its own logging.
+
+The normal unit and SITL wrapper are deliberately unchanged. This is not the
+public install cutover: external command-history migration, active-child
+custody, idle adoption, converted-store classification and consumer readbacks
+remain in the release work order before default activation. The private
+subprocess fixtures supply explicit external command/log bindings and disable
+clock/hardware work; they do not prove a fresh install or a physical Pi.
+
 ## Mission asset manifest and cache
 
 An optional versioned `mission_assets` manifest binds the four CSV input roles

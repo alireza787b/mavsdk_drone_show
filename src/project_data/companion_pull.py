@@ -55,12 +55,25 @@ class CompanionConfigurationPull:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
             # A canceled to_thread await cannot abandon an acquired file lock.
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
             try:
-                instance = await task
+                instance = task.result()
             except Exception:
                 pass
             else:
-                await instance.aclose()
+                closing = asyncio.create_task(instance.aclose())
+                while not closing.done():
+                    try:
+                        await asyncio.shield(closing)
+                    except asyncio.CancelledError:
+                        continue
+                closing.result()
             raise
 
     def __init__(self, paths, *, identity: dict, process_boot_id: str):

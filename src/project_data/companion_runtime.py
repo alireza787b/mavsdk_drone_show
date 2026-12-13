@@ -16,10 +16,12 @@ from .companion_pull import CompanionConfigurationPull
 
 
 class CompanionRuntime:
-    def __init__(self, paths, *, identity, process_boot_id):
+    def __init__(self, paths, *, identity, process_boot_id, stop=None):
         self._lock = threading.RLock()
         self._close_lock = asyncio.Lock()
         self._close_task = None
+        self._updated = asyncio.Event()
+        self._stop = stop
         self._entered = False
         self._closed = False
         self._configuration = None
@@ -38,6 +40,8 @@ class CompanionRuntime:
         try:
             paths, identity, process_boot_id = self._inputs
             self._pull = await CompanionConfigurationPull.create(paths, identity=identity, process_boot_id=process_boot_id)
+            if self._stop is not None and self._stop.is_set():
+                return self
             self.heartbeat = HeartbeatSender(identity=self._pull.identity.model_dump())
             self.heartbeat.start()
         except BaseException:
@@ -54,7 +58,17 @@ class CompanionRuntime:
         with self._lock:
             self._require_active()
         await self._pull.refresh()
+        self._updated.set()
         return self.status()
+
+    async def wait_configuration(self):
+        """Use cached inputs first, then wait on the existing poll owner's updates."""
+        while True:
+            config = self.configuration()
+            if config is not None:
+                return config
+            await self._updated.wait()
+            self._updated.clear()
 
     def configuration(self):
         """Construct once from a verified selection; no operational-ready claim."""
@@ -87,7 +101,6 @@ class CompanionRuntime:
     def native_stopped(self, config):
         """Return to installed-identity presence before native resources drain."""
         with self._lock:
-            self._require_active()
             if config is not self._configuration:
                 raise ValueError("Native stop configuration is different from the constructed configuration")
             if self._native_configuration is not None:
@@ -145,6 +158,7 @@ class CompanionRuntime:
     async def _close(self, caller):
         with self._lock:
             self._closed = True
+            self._updated.set()
         try:
             task = self._poll_task
             if task is not None and task is not caller:

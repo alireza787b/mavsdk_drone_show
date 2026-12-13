@@ -1,0 +1,135 @@
+"""Installed companion entry: one presence/pull owner and one native stack."""
+from __future__ import annotations
+
+import asyncio
+import os
+from pathlib import Path
+import signal
+import threading
+from uuid import uuid4
+
+from mds_logging import get_logger
+from mds_logging.drone import init_drone_logging
+from src.enrollment_endpoints import EndpointIdentity
+from src.params import Params
+from src.project_data.companion_runtime import CompanionRuntime
+from src.project_data.paths import ProjectPaths
+from src.settings.identity import load_node_identity, require_installed_identity
+from src.settings.runtime import resolve_runtime_mode
+
+logger = get_logger('companion')
+
+
+def _installed_paths():
+    return ProjectPaths.resolve(code_root=Path(__file__).resolve().parents[1],
+                                mode=resolve_runtime_mode().mode)
+
+
+def _run_native(runtime, stop):
+    import coordinator
+    try:
+        coordinator.main(runtime=runtime, stop_event=stop)
+    except SystemExit as exc:
+        if exc.code:
+            raise RuntimeError(f'Native coordinator failed with exit {exc.code}') from exc
+
+
+async def _finish_native(task, stop):
+    stop.set()
+    if task is None:
+        return
+    try:
+        await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                continue
+        task.result()
+        raise
+
+
+async def run_installed(stop):
+    """Never infer a legacy configuration when installed inputs are unavailable."""
+    if stop.is_set():
+        return
+    manifest = load_node_identity()
+    if manifest is None:
+        raise ValueError('Installed node identity is missing or unreadable; resume companion setup')
+    identity = EndpointIdentity.model_validate({
+        'node_uuid': manifest.get('node_uuid'), 'hw_id': str(manifest.get('hw_id')),
+        'runtime_mode': manifest.get('runtime_mode')})
+    require_installed_identity(identity)
+    paths = _installed_paths()
+    polling = None
+    try:
+        async with CompanionRuntime(paths, identity=manifest, process_boot_id=str(uuid4()), stop=stop) as runtime:
+            if stop.is_set():
+                return
+            polling = asyncio.create_task(runtime.poll(stop, interval=Params.heartbeat_interval))
+            selected = asyncio.create_task(runtime.wait_configuration())
+            terminated = asyncio.create_task(stop.wait())
+            native_stop = threading.Event()
+            native = None
+            try:
+                logger.info('Waiting for the station configuration')
+                await asyncio.wait((selected, polling, terminated), return_when=asyncio.FIRST_COMPLETED)
+                if polling.done():
+                    await polling
+                    if not stop.is_set():
+                        raise RuntimeError('Configuration polling stopped before its owner')
+                if stop.is_set():
+                    return
+                selected.result()
+                native = asyncio.create_task(asyncio.to_thread(_run_native, runtime, native_stop))
+                await asyncio.wait((native, polling, terminated), return_when=asyncio.FIRST_COMPLETED)
+                if polling.done():
+                    await polling
+                    if not stop.is_set():
+                        raise RuntimeError('Configuration polling stopped before its owner')
+                if native.done():
+                    await native
+                    if not stop.is_set():
+                        raise RuntimeError('Native coordinator stopped before its owner')
+            finally:
+                try:
+                    await _finish_native(native, native_stop)
+                finally:
+                    selected.cancel()
+                    terminated.cancel()
+                    await asyncio.gather(selected, terminated, return_exceptions=True)
+    finally:
+        if polling is not None and polling.done() and not polling.cancelled():
+            polling.result()
+
+
+async def _main():
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    signals = (signal.SIGINT, signal.SIGTERM)
+    for signum in signals:
+        loop.add_signal_handler(signum, stop.set)
+    try:
+        await run_installed(stop)
+    finally:
+        for signum in signals:
+            loop.remove_signal_handler(signum)
+
+
+def main():
+    try:
+        paths = _installed_paths()
+        paths.initialize()
+        if 'MDS_LOG_DIR' not in os.environ and 'DRONE_LOG_FILE' not in os.environ:
+            logs = paths.mode_root / 'logs'
+            if logs.resolve() != logs:
+                raise ValueError('Installed log directory cannot redirect through symlinks')
+            os.environ['MDS_LOG_DIR'] = str(logs)
+        init_drone_logging()
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            runner.run(_main())
+    except Exception as exc:
+        logger.error('Installed companion startup failed: %s', exc, exc_info=True)
+        return 1
+    return 0
