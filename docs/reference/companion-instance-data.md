@@ -589,7 +589,7 @@ acceptance before normal service activation.
 Stopped preparation also initializes one `native_run` row in that same ledger.
 Ordinary startup never creates a clean row. With the exclusive configuration-pull
 lock retained, the entry claims its process generation before any native listener
-or controller can start. A previous active run, a missing provisioned row or an
+or controller can start. An unretired previous run, a missing provisioned row or an
 unsupported schema leaves the successor in identity-only presence and polling.
 Its existing heartbeat network metadata reports `native_lifecycle` and the
 recovery reason; received configuration can advance without opening command
@@ -610,6 +610,30 @@ systemd retirement is described below; container clearance, deliberate
 same-process handoff and default service/SITL activation remain separate release
 acceptance. Do not delete the
 record or command history to make a restart appear clean.
+
+### Recovery after a host reboot (local candidate)
+
+The installed entry can retire a recorded process generation after a verified
+new kernel boot of the same host and installation. This releases OS process
+custody only: command receipts, unknown execution outcomes and vehicle handoff
+state remain unchanged. A replay of a consumed command is still a replay.
+
+The manager boundary records a source-tagged hash of a live firmware identity.
+Raspberry Pi uses its firmware device tree; qualified virtual machines use an
+independently assigned SMBIOS product UUID. The converted systemd service can
+receive a root-readable UUID through the standard read-only `LoadCredential`
+facility. Managed Docker binds the selected kernel attribute read-only; each
+native invocation reads that live file, never a cached value from slot data.
+Raw hardware identifiers are not written into the custody record or logs.
+
+A changed host, same-boot restart, different container, unavailable firmware
+identity or older active record without a fingerprint keeps recovery-only
+presence. The comparison also requires the same stable manager, installation
+and exact container identity where applicable. Retirement compares the original
+generation and containment atomically before a stop-aware new claim. No new
+operator switch, reset control or data-schema migration is required. Existing
+same-boot stopped maintenance remains unchanged. Default service activation and
+real Pi hardware qualification remain separate acceptance work.
 
 Temporary API SDK startup owns its child until successful handoff. Startup
 failure, timeout and request teardown use the same off-loop terminate/wait/kill

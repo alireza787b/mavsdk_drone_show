@@ -9,6 +9,8 @@ import re
 from docker.types import Mount
 
 from src.project_data.sitl_lifecycle import _POLICIES
+from . import host_instance
+from .container_host import _HOST_IDENTITY_PROVIDER_LABEL
 from .sitl_resource_limits import resource_limits
 from src.settings.env_registry import DEFAULT_ENV_REGISTRY_PATH, load_env_registry
 
@@ -103,4 +105,7 @@ def build_launch_options(client, *, hw_id: int, network: str, ip: str, command: 
         'mounts': mounts,
         **resource_limits(environ),
     }
+    if binding := host_instance.host_binding_provider():
+        mounts.append(Mount(binding.destination, binding.source, type='bind', read_only=True))
+        options['labels'] = {_HOST_IDENTITY_PROVIDER_LABEL: binding.provider}
     return options, tuple(mount['Source'] for mount in mounts)

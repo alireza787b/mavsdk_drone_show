@@ -3,6 +3,7 @@ from copy import deepcopy
 from uuid import uuid4
 
 import pytest
+from src.project_data import host_instance
 from src.project_data.container_host import launch_binding, stopped_evidence
 
 
@@ -59,3 +60,50 @@ def test_stopped_evidence_is_tied_to_the_exact_namespace_and_generation(host_con
     assert proof['state']['Running'] is False
     with pytest.raises(ValueError):
         stopped_evidence(container,'engine-1',slot,generation)
+
+
+@pytest.fixture
+def host_identity_mount(host_container, tmp_path, monkeypatch):
+    target, slot = host_container
+    provider = 'dmi-product-uuid'
+    source = tmp_path / 'sysfs-product-uuid'
+    monkeypatch.setitem(host_instance._KERNEL_FILES, provider, source)
+    target['Config']['Labels'] = {'io.mds.sitl.host-identity-provider': provider}
+    mount = dict(Type='bind', Source=str(source), Destination=f'/run/mds-host-identity/{provider}', RW=False)
+    target['Mounts'].append(mount)
+    return target, slot, mount, provider
+
+
+def test_stopped_proof_keeps_known_provider_from_approved_bind(host_identity_mount):
+    container, slot, mount, provider = host_identity_mount
+    pairs = [[mount['Source'], mount['Destination']]]
+    container['State'].update(Status='exited', FinishedAt='2026-12-13T10:00:00Z')
+    assert launch_binding(container, 'engine-1', slot, readonly_mounts=pairs)['host_identity_provider'] == provider
+    proof = stopped_evidence(container, 'engine-1', slot, str(uuid4()), readonly_mounts=pairs)
+    assert proof['host_identity_provider'] == provider
+
+
+@pytest.mark.parametrize('defect', ['source', 'destination', 'writable', 'volume', 'unknown', 'absent-label',
+                                  'absent-mount', 'extra-file', 'unapproved'])
+def test_identity_provider_requires_exact_approved_read_only_bind(host_identity_mount, defect):
+    container, slot, mount, _ = host_identity_mount
+    labels = container['Config']['Labels']
+    if defect == 'source':
+        mount['Source'] = '/etc/machine-id'
+    elif defect == 'destination':
+        mount['Destination'] = '/run/other'
+    elif defect == 'writable':
+        mount['RW'] = True
+    elif defect == 'volume':
+        mount['Type'] = 'volume'
+    elif defect == 'unknown':
+        labels['io.mds.sitl.host-identity-provider'] = '../other'
+    elif defect == 'absent-label':
+        labels.clear()
+    elif defect == 'absent-mount':
+        container['Mounts'].remove(mount)
+    elif defect == 'extra-file':
+        container['Mounts'].append(dict(mount, Destination='/run/mds-host-identity/other'))
+    pairs = [[row['Source'], row['Destination']] for row in container['Mounts'][3:]]
+    with pytest.raises(ValueError):
+        launch_binding(container, 'engine-1', slot, readonly_mounts=[] if defect == 'unapproved' else pairs)

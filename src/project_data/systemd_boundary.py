@@ -157,7 +157,7 @@ def _read_at(directory, name):
         return entry.read()
 
 
-def capture_systemd_boundary() -> dict | None:
+def capture_systemd_boundary(*, provider_hint=None) -> dict | None:
     """Record verified systemd containment before native admission."""
     invocation = os.environ.get('INVOCATION_ID')
     if invocation is None:
@@ -186,8 +186,12 @@ def capture_systemd_boundary() -> dict | None:
         if fd is None or pid not in _read_at(fd, 'cgroup.procs').splitlines():
             raise ValueError('Native entry is absent from the verified systemd cgroup')
         info = os.fstat(fd)
-        return dict(version=1, kind='systemd-cgroup2', unit=unit, invocation_id=invocation,
-                    cgroup=group, cgroup_dev=info.st_dev, cgroup_ino=info.st_ino, **host, **hierarchy)
+        boundary = dict(version=1, kind='systemd-cgroup2', unit=unit, invocation_id=invocation,
+                        cgroup=group, cgroup_dev=info.st_dev, cgroup_ino=info.st_ino, **host, **hierarchy)
+    from .host_instance import read_systemd_instance
+    if instance := read_systemd_instance(provider_hint=provider_hint):
+        boundary['host_instance'] = instance
+    return boundary
 
 
 def _require_stopped_unit(unit, group):

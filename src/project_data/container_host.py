@@ -3,7 +3,11 @@ from copy import deepcopy
 from pathlib import Path
 from uuid import UUID
 
+from . import host_instance
 from .container_boundary import _binding, _require_exited
+
+
+_HOST_IDENTITY_PROVIDER_LABEL = 'io.mds.sitl.host-identity-provider'
 
 
 def launch_binding(container, engine_id, slot, *, readonly_sources=(), readonly_mounts=None):
@@ -34,6 +38,24 @@ def launch_binding(container, engine_id, slot, *, readonly_sources=(), readonly_
     if (not launch_path.is_absolute() or launch_path.resolve() != launch_path
             or launch_path.is_relative_to(Path(root)) or launch_path == Path(launch_path.anchor)):
         raise ValueError('Simulator launch binding cannot share writable slot data')
+
+    labels = (container.get('Config') or {}).get('Labels') or {}
+    provider_mounts = [row for row in mounts if isinstance(row.get('Destination'), str)
+                       and Path(row['Destination']).is_relative_to(host_instance._CONTAINER_DIR)]
+    if _HOST_IDENTITY_PROVIDER_LABEL in labels:
+        provider = labels[_HOST_IDENTITY_PROVIDER_LABEL]
+        if not isinstance(provider, str) or provider not in host_instance._KERNEL_FILES:
+            raise ValueError('Unknown simulator host identity provider')
+        target = str(host_instance._CONTAINER_DIR / provider)
+        source = str(host_instance._KERNEL_FILES[provider].resolve())
+        identity_mount = by_destination.get(target) or {}
+        if (len(provider_mounts) != 1 or identity_mount.get('Source') != source
+                or identity_mount.get('Type') != 'bind' or identity_mount.get('RW') is not False):
+            raise ValueError('Simulator host identity requires its fixed read-only file bind')
+        binding['host_identity_provider'] = provider
+    elif provider_mounts:
+        raise ValueError('Simulator host identity mount requires a known provider')
+
     allowed = set(expected) | {'/run/mds-container'}
     observed_mounts = []
     for row in mounts:

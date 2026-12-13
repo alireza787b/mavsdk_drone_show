@@ -8,6 +8,8 @@ import re
 import stat
 from uuid import UUID
 
+from . import host_instance
+
 
 _LIMIT = 4096
 _KIND = 'docker-private-pid'
@@ -82,7 +84,13 @@ def _binding(record, identity, root):
         raise ValueError('Container binding has no valid local Docker engine identity')
     if not isinstance(container, str) or not _FULL_ID.fullmatch(container) or container == '0' * 64:
         raise ValueError('Container binding requires the full Docker container ID')
-    return dict(version=1, engine_id=engine, container_id=container, node_uuid=node_uuid, data_root=root)
+    binding = dict(version=1, engine_id=engine, container_id=container, node_uuid=node_uuid, data_root=root)
+    if 'host_identity_provider' in record:
+        provider = record['host_identity_provider']
+        if not isinstance(provider, str) or provider not in host_instance._KERNEL_FILES:
+            raise ValueError('Unknown simulator host identity provider')
+        binding['host_identity_provider'] = provider
+    return binding
 
 
 def _boot_id():
@@ -114,8 +122,11 @@ def capture_container_boundary(identity, data_root, launch_file=None) -> dict | 
     device, inode = _pid_namespace('self')
     if device <= 0 or inode <= 0 or (device, inode) != _pid_namespace('1'):
         raise ValueError('The entry and PID 1 do not share the expected PID namespace')
-    return dict(binding, kind=_KIND, boot_id=_boot_id(), pid_ns_dev=device, pid_ns_ino=inode,
-                init_start_ticks=_init_start_ticks())
+    boundary = dict(binding, kind=_KIND, boot_id=_boot_id(), pid_ns_dev=device, pid_ns_ino=inode,
+                    init_start_ticks=_init_start_ticks())
+    if instance := host_instance.read_container_instance(binding.get('host_identity_provider')):
+        boundary['host_instance'] = instance
+    return boundary
 
 
 def _require_exited(state):

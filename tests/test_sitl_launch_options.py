@@ -3,6 +3,7 @@ from unittest.mock import Mock
 from docker import DockerClient
 import pytest
 
+from src.project_data import host_instance
 from src.project_data.sitl_launch_options import build_launch_options
 from src.project_data.sitl_creation import _options
 
@@ -14,6 +15,11 @@ def client():
         yield docker
     finally:
         docker.close()
+
+
+@pytest.fixture(autouse=True)
+def unsupported_host(monkeypatch):
+    monkeypatch.setattr(host_instance, 'host_binding_provider', lambda: None)
 
 
 def build(client, tmp_path, environ=None, **changes):
@@ -54,6 +60,18 @@ def test_default_options_pass_through_creator_and_docker_sdk(client, tmp_path, m
         'MDS_LOCAL_ENV_FILE': '/run/mds-managed-maintenance-no-local.env',
     }
     assert {'Memory', 'MemorySwap', 'NanoCpus', 'PidsLimit'}.isdisjoint(call['host_config'])
+
+
+def test_host_identity_bind_and_provider_label_pass_through_creator(client, tmp_path, monkeypatch):
+    bind = host_instance.HostIdentityBind('dmi-product-uuid', '/sys/devices/virtual/dmi/id/product_uuid',
+                                          '/run/mds-host-identity/dmi-product-uuid')
+    monkeypatch.setattr(host_instance, 'host_binding_provider', lambda: bind)
+    options, readonly = build(client, tmp_path, {'MDS_HOST_IDENTITY_PROVIDER': 'untrusted'})
+    normalized, mounts, _ = _options(options, 7, readonly)
+    assert readonly == (bind.source,)
+    assert mounts == [{'Source': bind.source, 'Target': bind.destination, 'Type': 'bind', 'ReadOnly': True}]
+    assert normalized['labels']['io.mds.sitl.host-identity-provider'] == bind.provider
+    assert 'MDS_HOST_IDENTITY_PROVIDER' not in normalized['environment']
 
 
 def test_registry_and_supported_runtime_settings_preserve_exact_values(client, tmp_path):

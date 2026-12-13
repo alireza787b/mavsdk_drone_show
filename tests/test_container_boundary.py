@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from src.project_data import container_boundary as docker
+from src.project_data import host_instance
 
 
 NODE = '11111111-2222-4333-8444-555555555555'
@@ -48,6 +49,31 @@ def test_capture_from_host_file(slot, monkeypatch):
                            pid_ns_dev=5, pid_ns_ino=4026532488, init_start_ticks=345)
 
 
+def test_capture_rereads_selected_live_device_attribute(slot, monkeypatch, tmp_path):
+    provider = 'dmi-product-uuid'
+    directory = tmp_path / 'device-bind'
+    directory.mkdir()
+    path = directory / provider
+    monkeypatch.setattr(host_instance, '_CONTAINER_DIR', directory)
+    slot.launch.update(host_identity_provider=provider, host_instance={'provider': provider, 'sha256': 'a' * 64})
+    slot.path.write_text(json.dumps(slot.launch))
+    path.write_text('9DaB0D85-6A0D-42BB-A1A1-F7C5E05C83E2\n')
+    first = docker.capture_container_boundary(slot.identity, slot.root, slot.path)
+    assert first['host_identity_provider'] == provider
+    assert first['host_instance'] != slot.launch['host_instance']
+
+    path.write_text('9b6ad246-2960-48b3-aeb6-cc172f0a8c0c\n')
+    second = docker.capture_container_boundary(slot.identity, slot.root, slot.path)
+    assert second['host_instance'] != first['host_instance']
+    slot.stopped['host_identity_provider'] = provider
+    assert docker.verify_stopped_container(second, slot.stopped, slot.identity, slot.root) == 'docker-private-pid-exited'
+
+    path.unlink()
+    third = docker.capture_container_boundary(slot.identity, slot.root, slot.path)
+    assert third['host_identity_provider'] == provider
+    assert 'host_instance' not in third
+
+
 @pytest.mark.parametrize('content', ['{', '[]', 'null', ' ' * 4097, b'\xff'])
 def test_capture_rejects_broken_launch_file(slot, content):
     slot.path.write_bytes(content if isinstance(content, bytes) else content.encode())
@@ -85,6 +111,7 @@ def test_capture_rejects_fifo_without_blocking(slot):
     ('version', True), ('container_id', 'a' * 12), ('container_id', '0' * 64), ('engine_id', ' remote '),
     ('node_uuid', 'invalid'), ('node_uuid', '66666666-6666-4666-8666-666666666666'),
     ('data_root', 'relative'), ('data_root', '/'), ('data_root', '/tmp/other-slot'),
+    ('host_identity_provider', None), ('host_identity_provider', '../other'),
 ])
 def test_capture_rejects_wrong_launch_binding(slot, name, value):
     slot.path.write_text(json.dumps(dict(slot.launch, **{name: value})))

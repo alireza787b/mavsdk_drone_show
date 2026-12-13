@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from pathlib import Path
 import signal
@@ -59,15 +60,28 @@ async def _finish_native(task, stop):
 
 def _claim_native(custody, generation, stop):
     from src.project_data.systemd_boundary import capture_systemd_boundary
-    # Provenance helps an outside supervisor identify the old run; it never
-    # authorizes this process to retire another generation.
+    from src.project_data.native_reboot import can_retire_previous_boot
+    previous = custody.status()
+    if previous['state'] == 'active' and not isinstance(previous['containment'], str):
+        raise ValueError('Previous native containment is missing; recovery is required')
+    recorded = json.loads(previous['containment']) if previous['state'] == 'active' else {}
+    manager = 'container' if 'MDS_CONTAINER_LAUNCH_FILE' in os.environ else 'systemd'
+    boundary = recorded.get(manager) if isinstance(recorded, dict) else None
+    instance = boundary.get('host_instance') if isinstance(boundary, dict) else None
+    provider = instance.get('provider') if isinstance(instance, dict) else None
     boot = Path('/proc/sys/kernel/random/boot_id')
     provenance = {'pid': os.getpid(), 'host_boot_id': boot.read_text().strip() if boot.exists() else None,
                   'service_invocation': os.environ.get('INVOCATION_ID'),
-                  'systemd': capture_systemd_boundary()}
-    if 'MDS_CONTAINER_LAUNCH_FILE' in os.environ:
+                  'systemd': capture_systemd_boundary(provider_hint=provider) if provider and manager == 'systemd'
+                             else capture_systemd_boundary()}
+    if manager == 'container':
         from src.project_data.container_boundary import capture_container_boundary
         provenance['container'] = capture_container_boundary(load_node_identity() or {}, _installed_paths().root)
+    # Only a verified reboot of this host releases the old processes here.
+    # Same-boot recovery still belongs to the outside OS supervisor.
+    if not stop.is_set() and can_retire_previous_boot(boundary, provenance.get(manager)):
+        custody.retire_stopped(previous['generation'], containment=previous['containment'])
+        logger.info('Recovered native process custody after a verified host reboot')
     claimed = custody.begin(generation, containment=provenance, stop_requested=stop.is_set)
     return claimed, custody.status()
 

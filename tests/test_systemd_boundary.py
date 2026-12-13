@@ -71,6 +71,20 @@ def test_capture_records_verified_boundary(host):
     assert boundary['cgroup_ino'] == host.group.stat().st_ino
 
 
+def test_capture_records_live_instance_with_previous_provider_hint(host, monkeypatch):
+    instance = {'provider': 'rpi-serial64', 'sha256': 'a' * 64}
+    def read(*, provider_hint):
+        assert provider_hint == instance['provider']
+        return instance
+    monkeypatch.setattr('src.project_data.host_instance.read_systemd_instance', read)
+    assert systemd.capture_systemd_boundary(provider_hint='rpi-serial64')['host_instance'] == instance
+
+
+def test_missing_instance_does_not_prevent_verified_fresh_capture(host, monkeypatch):
+    monkeypatch.setattr('src.project_data.host_instance.read_systemd_instance', lambda **_: None)
+    assert 'host_instance' not in systemd.capture_systemd_boundary()
+
+
 def test_unmanaged_skips_platform_reads(host, monkeypatch):
     monkeypatch.delenv('INVOCATION_ID')
     host.proc.clear()

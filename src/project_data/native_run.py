@@ -1,7 +1,7 @@
 """Current native-run custody in the installation-owned command ledger.
 
 The caller holds the existing pull-owner lock. Stopped setup alone initializes
-the schema; process provenance never grants automatic recovery authority."""
+the schema; retirement requires verified OS release of the exact old run."""
 from contextlib import closing
 import json
 from uuid import UUID
