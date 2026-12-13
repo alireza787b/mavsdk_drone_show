@@ -793,6 +793,17 @@ identity or grant native command admission. Physical and unmanaged entries keep
 their existing bootstrap enrollment workflow. Authenticated receivers still need
 distinct machine principals; a shared SITL token is not their replacement.
 
+Service rendering uses the same durable command-store binding to distinguish a
+converted installation from a legacy checkout. A legacy manifest alone keeps
+the legacy coordinator entry. A valid converted binding renders
+`tools/run_companion.py`; an eligible DMI host receives its firmware UUID via
+systemd `LoadCredential`, while Raspberry Pi reads its firmware property
+directly. A missing, changed or mode-mismatched binding is an explicit recovery
+error and cannot silently fall back to the legacy entry. The stopped maintenance
+helper verifies exact native custody before starting a converted unit; a failed
+proof never falls through to a blind restart. Installer/update callers still
+need to adopt this shared owner before normal service activation is qualified.
+
 ### Local execution settlement
 
 The installed API and scheduler share the checked command-history owner. A
