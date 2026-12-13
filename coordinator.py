@@ -475,6 +475,10 @@ def main(*, runtime=None, stop_event=None):
                 api_server.start()
                 logger.info("FastAPI HTTP server started.")
 
+            if runtime is not None:
+                runtime.native_started(drone_config)
+                logger.info("Managed native configuration activated.")
+
             _startup_state = StartupState.HEARTBEAT_INIT
             heartbeat_sender = runtime.heartbeat if runtime is not None else safe_init(
                 "HeartbeatSender", lambda: HeartbeatSender(drone_config), led_controller, critical=False

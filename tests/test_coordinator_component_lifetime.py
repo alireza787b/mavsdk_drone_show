@@ -202,7 +202,8 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
     config = DroneConfig(hw_id=1, native_context=SelectedNativeContext.from_projection(
         projection(), process_boot_id='coordinator-test', hw_id=1, mode='real'))
     borrowed = Mock()
-    runtime = SimpleNamespace(drones={}, configuration=lambda: config, heartbeat=borrowed)
+    runtime = SimpleNamespace(drones={}, configuration=lambda: config, heartbeat=borrowed,
+                              native_started=lambda selected: borrowed.install_configuration(selected))
     clock = []
     if failure == 'clock':
         params.online_sync_time, params.sim_mode = True, False

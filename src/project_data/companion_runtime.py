@@ -22,6 +22,7 @@ class CompanionRuntime:
         self._entered = False
         self._closed = False
         self._configuration = None
+        self._native_configuration = None
         self.drones = {}
         self._inputs = (paths, dict(identity), process_boot_id)
         self._pull = None
@@ -64,8 +65,22 @@ class CompanionRuntime:
             if context is None:
                 return None
             config = DroneConfig(self.drones, hw_id=context.hw_id, native_context=context)
-            self.heartbeat.install_configuration(config)
             self._configuration = config
+            return config
+
+    def native_started(self, config):
+        """Publish the selected configuration only after native startup succeeds."""
+        with self._lock:
+            self._require_active()
+            if self._configuration is None:
+                raise RuntimeError("Native startup requires a constructed configuration")
+            if config is not self._configuration:
+                raise ValueError("Native startup configuration is different from the selected configuration")
+            if self._native_configuration is None:
+                self.heartbeat.install_configuration(config)
+                self._native_configuration = config
+            elif self._native_configuration is not config:
+                raise ValueError("Native startup was already bound to another configuration")
             return config
 
     def status(self):
@@ -73,9 +88,11 @@ class CompanionRuntime:
             self._require_active()
             result = self._pull.status()
             context = self._configuration.native_context if self._configuration is not None else None
+            native = self._native_configuration.native_context if self._native_configuration is not None else None
             constructed = {"revision": context.revision, "digest": context.digest} if context else None
             selected = result['selected']
-            return {**result, "constructed": constructed, "pending_activation": bool(constructed and selected and
+            return {**result, "constructed": constructed,
+                    "native_started": bool(native), "pending_activation": bool(constructed and selected and
                     (constructed['revision'], constructed['digest']) != (selected['revision'], selected['digest']))}
 
     async def poll(self, stop: asyncio.Event, *, interval: float):

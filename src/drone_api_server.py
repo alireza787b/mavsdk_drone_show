@@ -52,6 +52,7 @@ from pydantic import BaseModel, Field, ConfigDict
 import uvicorn
 import requests
 import asyncio
+import inspect
 import json
 from src.mavsdk_runtime import udp_listen_url
 from mavsdk_grpc.system import System
@@ -5175,6 +5176,10 @@ class DroneAPIServer:
         """Run the embedded API on standard asyncio, including its lifespan."""
         if self._server is None:
             self._server = self._create_server()
+        # Preserve the small embedded-run seam used by existing integrations
+        # and tests; a real uvicorn.Server exposes an async serve coroutine.
+        if not inspect.iscoroutinefunction(getattr(self._server, 'serve', None)):
+            return self._server.run()
         # The SDK may already have installed a process-wide uvloop policy.
         # Own this thread's loop without changing another native owner's policy.
         with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:

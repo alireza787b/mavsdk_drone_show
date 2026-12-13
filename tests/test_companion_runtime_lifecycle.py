@@ -42,13 +42,16 @@ async def test_selection_and_reconnect_never_replace_running_inputs(setup, heart
         assert config.pos_id == 8
         assert runtime.configuration() is config
         assert not runtime.status()['pending_activation']
+        heartbeat.install_configuration.assert_not_called()
+        runtime.native_started(config)
+        heartbeat.install_configuration.assert_called_once_with(config)
         state['body'] = json.dumps({'intent_id': str(uuid4()), 'projection': projection(2).model_dump(), 'operational_adoption': False}).encode()
         await runtime.refresh()
         assert runtime.status()['selected']['revision'] == 2
         assert runtime.status()['constructed']['revision'] == 1
+        assert runtime.status()['native_started'] is True
         assert runtime.status()['pending_activation']
         assert runtime.configuration() is config and config.pos_id == 8
-        heartbeat.install_configuration.assert_called_once_with(config)
         assert runtime.status()['consumers'] == {}
     async with CompanionRuntime(paths, identity=identity, process_boot_id=str(uuid4())) as reopened:
         assert reopened.status()['state'] == 'offline_cache'
@@ -177,6 +180,25 @@ async def test_unassigned_coordinator_starts_no_operational_readers(setup, heart
     async with CompanionRuntime(paths, identity=identity, process_boot_id=str(uuid4())) as runtime:
         coordinator.main(runtime=runtime)
     start.assert_not_called()
+
+
+async def test_native_activation_is_one_time_and_requires_constructed_configuration(setup, heartbeat, monkeypatch):
+    from src.project_data.companion_runtime import CompanionRuntime
+    paths, identity, state = setup
+    monkeypatch.setattr("src.drone_config.Params.runtime_mode", "real")
+    state['status'] = 404
+    async with CompanionRuntime(paths, identity=identity, process_boot_id=str(uuid4())) as runtime:
+        assert runtime.configuration() is None
+        with pytest.raises(RuntimeError, match="configuration"):
+            runtime.native_started(None)
+        state['status'] = 200
+        await runtime.refresh()
+        config = runtime.configuration()
+        runtime.native_started(config)
+        runtime.native_started(config)
+        assert heartbeat.install_configuration.call_count == 1
+        with pytest.raises(ValueError, match="different"):
+            runtime.native_started(Mock())
 
 
 def test_stopped_heartbeat_cannot_post_after_slow_observation(setup, monkeypatch):

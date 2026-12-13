@@ -239,8 +239,12 @@ whether it stopped; managed cleanup requests a completed join. No new daemon
 or operator setting is introduced.
 
 `configuration()` returns no record while unassigned. Once selected data is
-available, it constructs one `DroneConfig` and hands it to the same heartbeat
-sender. Subsequent requests return that object, even if newer data is received.
+available, it constructs one `DroneConfig` without publishing an operational
+configuration. The coordinator calls `native_started()` only after its native
+readers and API have started; that method publishes the exact object once.
+Subsequent requests return that object, even if newer data is received. A
+different or unconstructed object is rejected, and status keeps `constructed`
+and `native_started` distinct.
 Status separates `selected` from `constructed` input and reports
 `pending_activation` when they differ. Constructed input does not imply active
 sockets, FC readiness or successful mission execution. No consumer receipt is
