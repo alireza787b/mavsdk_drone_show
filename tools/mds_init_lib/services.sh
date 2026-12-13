@@ -226,6 +226,18 @@ render_service_template() {
     local source_template="$1"
     local rendered_output="$2"
 
+    if [[ "${source_template##*/}" == "coordinator.service" \
+          && -f "${MDS_INSTALL_DIR}/src/project_data/coordinator_service.py" ]]; then
+        local python_cmd="${MDS_INSTALL_DIR}/venv/bin/python"
+        [[ -x "$python_cmd" ]] || python_cmd="$(command -v python3)"
+        "$python_cmd" -m src.project_data.coordinator_service render \
+            --template "$source_template" --output "$rendered_output" \
+            --user "$MDS_USER" --home "$MDS_HOME" --code "$MDS_INSTALL_DIR" \
+            --environment-file "${MDS_LOCAL_ENV_FILE:-$MDS_LOCAL_ENV}" \
+            --installed-unit "${SYSTEMD_DIR}/coordinator.service"
+        return
+    fi
+
     sed \
         -e "s|__MDS_USER__|${MDS_USER}|g" \
         -e "s|__MDS_HOME__|${MDS_HOME}|g" \

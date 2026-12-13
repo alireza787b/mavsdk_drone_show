@@ -104,3 +104,19 @@ def test_explicit_maintenance_requires_exact_retirement_before_start(monkeypatch
     if state != 'clean':
         assert events[3] == ('--retire-native-run', GENERATION, '--systemd-unit', 'coordinator.service', '--stopped')
     assert events[-2:] == ['stopped', 'start'] if state != 'retire-failed' else 'start' not in events
+
+
+def test_renderer_cli_writes_the_same_converted_unit(service, tmp_path, monkeypatch):
+    import subprocess
+    monkeypatch.setattr(owner, 'host_binding_provider', lambda: SimpleNamespace(provider='dmi-product-uuid'))
+    prepare_marker(service)
+    output = tmp_path / 'rendered.service'
+    result = subprocess.run([
+        '/home/alireza/mds/tooling/private-venv/bin/python', '-m',
+        'src.project_data.coordinator_service', 'render', '--template', str(TEMPLATE),
+        '--output', str(output), '--user', 'mds', '--home', str(service.home), '--code', str(service.code),
+        '--environment-file', str(service.local_env),
+    ], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert 'tools/run_companion.py' in output.read_text()
+    assert 'LoadCredential=mds-host-dmi-product-uuid:' in output.read_text()

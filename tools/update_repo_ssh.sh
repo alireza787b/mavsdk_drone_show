@@ -510,11 +510,22 @@ render_service_template_for_validation() {
     local mds_home="${MDS_HOME:-$RESOLVED_HOME}"
     local mds_install_dir="${MDS_INSTALL_DIR:-$REPO_DIR}"
 
-    sed \
-        -e "s|__MDS_USER__|${mds_user}|g" \
-        -e "s|__MDS_HOME__|${mds_home}|g" \
-        -e "s|__MDS_INSTALL_DIR__|${mds_install_dir}|g" \
-        "${REPO_DIR}/${repo_relative_path}" > "${output_path}"
+    if [[ "${repo_relative_path}" == "tools/coordinator.service" \
+          && -f "${REPO_DIR}/src/project_data/coordinator_service.py" ]]; then
+        local python_cmd="${REPO_DIR}/venv/bin/python"
+        [[ -x "$python_cmd" ]] || python_cmd="$(command -v python3)"
+        "$python_cmd" -m src.project_data.coordinator_service render \
+            --template "${REPO_DIR}/${repo_relative_path}" --output "${output_path}" \
+            --user "$mds_user" --home "$mds_home" --code "$mds_install_dir" \
+            --environment-file "${LOCAL_ENV_FILE:-/etc/mds/local.env}" \
+            --installed-unit "${SYSTEMD_DIR}/coordinator.service"
+    else
+        sed \
+            -e "s|__MDS_USER__|${mds_user}|g" \
+            -e "s|__MDS_HOME__|${mds_home}|g" \
+            -e "s|__MDS_INSTALL_DIR__|${mds_install_dir}|g" \
+            "${REPO_DIR}/${repo_relative_path}" > "${output_path}"
+    fi
 }
 
 validate_post_sync_shell_script() {

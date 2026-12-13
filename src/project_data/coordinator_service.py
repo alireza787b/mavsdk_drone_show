@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import argparse
 from pathlib import Path
 import os
 import re
@@ -88,3 +89,27 @@ def restart_converted(unit, *, systemctl, as_service_user):
         as_service_user('--retire-native-run', run.get('generation'), '--systemd-unit', unit, '--stopped')
     _require_stopped_unit(unit)
     systemctl('start', unit)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Render the installed companion systemd unit')
+    sub = parser.add_subparsers(dest='command', required=True)
+    render = sub.add_parser('render')
+    render.add_argument('--template', required=True)
+    render.add_argument('--output', required=True)
+    render.add_argument('--user', required=True)
+    render.add_argument('--home', required=True)
+    render.add_argument('--code', required=True)
+    render.add_argument('--environment-file', required=True)
+    render.add_argument('--installed-unit')
+    args = parser.parse_args(argv)
+    if args.command == 'render':
+        unit = render_unit(args.template, unit_user=args.user, home=args.home, code=args.code,
+                           environment_file=args.environment_file, installed_unit=args.installed_unit)
+        Path(args.output).write_text(unit)
+        return 0
+    return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

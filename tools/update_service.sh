@@ -25,11 +25,21 @@ cleanup() {
 }
 trap cleanup EXIT
 
-sed \
-    -e "s|__MDS_USER__|${MDS_USER}|g" \
-    -e "s|__MDS_HOME__|${MDS_HOME}|g" \
-    -e "s|__MDS_INSTALL_DIR__|${MDS_INSTALL_DIR}|g" \
-    "${SERVICE_TEMPLATE}" > "${tmp_rendered}"
+if [[ -f "${MDS_INSTALL_DIR}/src/project_data/coordinator_service.py" ]]; then
+    python_cmd="${MDS_INSTALL_DIR}/venv/bin/python"
+    [[ -x "$python_cmd" ]] || python_cmd="$(command -v python3)"
+    "$python_cmd" -m src.project_data.coordinator_service render \
+        --template "${SERVICE_TEMPLATE}" --output "${tmp_rendered}" \
+        --user "${MDS_USER}" --home "${MDS_HOME}" --code "${MDS_INSTALL_DIR}" \
+        --environment-file "${MDS_LOCAL_ENV_FILE:-/etc/mds/local.env}" \
+        --installed-unit "${SERVICE_PATH}"
+else
+    sed \
+        -e "s|__MDS_USER__|${MDS_USER}|g" \
+        -e "s|__MDS_HOME__|${MDS_HOME}|g" \
+        -e "s|__MDS_INSTALL_DIR__|${MDS_INSTALL_DIR}|g" \
+        "${SERVICE_TEMPLATE}" > "${tmp_rendered}"
+fi
 
 current_checksum="$(md5sum "${SERVICE_PATH}" 2>/dev/null | awk '{ print $1 }' || true)"
 new_checksum="$(md5sum "${tmp_rendered}" | awk '{ print $1 }')"
