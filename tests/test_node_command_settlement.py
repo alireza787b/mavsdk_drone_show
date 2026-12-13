@@ -160,3 +160,12 @@ def test_duplicate_observation_during_an_inflight_write_is_idempotent(journal, m
             release.set()
         assert result.result(3) is True
     assert journal.pending_settlement_count == 0
+
+
+def test_installed_missing_reserved_row_remains_unsettled(journal):
+    installed = NodeCommandHistory('1', path=journal.path, require_existing=True)
+    with sqlite3.connect(journal.path) as db:
+        db.execute('DELETE FROM commands')
+    assert installed.observe_settlement('accepted-id', 'completed', mission_type=101, trigger_time=0) is False
+    assert installed.pending_settlement_count == 1
+    assert installed.get('accepted-id') is None

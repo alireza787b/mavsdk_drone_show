@@ -152,6 +152,7 @@ async def test_coordinator_uses_lifecycle_configuration_without_second_heartbeat
         component = Mock()
         if name == 'DroneSetup':
             component.schedule_mission = AsyncMock()
+            component.drain_command_bookkeeping = AsyncMock()
         elif name == 'DroneCommunicator':
             component._assignment_threads = []
             component.telemetry_thread = component.command_thread = None

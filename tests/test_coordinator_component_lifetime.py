@@ -264,6 +264,7 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
     params = Params()
     for key, value in dict(online_sync_time=False, auto_detection_enabled=False,
                            enable_connectivity_check=False, enable_udp_telemetry=False,
+                           enable_default_subscriptions=False,
                            enable_drones_http_server=True, sleep_interval=.02,
                            schedule_mission_frequency=20, LOCAL_MAVLINK_TIMEOUT_SEC=1,
                            local_mavlink_port=unused_port(socket.SOCK_DGRAM),
@@ -292,13 +293,13 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
                 assert probe.connect_ex(('127.0.0.1', params.drone_api_port)) != 0
         monkeypatch.setattr(coordinator.DroneSetup, 'synchronize_time', synchronize)
     if failure == 'setup':
-        def broken_setup(*_):
+        def broken_setup(*_, **__):
             raise RuntimeError('invalid native setup')
         monkeypatch.setattr(coordinator, 'DroneSetup', broken_setup)
     elif failure == 'stop_setup':
         construct_setup = coordinator.DroneSetup
-        def stop_during_setup(*args):
-            setup = construct_setup(*args)
+        def stop_during_setup(*args, **kwargs):
+            setup = construct_setup(*args, **kwargs)
             stop.set()
             return setup
         def unexpected_api_start(_):
@@ -382,3 +383,21 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
         api.bind(('127.0.0.1', params.drone_api_port))
     assert borrowed.drone_config is None, 'stopped native stack retained configured presence'
     assert not borrowed._stopped, 'coordinator stopped its borrowed presence owner'
+
+
+def test_scheduler_final_join_propagates_bookkeeping_drain_failure(mock_drone_config, monkeypatch):
+    from unittest.mock import AsyncMock
+    import coordinator
+    from src.params import Params
+    params = Params()
+    params.schedule_mission_frequency = 100
+    monkeypatch.setattr(coordinator, 'params', params)
+    monkeypatch.setattr(coordinator, 'drone_config', mock_drone_config)
+    setup = SimpleNamespace(bind_mission_event_loop=lambda: None, schedule_mission=AsyncMock(),
+        drain_command_bookkeeping=AsyncMock(side_effect=RuntimeError('unwritten command settlement')))
+    stop = threading.Event()
+    with pytest.raises(RuntimeError, match='Mission scheduler failed') as failure:
+        with coordinator.mission_scheduler(setup, stop):
+            pass
+    assert str(failure.value.__cause__) == 'unwritten command settlement'
+    setup.drain_command_bookkeeping.assert_awaited_once()

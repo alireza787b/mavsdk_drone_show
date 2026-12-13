@@ -93,6 +93,13 @@ class NodeCommandHistory:
             self._file_identity.require_current()
             return previous
 
+    def get(self, command_id):
+        """Read an existing consumed identity without creating a reservation."""
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT * FROM commands WHERE command_id=?", (command_id,)).fetchone()
+        self._file_identity.require_current()
+        return dict(row) if row is not None else None
+
     def save(self, command_id, phase, response):
         """Store the first receipt without regressing an authoritative result."""
         with closing(self._connect()) as db, db:
@@ -114,6 +121,8 @@ class NodeCommandHistory:
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             previous = db.execute("SELECT phase, response FROM commands WHERE command_id=?", (command_id,)).fetchone()
+            if previous is None and self._require_existing:
+                raise ValueError("An installed command reservation disappeared; restore command history")
             if previous is not None:
                 found = True
                 receipt = json.loads(previous['response']) if previous['response'] else {}
@@ -132,8 +141,8 @@ class NodeCommandHistory:
         with self._pending_lock:
             return len(self._pending_settlements)
 
-    def observe_settlement(self, command_id, phase, *, mission_type, trigger_time):
-        """Retain local evidence before I/O; async callers run this off-loop."""
+    def queue_settlement(self, command_id, phase, *, mission_type, trigger_time):
+        """Capture local evidence under a short lock; never perform storage I/O."""
         if not command_id:
             return True  # ID-less legacy work has no durable reservation.
         if phase not in SETTLED_COMMAND_PHASES:
@@ -144,6 +153,11 @@ class NodeCommandHistory:
             previous = self._pending_settlements.setdefault(command_id, observation)
             if previous != observation:
                 raise ValueError("Conflicting pending settlement; retained the first observation")
+        return True
+
+    def observe_settlement(self, command_id, phase, *, mission_type, trigger_time):
+        """Capture and persist from a worker; scheduler callers queue only."""
+        self.queue_settlement(command_id, phase, mission_type=mission_type, trigger_time=trigger_time)
         return self.flush_pending_settlements()
 
     def flush_pending_settlements(self):
@@ -152,7 +166,7 @@ class NodeCommandHistory:
             return False
         try:
             with self._pending_lock:
-                pending = tuple(self._pending_settlements.items())
+                pending = tuple(self._pending_settlements.items())[:16]
             for command_id, observation in pending:
                 phase, mission_type, trigger_time = observation
                 try:
@@ -161,9 +175,14 @@ class NodeCommandHistory:
                     with self._pending_lock:
                         first_error = command_id not in self._settlement_errors
                         self._settlement_errors.add(command_id)
+                        # Give the next batch a turn even if this identity
+                        # needs explicit storage recovery.
+                        if self._pending_settlements.get(command_id) == observation:
+                            self._pending_settlements.pop(command_id)
+                            self._pending_settlements[command_id] = observation
                     if first_error:
                         logger.exception("Local command settlement retained for storage recovery: command_id=%r", command_id[:64])
-                    break
+                    continue
                 with self._pending_lock:
                     if self._pending_settlements.get(command_id) == observation:
                         del self._pending_settlements[command_id]

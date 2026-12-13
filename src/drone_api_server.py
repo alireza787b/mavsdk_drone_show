@@ -199,7 +199,7 @@ from src.px4_param_models import (
     Px4ParamValueResponse,
 )
 from src.px4_params.service import Px4ParamService
-from src.node_command_history import NodeCommandHistory
+from src.node_command_history import NodeCommandHistory, SETTLED_COMMAND_PHASES
 from src.ulog_service import (
     OnboardUlogService,
     UlogCreateRejectedError,
@@ -2948,6 +2948,12 @@ class DroneAPIServer:
                 )
 
                 if superseded_pending_command:
+                    # The predecessor is retired only after the replacement's
+                    # normal commit. Callback capacity cannot discard that fact.
+                    self._command_history.queue_settlement(
+                        previous_command_id, "superseded",
+                        mission_type=state_snapshot.mission_type, trigger_time=state_snapshot.trigger_time,
+                    )
                     self._schedule_pending_command_superseded(
                         command_id=previous_command_id,
                         override_mission_type=mission_type,
@@ -4103,6 +4109,19 @@ class DroneAPIServer:
                         record,
                         self._semantic_conflict_detail(record.semantic_identity, semantic_identity),
                     )
+                try:
+                    stored = self._command_history.get(normalized_command_id)
+                    if stored is None:
+                        raise ValueError("Consumed command row disappeared")
+                    if stored['fingerprint'] != semantic_identity.fingerprint:
+                        return "conflict", record, "Stored command fingerprint differs from the original request"
+                    if stored['phase'] in SETTLED_COMMAND_PHASES:
+                        record.phase = stored['phase']
+                        record.outcome = self._public_command_lifecycle(record.phase)[1]
+                        record.response = json.loads(stored['response']) if stored['response'] else None
+                except (OSError, ValueError, sqlite3.Error):
+                    logger.exception("Cannot read retained outcome for command_id=%s", normalized_command_id)
+                    return "unavailable", record, "Retained command history is unavailable; the command will not be executed again"
                 return "replay", record, None
 
             # Rolling-upgrade compatibility: a command accepted before this
@@ -4145,13 +4164,13 @@ class DroneAPIServer:
                     return "conflict", None, "Command identity was consumed with a different payload before restart."
                 phase = previous["phase"]
                 response = json.loads(previous["response"]) if previous["response"] else None
-                if phase not in {"completed", "failed", "superseded", "rejected"}:
+                if phase not in SETTLED_COMMAND_PHASES:
                     phase = "outcome_unknown"
                     response = {**(response or {}), "status": "delivery_unknown", "command_id": normalized_command_id,
                                 "message": "Command identity was already consumed; execution is unknown and will not be replayed"}
                 record = _NodeCommandRecord(command_id=normalized_command_id, semantic_identity=semantic_identity,
                     mission_type=mission_type, trigger_time=trigger_time, phase=phase,
-                    outcome="unknown" if phase == "outcome_unknown" else phase, response=response,
+                    outcome=self._public_command_lifecycle(phase)[1], response=response,
                     created_at_monotonic=now_monotonic, last_seen_monotonic=now_monotonic)
                 if self._make_command_idempotency_room_locked(protected_ids):
                     self._command_idempotency_records[normalized_command_id] = record
@@ -4207,7 +4226,9 @@ class DroneAPIServer:
             return "pending_execution", outcome
         if normalized_phase == "executing":
             return "in_progress", outcome
-        if normalized_phase in {"completed", "failed", "superseded", "rejected"}:
+        if normalized_phase == "superseded_cleanup_unconfirmed":
+            return normalized_phase, "failed"
+        if normalized_phase in SETTLED_COMMAND_PHASES:
             return "terminal", outcome or normalized_phase
         if normalized_phase == "outcome_unknown":
             return "outcome_unknown", outcome or "unknown"
@@ -4332,8 +4353,9 @@ class DroneAPIServer:
                     known_command.get("phase"),
                 )
 
-            phase = str(known_command.get("phase", phase))
-            outcome = phase if phase in {"completed", "failed", "superseded"} else None
+            if phase not in SETTLED_COMMAND_PHASES:
+                phase = str(known_command.get("phase", phase))
+            outcome = self._public_command_lifecycle(phase)[1]
             mission_type = known_mission_type
             trigger_time = known_trigger_time
             state = int(known_command.get("state", state))
@@ -4360,6 +4382,10 @@ class DroneAPIServer:
             raise HTTPException(status_code=503, detail=detail)
 
         public_phase, public_outcome = self._public_command_lifecycle(phase, outcome)
+        uncertainty_resolved = uncertainty_resolved or (
+            phase in SETTLED_COMMAND_PHASES and record.response is not None
+            and record.response.get("status") == "delivery_unknown"
+        )
 
         if record.response is not None and not uncertainty_resolved:
             response_data = dict(record.response)
@@ -4414,6 +4440,9 @@ class DroneAPIServer:
                 timestamp=timestamp,
             )
 
+        if phase == "superseded_cleanup_unconfirmed":
+            response.message = "A newer command replaced this action; controller cleanup remains unconfirmed"
+
         if record.legacy_runtime_bound:
             response.message = (
                 f"{response.message}; exact optional payload fields are unavailable for this "
@@ -4423,7 +4452,6 @@ class DroneAPIServer:
         with self._command_idempotency_lock:
             record.phase = phase
             record.outcome = public_outcome
-            record.response = response.model_dump(mode="json")
             record.last_seen_monotonic = time.monotonic()
         return response
 

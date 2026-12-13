@@ -120,6 +120,18 @@ from the reported transport, not IP ranges or the presence of a secondary radio.
 - Avoid repeated paragraphs across page shell, cards, and notices.
 - Put advanced explanations in the route guide linked by the page docs button.
 
+## Operation progress
+
+Every lasting operation shows its current stage, whether work is advancing,
+and the next available action in the same stable location. Reuse shared loading,
+step and result primitives across setup, boot, sync, transfer and mode changes.
+Use measured progress when available; otherwise show a short stage label with
+restrained activity, never a guessed percentage or an indefinitely fresh spinner.
+A stalled source, failed attempt and retry must be distinguishable from active
+work. Completion follows verified readback. Keep secondary diagnostics behind
+an accessible detail control. Reserve space so updates do not shift controls;
+respect reduced motion and settle routine presentation without hiding uncertainty.
+
 ## Toast Standard
 
 Toasts are transient acknowledgements, not persistent system state. Pages that

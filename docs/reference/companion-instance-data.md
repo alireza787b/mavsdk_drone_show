@@ -582,3 +582,23 @@ Their PIDs, monotonic clocks and active flags never become live authority in a
 new default store. Copying history does not prove a helper is stopped, settle an
 uncertain command or authorize swarm re-entry. Those remain custody/adoption
 acceptance before normal service activation.
+
+
+### Local execution settlement
+
+The installed API and scheduler share the checked command-history owner. A
+scheduler terminal observation is captured before result reporting. SQLite writes
+run off the scheduler loop in one owned worker; contention does not hold the
+command-state lock or relaunch a consumed request. Failed observations remain
+pending, use the existing report-retry cadence, and do not starve other IDs.
+The original HTTP receipt and fingerprint remain intact when a late acknowledgment
+arrives. Both warm and restarted API replay use the retained terminal phase;
+`superseded_cleanup_unconfirmed` remains a failed, explicitly uncertain cleanup.
+
+Retired monitor/report tasks remain accounted for after the process record is
+removed. Shutdown drains them while the scheduler loop is alive, retains a
+cancelled callback retry batch, and surfaces unresolved writes or controllers.
+A reporting exception cannot turn completed local execution into failed execution.
+This bookkeeping is not cross-boot controller isolation or permission to adopt a
+new configuration. A live helper, unresolved cleanup or unfinished journal still
+requires the separate custody/recovery boundary before default activation.

@@ -46,7 +46,7 @@ from src.gcs_api_routes import (
     GCS_COMMAND_REPORT_EXECUTION_RESULT_ROUTE,
     GCS_COMMAND_REPORT_EXECUTION_START_ROUTE,
 )
-from src.gcs_auth_client import gcs_auth_headers
+from src.gcs_auth_client import gcs_auth_headers, gcs_api_url
 from src.project_data.native_context import SelectedNativeContext
 from src.project_data.child_context_transport import PROJECT_CONTEXT_FD_ENV, prepare_child_context
 from src.quickscout_inputs import QUICKSCOUT_INPUT_ENV, prepare_quickscout_input
@@ -183,6 +183,11 @@ class DroneSetup:
         self.params = params
         self.drone_config = drone_config
         self.command_history = command_history
+        self._settlement_write_task = None
+        self._settlement_retry_at = 0.0
+        self._mission_monitor_tasks = {}
+        self._mission_monitor_failures = []
+        self._bookkeeping_close_task = None
 
         # For preventing repeated logs about the same mission/state changes:
         self.last_logged_mission = None
@@ -197,6 +202,7 @@ class DroneSetup:
         self.process_lock = asyncio.Lock()  # Ensures concurrency safety around process operations
         self.pending_command_reports = []
         self._retrying_start_commands = set()
+        self._report_batch_in_flight = []
         self.command_report_lock = asyncio.Lock()
         self.command_report_retry_task = None
         self.recent_command_history = {}
@@ -934,15 +940,51 @@ class DroneSetup:
         if self.command_history is None or not command_id or phase not in {
             "completed", "failed", "superseded", "rejected", "superseded_cleanup_unconfirmed"
         }:
-            return
+            return True
         try:
-            self.command_history.observe_settlement(
+            self.command_history.queue_settlement(
                 command_id, phase, mission_type=mission_type, trigger_time=trigger_time
             )
+            return True
         except (OSError, ValueError, sqlite3.Error):
             # The history owner retains the observation for its next scheduler
             # retry. Never relaunch or alter the native command for a journal error.
             logger.exception("Local command settlement remains pending: command_id=%r", str(command_id)[:64])
+            return False
+
+    def _start_settlement_flush(self):
+        """One owned worker; journal contention must not stall command scheduling."""
+        if self.command_history is None or not self.command_history.pending_settlement_count:
+            return
+        if time.monotonic() < self._settlement_retry_at:
+            return
+        if self._settlement_write_task is None or self._settlement_write_task.done():
+            if self._settlement_write_task is not None:
+                self._settlement_write_task.result()
+            self._settlement_write_task = asyncio.create_task(
+                asyncio.to_thread(self.command_history.flush_pending_settlements)
+            )
+            def completed(task):
+                if not task.cancelled() and task.exception() is None and not task.result():
+                    interval = max(.5, float(getattr(self.params, "COMMAND_REPORT_RETRY_LOOP_INTERVAL_SEC", 1.0)))
+                    self._settlement_retry_at = time.monotonic() + interval
+            self._settlement_write_task.add_done_callback(completed)
+
+    async def _flush_command_settlements(self):
+        self._start_settlement_flush()
+        task = self._settlement_write_task
+        if task is None:
+            return
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue
+            task.result()
+            raise
 
     def _remember_recent_command(
         self,
@@ -960,9 +1002,10 @@ class DroneSetup:
         normalized_command_id = self._normalize_command_id(command_id)
         if normalized_command_id is None:
             return
-        self._settle_command_history(
+        if not self._settle_command_history(
             normalized_command_id, mission_type=mission_type, trigger_time=trigger_time, phase=phase
-        )
+        ):
+            return
         with self.recent_command_history_lock:
             self._prune_recent_command_history(now_monotonic)
             self.recent_command_history[normalized_command_id] = RecentCommandRecord(
@@ -1076,16 +1119,16 @@ class DroneSetup:
             if not os.path.isfile(script_path):
                 logger.error(f"Mission script '{script_name}' not found at '{script_path}'.")
                 self._reset_mission_state(success=False)
-                await self._report_execution_to_gcs(
-                    command_id=command_id,
-                    success=False,
-                    error_message=f"Script '{script_name}' not found."
-                )
                 self._remember_recent_command(
                     command_id,
                     mission_type=mission_type,
                     trigger_time=command_claim.trigger_time,
                     phase="failed",
+                )
+                self._start_command_report(
+                    command_id=command_id,
+                    success=False,
+                    error_message=f"Script '{script_name}' not found."
                 )
                 return (False, f"Script '{script_name}' not found.")
 
@@ -1257,7 +1300,7 @@ class DroneSetup:
                     else:
                         logger.critical("Cancelled mission launch '%s' retains process ownership because shutdown is unconfirmed.", script_name)
                         launched = True
-                        asyncio.create_task(self._monitor_script_process(process_record))
+                        self._start_mission_monitor(process_record)
                 detached_claim = AcceptedCommandClaim(
                     command_id=None,
                     mission_type=command_claim.mission_type,
@@ -1276,16 +1319,16 @@ class DroneSetup:
             except Exception as e:
                 logger.error(f"Exception running '{script_name}': {e}", exc_info=True)
                 self._reset_mission_state(success=False)
-                await self._report_execution_to_gcs(
-                    command_id=command_id,
-                    success=False,
-                    error_message=f"Exception: {str(e)}"
-                )
                 self._remember_recent_command(
                     command_id,
                     mission_type=mission_type,
                     trigger_time=command_claim.trigger_time,
                     phase="failed",
+                )
+                self._start_command_report(
+                    command_id=command_id,
+                    success=False,
+                    error_message=f"Exception: {str(e)}"
                 )
                 return (False, f"Exception: {str(e)}")
             finally:
@@ -1321,15 +1364,92 @@ class DroneSetup:
                 script_name=script_name,
             )
         )
-        asyncio.create_task(
-            self._monitor_script_process(
-                process_record,
-                execution_start_task=execution_start_task,
-            )
-        )
+        self._start_mission_monitor(process_record, execution_start_task=execution_start_task)
 
         # Return immediately - do NOT block on process.communicate()
         return (True, f"Started mission script '{script_name}' asynchronously.")
+
+    def _track_command_task(self, coroutine, *, command_id, token):
+        task = asyncio.create_task(coroutine)
+        self._mission_monitor_tasks[task] = (command_id, token)
+
+        def completed(done):
+            self._mission_monitor_tasks.pop(done, None)
+            if done.cancelled():
+                self._mission_monitor_failures.append((token, "Command bookkeeping was cancelled"))
+            elif (error := done.exception()) is not None:
+                self._mission_monitor_failures.append((token, str(error)))
+                logger.error("Command bookkeeping failed: command_id=%r", command_id, exc_info=error)
+        task.add_done_callback(completed)
+        return task
+
+    def _start_mission_monitor(self, record, *, execution_start_task=None):
+        async def monitor():
+            try:
+                await self._monitor_script_process(record, execution_start_task=execution_start_task)
+            finally:
+                if execution_start_task is not None and not execution_start_task.done():
+                    execution_start_task.cancel()
+                    await asyncio.gather(execution_start_task, return_exceptions=True)
+        return self._track_command_task(monitor(), command_id=record.command_id, token=record.ownership_token)
+
+    def _start_command_report(self, command_id, *, success, report_start=False, **details):
+        async def report():
+            await self._flush_command_settlements()
+            if report_start:
+                await self._report_execution_start_to_gcs(command_id=command_id)
+            await self._report_execution_to_gcs(command_id=command_id, success=success, **details)
+        return self._track_command_task(report(), command_id=command_id, token=object())
+
+    def command_bookkeeping_status(self):
+        """Scheduler-loop evidence; an empty process registry is not an idle vote."""
+        return {
+            "tasks": len(self._mission_monitor_tasks),
+            "pending_settlements": self.command_history.pending_settlement_count if self.command_history else 0,
+            "storage_in_flight": bool(self._settlement_write_task and not self._settlement_write_task.done()),
+            "report_in_flight": bool(self.command_report_retry_task and not self.command_report_retry_task.done()),
+            "pending_reports": len(self.pending_command_reports) + len(self._report_batch_in_flight),
+            "failures": len(self._mission_monitor_failures),
+        }
+
+    async def drain_command_bookkeeping(self):
+        """One shielded drain; repeated cancellation cannot abandon owned work."""
+        if self._bookkeeping_close_task is None:
+            self._bookkeeping_close_task = asyncio.create_task(self._drain_command_bookkeeping())
+        task = self._bookkeeping_close_task
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue
+            task.result()
+            raise
+
+    async def _drain_command_bookkeeping(self):
+        """Drain retired work while its loop is alive; never stop a flight to adopt."""
+        if self.running_processes:
+            raise RuntimeError("Native controllers remain owned; command bookkeeping is not drained")
+        tasks = tuple(self._mission_monitor_tasks)
+        if tasks:
+            # Native callback HTTP attempts already have bounded network timeouts.
+            await asyncio.gather(*tasks, return_exceptions=True)
+        while True:
+            before = self.command_history.pending_settlement_count if self.command_history else 0
+            self._settlement_retry_at = 0.0
+            await self._flush_command_settlements()
+            after = self.command_history.pending_settlement_count if self.command_history else 0
+            if after == 0 or after >= before:
+                break
+        retry = self.command_report_retry_task
+        if retry is not None and not retry.done():
+            retry.cancel()
+            await asyncio.gather(retry, return_exceptions=True)
+        status = self.command_bookkeeping_status()
+        if any(status.values()):
+            raise RuntimeError(f"Command bookkeeping remains unsettled: {status}")
 
     def _active_leader_role_session(self) -> bool:
         """Return whether this node owns a live leader role publisher."""
@@ -1483,6 +1603,7 @@ class DroneSetup:
         process = process_record.process
         start_time = time.time()
         result_reader_task = None
+        settlement_phase = None
         try:
             if process_record.action_result_read_fd is not None:
                 result_reader_task = asyncio.create_task(
@@ -1573,21 +1694,23 @@ class DroneSetup:
                 error_message = "Old controller helpers could not be stopped; replacement control remains blocked."
             # Persist the local outcome before any network callback. Reporting
             # may be slow or fail; it cannot erase scheduler truth.
+            helper_unconfirmed = ownership_reason == "owned helper process group could not be stopped"
             if process_record.superseded:
                 settlement_phase = (
                     "superseded_cleanup_unconfirmed"
-                    if (process_record.forced_kill_cleanup_unconfirmed
+                    if (helper_unconfirmed or process_record.forced_kill_cleanup_unconfirmed
                         or process_record.control_release_unconfirmed)
                     else "superseded"
                 )
             else:
                 settlement_phase = "completed" if result_success else "failed"
-            self._settle_command_history(
+            self._remember_recent_command(
                 process_record.command_id,
                 mission_type=process_record.mission_type,
                 trigger_time=process_record.trigger_time,
                 phase=settlement_phase,
             )
+            await self._flush_command_settlements()
             # Flight ownership is local truth. A delayed start callback must
             # not keep a finished action busy or block its replacement.
             if process_record.command_id and execution_start_task is not None and not execution_start_task.done():
@@ -1604,7 +1727,7 @@ class DroneSetup:
             # retirement removes the exact record, no later override can mark
             # it. This makes the reported terminal outcome deterministic.
             if process_record.superseded:
-                cleanup_unconfirmed = (process_record.forced_kill_cleanup_unconfirmed
+                cleanup_unconfirmed = (helper_unconfirmed or process_record.forced_kill_cleanup_unconfirmed
                                        or process_record.control_release_unconfirmed)
                 if cleanup_unconfirmed:
                     superseded_error = (
@@ -1650,12 +1773,6 @@ class DroneSetup:
                     ),
                     **report_details,
                 )
-                self._remember_recent_command(
-                    process_record.command_id,
-                    mission_type=process_record.mission_type,
-                    trigger_time=process_record.trigger_time,
-                    phase=superseded_phase,
-                )
                 return
 
             preserve_newer_state = not state_reset
@@ -1679,12 +1796,6 @@ class DroneSetup:
                     duration_ms=duration_ms,
                     **report_details,
                 )
-                self._remember_recent_command(
-                    process_record.command_id,
-                    mission_type=process_record.mission_type,
-                    trigger_time=process_record.trigger_time,
-                    phase="completed",
-                )
             else:
                 logger.error(
                     "Mission script '%s' failed with return code %s. %s",
@@ -1707,14 +1818,12 @@ class DroneSetup:
                     duration_ms=duration_ms,
                     **report_details,
                 )
-                self._remember_recent_command(
-                    process_record.command_id,
-                    mission_type=process_record.mission_type,
-                    trigger_time=process_record.trigger_time,
-                    phase="failed",
-                )
 
         except Exception as e:
+            if settlement_phase is not None:
+                logger.exception("Reporting failed after local command settlement: command_id=%r", process_record.command_id)
+                self._mission_monitor_failures.append((process_record.ownership_token, str(e)))
+                return
             if result_reader_task is not None and not result_reader_task.done():
                 result_reader_task.cancel()
             if process_record.action_result_read_fd is not None:
@@ -1729,22 +1838,24 @@ class DroneSetup:
                 process_record,
                 reset_success=False,
             )
+            helper_unconfirmed = ownership_reason == "owned helper process group could not be stopped"
             settlement_phase = (
                 "superseded_cleanup_unconfirmed"
                 if process_record.superseded and (
-                    process_record.forced_kill_cleanup_unconfirmed
+                    helper_unconfirmed or process_record.forced_kill_cleanup_unconfirmed
                     or process_record.control_release_unconfirmed
                 ) else "superseded" if process_record.superseded else "failed"
             )
-            self._settle_command_history(
+            self._remember_recent_command(
                 process_record.command_id,
                 mission_type=process_record.mission_type,
                 trigger_time=process_record.trigger_time,
                 phase=settlement_phase,
             )
+            await self._flush_command_settlements()
             await self._await_execution_start_report_task(execution_start_task, script_name)
             if process_record.superseded:
-                cleanup_unconfirmed = (process_record.forced_kill_cleanup_unconfirmed
+                cleanup_unconfirmed = (helper_unconfirmed or process_record.forced_kill_cleanup_unconfirmed
                                        or process_record.control_release_unconfirmed)
                 superseded_error = (
                     "Superseded and force-killed before vehicle-safety cleanup "
@@ -1766,16 +1877,6 @@ class DroneSetup:
                     control_release=process_record.control_release,
                     teardown_forced=process_record.teardown_forced,
                 )
-                self._remember_recent_command(
-                    process_record.command_id,
-                    mission_type=process_record.mission_type,
-                    trigger_time=process_record.trigger_time,
-                    phase=(
-                        "superseded_cleanup_unconfirmed"
-                        if cleanup_unconfirmed
-                        else "superseded"
-                    ),
-                )
                 return
             if not state_reset:
                 logger.info(
@@ -1789,21 +1890,14 @@ class DroneSetup:
                 error_message=f"Exception: {str(e)[:200]}",
                 duration_ms=int((time.time() - start_time) * 1000)
             )
-            self._remember_recent_command(
-                process_record.command_id,
-                mission_type=process_record.mission_type,
-                trigger_time=process_record.trigger_time,
-                phase="failed",
-            )
 
     def _build_command_report_url(self, endpoint: str) -> Optional[str]:
         gcs_ip = self.params.GCS_IP
         gcs_port = self.params.gcs_api_port
 
-        if not isinstance(gcs_ip, str) or not gcs_ip:
+        if not os.environ.get("MDS_GCS_API_BASE_URL") and (not isinstance(gcs_ip, str) or not gcs_ip):
             return None
-
-        return f"http://{gcs_ip}:{gcs_port}{endpoint}"
+        return gcs_api_url(endpoint, host=gcs_ip, port=gcs_port)
 
     async def _post_command_report(
         self,
@@ -1832,6 +1926,7 @@ class DroneSetup:
                         url,
                         json=report_payload,
                         headers=headers,
+                        allow_redirects=False,
                         timeout=aiohttp.ClientTimeout(total=timeout_sec),
                     ) as response:
                         status_code = response.status
@@ -1956,74 +2051,86 @@ class DroneSetup:
         still_pending = []
         delivered = 0
 
-        for report in pending:
-            if (report.endpoint == GCS_COMMAND_REPORT_EXECUTION_RESULT_ROUTE
-                    and any(earlier.endpoint == GCS_COMMAND_REPORT_EXECUTION_START_ROUTE
-                            and earlier.payload.get("command_id") == report.payload.get("command_id")
-                            for earlier in still_pending)):
+        finished = set()
+        interrupted = True
+        self._report_batch_in_flight = pending
+        try:
+            for report in pending:
+                if (report.endpoint == GCS_COMMAND_REPORT_EXECUTION_RESULT_ROUTE
+                        and any(earlier.endpoint == GCS_COMMAND_REPORT_EXECUTION_START_ROUTE
+                                and earlier.payload.get("command_id") == report.payload.get("command_id")
+                                for earlier in still_pending)):
+                    still_pending.append(report)
+                    continue
+                if report.next_attempt_monotonic > now_monotonic:
+                    still_pending.append(report)
+                    continue
+
+                reason = "retryable_http_response"
+                try:
+                    delivered_now = await self._post_command_report(
+                        report.endpoint,
+                        report.payload,
+                        report.capability,
+                    )
+                except PermanentCommandReportRejection as exc:
+                    logger.error(
+                        "Dropping %s because GCS rejected its bound callback (HTTP %d). "
+                        "Check node-first rollout and command-report authentication.",
+                        report.description,
+                        exc.status,
+                    )
+                    finished.add(id(report))
+                    continue
+                except asyncio.TimeoutError:
+                    delivered_now = False
+                    reason = "timeout"
+                except aiohttp.ClientError:
+                    delivered_now = False
+                    reason = "client_error"
+                except Exception as exc:
+                    logger.error("Unexpected error retrying %s: %s", report.description, exc, exc_info=True)
+                    delivered_now = False
+                    reason = "unexpected_error"
+
+                if delivered_now:
+                    delivered += 1
+                    logger.info("Retried command callback successfully: %s", report.description)
+                    finished.add(id(report))
+                    continue
+
+                age_sec = max(0.0, now_monotonic - report.first_queued_monotonic)
+                if age_sec >= max_age:
+                    logger.error(
+                        "Dropping queued command callback after %.0fs without GCS recovery: %s",
+                        age_sec,
+                        report.description,
+                    )
+                    finished.add(id(report))
+                    continue
+
+                report.attempt_count += 1
+                retry_delay = min(max_delay, base_delay * (2 ** max(0, report.attempt_count - 1)))
+                report.next_attempt_monotonic = now_monotonic + retry_delay
+                logger.info("Command callback retry deferred: %s reason=%s retries=%d queue_age_sec=%.1f backoff_sec=%.1f",
+                            report.description, reason, report.attempt_count, age_sec, retry_delay)
                 still_pending.append(report)
-                continue
-            if report.next_attempt_monotonic > now_monotonic:
-                still_pending.append(report)
-                continue
 
-            reason = "retryable_http_response"
-            try:
-                delivered_now = await self._post_command_report(
-                    report.endpoint,
-                    report.payload,
-                    report.capability,
-                )
-            except PermanentCommandReportRejection as exc:
-                logger.error(
-                    "Dropping %s because GCS rejected its bound callback (HTTP %d). "
-                    "Check node-first rollout and command-report authentication.",
-                    report.description,
-                    exc.status,
-                )
-                continue
-            except asyncio.TimeoutError:
-                delivered_now = False
-                reason = "timeout"
-            except aiohttp.ClientError:
-                delivered_now = False
-                reason = "client_error"
-            except Exception as exc:
-                logger.error("Unexpected error retrying %s: %s", report.description, exc, exc_info=True)
-                delivered_now = False
-                reason = "unexpected_error"
+            interrupted = False
+        finally:
+            async with self.command_report_lock:
+                # Callbacks can be queued while HTTP retries are in flight. Keep
+                # those new entries instead of overwriting them with the snapshot.
+                if interrupted:
+                    still_pending = [report for report in pending if id(report) not in finished]
+                newly_queued = list(self.pending_command_reports)
+                newer_ids = {self._command_report_identity(r.endpoint, r.payload) for r in newly_queued}
+                self.pending_command_reports = [r for r in still_pending
+                                                if self._command_report_identity(r.endpoint, r.payload) not in newer_ids]
+                self.pending_command_reports.extend(newly_queued)
+                self._retrying_start_commands.difference_update(retrying_starts)
 
-            if delivered_now:
-                delivered += 1
-                logger.info("Retried command callback successfully: %s", report.description)
-                continue
-
-            age_sec = max(0.0, now_monotonic - report.first_queued_monotonic)
-            if age_sec >= max_age:
-                logger.error(
-                    "Dropping queued command callback after %.0fs without GCS recovery: %s",
-                    age_sec,
-                    report.description,
-                )
-                continue
-
-            report.attempt_count += 1
-            retry_delay = min(max_delay, base_delay * (2 ** max(0, report.attempt_count - 1)))
-            report.next_attempt_monotonic = now_monotonic + retry_delay
-            logger.info("Command callback retry deferred: %s reason=%s retries=%d queue_age_sec=%.1f backoff_sec=%.1f",
-                        report.description, reason, report.attempt_count, age_sec, retry_delay)
-            still_pending.append(report)
-
-        async with self.command_report_lock:
-            # Callbacks can be queued while HTTP retries are in flight. Keep
-            # those new entries instead of overwriting them with the snapshot.
-            newly_queued = list(self.pending_command_reports)
-            newer_ids = {self._command_report_identity(r.endpoint, r.payload) for r in newly_queued}
-            self.pending_command_reports = [r for r in still_pending
-                                            if self._command_report_identity(r.endpoint, r.payload) not in newer_ids]
-            self.pending_command_reports.extend(newly_queued)
-            self._retrying_start_commands.difference_update(retrying_starts)
-
+                self._report_batch_in_flight = []
         return delivered
 
     async def _command_report_retry_loop(self):
@@ -2208,16 +2315,16 @@ class DroneSetup:
         command_id = self._detach_current_command_id(command_claim)
         mission_type = command_claim.mission_type
         self._reset_mission_state(False)
-        await self._report_execution_to_gcs(
-            command_id=command_id,
-            success=False,
-            error_message=error_message,
-        )
         self._remember_recent_command(
             command_id,
             mission_type=mission_type,
             trigger_time=command_claim.trigger_time,
             phase="failed",
+        )
+        self._start_command_report(
+            command_id=command_id,
+            success=False,
+            error_message=error_message,
         )
         return (False, error_message)
 
@@ -2231,19 +2338,18 @@ class DroneSetup:
             return (False, "Command ownership changed; stale handler did not alter mission state.")
         command_id = self._detach_current_command_id(command_claim)
         mission_type = command_claim.mission_type
-        await self._report_execution_start_to_gcs(command_id=command_id)
         self._reset_mission_state(True)
-        await self._report_execution_to_gcs(
-            command_id=command_id,
-            success=True,
-            script_output=message[:500],
-            duration_ms=0,
-        )
         self._remember_recent_command(
             command_id,
             mission_type=mission_type,
             trigger_time=command_claim.trigger_time,
             phase="completed",
+        )
+        self._start_command_report(
+            command_id=command_id,
+            success=True, report_start=True,
+            script_output=message[:500],
+            duration_ms=0,
         )
         return (True, message)
 
@@ -2551,11 +2657,7 @@ class DroneSetup:
 
     async def schedule_mission(self):
         """Periodically start or handle one mission on the scheduler loop."""
-        if self.command_history is not None:
-            try:
-                await asyncio.to_thread(self.command_history.flush_pending_settlements)
-            except (OSError, ValueError, sqlite3.Error):
-                logger.exception("Pending local command settlements could not be flushed")
+        self._start_settlement_flush()
         # The API server uses this same cross-thread lock for its complete
         # validate/prepare/commit transaction. Holding it until this scheduler
         # tick has either launched/registered the subprocess or declined the

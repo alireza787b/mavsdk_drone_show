@@ -2275,8 +2275,9 @@ class TestCommandReportRetry:
             async def __aexit__(self, exc_type, exc, traceback):
                 return False
 
-            def post(self, url, *, json, headers, timeout):
+            def post(self, url, *, json, headers, timeout, allow_redirects):
                 del url, headers, timeout
+                assert allow_redirects is False
                 posted_payloads.append(dict(json))
                 return FakeResponse(next(statuses))
 
