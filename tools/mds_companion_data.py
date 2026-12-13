@@ -20,16 +20,19 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--fresh', action='store_true', help='Prepare a new installation with no previous command state')
     source.add_argument('--source-assignment', type=Path, help='Old effective assignment path; preserves sibling command history')
-    source.add_argument('--retire-native-run', metavar='GENERATION', help='Verify and retire this exact stopped systemd run')
-    parser.add_argument('--systemd-unit', help='Canonical installed service name for stopped retirement')
+    source.add_argument('--retire-native-run', metavar='GENERATION', help='Verify and retire this exact stopped native run')
+    boundary = parser.add_mutually_exclusive_group()
+    boundary.add_argument('--systemd-unit', help='Canonical installed service name for stopped retirement')
+    boundary.add_argument('--container-evidence', help='Read-only exact-container stop proof from the host')
     parser.add_argument('--stopped', action='store_true', required=True,
                         help='Confirm the old service and children are stopped and restart is inhibited')
     arguments = parser.parse_args()
     retiring = arguments.retire_native_run is not None
-    if retiring != (arguments.systemd_unit is not None):
-        parser.error('--retire-native-run and --systemd-unit must be supplied together')
-    if retiring and (not arguments.retire_native_run.strip() or not arguments.systemd_unit.strip()):
-        parser.error('Retirement generation and systemd unit cannot be empty')
+    target = arguments.systemd_unit if arguments.systemd_unit is not None else arguments.container_evidence
+    if retiring != (target is not None):
+        parser.error('--retire-native-run requires one --systemd-unit or --container-evidence')
+    if retiring and (not arguments.retire_native_run.strip() or not target.strip()):
+        parser.error('Retirement generation and boundary cannot be empty')
     try:
         identity = load_node_identity()
         if identity is None:
@@ -37,9 +40,10 @@ def main():
         require_installed_identity(EndpointIdentity.model_validate({'node_uuid': identity.get('node_uuid'),
             'hw_id': str(identity.get('hw_id')), 'runtime_mode': identity.get('runtime_mode')}))
         if retiring:
-            print(f'Checking stopped service: {arguments.systemd_unit}', file=sys.stderr)
+            print('Checking stopped native run', file=sys.stderr)
             result = retire_command_storage(_installed_paths(), identity=identity, code_root=CODE_ROOT,
-                generation=arguments.retire_native_run, systemd_unit=arguments.systemd_unit, stopped=arguments.stopped)
+                generation=arguments.retire_native_run, systemd_unit=arguments.systemd_unit,
+                container_evidence=arguments.container_evidence, stopped=arguments.stopped)
         else:
             target = prepare_command_storage(_installed_paths(), identity=identity, code_root=CODE_ROOT,
                 fresh=arguments.fresh, source_assignment=arguments.source_assignment, stopped=arguments.stopped)

@@ -651,6 +651,33 @@ Old records without verified containment require supported recovery, never a
 guess from a missing PID. Normal maintenance restart automation and default
 service/container activation remain qualification work.
 
+### Stopped simulator retirement (local candidate)
+
+A managed simulator slot keeps its UUID manifest and external data directory
+across container replacement. Before starting the container, the host publishes
+its Docker engine and full container ID through a separate read-only launch
+mount. The native claim records that binding and its private PID namespace.
+It never obtains Docker-daemon access.
+
+After the host lifecycle owner stops and inspects that exact container, a
+same-storage-UID maintenance worker can use the existing data CLI:
+
+```bash
+venv/bin/python tools/mds_companion_data.py \
+  --retire-native-run EXPECTED-GENERATION \
+  --container-evidence /run/mds-proof/stopped.json --stopped
+```
+
+The host retains its slot lock through worker completion. The proof is a
+read-only host mount outside writable slot data, bound to the engine, full
+container ID, UUID, data mount and expected generation. Only a terminal exited
+private namespace can retire the recorded run under the existing installation
+lock and SQLite comparison. A missing container, changed generation or invalid
+mount cannot clear custody. Command receipts remain consumed. Normal SITL
+Control lifecycle wiring and default activation remain separate acceptance;
+this maintenance command is not an operator reset or a substitute for stopping
+the container.
+
 ### Local execution settlement
 
 The installed API and scheduler share the checked command-history owner. A

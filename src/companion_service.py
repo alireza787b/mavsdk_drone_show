@@ -65,6 +65,9 @@ def _claim_native(custody, generation, stop):
     provenance = {'pid': os.getpid(), 'host_boot_id': boot.read_text().strip() if boot.exists() else None,
                   'service_invocation': os.environ.get('INVOCATION_ID'),
                   'systemd': capture_systemd_boundary()}
+    if 'MDS_CONTAINER_LAUNCH_FILE' in os.environ:
+        from src.project_data.container_boundary import capture_container_boundary
+        provenance['container'] = capture_container_boundary(load_node_identity() or {}, _installed_paths().root)
     claimed = custody.begin(generation, containment=provenance, stop_requested=stop.is_set)
     return claimed, custody.status()
 

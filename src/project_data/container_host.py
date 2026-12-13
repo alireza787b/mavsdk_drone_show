@@ -1,0 +1,54 @@
+"""One host observation format for private managed simulator containers."""
+from copy import deepcopy
+from pathlib import Path
+from uuid import UUID
+
+from .container_boundary import _binding, _require_exited
+
+
+def launch_binding(container, engine_id, slot, *, readonly_sources=()):
+    root = slot['data_root']
+    binding = _binding(dict(version=1,engine_id=engine_id,container_id=container.get('Id'),
+                            node_uuid=slot['identity']['node_uuid'],data_root=root), slot['identity'], root)
+    host = container.get('HostConfig') or {}
+    if (host.get('PidMode') not in ('', 'private') or host.get('Privileged') is not False
+            or host.get('Devices') or host.get('DeviceRequests') or host.get('CapAdd')):
+        raise ValueError('Managed simulators require an ordinary private PID namespace')
+    if (container.get('Config') or {}).get('User', '') not in ('', '0', '0:0'):
+        raise ValueError('This rootful simulator profile requires a UID-matched maintenance worker')
+    mounts = container.get('Mounts') or []
+    destinations = [row.get('Destination') for row in mounts]
+    if len(set(destinations)) != len(destinations):
+        raise ValueError('Simulator mount destinations must be unique')
+    expected = {root:(root, True), '/etc/mds/node_identity.json':(slot['identity_file'], False)}
+    by_destination = {row.get('Destination'):row for row in mounts}
+    for destination, (source, writable) in expected.items():
+        row = by_destination.get(destination) or {}
+        if row.get('Type') != 'bind' or row.get('Source') != source or row.get('RW') is not writable:
+            raise ValueError('Simulator identity or data mount differs from its slot')
+    launch = by_destination.get('/run/mds-container') or {}
+    if (launch.get('Type') != 'bind' or launch.get('RW') is not False
+            or not isinstance(launch.get('Source'), str)):
+        raise ValueError('Simulator launch binding needs a separate read-only directory')
+    launch_path = Path(launch['Source'])
+    if (not launch_path.is_absolute() or launch_path.resolve() != launch_path
+            or launch_path.is_relative_to(Path(root)) or launch_path == Path(launch_path.anchor)):
+        raise ValueError('Simulator launch binding cannot share writable slot data')
+    allowed = set(expected) | {'/run/mds-container'}
+    for row in mounts:
+        if row.get('Destination') in allowed:
+            continue
+        if (row.get('Type') != 'bind' or row.get('RW') is not False
+                or row.get('Source') not in readonly_sources):
+            raise ValueError('Simulator has an unexpected host mount')
+    return binding
+
+
+def stopped_evidence(container, engine_id, slot, generation, *, readonly_sources=()):
+    binding = launch_binding(container, engine_id, slot, readonly_sources=readonly_sources)
+    _require_exited(container.get('State'))
+    if not isinstance(generation, str) or str(UUID(generation)) != generation:
+        raise ValueError('Expected the exact active simulator generation')
+    mount = next(row for row in container['Mounts'] if row['Destination'] == slot['data_root'])
+    return deepcopy(dict(binding,generation=generation,pid_mode=container['HostConfig']['PidMode'],
+                         privileged=container['HostConfig']['Privileged'],state=container['State'],mount=mount))

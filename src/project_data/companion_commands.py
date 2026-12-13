@@ -321,12 +321,14 @@ def bind_command_storage(paths, *, identity, code_root, environ=None):
         return result
 
 
-def retire_command_storage(paths, *, identity, code_root, generation, systemd_unit,
+def retire_command_storage(paths, *, identity, code_root, generation, systemd_unit=None, container_evidence=None,
                            stopped=False, environ=None):
     """Outside stopped maintenance, never an in-service reset or PID inference."""
     from .systemd_boundary import verify_stopped_systemd
     if not stopped:
         raise ValueError('Retirement requires a stopped service with restart inhibited')
+    if (systemd_unit is None) == (container_evidence is None):
+        raise ValueError('Supply exactly one stopped systemd or container boundary')
     generation = str(UUID(generation))
     with locked_command_storage(paths, identity=identity, code_root=code_root, environ=environ) as binding:
         custody = RunCustody(binding.history)
@@ -336,7 +338,16 @@ def retire_command_storage(paths, *, identity, code_root, generation, systemd_un
         provenance = json.loads(previous['containment']) if previous['containment'] else None
         if not isinstance(provenance, dict):
             raise ValueError('The native run has no verified containment')
-        method = verify_stopped_systemd(provenance.get('systemd'), systemd_unit)
+        if container_evidence is not None:
+            from .container_boundary import read_container_host_file, verify_stopped_container
+            if Path(container_evidence).resolve().is_relative_to(paths.root):
+                raise ValueError('Stopped container proof must remain outside writable slot data')
+            proof = read_container_host_file(container_evidence)
+            if proof.get('generation') != generation:
+                raise ValueError('Stopped container proof belongs to another native generation')
+            method = verify_stopped_container(provenance.get('container'), proof, identity, paths.root)
+        else:
+            method = verify_stopped_systemd(provenance.get('systemd'), systemd_unit)
         custody.retire_stopped(generation, containment=previous['containment'])
         return {'status': 'retired', 'generation': generation, 'method': method,
                 'assignment_path': str(binding.assignment)}
