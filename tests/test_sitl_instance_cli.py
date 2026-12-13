@@ -40,6 +40,25 @@ def test_cli_create_uses_owner_and_reports_verified_full_id(cli, monkeypatch, ca
     client.close.assert_called_once()
 
 
+def test_cli_preserves_host_station_data_root_for_lazy_placement(cli, monkeypatch, tmp_path):
+    module, _, options = cli
+    station_root = tmp_path / 'station'
+    monkeypatch.setenv('MDS_DATA_ROOT', str(station_root))
+    review = Mock()
+    monkeypatch.setattr(module, 'review_spawn', review)
+
+    def create(_client, **kwargs):
+        monkeypatch.setenv('MDS_DATA_ROOT', str(tmp_path / 'container-slot'))
+        kwargs['placement']()
+        return SimpleNamespace(id='a' * 64, name='drone-2')
+
+    monkeypatch.setattr(module, 'create_managed_slot', create)
+    assert module.main(options) == 0
+    paths, code_root, hw_id = review.call_args.args
+    assert paths.root == station_root and paths.mode == 'sitl'
+    assert code_root == module.CODE_ROOT and hw_id == 2
+
+
 @pytest.mark.parametrize('replace', [False, True])
 def test_only_explicit_replace_can_follow_exact_existing_scope(cli, monkeypatch, capsys, replace):
     module, client, options = cli

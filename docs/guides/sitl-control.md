@@ -14,6 +14,12 @@ then stays in this page.
 6. After landing and disarming any simulated aircraft, check the simulator rows to manage, or check **All visible**. **Stop** halts the selected containers, **Restart** starts them again and **Remove** preserves their saved aircraft definitions. Searching does not clear your selection. Review the selected names before confirming.
 7. To return to hardware mode, open **Diagnose → Runtime**, choose **REAL** and select **Save + restart**. In REAL, SITL Control can still remove leftover containers.
 
+A new simulator starts at its saved station origin and assigned show position.
+An unassigned aircraft starts with standard spacing. Restart keeps that
+container’s initial placement, including when the station is offline. To use a
+changed origin or show for its initial placement, recreate the simulator; its
+persistent node identity and saved aircraft definition are retained.
+
 ### Release image and advanced operation
 
 Use the simulator image for the same MDS release as the dashboard. For a simulator created with Git sync disabled, load the matching image in SITL Control and recreate the simulator with it. The saved fleet definition stays in Mission Config. Fleet Ops directs these simulators back to SITL Control for software changes.

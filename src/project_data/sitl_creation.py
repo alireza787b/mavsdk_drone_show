@@ -21,6 +21,7 @@ from src.project_data.sitl_lifecycle import (
 from src.project_data.sitl_slot import _directory, _read_slot, _sync, prepare_slot
 from .sitl_lifecycle import managed_slot_action_locked
 from .sitl_setup import _FULL_ID, _IMAGE_ID, _POLICIES, _SETUP, read_setup, write_json
+from .sitl_spawn import spawn_record, validate_spawn
 
 
 _LAUNCH_FILE = f'{_LAUNCH_MOUNT}/launch.json'
@@ -129,6 +130,7 @@ def _observed_launch(client, target, setup, slot, slot_dir, readonly_sources):
 def _finish_creation(client, target, setup, slot, slot_dir, readonly_sources, report_progress):
     attempt = setup['launch']
     folder, binding = _observed_launch(client, target, setup, slot, slot_dir, readonly_sources)
+    spawn = spawn_record(attempt['spawn'], binding, slot['identity']) if 'spawn' in attempt else None
     if attempt['phase'] == 'creating':
         if target.attrs['State']['Status'] != 'created':
             raise ValueError('The outcome of managed simulator creation remains unresolved')
@@ -137,10 +139,14 @@ def _finish_creation(client, target, setup, slot, slot_dir, readonly_sources, re
                 raise ValueError('The saved launch proof differs from the exact Docker container')
         else:
             write_json(folder / 'launch.json', binding)
+        if spawn is not None and not os.path.lexists(folder / 'spawn.json'):
+            write_json(folder / 'spawn.json', spawn)
         attempt.update(phase='bound', container_id=target.id)
         write_json(slot_dir / _SETUP, setup)
     if _host_launch_file(folder) != binding:
         raise ValueError('The saved launch proof differs from the exact Docker container')
+    if spawn is not None and _host_launch_file(folder, 'spawn.json') != spawn:
+        raise ValueError('The saved spawn proof differs from the exact Docker container')
     if attempt['phase'] == 'bound':
         if target.attrs['State']['Status'] != 'created':
             raise ValueError('The outcome of managed simulator startup remains unresolved')
@@ -158,8 +164,41 @@ def _finish_creation(client, target, setup, slot, slot_dir, readonly_sources, re
     return target
 
 
+def _prepare_spawn(setup, slot_dir, placement, *, request, replace_id, predecessor_present):
+    pending = setup.get('pending_spawn')
+    if pending is not None and pending['request_sha256'] != request:
+        if replace_id is None and pending['replace_id'] is not None and not predecessor_present:
+            raise ReplacementRequired(pending['replace_id'], 'Resume the reviewed simulator replacement')
+        raise ValueError('The pending simulator spawn has different inputs; review the original attempt')
+    if pending is not None and not predecessor_present:
+        return pending
+    if placement is None:
+        if pending is not None:
+            raise ValueError('Recheck the reviewed simulator spawn before replacing it')
+        return None
+    new_review = pending is None
+    try:
+        with placement() as review:
+            if pending is not None:
+                if pending['pin'] != review['pin']:
+                    setup.pop('pending_spawn')
+                    write_json(slot_dir / _SETUP, setup)
+                    raise ValueError('Station placement changed before replacement; review the current placement and retry')
+            else:
+                pending = dict(review, request_sha256=request, replace_id=replace_id)
+                validate_spawn(pending['pose'])
+                setup['pending_spawn'] = pending
+                write_json(slot_dir / _SETUP, setup)
+    except Exception:
+        if new_review and 'pending_spawn' in setup:
+            setup.pop('pending_spawn')
+            write_json(slot_dir / _SETUP, setup)
+        raise
+    return pending
+
+
 def create_managed_slot(client, *, runtime_root, hw_id, code_root, image, create_kwargs,
-                        replace_id=None, readonly_sources=(), progress=None):
+                        replace_id=None, readonly_sources=(), progress=None, placement=None):
     """Create and start one prepared slot. Only the exact prior ID can be replaced."""
     root, code = Path(runtime_root), Path(code_root).resolve()
     report_progress = progress or (lambda _stage: None)
@@ -206,6 +245,8 @@ def create_managed_slot(client, *, runtime_root, hw_id, code_root, image, create
                 raise ValueError('Resolve the pending managed simulator creation before replacing it')
             if attempt['request_sha256'] != request_sha256:
                 raise ValueError('The pending simulator creation has different inputs; review the original attempt')
+            if placement is not None and 'spawn' not in attempt:
+                raise ValueError('The pending simulator creation has no saved placement; verify and remove it first')
             if attempt.get('container_id') is not None:
                 candidate = _find(client, attempt['container_id'])
                 if candidate is None or candidate.id != existing.id:
@@ -222,13 +263,16 @@ def create_managed_slot(client, *, runtime_root, hw_id, code_root, image, create
                 raise ReplacementRequired(existing.id, 'A simulator already exists at this slot')
             if existing.id != replace_id:
                 raise ValueError('Replacement requires the exact prior managed simulator ID')
+        elif replace_id is not None and (attempt is None or attempt['container_id'] != replace_id):
+            raise ValueError('Replacement requires the exact prior managed simulator ID')
+        pending = _prepare_spawn(setup, slot_dir, placement, request=request_sha256, replace_id=replace_id,
+                                 predecessor_present=existing is not None)
+        if existing is not None:
             report_progress('Replacing')
             managed_slot_action_locked(client, existing, 'remove', slot=slot, slot_dir=slot_dir,
                                        readonly_sources=readonly_sources)
             setup = read_setup(slot_dir, expected)
             attempt = setup['launch']
-        elif replace_id is not None and (attempt is None or attempt['container_id'] != replace_id):
-            raise ValueError('Replacement requires the exact prior managed simulator ID')
         if attempt is not None and _find(client, attempt['container_id']) is not None:
             raise ValueError('The exact prior managed simulator still exists')
 
@@ -251,6 +295,9 @@ def create_managed_slot(client, *, runtime_root, hw_id, code_root, image, create
         setup['launch'] = dict(folder=folder.name, image=pinned, policy=policy, phase='creating',
                                container_id=None, replace_id=replace_id, request_sha256=request_sha256,
                                readonly_mounts=readonly_mounts)
+        setup.pop('pending_spawn', None)
+        if pending is not None:
+            setup['launch']['spawn'] = pending['pose']
         write_json(slot_dir / _SETUP, setup)
         report_progress('Creating')
         try:

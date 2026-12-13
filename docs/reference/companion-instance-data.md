@@ -771,6 +771,18 @@ If one exits, the wrapper stops its other children and retains the exit status;
 readiness checks look for the same selected entry. A process check is not proof
 that native configuration or vehicle readiness has been accepted.
 
+Normal managed creation derives its initial PX4 home from the external station's
+saved origin and H→position assignment plus the verified installed standard-show
+offsets. Unassigned slots or an explicitly empty show use recorded starter
+spacing. Corrupt installed data is an error before replacement stops the old
+container. The creation receipt retains the reviewed pose across an interrupted
+attempt and publishes a read-only `spawn.json` bound to the exact container and
+node identity before first start. Managed runtime reads only this snapshot;
+same-container restart keeps its original physical placement. New creation or
+replacement reviews the current station. This derived initial pose is separate
+from the companion's selected mission configuration and requires a matching
+image containing the managed spawn reader.
+
 A managed SITL entry uses the canonical node announcement helper before the
 first network configuration pull. The existing installed poll owner retries an
 unavailable station with bounded backoff and stops announcing after success.

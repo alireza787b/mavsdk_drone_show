@@ -124,7 +124,9 @@ USE_GLOBAL_PYTHON=false  # Set to true to use global Python instead of venv
 DEFAULT_LAT=35.724435686078365
 DEFAULT_LON=51.275581311948706
 DEFAULT_ALT=1278
-load_stock_sitl_origin_defaults
+if [[ ! -v MDS_CONTAINER_LAUNCH_FILE ]]; then
+    load_stock_sitl_origin_defaults
+fi
 
 # Directory Paths
 VENV_DIR="$BASE_DIR/venv"
@@ -1361,6 +1363,28 @@ calculate_new_coordinates() {
     log_message "New Coordinates - Latitude: $NEW_LAT, Longitude: $NEW_LON"
 }
 
+read_managed_spawn() {
+    local spawn_python=python3
+    local spawn_output
+    local -a spawn_values
+    if [[ "$USE_GLOBAL_PYTHON" == false ]]; then
+        spawn_python="$VENV_DIR/bin/python"
+    fi
+    if ! spawn_output=$(PYTHONPATH="$BASE_DIR" "$spawn_python" -m src.project_data.sitl_spawn); then
+        log_message "ERROR: The managed simulator has no usable launch placement. Recreate it from SITL Control."
+        return 1
+    fi
+    mapfile -t spawn_values <<<"$spawn_output"
+    if [[ ${#spawn_values[@]} != 4 ]]; then
+        log_message "ERROR: The managed simulator returned an incomplete launch placement."
+        return 1
+    fi
+    NEW_LAT="${spawn_values[0]}"
+    NEW_LON="${spawn_values[1]}"
+    DEFAULT_ALT="${spawn_values[2]}"
+    log_message "Using managed simulator spawn source: ${spawn_values[3]}"
+}
+
 # Function to export environment variables for PX4 SITL
 export_env_vars() {
     log_message "Exporting environment variables for PX4 SITL..."
@@ -1527,11 +1551,13 @@ cleanup_stale_simulation_processes
 prepare_px4_build_artifacts
 configure_px4_sitl_params
 
-# Read offsets from config.json
-read_offsets
-
-# Calculate new geographic coordinates
-calculate_new_coordinates
+# Only legacy starts derive placement from checkout files.
+if [[ -v MDS_CONTAINER_LAUNCH_FILE ]]; then
+    read_managed_spawn || exit 1
+else
+    read_offsets
+    calculate_new_coordinates
+fi
 
 # Export environment variables
 export_env_vars

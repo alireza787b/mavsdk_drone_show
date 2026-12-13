@@ -16,6 +16,8 @@ sys.path.insert(0, str(CODE_ROOT))
 from src.project_data.sitl_creation import ReplacementRequired, create_managed_slot
 from src.project_data.sitl_launch_options import build_launch_options
 from src.project_data.sitl_lifecycle import managed_slot_action
+from src.project_data.paths import ProjectPaths
+from src.project_data.sitl_placement import review_spawn
 
 
 def main(argv=None):
@@ -35,6 +37,7 @@ def main(argv=None):
     target = None
     sources = ()
     try:
+        station_paths = ProjectPaths.resolve(code_root=CODE_ROOT, mode='sitl')
         client = docker.from_env()
         cli_engine = subprocess.check_output(['docker', 'info', '--format', '{{.ID}}'],
                                              text=True, timeout=10).strip()
@@ -45,6 +48,7 @@ def main(argv=None):
             restart_policy=args.restart_policy, use_host_startup_script=args.host_startup_script)
         inputs = dict(runtime_root=args.runtime_root, hw_id=args.hw_id, code_root=CODE_ROOT,
                       image=args.image, create_kwargs=options, readonly_sources=sources,
+                      placement=lambda: review_spawn(station_paths, CODE_ROOT, args.hw_id),
                       progress=lambda stage: print(f'{stage} drone-{args.hw_id}', flush=True))
         try:
             target = create_managed_slot(client, **inputs, replace_id=None)

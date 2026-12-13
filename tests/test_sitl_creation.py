@@ -1,4 +1,5 @@
 from copy import deepcopy
+from contextlib import contextmanager
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -287,3 +288,84 @@ def test_recovery_rejects_container_missing_installed_entry_env(host):
         host.act()
     assert host.events.count(('create',)) == 1
     assert not any(event[0] == 'start' for event in host.events)
+
+
+def fixture_review(pin):
+    return dict(pin=pin * 64, pose=dict(source='simulator-starter', pos_id=None,
+        origin=dict(lat=0, lon=0, alt=0, alt_source='manual'), north=0, east=0, latitude=0, longitude=0))
+
+
+def test_replacement_persists_review_before_old_stop_and_publishes_pose_before_start(host):
+    first = host.act()
+    reviewed = fixture_review('a')
+
+    @contextmanager
+    def placement():
+        yield reviewed
+
+    def progress(stage):
+        setup = host.receipt()
+        if stage == 'Replacing':
+            assert setup['launch']['container_id'] == first.id
+            assert setup['pending_spawn']['pose'] == reviewed['pose']
+            assert first.id in host.containers
+        if stage == 'Starting':
+            folder = host.runtime / '1' / setup['launch']['folder']
+            spawn = json.loads((folder / 'spawn.json').read_text())
+            assert spawn['container_id'] != first.id and spawn['container_id'] == setup['launch']['container_id']
+            assert spawn['hw_id'] == 1 and spawn['mode'] == 'sitl' and spawn['node_uuid'] == setup['node_uuid']
+            assert spawn['pose'] == reviewed['pose'] and 'pending_spawn' not in setup
+
+    second = host.act(replace_id=first.id, placement=placement, progress=progress)
+    assert host.receipt()['launch']['container_id'] == second.id
+
+
+def test_interrupted_creation_reuses_recorded_pose_without_station(host):
+    @contextmanager
+    def placement():
+        yield fixture_review('b')
+
+    def offline():
+        raise AssertionError('The verified pending launch must not re-open station files')
+
+    host.settings.create_error = 'created'
+    with pytest.raises(RuntimeError, match='lost create response'):
+        host.act(placement=placement)
+    assert host.receipt()['launch']['spawn'] == fixture_review('b')['pose']
+    recovered = host.act(placement=offline)
+    assert host.receipt()['launch']['container_id'] == recovered.id
+    assert host.events.count(('create',)) == 1
+
+
+def test_changed_source_before_replacement_preserves_running_predecessor(host):
+    first = host.act()
+    reviewed = fixture_review('a')
+
+    @contextmanager
+    def placement():
+        yield reviewed
+
+    def interrupt(stage):
+        if stage == 'Replacing':
+            raise RuntimeError('interrupted before stopping old simulator')
+
+    with pytest.raises(RuntimeError, match='interrupted'):
+        host.act(placement=placement, replace_id=first.id, progress=interrupt)
+    reviewed = fixture_review('b')
+    with pytest.raises(ValueError, match='Station placement changed'):
+        host.act(placement=placement, replace_id=first.id)
+    assert host.containers[NAME] is first and host.receipt()['launch']['container_id'] == first.id
+    assert 'pending_spawn' not in host.receipt()
+    assert not any(event[0] == 'remove' for event in host.events)
+
+
+def test_source_pin_lost_during_snapshot_exit_does_not_leave_replayable_placement(host):
+    @contextmanager
+    def placement():
+        yield fixture_review('a')
+        raise ValueError('station source replaced during review')
+
+    with pytest.raises(ValueError, match='station source replaced'):
+        host.act(placement=placement)
+    assert host.receipt()['launch'] is None and 'pending_spawn' not in host.receipt()
+    assert not host.events

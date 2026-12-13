@@ -9,6 +9,7 @@ from tempfile import NamedTemporaryFile
 
 from .contracts import digest
 from .sitl_slot import _sync
+from .sitl_spawn import validate_spawn
 
 
 _SETUP = 'setup.json'
@@ -55,6 +56,14 @@ def read_setup(slot_dir, expected, *, allow_missing=False):
             or setup.get('state') not in ('pending', 'prepared') or 'launch' not in setup):
         raise ValueError('The existing simulator slot requires stopped conversion')
     launch = setup['launch']
+    if 'pending_spawn' in setup:
+        pending = setup['pending_spawn']
+        if (not isinstance(pending, dict) or set(pending) != {'request_sha256', 'replace_id', 'pin', 'pose'}
+                or (pending['replace_id'] is not None and not _FULL_ID.fullmatch(str(pending['replace_id'])))):
+            raise ValueError('Invalid pending simulator spawn receipt')
+        digest(pending['request_sha256'])
+        digest(pending['pin'])
+        validate_spawn(pending['pose'])
     if launch is not None:
         if (setup['state'] != 'prepared' or not isinstance(launch, dict)
                 or launch.get('phase') not in ('creating', 'bound', 'starting', 'started', 'retired')
@@ -77,4 +86,6 @@ def read_setup(slot_dir, expected, *, allow_missing=False):
                     or any(not isinstance(path, str) or not path.startswith('/') for path in pair) for pair in mounts)
                     or len({pair[1] for pair in mounts}) != len(mounts)):
                 raise ValueError('Invalid read-only mounts in managed simulator creation receipt')
+        if 'spawn' in launch:
+            validate_spawn(launch['spawn'])
     return setup

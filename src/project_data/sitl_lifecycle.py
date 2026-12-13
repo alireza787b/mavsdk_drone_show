@@ -62,14 +62,14 @@ def slot_maintenance_lock(runtime_root, hw_id):
         os.close(fd)
 
 
-def _host_launch_file(directory):
+def _host_launch_file(directory, name='launch.json'):
     try:
         parent = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             parent_info = os.fstat(parent)
             if parent_info.st_uid != os.geteuid() or parent_info.st_mode & 0o022:
                 raise ValueError('Untrusted launch directory')
-            fd = os.open('launch.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
             with os.fdopen(fd, 'rb') as stream:
                 info = os.fstat(fd)
                 if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
