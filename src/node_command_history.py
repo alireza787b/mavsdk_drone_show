@@ -17,6 +17,10 @@ def history_path(hw_id):
     return get_runtime_assignment_path().parent / f"node-command-{hw_id}.sqlite3"
 
 
+SETTLED_COMMAND_PHASES = frozenset({'completed', 'failed', 'superseded', 'rejected',
+                                    'superseded_cleanup_unconfirmed'})
+
+
 class NodeCommandHistory:
     def __init__(self, hw_id, *, require_existing=False, path=None, file_identity=None):
         self.hw_id = int(hw_id)
@@ -82,7 +86,34 @@ class NodeCommandHistory:
             return previous
 
     def save(self, command_id, phase, response):
+        """Store the first receipt without regressing an authoritative result."""
         with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            previous = db.execute("SELECT phase, response FROM commands WHERE command_id=?", (command_id,)).fetchone()
+            if previous is None:
+                raise ValueError("Cannot save a receipt for an unreserved command identity")
+            retained_phase = previous['phase'] if previous['phase'] in SETTLED_COMMAND_PHASES else phase
+            receipt = previous['response'] if previous['response'] is not None else json.dumps(response, allow_nan=False)
             db.execute("UPDATE commands SET phase=?, response=? WHERE command_id=?",
-                       (phase, json.dumps(response, allow_nan=False), command_id))
+                       (retained_phase, receipt, command_id))
         self._file_identity.require_current()
+
+    def settle(self, command_id, phase, *, mission_type, trigger_time):
+        """Record an exact consumed command's local outcome, never reserve it."""
+        if phase not in SETTLED_COMMAND_PHASES:
+            raise ValueError("Settlement requires an authoritative terminal phase")
+        found = False
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            previous = db.execute("SELECT phase, response FROM commands WHERE command_id=?", (command_id,)).fetchone()
+            if previous is not None:
+                found = True
+                receipt = json.loads(previous['response']) if previous['response'] else {}
+                for field, expected in (('mission_type', mission_type), ('trigger_time', trigger_time)):
+                    if field in receipt and receipt[field] is not None and receipt[field] != expected:
+                        raise ValueError("Scheduler settlement conflicts with original command metadata")
+                if previous['phase'] in SETTLED_COMMAND_PHASES and previous['phase'] != phase:
+                    raise ValueError("Conflicting terminal settlement; retained the first result")
+                db.execute("UPDATE commands SET phase=? WHERE command_id=?", (phase, command_id))
+        self._file_identity.require_current()
+        return found
