@@ -604,6 +604,11 @@ systemd/container clearance, deliberate same-process handoff and default
 service/SITL activation remain separate release acceptance. Do not delete the
 record or command history to make a restart appear clean.
 
+Temporary API SDK startup owns its child until successful handoff. Startup
+failure, timeout and request teardown use the same off-loop terminate/wait/kill
+routine, retaining the worker through repeated cancellation. Reaping that direct
+child does not clear the run's spawn-attempt record or attest to all descendants.
+
 ### Local execution settlement
 
 The installed API and scheduler share the checked command-history owner. A

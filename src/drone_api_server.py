@@ -1556,19 +1556,36 @@ class DroneAPIServer:
             stderr=subprocess.DEVNULL,
         )
 
-        deadline = time.monotonic() + safe_float(
-            getattr(self.params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 5.0),
-            5.0,
-        )
-        while time.monotonic() < deadline:
-            if process.poll() is not None:
-                raise RuntimeError("mavsdk_server exited before the probe connection was ready.")
-            if self._port_is_open(grpc_port):
-                return process, True
-            await asyncio.sleep(0.1)
+        try:
+            deadline = time.monotonic() + safe_float(
+                getattr(self.params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 5.0),
+                5.0,
+            )
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    raise RuntimeError("mavsdk_server exited before the probe connection was ready.")
+                if self._port_is_open(grpc_port):
+                    return process, True
+                await asyncio.sleep(0.1)
+            raise TimeoutError("Timed out waiting for temporary mavsdk_server to start.")
+        except BaseException:
+            # Until handoff, this method owns the child even if its await is cancelled.
+            await self._close_live_probe_server(process)
+            raise
 
-        process.terminate()
-        raise TimeoutError("Timed out waiting for temporary mavsdk_server to start.")
+    async def _close_live_probe_server(self, process):
+        """Drain the blocking child wait without abandoning it on cancellation."""
+        closing = asyncio.create_task(asyncio.to_thread(self._stop_live_probe_server, process))
+        try:
+            await asyncio.shield(closing)
+        except asyncio.CancelledError:
+            while not closing.done():
+                try:
+                    await asyncio.shield(closing)
+                except asyncio.CancelledError:
+                    continue
+            closing.result()
+            raise
 
     @staticmethod
     def _stop_live_probe_server(process: Optional[subprocess.Popen]) -> None:
@@ -1641,10 +1658,7 @@ class DroneAPIServer:
                     result = await probe
                 finally:
                     if started_server:
-                        await asyncio.to_thread(
-                            self._stop_live_probe_server,
-                            mavsdk_server,
-                        )
+                        await self._close_live_probe_server(mavsdk_server)
             if include_px4_report:
                 observer = getattr(self.drone_config, 'px4_arming_observer', None)
                 mode = self.drone_config.custom_mode
@@ -1750,10 +1764,7 @@ class DroneAPIServer:
                 return await operation(drone)
             finally:
                 if started_server:
-                    await asyncio.to_thread(
-                        self._stop_live_probe_server,
-                        mavsdk_server,
-                    )
+                    await self._close_live_probe_server(mavsdk_server)
 
     async def _with_local_ulog_system(self, operation):
         """Run a ULog operation against the local PX4 instance over MAVSDK."""
@@ -1806,10 +1817,7 @@ class DroneAPIServer:
                 return await operation(drone)
             finally:
                 if started_server:
-                    await asyncio.to_thread(
-                        self._stop_live_probe_server,
-                        mavsdk_server,
-                    )
+                    await self._close_live_probe_server(mavsdk_server)
 
     async def _run_ulog_download_job(self, job_id: str) -> None:
         """Complete a queued onboard ULog download in the background."""
