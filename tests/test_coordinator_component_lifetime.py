@@ -252,12 +252,13 @@ def test_scheduler_stays_owned_while_http_shutdown_drains(mock_drone_config, mon
 
 
 @pytest.mark.parametrize('failure', [None, 'clock', 'setup', 'stop_setup', 'api_bind', 'scheduler', 'detector', 'api_exit', 'telemetry_exit', 'udp_exit'])
-def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch):
+def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch, tmp_path):
     import coordinator
     from src.drone_config import DroneConfig
     from src.params import Params
     from src.heartbeat_sender import HeartbeatSender
     from src.project_data.native_context import SelectedNativeContext
+    from src.project_data.paths import ProjectPaths
     from tests.test_companion_configuration_pull import projection
 
     monkeypatch.setattr(Params, 'runtime_mode', 'real')
@@ -275,7 +276,8 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
     config = DroneConfig(hw_id=1, native_context=SelectedNativeContext.from_projection(
         projection(), process_boot_id='coordinator-test', hw_id=1, mode='real'))
     borrowed = HeartbeatSender(identity={'node_uuid': 'node-a', 'hw_id': 1, 'runtime_mode': 'real'})
-    runtime = SimpleNamespace(drones={}, configuration=lambda: config, heartbeat=borrowed, command_history=None,
+    runtime = SimpleNamespace(paths=ProjectPaths(tmp_path / 'instance', 'real'),
+                              drones={}, configuration=lambda: config, heartbeat=borrowed, command_history=None,
                               native_started=borrowed.install_configuration,
                               native_stopped=lambda selected: borrowed.clear_configuration(selected),
                               native_drained=lambda selected, **kwargs: None)
