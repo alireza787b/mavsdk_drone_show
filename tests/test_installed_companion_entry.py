@@ -302,7 +302,8 @@ async def test_interrupted_storage_open_is_drained_before_installed_entry_finish
     monkeypatch.setenv('MDS_DATA_ROOT', str(paths.root))
     monkeypatch.setattr('src.drone_config.Params.runtime_mode', 'real')
     from src.project_data.companion_commands import prepare_command_storage
-    monkeypatch.delenv('MDS_SWARM_RUNTIME_ASSIGNMENT_PATH', raising=False)
+    monkeypatch.setenv('MDS_SWARM_RUNTIME_ASSIGNMENT_PATH',
+                       str(paths.mode_root / 'node/commands/smart_swarm_assignment.json'))
     prepare_command_storage(paths, identity=identity, code_root=Path(__file__).resolve().parents[1],
         fresh=True, stopped=True)
     entered, release, finished = threading.Event(), threading.Event(), threading.Event()
