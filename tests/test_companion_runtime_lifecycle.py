@@ -146,8 +146,15 @@ async def test_coordinator_uses_lifecycle_configuration_without_second_heartbeat
     monkeypatch.setattr(coordinator.params, "auto_detection_enabled", False)
     monkeypatch.setattr(coordinator.params, "enable_drones_http_server", False)
     seen = []
+    api_inputs = []
+    def api_factory(params, config, **kwargs):
+        api_inputs.append(kwargs)
+        return Mock()
+    monkeypatch.setattr(coordinator, "DroneAPIServer", api_factory)
     def initialize(name, factory, *args, **kwargs):
         seen.append((name, coordinator.drone_config))
+        if name == 'DroneAPIServer':
+            return factory()
         component = Mock()
         if name == 'DroneSetup':
             component.schedule_mission = AsyncMock()
@@ -167,6 +174,7 @@ async def test_coordinator_uses_lifecycle_configuration_without_second_heartbeat
         assert "HeartbeatSender" not in [name for name, _ in seen]
         assert coordinator.heartbeat_sender is heartbeat
         assert coordinator.drones is runtime.drones
+        assert api_inputs == [{'command_history': runtime.command_history, 'project_paths': paths}]
         assert len(loops) == 1
         assert isinstance(loops[0]['stop_event'], threading.Event)
         assert callable(loops[0]['check_workers'])

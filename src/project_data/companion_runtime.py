@@ -17,6 +17,7 @@ from .companion_pull import CompanionConfigurationPull
 
 class CompanionRuntime:
     def __init__(self, paths, *, identity, process_boot_id, stop=None, command_history=None):
+        self.paths = paths
         self.command_history = command_history
         self._lock = threading.RLock()
         self._close_lock = asyncio.Lock()

@@ -987,7 +987,7 @@ class DroneAPIServer:
     _origin_fetch_error_logged = False
     _origin_fetch_last_issue = None
 
-    def __init__(self, params: Params, drone_config: DroneConfig, *, command_history=None):
+    def __init__(self, params: Params, drone_config: DroneConfig, *, command_history=None, project_paths=None):
         """
         Initialize the DroneAPIServer with params and drone_config.
         DroneCommunicator will be injected later using the set_drone_communicator() method.
@@ -1097,6 +1097,7 @@ class DroneAPIServer:
             params,
             hw_id=str(getattr(drone_config, "hw_id", "unknown")),
             pos_id=safe_int(getattr(drone_config, "pos_id", None), None),
+            project_paths=project_paths,
         )
         self._ulog_service.download_guard = self._assert_live_ulog_download_allowed
         self._ulog_service.erase_guard = self._assert_live_ulog_erase_allowed

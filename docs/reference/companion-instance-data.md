@@ -653,6 +653,12 @@ service/container activation remain qualification work.
 
 ### Stopped simulator retirement (local candidate)
 
+A managed companion stages ULog downloads under its mode-local
+`node/ulog-downloads` directory in the same external instance data root. The
+default never writes into software, including a read-only container checkout.
+An explicitly configured custom `MDS_ULOG_DOWNLOAD_STAGE_DIR` still takes
+precedence; the unmanaged legacy entry retains its original default.
+
 A managed simulator slot keeps its UUID manifest and external data directory
 across container replacement. Before starting the container, the host publishes
 its Docker engine and full container ID through a separate read-only launch

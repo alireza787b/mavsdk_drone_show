@@ -147,6 +147,45 @@ def _make_params(tmp_path):
     )
 
 
+@pytest.mark.parametrize("mode", ["real", "sitl"])
+@pytest.mark.parametrize("configured", [None, "runtime_data/ulog_downloads"])
+def test_managed_ulog_default_uses_instance_storage(tmp_path, monkeypatch, mode, configured):
+    from src.project_data.paths import ProjectPaths
+
+    params = _make_params(tmp_path)
+    if configured is None:
+        del params.ULOG_DOWNLOAD_STAGE_DIR
+    else:
+        params.ULOG_DOWNLOAD_STAGE_DIR = configured
+    paths = ProjectPaths(tmp_path / "instance", mode)
+    monkeypatch.chdir(tmp_path)
+    service = OnboardUlogService(params, hw_id="7", project_paths=paths)
+    expected = paths.mode_root / "node" / "ulog-downloads"
+    assert service._stage_dir() == expected
+    assert stat.S_IMODE(expected.stat().st_mode) == 0o700
+    assert not (tmp_path / "runtime_data").exists()
+
+
+def test_managed_ulog_preserves_custom_staging_directory(tmp_path):
+    from src.project_data.paths import ProjectPaths
+
+    params = _make_params(tmp_path)
+    service = OnboardUlogService(params, hw_id="7",
+                                project_paths=ProjectPaths(tmp_path / "instance", "sitl"))
+    assert service._stage_dir() == Path(params.ULOG_DOWNLOAD_STAGE_DIR)
+    assert not (tmp_path / "instance").exists()
+
+
+def test_api_passes_instance_storage_to_ulog_owner(tmp_path, mock_params, mock_drone_config):
+    from src.drone_api_server import DroneAPIServer
+    from src.project_data.paths import ProjectPaths
+
+    mock_params.ULOG_DOWNLOAD_STAGE_DIR = "runtime_data/ulog_downloads"
+    paths = ProjectPaths(tmp_path / "instance", "sitl")
+    server = DroneAPIServer(mock_params, mock_drone_config, project_paths=paths)
+    assert server._ulog_service._stage_dir() == paths.mode_root / "node" / "ulog-downloads"
+
+
 @pytest.mark.asyncio
 async def test_list_entries_sorts_newest_first_and_builds_policy(tmp_path):
     params = _make_params(tmp_path)

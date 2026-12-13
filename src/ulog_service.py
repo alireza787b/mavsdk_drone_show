@@ -140,8 +140,9 @@ class _IndexedUlogFile:
 class OnboardUlogService:
     """Manage onboard PX4 ULog discovery and short-lived staged downloads."""
 
-    def __init__(self, params: Any, *, hw_id: str, pos_id: int | None = None) -> None:
+    def __init__(self, params: Any, *, hw_id: str, pos_id: int | None = None, project_paths=None) -> None:
         self.params = params
+        self._project_paths = project_paths
         self.hw_id = str(hw_id)
         self.pos_id = pos_id if pos_id is None else int(pos_id)
         self._jobs: dict[str, OnboardUlogDownloadJob] = {}
@@ -1434,6 +1435,8 @@ class OnboardUlogService:
         )
         if not isinstance(configured, (str, os.PathLike)):
             configured = os.path.join("runtime_data", "ulog_downloads")
+        if self._project_paths is not None and Path(configured) == Path("runtime_data/ulog_downloads"):
+            return self._project_paths.mode_root / "node" / "ulog-downloads"
         return self._canonical_config_path(
             configured,
             relative_base=Path(__file__).resolve().parents[1],
