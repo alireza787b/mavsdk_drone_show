@@ -804,6 +804,16 @@ helper verifies exact native custody before starting a converted unit; a failed
 proof never falls through to a blind restart. Installer/update callers still
 need to adopt this shared owner before normal service activation is qualified.
 
+When a new verified selection arrives, the installed runtime exposes desired,
+constructed and running state separately. The coordinator may request a handover
+only at its real admission boundary: IDLE, no mission, no controller spawn and
+no native API helper spawn. The old native configuration drains, the exact
+generation is retired, and the next generation is claimed through the same
+custody ledger. A running command or uncertain descendant keeps the old
+configuration and reports pending activation; Save never kills a controller to
+manufacture an idle state. This is a local no-child handover path, not a
+vehicle command or flight-safety gate.
+
 ### Local execution settlement
 
 The installed API and scheduler share the checked command-history owner. A
