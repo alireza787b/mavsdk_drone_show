@@ -12,6 +12,7 @@ import threading
 
 from src.drone_config import DroneConfig
 from src.heartbeat_sender import HeartbeatSender
+from .companion_announce import ManagedSITLAnnounce
 from .companion_pull import CompanionConfigurationPull
 
 
@@ -35,6 +36,7 @@ class CompanionRuntime:
         self._pull = None
         self.heartbeat = None
         self._poll_task = None
+        self._announcement = ManagedSITLAnnounce.from_environment(identity)
 
     async def __aenter__(self):
         with self._lock:
@@ -144,6 +146,7 @@ class CompanionRuntime:
             constructed = {"revision": context.revision, "digest": context.digest} if context else None
             selected = result['selected']
             return {**result, "constructed": constructed, 'native_lifecycle': dict(self._native_lifecycle),
+                    **({'announcement': self._announcement.status} if self._announcement is not None else {}),
                     "native_started": bool(native), "pending_activation": bool(constructed and selected and
                     (constructed['revision'], constructed['digest']) != (selected['revision'], selected['digest']))}
 
@@ -157,6 +160,12 @@ class CompanionRuntime:
             self._poll_task = asyncio.current_task()
         try:
             while not stop.is_set():
+                with self._lock:
+                    self._require_active()
+                if self._announcement is not None:
+                    await self._announcement.attempt()
+                if stop.is_set():
+                    break
                 await self.refresh()
                 try:
                     await asyncio.wait_for(stop.wait(), timeout=interval)

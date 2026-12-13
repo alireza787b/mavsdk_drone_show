@@ -771,6 +771,16 @@ If one exits, the wrapper stops its other children and retains the exit status;
 readiness checks look for the same selected entry. A process check is not proof
 that native configuration or vehicle readiness has been accepted.
 
+A managed SITL entry uses the canonical node announcement helper before the
+first network configuration pull. The existing installed poll owner retries an
+unavailable station with bounded backoff and stops announcing after success.
+It retains the helper worker through cancellation and shutdown. Cached native
+startup remains independent of this network attempt. Announcing a persistent
+UUID creates an enrollment candidate; it does not accept a receiver, alter its
+identity or grant native command admission. Physical and unmanaged entries keep
+their existing bootstrap enrollment workflow. Authenticated receivers still need
+distinct machine principals; a shared SITL token is not their replacement.
+
 ### Local execution settlement
 
 The installed API and scheduler share the checked command-history owner. A
