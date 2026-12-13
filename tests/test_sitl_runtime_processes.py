@@ -81,3 +81,36 @@ instance_is_ready fixture
     assert result.returncode == 0, result.stderr
     probes = (tmp_path / 'probes').read_text().splitlines()
     assert probes[-1] == '-f ' + str(tmp_path / ('tools/run_companion.py' if managed else 'coordinator.py'))
+
+
+@pytest.mark.parametrize('slot', [2, 91])
+def test_px4_receives_the_resolved_slot_through_its_native_parameter_environment(slot, tmp_path):
+    (tmp_path / 'multiple_sitl').mkdir()
+    (tmp_path / 'multiple_sitl/px4_gz_runtime.sh').write_text('''
+configure_px4_gz_runtime() {
+    SIMULATION_COMMAND=(python3 -c 'import os; print(os.environ["PX4_PARAM_MAV_SYS_ID"])')
+}
+''')
+    script = f'''
+set -euo pipefail
+log_message() {{ :; }}
+NEW_LAT=37.42
+NEW_LON=-122.16
+DEFAULT_ALT=0
+RUNTIME_HW_ID={slot}
+PX4_PARAM_MAV_SYS_ID=1
+PX4_GZ_TARGET=gz_x500
+PX4_DIR=/fixture
+BASE_DIR={shlex.quote(str(tmp_path))}
+QT_QPA_PLATFORM_VALUE=offscreen
+GZ_PARTITION_VALUE=fixture
+PX4_PARAM_ENV_VARS=(PX4_PARAM_MAV_SYS_ID=1)
+{shell_function('export_env_vars')}
+{shell_function('determine_simulation_command')}
+export_env_vars
+determine_simulation_command
+env "${{SIMULATION_ENV_VARS[@]}}" "${{SIMULATION_COMMAND[@]}}"
+'''
+    result = subprocess.run(['bash', '-c', script], capture_output=True, text=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == str(slot)

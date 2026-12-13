@@ -1406,6 +1406,8 @@ determine_simulation_command() {
     if [ ${#PX4_PARAM_ENV_VARS[@]} -gt 0 ]; then
         SIMULATION_ENV_VARS+=("${PX4_PARAM_ENV_VARS[@]}")
     fi
+    # PX4 rcS assigns the instance default before applying PX4_PARAM_* overrides.
+    SIMULATION_ENV_VARS+=("PX4_PARAM_MAV_SYS_ID=$RUNTIME_HW_ID")
     source "$BASE_DIR/multiple_sitl/px4_gz_runtime.sh"
     configure_px4_gz_runtime "$PX4_DIR" "$PX4_GZ_TARGET" || exit 1
 
