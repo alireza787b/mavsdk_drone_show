@@ -709,9 +709,11 @@ response is reconciled against that recorded container and mount binding;
 its normalized create inputs must have the same digest, including command,
 network, environment and replacement scope. A changed retry cannot silently
 finish the old request.
-an ambiguous outcome never triggers another create or start. The receipt and
+An ambiguous outcome never triggers another create or start. The receipt and
 resources remain inspectable. This owner uses standard Docker SDK arguments;
-the normal shell/dashboard adapter and default activation remain unfinished.
+the canonical shell and SITL Control create path now call this owner through
+`tools/create_sitl_instance.py`. Live normal startup/default activation remain
+unqualified until the matching image, enrollment and spawn inputs pass acceptance.
 
 The same stopped maintenance CLI exposes `--native-run-status --stopped` to
 read the verified generation under the existing installation lock. It does not

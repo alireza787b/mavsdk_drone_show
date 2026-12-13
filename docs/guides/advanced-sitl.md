@@ -57,7 +57,7 @@ EOF
 
 ### Optional: Override Docker SITL Runtime Defaults
 
-`create_dockers.sh` forwards all host `MDS_*` variables into each container, so you can tune the active headless PX4 Gazebo Harmonic launcher without editing the image.
+`create_dockers.sh` forwards registered node/deployment settings and supported launch controls through the shared Docker SDK builder. Station databases, browser access settings and host identity/data paths stay on the GCS. Each simulator owns its persistent UUID and external data directory. Use an image built from the matching MDS candidate; the managed launcher requires its companion data CLI.
 
 ```bash
 # Example runtime overrides for startup_sitl.sh
@@ -77,7 +77,6 @@ export MDS_SITL_READY_POLL_INTERVAL_SECONDS=2
 export MDS_SITL_DOCKER_RESTART_POLICY="unless-stopped"
 # Leave MDS_SITL_USE_HOST_STARTUP_SCRIPT unset for the rollout-aware default:
 # mutable git-sync -> host override, pinned image -> image-baked script.
-export MDS_SITL_SHARE_SWARM_TRAJECTORY=true
 export MDS_SITL_KEEP_ARM_TOOLCHAIN=false
 
 # Optional debugging / routing controls
@@ -109,9 +108,9 @@ Notes:
 - If you want to override the MAVSDK server binary at runtime, export `MDS_MAVSDK_VERSION` or `MDS_MAVSDK_URL` before launching `create_dockers.sh`. For large fleets, bake that override into the image instead of downloading on every container start.
 - Image preparation preserves available PX4 git metadata and records the checkout commit, binary hash and actual submodule evidence. An empty submodule status file is not proof of valid submodule provenance; older flattened baselines without gitlinks are explicitly marked unavailable.
 - Release image prep removes the PX4 ARM firmware toolchain by default because normal SITL runtime does not need it. If your custom image intentionally needs that toolchain, export `MDS_SITL_KEEP_ARM_TOOLCHAIN=true` before rebuilding.
-- `create_dockers.sh` now waits for PX4, `mavlink-routerd`, and `coordinator.py` to be alive before it reports success. `startup_sitl.sh` runs as the container main process, and startup-wrapper logs are written to `logs/startup_sitl.log` inside each container.
+- `create_dockers.sh` now waits for PX4, `mavlink-routerd`, and the installed companion entry to be alive before it reports success. `startup_sitl.sh` runs as the container main process, and startup-wrapper logs are written to `logs/startup_sitl.log` inside each container.
 - `create_dockers.sh` now chooses the startup script source based on rollout mode. Mutable latest-on-boot runs (`MDS_SITL_GIT_SYNC=true`) default to the host-mounted current `startup_sitl.sh` so the bootstrap path matches the live repo under test. Pinned validated-image runs (`MDS_SITL_GIT_SYNC=false`) stay on the image-baked script for reproducibility. Override that explicitly with `MDS_SITL_USE_HOST_STARTUP_SCRIPT=true|false` only when you intentionally want the non-default behavior.
-- `MDS_SITL_SHARE_SWARM_TRAJECTORY=true` now bind-mounts the host `shapes_sitl/swarm_trajectory/` workspace into each container through a dedicated runtime path. That keeps local Swarm Trajectory processing and same-host SITL execution consistent without making the container repo dirty.
+- New managed simulators receive selected mission assets through the instance data owner. They do not mount a trajectory workspace from the software checkout. Existing legacy shared mounts retain their separate conversion requirement.
 - This shared workspace is intentionally SITL-only. Real drones and remote repos still rely on the normal git commit / push / sync workflow for mission-artifact propagation.
 - Docker SITL containers now use Docker restart policy `unless-stopped` by default. Override it with `MDS_SITL_DOCKER_RESTART_POLICY` only if you intentionally want different lifecycle behavior.
 - For large validated fleets, prefer a rebuilt image plus `MDS_SITL_GIT_SYNC=false` and usually `MDS_SITL_REQUIREMENTS_SYNC=false`. Mutable latest-on-boot sync is useful, but it scales poorly when 100+ containers all fetch from GitHub or re-sync Python dependencies at once.

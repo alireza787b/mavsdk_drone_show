@@ -133,6 +133,27 @@ def test_fresh_slot_setup_and_binding_precede_first_start(host):
     assert len(host.specs) == 1
 
 
+def test_replacement_request_carries_the_exact_existing_id(host):
+    first = host.act()
+    with pytest.raises(creation.ReplacementRequired) as existing:
+        host.act()
+    assert existing.value.expected_id == first.id
+    assert not any(event[0] == 'remove' for event in host.events)
+    host.settings.create_error = 'created'
+    with pytest.raises(RuntimeError, match='lost create response'):
+        host.act(replace_id=first.id)
+    with pytest.raises(creation.ReplacementRequired) as pending:
+        host.act()
+    assert pending.value.expected_id == first.id
+    assert host.act(replace_id=pending.value.expected_id) is host.containers[NAME]
+
+
+def test_creation_progress_reports_completed_stages(host):
+    stages = []
+    host.act(progress=stages.append)
+    assert stages == ['Preparing', 'Creating', 'Starting', 'Running']
+
+
 def test_pending_setup_survives_worker_failure_and_can_repeat_fresh(host):
     host.settings.worker_block = True
     with pytest.raises(ValueError, match='worker blocked'):

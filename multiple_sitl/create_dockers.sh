@@ -73,7 +73,7 @@ echo "    export MDS_GIT_SSH_KEY_FILE=\"/secure/path/github_read_key\"       # p
 echo "    export MDS_SITL_GCS_API_TOKEN_FILE=\"/secure/path/gcs_api_token\" # dedicated drone-scoped token"
 echo "    export MDS_DOCKER_IMAGE=\"your-image:tag\""
 echo "  Then run: bash create_dockers.sh <number>"
-echo "  All MDS_* environment variables are forwarded into the container runtime."
+echo "  Node settings and supported launch controls are forwarded; station data stays on the GCS."
 echo "  See: docs/guides/custom-sitl-auth.md and docs/guides/advanced-sitl.md"
 echo
 echo "==============================================================="
@@ -103,9 +103,8 @@ echo
 #
 # ENVIRONMENT VARIABLES SUPPORTED:
 #   MDS_DOCKER_IMAGE  - Docker image name to use (default: deployment profile image)
-#   Any MDS_* runtime variable exported on the host is forwarded into the
-#   container, except the internal MDS_BASE_DIR path which is
-#   fixed by this launcher.
+#   Node settings and supported runtime controls use the shared SDK options
+#   owner. Data/identity paths belong to the persistent simulator slot.
 #
 # EXAMPLES:
 #   # Normal usage (no environment variables):
@@ -124,9 +123,6 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 STARTUP_SCRIPT_HOST="$REPO_ROOT/multiple_sitl/startup_sitl.sh"
 STARTUP_SCRIPT_CONTAINER="/tmp/mds_startup_sitl.sh"
 HOST_RUNTIME_ROOT="${MDS_SITL_HOST_RUNTIME_ROOT:-$resolved_user_home/.local/share/mavsdk_drone_show/sitl_runtime}"
-HOST_SHARED_SWARM_TRAJECTORY_DIR="${MDS_SITL_HOST_SWARM_TRAJECTORY_DIR:-$REPO_ROOT/shapes_sitl/swarm_trajectory}"
-CONTAINER_SHARED_SWARM_TRAJECTORY_DIR="${MDS_SITL_SHARED_SWARM_TRAJECTORY_DIR:-/tmp/mds_shared_swarm_trajectory}"
-SHARE_HOST_SWARM_TRAJECTORY="${MDS_SITL_SHARE_SWARM_TRAJECTORY:-true}"
 RUNTIME_CONTAINER_DIR="/root/mavsdk_drone_show"
 STARTUP_SCRIPT_IMAGE="${RUNTIME_CONTAINER_DIR}/multiple_sitl/startup_sitl.sh"
 STARTUP_LOG_CONTAINER="${RUNTIME_CONTAINER_DIR}/logs/startup_sitl.log"
@@ -136,8 +132,6 @@ USE_HOST_STARTUP_SCRIPT_SOURCE="unset"
 DOCKER_RESTART_POLICY="${MDS_SITL_DOCKER_RESTART_POLICY:-unless-stopped}"
 VERBOSE=false
 ADD_ONLY=false
-DOCKER_ENV_ARGS=()
-DOCKER_SECRET_ARGS=()
 CREATED_CONTAINERS=()
 READY_CONTAINERS=()
 FAILED_CONTAINERS=()
@@ -161,31 +155,6 @@ usage() {
     exit 1
 }
 
-collect_mds_env_args() {
-    DOCKER_ENV_ARGS=(
-        -e "MDS_BASE_DIR=/root/mavsdk_drone_show"
-        -e "MDS_INSTALL_DIR=/root/mavsdk_drone_show"
-        -e "MDS_REPO_ROOT=/root/mavsdk_drone_show"
-        -e "MDS_DEPLOYMENT_PROFILE_FILE=/root/mavsdk_drone_show/deployment/defaults.env"
-    )
-    DOCKER_SECRET_ARGS=()
-
-    local env_name
-    while IFS='=' read -r env_name _; do
-        case "$env_name" in
-            MDS_BASE_DIR|MDS_INSTALL_DIR|MDS_REPO_ROOT|MDS_DEPLOYMENT_PROFILE_FILE|MDS_HW_ID|MDS_GIT_AUTH_TOKEN_FILE|MDS_GIT_SSH_KEY_FILE|MDS_GCS_API_TOKEN_FILE|MDS_SITL_GCS_API_TOKEN_FILE)
-                continue
-                ;;
-        esac
-        DOCKER_ENV_ARGS+=(-e "$env_name")
-    done < <(env | sort | grep '^MDS_[A-Za-z0-9_]*=' || true)
-
-    prepare_git_auth_secret_args
-    prepare_git_ssh_secret_args
-    prepare_gcs_api_token_secret_args
-    DOCKER_ENV_ARGS+=(-e "MDS_SITL_USE_HOST_STARTUP_SCRIPT=${USE_HOST_STARTUP_SCRIPT}")
-}
-
 resolve_host_startup_script_mode() {
     local requested="${MDS_SITL_USE_HOST_STARTUP_SCRIPT:-}"
     local effective_git_sync="${MDS_SITL_GIT_SYNC:-true}"
@@ -205,57 +174,6 @@ resolve_host_startup_script_mode() {
     fi
 }
 
-prepare_git_auth_secret_args() {
-    local host_secret_file="${MDS_GIT_AUTH_TOKEN_FILE:-}"
-    local container_secret_file="/run/secrets/mds_git_auth_token"
-
-    if [[ -z "$host_secret_file" ]]; then
-        return 0
-    fi
-
-    if [[ ! -r "$host_secret_file" ]]; then
-        printf "Error: MDS_GIT_AUTH_TOKEN_FILE is not readable: %s\n" "$host_secret_file" >&2
-        exit 1
-    fi
-
-    DOCKER_SECRET_ARGS+=(-v "${host_secret_file}:${container_secret_file}:ro")
-    DOCKER_ENV_ARGS+=(-e "MDS_GIT_AUTH_TOKEN_FILE=${container_secret_file}")
-}
-
-prepare_git_ssh_secret_args() {
-    local host_secret_file="${MDS_GIT_SSH_KEY_FILE:-}"
-    local container_secret_file="/run/secrets/mds_git_ssh_key"
-
-    if [[ -z "$host_secret_file" ]]; then
-        return 0
-    fi
-
-    if [[ ! -r "$host_secret_file" ]]; then
-        printf "Error: MDS_GIT_SSH_KEY_FILE is not readable: %s\n" "$host_secret_file" >&2
-        exit 1
-    fi
-
-    DOCKER_SECRET_ARGS+=(-v "${host_secret_file}:${container_secret_file}:ro")
-    DOCKER_ENV_ARGS+=(-e "MDS_GIT_SSH_KEY_FILE=${container_secret_file}")
-}
-
-prepare_gcs_api_token_secret_args() {
-    local host_secret_file="${MDS_SITL_GCS_API_TOKEN_FILE:-${MDS_GCS_API_TOKEN_FILE:-}}"
-    local container_secret_file="/run/secrets/mds_gcs_api_token"
-
-    if [[ -z "$host_secret_file" ]]; then
-        return 0
-    fi
-
-    if [[ ! -r "$host_secret_file" ]]; then
-        printf "Error: SITL GCS API token file is not readable: %s\n" "$host_secret_file" >&2
-        exit 1
-    fi
-
-    DOCKER_SECRET_ARGS+=(-v "${host_secret_file}:${container_secret_file}:ro")
-    DOCKER_ENV_ARGS+=(-e "MDS_GCS_API_TOKEN_FILE=${container_secret_file}")
-}
-
 print_launcher_configuration() {
     echo "Launcher Configuration:"
     echo "  Docker Image   : ${TEMPLATE_IMAGE}"
@@ -268,28 +186,11 @@ print_launcher_configuration() {
     echo "  Startup Source : ${USE_HOST_STARTUP_SCRIPT_SOURCE}"
     echo "  Container Repo : /root/mavsdk_drone_show"
     echo "  Runtime Root   : ${HOST_RUNTIME_ROOT}"
-    echo "  Shared Traj    : ${SHARE_HOST_SWARM_TRAJECTORY}"
-    if [[ "${SHARE_HOST_SWARM_TRAJECTORY}" == "true" ]]; then
-        echo "  Traj Source    : ${HOST_SHARED_SWARM_TRAJECTORY_DIR}"
-        echo "  Traj Mount     : ${CONTAINER_SHARED_SWARM_TRAJECTORY_DIR}"
-    fi
     echo "  Restart Policy : ${DOCKER_RESTART_POLICY}"
     echo "  Wait For Ready : ${WAIT_FOR_READY}"
     echo "  Ready Timeout  : ${READY_TIMEOUT_SECONDS}s"
     echo "  Ready Poll     : ${READY_POLL_INTERVAL_SECONDS}s"
 
-    local forwarded_names=()
-    local env_name
-    for ((i=0; i<${#DOCKER_ENV_ARGS[@]}; i++)); do
-        if [[ "${DOCKER_ENV_ARGS[$i]}" == "-e" && $((i + 1)) -lt ${#DOCKER_ENV_ARGS[@]} ]]; then
-            env_name="${DOCKER_ENV_ARGS[$((i + 1))]%%=*}"
-            forwarded_names+=("$env_name")
-        fi
-    done
-
-    if [ ${#forwarded_names[@]} -gt 0 ]; then
-        echo "  Forwarded Env  : ${forwarded_names[*]}"
-    fi
 
     echo
 }
@@ -325,14 +226,6 @@ validate_launcher_configuration() {
         true|false) ;;
         *)
             printf "Error: MDS_SITL_GIT_SYNC_PREFLIGHT must be 'true' or 'false'.\n" >&2
-            exit 1
-            ;;
-    esac
-
-    case "$SHARE_HOST_SWARM_TRAJECTORY" in
-        true|false) ;;
-        *)
-            printf "Error: MDS_SITL_SHARE_SWARM_TRAJECTORY must be 'true' or 'false'.\n" >&2
             exit 1
             ;;
     esac
@@ -528,88 +421,41 @@ setup_docker_network() {
 # Function: create and configure a single Docker container instance
 create_instance() {
     local instance_num=$1
-    local drone_id=$((START_ID + instance_num -1))
+    local drone_id=$((START_ID + instance_num - 1))
     local container_name="drone-$drone_id"
-    local startup_script_container
-    local startup_bootstrap
-    local detached_command
-    local docker_run_args=()
+    local last_octet=$((START_IP + instance_num - 1))
+    local ip_address="${NETWORK_PREFIX}.${last_octet}"
+    local startup_script_container="$STARTUP_SCRIPT_IMAGE"
+    local host_python="python3"
+    local command
+    local owner_args=()
 
-    printf "\nCreating container '%s'...\n" "$container_name"
-
-    # Remove existing container if it exists
-    if docker ps -a --format '{{.Names}}' | grep -Eq "^${container_name}\$"; then
-        if [[ "$ADD_ONLY" == true ]]; then
-            printf "Container '%s' already exists. Refresh the simulator list and retry.\n" "$container_name" >&2
-            return 1
-        fi
-        printf "Container '%s' already exists. Removing it...\n" "$container_name"
-        docker rm -f "$container_name" >/dev/null 2>&1
-    fi
-
-    # Calculate IP address
-    last_octet=$((START_IP + instance_num -1))
-    IP_ADDRESS="${NETWORK_PREFIX}.${last_octet}"
-
-    # Check for reserved IP addresses
     if [[ "$last_octet" -eq 0 || "$last_octet" -eq 255 ]]; then
         printf "Error: Calculated IP address ends with reserved octet '%d'\n" "$last_octet" >&2
         return 1
     fi
-
-    startup_script_container="$STARTUP_SCRIPT_IMAGE"
-    docker_run_args=(
-        --name "$container_name"
-        --network "$DOCKER_NETWORK_NAME"
-        --ip "$IP_ADDRESS"
-        --restart "$DOCKER_RESTART_POLICY"
-        "${DOCKER_RESOURCE_ARGS[@]}"
-        -e "MDS_HW_ID=${drone_id}"
-        "${DOCKER_ENV_ARGS[@]}"
-        "${DOCKER_SECRET_ARGS[@]}"
-    )
-
-    if [[ "${SHARE_HOST_SWARM_TRAJECTORY}" == "true" ]]; then
-        mkdir -p "${HOST_SHARED_SWARM_TRAJECTORY_DIR}"
-        docker_run_args+=(
-            -e "MDS_SITL_SHARED_SWARM_TRAJECTORY_DIR=${CONTAINER_SHARED_SWARM_TRAJECTORY_DIR}"
-            -v "${HOST_SHARED_SWARM_TRAJECTORY_DIR}:${CONTAINER_SHARED_SWARM_TRAJECTORY_DIR}:ro"
-        )
+    if [[ -x "$REPO_ROOT/venv/bin/python" ]]; then
+        host_python="$REPO_ROOT/venv/bin/python"
     fi
-
-    if [[ "${USE_HOST_STARTUP_SCRIPT}" == "true" ]]; then
+    if [[ "$USE_HOST_STARTUP_SCRIPT" == true ]]; then
         startup_script_container="$STARTUP_SCRIPT_CONTAINER"
-        docker_run_args+=(-v "${STARTUP_SCRIPT_HOST}:${STARTUP_SCRIPT_CONTAINER}:ro")
-        docker_run_args+=(-v "${REPO_ROOT}/tools/git_token_askpass.sh:/tmp/git_token_askpass.sh:ro")
+        owner_args+=(--host-startup-script)
     fi
-
-    startup_bootstrap="mkdir -p '$RUNTIME_CONTAINER_DIR/logs' && exec bash '$startup_script_container'"
-    detached_command="${startup_bootstrap} >> '$STARTUP_LOG_CONTAINER' 2>&1"
-
-    # If verbose mode is enabled, run attached mode for debugging purposes
-    if $VERBOSE; then
-        printf "\nVerbose mode is enabled. Running container '%s' in attached mode for debugging.\n" "$container_name"
-        printf "To exit the attached mode, press CTRL+C.\n"
-        if [[ -t 0 && -t 1 ]]; then
-            docker run "${docker_run_args[@]}" -it "$TEMPLATE_IMAGE" bash -lc "${startup_bootstrap} --verbose"
-        else
-            printf "No interactive TTY detected. Falling back to non-TTY verbose mode.\n"
-            docker run "${docker_run_args[@]}" -i "$TEMPLATE_IMAGE" bash -lc "${startup_bootstrap} --verbose"
-        fi
-        return 0
+    command="mkdir -p \"\${MDS_DATA_ROOT}/sitl/logs\" && exec bash \"$startup_script_container\""
+    if [[ "$VERBOSE" == true ]]; then
+        command+=" --verbose"
+        owner_args+=(--verbose)
+    else
+        command+=" >> \"\${MDS_DATA_ROOT}/sitl/logs/startup_sitl.log\" 2>&1"
     fi
-
-    # Run the startup SITL script as the container's main process so restart
-    # semantics remain correct after host reboots or docker restarts.
-    printf "Starting container '%s' with startup_sitl.sh as PID 1...\n" "$container_name"
-    if ! docker run "${docker_run_args[@]}" -d "$TEMPLATE_IMAGE" bash -lc "$detached_command" >/dev/null; then
-        printf "Error: Failed to start container '%s'\n" "$container_name" >&2
-        return 1
+    if [[ "$ADD_ONLY" != true ]]; then
+        owner_args+=(--replace)
     fi
-
-    printf "Container '%s' started successfully with IP '%s'.\n" "$container_name" "$IP_ADDRESS"
-
-    printf "Instance '%s' launched. Awaiting readiness verification.\n" "$container_name"
+    printf "\nPreparing '%s'...\n" "$container_name"
+    "$host_python" "$REPO_ROOT/tools/create_sitl_instance.py" \
+        --hw-id "$drone_id" --runtime-root "$HOST_RUNTIME_ROOT" \
+        --image "$TEMPLATE_IMAGE" --network "$DOCKER_NETWORK_NAME" --ip "$ip_address" \
+        --restart-policy "$DOCKER_RESTART_POLICY" --command "$command" "${owner_args[@]}" || return $?
     CREATED_CONTAINERS+=("$container_name")
 }
 
@@ -744,7 +590,6 @@ main() {
     validate_launcher_configuration
     sitl_configure_resource_limits
 
-    collect_mds_env_args
     print_launcher_configuration
     print_scale_guidance "$num_instances"
     run_git_access_preflight
@@ -829,11 +674,9 @@ EOF
 
     printf "Then point your remote GCS/QGC workflow at UDP port 24550 as documented in the routing guide.\n"
 
-    # Provide cleanup command to remove all drone containers
-    echo
-    printf "To remove all created containers, execute the following command:\n"
-    printf "  docker rm -f \$(docker ps -a --filter 'name=drone-' --format '{{.Names}}')\n"
-    echo
+    printf "Manage these simulators in Dashboard → SITL Control.\n"
+    printf "Stop keeps the container; Remove keeps its saved identity and data.\n"
+
 }
 
 # Ensure the startup script exists when host override mode is enabled

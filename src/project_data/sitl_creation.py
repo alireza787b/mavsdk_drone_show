@@ -31,6 +31,14 @@ _HOST_OVERRIDES = {'MDS_SWARM_RUNTIME_ASSIGNMENT_PATH', 'MDS_PX4_PARAMETER_METAD
 _LAUNCH_FOLDER = re.compile(r'launch-[0-9a-f]{32}')
 
 
+class ReplacementRequired(ValueError):
+    """The caller must explicitly authorize this exact existing replacement scope."""
+
+    def __init__(self, expected_id, message):
+        super().__init__(message)
+        self.expected_id = expected_id
+
+
 def _write_json(path, value):
     with NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as staged:
         try:
@@ -170,7 +178,7 @@ def _observed_launch(client, target, setup, slot, slot_dir, readonly_sources):
     return folder, binding
 
 
-def _finish_creation(client, target, setup, slot, slot_dir, readonly_sources):
+def _finish_creation(client, target, setup, slot, slot_dir, readonly_sources, report_progress):
     attempt = setup['launch']
     folder, binding = _observed_launch(client, target, setup, slot, slot_dir, readonly_sources)
     if attempt['phase'] == 'creating':
@@ -190,6 +198,7 @@ def _finish_creation(client, target, setup, slot, slot_dir, readonly_sources):
             raise ValueError('The outcome of managed simulator startup remains unresolved')
         attempt['phase'] = 'starting'
         _write_json(slot_dir / _SETUP, setup)
+        report_progress('Starting')
         target.start()
         target = client.containers.get(target.id)
         _observed_launch(client, target, setup, slot, slot_dir, readonly_sources)
@@ -197,13 +206,15 @@ def _finish_creation(client, target, setup, slot, slot_dir, readonly_sources):
         raise ValueError('The outcome of managed simulator startup remains unresolved')
     attempt['phase'] = 'started'
     _write_json(slot_dir / _SETUP, setup)
+    report_progress('Running')
     return target
 
 
 def create_managed_slot(client, *, runtime_root, hw_id, code_root, image, create_kwargs,
-                        replace_id=None, readonly_sources=()):
+                        replace_id=None, readonly_sources=(), progress=None):
     """Create and start one prepared slot. Only the exact prior ID can be replaced."""
     root, code = Path(runtime_root), Path(code_root).resolve()
+    report_progress = progress or (lambda _stage: None)
     options, mounts, policy = _options(create_kwargs, hw_id, readonly_sources)
     name = options.get('name')
     if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]+', name):
@@ -237,6 +248,9 @@ def create_managed_slot(client, *, runtime_root, hw_id, code_root, image, create
             if existing is None or attempt['image'] != pinned or attempt['policy'] != policy:
                 raise ValueError('The outcome of managed simulator creation remains unresolved')
             if replace_id != attempt.get('replace_id'):
+                if replace_id is None:
+                    raise ReplacementRequired(attempt['replace_id'],
+                                              'Resolve the pending managed simulator creation before replacing it')
                 raise ValueError('Resolve the pending managed simulator creation before replacing it')
             if attempt['request_sha256'] != request_sha256:
                 raise ValueError('The pending simulator creation has different inputs; review the original attempt')
@@ -245,15 +259,16 @@ def create_managed_slot(client, *, runtime_root, hw_id, code_root, image, create
                 if candidate is None or candidate.id != existing.id:
                     raise ValueError('The outcome of managed simulator creation remains unresolved')
                 existing = candidate
-            return _finish_creation(client, existing, setup, slot, slot_dir, readonly_sources)
+            return _finish_creation(client, existing, setup, slot, slot_dir, readonly_sources, report_progress)
 
         if existing is not None:
             if _managed_labels(existing.attrs) is None or attempt is None:
                 raise ValueError('The existing simulator requires stopped conversion')
             if replace_id is None:
-                raise ValueError('A simulator already exists at this slot')
+                raise ReplacementRequired(existing.id, 'A simulator already exists at this slot')
             if existing.id != replace_id or attempt['container_id'] != replace_id:
                 raise ValueError('Replacement requires the exact prior managed simulator ID')
+            report_progress('Replacing')
             managed_slot_action_locked(client, existing, 'remove', slot=slot, slot_dir=slot_dir,
                                        readonly_sources=readonly_sources)
         elif replace_id is not None and (attempt is None or attempt['container_id'] != replace_id):
@@ -262,12 +277,14 @@ def create_managed_slot(client, *, runtime_root, hw_id, code_root, image, create
             raise ValueError('The exact prior managed simulator still exists')
 
         if setup['state'] == 'pending':
+            report_progress('Preparing')
             report = _worker(client, pinned, base, slot, ['--fresh'], mounts)
             if not isinstance(report, dict) or report.get('status') != 'prepared':
                 raise ValueError('The new managed simulator storage was not prepared')
             setup['state'] = 'prepared'
             _write_json(slot_dir / _SETUP, setup)
         else:
+            report_progress('Checking saved state for')
             report = _worker(client, pinned, base, slot, ['--native-run-status'], mounts)
             run = report.get('run') if isinstance(report, dict) and report.get('status') == 'native_run' else None
             if not isinstance(run, dict) or run.get('state') != 'clean':
@@ -278,6 +295,7 @@ def create_managed_slot(client, *, runtime_root, hw_id, code_root, image, create
         setup['launch'] = dict(folder=folder.name, image=pinned, policy=policy, phase='creating',
                                container_id=None, replace_id=replace_id, request_sha256=request_sha256)
         _write_json(slot_dir / _SETUP, setup)
+        report_progress('Creating')
         target = client.containers.create(image=pinned, **options,
                     mounts=[*mounts, Mount(_LAUNCH_MOUNT, str(folder), type='bind', read_only=True)])
-        return _finish_creation(client, target, setup, slot, slot_dir, readonly_sources)
+        return _finish_creation(client, target, setup, slot, slot_dir, readonly_sources, report_progress)

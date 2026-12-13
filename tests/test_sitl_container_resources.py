@@ -55,7 +55,9 @@ def test_launcher_checks_limits_before_network_or_container_changes():
     main = source.split("main() {", 1)[1]
     assert main.index("sitl_configure_resource_limits") < main.index("setup_docker_network")
     assert main.index("sitl_configure_resource_limits") < main.index('create_instance "$i"')
-    assert '"${DOCKER_RESOURCE_ARGS[@]}"' in source
+    helper = HELPER.read_text()
+    assert 'tools/sitl_resource_limits.py' in helper
+    assert 'create_sitl_instance.py' in source
 
 
 def test_image_build_budget_is_separate_from_runtime_budget():
