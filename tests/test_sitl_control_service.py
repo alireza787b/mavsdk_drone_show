@@ -480,6 +480,20 @@ def test_get_instance_logs_rejects_unknown_container(tmp_path):
         service.get_instance_logs("drone-9")
 
 
+def test_stopped_managed_instance_reports_actual_startup_failure(tmp_path):
+    from tests.test_sitl_log_tail import Container, MANAGED, regular
+    image = _FakeImage('sha256:official', ['mavsdk-drone-show-sitl:latest'])
+    drone = _FakeContainer(name='drone-1', image=image, status='exited', logs='',
+        env={'MDS_DATA_ROOT': '/var/lib/private-slot',
+             'MDS_CONTAINER_LAUNCH_FILE': '/run/mds-container/launch.json'})
+    archived = Container({MANAGED: regular(b'boot\nfailed before telemetry\n')})
+    drone.get_archive = archived.get_archive
+    service = _make_service(tmp_path, containers=[drone], images=[image])
+    response = service.get_instance_logs('drone-1', tail_lines=1)
+    assert response.source == 'startup_sitl.log'
+    assert response.lines == ['failed before telemetry']
+
+
 def test_restart_instance_operation_completes_immediately_with_test_runner(tmp_path, monkeypatch):
     monkeypatch.setenv("MDS_SITL_OPERATION_MONITOR_TIMEOUT_SEC", "123")
     image = _FakeImage(

@@ -13,19 +13,18 @@ from docker.types import Mount
 
 from src.project_data.container_boundary import _require_exited
 from src.project_data.container_host import launch_binding, stopped_evidence
+from src.project_data.sitl_setup import _FULL_ID, _IMAGE_ID, _POLICIES, _SETUP, read_setup, write_json
 from src.project_data.sitl_slot import _directory, prepare_slot
 
 
 _VERSION = 'io.mds.sitl.slot-version'
 _HW_ID = 'io.mds.sitl.hw-id'
 _RESTART = 'io.mds.sitl.restart-policy'
-_POLICIES = {'no', 'always', 'unless-stopped', 'on-failure'}
-_FULL_ID = re.compile(r'[a-f0-9]{64}')
-_IMAGE_ID = re.compile(r'sha256:[a-f0-9]{64}')
 _LAUNCH_MOUNT = '/run/mds-container'
 _PROOF_MOUNT = '/run/mds-proof'
 _IDENTITY = '/etc/mds/node_identity.json'
 _NO_POLICY = {'Name': 'no'}
+_ZERO_TIME = '0001-01-01T00:00:00Z'
 
 
 def _managed_labels(attrs):
@@ -86,17 +85,41 @@ def _host_launch_file(directory):
         raise ValueError('Cannot read the host launch binding for this managed simulator') from exc
 
 
-def _verify_target(target, cid, labels, engine, slot, readonly_sources):
+def _verify_target(target, cid, labels, engine, slot, readonly_sources, readonly_mounts):
     attrs = target.attrs
     if target.id != cid or attrs.get('Id') != cid or _managed_labels(attrs) != labels:
         raise ValueError('The exact managed simulator or slot labels changed')
     if attrs.get('HostConfig', {}).get('AutoRemove') is not False:
         raise ValueError('Managed simulators require auto-removal disabled')
-    binding = launch_binding(attrs, engine, slot, readonly_sources=readonly_sources)
+    binding = launch_binding(attrs, engine, slot, readonly_sources=readonly_sources, readonly_mounts=readonly_mounts)
     launch = next(mount for mount in attrs['Mounts'] if mount['Destination'] == _LAUNCH_MOUNT)
     record = _host_launch_file(launch['Source'])
     if not isinstance(record, dict) or type(record.get('version')) is not int or record != binding:
         raise ValueError('The stored host launch binding does not match the exact managed simulator')
+
+
+def _target_setup(target, engine, slot, slot_dir, policy):
+    setup = read_setup(slot_dir, dict(version=1, node_uuid=slot['identity']['node_uuid'], engine_id=engine),
+                       allow_missing=True)
+    if setup is not None:
+        launch = setup['launch']
+        attrs = target.attrs
+        folder = next((row.get('Source') for row in attrs.get('Mounts') or []
+                       if row.get('Destination') == _LAUNCH_MOUNT), None)
+        if (launch is None or launch.get('container_id') != target.id or attrs.get('Name') != f"/{setup['name']}"
+                or launch['policy'] != policy or attrs.get('Image') != launch['image']
+                or folder != str(slot_dir / launch['folder'])):
+            raise ValueError('The host setup receipt does not match the exact managed simulator')
+    return setup
+
+
+def _require_stopped(state, never_started):
+    if not never_started:
+        _require_exited(state)
+    elif (state.get('Status') != 'created' or type(state.get('Pid')) is not int or state['Pid'] != 0
+          or any(state.get(key) is not False for key in ('Running', 'Restarting', 'Paused', 'Dead'))
+          or any(state.get(key) != _ZERO_TIME for key in ('StartedAt', 'FinishedAt'))):
+        raise ValueError('Docker could not confirm the exact simulator never started')
 
 
 def _base_dir(attrs):
@@ -112,6 +135,7 @@ def _base_dir(attrs):
 
 
 def _worker(client, image, base, slot, args, mounts, proof_dir=None):
+    mounts = [mount for mount in mounts if mount['Target'] in (_IDENTITY, slot['data_root'], str(base))]
     if proof_dir is not None:
         mounts = [*mounts, Mount(_PROOF_MOUNT, str(proof_dir), type='bind', read_only=True)]
     worker = client.containers.create(
@@ -167,7 +191,10 @@ def managed_slot_action_locked(client, container, action, *, slot, slot_dir, rea
     report = progress or (lambda _stage: None)
     target = client.containers.get(cid)
     engine = client.info()['ID']
-    _verify_target(target, cid, labels, engine, slot, readonly_sources)
+    setup = _target_setup(target, engine, slot, slot_dir, policy)
+    launch = setup['launch'] if setup is not None else None
+    readonly_mounts = launch.get('readonly_mounts') if launch is not None else None
+    _verify_target(target, cid, labels, engine, slot, readonly_sources, readonly_mounts)
     image = target.attrs.get('Image')
     if not isinstance(image, str) or not _IMAGE_ID.fullmatch(image):
         raise ValueError('The managed simulator has no pinned maintenance image')
@@ -182,9 +209,11 @@ def managed_slot_action_locked(client, container, action, *, slot, slot_dir, rea
     if target.wait(condition='not-running', timeout=20).get('Error'):
         raise ValueError('Docker could not confirm the managed simulator stopped')
     target.reload()
-    _verify_target(target, cid, labels, client.info()['ID'], slot, readonly_sources)
-    state = target.attrs.get('State')
-    _require_exited(state)
+    _verify_target(target, cid, labels, client.info()['ID'], slot, readonly_sources, readonly_mounts)
+    state = target.attrs.get('State') or {}
+    never_started = (action == 'remove' and launch is not None and launch['phase'] in ('bound', 'starting', 'retired')
+                     and state.get('Status') == 'created')
+    _require_stopped(state, never_started)
     finished_at = state['FinishedAt']
     policy_after_stop = target.attrs['HostConfig'].get('RestartPolicy') or {}
     if policy_after_stop.get('Name') not in ('', 'no'):
@@ -196,9 +225,12 @@ def managed_slot_action_locked(client, container, action, *, slot, slot_dir, rea
     if not isinstance(run, dict) or run.get('state') not in ('active', 'clean'):
         raise ValueError('The stopped simulator returned no native run status')
     if run['state'] == 'active':
+        if never_started:
+            raise ValueError('A simulator that never started cannot retire an active native generation')
         report('Releasing previous run for')
         generation = run.get('generation')
-        proof = stopped_evidence(target.attrs, engine, slot, generation, readonly_sources=readonly_sources)
+        proof = stopped_evidence(target.attrs, engine, slot, generation, readonly_sources=readonly_sources,
+                                 readonly_mounts=readonly_mounts)
         with TemporaryDirectory(prefix='.stop-proof-', dir=slot_dir) as temporary:
             proof_dir = Path(temporary)
             (proof_dir / 'stopped.json').write_text(json.dumps(proof))
@@ -209,9 +241,9 @@ def managed_slot_action_locked(client, container, action, *, slot, slot_dir, rea
             raise ValueError('The exact stopped simulator generation was not retired')
 
     target.reload()
-    _verify_target(target, cid, labels, client.info()['ID'], slot, readonly_sources)
-    state = target.attrs.get('State')
-    _require_exited(state)
+    _verify_target(target, cid, labels, client.info()['ID'], slot, readonly_sources, readonly_mounts)
+    state = target.attrs.get('State') or {}
+    _require_stopped(state, never_started)
     final_restart = target.attrs['HostConfig'].get('RestartPolicy') or {}
     if state['FinishedAt'] != finished_at or final_restart.get('Name') not in ('', 'no'):
         raise ValueError('The managed simulator changed after stopped verification')
@@ -220,6 +252,9 @@ def managed_slot_action_locked(client, container, action, *, slot, slot_dir, rea
         target.update(restart_policy={'Name': policy})
         target.start()
     elif action == 'remove':
+        if launch is not None:
+            launch['phase'] = 'retired'
+            write_json(slot_dir / _SETUP, setup)
         report('Removing')
         target.remove(force=False)
     return True

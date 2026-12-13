@@ -715,6 +715,26 @@ the canonical shell and SITL Control create path now call this owner through
 `tools/create_sitl_instance.py`. Live normal startup/default activation remain
 unqualified until the matching image, enrollment and spawn inputs pass acceptance.
 
+A confirmed Engine invalid-create rejection with no observed container releases
+only that rejected intent for an explicit corrected retry. Uncertain transport
+outcomes retain their existing receipt. Verified removal records the exact
+retired ID before calling Docker, so a lost removal response can be reconciled
+without resetting identity or command history. A never-started container also
+requires zero Docker start history and a clean verified ledger. A changed or
+unretired predecessor cannot authorize recreation.
+
+Each new receipt records its approved read-only source/destination pairs.
+Maintenance verifies the predecessor against that original approval, then
+validates successor mounts independently. Its worker omits simulator-only Git
+and API secret mounts, so a removed credential file does not prevent cleanup.
+Existing older receipts continue to require explicit caller mount approval.
+
+SITL Control and shell failure diagnostics share a bounded archive reader for
+the actual managed startup log, including after exit when execution is no
+longer possible. Legacy checkout component logs remain a fallback. The reader
+returns a bounded text tail, rejects links and unexpected archive members, and
+never extracts archive paths.
+
 The same stopped maintenance CLI exposes `--native-run-status --stopped` to
 read the verified generation under the existing installation lock. It does not
 prepare or clear history. Host lifecycle automation uses that storage-UID read

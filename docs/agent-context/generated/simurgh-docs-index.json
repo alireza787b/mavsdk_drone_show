@@ -4503,7 +4503,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
-      "content_hash": "c0277cc6fba7e0e6165fd4abd6c9af8e8dba6f9a995785b33dc7ffeb16dd9bf8",
+      "content_hash": "dd9b76e188cb8bc1e62a8bb6dd50db868af0f4de33db1b6f98cce154309e745b",
       "heading": "Optional: Override Docker SITL Runtime Defaults",
       "id": "mds.advanced_sitl:010-01-optional-override-docker-sitl-runtime-defaults",
       "links": [],
@@ -4516,7 +4516,7 @@
         "sitl",
         "simulation"
       ],
-      "text": "### Optional: Override Docker SITL Runtime Defaults\n\n`create_dockers.sh` forwards all host `MDS_*` variables into each container, so you can tune the active headless PX4 Gazebo Harmonic launcher without editing the image.\n\n```bash",
+      "text": "### Optional: Override Docker SITL Runtime Defaults\n\n`create_dockers.sh` forwards registered node/deployment settings and supported launch controls through the shared Docker SDK builder. Station databases, browser access settings and host identity/data paths stay on the GCS. Each simulator owns its persistent UUID and external data directory. Use an image built from the matching MDS candidate; the managed launcher requires its companion data CLI.\n\n```bash",
       "title": "Advanced SITL guide"
     },
     {
@@ -4560,7 +4560,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
-      "content_hash": "5c6fd8544bff5d96722d35e3e8f095ada3d37a780d66eca2a2e571c23dacaf07",
+      "content_hash": "1a5e81586be9b1a56048b559d7d619b070d3a40d371e17489b207b68a6aaac2b",
       "heading": "mutable git-sync -> host override, pinned image -> image-baked script.",
       "id": "mds.advanced_sitl:013-01-mutable-git-sync-host-override-pinned-image-image-baked-script",
       "links": [],
@@ -4573,7 +4573,7 @@
         "sitl",
         "simulation"
       ],
-      "text": "# mutable git-sync -> host override, pinned image -> image-baked script.\nexport MDS_SITL_SHARE_SWARM_TRAJECTORY=true\nexport MDS_SITL_KEEP_ARM_TOOLCHAIN=false",
+      "text": "# mutable git-sync -> host override, pinned image -> image-baked script.\nexport MDS_SITL_KEEP_ARM_TOOLCHAIN=false",
       "title": "Advanced SITL guide"
     },
     {
@@ -4636,7 +4636,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
-      "content_hash": "5aa0d9d122075b2b8b3e6d70f3bd5427e227fa6ba136280bda8407f8177d241b",
+      "content_hash": "01d192d16d0dbb2e723fbaafca291a19b95514e2217f53336b22185c2b0b8e0d",
       "heading": "Optional debugging / routing controls",
       "id": "mds.advanced_sitl:014-04-optional-debugging-routing-controls",
       "links": [],
@@ -4649,13 +4649,13 @@
         "sitl",
         "simulation"
       ],
-      "text": "records the checkout commit, binary hash and actual submodule evidence. An empty submodule status file is not proof of valid submodule provenance; older flattened baselines without gitlinks are explicitly marked unavailable.\n- Release image prep removes the PX4 ARM firmware toolchain by default because normal SITL runtime does not need it. If your custom image intentionally needs that toolchain, export `MDS_SITL_KEEP_ARM_TOOLCHAIN=true` before rebuilding.\n- `create_dockers.sh` now waits for PX4, `mavlink-routerd`, and `coordinator.py` to be alive before it reports success. `startup_sitl.sh` runs as the container main process, and startup-wrapper logs are written to `logs/startup_sitl.log` inside each container.\n- `create_dockers.sh` now chooses the startup script source based on rollout mode. Mutable latest-on-boot runs (`MDS_SITL_GIT_SYNC=true`) default to the host-mounted current `startup_sitl.sh` so the bootstrap path matches the live repo under test. Pinned validated-image runs (`MDS_SITL_GIT_SYNC=false`) stay on the image-baked script for reproducibility. Override that explicitly with `MDS_SITL_USE_HOST_STARTUP_SCRIPT=true|false` only when you intentionally want the non-default behavior.\n- `MDS_SITL_SHARE_SWARM_TRAJECTORY=true` now bind-mounts the host `shapes_sitl/swarm_trajectory/` workspace into each container through a dedicated runtime path. That keeps local Swarm Trajectory processing and same-host SITL execution consistent without making the container repo dirty.\n- This shared workspace is intentionally SITL-only. Real drones and remote repos still rely on the normal git commit / push / sync workflow for mission-artifact propagation.\n- Docker SITL containers now use Docker restart policy `unless-stopped` by default. Override it with `MDS_SITL_DOCKER_RESTART_POLICY` only if you intentionally want different lifecycle behavior.\n- For large validated fleets, prefer a rebuilt image plus `MDS_SITL_GIT_SYNC=false` and usually `MDS_SITL_REQUIREMENTS_SYNC=false`. Mutable latest-on-boot sync is useful, but it scales poorly when 100+ containers all fetch from GitHub or re-sync Python dependencies at once.\n- Running `HEADLESS=1 make px4_sitl gz_x500` manually",
+      "text": "records the checkout commit, binary hash and actual submodule evidence. An empty submodule status file is not proof of valid submodule provenance; older flattened baselines without gitlinks are explicitly marked unavailable.\n- Release image prep removes the PX4 ARM firmware toolchain by default because normal SITL runtime does not need it. If your custom image intentionally needs that toolchain, export `MDS_SITL_KEEP_ARM_TOOLCHAIN=true` before rebuilding.\n- `create_dockers.sh` now waits for PX4, `mavlink-routerd`, and the installed companion entry to be alive before it reports success. `startup_sitl.sh` runs as the container main process, and startup-wrapper logs are written to `logs/startup_sitl.log` inside each container.\n- `create_dockers.sh` now chooses the startup script source based on rollout mode. Mutable latest-on-boot runs (`MDS_SITL_GIT_SYNC=true`) default to the host-mounted current `startup_sitl.sh` so the bootstrap path matches the live repo under test. Pinned validated-image runs (`MDS_SITL_GIT_SYNC=false`) stay on the image-baked script for reproducibility. Override that explicitly with `MDS_SITL_USE_HOST_STARTUP_SCRIPT=true|false` only when you intentionally want the non-default behavior.\n- New managed simulators receive selected mission assets through the instance data owner. They do not mount a trajectory workspace from the software checkout. Existing legacy shared mounts retain their separate conversion requirement.\n- This shared workspace is intentionally SITL-only. Real drones and remote repos still rely on the normal git commit / push / sync workflow for mission-artifact propagation.\n- Docker SITL containers now use Docker restart policy `unless-stopped` by default. Override it with `MDS_SITL_DOCKER_RESTART_POLICY` only if you intentionally want different lifecycle behavior.\n- For large validated fleets, prefer a rebuilt image plus `MDS_SITL_GIT_SYNC=false` and usually `MDS_SITL_REQUIREMENTS_SYNC=false`. Mutable latest-on-boot sync is useful, but it scales poorly when 100+ containers all fetch from GitHub or re-sync Python dependencies at once.\n- Running `HEADLESS=1 make px4_sitl gz_x500` manually inside the container is useful for raw",
       "title": "Advanced SITL guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
-      "content_hash": "92eb4bdd18685228606b5020b948aead257a48590afe1147976d4a6481917f25",
+      "content_hash": "fcddd040f7cf6054c10514715a64a340b402018a72b385a7d101f93e2dfe7d6b",
       "heading": "Optional debugging / routing controls",
       "id": "mds.advanced_sitl:014-05-optional-debugging-routing-controls",
       "links": [],
@@ -4668,7 +4668,7 @@
         "sitl",
         "simulation"
       ],
-      "text": "usually `MDS_SITL_REQUIREMENTS_SYNC=false`. Mutable latest-on-boot sync is useful, but it scales poorly when 100+ containers all fetch from GitHub or re-sync Python dependencies at once.\n- Running `HEADLESS=1 make px4_sitl gz_x500` manually inside the container is useful for raw PX4 debugging, but it bypasses `startup_sitl.sh`, so it will not apply the MDS `PX4_PARAM_*` overrides or `mavsdk_server` provisioning checks.\n- The current stock SITL image does not auto-start `mavlink2rest`. The router still forwards MAVLink to `127.0.0.1:14569` for optional custom use, but `http://DRONE_IP:8088` should not be assumed in the default workflow.",
+      "text": "se`. Mutable latest-on-boot sync is useful, but it scales poorly when 100+ containers all fetch from GitHub or re-sync Python dependencies at once.\n- Running `HEADLESS=1 make px4_sitl gz_x500` manually inside the container is useful for raw PX4 debugging, but it bypasses `startup_sitl.sh`, so it will not apply the MDS `PX4_PARAM_*` overrides or `mavsdk_server` provisioning checks.\n- The current stock SITL image does not auto-start `mavlink2rest`. The router still forwards MAVLink to `127.0.0.1:14569` for optional custom use, but `http://DRONE_IP:8088` should not be assumed in the default workflow.",
       "title": "Advanced SITL guide"
     },
     {
@@ -6456,7 +6456,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.sitl_comprehensive/markdown",
-      "content_hash": "e64598969369329a33d3e46467c0707bdedbf2b045971256c0dfa0d52fbdf029",
+      "content_hash": "a2ebac0ac42815409522dfc1b000738a816939a44b7369681a304ee0eb7efc24",
       "heading": "Run Drone Instances",
       "id": "mds.sitl_comprehensive:029-01-run-drone-instances",
       "links": [],
@@ -6469,13 +6469,13 @@
         "sitl",
         "simulation"
       ],
-      "text": "### Run Drone Instances\n\n1. **SSH into Your Server:**\n\nOpen a terminal and connect to your server via SSH:\n\n```bash\n ssh root@Your_Server_IP\n ```\n\n2. **Navigate to the Repository Directory:**\n\nOnce connected, navigate to the project directory:\n\n```bash\n cd ~/mavsdk_drone_show\n ```\n\n3. **Create Drone Instances:**\n\nIf the GCS is already running, prefer the typed SITL lifecycle path:\n\n```bash\n python3 tools/sitl_control_client.py reconcile \\\n --base-url http://127.0.0.1:5030 \\\n --repo-root ~/mavsdk_drone_show \\\n --drone-ids 1 2\n ```\n\nIf this is the first cold start and GCS is not up yet, use the canonical shell launcher. Replace `<number_of_instances>` with the number of drones you wish to deploy.\n\n```bash\n bash multiple_sitl/create_dockers.sh <number_of_instances>\n ```\n\n**Example cold-start shell path:** To create **2** drone instances:\n\n```bash\n bash multiple_sitl/create_dockers.sh 2\n ```\n\n**Explanation:** The shell launcher `create_dockers.sh` remains the canonical cold-start path. It initializes Docker containers representing your simulated drones. Each container forwards the active `MDS_*` runtime variables, injects the canonical `MDS_HW_ID` for that slot, and chooses the startup script source based on rollout mode. Mutable latest-on-boot runs (`MDS_SITL_GIT_SYNC=true`) now default to the host-mounted current `startup_sitl.sh` so the bootstrap path matches the live repo under test. Pinned validated-image runs (`MDS_SITL_GIT_SYNC=false`) stay on the image-baked script for reproducibility. That startup path can hard-reset the MDS repo to the latest configured branch, re-sync the Python venv only if `requirements.txt` changed, verify the baked `mavsdk_server` binary, start headless PX4 `gz_x500`, apply any SITL PX4 parameter overrides via launch-time `PX4_PARAM_*` environment variables, validate PX4 startup, and bring up MAVLink routing plus `coordinator.py`. Override the script source explicitly with `MDS_SITL_USE_HOST_STARTUP_SCRIPT=true|false` only when you intentionally want the non-default behavior.\n\n> **Hints:** For debugging purposes, use the `--verbose` flag to create a single drone and view detailed logs.",
+      "text": "### Run Drone Instances\n\n1. **SSH into Your Server:**\n\nOpen a terminal and connect to your server via SSH:\n\n```bash\n ssh root@Your_Server_IP\n ```\n\n2. **Navigate to the Repository Directory:**\n\nOnce connected, navigate to the project directory:\n\n```bash\n cd ~/mavsdk_drone_show\n ```\n\n3. **Create Drone Instances:**\n\nIf the GCS is already running, prefer the typed SITL lifecycle path:\n\n```bash\n python3 tools/sitl_control_client.py reconcile \\\n --base-url http://127.0.0.1:5030 \\\n --repo-root ~/mavsdk_drone_show \\\n --drone-ids 1 2\n ```\n\nIf this is the first cold start and GCS is not up yet, use the canonical shell launcher. Replace `<number_of_instances>` with the number of drones you wish to deploy.\n\n```bash\n bash multiple_sitl/create_dockers.sh <number_of_instances>\n ```\n\n**Example cold-start shell path:** To create **2** drone instances:\n\n```bash\n bash multiple_sitl/create_dockers.sh 2\n ```",
       "title": "SITL comprehensive guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.sitl_comprehensive/markdown",
-      "content_hash": "7f56a6ff26218a33f17e572de8b00d87eab0d8526b36de04d09056e84da58f4b",
+      "content_hash": "9d23590edfed44269dc67dcfb37908f0f37795d02b7d0e4e093ff632e84ec232",
       "heading": "Run Drone Instances",
       "id": "mds.sitl_comprehensive:029-02-run-drone-instances",
       "links": [],
@@ -6488,7 +6488,7 @@
         "sitl",
         "simulation"
       ],
-      "text": "```bash\n sudo bash multiple_sitl/create_dockers.sh 1 --verbose\n ```",
+      "text": "**Explanation:** The shell launcher `create_dockers.sh` remains the canonical cold-start path. It initializes Docker containers representing your simulated drones. Each managed simulator has a persistent slot UUID and external data directory. The shared SDK builder forwards node/deployment settings and supported launch controls, supplies its own identity/data bindings, and keeps GCS-only settings on the station. A matching candidate image with the companion data CLI is required; normal image/enrollment/flight qualification remains open in the local modernization candidate. Mutable latest-on-boot runs (`MDS_SITL_GIT_SYNC=true`) now default to the host-mounted current `startup_sitl.sh` so the bootstrap path matches the live repo under test. Pinned validated-image runs (`MDS_SITL_GIT_SYNC=false`) stay on the image-baked script for reproducibility. That startup path can hard-reset the MDS repo to the latest configured branch, re-sync the Python venv only if `requirements.txt` changed, verify the baked `mavsdk_server` binary, start headless PX4 `gz_x500`, apply any SITL PX4 parameter overrides via launch-time `PX4_PARAM_*` environment variables, validate PX4 startup, and bring up MAVLink routing plus the installed companion entry. Process readiness remains separate from accepted configuration and vehicle readiness. Override the script source explicitly with `MDS_SITL_USE_HOST_STARTUP_SCRIPT=true|false` only when you intentionally want the non-default behavior.\n\n> **Hints:** For debugging purposes, use the `--verbose` flag to create a single drone and view detailed logs.\n\n```bash\n sudo bash multiple_sitl/create_dockers.sh 1 --verbose\n ```",
       "title": "SITL comprehensive guide"
     },
     {
@@ -18942,7 +18942,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
       "chunk_count": 78,
-      "content_hash": "177c5d1bee68f43f88974e7c2409b4fd0054ceefbc1ce951f82ac3b6bcb275eb",
+      "content_hash": "f7514e93166421a8a55bb27dd9d87d7a9c60e338a0c5a0bc1b3195eebef7ae60",
       "id": "mds.advanced_sitl",
       "mime_type": "text/markdown",
       "path": "docs/guides/advanced-sitl.md",
@@ -18958,7 +18958,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.sitl_comprehensive/markdown",
       "chunk_count": 56,
-      "content_hash": "da00eeda641ac331c7242e0d469dfd6576bd8e7414b8c9c660fce4e8ace1f00c",
+      "content_hash": "dff84b0ff2580848a25c7838a33ad8c129688019fda86850b54ed4ae25b6ec29",
       "id": "mds.sitl_comprehensive",
       "mime_type": "text/markdown",
       "path": "docs/guides/sitl-comprehensive.md",

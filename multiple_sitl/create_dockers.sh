@@ -478,16 +478,11 @@ print_container_failure_logs() {
     local container_name="$1"
 
     printf "Recent startup diagnostics for '%s':\n" "$container_name" >&2
-    docker exec "$container_name" bash -lc "
-        echo '--- startup_sitl.log ---'
-        tail -n 60 '$STARTUP_LOG_CONTAINER' 2>/dev/null || true
-        echo '--- mavlink_router.log ---'
-        tail -n 40 '$RUNTIME_CONTAINER_DIR/logs/mavlink_router.log' 2>/dev/null || true
-        echo '--- coordinator.log ---'
-        tail -n 40 '$RUNTIME_CONTAINER_DIR/logs/coordinator.log' 2>/dev/null || true
-        echo '--- sitl_simulation.log ---'
-        tail -n 40 '$RUNTIME_CONTAINER_DIR/logs/sitl_simulation.log' 2>/dev/null || true
-    " >&2 || true
+    local host_python="python3"
+    if [[ -x "$REPO_ROOT/venv/bin/python" ]]; then
+        host_python="$REPO_ROOT/venv/bin/python"
+    fi
+    "$host_python" "$REPO_ROOT/tools/sitl_failure_logs.py" "$container_name" >&2 || true
 }
 
 wait_for_instances_ready() {

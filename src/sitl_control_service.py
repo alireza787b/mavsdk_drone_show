@@ -774,37 +774,8 @@ class SitlControlService:
         *,
         tail_lines: int,
     ) -> tuple[str | None, list[str]]:
-        base_dir = str(env.get("MDS_BASE_DIR") or "/root/mavsdk_drone_show").strip() or "/root/mavsdk_drone_show"
-        candidates = [
-            ("startup_sitl.log", f"{base_dir}/logs/startup_sitl.log"),
-            ("coordinator.log", f"{base_dir}/logs/coordinator.log"),
-            ("sitl_simulation.log", f"{base_dir}/logs/sitl_simulation.log"),
-            ("mavlink_router.log", f"{base_dir}/logs/mavlink_router.log"),
-        ]
-        for source_name, path in candidates:
-            lines = self._read_container_file_tail(container, path, tail_lines=tail_lines)
-            if lines:
-                return source_name, lines
-        return None, []
-
-    @staticmethod
-    def _read_container_file_tail(container: Any, path: str, *, tail_lines: int) -> list[str]:
-        command = [
-            "/bin/sh",
-            "-lc",
-            f"test -f {shlex.quote(path)} && tail -n {int(tail_lines)} {shlex.quote(path)}",
-        ]
-        try:
-            result = container.exec_run(command)
-        except Exception:
-            return []
-
-        exit_code = getattr(result, "exit_code", None)
-        output = getattr(result, "output", b"")
-        if exit_code not in (0, None):
-            return []
-        content = output.decode("utf-8", errors="replace") if isinstance(output, (bytes, bytearray)) else str(output or "")
-        return [line for line in content.splitlines() if line]
+        from src.project_data.sitl_log_tail import iter_sitl_log_tails
+        return next(iter_sitl_log_tails(container, env, tail_lines=tail_lines), (None, []))
 
     def _desired_container_names(self, request: SitlControlReconcileRequest) -> set[str]:
         return {f"drone-{drone_id}" for drone_id in self._desired_drone_ids(request)}

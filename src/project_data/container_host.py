@@ -6,7 +6,7 @@ from uuid import UUID
 from .container_boundary import _binding, _require_exited
 
 
-def launch_binding(container, engine_id, slot, *, readonly_sources=()):
+def launch_binding(container, engine_id, slot, *, readonly_sources=(), readonly_mounts=None):
     root = slot['data_root']
     binding = _binding(dict(version=1,engine_id=engine_id,container_id=container.get('Id'),
                             node_uuid=slot['identity']['node_uuid'],data_root=root), slot['identity'], root)
@@ -35,17 +35,23 @@ def launch_binding(container, engine_id, slot, *, readonly_sources=()):
             or launch_path.is_relative_to(Path(root)) or launch_path == Path(launch_path.anchor)):
         raise ValueError('Simulator launch binding cannot share writable slot data')
     allowed = set(expected) | {'/run/mds-container'}
+    observed_mounts = []
     for row in mounts:
         if row.get('Destination') in allowed:
             continue
         if (row.get('Type') != 'bind' or row.get('RW') is not False
-                or row.get('Source') not in readonly_sources):
+                or (readonly_mounts is None and row.get('Source') not in readonly_sources)):
             raise ValueError('Simulator has an unexpected host mount')
+        observed_mounts.append([row.get('Source'), row.get('Destination')])
+    if readonly_mounts is not None and (len(observed_mounts) != len(readonly_mounts)
+            or any(pair not in readonly_mounts for pair in observed_mounts)):
+        raise ValueError('Simulator has an unexpected host mount')
     return binding
 
 
-def stopped_evidence(container, engine_id, slot, generation, *, readonly_sources=()):
-    binding = launch_binding(container, engine_id, slot, readonly_sources=readonly_sources)
+def stopped_evidence(container, engine_id, slot, generation, *, readonly_sources=(), readonly_mounts=None):
+    binding = launch_binding(container, engine_id, slot, readonly_sources=readonly_sources,
+                             readonly_mounts=readonly_mounts)
     _require_exited(container.get('State'))
     if not isinstance(generation, str) or str(UUID(generation)) != generation:
         raise ValueError('Expected the exact active simulator generation')
