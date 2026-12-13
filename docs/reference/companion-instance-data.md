@@ -622,7 +622,7 @@ The installed entry records verified containment for a direct non-root system
 service in `system.slice`. It matches the real manager unit, main PID and
 invocation to observed cgroup2 membership before any native admission. It binds
 the host, boot, cgroup namespace and hierarchy/directory identities. Terminal
-scopes or containers may inherit an invocation environment variable; that alone
+scopes, user services or containers may inherit an invocation environment variable; that alone
 grants no systemd authority. They retain unmanaged process provenance instead.
 
 After the host maintenance owner stops the unit with restart inhibited, run the

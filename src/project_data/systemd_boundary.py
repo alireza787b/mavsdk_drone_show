@@ -165,7 +165,7 @@ def capture_systemd_boundary() -> dict | None:
     group = _self_cgroup()
     # Shells/scopes and containers can inherit INVOCATION_ID from their launcher.
     # This supplies no service authority; their process retirement stays unmanaged.
-    if group == '/' or group.endswith('.scope'):
+    if group == '/' or group.endswith('.scope') or group.startswith('/user.slice/'):
         return None
     invocation = _id(invocation)
     unit = group.rsplit('/', 1)[-1]

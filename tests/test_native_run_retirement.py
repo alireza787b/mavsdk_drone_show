@@ -135,3 +135,27 @@ def test_existing_data_cli_dispatches_retirement_without_preparing_again(storage
     assert cli.main() == 0
     assert json.loads(capsys.readouterr().out)['status'] == 'retired'
     assert active[0].status()['state'] == 'clean'
+
+
+@pytest.mark.parametrize('arguments', [
+    ['--retire-native-run', '', '--systemd-unit', ''],
+    ['--retire-native-run', ' ', '--systemd-unit', 'private.service'],
+    ['--retire-native-run', str(uuid4()), '--systemd-unit', ' '],
+    ['--retire-native-run', ''], ['--fresh', '--systemd-unit', ''],
+])
+def test_blank_retirement_cli_inputs_fail_before_any_storage_access(monkeypatch, arguments):
+    import importlib.util
+    from pathlib import Path
+    code = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location('blank_retirement_cli', code / 'tools/mds_companion_data.py')
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    def forbidden(*args, **kwargs):
+        pytest.fail('invalid CLI dispatch reached installation data')
+    monkeypatch.setattr(cli, 'load_node_identity', forbidden)
+    monkeypatch.setattr(cli, 'prepare_command_storage', forbidden)
+    monkeypatch.setattr(cli, 'retire_command_storage', forbidden)
+    monkeypatch.setattr(sys, 'argv', ['mds_companion_data.py', *arguments, '--stopped'])
+    with pytest.raises(SystemExit) as result:
+        cli.main()
+    assert result.value.code == 2

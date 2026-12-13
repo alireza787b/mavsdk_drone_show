@@ -25,15 +25,18 @@ def main():
     parser.add_argument('--stopped', action='store_true', required=True,
                         help='Confirm the old service and children are stopped and restart is inhibited')
     arguments = parser.parse_args()
-    if bool(arguments.retire_native_run) != bool(arguments.systemd_unit):
+    retiring = arguments.retire_native_run is not None
+    if retiring != (arguments.systemd_unit is not None):
         parser.error('--retire-native-run and --systemd-unit must be supplied together')
+    if retiring and (not arguments.retire_native_run.strip() or not arguments.systemd_unit.strip()):
+        parser.error('Retirement generation and systemd unit cannot be empty')
     try:
         identity = load_node_identity()
         if identity is None:
             raise ValueError('Installed node identity is missing; resume companion setup')
         require_installed_identity(EndpointIdentity.model_validate({'node_uuid': identity.get('node_uuid'),
             'hw_id': str(identity.get('hw_id')), 'runtime_mode': identity.get('runtime_mode')}))
-        if arguments.retire_native_run:
+        if retiring:
             print(f'Checking stopped service: {arguments.systemd_unit}', file=sys.stderr)
             result = retire_command_storage(_installed_paths(), identity=identity, code_root=CODE_ROOT,
                 generation=arguments.retire_native_run, systemd_unit=arguments.systemd_unit, stopped=arguments.stopped)

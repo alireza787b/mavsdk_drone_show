@@ -78,7 +78,8 @@ def test_unmanaged_skips_platform_reads(host, monkeypatch):
 
 
 @pytest.mark.parametrize('path', ['/', '/system.slice/session.scope',
-                                 '/user.slice/user-1000.slice/session-3.scope'])
+                                 '/user.slice/user-1000.slice/session-3.scope',
+                                 '/user.slice/user-1000.slice/user@1000.service/app.slice/terminal.service'])
 def test_inherited_invocation_from_terminal_or_container_is_not_service_authority(host, monkeypatch, path):
     host.proc['/proc/self/cgroup'] = f'0::{path}\n'
     monkeypatch.setattr(systemd, '_show_unit', lambda _: pytest.fail('A scope is not a companion service'))
@@ -101,7 +102,6 @@ def test_capture_rejects_unbound_or_movable_service(host, name, value):
 @pytest.mark.parametrize('path', [
     'system.slice/mds-private-companion.service', '/system.slice/../mds-private-companion.service',
     '/system.slice//mds-private-companion.service', '/system.slice/mds-private-companion.service/',
-    '/user.slice/mds-private-companion.service',
 ])
 def test_capture_rejects_path_outside_supported_profile(host, path):
     host.proc['/proc/self/cgroup'] = f'0::{path}\n'
