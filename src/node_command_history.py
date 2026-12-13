@@ -8,9 +8,13 @@ import stat
 import threading
 from contextlib import closing
 
+from mds_logging import get_logger
 from src.command_installation import ensure_private_directory
 from src.swarm_runtime_state import get_runtime_assignment_path
 from src.project_data.storage_identity import FileIdentity
+
+
+logger = get_logger("command_history")
 
 
 def history_path(hw_id):
@@ -32,6 +36,10 @@ class NodeCommandHistory:
                 raise ValueError("Command history pin belongs to another path")
             file_identity.require_current()
         self._open_lock = threading.Lock()
+        self._pending_lock = threading.Lock()
+        self._flush_lock = threading.Lock()
+        self._pending_settlements = {}
+        self._settlement_errors = set()
 
     def _connect(self):
         with self._open_lock:
@@ -117,3 +125,52 @@ class NodeCommandHistory:
                 db.execute("UPDATE commands SET phase=? WHERE command_id=?", (phase, command_id))
         self._file_identity.require_current()
         return found
+
+
+    @property
+    def pending_settlement_count(self):
+        with self._pending_lock:
+            return len(self._pending_settlements)
+
+    def observe_settlement(self, command_id, phase, *, mission_type, trigger_time):
+        """Retain local evidence before I/O; async callers run this off-loop."""
+        if not command_id:
+            return True  # ID-less legacy work has no durable reservation.
+        if phase not in SETTLED_COMMAND_PHASES:
+            raise ValueError("Settlement requires an authoritative terminal phase")
+        command_id = str(command_id).strip()
+        observation = (phase, int(mission_type), int(trigger_time))
+        with self._pending_lock:
+            previous = self._pending_settlements.setdefault(command_id, observation)
+            if previous != observation:
+                raise ValueError("Conflicting pending settlement; retained the first observation")
+        return self.flush_pending_settlements()
+
+    def flush_pending_settlements(self):
+        """Retry storage only. Keep in-flight evidence owned until commit verifies."""
+        if not self._flush_lock.acquire(blocking=False):
+            return False
+        try:
+            with self._pending_lock:
+                pending = tuple(self._pending_settlements.items())
+            for command_id, observation in pending:
+                phase, mission_type, trigger_time = observation
+                try:
+                    self.settle(command_id, phase, mission_type=mission_type, trigger_time=trigger_time)
+                except (OSError, ValueError, sqlite3.Error):
+                    with self._pending_lock:
+                        first_error = command_id not in self._settlement_errors
+                        self._settlement_errors.add(command_id)
+                    if first_error:
+                        logger.exception("Local command settlement retained for storage recovery: command_id=%r", command_id[:64])
+                    break
+                with self._pending_lock:
+                    if self._pending_settlements.get(command_id) == observation:
+                        del self._pending_settlements[command_id]
+                    recovered = command_id in self._settlement_errors
+                    self._settlement_errors.discard(command_id)
+                if recovered:
+                    logger.info("Local command settlement persisted after recovery: command_id=%r", command_id[:64])
+            return self.pending_settlement_count == 0
+        finally:
+            self._flush_lock.release()

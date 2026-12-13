@@ -3,6 +3,7 @@
 
 import asyncio
 import os
+import sqlite3
 import json
 import tempfile
 import signal
@@ -173,7 +174,7 @@ class DroneSetup:
     - Logs success/failure with detailed info.
     """
 
-    def __init__(self, params, drone_config):
+    def __init__(self, params, drone_config, *, command_history=None):
         """
         Args:
             params: Configuration parameters (must include 'trigger_sooner_seconds', etc.).
@@ -181,6 +182,7 @@ class DroneSetup:
         """
         self.params = params
         self.drone_config = drone_config
+        self.command_history = command_history
 
         # For preventing repeated logs about the same mission/state changes:
         self.last_logged_mission = None
@@ -927,6 +929,21 @@ class DroneSetup:
                 break
             self.recent_command_history.pop(oldest_command_id, None)
 
+    def _settle_command_history(self, command_id, *, mission_type, trigger_time, phase):
+        """Record local execution truth without changing flight-control ownership."""
+        if self.command_history is None or not command_id or phase not in {
+            "completed", "failed", "superseded", "rejected", "superseded_cleanup_unconfirmed"
+        }:
+            return
+        try:
+            self.command_history.observe_settlement(
+                command_id, phase, mission_type=mission_type, trigger_time=trigger_time
+            )
+        except (OSError, ValueError, sqlite3.Error):
+            # The history owner retains the observation for its next scheduler
+            # retry. Never relaunch or alter the native command for a journal error.
+            logger.exception("Local command settlement remains pending: command_id=%r", str(command_id)[:64])
+
     def _remember_recent_command(
         self,
         command_id: Optional[str],
@@ -943,6 +960,9 @@ class DroneSetup:
         normalized_command_id = self._normalize_command_id(command_id)
         if normalized_command_id is None:
             return
+        self._settle_command_history(
+            normalized_command_id, mission_type=mission_type, trigger_time=trigger_time, phase=phase
+        )
         with self.recent_command_history_lock:
             self._prune_recent_command_history(now_monotonic)
             self.recent_command_history[normalized_command_id] = RecentCommandRecord(
@@ -1551,6 +1571,23 @@ class DroneSetup:
             if ownership_reason == "owned helper process group could not be stopped":
                 result_success = False
                 error_message = "Old controller helpers could not be stopped; replacement control remains blocked."
+            # Persist the local outcome before any network callback. Reporting
+            # may be slow or fail; it cannot erase scheduler truth.
+            if process_record.superseded:
+                settlement_phase = (
+                    "superseded_cleanup_unconfirmed"
+                    if (process_record.forced_kill_cleanup_unconfirmed
+                        or process_record.control_release_unconfirmed)
+                    else "superseded"
+                )
+            else:
+                settlement_phase = "completed" if result_success else "failed"
+            self._settle_command_history(
+                process_record.command_id,
+                mission_type=process_record.mission_type,
+                trigger_time=process_record.trigger_time,
+                phase=settlement_phase,
+            )
             # Flight ownership is local truth. A delayed start callback must
             # not keep a finished action busy or block its replacement.
             if process_record.command_id and execution_start_task is not None and not execution_start_task.done():
@@ -1691,6 +1728,19 @@ class DroneSetup:
             state_reset, ownership_reason = await self._retire_process_and_update_state(
                 process_record,
                 reset_success=False,
+            )
+            settlement_phase = (
+                "superseded_cleanup_unconfirmed"
+                if process_record.superseded and (
+                    process_record.forced_kill_cleanup_unconfirmed
+                    or process_record.control_release_unconfirmed
+                ) else "superseded" if process_record.superseded else "failed"
+            )
+            self._settle_command_history(
+                process_record.command_id,
+                mission_type=process_record.mission_type,
+                trigger_time=process_record.trigger_time,
+                phase=settlement_phase,
             )
             await self._await_execution_start_report_task(execution_start_task, script_name)
             if process_record.superseded:
@@ -2500,9 +2550,12 @@ class DroneSetup:
         return int(trigger_time) - lead
 
     async def schedule_mission(self):
-        """
-        Periodically called (e.g., by the coordinator) to see if we should start or handle a mission.
-        """
+        """Periodically start or handle one mission on the scheduler loop."""
+        if self.command_history is not None:
+            try:
+                await asyncio.to_thread(self.command_history.flush_pending_settlements)
+            except (OSError, ValueError, sqlite3.Error):
+                logger.exception("Pending local command settlements could not be flushed")
         # The API server uses this same cross-thread lock for its complete
         # validate/prepare/commit transaction. Holding it until this scheduler
         # tick has either launched/registered the subprocess or declined the

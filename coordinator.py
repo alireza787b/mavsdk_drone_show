@@ -456,7 +456,8 @@ def main(*, runtime=None, stop_event=None):
             global drone_setup
             drone_setup = safe_init(
                 "DroneSetup",
-                lambda: DroneSetup(params, drone_config),
+                lambda: DroneSetup(params, drone_config, command_history=(
+                    runtime.command_history if runtime is not None else None)),
                 led_controller,
                 critical=True
             )

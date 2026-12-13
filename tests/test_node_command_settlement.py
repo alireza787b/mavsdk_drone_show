@@ -88,3 +88,75 @@ def test_sqlite_serializes_receipt_and_settlement_from_distinct_owners(journal):
         first.result(3)
         other.result(3)
     assert row(journal)[2:] == ('completed', json.dumps(ack(), allow_nan=False))
+
+
+def test_failed_local_write_retains_observation_and_retry_only_persists(journal, monkeypatch):
+    journal.save('accepted-id', 'pending', ack())
+    settle = journal.settle
+    attempts = []
+    def unavailable(*args, **kwargs):
+        attempts.append((args, kwargs))
+        raise sqlite3.OperationalError('storage unavailable')
+    monkeypatch.setattr(journal, 'settle', unavailable)
+    assert journal.observe_settlement('accepted-id', 'completed', mission_type=101, trigger_time=0) is False
+    assert journal.pending_settlement_count == 1
+    assert row(journal)[2] == 'pending'
+    monkeypatch.setattr(journal, 'settle', settle)
+    assert journal.flush_pending_settlements() is True
+    assert journal.pending_settlement_count == 0
+    assert row(journal)[2:] == ('completed', json.dumps(ack(), allow_nan=False))
+    assert len(attempts) == 1
+
+
+def test_an_inflight_write_remains_owned_until_commit(journal, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    settle = journal.settle
+    def held(*args, **kwargs):
+        entered.set()
+        assert release.wait(3)
+        return settle(*args, **kwargs)
+    monkeypatch.setattr(journal, 'settle', held)
+    with ThreadPoolExecutor(1) as pool:
+        result = pool.submit(journal.observe_settlement, 'accepted-id', 'completed', mission_type=101, trigger_time=0)
+        try:
+            assert entered.wait(1)
+            assert journal.pending_settlement_count == 1
+            assert journal.flush_pending_settlements() is False
+            assert row(journal)[2] == 'processing'
+        finally:
+            release.set()
+        assert result.result(3) is True
+    assert journal.pending_settlement_count == 0
+
+
+def test_conflicting_pending_observation_cannot_replace_the_first(journal, monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise OSError('storage unavailable')
+    settle = journal.settle
+    monkeypatch.setattr(journal, 'settle', unavailable)
+    journal.observe_settlement('accepted-id', 'completed', mission_type=101, trigger_time=0)
+    with pytest.raises(ValueError, match='conflict|Conflicting'):
+        journal.observe_settlement('accepted-id', 'failed', mission_type=101, trigger_time=0)
+    monkeypatch.setattr(journal, 'settle', settle)
+    journal.flush_pending_settlements()
+    assert row(journal)[2] == 'completed'
+
+
+def test_duplicate_observation_during_an_inflight_write_is_idempotent(journal, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    settle = journal.settle
+    def held(*args, **kwargs):
+        entered.set()
+        assert release.wait(3)
+        return settle(*args, **kwargs)
+    monkeypatch.setattr(journal, 'settle', held)
+    with ThreadPoolExecutor(1) as pool:
+        result = pool.submit(journal.observe_settlement, 'accepted-id', 'completed', mission_type=101, trigger_time=0)
+        try:
+            assert entered.wait(1)
+            assert journal.observe_settlement('accepted-id', 'completed', mission_type=101, trigger_time=0) is False
+            assert journal.pending_settlement_count == 1
+        finally:
+            release.set()
+        assert result.result(3) is True
+    assert journal.pending_settlement_count == 0
