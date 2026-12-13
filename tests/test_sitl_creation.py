@@ -174,6 +174,24 @@ def test_lost_create_response_recovers_only_observed_attempt(host):
     assert host.events.count(('start', known.id)) == 1
 
 
+@pytest.mark.parametrize('change', ['command', 'network'])
+def test_pending_creation_cannot_resume_with_changed_reviewed_inputs(host, change):
+    host.settings.create_error = 'created'
+    with pytest.raises(RuntimeError, match='lost create response'):
+        host.act()
+    original = deepcopy(host.kwargs)
+    if change == 'command':
+        host.kwargs['command'] = ['python', 'different.py']
+    else:
+        host.kwargs['networking_config'] = {'other-network': {'IPAMConfig': {'IPv4Address': '192.0.2.9'}}}
+    with pytest.raises(ValueError, match='different inputs'):
+        host.act()
+    assert host.events.count(('create',)) == 1
+    assert not any(event[0] == 'start' for event in host.events)
+    host.kwargs.clear(); host.kwargs.update(original)
+    assert host.act() is host.containers[NAME]
+
+
 def test_unknown_create_outcome_does_not_repeat_docker_create(host):
     host.settings.create_error = 'missing'
     with pytest.raises(RuntimeError, match='lost create response'):

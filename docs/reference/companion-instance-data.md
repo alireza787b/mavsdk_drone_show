@@ -706,6 +706,9 @@ keeps the same host lock over retirement, removal and creation.
 Creation records its attempt before submitting it to Docker, publishes the
 exact-ID launch file before start and checks the result afterward. A lost
 response is reconciled against that recorded container and mount binding;
+its normalized create inputs must have the same digest, including command,
+network, environment and replacement scope. A changed retry cannot silently
+finish the old request.
 an ambiguous outcome never triggers another create or start. The receipt and
 resources remain inspectable. This owner uses standard Docker SDK arguments;
 the normal shell/dashboard adapter and default activation remain unfinished.

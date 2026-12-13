@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ from docker.errors import NotFound
 from docker.types import Mount
 
 from src.project_data.container_host import launch_binding
+from .contracts import canonical_bytes, digest
 from src.project_data.sitl_lifecycle import (
     _FULL_ID, _IDENTITY, _IMAGE_ID, _LAUNCH_MOUNT, _POLICIES,
     _base_dir, _host_launch_file, _managed_labels, _worker, slot_maintenance_lock,
@@ -72,6 +74,10 @@ def _read_setup(slot_dir, expected):
                 raise ValueError('Invalid managed simulator creation receipt')
         elif not _FULL_ID.fullmatch(str(launch.get('container_id'))):
             raise ValueError('Invalid managed simulator creation receipt')
+        if 'request_sha256' in launch:
+            digest(launch['request_sha256'])
+        elif launch['phase'] != 'started':
+            raise ValueError('The pending simulator creation has no verified request inputs')
     return setup
 
 
@@ -222,6 +228,8 @@ def create_managed_slot(client, *, runtime_root, hw_id, code_root, image, create
         env['MDS_DATA_ROOT'] = slot['data_root']
         mounts.extend([Mount(_IDENTITY, slot['identity_file'], type='bind', read_only=True),
                        Mount(slot['data_root'], slot['data_root'], type='bind')])
+        request_sha256 = hashlib.sha256(canonical_bytes(dict(image=pinned, options=options,
+                                                             mounts=mounts, replace_id=replace_id))).hexdigest()
         base = _base_dir({'Config': {'Env': [f'{key}={value}' for key, value in env.items()]}})
         existing = _find(client, name)
         attempt = setup['launch']
@@ -230,6 +238,8 @@ def create_managed_slot(client, *, runtime_root, hw_id, code_root, image, create
                 raise ValueError('The outcome of managed simulator creation remains unresolved')
             if replace_id != attempt.get('replace_id'):
                 raise ValueError('Resolve the pending managed simulator creation before replacing it')
+            if attempt['request_sha256'] != request_sha256:
+                raise ValueError('The pending simulator creation has different inputs; review the original attempt')
             if attempt.get('container_id') is not None:
                 candidate = _find(client, attempt['container_id'])
                 if candidate is None or candidate.id != existing.id:
@@ -266,7 +276,7 @@ def create_managed_slot(client, *, runtime_root, hw_id, code_root, image, create
         folder = slot_dir / ('launch-' + uuid4().hex)
         folder.mkdir(mode=0o700)
         setup['launch'] = dict(folder=folder.name, image=pinned, policy=policy, phase='creating',
-                               container_id=None, replace_id=replace_id)
+                               container_id=None, replace_id=replace_id, request_sha256=request_sha256)
         _write_json(slot_dir / _SETUP, setup)
         target = client.containers.create(image=pinned, **options,
                     mounts=[*mounts, Mount(_LAUNCH_MOUNT, str(folder), type='bind', read_only=True)])
