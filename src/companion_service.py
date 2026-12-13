@@ -57,13 +57,13 @@ async def _finish_native(task, stop):
         await _join_owned(task)
 
 
-def _claim_native(custody, generation):
+def _claim_native(custody, generation, stop):
     # Provenance helps an outside supervisor identify the old run; it never
     # authorizes this process to retire another generation.
     boot = Path('/proc/sys/kernel/random/boot_id')
     provenance = {'pid': os.getpid(), 'host_boot_id': boot.read_text().strip() if boot.exists() else None,
                   'service_invocation': os.environ.get('INVOCATION_ID')}
-    claimed = custody.begin(generation, containment=provenance)
+    claimed = custody.begin(generation, containment=provenance, stop_requested=stop.is_set)
     return claimed, custody.status()
 
 
@@ -104,10 +104,12 @@ async def run_installed(stop):
                 custody = RunCustody(commands.history)
                 generation = runtime.status()['process_boot_id']
                 try:
-                    claimed, previous = await _join_owned(asyncio.create_task(asyncio.to_thread(_claim_native, custody, generation)))
+                    claimed, previous = await _join_owned(asyncio.create_task(asyncio.to_thread(_claim_native, custody, generation, stop)))
                 except (ValueError, sqlite3.Error, OSError) as exc:
                     logger.error('Native run requires recovery: %s', exc)
                     claimed, previous = False, {}
+                if not claimed and stop.is_set():
+                    return
                 if not claimed:
                     runtime.set_native_lifecycle('recovery_required', generation=previous.get('generation'),
                                                  reason='Previous native run needs recovery')

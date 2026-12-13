@@ -60,7 +60,7 @@ class HeartbeatSender:
         with self._configuration_lock:
             self._native_lifecycle = dict(status)
 
-    def install_configuration(self, config):
+    def install_configuration(self, config, *, lifecycle=None):
         """One startup handover, preserving the sender's installed identity."""
         context = getattr(config, "native_context", None)
         if self._presence_identity is None or not isinstance(context, SelectedNativeContext):
@@ -73,6 +73,8 @@ class HeartbeatSender:
             if self.drone_config is not None and self.drone_config is not config:
                 raise ValueError("Presence is already bound to running configuration")
             self.drone_config = config
+            if lifecycle is not None:
+                self._native_lifecycle = dict(lifecycle)
 
     def start(self):
         """
@@ -95,7 +97,7 @@ class HeartbeatSender:
         self.thread.start()
         logger.info("HeartbeatSender started.")
 
-    def clear_configuration(self, config):
+    def clear_configuration(self, config, *, lifecycle=None):
         """Withdraw one native binding while retaining installed-identity presence."""
         with self._configuration_lock:
             if self._presence_identity is None:
@@ -103,6 +105,8 @@ class HeartbeatSender:
             if self.drone_config is not None and self.drone_config is not config:
                 raise ValueError("Presence is bound to another native configuration")
             self.drone_config = None
+            if lifecycle is not None:
+                self._native_lifecycle = dict(lifecycle)
 
     def stop(self, *, wait=False):
         """Request stop; managed owners wait for the worker before releasing storage."""
@@ -191,10 +195,9 @@ class HeartbeatSender:
         # A stopped lifecycle cannot publish a slow observation acquired earlier.
         if self._stopped:
             return
-        if config is not None:
-            with self._configuration_lock:
-                if self.drone_config is not config:
-                    return
+        with self._configuration_lock:
+            if self.drone_config is not config or self._native_lifecycle is not native_lifecycle:
+                return
         if self._presence_identity is not None:
             latest = load_node_identity() or {}
             if (latest.get('node_uuid'), str(latest.get('hw_id')), latest.get('runtime_mode')) != self._presence_identity:

@@ -36,7 +36,8 @@ class RunCustody:
             raise ValueError('Native custody row is missing')
         if row['state'] not in {'clean', 'active'}:
             raise ValueError('Invalid native custody state')
-        if row['state'] == 'active' and (not row['generation'] or str(UUID(row['generation'])) != row['generation']):
+        if row['state'] == 'active' and (not isinstance(row['generation'], str)
+                or not row['generation'] or str(UUID(row['generation'])) != row['generation']):
             raise ValueError('Invalid active native generation')
         return row
 
@@ -46,14 +47,16 @@ class RunCustody:
         self.history._file_identity.require_current()
         return dict(row)
 
-    def begin(self, generation, *, containment):
+    def begin(self, generation, *, containment, stop_requested=None):
         generation = str(UUID(generation))
         # Diagnostic provenance is not proof of containment retirement.
         metadata = json.dumps(containment, allow_nan=False, sort_keys=True)
         with closing(self.history._connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             row = self._read(db)
-            claimed = row['state'] == 'clean'
+            # The claim decision is made after acquiring SQLite's writer lock,
+            # so a stop delivered while waiting cannot strand a clean run.
+            claimed = row['state'] == 'clean' and not (stop_requested and stop_requested())
             if claimed:
                 db.execute("UPDATE native_run SET generation=?, state='active', containment=? WHERE singleton=1", (generation, metadata))
         self.history._file_identity.require_current()

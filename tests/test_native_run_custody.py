@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import threading
 from uuid import uuid4
 
 import pytest
@@ -122,3 +123,25 @@ def test_ordinary_begin_and_finish_reject_future_schema(owner):
         owner.begin(str(uuid4()), containment={})
     with pytest.raises(ValueError):
         owner.finish(generation)
+
+
+def test_stop_while_sqlite_claim_waits_preserves_the_prior_row(owner):
+    before = owner.status()
+    stop, entered = threading.Event(), threading.Event()
+    results, failures = [], []
+    def claim():
+        entered.set()
+        try:
+            results.append(owner.begin(str(uuid4()), containment={}, stop_requested=stop.is_set))
+        except BaseException as exc:
+            failures.append(exc)
+    with closing(sqlite3.connect(owner.history.path)) as db:
+        db.execute('BEGIN IMMEDIATE')
+        worker = threading.Thread(target=claim)
+        worker.start()
+        assert entered.wait(1)
+        stop.set()
+        db.rollback()
+    worker.join(3)
+    assert not worker.is_alive() and not failures and results == [False]
+    assert owner.status() == before

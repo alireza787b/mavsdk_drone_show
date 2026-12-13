@@ -61,6 +61,7 @@ async def test_idle_native_shutdown_marks_exact_generation_clean_before_restarti
 async def test_missing_provisioned_row_remains_visible_without_opening_native_api(setup, tmp_path):
     paths, _, station = setup
     history, custody = prepared(setup)
+    history.reserve('consumed-before-loss', 'fingerprint-before-loss')
     with sqlite3.connect(history.path) as db:
         db.execute('DELETE FROM native_run')
     with installed_process(setup, tmp_path, prepare_storage=False) as (child, api, output):
@@ -71,6 +72,8 @@ async def test_missing_provisioned_row_remains_visible_without_opening_native_ap
         assert await asyncio.to_thread(child.wait, 8) == 0
     with sqlite3.connect(history.path) as db:
         assert db.execute('SELECT * FROM native_run').fetchone() is None
+        assert db.execute('PRAGMA user_version').fetchone()[0] == 1
+    assert history.get('consumed-before-loss')['fingerprint'] == 'fingerprint-before-loss'
 
 
 async def test_partial_native_failure_keeps_claim_active_and_drains_ports(setup, tmp_path):
@@ -111,6 +114,46 @@ CompanionRuntime.wait_configuration=stop_at_selection
         assert await asyncio.to_thread(child.wait, 8) == 0, failure_log(output)
         assert not listening(api)
     assert custody.status() == before
+
+
+async def test_signal_while_claim_worker_waits_preserves_prior_record(setup, tmp_path):
+    _, custody = prepared(setup)
+    before = custody.status()
+    hook = '''
+import asyncio, os, signal, threading
+import src.companion_service as service
+delivered=threading.Event()
+register=asyncio.SelectorEventLoop.add_signal_handler
+def observe_signal(self,signum,callback,*args):
+    def observed():
+        callback(*args)
+        delivered.set()
+    register(self,signum,observed)
+asyncio.SelectorEventLoop.add_signal_handler=observe_signal
+original_claim=service._claim_native
+def signal_before_claim(*args):
+    os.kill(os.getpid(),signal.SIGTERM)
+    assert delivered.wait(2)
+    return original_claim(*args)
+service._claim_native=signal_before_claim
+'''
+    with installed_process(setup, tmp_path, prepare_storage=False, before_entry=hook) as (child, api, output):
+        assert await asyncio.to_thread(child.wait, 8) == 0, failure_log(output)
+        assert not listening(api)
+    assert custody.status() == before
+
+
+async def test_blob_active_generation_remains_visible_in_recovery(setup, tmp_path):
+    history, _ = prepared(setup)
+    with sqlite3.connect(history.path) as db:
+        db.execute("UPDATE native_run SET state='active',generation=x'0102'")
+    with installed_process(setup, tmp_path, prepare_storage=False) as (child, api, output):
+        await wait_identity(child, setup[2], output, 'recovery_required')
+        assert not listening(api)
+        child.terminate()
+        assert await asyncio.to_thread(child.wait, 8) == 0, failure_log(output)
+    with sqlite3.connect(history.path) as db:
+        assert db.execute('SELECT generation,state FROM native_run').fetchone() == (b'\x01\x02', 'active')
 
 
 async def test_claim_precedes_native_listener_and_retains_exclusive_pull_owner(setup, tmp_path):
@@ -238,24 +281,39 @@ async def test_actual_crash_and_live_detached_helper_block_two_successors(setup,
     history, custody = prepared(setup)
     history.reserve('old-consumed', 'old-fingerprint')
     ready = tmp_path / 'helper-ready.json'
+    launches = tmp_path / 'controller-launches'
     helper_source = '''
 import json, os, signal, socket
 from pathlib import Path
 signal.signal(signal.SIGTERM,signal.SIG_IGN)
 with socket.socket() as server:
  server.bind(('127.0.0.1',0)); server.listen()
- Path(REPLACE).write_text(json.dumps({'pid':os.getpid(),'port':server.getsockname()[1]}))
+ target=Path(REPLACE)
+ staged=target.with_suffix('.tmp')
+ staged.write_text(json.dumps({'pid':os.getpid(),'port':server.getsockname()[1]}))
+ os.replace(staged,target)
  while True:
   client,_=server.accept()
   with client: client.sendall(client.recv(128))
 '''.replace('REPLACE', repr(str(ready)))
+    controller_source = f'''
+import subprocess, sys, time
+from pathlib import Path
+with Path({str(launches)!r}).open('a') as output: output.write('controller\\n')
+subprocess.Popen([sys.executable,'-c',{helper_source!r}],start_new_session=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+deadline=time.monotonic()+3
+while not Path({str(ready)!r}).exists():
+    assert time.monotonic()<deadline
+    time.sleep(.01)
+'''
     hook = f'''
 import os, signal, subprocess
 from src.drone_setup import DroneSetup
 original_setup=DroneSetup.__init__
 def crash_during_setup(self,*args,**kwargs):
     original_setup(self,*args,**kwargs)
-    subprocess.Popen([sys.executable,'-c',{helper_source!r}],start_new_session=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    controller=subprocess.Popen([sys.executable,'-c',{controller_source!r}],start_new_session=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    assert controller.wait(4)==0
     os.kill(os.getpid(),signal.SIGKILL)
 DroneSetup.__init__=crash_during_setup
 '''
@@ -280,6 +338,7 @@ DroneSetup.__init__=crash_during_setup
                 assert not listening(api)
                 assert all(row['body']['pos_id'] == 0 for row in setup[2]['seen'] if 'body' in row)
                 assert custody.status() == before
+                assert launches.read_text().splitlines() == ['controller']
                 setup[2]['body'] = json.dumps({'intent_id': str(uuid4()), 'projection': projection(2).model_dump(),
                                              'operational_adoption': False}).encode()
                 async with asyncio.timeout(3):
@@ -304,4 +363,13 @@ DroneSetup.__init__=crash_during_setup
                 pass
             async with asyncio.timeout(3):
                 while listening(helper['port']):
+                    await asyncio.sleep(.02)
+            async with asyncio.timeout(3):
+                while True:
+                    try:
+                        state = Path(f"/proc/{helper['pid']}/stat").read_text().rsplit(')', 1)[1].split()[0]
+                    except FileNotFoundError:
+                        break
+                    if state == 'Z':
+                        break
                     await asyncio.sleep(.02)

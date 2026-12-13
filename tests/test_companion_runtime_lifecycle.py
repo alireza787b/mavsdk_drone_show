@@ -44,7 +44,7 @@ async def test_selection_and_reconnect_never_replace_running_inputs(setup, heart
         assert not runtime.status()['pending_activation']
         heartbeat.install_configuration.assert_not_called()
         runtime.native_started(config)
-        heartbeat.install_configuration.assert_called_once_with(config)
+        heartbeat.install_configuration.assert_called_once_with(config, lifecycle=runtime.status()['native_lifecycle'])
         state['body'] = json.dumps({'intent_id': str(uuid4()), 'projection': projection(2).model_dump(), 'operational_adoption': False}).encode()
         await runtime.refresh()
         assert runtime.status()['selected']['revision'] == 2
@@ -126,11 +126,10 @@ def test_heartbeat_handover_keeps_one_request_snapshot(setup, monkeypatch):
     monkeypatch.setattr(sender, "_get_network_info", network)
     monkeypatch.setattr("src.heartbeat_sender.netifaces.interfaces", lambda: [])
     sender.send_heartbeat()
-    assert state['seen'][0]['body']['pos_id'] == 0
-    assert state['seen'][0]['body']['ip'] is None
+    assert state['seen'] == []  # The previously unassigned snapshot was superseded.
     sender.send_heartbeat()
-    assert state['seen'][1]['body']['pos_id'] == 8
-    assert state['seen'][1]['body']['ip'] == '192.0.2.11'
+    assert state['seen'][0]['body']['pos_id'] == 8
+    assert state['seen'][0]['body']['ip'] == '192.0.2.11'
     with pytest.raises(ValueError):
         sender.install_configuration(DroneConfig(hw_id=1, native_context=config.native_context))
 
@@ -230,6 +229,68 @@ async def test_native_stop_returns_actual_presence_to_identity_only(setup, monke
         assert runtime.configuration() is config
         with pytest.raises(ValueError):
             runtime.native_stopped(Mock())
+
+
+@pytest.mark.parametrize('handover', ['start', 'drain', 'stage'])
+async def test_heartbeat_discards_prior_lifecycle_snapshot_at_handover(setup, monkeypatch, handover):
+    from src.project_data.companion_runtime import CompanionRuntime
+    from src.heartbeat_sender import HeartbeatSender
+    monkeypatch.setattr(HeartbeatSender, 'start', lambda self: None)
+    monkeypatch.setattr('src.heartbeat_sender.Params.runtime_mode', 'real')
+    monkeypatch.setattr(HeartbeatSender, '_get_netbird_ip', lambda self: None)
+    monkeypatch.setattr('src.heartbeat_sender.netifaces.interfaces', lambda: [])
+    async with CompanionRuntime(setup[0], identity=setup[1], process_boot_id=str(uuid4())) as runtime:
+        await runtime.refresh()
+        config = runtime.configuration()
+        if handover == 'drain':
+            runtime.native_started(config)
+        sender = runtime.heartbeat
+        def network():
+            if handover == 'start':
+                runtime.native_started(config)
+            elif handover == 'drain':
+                runtime.native_stopped(config)
+            else:
+                runtime.set_native_lifecycle('starting')
+            return {}
+        monkeypatch.setattr(sender, '_get_network_info', network)
+        sender.send_heartbeat()
+        assert not [item for item in setup[2]['seen'] if 'body' in item]
+        monkeypatch.setattr(sender, '_get_network_info', lambda: {})
+        sender.send_heartbeat()
+        posts = [item['body'] for item in setup[2]['seen'] if 'body' in item]
+        assert len(posts) == 1
+        assert (posts[0]['pos_id'], posts[0]['network_info']['native_lifecycle']['state']) == (
+            (8, 'active') if handover == 'start' else (0, 'draining' if handover == 'drain' else 'starting'))
+
+
+async def test_binding_and_lifecycle_are_published_as_one_heartbeat_snapshot(setup, monkeypatch):
+    from src.project_data.companion_runtime import CompanionRuntime
+    from src.heartbeat_sender import HeartbeatSender
+    monkeypatch.setattr(HeartbeatSender, 'start', lambda self: None)
+    monkeypatch.setattr('src.heartbeat_sender.Params.runtime_mode', 'real')
+    monkeypatch.setattr(HeartbeatSender, '_get_netbird_ip', lambda self: None)
+    monkeypatch.setattr(HeartbeatSender, '_get_network_info', lambda self: {})
+    monkeypatch.setattr('src.heartbeat_sender.netifaces.interfaces', lambda: [])
+    async with CompanionRuntime(setup[0], identity=setup[1], process_boot_id=str(uuid4())) as runtime:
+        await runtime.refresh()
+        config = runtime.configuration()
+        sender = runtime.heartbeat
+        install, clear = sender.install_configuration, sender.clear_configuration
+        def observed_install(*args, **kwargs):
+            install(*args, **kwargs)
+            sender.send_heartbeat()
+        def observed_clear(*args, **kwargs):
+            clear(*args, **kwargs)
+            sender.send_heartbeat()
+        monkeypatch.setattr(sender, 'install_configuration', observed_install)
+        monkeypatch.setattr(sender, 'clear_configuration', observed_clear)
+        runtime.set_native_lifecycle('starting')
+        runtime.native_started(config)
+        runtime.native_stopped(config)
+        pairs = [(item['body']['pos_id'], item['body']['network_info']['native_lifecycle']['state'])
+                 for item in setup[2]['seen'] if 'body' in item]
+        assert pairs == [(8, 'active'), (0, 'draining')]
 
 
 def test_withdrawn_config_cannot_publish_observation_started_before_stop(setup, monkeypatch):

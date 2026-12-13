@@ -96,11 +96,12 @@ class CompanionRuntime:
             if config is not self._configuration:
                 raise ValueError("Native startup configuration is different from the selected configuration")
             if self._native_configuration is None:
-                self.heartbeat.install_configuration(config)
+                snapshot = {'state': 'active', 'generation': self._inputs[2]}
+                self.heartbeat.install_configuration(config, lifecycle=snapshot)
+                self._native_lifecycle = snapshot
                 self._native_configuration = config
             elif self._native_configuration is not config:
                 raise ValueError("Native startup was already bound to another configuration")
-            self.set_native_lifecycle('active', generation=self._inputs[2])
             return config
 
     def set_native_lifecycle(self, state, *, generation=None, reason=None):
@@ -128,10 +129,10 @@ class CompanionRuntime:
         with self._lock:
             if config is not self._configuration:
                 raise ValueError("Native stop configuration is different from the constructed configuration")
-            self.set_native_lifecycle('draining', generation=self._inputs[2])
-            if self._native_configuration is not None:
-                self.heartbeat.clear_configuration(config)
-                self._native_configuration = None
+            snapshot = {'state': 'draining', 'generation': self._inputs[2]}
+            self.heartbeat.clear_configuration(config, lifecycle=snapshot)
+            self._native_lifecycle = snapshot
+            self._native_configuration = None
 
     def status(self):
         with self._lock:

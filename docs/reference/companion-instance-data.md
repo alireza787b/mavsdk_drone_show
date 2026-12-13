@@ -595,6 +595,12 @@ Its existing heartbeat network metadata reports `native_lifecycle` and the
 recovery reason; received configuration can advance without opening command
 admission or disturbing the old controller.
 
+The claim checks the stop request again after acquiring SQLite's writer lock;
+that check is its admission decision. A stop already delivered while the worker
+waits preserves the prior record. A claim that wins first keeps the conservative
+shutdown rules below. Presence switches its configuration and lifecycle together,
+and drops a slow observation if either snapshot has since changed.
+
 A completed idle teardown that never attempted a controller spawn may retire
 only its exact generation. Partial startup, cancellation during a claim and
 unverified descendant cleanup leave it active. In this local checkpoint, even a
