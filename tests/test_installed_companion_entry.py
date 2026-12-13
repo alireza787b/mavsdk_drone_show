@@ -60,15 +60,18 @@ def listening(number):
 
 @contextmanager
 def installed_process(setup, tmp_path, *, occupied_mav=False, default_logs=False, legacy_log=None):
-    paths, _, _ = setup
+    paths, identity, _ = setup
+    if paths.mode_root.resolve() == paths.mode_root and not (paths.mode_root / 'node').is_symlink():
+        from src.project_data.companion_commands import prepare_command_storage
+        prepare_command_storage(paths, identity=identity, code_root=Path(__file__).resolve().parents[1],
+            environ={}, fresh=True, stopped=True)
     code = Path(__file__).resolve().parents[1]
     api_port, mav_port = port(socket.SOCK_STREAM), port(socket.SOCK_DGRAM)
     occupied = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     if occupied_mav:
         occupied.bind(('127.0.0.1', mav_port))
     environment = {**os.environ, 'MDS_DATA_ROOT': str(paths.root),
-        'MDS_DRONE_API_PORT': str(api_port), 'MDS_LOG_DIR': str(tmp_path / 'installed-logs'),
-        'MDS_SWARM_RUNTIME_ASSIGNMENT_PATH': str(tmp_path / 'commands/assignment.json')}
+        'MDS_DRONE_API_PORT': str(api_port), 'MDS_LOG_DIR': str(tmp_path / 'installed-logs')}
     if default_logs:
         environment.pop('MDS_LOG_DIR', None)
         environment.pop('DRONE_LOG_FILE', None)
@@ -192,7 +195,7 @@ async def test_installed_entry_rejects_broken_inputs_without_checkout_fallback(s
         (paths.mode_root / 'node').symlink_to(other, target_is_directory=True)
     else:
         node = paths.mode_root / 'node'
-        node.mkdir(parents=True)
+        node.mkdir(mode=0o700, parents=True)
         suffix = {'orphan_journal': '-journal', 'orphan_wal': '-wal', 'orphan_shm': '-shm'}[defect]
         sidecar = node / ('config-cache.sqlite3' + suffix)
         sidecar.write_bytes(b'preserve-recovery-evidence')
@@ -292,6 +295,10 @@ async def test_interrupted_storage_open_is_drained_before_installed_entry_finish
     paths, identity, state = setup
     monkeypatch.setenv('MDS_DATA_ROOT', str(paths.root))
     monkeypatch.setattr('src.drone_config.Params.runtime_mode', 'real')
+    from src.project_data.companion_commands import prepare_command_storage
+    monkeypatch.delenv('MDS_SWARM_RUNTIME_ASSIGNMENT_PATH', raising=False)
+    prepare_command_storage(paths, identity=identity, code_root=Path(__file__).resolve().parents[1],
+        fresh=True, stopped=True)
     entered, release, finished = threading.Event(), threading.Event(), threading.Event()
     instances, senders = [], []
     construct = CompanionConfigurationPull.__init__

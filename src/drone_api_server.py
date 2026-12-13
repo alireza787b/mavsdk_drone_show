@@ -987,7 +987,7 @@ class DroneAPIServer:
     _origin_fetch_error_logged = False
     _origin_fetch_last_issue = None
 
-    def __init__(self, params: Params, drone_config: DroneConfig):
+    def __init__(self, params: Params, drone_config: DroneConfig, *, command_history=None):
         """
         Initialize the DroneAPIServer with params and drone_config.
         DroneCommunicator will be injected later using the set_drone_communicator() method.
@@ -1056,7 +1056,10 @@ class DroneAPIServer:
         self._command_state_transaction_lock = shared_state_lock
         self._command_idempotency_lock = threading.RLock()
         self._command_idempotency_records: OrderedDict[str, _NodeCommandRecord] = OrderedDict()
-        self._command_history = NodeCommandHistory(drone_config.hw_id)
+        if command_history is not None and command_history.hw_id != int(drone_config.hw_id):
+            raise ValueError("Command history belongs to another hardware identity")
+        self._command_history = command_history if command_history is not None else NodeCommandHistory(
+            drone_config.hw_id, require_existing=self._native_context is not None)
         self._command_idempotency_ttl_sec = self._bounded_numeric_param(
             "COMMAND_IDEMPOTENCY_HISTORY_SEC",
             default=1800.0,

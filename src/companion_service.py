@@ -14,6 +14,7 @@ from src.enrollment_endpoints import EndpointIdentity
 from src.params import Params
 from src.project_data.companion_runtime import CompanionRuntime
 from src.project_data.paths import ProjectPaths
+from src.project_data.companion_commands import bind_command_storage
 from src.settings.identity import load_node_identity, require_installed_identity
 from src.settings.runtime import resolve_runtime_mode
 
@@ -62,9 +63,11 @@ async def run_installed(stop):
         'runtime_mode': manifest.get('runtime_mode')})
     require_installed_identity(identity)
     paths = _installed_paths()
+    commands = bind_command_storage(paths, identity=manifest, code_root=Path(__file__).resolve().parents[1])
     polling = None
     try:
-        async with CompanionRuntime(paths, identity=manifest, process_boot_id=str(uuid4()), stop=stop) as runtime:
+        async with CompanionRuntime(paths, identity=manifest, process_boot_id=str(uuid4()), stop=stop,
+                                    command_history=commands.history) as runtime:
             if stop.is_set():
                 return
             polling = asyncio.create_task(runtime.poll(stop, interval=Params.heartbeat_interval))

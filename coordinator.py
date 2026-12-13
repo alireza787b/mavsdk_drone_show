@@ -439,7 +439,8 @@ def main(*, runtime=None, stop_event=None):
             _startup_state = StartupState.API_SERVER_INIT
             api_server = safe_init(
                 "DroneAPIServer",
-                lambda: DroneAPIServer(params, drone_config),
+                lambda: DroneAPIServer(params, drone_config,
+                    command_history=runtime.command_history if runtime is not None else None),
                 led_controller,
                 critical=True
             )

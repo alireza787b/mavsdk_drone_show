@@ -37,8 +37,11 @@ an observed return to Offboard cannot be reported as preserved pilot control.
 
 The node consumes each identified command durably before mutating mission
 state. The SQLite history lives alongside the runtime assignment under
-`logs/runtime/node-command-<hw_id>.sqlite3`, or the directory selected by
-`MDS_SWARM_RUNTIME_ASSIGNMENT_PATH`. It contains identifiers, payload hashes and
+`<data-root>/<mode>/node/commands/node-command-<hw_id>.sqlite3` for the prepared
+managed entry, or beside an explicitly retained `MDS_SWARM_RUNTIME_ASSIGNMENT_PATH`.
+The unconverted source entry still defaults to `logs/runtime`. Stopped conversion
+and the remaining activation boundary are documented in
+[companion instance data](../reference/companion-instance-data.md#installed-command-storage-local-candidate). It contains identifiers, payload hashes and
 receipt metadata, without command callback credentials. Preserve it across
 coordinator updates and restarts. Consumed identities are not expired with the
 bounded in-memory cache; storage grows with operator intents.

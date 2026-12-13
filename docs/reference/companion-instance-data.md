@@ -1,10 +1,10 @@
 # Companion instance-data ownership
 
-This describes the local modernization candidate. Enrollment and software sync
-do **not yet** populate this cache automatically. Receiver assignment and the
-machine fetch now exist; bootstrap and remaining runtime-reader integration
-are release acceptance items, not an
-operator procedure to perform manually.
+This describes the local modernization candidate. Normal station saves and
+enrollment publish receiver assignments; the explicit managed entry retrieves
+them and can start from verified offline data. Default service/SITL activation,
+complete custody/adoption and release qualification remain open. These are
+installation responsibilities, not extra operator setup pages.
 
 ## Storage and selection
 
@@ -83,8 +83,8 @@ a partly reviewed pair requires coherent installation review.
 Standard/Custom reader integration is described below. Hover now has the
 mode-local catalog selection described next. Swarm Trajectory source ownership
 and end-to-end flight acceptance remain separate work.
-These are internal component boundaries; normal Save/enrollment publication and
-the default managed service entry remain pending integration.
+Normal Save/enrollment publication uses these source pins. Default managed
+service activation and complete mission acceptance remain pending.
 
 ## Installed Hover input
 
@@ -160,8 +160,9 @@ awaiting assignment. Network errors retain prior selected data, and storage
 failures propagate distinctly. Neither selection nor offline reuse fabricates
 consumer readback.
 
-This client is a tested component. The running coordinator and normal
-Save/enrollment workflow are not yet connected to it.
+The explicit installed entry connects this client to native coordinator startup.
+Normal Save/enrollment publication is connected; bootstrap/default service
+activation and idle adoption remain release work.
 
 ## Unassigned presence
 
@@ -468,9 +469,9 @@ No new configuration editor or transport daemon is introduced.
 | `PUT` to that same endpoint | Admin submits the returned `target`, `project_id`, `resource_revision`, `expected_generation`. An exact retained retry returns the original intent; a stale basis cannot create another receiver's grant. |
 | `GET /api/v1/fleet/configuration?hw_id=…&node_uuid=…&runtime_mode=…` | Machine fetches its approved immutable projection. No assignment returns 404; changed enrollment/project returns a conflict. An ETag can avoid resending unchanged bytes, after authorization is checked again. |
 
-These are component APIs for the local integration; the normal Save/enrollment
-workflow is not yet wired to them. Do not instruct ordinary operators to call
-these endpoints manually or add a repeated confirmation dialog for every save.
+Normal Save/enrollment publication prepares these assignments through the
+existing station lifecycle worker. Ordinary operators do not call these endpoints
+manually or confirm every save again.
 Responses explicitly report `operational_adoption: false`: delivery is not proof
 that the native cache or running consumer applied it. Stage/select receipts must
 come from the receiver's actual persistent owner in the next integration.
@@ -503,9 +504,8 @@ retention/backup handling. No automatic GC or command replay is added.
 
 - Provision the external node store through bootstrap, preserving existing
   identity/settings and keeping an unassigned companion visible for enrollment.
-- Connect normal saves/enrollment to the receiver-specific assignment and fetch,
-  using the existing workflow's reviewed action. Verify receipt recovery and
-  credential provisioning/rotation through the actual dashboard.
+- Normal save/enrollment publication is connected. Complete restore/rebind,
+  receipt recovery and credential provisioning/rotation through the dashboard.
 - Connect startup, heartbeat, communicator, native API and scheduled/standalone
   subprocesses to that same admitted selection. Preserve existing flight-command
   ownership and live Smart Swarm formation contracts.
@@ -522,3 +522,63 @@ retention/backup handling. No automatic GC or command replay is added.
 The stock legacy/SITL reader remains unchanged unless an explicit selected context
 is provided. Its continued availability is compatibility for this local stage,
 not evidence that the final Git-independent migration is complete.
+
+
+## Installed command storage (local candidate)
+
+The fixed managed entry requires prepared command storage before presence or
+command admission. Its default is `<root>/<mode>/node/commands`: the existing
+runtime-assignment resolver, durable `node-command-<hw_id>.sqlite3` and trajectory
+progress all share that directory. Children inherit the absolute assignment path
+through the existing `MDS_SWARM_RUNTIME_ASSIGNMENT_PATH`; code updates do not own
+these files. The legacy source entry retains its existing default during this
+transition. Default units/SITL activation remains pending custody qualification.
+
+Preparation belongs to stopped installation/recovery. Run as the service user
+with the normal installed identity, mode and data-root environment:
+
+```bash
+# New installation with no previous command state:
+venv/bin/python tools/mds_companion_data.py --fresh --stopped
+
+# Existing installation: old service, child writers and restart must be stopped.
+venv/bin/python tools/mds_companion_data.py \
+  --source-assignment /absolute/old/software/logs/runtime/smart_swarm_assignment.json \
+  --stopped
+```
+
+`--stopped` is a maintenance assertion, not a way to stop the service or prove
+that old controllers are gone. The legacy writer does not share the managed
+owner lock. The installer must establish that window before invoking conversion;
+normal installer integration and active-helper custody remain release tasks.
+
+The converter keeps the source, stages privately on the destination filesystem,
+recovers only its disposable SQLite copy, verifies every command row through the
+[SQLite backup API](https://www.sqlite.org/backup.html), then publishes the whole
+directory exclusively. Existing matching preparation is retryable; divergent or
+missing histories require recovery and are never merged by timestamp. Imported
+claims remain consumed while later outcomes may advance. The checked ledger's
+file identity follows one history owner into the native API; deletion/replacement
+cannot silently create a fresh ledger for a previously accepted command.
+
+A [WAL](https://www.sqlite.org/fileformat2.html#wal_format) is part of database
+recovery state. Nonempty malformed, truncated or incompletely verified WALs are
+refused with the original retained. Ambiguous physical WAL tails require storage
+recovery rather than accepting a potentially incomplete command history.
+
+Existing explicit assignment overrides stay in place with their sibling history
+and parent permissions. Preparation records their absolute binding and original
+relative spelling, so the same relative setting remains stable after a working
+folder change. A missing override or a different installation/mode cannot silently
+claim that ledger. Fresh installs use the default; a new arbitrary explicit
+filename is not created by this converter. To preserve an existing custom binding,
+pass its effective assignment path as `--source-assignment` and retain the same
+override. To migrate its history into the default, clear the override during
+stopped preparation and supply that old path explicitly. Rebinding an already
+prepared installation remains a reviewed recovery operation.
+
+Old assignment and trajectory JSON are retained as `previous-*` observations.
+Their PIDs, monotonic clocks and active flags never become live authority in a
+new default store. Copying history does not prove a helper is stopped, settle an
+uncertain command or authorize swarm re-entry. Those remain custody/adoption
+acceptance before normal service activation.

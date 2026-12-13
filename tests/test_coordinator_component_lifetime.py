@@ -274,7 +274,7 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
     config = DroneConfig(hw_id=1, native_context=SelectedNativeContext.from_projection(
         projection(), process_boot_id='coordinator-test', hw_id=1, mode='real'))
     borrowed = HeartbeatSender(identity={'node_uuid': 'node-a', 'hw_id': 1, 'runtime_mode': 'real'})
-    runtime = SimpleNamespace(drones={}, configuration=lambda: config, heartbeat=borrowed,
+    runtime = SimpleNamespace(drones={}, configuration=lambda: config, heartbeat=borrowed, command_history=None,
                               native_started=borrowed.install_configuration,
                               native_stopped=lambda selected: borrowed.clear_configuration(selected))
     if failure == 'detector':

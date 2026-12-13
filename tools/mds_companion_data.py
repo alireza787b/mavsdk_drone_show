@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Prepare command storage during a stopped companion installation conversion."""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+CODE_ROOT = Path(__file__).resolve().parents[1]
+if str(CODE_ROOT) not in sys.path:
+    sys.path.insert(0, str(CODE_ROOT))
+
+from src.companion_service import _installed_paths
+from src.project_data.companion_commands import prepare_command_storage
+from src.settings.identity import load_node_identity, require_installed_identity
+from src.enrollment_endpoints import EndpointIdentity
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--fresh', action='store_true', help='Prepare a new installation with no previous command state')
+    source.add_argument('--source-assignment', type=Path, help='Old effective assignment path; preserves sibling command history')
+    parser.add_argument('--stopped', action='store_true', required=True,
+                        help='Confirm the old service and children are stopped and restart is inhibited')
+    arguments = parser.parse_args()
+    try:
+        identity = load_node_identity()
+        if identity is None:
+            raise ValueError('Installed node identity is missing; resume companion setup')
+        require_installed_identity(EndpointIdentity.model_validate({'node_uuid': identity.get('node_uuid'),
+            'hw_id': str(identity.get('hw_id')), 'runtime_mode': identity.get('runtime_mode')}))
+        target = prepare_command_storage(_installed_paths(), identity=identity, code_root=CODE_ROOT,
+            fresh=arguments.fresh, source_assignment=arguments.source_assignment, stopped=arguments.stopped)
+        print(json.dumps({'status': 'prepared', 'assignment_path': str(target)}))
+        return 0
+    except Exception as exc:
+        print(f'Command storage preparation failed: {exc}', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
