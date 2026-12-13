@@ -529,6 +529,35 @@ def test_stop_instance_retains_container_for_restart(tmp_path):
     assert container.remove_calls == 0
 
 
+@pytest.mark.parametrize('entry,action', [('single', 'restart'), ('single', 'remove'),
+                                        ('batch', 'stop'), ('batch', 'restart'),
+                                        ('batch', 'remove'), ('prune', 'remove')])
+def test_all_lifecycle_entries_share_managed_slot_owner(tmp_path, monkeypatch, entry, action):
+    image = _FakeImage('sha256:official', ['mavsdk-drone-show-sitl:latest'])
+    container = _FakeContainer(name='drone-1', image=image)
+    socket_path = tmp_path / 'docker.sock'; socket_path.touch()
+    service = _ImmediateOperationService(params=SimpleNamespace(sim_mode=True),
+        docker_socket_path=str(socket_path), client_factory=lambda: _FakeClient([container], [image]),
+        repo_root=str(tmp_path))
+    seen = []
+    def managed(client, target, requested, *, operation_id):
+        assert target is container
+        assert service.get_operation(operation_id) is not None
+        seen.append(requested)
+        return True
+    monkeypatch.setattr(service, '_managed_instance_action', managed, raising=False)
+    if entry == 'single':
+        operation = service.restart_instance(container.name) if action == 'restart' else service.remove_instance(container.name)
+    else:
+        operation = service.instance_action(SitlControlInstanceActionRequest(action=action, instance_names=[container.name]))
+    assert service.get_operation(operation.operation_id).status == 'succeeded'
+    if entry == 'prune':
+        seen.clear()
+        assert service._remove_unmanaged_instances(set(), operation_id=operation.operation_id) == [container.name]
+    assert seen == [action]
+    assert container.restart_calls == container.remove_calls == 0
+
+
 def test_batch_action_checks_selected_container_ids_before_mutating(tmp_path):
     image = _FakeImage("sha256:official", ["mavsdk-drone-show-sitl:latest"])
     first = _FakeContainer(name="drone-1", image=image)

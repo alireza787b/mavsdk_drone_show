@@ -100,3 +100,29 @@ def test_existing_data_cli_dispatches_container_proof_without_initialization(con
     assert cli.main()==0
     assert json.loads(capsys.readouterr().out)['method']=='docker-private-pid-exited'
     assert custody.status()['state']=='clean'
+
+
+def test_stopped_status_cli_reads_verified_custody_without_preparation(container_run, monkeypatch, capsys):
+    import importlib.util
+    import sys
+    code = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location('container_status_cli', code / 'tools/mds_companion_data.py')
+    cli = importlib.util.module_from_spec(spec); spec.loader.exec_module(cli)
+    paths, identity, code, custody, _, _ = container_run
+    monkeypatch.setattr(cli, 'load_node_identity', lambda: identity)
+    monkeypatch.setattr(cli, 'require_installed_identity', lambda _: None)
+    monkeypatch.setattr(cli, '_installed_paths', lambda: paths)
+    monkeypatch.setattr(cli, 'CODE_ROOT', code)
+    monkeypatch.setenv('MDS_SWARM_RUNTIME_ASSIGNMENT_PATH', str(custody.history.path.with_name('smart_swarm_assignment.json')))
+    def forbidden(*args, **kwargs):
+        pytest.fail('A status read cannot prepare or retire history')
+    monkeypatch.setattr(cli, 'prepare_command_storage', forbidden)
+    monkeypatch.setattr(cli, 'retire_command_storage', forbidden)
+    monkeypatch.setattr(sys, 'argv', ['mds_companion_data.py', '--native-run-status', '--stopped'])
+    expected = custody.status()
+    assert cli.main() == 0
+    assert json.loads(capsys.readouterr().out) == {'status': 'native_run', 'run': expected}
+    assert custody.status() == expected
+    with commands._owner(paths):
+        assert cli.main() == 1
+    assert 'busy' in capsys.readouterr().err

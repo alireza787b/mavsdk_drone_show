@@ -220,7 +220,7 @@ Usage: $SCRIPT_NAME [options]
 Options:
   -r <git_remote>       Specify the GitHub repository remote name (default: $DEFAULT_GIT_REMOTE)
   -b <git_branch>       Specify the GitHub repository branch name (default: $DEFAULT_GIT_BRANCH)
-  -v, --verbose         Run coordinator.py in verbose mode (foreground with output to screen)
+  -v, --verbose         Show supervised companion output in the terminal
   -h, --help            Display this help message
 
 Examples:
@@ -276,20 +276,16 @@ load_git_ssh_key() {
 # Function to handle script termination and cleanup
 cleanup() {
     echo ""
-    log_message "Received interrupt signal. Terminating background processes..."
+    log_message "Stopping simulator processes..."
 
     if [[ -n "${simulation_pid:-}" ]]; then
         kill "$simulation_pid" 2>/dev/null || true
         log_message "Terminated SITL simulation with PID: $simulation_pid"
     fi
 
-    if [ "$VERBOSE_MODE" = false ]; then
-        if [[ -n "${coordinator_pid:-}" ]]; then
-            kill "$coordinator_pid" 2>/dev/null || true
-            log_message "Terminated coordinator.py with PID: $coordinator_pid"
-        fi
-    else
-        log_message "Coordinator.py running in foreground, should receive SIGINT."
+    if [[ -n "${coordinator_pid:-}" ]]; then
+        kill "$coordinator_pid" 2>/dev/null || true
+        log_message "Terminated companion with PID: $coordinator_pid"
     fi
 
     if [[ -n "${mavlink2rest_pid:-}" ]]; then
@@ -307,7 +303,7 @@ cleanup() {
         log_message "Deactivated Python virtual environment."
     fi
 
-    exit 0
+    exit "${1:-0}"
 }
 
 # Function to install 'bc' if not present
@@ -1422,9 +1418,13 @@ validate_simulation_startup() {
     log_message "Expected PX4 MAVLink UDP ports: offboard=14540, gcs=14550"
 }
 
-# Function to run coordinator.py
+# Supervise both entries; only a prepared container uses installed configuration.
 run_coordinator() {
-    log_message "Starting coordinator.py..."
+    local entry="$BASE_DIR/coordinator.py"
+    if [[ -v MDS_CONTAINER_LAUNCH_FILE ]]; then
+        entry="$BASE_DIR/tools/run_companion.py"
+    fi
+    log_message "Starting companion..."
     cd "$BASE_DIR"
     if [ "$USE_GLOBAL_PYTHON" = false ]; then
         source "$VENV_DIR/bin/activate"
@@ -1438,14 +1438,32 @@ run_coordinator() {
     export MDS_LOG_FILE_LEVEL="${MDS_LOG_FILE_LEVEL:-DEBUG}"
 
     if [ "$VERBOSE_MODE" = true ]; then
-        log_message "Running coordinator.py in verbose mode (foreground)."
-        python3 "$BASE_DIR/coordinator.py"
-        # Script will wait here until coordinator.py exits
+        python3 "$entry" </dev/null &
+        coordinator_pid=$!
     else
-        launch_with_log_policy "$BASE_DIR/logs/coordinator.log" python3 "$BASE_DIR/coordinator.py"
+        launch_with_log_policy "$BASE_DIR/logs/coordinator.log" python3 "$entry"
         coordinator_pid="$LAUNCH_WITH_LOG_POLICY_LAST_PID"
-        log_message "coordinator.py started with PID: $coordinator_pid. Output: $(describe_log_policy_target "$BASE_DIR/logs/coordinator.log")"
+        log_message "Companion started with PID: $coordinator_pid. Output: $(describe_log_policy_target "$BASE_DIR/logs/coordinator.log")"
     fi
+}
+
+wait_for_runtime() {
+    local status=0
+    local workers=("$simulation_pid" "$coordinator_pid")
+    if [[ -n "${mavlink_router_pid:-}" ]]; then
+        workers+=("$mavlink_router_pid")
+    fi
+    # wait -n can skip a child that exited before the wait began. Retain its status.
+    while true; do
+        for worker in "${workers[@]}"; do
+            if ! kill -0 "$worker" 2>/dev/null; then
+                wait "$worker" || status=$?
+                log_message "A runtime process exited (status $status)."
+                cleanup "$status"
+            fi
+        done
+        sleep .2
+    done
 }
 
 # =============================================================================
@@ -1543,31 +1561,10 @@ run_coordinator
 log_message ""
 log_message "=============================================="
 log_message "All processes have been initialized."
-log_message "coordinator.py is running."
+log_message "Companion is running."
 log_message "Press Ctrl+C to terminate the simulation."
 log_message "=============================================="
 log_message ""
 
-# Wait for the simulation process to complete
-wait "$simulation_pid"
-
-if [ "$VERBOSE_MODE" = false ]; then
-    # Wait for coordinator.py process to complete
-    log_message "Waiting for coordinator.py process to complete..."
-    wait "$coordinator_pid"
-fi
-
-# Wait for mavlink2rest process to complete (if it was started)
-if [ -n "${mavlink2rest_pid:-}" ]; then
-    log_message "Waiting for mavlink2rest process to complete..."
-    wait "$mavlink2rest_pid" 2>/dev/null || true
-fi
-
-# Wait for mavlink router process to complete (if it was started)
-if [ -n "${mavlink_router_pid:-}" ]; then
-    log_message "Waiting for mavlink router process to complete..."
-    wait "$mavlink_router_pid" 2>/dev/null || true
-fi
-
-# Exit successfully
-exit 0
+# Never leave PX4 running indefinitely after the companion or router exits.
+wait_for_runtime

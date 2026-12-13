@@ -10,7 +10,8 @@ if str(CODE_ROOT) not in sys.path:
     sys.path.insert(0, str(CODE_ROOT))
 
 from src.companion_service import _installed_paths
-from src.project_data.companion_commands import prepare_command_storage, retire_command_storage
+from src.project_data.companion_commands import locked_command_storage, prepare_command_storage, retire_command_storage
+from src.project_data.native_run import RunCustody
 from src.settings.identity import load_node_identity, require_installed_identity
 from src.enrollment_endpoints import EndpointIdentity
 
@@ -21,6 +22,7 @@ def main():
     source.add_argument('--fresh', action='store_true', help='Prepare a new installation with no previous command state')
     source.add_argument('--source-assignment', type=Path, help='Old effective assignment path; preserves sibling command history')
     source.add_argument('--retire-native-run', metavar='GENERATION', help='Verify and retire this exact stopped native run')
+    source.add_argument('--native-run-status', action='store_true', help='Read verified native custody without changing history')
     boundary = parser.add_mutually_exclusive_group()
     boundary.add_argument('--systemd-unit', help='Canonical installed service name for stopped retirement')
     boundary.add_argument('--container-evidence', help='Read-only exact-container stop proof from the host')
@@ -44,6 +46,9 @@ def main():
             result = retire_command_storage(_installed_paths(), identity=identity, code_root=CODE_ROOT,
                 generation=arguments.retire_native_run, systemd_unit=arguments.systemd_unit,
                 container_evidence=arguments.container_evidence, stopped=arguments.stopped)
+        elif arguments.native_run_status:
+            with locked_command_storage(_installed_paths(), identity=identity, code_root=CODE_ROOT) as binding:
+                result = {'status': 'native_run', 'run': RunCustody(binding.history).status()}
         else:
             target = prepare_command_storage(_installed_paths(), identity=identity, code_root=CODE_ROOT,
                 fresh=arguments.fresh, source_assignment=arguments.source_assignment, stopped=arguments.stopped)

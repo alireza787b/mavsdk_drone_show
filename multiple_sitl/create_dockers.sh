@@ -618,9 +618,13 @@ instance_is_ready() {
     docker exec "$container_name" bash -lc '
         px4_dir="${MDS_PX4_DIR:-/root/PX4-Autopilot}"
         base_dir="${MDS_BASE_DIR:-/root/mavsdk_drone_show}"
+        entry="${base_dir}/coordinator.py"
+        if [[ -v MDS_CONTAINER_LAUNCH_FILE ]]; then
+            entry="${base_dir}/tools/run_companion.py"
+        fi
         pgrep -f "${px4_dir}/build/px4_sitl_default/bin/px4" >/dev/null &&
         pgrep -x mavlink-routerd >/dev/null &&
-        pgrep -f "${base_dir}/coordinator.py" >/dev/null
+        pgrep -f "$entry" >/dev/null
     ' >/dev/null 2>&1
 }
 

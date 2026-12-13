@@ -684,6 +684,30 @@ Control lifecycle wiring and default activation remain separate acceptance;
 this maintenance command is not an operator reset or a substitute for stopping
 the container.
 
+SITL Control single, batch and prune actions share this host lifecycle for
+explicitly prepared slots. Internal `io.mds.sitl.*` labels identify the format,
+hardware slot and intended restart policy; a UUID file alone does not classify
+an existing container. The host checks its own per-creation launch file, disables
+automatic restart, stops/waits/reloads the exact ID, and performs maintenance in
+a bounded network-disabled worker using that container's pinned image and data
+UID. Restart starts it only after verification; removal is then non-forced and
+retains its slot data. Failed verification leaves the stopped container available
+for recovery. Existing operation reports expose each real stage. Unlabeled
+legacy containers retain their existing lifecycle pending stopped conversion;
+normal shell creation/default managed activation are still qualification work.
+
+The same stopped maintenance CLI exposes `--native-run-status --stopped` to
+read the verified generation under the existing installation lock. It does not
+prepare or clear history. Host lifecycle automation uses that storage-UID read
+before binding its stop proof to a generation.
+
+The SITL wrapper selects `tools/run_companion.py` only for a host-prepared
+container with a launch binding; legacy containers keep `coordinator.py`.
+Console and logged modes both supervise the selected entry, PX4 and the router.
+If one exits, the wrapper stops its other children and retains the exit status;
+readiness checks look for the same selected entry. A process check is not proof
+that native configuration or vehicle readiness has been accepted.
+
 ### Local execution settlement
 
 The installed API and scheduler share the checked command-history owner. A

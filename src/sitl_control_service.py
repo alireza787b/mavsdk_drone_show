@@ -1396,7 +1396,8 @@ class SitlControlService:
         try:
             if action == "restart":
                 self._append_operation_log(operation_id, f"Restarting {instance_name}")
-                container.restart()
+                if not self._managed_instance_action(client, container, action, operation_id=operation_id):
+                    container.restart()
                 if hasattr(container, "reload"):
                     container.reload()
                 self._mark_operation_succeeded(
@@ -1406,11 +1407,12 @@ class SitlControlService:
                 )
             elif action == "remove":
                 self._append_operation_log(operation_id, f"Removing {instance_name}")
-                container.remove(force=True)
+                if not self._managed_instance_action(client, container, action, operation_id=operation_id):
+                    container.remove(force=True)
                 self._mark_operation_succeeded(
                     operation_id,
                     summary=f"Removed {instance_name}",
-                    detail="Container was force-removed from the local SITL fleet.",
+                    detail="Container removed from the local SITL fleet.",
                 )
             else:
                 self._mark_operation_failed(
@@ -1463,15 +1465,18 @@ class SitlControlService:
             for instance_name, container in containers:
                 if action == "restart":
                     self._append_operation_log(operation_id, f"Restarting {instance_name}")
-                    container.restart()
+                    if not self._managed_instance_action(client, container, action, operation_id=operation_id):
+                        container.restart()
                     if hasattr(container, "reload"):
                         container.reload()
                 elif action == "stop":
                     self._append_operation_log(operation_id, f"Stopping {instance_name}")
-                    container.stop()
+                    if not self._managed_instance_action(client, container, action, operation_id=operation_id):
+                        container.stop()
                 elif action == "remove":
                     self._append_operation_log(operation_id, f"Removing {instance_name}")
-                    container.remove(force=True)
+                    if not self._managed_instance_action(client, container, action, operation_id=operation_id):
+                        container.remove(force=True)
                 else:
                     self._mark_operation_failed(
                         operation_id,
@@ -1577,11 +1582,30 @@ class SitlControlService:
                 if not _CONTAINER_NAME_PATTERN.match(str(container.name)):
                     continue
                 self._append_operation_log(operation_id, f"Removing extra container {container.name}")
-                container.remove(force=True)
+                if not self._managed_instance_action(client, container, "remove", operation_id=operation_id):
+                    container.remove(force=True)
                 removed_names.append(str(container.name))
         finally:
             self._close_client(client)
         return removed_names
+
+    def _managed_instance_action(self, client, container, action, *, operation_id):
+        from src.project_data.sitl_lifecycle import managed_slot_action
+        home = os.environ.get("MDS_USER_HOME") or os.environ.get("HOME") or str(Path.home())
+        runtime_root = Path(os.environ.get("MDS_SITL_HOST_RUNTIME_ROOT",
+                                          str(Path(home) / ".local/share/mavsdk_drone_show/sitl_runtime")))
+        code = Path(self.repo_root).resolve()
+        readonly = [code, code / "multiple_sitl/startup_sitl.sh", code / "tools/git_token_askpass.sh",
+                    Path(os.environ.get("MDS_SITL_HOST_SWARM_TRAJECTORY_DIR", str(code / "shapes_sitl/swarm_trajectory")))]
+        for key in ("MDS_GIT_AUTH_TOKEN_FILE", "MDS_GIT_SSH_KEY_FILE", "MDS_SITL_GCS_API_TOKEN_FILE", "MDS_GCS_API_TOKEN_FILE"):
+            if os.environ.get(key):
+                readonly.append(Path(os.environ[key]).resolve())
+        def progress(stage):
+            label = f"{stage} {container.name}"
+            self._update_operation(operation_id, summary=label)
+            self._append_operation_log(operation_id, label)
+        return managed_slot_action(client, container, action, runtime_root=runtime_root,
+                                   code_root=code, readonly_sources=tuple(map(str, readonly)), progress=progress)
 
     @staticmethod
     def _close_client(client: Any) -> None:
