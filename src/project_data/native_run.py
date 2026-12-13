@@ -71,3 +71,16 @@ class RunCustody:
             if changed != 1:
                 raise ValueError('Native custody belongs to another or already retired generation')
         self.history._file_identity.require_current()
+
+    def retire_stopped(self, generation, *, containment):
+        """Caller holds the installation lock and verified this exact OS boundary."""
+        generation = str(UUID(generation))
+        with closing(self.history._connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            row = self._read(db)
+            if row['generation'] != generation or row['containment'] != containment:
+                raise ValueError('Native custody changed during stopped verification')
+            # A matching lost-response retry leaves the original generation intact.
+            if row['state'] == 'active':
+                db.execute("UPDATE native_run SET state='clean' WHERE singleton=1")
+        self.history._file_identity.require_current()

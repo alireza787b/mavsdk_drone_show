@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare command storage during a stopped companion installation conversion."""
+"""Maintain prepared companion data while the native service is stopped."""
 import argparse
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ if str(CODE_ROOT) not in sys.path:
     sys.path.insert(0, str(CODE_ROOT))
 
 from src.companion_service import _installed_paths
-from src.project_data.companion_commands import prepare_command_storage
+from src.project_data.companion_commands import prepare_command_storage, retire_command_storage
 from src.settings.identity import load_node_identity, require_installed_identity
 from src.enrollment_endpoints import EndpointIdentity
 
@@ -20,21 +20,31 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--fresh', action='store_true', help='Prepare a new installation with no previous command state')
     source.add_argument('--source-assignment', type=Path, help='Old effective assignment path; preserves sibling command history')
+    source.add_argument('--retire-native-run', metavar='GENERATION', help='Verify and retire this exact stopped systemd run')
+    parser.add_argument('--systemd-unit', help='Canonical installed service name for stopped retirement')
     parser.add_argument('--stopped', action='store_true', required=True,
                         help='Confirm the old service and children are stopped and restart is inhibited')
     arguments = parser.parse_args()
+    if bool(arguments.retire_native_run) != bool(arguments.systemd_unit):
+        parser.error('--retire-native-run and --systemd-unit must be supplied together')
     try:
         identity = load_node_identity()
         if identity is None:
             raise ValueError('Installed node identity is missing; resume companion setup')
         require_installed_identity(EndpointIdentity.model_validate({'node_uuid': identity.get('node_uuid'),
             'hw_id': str(identity.get('hw_id')), 'runtime_mode': identity.get('runtime_mode')}))
-        target = prepare_command_storage(_installed_paths(), identity=identity, code_root=CODE_ROOT,
-            fresh=arguments.fresh, source_assignment=arguments.source_assignment, stopped=arguments.stopped)
-        print(json.dumps({'status': 'prepared', 'assignment_path': str(target)}))
+        if arguments.retire_native_run:
+            print(f'Checking stopped service: {arguments.systemd_unit}', file=sys.stderr)
+            result = retire_command_storage(_installed_paths(), identity=identity, code_root=CODE_ROOT,
+                generation=arguments.retire_native_run, systemd_unit=arguments.systemd_unit, stopped=arguments.stopped)
+        else:
+            target = prepare_command_storage(_installed_paths(), identity=identity, code_root=CODE_ROOT,
+                fresh=arguments.fresh, source_assignment=arguments.source_assignment, stopped=arguments.stopped)
+            result = {'status': 'prepared', 'assignment_path': str(target)}
+        print(json.dumps(result))
         return 0
     except Exception as exc:
-        print(f'Command storage preparation failed: {exc}', file=sys.stderr)
+        print(f'Companion data maintenance failed: {exc}', file=sys.stderr)
         return 1
 
 

@@ -58,11 +58,13 @@ async def _finish_native(task, stop):
 
 
 def _claim_native(custody, generation, stop):
+    from src.project_data.systemd_boundary import capture_systemd_boundary
     # Provenance helps an outside supervisor identify the old run; it never
     # authorizes this process to retire another generation.
     boot = Path('/proc/sys/kernel/random/boot_id')
     provenance = {'pid': os.getpid(), 'host_boot_id': boot.read_text().strip() if boot.exists() else None,
-                  'service_invocation': os.environ.get('INVOCATION_ID')}
+                  'service_invocation': os.environ.get('INVOCATION_ID'),
+                  'systemd': capture_systemd_boundary()}
     claimed = custody.begin(generation, containment=provenance, stop_requested=stop.is_set)
     return claimed, custody.status()
 

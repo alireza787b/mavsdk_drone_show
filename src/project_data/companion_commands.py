@@ -13,6 +13,7 @@ from pathlib import Path
 import sqlite3
 import stat
 import tempfile
+from uuid import UUID
 
 from src.enrollment_endpoints import EndpointIdentity
 from src.node_command_history import NodeCommandHistory
@@ -299,8 +300,9 @@ def prepare_command_storage(paths, *, identity, code_root, environ=None,
         return _verify(directory, identity, assignment, explicit, code_root).assignment
 
 
-def bind_command_storage(paths, *, identity, code_root, environ=None):
-    """Bind only verified prepared storage before native command admission."""
+@contextmanager
+def locked_command_storage(paths, *, identity, code_root, environ=None):
+    """Retain the same installation flock across verified maintenance operations."""
     env = os.environ if environ is None else environ
     identity = _identity(identity, paths)
     with _owner(paths) as directory:
@@ -308,5 +310,33 @@ def bind_command_storage(paths, *, identity, code_root, environ=None):
             raise ValueError('Installed command storage is not prepared; resume companion setup')
         assignment, explicit = _binding(env, directory)
         result = _verify(directory, identity, assignment, explicit, code_root)
-    env[ENV_PATH] = str(result.assignment)
-    return result
+        yield result
+
+
+def bind_command_storage(paths, *, identity, code_root, environ=None):
+    """Bind only verified prepared storage before native command admission."""
+    env = os.environ if environ is None else environ
+    with locked_command_storage(paths, identity=identity, code_root=code_root, environ=env) as result:
+        env[ENV_PATH] = str(result.assignment)
+        return result
+
+
+def retire_command_storage(paths, *, identity, code_root, generation, systemd_unit,
+                           stopped=False, environ=None):
+    """Outside stopped maintenance, never an in-service reset or PID inference."""
+    from .systemd_boundary import verify_stopped_systemd
+    if not stopped:
+        raise ValueError('Retirement requires a stopped service with restart inhibited')
+    generation = str(UUID(generation))
+    with locked_command_storage(paths, identity=identity, code_root=code_root, environ=environ) as binding:
+        custody = RunCustody(binding.history)
+        previous = custody.status()
+        if previous['generation'] != generation:
+            raise ValueError('The expected native generation is no longer current')
+        provenance = json.loads(previous['containment']) if previous['containment'] else None
+        if not isinstance(provenance, dict):
+            raise ValueError('The native run has no verified containment')
+        method = verify_stopped_systemd(provenance.get('systemd'), systemd_unit)
+        custody.retire_stopped(generation, containment=previous['containment'])
+        return {'status': 'retired', 'generation': generation, 'method': method,
+                'assignment_path': str(binding.assignment)}

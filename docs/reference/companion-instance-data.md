@@ -605,15 +605,51 @@ A completed idle teardown that never attempted a controller spawn may retire
 only its exact generation. Partial startup, cancellation during a claim and
 unverified descendant cleanup leave it active. In this local checkpoint, even a
 completed child does not prove that all of its descendants exited. There is no
-timeout, PID-absence inference, automatic reset or manual bypass. External
-systemd/container clearance, deliberate same-process handoff and default
-service/SITL activation remain separate release acceptance. Do not delete the
+timeout, PID-absence inference, automatic reset or manual bypass. Outside
+systemd retirement is described below; container clearance, deliberate
+same-process handoff and default service/SITL activation remain separate release
+acceptance. Do not delete the
 record or command history to make a restart appear clean.
 
 Temporary API SDK startup owns its child until successful handoff. Startup
 failure, timeout and request teardown use the same off-loop terminate/wait/kill
 routine, retaining the worker through repeated cancellation. Reaping that direct
 child does not clear the run's spawn-attempt record or attest to all descendants.
+
+### Stopped systemd retirement (local candidate)
+
+The installed entry records verified containment for a direct non-root system
+service in `system.slice`. It matches the real manager unit, main PID and
+invocation to observed cgroup2 membership before any native admission. It binds
+the host, boot, cgroup namespace and hierarchy/directory identities. Terminal
+scopes or containers may inherit an invocation environment variable; that alone
+grants no systemd authority. They retain unmanaged process provenance instead.
+
+After the host maintenance owner stops the unit with restart inhibited, run the
+existing data CLI **outside that service**, as its data-owning account with the
+normal installed environment and the expected generation captured for this stop:
+
+```bash
+venv/bin/python tools/mds_companion_data.py \
+  --retire-native-run EXPECTED-GENERATION --systemd-unit coordinator.service --stopped
+```
+
+This command does not stop or start a service. Under the existing installation
+flock it verifies the prepared binding and exact generation, checks the local
+manager before and after the OS observation, and requires the recorded cgroup
+empty or removed on the same manager-owned hierarchy. A terminal stop timeout
+still requires actual process-boundary proof. Service mount namespaces, including
+`PrivateTmp`, can change mount IDs; identity checks use the verified hierarchy
+and subgroup rather than treating those diagnostic IDs as cross-namespace keys.
+
+The final SQLite transaction compares that exact generation and containment.
+A matching lost-response retry succeeds; a newer run, missing record, replaced
+database, busy installation or unavailable proof fails without clearing it.
+Command receipts and unknown outcomes remain consumed. Successful process
+retirement does not establish a vehicle handoff or authorize swarm re-entry.
+Old records without verified containment require supported recovery, never a
+guess from a missing PID. Normal maintenance restart automation and default
+service/container activation remain qualification work.
 
 ### Local execution settlement
 
