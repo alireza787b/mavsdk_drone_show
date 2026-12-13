@@ -6,7 +6,6 @@ import threading
 from types import SimpleNamespace
 import urllib.request
 import time
-from unittest.mock import Mock
 
 import pytest
 
@@ -89,6 +88,39 @@ def test_communicator_stop_waits_for_inflight_saved_observation(mock_drone_confi
     assert all(not thread.is_alive() for thread in workers)
 
 
+def test_communicator_stop_drains_existing_peer_subscriptions(mock_drone_config, monkeypatch):
+    from src.telemetry_subscription_manager import TelemetrySubscriptionManager
+    entered, release = threading.Event(), threading.Event()
+    original = TelemetrySubscriptionManager._poll_drone_state
+    def observe(manager, hw_id, rate):
+        entered.set()
+        release.wait(5)
+        original(manager, hw_id, rate)
+    monkeypatch.setattr(TelemetrySubscriptionManager, '_poll_drone_state', observe)
+    # An empty peer record avoids network traffic once the held observation drains.
+    comms = DroneCommunicator(mock_drone_config, SimpleNamespace(
+        enable_udp_telemetry=False, enable_default_subscriptions=True), {'2': {}})
+    assert not comms.subscription_manager.polling_threads
+    comms.start_communication()
+    workers = tuple(comms.subscription_manager.polling_threads.values())
+    stopped = threading.Event()
+    closing = threading.Thread(target=lambda: (comms.stop_communication(), stopped.set()))
+    try:
+        assert entered.wait(1)
+        closing.start()
+        assert not stopped.wait(.1)
+        release.set()
+        closing.join(2)
+        assert stopped.is_set()
+        assert all(not worker.is_alive() for worker in workers)
+    finally:
+        release.set()
+        comms.subscription_manager.stop_all()
+        comms.stop_communication()
+        if closing.ident is not None:
+            closing.join(2)
+
+
 def test_api_start_and_stop_own_tcp_listener_and_lifespan(mock_params, mock_drone_config):
     mock_params.drone_api_port = unused_port(socket.SOCK_STREAM)
     server = DroneAPIServer(mock_params, mock_drone_config)
@@ -129,6 +161,45 @@ def test_api_bind_failure_reaches_starting_owner(mock_params, mock_drone_config)
         finally:
             if hasattr(server, 'stop'):
                 server.stop()
+
+
+def test_api_shutdown_failure_drains_all_groups_and_reaches_owner(mock_params, mock_drone_config, monkeypatch):
+    mock_params.drone_api_port = unused_port(socket.SOCK_STREAM)
+    server = DroneAPIServer(mock_params, mock_drone_config)
+    async def fail_close():
+        raise RuntimeError('publisher close failed')
+    monkeypatch.setattr(server._drone_state_publisher, 'close', fail_close)
+    server.start()
+    async def install_pending_work():
+        async def pending():
+            await asyncio.Event().wait()
+        tasks = [asyncio.create_task(pending()) for _ in range(2)]
+        server._ulog_download_tasks.add(tasks[0])
+        server._command_followup_tasks.add(tasks[1])
+        return tasks
+    loop = next(iter(server._server.servers)).get_loop()
+    tasks = asyncio.run_coroutine_threadsafe(install_pending_work(), loop).result(2)
+    try:
+        with pytest.raises(RuntimeError, match='API server.*shutdown'):
+            server.stop()
+        assert all(task.cancelled() for task in tasks)
+        assert not server._ulog_download_tasks and not server._command_followup_tasks
+    finally:
+        try:
+            server.stop()
+        except RuntimeError:
+            pass
+
+
+def test_already_stopped_coordinator_starts_no_readers(monkeypatch):
+    import coordinator
+    stop = threading.Event()
+    stop.set()
+    def unexpected(*_, **__):
+        pytest.fail('termination was ignored before native startup')
+    monkeypatch.setattr(coordinator, 'safe_init', unexpected)
+    runtime = SimpleNamespace(drones={}, configuration=unexpected)
+    coordinator.main(runtime=runtime, stop_event=stop)
 
 
 @pytest.mark.parametrize('kind, legacy_budget', [('detector', 2.2), ('connectivity', 5.2)])
@@ -180,11 +251,12 @@ def test_scheduler_stays_owned_while_http_shutdown_drains(mock_drone_config, mon
     assert not setup._mission_event_loop.is_running()
 
 
-@pytest.mark.parametrize('failure', [None, 'clock', 'setup', 'api_bind', 'scheduler', 'api_exit', 'telemetry_exit'])
+@pytest.mark.parametrize('failure', [None, 'clock', 'setup', 'stop_setup', 'api_bind', 'scheduler', 'detector', 'api_exit', 'telemetry_exit', 'udp_exit'])
 def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch):
     import coordinator
     from src.drone_config import DroneConfig
     from src.params import Params
+    from src.heartbeat_sender import HeartbeatSender
     from src.project_data.native_context import SelectedNativeContext
     from tests.test_companion_configuration_pull import projection
 
@@ -201,9 +273,16 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
     monkeypatch.setattr(coordinator, 'led_controller', None)
     config = DroneConfig(hw_id=1, native_context=SelectedNativeContext.from_projection(
         projection(), process_boot_id='coordinator-test', hw_id=1, mode='real'))
-    borrowed = Mock()
+    borrowed = HeartbeatSender(identity={'node_uuid': 'node-a', 'hw_id': 1, 'runtime_mode': 'real'})
     runtime = SimpleNamespace(drones={}, configuration=lambda: config, heartbeat=borrowed,
-                              native_started=lambda selected: borrowed.install_configuration(selected))
+                              native_started=borrowed.install_configuration,
+                              native_stopped=lambda selected: borrowed.clear_configuration(selected))
+    if failure == 'detector':
+        params.auto_detection_enabled = True
+        def failed_detector(_):
+            assert borrowed.drone_config is None, 'native presence preceded complete startup'
+            raise RuntimeError('detector start failed')
+        monkeypatch.setattr(coordinator.PosIDAutoDetector, 'start', failed_detector)
     clock = []
     if failure == 'clock':
         params.online_sync_time, params.sim_mode = True, False
@@ -216,6 +295,16 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
         def broken_setup(*_):
             raise RuntimeError('invalid native setup')
         monkeypatch.setattr(coordinator, 'DroneSetup', broken_setup)
+    elif failure == 'stop_setup':
+        construct_setup = coordinator.DroneSetup
+        def stop_during_setup(*args):
+            setup = construct_setup(*args)
+            stop.set()
+            return setup
+        def unexpected_api_start(_):
+            pytest.fail('termination during setup still opened command admission')
+        monkeypatch.setattr(coordinator, 'DroneSetup', stop_during_setup)
+        monkeypatch.setattr(coordinator.DroneAPIServer, 'start', unexpected_api_start)
     if failure == 'scheduler':
         async def broken_schedule(_):
             raise RuntimeError('native scheduler failed')
@@ -237,7 +326,7 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
     owner = threading.Thread(target=run, daemon=True)
     try:
         owner.start()
-        if failure in (None, 'clock', 'api_exit', 'telemetry_exit'):
+        if failure in (None, 'clock', 'api_exit', 'telemetry_exit', 'udp_exit'):
             deadline = time.monotonic() + 4
             while time.monotonic() < deadline and not done.is_set():
                 try:
@@ -261,9 +350,17 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
                     if isinstance(controller, LocalMavlinkController):
                         controller.run_telemetry_thread.clear()
                         break
-            if failure in ('api_exit', 'telemetry_exit'):
+            elif failure == 'udp_exit':
+                worker = threading.Thread(target=lambda: None)
+                coordinator.drone_comms.telemetry_thread = worker
+                worker.start()
+                worker.join()
+            if failure in ('api_exit', 'telemetry_exit', 'udp_exit'):
                 assert done.wait(3), 'dead critical worker left coordinator reporting ready'
                 assert failures
+        elif failure == 'stop_setup':
+            assert done.wait(4)
+            assert not failures
         else:
             assert done.wait(4)
             assert failures, 'failed native startup was reported as success'
@@ -273,7 +370,7 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
         owner.join(5)
         occupied.close()
     assert not owner.is_alive()
-    if failure in (None, 'clock'):
+    if failure in (None, 'clock', 'stop_setup'):
         assert not failures
     else:
         assert coordinator._startup_state == coordinator.StartupState.FAILED
@@ -283,4 +380,5 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
     with socket.socket() as api:
         api.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         api.bind(('127.0.0.1', params.drone_api_port))
-    borrowed.stop.assert_not_called()
+    assert borrowed.drone_config is None, 'stopped native stack retained configured presence'
+    assert not borrowed._stopped, 'coordinator stopped its borrowed presence owner'

@@ -373,6 +373,8 @@ def main(*, runtime=None, stop_event=None):
     """
     global drones, drone_config, drone_comms, drone_setup, heartbeat_sender, _startup_state
     stop_event = stop_event if stop_event is not None else threading.Event()
+    if stop_event.is_set():
+        return
 
     # Resolve runtime inputs at startup, never as an import-time file read.
     if runtime is not None:
@@ -418,6 +420,8 @@ def main(*, runtime=None, stop_event=None):
             )
 
             resources.callback(local_drone_controller.close)
+            if stop_event.is_set():
+                return
 
             # Initialize DroneCommunicator and DroneAPIServer for communications
             _startup_state = StartupState.COMMUNICATOR_INIT
@@ -430,6 +434,8 @@ def main(*, runtime=None, stop_event=None):
             )
 
             resources.callback(drone_comms.stop_communication)
+            if stop_event.is_set():
+                return
 
             _startup_state = StartupState.API_SERVER_INIT
             api_server = safe_init(
@@ -465,19 +471,19 @@ def main(*, runtime=None, stop_event=None):
                     drone_setup.synchronize_time()
                     logger.info("Time synchronized.")
 
+            if stop_event.is_set():
+                return
             check_scheduler = resources.enter_context(mission_scheduler(drone_setup, stop_event))
             drone_comms.start_communication()
             logger.info("DroneCommunicator communication started.")
 
             # Register cleanup before a partial listener/lifespan startup can fail.
             resources.callback(api_server.stop)
+            if stop_event.is_set():
+                return
             if params.enable_drones_http_server:
                 api_server.start()
                 logger.info("FastAPI HTTP server started.")
-
-            if runtime is not None:
-                runtime.native_started(drone_config)
-                logger.info("Managed native configuration activated.")
 
             _startup_state = StartupState.HEARTBEAT_INIT
             heartbeat_sender = runtime.heartbeat if runtime is not None else safe_init(
@@ -520,9 +526,20 @@ def main(*, runtime=None, stop_event=None):
                     raise RuntimeError('Local MAVLink worker stopped before its owner')
                 if any(not thread.is_alive() for thread in drone_comms._assignment_threads):
                     raise RuntimeError('Swarm observation worker stopped before its owner')
+                for name in ('telemetry_thread', 'command_thread'):
+                    thread = getattr(drone_comms, name, None)
+                    if thread is not None and thread.ident is not None and not thread.is_alive():
+                        raise RuntimeError('UDP communication worker stopped before its owner')
                 if params.enable_drones_http_server:
                     api_server.check_running()
 
+            if stop_event.is_set():
+                return
+            check_workers()
+            if runtime is not None:
+                runtime.native_started(drone_config)
+                resources.callback(runtime.native_stopped, drone_config)
+                logger.info("Managed native configuration activated.")
             main_loop(stop_event=stop_event, check_workers=check_workers)
 
     except StartupError as e:

@@ -152,6 +152,9 @@ async def test_coordinator_uses_lifecycle_configuration_without_second_heartbeat
         component = Mock()
         if name == 'DroneSetup':
             component.schedule_mission = AsyncMock()
+        elif name == 'DroneCommunicator':
+            component._assignment_threads = []
+            component.telemetry_thread = component.command_thread = None
         return component
     monkeypatch.setattr(coordinator, "safe_init", initialize)
     monkeypatch.setattr(coordinator, "DroneConfig", Mock(side_effect=AssertionError("checkout constructor")))
@@ -199,6 +202,84 @@ async def test_native_activation_is_one_time_and_requires_constructed_configurat
         assert heartbeat.install_configuration.call_count == 1
         with pytest.raises(ValueError, match="different"):
             runtime.native_started(Mock())
+
+
+async def test_native_stop_returns_actual_presence_to_identity_only(setup, monkeypatch):
+    from src.project_data.companion_runtime import CompanionRuntime
+    from src.heartbeat_sender import HeartbeatSender
+    paths, identity, state = setup
+    monkeypatch.setattr('src.drone_config.Params.runtime_mode', 'real')
+    monkeypatch.setattr(HeartbeatSender, 'start', lambda self: None)
+    monkeypatch.setattr(HeartbeatSender, '_get_network_info', lambda self: {})
+    monkeypatch.setattr(HeartbeatSender, '_get_netbird_ip', lambda self: None)
+    monkeypatch.setattr('src.heartbeat_sender.netifaces.interfaces', lambda: [])
+    async with CompanionRuntime(paths, identity=identity, process_boot_id=str(uuid4())) as runtime:
+        await runtime.refresh()
+        config = runtime.configuration()
+        runtime.native_started(config)
+        runtime.heartbeat.send_heartbeat()
+        runtime.native_stopped(config)
+        runtime.native_stopped(config)
+        assert not runtime.status()['native_started']
+        runtime.heartbeat.send_heartbeat()
+        posts = [item['body'] for item in state['seen'] if 'body' in item]
+        assert [item['pos_id'] for item in posts] == [8, 0]
+        assert posts[1]['ip'] is None
+        assert runtime.configuration() is config
+        with pytest.raises(ValueError):
+            runtime.native_stopped(Mock())
+
+
+def test_withdrawn_config_cannot_publish_observation_started_before_stop(setup, monkeypatch):
+    from src.heartbeat_sender import HeartbeatSender
+    from src.drone_config import DroneConfig
+    from src.project_data.native_context import SelectedNativeContext
+    _, identity, state = setup
+    monkeypatch.setattr('src.drone_config.Params.runtime_mode', 'real')
+    config = DroneConfig(hw_id=1, native_context=SelectedNativeContext.from_projection(
+        projection(), process_boot_id='withdrawal', hw_id=1, mode='real'))
+    sender = HeartbeatSender(identity=identity)
+    sender.install_configuration(config)
+    monkeypatch.setattr(sender, '_get_netbird_ip', lambda: None)
+    monkeypatch.setattr('src.heartbeat_sender.netifaces.interfaces', lambda: [])
+    def observe():
+        sender.clear_configuration(config)
+        return {}
+    monkeypatch.setattr(sender, '_get_network_info', observe)
+    sender.send_heartbeat()
+    assert not [item for item in state['seen'] if 'body' in item]
+
+
+async def test_cancelled_close_drains_independent_refresh_before_releasing_owner(setup, heartbeat):
+    from src.project_data.companion_runtime import CompanionRuntime
+    from src.project_data.companion_pull import CompanionConfigurationPull
+    paths, identity, state = setup
+    entered, release = threading.Event(), threading.Event()
+    state.update(blocked=True, entered=entered, release=release)
+    runtime = await CompanionRuntime(paths, identity=identity, process_boot_id=str(uuid4())).__aenter__()
+    refreshing = asyncio.create_task(runtime.refresh())
+    closing = None
+    try:
+        assert await asyncio.to_thread(entered.wait, 2)
+        closing = asyncio.create_task(runtime.aclose())
+        await asyncio.sleep(.05)
+        for _ in range(2):
+            closing.cancel()
+            await asyncio.sleep(.02)
+            assert not closing.done(), 'close abandoned ownership while refresh still held the pull'
+        release.set()
+        await asyncio.gather(refreshing, return_exceptions=True)
+        with pytest.raises(asyncio.CancelledError):
+            await closing
+        await runtime.aclose()
+        async with await CompanionConfigurationPull.create(paths, identity=identity, process_boot_id=str(uuid4())):
+            pass
+    finally:
+        release.set()
+        await asyncio.gather(refreshing, return_exceptions=True)
+        if closing is not None:
+            await asyncio.gather(closing, return_exceptions=True)
+        await runtime._pull.aclose()
 
 
 def test_stopped_heartbeat_cannot_post_after_slow_observation(setup, monkeypatch):

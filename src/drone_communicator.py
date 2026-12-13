@@ -69,10 +69,7 @@ class DroneCommunicator:
 
         # Initialize TelemetrySubscriptionManager
         self.subscription_manager = TelemetrySubscriptionManager(drones)
-
-        # Subscribe to all drones if the parameter is enabled
-        if params.enable_default_subscriptions:
-            self.subscription_manager.subscribe_to_all()
+        self.enable_default_subscriptions = params.enable_default_subscriptions
 
         # Initialize api_server as None; it will be injected later
         self.api_server = None
@@ -1129,6 +1126,8 @@ class DroneCommunicator:
 
     def start_communication(self) -> None:
         """Start communication threads for telemetry and command processing."""
+        if self.enable_default_subscriptions:
+            self.subscription_manager.subscribe_to_all()
         self._start_assignment_refresh()
         if self.enable_udp_telemetry:
             self.telemetry_thread = threading.Thread(target=self.send_drone_state)
@@ -1142,6 +1141,7 @@ class DroneCommunicator:
     def stop_communication(self) -> None:
         """Stop all communication threads and clean up resources."""
         self.stop_flag.set()
+        self.subscription_manager.stop_all()
         for thread in self._assignment_threads:
             if thread.ident is not None:
                 thread.join()

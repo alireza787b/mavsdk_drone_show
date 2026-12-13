@@ -38,7 +38,7 @@ import shutil
 import hashlib
 import threading
 from collections import OrderedDict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, AsyncExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Set, Tuple, Literal
@@ -52,7 +52,6 @@ from pydantic import BaseModel, Field, ConfigDict
 import uvicorn
 import requests
 import asyncio
-import inspect
 import json
 from src.mavsdk_runtime import udp_listen_url
 from mavsdk_grpc.system import System
@@ -1103,13 +1102,12 @@ class DroneAPIServer:
     @asynccontextmanager
     async def _lifespan(self, _app: FastAPI):
         """Retain ordered task cleanup without removed application event APIs."""
-        try:
+        async with AsyncExitStack() as cleanup:
+            cleanup.push_async_callback(self._shutdown_command_followup_tasks)
+            cleanup.push_async_callback(self._shutdown_ulog_download_tasks)
+            cleanup.push_async_callback(self._swarm_state_publisher.close)
+            cleanup.push_async_callback(self._drone_state_publisher.close)
             yield
-        finally:
-            await self._drone_state_publisher.close()
-            await self._swarm_state_publisher.close()
-            await self._shutdown_ulog_download_tasks()
-            await self._shutdown_command_followup_tasks()
 
     def _bounded_numeric_param(
         self,
@@ -5176,10 +5174,6 @@ class DroneAPIServer:
         """Run the embedded API on standard asyncio, including its lifespan."""
         if self._server is None:
             self._server = self._create_server()
-        # Preserve the small embedded-run seam used by existing integrations
-        # and tests; a real uvicorn.Server exposes an async serve coroutine.
-        if not inspect.iscoroutinefunction(getattr(self._server, 'serve', None)):
-            return self._server.run()
         # The SDK may already have installed a process-wide uvloop policy.
         # Own this thread's loop without changing another native owner's policy.
         with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
@@ -5214,3 +5208,8 @@ class DroneAPIServer:
             self._server.should_exit = True
         if self._server_thread is not None and self._server_thread.ident is not None:
             self._server_thread.join()
+        lifespan = getattr(self._server, 'lifespan', None)
+        if getattr(lifespan, 'shutdown_failed', False):
+            raise RuntimeError('API server lifespan shutdown failed')
+        if self._server is not None and self._server.started and self._server_failure is not None:
+            raise RuntimeError('API server failed during shutdown') from self._server_failure

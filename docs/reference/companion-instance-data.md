@@ -230,9 +230,11 @@ mission/SITL acceptance remain in the release work order.
 caller's asyncio lifecycle. Entering starts identity-only presence without
 constructing fleet readers. `refresh()` performs one bounded fetch;
 `poll(stop, interval=…)` reuses it on the caller's existing loop and cadence.
-Only one polling task is allowed. Close serializes overlapping callers and
-cancels/awaits that task. It then joins the actual heartbeat worker off the
-asyncio loop, draining cancellation before releasing the pull/cache owner.
+Only one polling task is allowed. All close callers join one owned cleanup task,
+which cancels/awaits polling, joins the actual heartbeat worker off the asyncio
+loop, and waits for any independent refresh before releasing the pull/cache
+owner. Cancellation of any caller drains the entire cleanup, including repeated
+cancellation; a second close cannot skip a stranded pull owner.
 A slow observation or HTTP request cannot leave an old sender running after
 managed storage ownership transfers. The sender's bounded legacy stop reports
 whether it stopped; managed cleanup requests a completed join. No new daemon
@@ -244,7 +246,9 @@ configuration. The coordinator calls `native_started()` only after its native
 readers and API have started; that method publishes the exact object once.
 Subsequent requests return that object, even if newer data is received. A
 different or unconstructed object is rejected, and status keeps `constructed`
-and `native_started` distinct.
+and `native_started` distinct. Before native teardown, `native_stopped()` withdraws
+that exact binding and returns to identity-only presence. A configured heartbeat
+observation acquired before withdrawal is discarded before POST.
 Status separates `selected` from `constructed` input and reports
 `pending_activation` when they differ. Constructed input does not imply active
 sockets, FC readiness or successful mission execution. No consumer receipt is
@@ -261,8 +265,12 @@ its requests/lifespan while the mission loop remains available, then both owned
 loops stop. Each uses an explicit standard asyncio loop even if the SDK changed
 the process-wide event-loop policy. Local MAVLink closes its final socket after
 the monitor exits; communication, detector and connectivity cleanup joins actual
-work instead of claiming completion at a timeout. Borrowed presence remains
-owned by `CompanionRuntime`.
+work instead of claiming completion at a timeout. Communication startup owns
+default peer subscriptions and drains them on stop, including partial startup.
+API teardown attempts every closer even if an earlier closer fails, and reports
+a failed lifespan to its owner after joining. A pending stop is checked before
+construction and between startup phases. Borrowed presence remains owned by
+`CompanionRuntime`.
 
 This covers component lifetime and idle teardown. Active-child custody,
 interrupted-process recovery, atomic idle adoption and consumer readback remain

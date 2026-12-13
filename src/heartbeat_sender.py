@@ -89,6 +89,15 @@ class HeartbeatSender:
         self.thread.start()
         logger.info("HeartbeatSender started.")
 
+    def clear_configuration(self, config):
+        """Withdraw one native binding while retaining installed-identity presence."""
+        with self._configuration_lock:
+            if self._presence_identity is None:
+                raise ValueError("Only managed presence can withdraw a configuration")
+            if self.drone_config is not None and self.drone_config is not config:
+                raise ValueError("Presence is bound to another native configuration")
+            self.drone_config = None
+
     def stop(self, *, wait=False):
         """Request stop; managed owners wait for the worker before releasing storage."""
         self.running = False
@@ -173,6 +182,10 @@ class HeartbeatSender:
         # A stopped lifecycle cannot publish a slow observation acquired earlier.
         if self._stopped:
             return
+        if config is not None:
+            with self._configuration_lock:
+                if self.drone_config is not config:
+                    return
         if self._presence_identity is not None:
             latest = load_node_identity() or {}
             if (latest.get('node_uuid'), str(latest.get('hw_id')), latest.get('runtime_mode')) != self._presence_identity:

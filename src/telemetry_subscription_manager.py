@@ -65,7 +65,7 @@ class TelemetrySubscriptionManager:
                         logging.warning(f"Failed to get telemetry data from drone {hw_id}: {response.text}")
                 except requests.RequestException as e:
                     logging.error(f"Error polling telemetry from drone {hw_id}: {e}")
-            time.sleep(rate)
+            self.stop_flag.wait(rate)
 
 
     def stop_all(self):

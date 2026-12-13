@@ -19,6 +19,7 @@ class CompanionRuntime:
     def __init__(self, paths, *, identity, process_boot_id):
         self._lock = threading.RLock()
         self._close_lock = asyncio.Lock()
+        self._close_task = None
         self._entered = False
         self._closed = False
         self._configuration = None
@@ -83,6 +84,16 @@ class CompanionRuntime:
                 raise ValueError("Native startup was already bound to another configuration")
             return config
 
+    def native_stopped(self, config):
+        """Return to installed-identity presence before native resources drain."""
+        with self._lock:
+            self._require_active()
+            if config is not self._configuration:
+                raise ValueError("Native stop configuration is different from the constructed configuration")
+            if self._native_configuration is not None:
+                self.heartbeat.clear_configuration(config)
+                self._native_configuration = None
+
     def status(self):
         with self._lock:
             self._require_active()
@@ -115,37 +126,40 @@ class CompanionRuntime:
                 self._poll_task = None
 
     async def aclose(self):
+        caller = asyncio.current_task()
         async with self._close_lock:
-            with self._lock:
-                if self._closed:
-                    return
-                self._closed = True
-            try:
-                task = self._poll_task
-                if task is not None and task is not asyncio.current_task():
-                    task.cancel()
-                    try:
-                        await task
-                    except asyncio.CancelledError:
-                        if asyncio.current_task().cancelling():
-                            raise
-            finally:
+            if self._close_task is None:
+                self._close_task = asyncio.create_task(self._close(caller))
+            closing = self._close_task
+        try:
+            await asyncio.shield(closing)
+        except asyncio.CancelledError:
+            while not closing.done():
                 try:
-                    if self.heartbeat is not None:
-                        stopping = asyncio.create_task(asyncio.to_thread(self.heartbeat.stop, wait=True))
-                        try:
-                            await asyncio.shield(stopping)
-                        except asyncio.CancelledError:
-                            while not stopping.done():
-                                try:
-                                    await asyncio.shield(stopping)
-                                except asyncio.CancelledError:
-                                    continue
-                            stopping.result()
-                            raise
-                finally:
-                    if self._pull is not None:
-                        await self._pull.aclose()
+                    await asyncio.shield(closing)
+                except asyncio.CancelledError:
+                    continue
+            closing.result()
+            raise
+
+    async def _close(self, caller):
+        with self._lock:
+            self._closed = True
+        try:
+            task = self._poll_task
+            if task is not None and task is not caller:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+        finally:
+            try:
+                if self.heartbeat is not None:
+                    await asyncio.to_thread(self.heartbeat.stop, wait=True)
+            finally:
+                if self._pull is not None:
+                    await self._pull.aclose()
 
     async def __aexit__(self, *_):
         await self.aclose()
