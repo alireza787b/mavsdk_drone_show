@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import os
 from pathlib import Path
@@ -29,10 +30,10 @@ def _installed_paths():
                                 mode=resolve_runtime_mode().mode)
 
 
-def _run_native(runtime, stop):
+def _run_native(runtime, stop, **options):
     import coordinator
     try:
-        coordinator.main(runtime=runtime, stop_event=stop)
+        coordinator.main(runtime=runtime, stop_event=stop, **options)
     except SystemExit as exc:
         if exc.code:
             raise RuntimeError(f'Native coordinator failed with exit {exc.code}') from exc
@@ -110,6 +111,7 @@ async def run_installed(stop):
             terminated = asyncio.create_task(stop.wait())
             native_stop = threading.Event()
             native = None
+            telemetry_socket = None
             try:
                 logger.info('Waiting for the station configuration')
                 await asyncio.wait((selected, polling, terminated), return_when=asyncio.FIRST_COMPLETED)
@@ -119,7 +121,22 @@ async def run_installed(stop):
                         raise RuntimeError('Configuration polling stopped before its owner')
                 if stop.is_set():
                     return
-                selected.result()
+                config = selected.result()
+                if Params.enable_udp_telemetry:
+                    from src.drone_communicator import DroneCommunicator
+                    try:
+                        telemetry_socket = DroneCommunicator.bind_telemetry_socket(config)
+                    except OSError as exc:
+                        if exc.errno != errno.EADDRINUSE:
+                            raise
+                        port = int(config.config["mavlink_port"])
+                        working = await _join_owned(asyncio.create_task(asyncio.to_thread(
+                            runtime.recover_occupied_port, config, port)))
+                        if working is None:
+                            raise
+                        telemetry_socket = DroneCommunicator.bind_telemetry_socket(working)
+                    if stop.is_set():
+                        return
                 custody = RunCustody(commands.history)
                 generation = runtime.status()['process_boot_id']
                 try:
@@ -142,7 +159,8 @@ async def run_installed(stop):
                 runtime.set_native_lifecycle('starting', generation=generation)
                 if stop.is_set():
                     return
-                native = asyncio.create_task(asyncio.to_thread(_run_native, runtime, native_stop))
+                options = {"telemetry_socket": telemetry_socket} if telemetry_socket is not None else {}
+                native = asyncio.create_task(asyncio.to_thread(_run_native, runtime, native_stop, **options))
                 await asyncio.wait((native, polling, terminated), return_when=asyncio.FIRST_COMPLETED)
                 if polling.done():
                     await polling
@@ -159,6 +177,8 @@ async def run_installed(stop):
                         await _join_owned(asyncio.create_task(asyncio.to_thread(custody.finish, generation)))
                         runtime.set_native_lifecycle('stopped', generation=generation)
                 finally:
+                    if telemetry_socket is not None:
+                        telemetry_socket.close()
                     selected.cancel()
                     terminated.cancel()
                     await asyncio.gather(selected, terminated, return_exceptions=True)

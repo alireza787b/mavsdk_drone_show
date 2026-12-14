@@ -177,11 +177,29 @@ class CompanionConfigurationPull:
     def status(self):
         with self._lock:
             self._require_owner()
-            native = self._cache.status() if self._cache is not None else {"selected": None, "consumers": {}}
+            native = self._cache.status() if self._cache is not None else {
+                "selected": None, "last_working": None, "consumers": {}}
             return {"state": self._state, "node_uuid": self.identity.node_uuid,
                     "hw_id": self.identity.hw_id, "runtime_mode": self.identity.runtime_mode,
                     "process_boot_id": self.process_boot_id, "selected": native["selected"],
-                    "consumers": native["consumers"]}
+                    "last_working": native["last_working"], "consumers": native["consumers"]}
+
+    def record_running(self, context):
+        with self._lock:
+            self._require_owner()
+            if self._cache is None:
+                raise ValueError("Native start requires a verified cache")
+            receipt = self._cache.record_running(context.revision, context.digest, boot_id=context.process_boot_id)
+            return {key: receipt[key] for key in ("revision", "digest", "boot_id")}
+
+    def last_working_context(self):
+        with self._lock:
+            self._require_owner()
+            projection = self._cache.load_last_working() if self._cache is not None else None
+            if projection is None:
+                return None
+            return SelectedNativeContext.from_projection(projection, process_boot_id=self.process_boot_id,
+                hw_id=int(self.identity.hw_id), mode=self.identity.runtime_mode)
 
     def _conditional_tag(self):
         current = self.selected_context()

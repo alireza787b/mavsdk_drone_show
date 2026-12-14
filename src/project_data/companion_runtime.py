@@ -29,6 +29,7 @@ class CompanionRuntime:
         self._closed = False
         self._configuration = None
         self._native_configuration = None
+        self._startup_failure = None
         self.native_shutdown_verified = False
         self._native_lifecycle = {'state': 'awaiting_configuration'}
         self.drones = {}
@@ -81,7 +82,15 @@ class CompanionRuntime:
             self._require_active()
         await self._pull.refresh()
         self._updated.set()
-        return self.status()
+        with self._lock:
+            status = self.status()
+            if self._native_configuration is not None and self._native_lifecycle["state"] == "active":
+                desired = status["selected"]
+                if self._native_lifecycle.get("desired") != desired:
+                    self._native_lifecycle = {**self._native_lifecycle, "desired": desired}
+                    self.heartbeat.set_native_lifecycle(self._native_lifecycle)
+                    status["native_lifecycle"] = dict(self._native_lifecycle)
+            return status
 
     async def wait_configuration(self):
         """Use cached inputs first, then wait on the existing poll owner's updates."""
@@ -105,7 +114,24 @@ class CompanionRuntime:
             self._configuration = config
             return config
 
-    def native_started(self, config):
+    def recover_occupied_port(self, config, port):
+        """Try the verified prior start before any native work is admitted."""
+        with self._lock:
+            self._require_active()
+            if self._configuration is not config or self._native_configuration is not None:
+                raise RuntimeError("Configuration recovery must precede native startup")
+            failed = config.native_context
+            working = self._pull.last_working_context()
+            if working is None or working.fleet_entry(working.hw_id)["mavlink_port"] == port:
+                return None
+            self._configuration = DroneConfig(self.drones, hw_id=working.hw_id, native_context=working)
+            self._startup_failure = {
+                "revision": failed.revision, "digest": failed.digest,
+                "reason": f"UDP port {port} is already in use",
+            }
+            return self._configuration
+
+    def native_started(self, config, *, udp_binding=None):
         """Publish the selected configuration only after native startup succeeds."""
         with self._lock:
             self._require_active()
@@ -114,7 +140,20 @@ class CompanionRuntime:
             if config is not self._configuration:
                 raise ValueError("Native startup configuration is different from the selected configuration")
             if self._native_configuration is None:
-                snapshot = {'state': 'active', 'generation': self._inputs[2]}
+                context = config.native_context
+                own = context.fleet_entry(context.hw_id)
+                if (config.pos_id != own["pos_id"] or config.config != own
+                        or config.swarm != context.swarm_entry(context.hw_id)):
+                    raise ValueError("Selected configuration differs from native fleet or swarm readback")
+                if udp_binding is not None and udp_binding != ("0.0.0.0", own["mavlink_port"]):
+                    raise ValueError("Selected port differs from native UDP readback")
+                running = self._pull.record_running(context)
+                snapshot = {'state': 'active', 'generation': self._inputs[2],
+                            'running': running, 'desired': self._pull.status()["selected"]}
+                if self._startup_failure is not None:
+                    snapshot["failed_start"] = dict(self._startup_failure)
+                if udp_binding is not None:
+                    snapshot["udp_binding"] = {"host": udp_binding[0], "port": udp_binding[1]}
                 self.heartbeat.install_configuration(config, lifecycle=snapshot)
                 self._native_lifecycle = snapshot
                 self._native_configuration = config
@@ -167,7 +206,7 @@ class CompanionRuntime:
             return {**result, "constructed": constructed, 'native_lifecycle': dict(self._native_lifecycle),
                     **({'announcement': self._announcement.status} if self._announcement is not None else {}),
                     "native_started": bool(native), "pending_activation": bool(constructed and selected and
-                    (constructed['revision'], constructed['digest']) != (selected['revision'], selected['digest']))}
+                    constructed["digest"] != selected["digest"])}
 
     async def poll(self, stop: asyncio.Event, *, interval: float):
         if isinstance(interval, bool) or not isinstance(interval, (int, float)) or not math.isfinite(interval) or interval <= 0:

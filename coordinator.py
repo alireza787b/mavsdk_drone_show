@@ -367,7 +367,7 @@ def main_loop(*, stop_event, check_workers):
 # Main Entry Point
 # -----------------------------------------------------------------------------
 
-def main(*, runtime=None, stop_event=None):
+def main(*, runtime=None, stop_event=None, telemetry_socket=None):
     """
     Main entry point for the coordinator application.
     Initializes all necessary components and starts the main loop.
@@ -431,7 +431,8 @@ def main(*, runtime=None, stop_event=None):
             global api_server
             drone_comms = safe_init(
                 "DroneCommunicator",
-                lambda: DroneCommunicator(drone_config, params, drones),
+                lambda: DroneCommunicator(drone_config, params, drones, **(
+                    {"telemetry_socket": telemetry_socket} if telemetry_socket is not None else {})),
                 led_controller,
                 critical=True
             )
@@ -543,7 +544,10 @@ def main(*, runtime=None, stop_event=None):
                 return
             check_workers()
             if runtime is not None:
-                runtime.native_started(drone_config)
+                if telemetry_socket is None:
+                    runtime.native_started(drone_config)
+                else:
+                    runtime.native_started(drone_config, udp_binding=drone_comms.sock.getsockname())
                 resources.callback(runtime.native_stopped, drone_config)
                 logger.info("Managed native configuration activated.")
             main_loop(stop_event=stop_event, check_workers=check_workers)

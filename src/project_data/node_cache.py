@@ -527,6 +527,47 @@ class NodeConfigCache:
             selected.mission_assets.verify_objects(self.assets)
         return selected
 
+    def record_running(self, revision: int, digest: str, *, boot_id: str) -> dict:
+        """Retain the last native start independently of the desired selection."""
+        revision_number(revision)
+        validate_digest(digest)
+        with self._transaction():
+            self._context()
+            if boot_id != self.boot_id:
+                raise BootMismatch("Native start does not belong to the current node boot")
+            selection = self._db.execute(
+                """SELECT selection_generation FROM cache_receipts
+                   WHERE phase='selected' AND revision=? AND digest=?
+                   ORDER BY receipt_id DESC LIMIT 1""", (revision, digest)).fetchone()
+            if selection is None or self._projection(revision).digest != digest:
+                raise RevisionConflict("Native start does not name a verified selection")
+            previous = self._last_running()
+            if previous is not None and previous["boot_generation"] == self._boot_generation:
+                if (previous["revision"], previous["digest"]) != (revision, digest):
+                    raise RevisionConflict("This boot already recorded another running revision")
+                return self._receipt(previous)
+            return self._append_receipt("running", revision, digest,
+                                        selection_generation=selection["selection_generation"])
+
+    def _last_running(self):
+        return self._db.execute(
+            "SELECT * FROM cache_receipts WHERE phase='running' ORDER BY receipt_id DESC LIMIT 1"
+        ).fetchone()
+
+    def load_last_working(self) -> FleetPlanProjection | None:
+        """Verify the exact prior start and its objects without selecting it."""
+        with self._transaction(write=False):
+            self._context()
+            working = self._last_running()
+            if working is None:
+                return None
+            projection = self._projection(working["revision"])
+            if projection.digest != working["digest"]:
+                raise RevisionConflict("Last working revision does not match stored bytes")
+        if projection.mission_assets is not None:
+            projection.mission_assets.verify_objects(self.assets)
+        return projection
+
     def record_readback(self, revision: int, digest: str, *, boot_id: str,
                         consumer: str, phase: Literal["applied", "verified"]) -> dict:
         """Record explicit native-consumer evidence, not infer it from selection.
@@ -579,6 +620,9 @@ class NodeConfigCache:
                                   "source_catalog_digest": selected.source_catalog_digest}
                                  if selected else None),
                     "selection_generation": context["selection_generation"], "consumers": consumers}
+            working = self._last_running()
+            result["last_working"] = ({key: working[key] for key in ("revision", "digest", "boot_id")}
+                                      if working else None)
             if staged_revision is not None:
                 present = self._db.execute("SELECT 1 FROM staged_plans WHERE revision=?", (staged_revision,)).fetchone()
                 # Verify actual immutable bytes under the same read transaction.

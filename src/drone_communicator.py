@@ -44,7 +44,8 @@ class DroneCommunicator:
     Handles communication with drones, including telemetry and command processing.
     """
 
-    def __init__(self, drone_config: DroneConfig, params: Params, drones: Dict[str, DroneConfig]):
+    def __init__(self, drone_config: DroneConfig, params: Params, drones: Dict[str, DroneConfig], *,
+                 telemetry_socket: socket.socket | None = None):
         """
         Initialize the DroneCommunicator with configuration and drone data.
 
@@ -61,7 +62,14 @@ class DroneCommunicator:
         self.params = params
         self.drones = drones
         self.enable_udp_telemetry = params.enable_udp_telemetry
-        self.sock = self._initialize_socket() if self.enable_udp_telemetry else None
+        if telemetry_socket is not None:
+            if (not self.enable_udp_telemetry or telemetry_socket.family != socket.AF_INET
+                    or telemetry_socket.type != socket.SOCK_DGRAM
+                    or telemetry_socket.getsockname() != ('0.0.0.0', self._telemetry_port(drone_config))):
+                raise ValueError("Prepared UDP socket differs from the native telemetry binding")
+            self.sock = telemetry_socket
+        else:
+            self.sock = self._initialize_socket() if self.enable_udp_telemetry else None
         self.stop_flag = threading.Event()
         self.nodes: List[Dict[str, Any]] = None
         self.executor = ThreadPoolExecutor(max_workers=10)
@@ -309,12 +317,22 @@ class DroneCommunicator:
         }
 
     def _initialize_socket(self) -> socket.socket:
-        """Initialize and return a UDP socket for telemetry."""
+        return self.bind_telemetry_socket(self.drone_config)
+
+    @staticmethod
+    def _telemetry_port(config: DroneConfig) -> int:
+        return int(config.config.get('mavlink_port', 14550))
+
+    @classmethod
+    def bind_telemetry_socket(cls, config: DroneConfig) -> socket.socket:
+        """Bind once, before transferring ownership to the communicator."""
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        # Use per-drone mavlink_port for UDP telemetry binding
-        udp_port = int(self.drone_config.config.get('mavlink_port', 14550))
-        sock.bind(('0.0.0.0', udp_port))
-        sock.setblocking(False)
+        try:
+            sock.bind(('0.0.0.0', cls._telemetry_port(config)))
+            sock.setblocking(False)
+        except BaseException:
+            sock.close()
+            raise
         return sock
 
     @staticmethod

@@ -9,6 +9,14 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Prepare fresh companion command storage as the configured service user.
+  Keep the database on retry and report systemd reload, enable and start failures.
+- Include configuration transfers in the companion's idle admission checks.
+  Track the revision whose native consumers started and retain its receipt
+  across a newer Save or reboot. When an enabled UDP listener's desired port
+  is occupied at boot, use the verified previous configuration if its port can
+  bind. Keep the desired revision and report the failed start in presence.
+
 - Preserve the installed pull-owner flock across an explicit exec descriptor
   handoff, sealing it before runtime imports. Add scheduler-owned command/API
   quiescence with durable replay and request-owned log-stream leases. These

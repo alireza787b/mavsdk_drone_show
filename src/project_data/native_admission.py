@@ -47,4 +47,4 @@ class NativeWorkAdmission:
         return (candidate.process_boot_id == self.process_boot_id == working.process_boot_id
                 and (candidate.hw_id, candidate.mode) == (working.hw_id, working.mode)
                 and (candidate.revision, candidate.digest) == self._selected
-                and self._selected != (working.revision, working.digest))
+                and candidate.digest != working.digest)
