@@ -82,6 +82,31 @@ in-flight leader handover. Launch-position-derived offsets are not automatically
 captured by adding a new node. See [Smart Swarm](../features/smart-swarm.md) for
 the currently supported operational scope.
 
+### Maintenance of a converted companion
+
+For a companion already using external project data, a software sync keeps a
+running coordinator in place. It reports `stopped_maintenance_required` instead
+of interrupting it. On a grounded installation, the explicit service-update
+helper uses the same service renderer as setup and verifies stopped process
+custody before starting again. It preserves the command journal. A failed
+verification leaves the service stopped and prints the failure; there is no
+PID-signal fallback.
+
+To restart a converted installation deliberately, use its installed interpreter
+and actual runtime paths (substitute your user, home and checkout):
+
+```bash
+sudo /home/droneshow/mavsdk_drone_show/venv/bin/python \
+  /home/droneshow/mavsdk_drone_show/tools/render_companion_service.py restart \
+  --unit coordinator.service --user droneshow --home /home/droneshow \
+  --code /home/droneshow/mavsdk_drone_show --environment-file /etc/mds/local.env
+```
+
+This is maintenance, not enrollment or an automatic legacy-data conversion.
+Unconverted installations retain their existing entry. Save-triggered idle
+activation remains under local qualification; a received revision may still
+report pending activation while the existing native configuration serves.
+
 ### Option 1: One-Line Installation (Recommended)
 
 Use this on a fresh companion-computer host that does not already have the MDS

@@ -514,7 +514,7 @@ render_service_template_for_validation() {
           && -f "${REPO_DIR}/src/project_data/coordinator_service.py" ]]; then
         local python_cmd="${REPO_DIR}/venv/bin/python"
         [[ -x "$python_cmd" ]] || python_cmd="$(command -v python3)"
-        "$python_cmd" -m src.project_data.coordinator_service render \
+        "$python_cmd" "${REPO_DIR}/tools/render_companion_service.py" render \
             --template "${REPO_DIR}/${repo_relative_path}" --output "${output_path}" \
             --user "$mds_user" --home "$mds_home" --code "$mds_install_dir" \
             --environment-file "${LOCAL_ENV_FILE:-/etc/mds/local.env}" \
@@ -904,6 +904,12 @@ apply_post_sync_service_actions() {
     else
         log_info "$component" "Coordinator is inactive; leaving it stopped. Restart reasons: ${COORDINATOR_RESTART_REASONS[*]}"
         record_deferred_unit_action "coordinator.service:inactive_left_stopped"
+        return 0
+    fi
+
+    if grep -Fq 'tools/run_companion.py' "${SYSTEMD_DIR}/coordinator.service" 2>/dev/null; then
+        log_info "$component" "Converted coordinator update awaits explicit stopped maintenance"
+        record_deferred_unit_action "coordinator.service:stopped_maintenance_required"
         return 0
     fi
 

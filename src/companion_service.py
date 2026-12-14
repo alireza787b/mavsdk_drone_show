@@ -32,7 +32,7 @@ def _installed_paths():
 def _run_native(runtime, stop):
     import coordinator
     try:
-        return coordinator.main(runtime=runtime, stop_event=stop)
+        coordinator.main(runtime=runtime, stop_event=stop)
     except SystemExit as exc:
         if exc.code:
             raise RuntimeError(f'Native coordinator failed with exit {exc.code}') from exc
@@ -121,47 +121,37 @@ async def run_installed(stop):
                     return
                 selected.result()
                 custody = RunCustody(commands.history)
-                while True:
-                    generation = str(uuid4())
-                    native_stop = threading.Event()
-                    native = None
-                    config = runtime.configuration()
-                    try:
-                        claimed, previous = await _join_owned(asyncio.create_task(asyncio.to_thread(_claim_native, custody, generation, stop)))
-                    except (ValueError, sqlite3.Error, OSError) as exc:
-                        logger.error('Native run requires recovery: %s', exc)
-                        claimed, previous = False, {}
-                    if not claimed and stop.is_set():
-                        return
-                    if not claimed:
-                        runtime.set_native_lifecycle('recovery_required', generation=previous.get('generation'),
-                                                     reason='Previous native run needs recovery')
-                        logger.warning('Native admission closed; identity presence and configuration polling remain active')
-                        await asyncio.wait((polling, terminated), return_when=asyncio.FIRST_COMPLETED)
-                        if polling.done():
-                            await polling
-                            if not stop.is_set():
-                                raise RuntimeError('Configuration polling stopped before its owner')
-                        return
-                    runtime.set_native_lifecycle('starting', generation=generation)
-                    if stop.is_set():
-                        return
-                    native = asyncio.create_task(asyncio.to_thread(_run_native, runtime, native_stop))
-                    await asyncio.wait((native, polling, terminated), return_when=asyncio.FIRST_COMPLETED)
+                generation = runtime.status()['process_boot_id']
+                try:
+                    claimed, previous = await _join_owned(asyncio.create_task(asyncio.to_thread(_claim_native, custody, generation, stop)))
+                except (ValueError, sqlite3.Error, OSError) as exc:
+                    logger.error('Native run requires recovery: %s', exc)
+                    claimed, previous = False, {}
+                if not claimed and stop.is_set():
+                    return
+                if not claimed:
+                    runtime.set_native_lifecycle('recovery_required', generation=previous.get('generation'),
+                                                 reason='Previous native run needs recovery')
+                    logger.warning('Native admission closed; identity presence and configuration polling remain active')
+                    await asyncio.wait((polling, terminated), return_when=asyncio.FIRST_COMPLETED)
                     if polling.done():
                         await polling
                         if not stop.is_set():
                             raise RuntimeError('Configuration polling stopped before its owner')
-                    if native.done():
-                        result = await native
-                        if result == 'handover' and runtime.native_shutdown_verified and not stop.is_set():
-                            await _join_owned(asyncio.create_task(asyncio.to_thread(custody.finish, generation)))
-                            runtime.set_native_lifecycle('stopped', generation=generation)
-                            runtime.reset_after_handover()
-                            continue
-                        if not stop.is_set():
-                            raise RuntimeError('Native coordinator stopped before its owner')
-                    break
+                    return
+                runtime.set_native_lifecycle('starting', generation=generation)
+                if stop.is_set():
+                    return
+                native = asyncio.create_task(asyncio.to_thread(_run_native, runtime, native_stop))
+                await asyncio.wait((native, polling, terminated), return_when=asyncio.FIRST_COMPLETED)
+                if polling.done():
+                    await polling
+                    if not stop.is_set():
+                        raise RuntimeError('Configuration polling stopped before its owner')
+                if native.done():
+                    await native
+                    if not stop.is_set():
+                        raise RuntimeError('Native coordinator stopped before its owner')
             finally:
                 try:
                     await _finish_native(native, native_stop)

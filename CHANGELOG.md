@@ -9,6 +9,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Render converted companion services using their actual external storage and
+  environment file from any working directory. Defer automatic restarts of an
+  active converted coordinator; explicit maintenance verifies stopped custody
+  and the exact retirement receipt before starting. Withdraw the unqualified
+  polling-based idle handover while admission/exec acceptance remains pending.
+
 - Retain the managed companion cache owner until its heartbeat thread has
   actually stopped. Join off the asyncio loop, drain cancelled cleanup and
   serialize overlapping close calls; distinguish bounded legacy stopping from

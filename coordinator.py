@@ -543,15 +543,6 @@ def main(*, runtime=None, stop_event=None):
             check_workers()
             if runtime is not None:
                 runtime.native_started(drone_config)
-                runtime.set_handover_boundary(
-                    probe=lambda: (
-                        drone_config.state == State.IDLE.value
-                        and drone_config.mission == 0
-                        and not drone_setup.controller_spawn_attempted
-                        and not api_server.native_helper_spawn_attempted
-                    ),
-                    request=stop_event.set,
-                )
                 resources.callback(runtime.native_stopped, drone_config)
                 logger.info("Managed native configuration activated.")
             main_loop(stop_event=stop_event, check_workers=check_workers)
@@ -559,8 +550,6 @@ def main(*, runtime=None, stop_event=None):
         if runtime is not None:
             runtime.native_drained(drone_config, spawned_children=(drone_setup.controller_spawn_attempted
                                    or api_server.native_helper_spawn_attempted))
-            if runtime.consume_handover_request():
-                return 'handover'
 
     except StartupError as e:
         _startup_state = StartupState.FAILED

@@ -230,7 +230,7 @@ render_service_template() {
           && -f "${MDS_INSTALL_DIR}/src/project_data/coordinator_service.py" ]]; then
         local python_cmd="${MDS_INSTALL_DIR}/venv/bin/python"
         [[ -x "$python_cmd" ]] || python_cmd="$(command -v python3)"
-        "$python_cmd" -m src.project_data.coordinator_service render \
+        "$python_cmd" "${MDS_INSTALL_DIR}/tools/render_companion_service.py" render \
             --template "$source_template" --output "$rendered_output" \
             --user "$MDS_USER" --home "$MDS_HOME" --code "$MDS_INSTALL_DIR" \
             --environment-file "${MDS_LOCAL_ENV_FILE:-$MDS_LOCAL_ENV}" \
@@ -270,7 +270,11 @@ install_service() {
         log_warn "Failed to allocate temp file for ${service_name}"
         return 1
     }
-    render_service_template "${full_source}" "${rendered_source}"
+    if ! render_service_template "${full_source}" "${rendered_source}"; then
+        rm -f "${rendered_source}"
+        log_warn "Cannot render ${service_name}; keeping the installed unit"
+        return 1
+    fi
 
     # Check if service file changed
     if [[ -f "${dest}" ]]; then
@@ -420,6 +424,11 @@ restart_service_if_needed() {
     esac
 
     if service_is_active "$service_name"; then
+        if [[ "$service_name" == "coordinator.service" ]] \
+            && grep -Fq 'tools/run_companion.py' "${SYSTEMD_DIR}/${service_name}"; then
+            log_warn "Coordinator is running; use stopped maintenance to apply the service update"
+            return 0
+        fi
         if systemctl restart "$service_name" 2>/dev/null; then
             log_debug "Restarted: ${service_name}"
         else

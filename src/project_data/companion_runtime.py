@@ -37,9 +37,6 @@ class CompanionRuntime:
         self.heartbeat = None
         self._poll_task = None
         self._announcement = ManagedSITLAnnounce.from_environment(identity)
-        self._handover_probe = None
-        self._handover_request = None
-        self._handover_requested = False
 
     async def __aenter__(self):
         with self._lock:
@@ -153,31 +150,6 @@ class CompanionRuntime:
                     "native_started": bool(native), "pending_activation": bool(constructed and selected and
                     (constructed['revision'], constructed['digest']) != (selected['revision'], selected['digest']))}
 
-    def set_handover_boundary(self, *, probe, request):
-        """Install the coordinator's real idle/admission boundary."""
-        if not callable(probe) or not callable(request):
-            raise TypeError('Handover boundary requires callable probe and request')
-        with self._lock:
-            self._handover_probe, self._handover_request = probe, request
-
-    def consume_handover_request(self):
-        with self._lock:
-            requested = self._handover_requested
-            self._handover_requested = False
-            return requested
-
-    def reset_after_handover(self):
-        """Drop only a verified no-child native facade before the next claim."""
-        with self._lock:
-            if not self.native_shutdown_verified or self._native_configuration is not None:
-                raise RuntimeError('Native handover requires a verified drained configuration')
-            self._configuration = None
-            self.native_shutdown_verified = False
-            self._handover_requested = False
-            self._native_lifecycle = {'state': 'awaiting_configuration'}
-            if self.heartbeat is not None:
-                self.heartbeat.set_native_lifecycle(self._native_lifecycle)
-
     async def poll(self, stop: asyncio.Event, *, interval: float):
         if isinstance(interval, bool) or not isinstance(interval, (int, float)) or not math.isfinite(interval) or interval <= 0:
             raise ValueError("Polling interval must be finite and positive")
@@ -195,12 +167,6 @@ class CompanionRuntime:
                 if stop.is_set():
                     break
                 await self.refresh()
-                with self._lock:
-                    pending = self._handover_probe is not None and self.status()['pending_activation']
-                    safe = pending and bool(self._handover_probe())
-                    if safe and not self._handover_requested:
-                        self._handover_requested = True
-                        self._handover_request()
                 try:
                     await asyncio.wait_for(stop.wait(), timeout=interval)
                 except TimeoutError:

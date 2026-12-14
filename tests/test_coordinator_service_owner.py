@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -26,11 +27,20 @@ def service(tmp_path):
 
 
 def prepare_marker(service):
-    service.data.mkdir(parents=True)
+    from src.project_data.companion_commands import prepare_command_storage
+    from src.project_data.paths import ProjectPaths
+    from src.settings.env_files import env_assignments
+    service.code.mkdir(parents=True, exist_ok=True)
+    env = env_assignments(service.local_env.read_text())
+    fresh = 'MDS_SWARM_RUNTIME_ASSIGNMENT_PATH' not in env
+    if not fresh:
+        from src.node_command_history import NodeCommandHistory
+        external = Path(env['MDS_SWARM_RUNTIME_ASSIGNMENT_PATH']).with_name('node-command-3.sqlite3')
+        external.parent.mkdir(mode=0o700, parents=True)
+        NodeCommandHistory(3, path=external).reserve('existing', 'kept')
+    prepare_command_storage(ProjectPaths(service.data.parents[2], 'real'), identity=NODE,
+                            code_root=service.code, environ=env, fresh=fresh, stopped=True)
     path = service.data / 'binding.json'
-    path.write_text(json.dumps(dict(version=1, identity=NODE, assignment=str(service.data / 'smart_swarm_assignment.json'),
-                                   explicit=False)))
-    (service.data / 'node-command-3.sqlite3').touch()
     return path
 
 
@@ -77,7 +87,7 @@ def test_previous_converted_or_damaged_binding_cannot_render_legacy(service, tmp
         render(service, installed_unit=installed)
 
 
-@pytest.mark.parametrize('state', ['clean', 'active', 'retire-failed'])
+@pytest.mark.parametrize('state', ['clean', 'active', 'retire-failed', 'wrong-generation', 'missing-receipt'])
 def test_explicit_maintenance_requires_exact_retirement_before_start(monkeypatch, state):
     events = []
     monkeypatch.setattr(owner, '_require_stopped_unit', lambda *args: events.append('stopped'))
@@ -93,17 +103,21 @@ def test_explicit_maintenance_requires_exact_retirement_before_start(monkeypatch
                                                    'generation': GENERATION}}
         if state == 'retire-failed':
             raise ValueError('cgroup still populated')
-        return {'status': 'retired', 'generation': GENERATION, 'method': 'systemd-cgroup2-empty'}
+        if state == 'missing-receipt':
+            return None
+        return {'status': 'retired', 'generation': 'wrong' if state == 'wrong-generation' else GENERATION,
+                'method': 'systemd-cgroup2-empty'}
 
-    if state == 'retire-failed':
-        with pytest.raises(ValueError, match='still populated'):
+    failure = state in {'retire-failed', 'wrong-generation', 'missing-receipt'}
+    if failure:
+        with pytest.raises(ValueError):
             owner.restart_converted('coordinator.service', systemctl=manager, as_service_user=data_worker)
     else:
         owner.restart_converted('coordinator.service', systemctl=manager, as_service_user=data_worker)
     assert events[:3] == ['stop', 'stopped', ('--native-run-status', '--stopped')]
     if state != 'clean':
         assert events[3] == ('--retire-native-run', GENERATION, '--systemd-unit', 'coordinator.service', '--stopped')
-    assert events[-2:] == ['stopped', 'start'] if state != 'retire-failed' else 'start' not in events
+    assert events[-2:] == ['stopped', 'start'] if not failure else 'start' not in events
 
 
 def test_renderer_cli_writes_the_same_converted_unit(service, tmp_path, monkeypatch):
@@ -112,11 +126,59 @@ def test_renderer_cli_writes_the_same_converted_unit(service, tmp_path, monkeypa
     prepare_marker(service)
     output = tmp_path / 'rendered.service'
     result = subprocess.run([
-        '/home/alireza/mds/tooling/private-venv/bin/python', '-m',
-        'src.project_data.coordinator_service', 'render', '--template', str(TEMPLATE),
+        sys.executable, str(CODE / 'tools/render_companion_service.py'),
+        'render', '--template', str(TEMPLATE),
         '--output', str(output), '--user', 'mds', '--home', str(service.home), '--code', str(service.code),
         '--environment-file', str(service.local_env),
-    ], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+    ], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert 'tools/run_companion.py' in output.read_text()
-    assert 'LoadCredential=mds-host-dmi-product-uuid:' in output.read_text()
+    assert f'Environment="MDS_LOCAL_ENV_FILE={service.local_env}"' in output.read_text()
+
+
+def test_fresh_service_render_does_not_require_a_previous_unit(service, tmp_path):
+    prepare_marker(service)
+    unit = render(service, installed_unit=tmp_path / 'not-installed.service')
+    assert f'{service.code}/tools/run_companion.py' in unit
+
+
+@pytest.mark.parametrize('storage', ['explicit-root', 'xdg-root', 'assignment-override'])
+def test_renderer_uses_the_same_storage_paths_as_the_native_entry(service, tmp_path, storage):
+    target_root = tmp_path / 'external' / 'mds'
+    target = target_root / 'real' / 'node' / 'commands'
+    service.data = target
+    setting = f'XDG_DATA_HOME={target_root.parent}' if storage == 'xdg-root' else f'MDS_DATA_ROOT={target_root}'
+    with service.local_env.open('a') as f:
+        f.write(setting + '\n')
+        if storage == 'assignment-override':
+            f.write('MDS_SWARM_RUNTIME_ASSIGNMENT_PATH=' + str(tmp_path / 'separate' / 'smart_swarm_assignment.json') + '\n')
+    prepare_marker(service)
+    assert f'{service.code}/tools/run_companion.py' in render(service)
+
+
+def test_real_stopped_unit_check_rejects_an_active_manager(monkeypatch):
+    import src.project_data.systemd_boundary as systemd
+    def reject(unit, group):
+        raise ValueError('The system manager has not stopped the expected unit')
+    monkeypatch.setattr(systemd, '_require_stopped_unit', reject)
+    with pytest.raises(ValueError, match='not stopped'):
+        owner._require_stopped_unit('coordinator.service')
+
+
+def test_maintenance_rejects_a_different_runtime_user_before_stopping(service, monkeypatch):
+    import src.project_data.systemd_boundary as systemd
+    prepare_marker(service)
+    monkeypatch.setattr(owner.pwd, 'getpwnam', lambda _: SimpleNamespace(pw_uid=1000))
+    monkeypatch.setattr(systemd, '_show_unit', lambda _: {})
+    monkeypatch.setattr(systemd, '_service_user', lambda *args: 1001)
+    monkeypatch.setattr(owner.subprocess, 'run', lambda *args, **kwargs: pytest.fail('must not stop another service'))
+    with pytest.raises(ValueError, match='runtime user'):
+        owner.maintain_installed_service(unit='coordinator.service', unit_user='mds',
+            home=service.home, code=service.code, environment_file=service.local_env)
+
+
+def test_dangling_conversion_marker_cannot_silently_render_legacy(service):
+    service.data.mkdir(parents=True)
+    (service.data / 'binding.json').symlink_to(service.data / 'missing')
+    with pytest.raises(ValueError, match='unreadable'):
+        render(service)

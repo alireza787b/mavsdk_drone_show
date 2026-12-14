@@ -28,7 +28,7 @@ trap cleanup EXIT
 if [[ -f "${MDS_INSTALL_DIR}/src/project_data/coordinator_service.py" ]]; then
     python_cmd="${MDS_INSTALL_DIR}/venv/bin/python"
     [[ -x "$python_cmd" ]] || python_cmd="$(command -v python3)"
-    "$python_cmd" -m src.project_data.coordinator_service render \
+    "$python_cmd" "${MDS_INSTALL_DIR}/tools/render_companion_service.py" render \
         --template "${SERVICE_TEMPLATE}" --output "${tmp_rendered}" \
         --user "${MDS_USER}" --home "${MDS_HOME}" --code "${MDS_INSTALL_DIR}" \
         --environment-file "${MDS_LOCAL_ENV_FILE:-/etc/mds/local.env}" \
@@ -64,6 +64,12 @@ echo "Reloading systemd..."
 sudo systemctl daemon-reload
 
 echo "Restarting the coordinator service..."
-sudo systemctl restart "${SERVICE_NAME}"
+if grep -Fq 'tools/run_companion.py' "${tmp_rendered}"; then
+    sudo "$python_cmd" "${MDS_INSTALL_DIR}/tools/render_companion_service.py" restart \
+        --unit "${SERVICE_NAME}" --user "${MDS_USER}" --home "${MDS_HOME}" \
+        --code "${MDS_INSTALL_DIR}" --environment-file "${MDS_LOCAL_ENV_FILE:-/etc/mds/local.env}"
+else
+    sudo systemctl restart "${SERVICE_NAME}"
+fi
 
 echo "Coordinator service update process completed."

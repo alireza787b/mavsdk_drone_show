@@ -59,49 +59,6 @@ async def test_selection_and_reconnect_never_replace_running_inputs(setup, heart
         assert not reopened.status()['pending_activation']
 
 
-async def test_idle_handover_requests_only_at_the_coordinator_boundary(setup, heartbeat, monkeypatch):
-    from src.project_data.companion_runtime import CompanionRuntime
-    paths, identity, state = setup
-    monkeypatch.setattr("src.drone_config.Params.runtime_mode", "real")
-    requested = []
-    async with CompanionRuntime(paths, identity=identity, process_boot_id=str(uuid4())) as runtime:
-        await runtime.refresh()
-        config = runtime.configuration()
-        runtime.native_started(config)
-        runtime.set_handover_boundary(probe=lambda: True, request=lambda: requested.append(True))
-        state['body'] = json.dumps({'intent_id': str(uuid4()), 'projection': projection(2).model_dump(), 'operational_adoption': False}).encode()
-        stop = asyncio.Event()
-        task = asyncio.create_task(runtime.poll(stop, interval=.01))
-        async with asyncio.timeout(2):
-            while not requested:
-                await asyncio.sleep(.005)
-        stop.set(); await task
-        assert requested == [True]
-        assert runtime.status()['pending_activation']
-
-
-async def test_handover_reset_requires_verified_drain_and_reconstructs_new_inputs(setup, heartbeat):
-    from src.project_data.companion_runtime import CompanionRuntime
-    paths, identity, _ = setup
-    from unittest.mock import patch
-    patcher = patch("src.drone_config.Params.runtime_mode", "real")
-    patcher.start()
-    try:
-        async with CompanionRuntime(paths, identity=identity, process_boot_id=str(uuid4())) as runtime:
-            await runtime.refresh()
-            config = runtime.configuration()
-            runtime.native_started(config)
-            with pytest.raises(RuntimeError):
-                runtime.reset_after_handover()
-            runtime.native_stopped(config)
-            runtime.native_drained(config, spawned_children=False)
-            runtime.reset_after_handover()
-            assert runtime.configuration() is not None
-            assert runtime.status()['native_started'] is False
-    finally:
-        patcher.stop()
-
-
 async def test_poll_cancellation_cleans_up_without_late_activation(setup, heartbeat):
     from src.project_data.companion_runtime import CompanionRuntime
     paths, identity, state = setup
