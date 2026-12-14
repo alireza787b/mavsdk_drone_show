@@ -397,7 +397,10 @@ reload_systemd() {
         return 0
     fi
 
-    systemctl daemon-reload
+    if ! systemctl daemon-reload; then
+        log_error "Cannot reload systemd; resume setup to apply the installed service"
+        return 1
+    fi
     log_success "Systemd daemon reloaded"
     return 0
 }
@@ -410,7 +413,10 @@ enable_all_services() {
 
     for service_name in "${SERVICE_ORDER[@]}"; do
         if ! enable_service "$service_name"; then
-            ((failed++))
+            if [[ "$service_name" == "coordinator.service" ]]; then
+                return 1
+            fi
+            ((++failed))
         fi
     done
 
@@ -468,7 +474,10 @@ reconcile_runtime_services() {
 
     for service_name in "${SERVICE_ORDER[@]}"; do
         if ! restart_service_if_needed "$service_name"; then
-            ((failed++))
+            if [[ "$service_name" == "coordinator.service" ]]; then
+                return 1
+            fi
+            ((++failed))
         fi
     done
 
@@ -598,10 +607,10 @@ run_services_phase() {
     reload_systemd || return 1
 
     # Enable services
-    enable_all_services
+    enable_all_services || return 1
 
     # Restart long-running services so updated local.env/service files apply immediately
-    reconcile_runtime_services
+    reconcile_runtime_services || return 1
 
     print_section "Verification"
 

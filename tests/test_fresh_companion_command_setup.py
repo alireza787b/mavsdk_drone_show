@@ -113,6 +113,7 @@ runuser() {
 }
 systemctl() {
     printf 'systemctl:%s\n' "$*" >> "$MDS_TEST_LOG"
+    if [[ "$*" == "${MDS_TEST_MANAGER_FAILURE:-}" ]]; then return 1; fi
     case " $* " in
         *" show "*)
             [[ "$MDS_TEST_UNIT_STATE" != unavailable ]] || return 1
@@ -228,3 +229,25 @@ def test_unqualified_fresh_setup_does_not_install_or_enable_any_unit(installatio
         assert "Fresh custom bindings require an existing history" in result.stderr
     else:
         assert "prepare:" not in calls
+
+
+@pytest.mark.parametrize("failure", [
+    "daemon-reload", "enable coordinator.service", "start coordinator.service",
+])
+def test_services_phase_reports_failed_manager_operation_and_can_resume(installation, monkeypatch, failure):
+    _, data, unit, _, log = installation
+    monkeypatch.setenv("MDS_TEST_MANAGER_FAILURE", failure)
+    result = run_services()
+    assert result.returncode != 0, (result.stdout, result.stderr)
+    assert "Services installation complete" not in result.stdout
+    if failure != "start coordinator.service":
+        assert "systemctl:start coordinator.service" not in log.read_text()
+    assert "tools/run_companion.py" in unit.read_text()
+    database = data / "real/node/commands/node-command-41.sqlite3"
+    prepared = database.stat()
+
+    monkeypatch.delenv("MDS_TEST_MANAGER_FAILURE")
+    result = run_services()
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert database.stat().st_ino == prepared.st_ino
+    assert log.read_text().count("prepare:") == 1
