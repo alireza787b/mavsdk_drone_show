@@ -40,6 +40,7 @@ async def test_running_revision_survives_a_save_during_startup_and_offline_reope
         working = {"revision": 1, "digest": config.native_context.digest, "boot_id": boot}
         assert status["last_working"] == working
         assert status["native_lifecycle"]["running"] == working
+        assert status["native_lifecycle"]["verified_consumers"] == ["fleet", "swarm"]
         assert status["native_lifecycle"]["desired"]["revision"] == 2
         assert status["pending_activation"]
         rows = [row for row in runtime._pull._cache.receipts() if row["phase"] == "running"]

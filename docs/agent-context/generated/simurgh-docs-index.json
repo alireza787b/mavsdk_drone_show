@@ -2680,7 +2680,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "b813fed7715df90dc7553057792dfead3712cba681f3a8f518bc4d1bfb6594d2",
+      "content_hash": "d8e5e6b1fcda26ab672a78c55db81eb9d5e2ebad0319d7d46722c40bf7703c5d",
       "heading": "Maintenance of a converted companion",
       "id": "mds.init_setup:008-01-maintenance-of-a-converted-companion",
       "links": [],
@@ -2694,7 +2694,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "### Maintenance of a converted companion\n\nFor a companion already using external project data, a software sync keeps a\nrunning coordinator in place. It reports `stopped_maintenance_required` instead\nof interrupting it. On a grounded installation, the explicit service-update\nhelper uses the same service renderer as setup and verifies stopped process\ncustody before starting again. It preserves the command journal. A failed\nverification leaves the service stopped and prints the failure; there is no\nPID-signal fallback.\n\nTo restart a converted installation deliberately, use its installed interpreter\nand actual runtime paths (substitute your user, home and checkout):\n\n```bash\nsudo /home/droneshow/mavsdk_drone_show/venv/bin/python \\\n /home/droneshow/mavsdk_drone_show/tools/render_companion_service.py restart \\\n --unit coordinator.service --user droneshow --home /home/droneshow \\\n --code /home/droneshow/mavsdk_drone_show --environment-file /etc/mds/local.env\n```\n\nThis is maintenance, not enrollment or an automatic legacy-data conversion.\nUnconverted installations retain their existing entry. Save-triggered idle\nactivation remains under local qualification; a received revision may still\nreport pending activation while the existing native configuration serves.",
+      "text": "### Maintenance of a converted companion\n\nFor a companion already using external project data, a software sync keeps a\nrunning coordinator in place. It reports `stopped_maintenance_required` instead\nof interrupting it. On a grounded installation, the explicit service-update\nhelper uses the same service renderer as setup and verifies stopped process\ncustody before starting again. It preserves the command journal. A failed\nverification leaves the service stopped and prints the failure; there is no\nPID-signal fallback.\n\nTo restart a converted installation deliberately, use its installed interpreter\nand actual runtime paths (substitute your user, home and checkout):\n\n```bash\nsudo /home/droneshow/mavsdk_drone_show/venv/bin/python \\\n /home/droneshow/mavsdk_drone_show/tools/render_companion_service.py restart \\\n --unit coordinator.service --user droneshow --home /home/droneshow \\\n --code /home/droneshow/mavsdk_drone_show --environment-file /etc/mds/local.env\n```\n\nUse this command for maintenance of a converted installation. Unconverted\ninstallations retain their existing entry.\n\nA converted companion can activate a saved configuration automatically after\nits scheduler verifies that the service is idle and has no child process to\nretire. If work is active or the new UDP port is busy, the companion reports\nthe saved revision as pending while serving the working revision. After any\nchild launch that leaves process custody unresolved, use the deliberate\nmaintenance command to activate the pending revision. If automatic activation\nfails, the companion can reopen the previously verified configuration from\nits local cache and report which revision failed.",
       "title": "MDS init setup"
     },
     {
@@ -18912,7 +18912,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 48,
-      "content_hash": "f411329d16971cef29c92995315882427309ab37acba57b38311d6d53e57713e",
+      "content_hash": "bfc7c9389fa2c3c23d669f62f85526cb96ec4b23b95d98196ecc30dc29459851",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",

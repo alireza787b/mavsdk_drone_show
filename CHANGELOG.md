@@ -19,10 +19,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 - Preserve the installed pull-owner flock across an explicit exec descriptor
   handoff, sealing it before runtime imports. Add scheduler-owned command/API
-  quiescence with durable replay and request-owned log-stream leases. These
-  support idle activation; the automatic trigger remains disconnected pending
-  complete lifecycle acceptance. Serialize explicit service maintenance per unit
-  and show concise terminal stages and errors.
+  quiescence with durable replay and request-owned log-stream leases. After a
+  verified no-child idle claim, the installed companion transfers its lock and
+  any enabled, prebound UDP listener through the fixed launcher. A failed
+  attempt can reopen the verified working revision while retaining the Save.
+  Serialize explicit service maintenance per unit and show its stages and errors.
 
 - Render converted companion services using their actual external storage and
   environment file from any working directory. Defer automatic restarts of an

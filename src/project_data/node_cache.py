@@ -527,10 +527,11 @@ class NodeConfigCache:
             selected.mission_assets.verify_objects(self.assets)
         return selected
 
-    def record_running(self, revision: int, digest: str, *, boot_id: str) -> dict:
+    def record_running(self, revision: int, digest: str, *, boot_id: str, verified_consumers=()) -> dict:
         """Retain the last native start independently of the desired selection."""
         revision_number(revision)
         validate_digest(digest)
+        consumers = tuple(dict.fromkeys(identifier(consumer) for consumer in verified_consumers))
         with self._transaction():
             self._context()
             if boot_id != self.boot_id:
@@ -546,13 +547,45 @@ class NodeConfigCache:
                 if (previous["revision"], previous["digest"]) != (revision, digest):
                     raise RevisionConflict("This boot already recorded another running revision")
                 return self._receipt(previous)
-            return self._append_receipt("running", revision, digest,
-                                        selection_generation=selection["selection_generation"])
+            generation = selection["selection_generation"]
+            receipt = self._append_receipt("running", revision, digest, selection_generation=generation)
+            for consumer in consumers:
+                for phase in ("applied", "verified"):
+                    self._append_receipt(phase, revision, digest,
+                                         selection_generation=generation, consumer=consumer)
+            return receipt
 
     def _last_running(self):
         return self._db.execute(
             "SELECT * FROM cache_receipts WHERE phase='running' ORDER BY receipt_id DESC LIMIT 1"
         ).fetchone()
+
+    def record_handover(self, revision: int, digest: str):
+        """Record one attempt only after the previous native run has drained."""
+        with self._transaction():
+            context = self._context()
+            working = self._last_running()
+            if (working is None or working["boot_generation"] != self._boot_generation
+                    or revision != context["selected_revision"]
+                    or self._projection(revision).digest != digest or working["digest"] == digest):
+                raise RevisionConflict("Handover no longer matches the running and selected configurations")
+            return self._append_receipt("handover", revision, digest,
+                                        selection_generation=context["selection_generation"])
+
+    def incomplete_handover(self):
+        with self._transaction(write=False):
+            context = self._context()
+            selected = context["selected_revision"]
+            if selected is None:
+                return None
+            row = self._db.execute(
+                """SELECT attempt.* FROM cache_receipts AS attempt
+                   JOIN staged_plans AS desired ON desired.revision=? AND desired.digest=attempt.digest
+                   WHERE attempt.phase='handover' AND attempt.receipt_id >
+                       COALESCE((SELECT MAX(receipt_id) FROM cache_receipts
+                                 WHERE phase='running' AND digest=attempt.digest),0)
+                   ORDER BY attempt.receipt_id DESC LIMIT 1""", (selected,)).fetchone()
+            return self._receipt(row) if row is not None else None
 
     def load_last_working(self) -> FleetPlanProjection | None:
         """Verify the exact prior start and its objects without selecting it."""

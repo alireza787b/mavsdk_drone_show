@@ -102,10 +102,17 @@ sudo /home/droneshow/mavsdk_drone_show/venv/bin/python \
   --code /home/droneshow/mavsdk_drone_show --environment-file /etc/mds/local.env
 ```
 
-This is maintenance, not enrollment or an automatic legacy-data conversion.
-Unconverted installations retain their existing entry. Save-triggered idle
-activation remains under local qualification; a received revision may still
-report pending activation while the existing native configuration serves.
+Use this command for maintenance of a converted installation. Unconverted
+installations retain their existing entry.
+
+A converted companion can activate a saved configuration automatically after
+its scheduler verifies that the service is idle and has no child process to
+retire. If work is active or the new UDP port is busy, the companion reports
+the saved revision as pending while serving the working revision. After any
+child launch that leaves process custody unresolved, use the deliberate
+maintenance command to activate the pending revision. If automatic activation
+fails, the companion can reopen the previously verified configuration from
+its local cache and report which revision failed.
 
 ### Option 1: One-Line Installation (Recommended)
 

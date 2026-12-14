@@ -60,7 +60,7 @@ def listening(number):
 
 @contextmanager
 def installed_process(setup, tmp_path, *, occupied_mav=False, default_logs=False, legacy_log=None,
-                      prepare_storage=True, before_entry=""):
+                      prepare_storage=True, before_entry="", configure_exec=False):
     paths, identity, _ = setup
     if prepare_storage and paths.mode_root.resolve() == paths.mode_root and not (paths.mode_root / 'node').is_symlink():
         from src.project_data.companion_commands import prepare_command_storage
@@ -98,10 +98,16 @@ def forbidden(*args, **kwargs):
     raise AssertionError('legacy checkout configuration was read')
 ConfigLoader.read_file = forbidden
 {before_entry}
-runpy.run_path({str(code / 'tools/run_companion.py')!r}, run_name='__main__')
 '''
+    launcher = str(code / 'tools/run_companion.py')
+    if configure_exec:
+        (tmp_path / 'sitecustomize.py').write_text(program)
+        environment["PYTHONPATH"] = str(tmp_path)
+        arguments = [sys.executable, launcher]
+    else:
+        arguments = [sys.executable, '-c', program + f'\nrunpy.run_path({launcher!r}, run_name="__main__")']
     with (tmp_path / 'installed-process.log').open('w+') as output:
-        child = subprocess.Popen([sys.executable, '-c', program], cwd=tmp_path,
+        child = subprocess.Popen(arguments, cwd=tmp_path,
             env=environment, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
             start_new_session=True)
         try:

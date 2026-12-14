@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import socket
 import sqlite3
 import threading
 from uuid import uuid4
@@ -16,6 +17,7 @@ from mds_logging.drone import init_drone_logging
 from src.enrollment_endpoints import EndpointIdentity
 from src.params import Params
 from src.project_data.companion_runtime import CompanionRuntime
+from src.project_data.companion_handover import IdleHandover, receive_handover
 from src.project_data.paths import ProjectPaths
 from src.project_data.companion_commands import bind_command_storage
 from src.project_data.native_run import RunCustody
@@ -87,7 +89,7 @@ def _claim_native(custody, generation, stop):
     return claimed, custody.status()
 
 
-async def run_installed(stop):
+async def run_installed(stop, *, handover=None, attempt_id=None, inherited_udp=None):
     """Never infer a legacy configuration when installed inputs are unavailable."""
     if stop.is_set():
         return
@@ -106,12 +108,18 @@ async def run_installed(stop):
                                     command_history=commands.history) as runtime:
             if stop.is_set():
                 return
+            previous_boot = runtime.choose_handover_boot(attempt_id)
+            custody = RunCustody(commands.history)
+            if previous_boot is not None:
+                previous = custody.status()
+                if (previous["state"], previous["generation"]) != ("clean", previous_boot):
+                    raise ValueError("Inherited handover did not retire the expected native generation")
             polling = asyncio.create_task(runtime.poll(stop, interval=Params.heartbeat_interval))
             selected = asyncio.create_task(runtime.wait_configuration())
             terminated = asyncio.create_task(stop.wait())
             native_stop = threading.Event()
             native = None
-            telemetry_socket = None
+            telemetry_socket = inherited_udp
             try:
                 logger.info('Waiting for the station configuration')
                 await asyncio.wait((selected, polling, terminated), return_when=asyncio.FIRST_COMPLETED)
@@ -122,7 +130,15 @@ async def run_installed(stop):
                 if stop.is_set():
                     return
                 config = selected.result()
-                if Params.enable_udp_telemetry:
+                if attempt_id is not None and Params.enable_udp_telemetry and telemetry_socket is None:
+                    raise ValueError("Enabled UDP handover is missing the prebound listener")
+                if telemetry_socket is not None:
+                    if (not Params.enable_udp_telemetry or telemetry_socket.family != socket.AF_INET
+                            or telemetry_socket.type != socket.SOCK_DGRAM
+                            or telemetry_socket.getsockname() != ('0.0.0.0', config.config["mavlink_port"])):
+                        raise ValueError("Inherited telemetry socket differs from the selected binding")
+                    telemetry_socket.setblocking(False)
+                elif Params.enable_udp_telemetry:
                     from src.drone_communicator import DroneCommunicator
                     try:
                         telemetry_socket = DroneCommunicator.bind_telemetry_socket(config)
@@ -137,7 +153,6 @@ async def run_installed(stop):
                         telemetry_socket = DroneCommunicator.bind_telemetry_socket(working)
                     if stop.is_set():
                         return
-                custody = RunCustody(commands.history)
                 generation = runtime.status()['process_boot_id']
                 try:
                     claimed, previous = await _join_owned(asyncio.create_task(asyncio.to_thread(_claim_native, custody, generation, stop)))
@@ -160,6 +175,8 @@ async def run_installed(stop):
                 if stop.is_set():
                     return
                 options = {"telemetry_socket": telemetry_socket} if telemetry_socket is not None else {}
+                if handover is not None:
+                    options["handover"] = handover
                 native = asyncio.create_task(asyncio.to_thread(_run_native, runtime, native_stop, **options))
                 await asyncio.wait((native, polling, terminated), return_when=asyncio.FIRST_COMPLETED)
                 if polling.done():
@@ -169,13 +186,21 @@ async def run_installed(stop):
                 if native.done():
                     await native
                     if not stop.is_set():
-                        raise RuntimeError('Native coordinator stopped before its owner')
+                        if handover is None or handover.candidate is None or not runtime.native_shutdown_verified:
+                            raise RuntimeError('Native coordinator stopped before its owner')
             finally:
                 try:
-                    await _finish_native(native, native_stop)
-                    if native is not None and runtime.native_shutdown_verified:
-                        await _join_owned(asyncio.create_task(asyncio.to_thread(custody.finish, generation)))
-                        runtime.set_native_lifecycle('stopped', generation=generation)
+                    try:
+                        await _finish_native(native, native_stop)
+                    finally:
+                        if native is not None and runtime.native_shutdown_verified:
+                            await _join_owned(asyncio.create_task(asyncio.to_thread(custody.finish, generation)))
+                            runtime.set_native_lifecycle('stopped', generation=generation)
+                    if (runtime.native_shutdown_verified and handover is not None
+                            and handover.candidate is not None and not stop.is_set()):
+                        receipt = await _join_owned(asyncio.create_task(asyncio.to_thread(
+                            runtime.record_handover, handover.candidate)))
+                        handover.receipt_id = receipt["receipt_id"]
                 finally:
                     if telemetry_socket is not None:
                         telemetry_socket.close()
@@ -193,9 +218,24 @@ async def _main():
     signals = (signal.SIGINT, signal.SIGTERM)
     for signum in signals:
         loop.add_signal_handler(signum, stop.set)
+    inherited_udp = None
+    handover = IdleHandover()
     try:
-        await run_installed(stop)
+        attempt_id, inherited_udp = receive_handover()
+        await run_installed(stop, handover=handover, attempt_id=attempt_id, inherited_udp=inherited_udp)
+        if handover.receipt_id is not None and not stop.is_set():
+            try:
+                handover.exec()
+            except OSError:
+                logger.exception('Could not launch the selected companion configuration; reopening the verified prior start')
+                if not stop.is_set():
+                    if handover.udp is not None:
+                        handover.udp.close()
+                    handover.exec(recover=True)
     finally:
+        handover.close()
+        if inherited_udp is not None:
+            inherited_udp.close()
         for signum in signals:
             loop.remove_signal_handler(signum)
 

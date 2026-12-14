@@ -326,9 +326,13 @@ class DroneCommunicator:
     @classmethod
     def bind_telemetry_socket(cls, config: DroneConfig) -> socket.socket:
         """Bind once, before transferring ownership to the communicator."""
+        return cls.bind_telemetry_port(cls._telemetry_port(config))
+
+    @staticmethod
+    def bind_telemetry_port(port: int) -> socket.socket:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            sock.bind(('0.0.0.0', cls._telemetry_port(config)))
+            sock.bind(('0.0.0.0', port))
             sock.setblocking(False)
         except BaseException:
             sock.close()

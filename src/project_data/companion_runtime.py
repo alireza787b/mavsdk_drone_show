@@ -15,6 +15,8 @@ from src.heartbeat_sender import HeartbeatSender
 from .companion_announce import ManagedSITLAnnounce
 from .companion_pull import CompanionConfigurationPull
 
+_UNOBSERVED = object()
+
 
 class CompanionRuntime:
     def __init__(self, paths, *, identity, process_boot_id, stop=None, command_history=None):
@@ -30,6 +32,7 @@ class CompanionRuntime:
         self._configuration = None
         self._native_configuration = None
         self._startup_failure = None
+        self.handover_start = False
         self.native_shutdown_verified = False
         self._native_lifecycle = {'state': 'awaiting_configuration'}
         self.drones = {}
@@ -65,12 +68,61 @@ class CompanionRuntime:
     def pending_candidate(self):
         """Read the selected context for preflight; the scheduler must recheck it at claim."""
         with self._lock:
+            admission = self.native_admission
+            with admission.lock:
+                running = admission.running
+                if (running is None or admission.fenced or admission._selected is None
+                        or admission._selected[1] == running.native_context.digest):
+                    return None
             self._require_active()
             context = self._pull.selected_context()
+            if (context is not None and self._startup_failure is not None
+                    and context.digest == self._startup_failure["digest"]
+                    and self._startup_failure.get("handover")):
+                return None
             with self.native_admission.lock:
                 if self.native_admission.matches_candidate_locked(self._configuration, context):
                     return context
         return None
+
+    def preflight_handover(self, candidate):
+        return self._pull.preflight_handover(candidate)
+
+    def record_handover(self, candidate):
+        return self._pull.record_handover(candidate)
+
+    def report_pending_handover(self, candidate, reason):
+        with self._lock:
+            if self._native_lifecycle["state"] != "active":
+                return
+            desired = self._native_lifecycle["desired"]
+            if (desired["revision"], desired["digest"]) == (candidate.revision, candidate.digest):
+                snapshot = {**self._native_lifecycle, "pending_reason": reason}
+                if snapshot != self._native_lifecycle:
+                    self._native_lifecycle = snapshot
+                    self.heartbeat.set_native_lifecycle(snapshot)
+
+    def choose_handover_boot(self, attempt_id):
+        """Only the matching exec gets one attempt at the selected revision."""
+        with self._lock:
+            attempt = self._pull.incomplete_handover()
+            if attempt_id is not None:
+                selected = self._pull.selected_context()
+                if (attempt is None or attempt["receipt_id"] != attempt_id or selected is None
+                        or (selected.revision, selected.digest) != (attempt["revision"], attempt["digest"])):
+                    raise ValueError("Inherited handover does not match the durable selected revision")
+                self._configuration = DroneConfig(self.drones, hw_id=selected.hw_id, native_context=selected)
+                self.handover_start = True
+                return attempt["boot_id"]
+            elif attempt is not None:
+                working = self._pull.last_working_context()
+                if working is None or working.digest == attempt["digest"]:
+                    raise ValueError("Incomplete activation has no verified recovery configuration")
+                self._configuration = DroneConfig(self.drones, hw_id=working.hw_id, native_context=working)
+                self._startup_failure = {
+                    "revision": attempt["revision"], "digest": attempt["digest"],
+                    "reason": "Previous configuration activation did not complete", "handover": True,
+                }
 
     def _require_active(self):
         if not self._entered or self._closed:
@@ -87,9 +139,11 @@ class CompanionRuntime:
             if self._native_configuration is not None and self._native_lifecycle["state"] == "active":
                 desired = status["selected"]
                 if self._native_lifecycle.get("desired") != desired:
-                    self._native_lifecycle = {**self._native_lifecycle, "desired": desired}
-                    self.heartbeat.set_native_lifecycle(self._native_lifecycle)
-                    status["native_lifecycle"] = dict(self._native_lifecycle)
+                    snapshot = {**self._native_lifecycle, "desired": desired}
+                    snapshot.pop("pending_reason", None)
+                    self._native_lifecycle = snapshot
+                    self.heartbeat.set_native_lifecycle(snapshot)
+                    status["native_lifecycle"] = dict(snapshot)
             return status
 
     async def wait_configuration(self):
@@ -131,7 +185,7 @@ class CompanionRuntime:
             }
             return self._configuration
 
-    def native_started(self, config, *, udp_binding=None):
+    def native_started(self, config, *, udp_binding=None, origin_readback=_UNOBSERVED):
         """Publish the selected configuration only after native startup succeeds."""
         with self._lock:
             self._require_active()
@@ -147,9 +201,20 @@ class CompanionRuntime:
                     raise ValueError("Selected configuration differs from native fleet or swarm readback")
                 if udp_binding is not None and udp_binding != ("0.0.0.0", own["mavlink_port"]):
                     raise ValueError("Selected port differs from native UDP readback")
-                running = self._pull.record_running(context)
+                consumers = ["fleet", "swarm"]
+                if origin_readback is not _UNOBSERVED:
+                    origin = context.payload["origin"]
+                    expected = {key: origin[key] for key in ("lat", "lon")} if origin else None
+                    if origin_readback != expected:
+                        raise ValueError("Selected origin differs from native API readback")
+                    if origin_readback is not None:
+                        consumers.append("api-origin")
+                if udp_binding is not None:
+                    consumers.append("udp")
+                running = self._pull.record_running(context, verified_consumers=consumers)
                 snapshot = {'state': 'active', 'generation': self._inputs[2],
-                            'running': running, 'desired': self._pull.status()["selected"]}
+                            'running': running, 'desired': self._pull.status()["selected"],
+                            'verified_consumers': consumers}
                 if self._startup_failure is not None:
                     snapshot["failed_start"] = dict(self._startup_failure)
                 if udp_binding is not None:

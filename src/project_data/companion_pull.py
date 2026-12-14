@@ -174,6 +174,27 @@ class CompanionConfigurationPull:
             return SelectedNativeContext.from_projection(selected, process_boot_id=self.process_boot_id,
                 hw_id=int(self.identity.hw_id), mode=self.identity.runtime_mode) if selected else None
 
+    def preflight_handover(self, candidate):
+        with self._lock:
+            self._require_owner()
+            cache = self._cache
+        selected = cache.verify_selected_assets() if cache is not None else None
+        with self._lock:
+            self._require_owner()
+            if selected is None or (selected.revision, selected.digest) != (candidate.revision, candidate.digest):
+                return None
+            return os.dup(self._owner_fd)
+
+    def record_handover(self, candidate):
+        with self._lock:
+            self._require_owner()
+            return self._cache.record_handover(candidate.revision, candidate.digest)
+
+    def incomplete_handover(self):
+        with self._lock:
+            self._require_owner()
+            return self._cache.incomplete_handover() if self._cache is not None else None
+
     def status(self):
         with self._lock:
             self._require_owner()
@@ -184,12 +205,13 @@ class CompanionConfigurationPull:
                     "process_boot_id": self.process_boot_id, "selected": native["selected"],
                     "last_working": native["last_working"], "consumers": native["consumers"]}
 
-    def record_running(self, context):
+    def record_running(self, context, *, verified_consumers=()):
         with self._lock:
             self._require_owner()
             if self._cache is None:
                 raise ValueError("Native start requires a verified cache")
-            receipt = self._cache.record_running(context.revision, context.digest, boot_id=context.process_boot_id)
+            receipt = self._cache.record_running(context.revision, context.digest, boot_id=context.process_boot_id,
+                                                 verified_consumers=verified_consumers)
             return {key: receipt[key] for key in ("revision", "digest", "boot_id")}
 
     def last_working_context(self):

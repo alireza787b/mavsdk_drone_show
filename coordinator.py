@@ -187,7 +187,7 @@ notifier = sdnotify.SystemdNotifier()
 # -----------------------------------------------------------------------------
 
 @contextmanager
-def mission_scheduler(drone_setup_instance, stop_event):
+def mission_scheduler(drone_setup_instance, stop_event, *, idle_check=None):
     """Keep the scheduler loop alive until command listeners have drained."""
     ready = threading.Event()
     scheduler_stop = threading.Event()
@@ -196,7 +196,10 @@ def mission_scheduler(drone_setup_instance, stop_event):
     def run():
         try:
             with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-                runner.run(schedule_missions_async(drone_setup_instance, scheduler_stop, ready))
+                if idle_check is None:
+                    runner.run(schedule_missions_async(drone_setup_instance, scheduler_stop, ready))
+                else:
+                    runner.run(schedule_missions_async(drone_setup_instance, scheduler_stop, ready, idle_check=idle_check))
         except BaseException as exc:
             failures.append(exc)
         finally:
@@ -224,7 +227,7 @@ def mission_scheduler(drone_setup_instance, stop_event):
         check()  # A teardown failure can first arrive during the final join.
 
 
-async def schedule_missions_async(drone_setup_instance, stop_event, ready):
+async def schedule_missions_async(drone_setup_instance, stop_event, ready, *, idle_check=None):
     """
     Asynchronous function that continuously schedules missions.
     Notifies the systemd watchdog and logs state changes (not every tick).
@@ -274,6 +277,8 @@ async def schedule_missions_async(drone_setup_instance, stop_event, ready):
                 last_summary_time = current_time
 
             await drone_setup_instance.schedule_mission()
+            if idle_check is not None:
+                await idle_check()
             await asyncio.sleep(1.0 / params.schedule_mission_frequency)
     finally:
         await drone_setup_instance.drain_command_bookkeeping()
@@ -367,7 +372,7 @@ def main_loop(*, stop_event, check_workers):
 # Main Entry Point
 # -----------------------------------------------------------------------------
 
-def main(*, runtime=None, stop_event=None, telemetry_socket=None):
+def main(*, runtime=None, stop_event=None, telemetry_socket=None, handover=None):
     """
     Main entry point for the coordinator application.
     Initializes all necessary components and starts the main loop.
@@ -411,6 +416,7 @@ def main(*, runtime=None, stop_event=None, telemetry_socket=None):
     # See docs/guides/mavlink-routing-setup.md for configuration
     logger.info("MAVLink routing expected from external source (mavlink-anywhere or run_mavlink_router.sh)")
 
+    readback_failure = None
     try:
         with ExitStack() as resources:
             # Initialize local MAVLink controller for local operations
@@ -480,7 +486,12 @@ def main(*, runtime=None, stop_event=None, telemetry_socket=None):
 
             if stop_event.is_set():
                 return
-            check_scheduler = resources.enter_context(mission_scheduler(drone_setup, stop_event))
+            if handover is None:
+                scheduler = mission_scheduler(drone_setup, stop_event)
+            else:
+                scheduler = mission_scheduler(drone_setup, stop_event, idle_check=lambda: handover.consider(
+                    runtime, drone_setup, drone_comms, stop_event))
+            check_scheduler = resources.enter_context(scheduler)
             drone_comms.start_communication()
             logger.info("DroneCommunicator communication started.")
 
@@ -544,17 +555,29 @@ def main(*, runtime=None, stop_event=None, telemetry_socket=None):
                 return
             check_workers()
             if runtime is not None:
-                if telemetry_socket is None:
-                    runtime.native_started(drone_config)
+                try:
+                    observations = {}
+                    if handover is not None:
+                        observations["origin_readback"] = api_server._get_origin_from_gcs()
+                    if telemetry_socket is not None:
+                        observations["udp_binding"] = drone_comms.sock.getsockname()
+                    runtime.native_started(drone_config, **observations)
+                except ValueError as exc:
+                    if handover is None or not runtime.handover_start:
+                        raise
+                    # The admission gate stayed closed. Run every teardown before reporting release.
+                    readback_failure = exc
                 else:
-                    runtime.native_started(drone_config, udp_binding=drone_comms.sock.getsockname())
-                resources.callback(runtime.native_stopped, drone_config)
-                logger.info("Managed native configuration activated.")
-            main_loop(stop_event=stop_event, check_workers=check_workers)
+                    resources.callback(runtime.native_stopped, drone_config)
+                    logger.info("Managed native configuration activated.")
+            if readback_failure is None:
+                main_loop(stop_event=stop_event, check_workers=check_workers)
 
         if runtime is not None:
             runtime.native_drained(drone_config, spawned_children=(drone_setup.controller_spawn_attempted
                                    or api_server.native_helper_spawn_attempted))
+        if readback_failure is not None:
+            raise readback_failure
 
     except StartupError as e:
         _startup_state = StartupState.FAILED
