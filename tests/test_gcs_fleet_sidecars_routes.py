@@ -1,11 +1,14 @@
+import json
 import threading
 import time
 from types import SimpleNamespace
 
 from fastapi import FastAPI
+import pytest
 
 import api_routes.fleet_sidecars as fleet_sidecars
 from api_routes.fleet_sidecars import create_fleet_sidecars_router
+from src.project_data.contracts import content_digest
 from tests.conftest import SyncASGITestClient
 
 MUTATION_HEADERS = {"x-fleet-ops-token": "test-token"}
@@ -400,10 +403,13 @@ def test_reconcile_apply_rejects_expired_dry_run(monkeypatch, tmp_path):
     assert "expired" in response.text
 
 
-def test_reconcile_apply_rejects_changed_baseline(monkeypatch, tmp_path):
+@pytest.mark.parametrize("updates", [{"ssid": "ChangedDemo"}, {"password": "replaced-fixture-value"}])
+def test_reconcile_apply_rejects_changed_baseline(monkeypatch, tmp_path, updates):
     baseline = tmp_path / "config/fleet-profiles/smart-wifi-manager/config.json"
     baseline.parent.mkdir(parents=True)
-    baseline.write_text('{"profiles":[{"id":"field","ssid":"DemoField"}]}', encoding="utf-8")
+    profile = {"id": "field", "ssid": "DemoField", "password": "original-fixture-value"}
+    original = {"profiles": [profile]}
+    baseline.write_text(json.dumps(original), encoding="utf-8")
     client = _client(_make_deps(tmp_path), monkeypatch)
     dry_run = client.post(
         "/api/v1/fleet/sidecars/smart-wifi-manager/reconcile/dry-run",
@@ -411,7 +417,18 @@ def test_reconcile_apply_rejects_changed_baseline(monkeypatch, tmp_path):
         json={"node_ids": ["missing"], "mode": "fleet-merge"},
     )
     assert dry_run.status_code == 200
-    baseline.write_text('{"profiles":[{"id":"field","ssid":"ChangedDemo"}]}', encoding="utf-8")
+    # Neither the credential nor a hash of the unredacted input is public.
+    job = client.get(f"/api/v1/fleet/sidecars/jobs/{dry_run.json()['job_id']}")
+    for response in (dry_run, job):
+        assert profile["password"] not in response.text
+        assert content_digest(original, ()) not in response.text
+
+    changed = {"profiles": [{**profile, **updates}]}
+    baseline.write_text(json.dumps(changed), encoding="utf-8")
+    if "password" in updates:
+        assert fleet_sidecars._sanitized_hash("smart-wifi-manager", original) == (
+            fleet_sidecars._sanitized_hash("smart-wifi-manager", changed)
+        )
 
     response = client.post(
         "/api/v1/fleet/sidecars/smart-wifi-manager/reconcile/apply",

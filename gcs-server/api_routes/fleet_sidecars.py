@@ -22,6 +22,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from src.fleet_sidecar_store import POLICY_MODES, SIDECAR_SCHEMA, FleetSidecarStore
+from src.project_data.contracts import content_digest
 
 
 HASH_SEMANTICS = "sha256:canonical-sanitized-payload:12"
@@ -157,6 +158,10 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
         baseline = _load_baseline_config(deps, sidecar)
         if not baseline:
             raise HTTPException(status_code=400, detail="fleet baseline is not configured")
+        try:
+            baseline_revision = content_digest(baseline, ())
+        except ValueError:
+            raise HTTPException(status_code=400, detail="fleet baseline is invalid") from None
         node_ids = _require_selected_node_ids(request.node_ids)
         job_id = f"dryrun-{uuid.uuid4().hex[:12]}"
         node_results: dict[str, Any] = {}
@@ -181,6 +186,7 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
             "mode": request.mode,
             "node_ids": node_ids,
             "baseline_hash": _sanitized_hash(sidecar, baseline),
+            "baseline_revision": baseline_revision,
             "results": node_results,
             "created_at": int(time.time() * 1000),
             "applied": False,
@@ -199,7 +205,11 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
         _validate_reconcile_mode(str(job.get("mode") or ""))
         _validate_job_confirmation(job, request.confirmation)
         current_baseline = _load_baseline_config(deps, sidecar)
-        if not current_baseline or _sanitized_hash(sidecar, current_baseline) != job.get("baseline_hash"):
+        try:
+            current_revision = content_digest(current_baseline, ()) if current_baseline else None
+        except ValueError:
+            current_revision = None
+        if current_revision is None or current_revision != job.get("baseline_revision"):
             raise HTTPException(status_code=409, detail="fleet baseline changed since dry-run; run a new dry-run")
 
         apply_results: dict[str, Any] = {}
@@ -368,6 +378,7 @@ def _public_job(job: dict[str, Any], *, include_confirmation_token: bool) -> dic
     top_level_token = job.get("confirmation_token") if include_confirmation_token else None
     payload = deepcopy(job)
     payload.pop("confirmation_token", None)
+    payload.pop("baseline_revision", None)
     for node_result in (payload.get("results") or {}).values():
         if isinstance(node_result, dict):
             result = node_result.get("result")
