@@ -996,6 +996,31 @@ export async function dryRunFleetSidecarReconcileResponse(sidecar, payload = {},
   );
 }
 
+export async function reviewFleetSidecarBaselineResponse(sidecar, payload) {
+  return postGcsResource(
+    `${GCS_ROUTES[GCS_ROUTE_KEYS.fleetSidecars]}/${encodeURIComponent(sidecar)}/baseline/review`,
+    payload,
+    withFleetOpsMutationToken({})
+  );
+}
+
+export async function exportFleetSidecarBaselineResponse(sidecar) {
+  return fetchGcsResource(
+    `${GCS_ROUTES[GCS_ROUTE_KEYS.fleetSidecars]}/${encodeURIComponent(sidecar)}/baseline/export`
+  );
+}
+
+export async function saveFleetSidecarBaselineResponse(sidecar, review) {
+  return postGcsResource(
+    `${GCS_ROUTES[GCS_ROUTE_KEYS.fleetSidecars]}/${encodeURIComponent(sidecar)}/baseline/save`,
+    {
+      dry_run_id: review.job_id,
+      confirmation: { acknowledged_risks: true, confirmation_token: review.confirmation_token },
+    },
+    withFleetOpsMutationToken({})
+  );
+}
+
 export async function applyFleetSidecarReconcileResponse(sidecar, payload = {}, config = {}) {
   return postGcsResource(
     `${GCS_ROUTES[GCS_ROUTE_KEYS.fleetSidecars]}/${encodeURIComponent(sidecar)}/reconcile/apply`,

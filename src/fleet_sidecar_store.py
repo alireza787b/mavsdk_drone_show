@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
 import tempfile
 
 from src.project_data.active_station import decode_json
-from src.project_data.contracts import MAX_PAYLOAD_BYTES
+from src.project_data.contracts import MAX_PAYLOAD_BYTES, RevisionConflict, canonical_bytes
 from src.project_data.runtime_paths import require_external_runtime_path, require_owned_directory
 from src.project_data.station_files import open_directory, read_station_file
 
@@ -77,6 +78,19 @@ def read_managed_record(directory, sidecar, *, policy):
     return raw, parse_record(raw, sidecar, policy=policy, allow_absent=True)
 
 
+def _replace_record(directory, fd, name, raw):
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:
+        tmp = Path(stream.name)
+        try:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(tmp.name, name, src_dir_fd=fd, dst_dir_fd=fd)
+            os.fsync(fd)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
 class FleetSidecarStore:
     def __init__(self, code_root):
         self.code_root = Path(code_root).resolve()
@@ -113,6 +127,20 @@ class FleetSidecarStore:
                 pass
         return empty_policy(sidecar)
 
+    def review_baseline(self, sidecar):
+        raw, value = read_managed_record(self.managed, sidecar, policy=False)
+        return hashlib.sha256(raw).digest(), value
+
+    def save_baseline(self, sidecar, expected_revision, candidate):
+        name = record_name(sidecar, policy=False)
+        raw = canonical_bytes(candidate)
+        with open_directory(self.managed) as fd:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            current = read_station_file(fd, name, private=True)
+            if hashlib.sha256(current).digest() != expected_revision:
+                raise RevisionConflict("Fleet settings changed. Review the profile again.")
+            _replace_record(self.managed, fd, name, raw)
+
     def update_policy(self, sidecar, updates):
         if self.managed is None:
             directory = self.code_root / "data" / "fleet-sidecar-policy"
@@ -130,13 +158,4 @@ class FleetSidecarStore:
             raw = (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
             if self.managed is not None and len(raw) > MAX_PAYLOAD_BYTES:
                 raise ValueError("Fleet Ops policy exceeds the station record limit")
-            with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:
-                tmp = Path(stream.name)
-                try:
-                    stream.write(raw)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                    os.replace(tmp.name, name, src_dir_fd=fd, dst_dir_fd=fd)
-                    os.fsync(fd)
-                finally:
-                    tmp.unlink(missing_ok=True)
+            _replace_record(directory, fd, name, raw)

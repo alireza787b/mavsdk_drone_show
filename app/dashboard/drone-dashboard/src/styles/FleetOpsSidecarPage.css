@@ -132,6 +132,43 @@
   background: var(--color-bg-tertiary);
 }
 
+.fleet-sidecar__network-editor {
+  display: grid;
+  gap: var(--spacing-sm);
+}
+
+.fleet-sidecar__network-editor label:not(.fleet-sidecar__inline-check) {
+  display: grid;
+  gap: var(--spacing-xs);
+}
+
+.fleet-sidecar__network-editor input:not([type="checkbox"]) {
+  min-width: 0;
+  min-height: var(--button-height-sm);
+  padding: var(--spacing-xs) var(--spacing-sm);
+}
+
+.fleet-sidecar__password-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--spacing-xs);
+}
+
+.fleet-sidecar__password-edit button {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border-primary);
+  border-radius: var(--border-radius-sm);
+}
+
+.fleet-sidecar__network-editor .fleet-sidecar__inline-check {
+  display: flex;
+  justify-content: flex-start;
+}
+
 .fleet-sidecar__summary {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);

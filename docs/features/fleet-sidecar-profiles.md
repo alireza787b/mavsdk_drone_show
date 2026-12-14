@@ -114,6 +114,9 @@ Canonical routes live under `/api/v1/fleet`.
 | `/api/v1/fleet/sidecars` | `GET` | Combined sidecar contract metadata and table data. |
 | `/api/v1/fleet/sidecars/{sidecar}` | `GET` | One sidecar table, where `{sidecar}` is `smart-wifi-manager` or `mavlink-anywhere`. |
 | `/api/v1/fleet/sidecars/{sidecar}/baseline` | `GET` | Redacted fleet baseline summary and desired hash. |
+| `/api/v1/fleet/sidecars/{sidecar}/baseline/export` | `GET` | Portable profile with private credentials and board-local inputs omitted. |
+| `/api/v1/fleet/sidecars/{sidecar}/baseline/review` | `POST` | Compare a profile file or an online aircraft's shared profile with the station baseline. |
+| `/api/v1/fleet/sidecars/{sidecar}/baseline/save` | `POST` | Save the exact reviewed profile in managed station storage. |
 | `/api/v1/fleet/sidecars/{sidecar}/nodes/{hw_id}` | `GET` | Redacted node-local profile summary and drift details. |
 | `/api/v1/fleet/sidecars/{sidecar}/promote-draft` | `POST` | Generate a sanitized reference draft from one selected node for review. |
 | `/api/v1/fleet/sidecars/{sidecar}/reconcile/dry-run` | `POST` | Build a reconcile plan for selected nodes. No mutation. |
@@ -150,19 +153,36 @@ site-local, or operator-added Wi-Fi profiles beyond the fleet baseline.
 Fleet Ops preserves those additions and reports the drift instead of silently
 overwriting connectivity.
 
-To turn a connected node into the next fleet reference without exposing secrets:
+On a managed station, use the same workflow under **Wi-Fi networks** and
+**MAVLink connections**:
 
-1. Open Fleet Ops Wi-Fi profiles and inspect the node summary for the selected
-   drone. The detail view shows sanitized node-local networks beside the fleet
-   baseline and shows password state only.
-2. Use **Copy from aircraft** for that node to generate a sanitized reference for review.
-3. Review the draft with the operator. Keep only networks intended for the
-   fleet baseline. Keep emergency networks on the node unless the operator
-   approves them for shared use.
-4. Have a station administrator install the approved baseline at the active
-   [fleet baseline location](#fleet-baseline-locations).
-5. Run Wi-Fi reconcile dry-run for selected drones in `fleet-merge`.
-6. Apply only after explicit confirmation.
+1. Select one online aircraft and choose **Copy from aircraft**, or choose
+   **Import profile** and select a native JSON profile. Include only settings
+   intended for the fleet. Inspect the changes in **Review fleet profile**.
+2. Choose **Save fleet settings** to replace the station's shared profile.
+   If the saved profile changed since review, open a fresh review.
+3. Select the destination aircraft, choose **Review settings**, and confirm
+   **Apply settings**. Check the result for each aircraft.
+
+Choose **Fleet settings → Export profile** to download a portable JSON profile.
+Import it through the same review on another station.
+
+Under **Wi-Fi networks → Fleet settings**, select a saved network to edit its
+SSID, priority, automatic connection or password. Choose **Add network** to
+enter a new one. The editor shows password availability and accepts a masked
+replacement. Leave the password blank to keep it for the same SSID. When the
+SSID changes, enter the new network's password. Review and save the changes
+before applying to aircraft.
+
+Copy and import preserve station credentials for matching network IDs and SSIDs.
+For a new secured network, set its password in Fleet settings or provision it
+on the aircraft before applying. MAVLink fleet profiles carry
+shared destinations and preserve the board-local input. Keep emergency
+networks on the aircraft and use **Merge** to preserve local additions.
+
+For a checkout-backed station, use **Copy from aircraft** to inspect the draft
+and have the administrator install the approved profile at the active
+[fleet baseline location](#fleet-baseline-locations).
 
 After apply, a node is `in_sync` only when its sanitized profile matches the
 fleet baseline with no extra local profile material. If approved local profiles

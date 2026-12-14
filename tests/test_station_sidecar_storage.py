@@ -141,7 +141,7 @@ def test_stopped_cutover_policy_save_and_restore(tmp_path, legacy, monkeypatch):
         client = _client(_make_deps(legacy), monkeypatch)
         for sidecar, baseline in old_baselines.items():
             assert _get(client, f"{API}/{sidecar}/baseline") == {
-                **baseline, "path": f"fleet-sidecars/{sidecar}.json",
+                **baseline, "path": f"fleet-sidecars/{sidecar}.json", "editable": True,
             }
         assert _get(client, f"{API}/{WIFI}")["rows"][0]["station_policy_mode"] == "local"
 
@@ -269,3 +269,126 @@ def test_cutover_refuses_ambiguous_source_and_preserves_old_records(tmp_path, le
     _prepare(legacy, data, "--services-stopped", succeeds=False)
     assert not (data / "fleet-sidecars").exists()
     assert source.is_symlink()
+
+
+def test_copy_and_import_reviewed_profiles_use_managed_storage(tmp_path, legacy, monkeypatch):
+    data = tmp_path / 'station data'
+    _prepare(legacy, data, "--services-stopped")
+    volume = data / 'fleet-sidecars'
+    monkeypatch.setenv('MDS_FLEET_SIDECAR_DIR', str(volume))
+    checkout_before = _digests(legacy)
+    client = _client(_make_deps(legacy), monkeypatch)
+    calls = []
+
+    def copy_profile(deps, sidecar, node, action, payload):
+        calls.append((sidecar, node['hw_id'], action))
+        return {'schema': fleet_sidecars.SIDECAR_SCHEMA, 'backend': WIFI, 'profile': {
+            'version': 1, 'interface': 'source-radio', 'scan_interval_sec': 15,
+            'profiles': [{'id': 'field', 'ssid': 'Field', 'password': 'source-only-secret',
+                          'password_file': '/source-only/path', 'priority': 80},
+                         {'id': 'guest', 'ssid': 'Guest', 'password': 'source-only-secret'}],
+        }}
+
+    monkeypatch.setattr(fleet_sidecars, '_post_sidecar', copy_profile)
+
+    def review(sidecar, **source):
+        response = client.post(f'{API}/{sidecar}/baseline/review', headers=MUTATION_HEADERS, json=source)
+        assert response.status_code == 200, response.text
+        assert all(value not in response.text for value in (SECRET, 'source-only', 'baseline_revision'))
+        return response.json()
+
+    def save(sidecar, draft):
+        return client.post(f'{API}/{sidecar}/baseline/save', headers=MUTATION_HEADERS, json={
+            'dry_run_id': draft['job_id'], 'confirmation': {
+                'acknowledged_risks': True, 'confirmation_token': draft['confirmation_token'],
+            },
+        })
+
+    original = _digests(volume)
+    wifi = review(WIFI, node_id='1')
+    assert wifi['proposed']['profile_count'] == 2
+    assert _digests(volume) == original
+    persisted_result = save(WIFI, wifi)
+    assert persisted_result.status_code == 200, persisted_result.text
+    assert persisted_result.json()['editable']
+    saved = volume / f'{WIFI}.json'
+    stored = json.loads(saved.read_text())
+    assert 'interface' not in stored
+    assert stored['profiles'][0]['password'] == SECRET
+    assert 'password' not in stored['profiles'][1]
+    assert saved.stat().st_mode & 0o777 == 0o600
+    assert save(WIFI, wifi).status_code == 409
+    portable = _get(client, f'{API}/{WIFI}/baseline/export')
+    assert portable['backend'] == WIFI
+    assert all('password' not in row and 'password_file' not in row for row in portable['profile']['profiles'])
+    assert save(WIFI, review(WIFI, profile=portable)).status_code == 200
+    assert json.loads(saved.read_text()) == stored
+
+    mavlink = review(MAVLINK, profile={
+        'schemaVersion': '1', 'kind': 'mavlink-anywhere-profile', 'metadata': {'hostname': 'source-board'},
+        'endpoints': [{'name': 'serial', 'type': 'UartEndpoint', 'device': '/dev/source-only'},
+                      {'name': 'input', 'type': 'UdpEndpoint', 'mode': 'server', 'address': '0.0.0.0', 'port': 14540},
+                      {'name': 'ground', 'type': 'UdpEndpoint', 'mode': 'normal', 'address': '192.0.2.1', 'port': 14550}],
+    })
+    assert [endpoint['name'] for endpoint in mavlink['proposed']['endpoints']] == ['ground']
+    assert save(MAVLINK, mavlink).status_code == 200
+    assert 'source-board' not in (volume / f'{MAVLINK}.json').read_text()
+    stale = review(WIFI, profile={'profiles': [{'id': 'field', 'ssid': 'Field', 'priority': 60}]})
+    stored['profiles'][0]['password'] = 'updated-private-value'
+    saved.write_text(json.dumps(stored))
+    before_conflict = _digests(volume)
+    assert save(WIFI, stale).status_code == 409
+    assert _digests(volume) == before_conflict
+    assert calls == [(WIFI, '1', 'promote-reference-draft')]
+    assert _digests(legacy) == checkout_before
+
+
+def test_baseline_review_rejects_bad_inputs_and_copy_offline(tmp_path, legacy, monkeypatch):
+    data = tmp_path / 'station data'
+    _prepare(legacy, data, "--services-stopped")
+    monkeypatch.setenv('MDS_FLEET_SIDECAR_DIR', str(data / 'fleet-sidecars'))
+    deps = _make_deps(legacy)
+    deps.get_all_heartbeats = lambda: {'1': {'timestamp': 1}}
+    client = _client(deps, monkeypatch)
+    route = f'{API}/{WIFI}/baseline/review'
+    assert client.post(route, json={'node_id': '1'}).status_code == 403
+    assert client.post(route, headers=MUTATION_HEADERS, json={'node_id': '1'}).status_code == 409
+    invalid = {'profiles': [{'id': 'a', 'ssid': 'One'}, {'id': 'a', 'ssid': 'Two'}]}
+    assert client.post(route, headers=MUTATION_HEADERS, json={'profile': invalid}).status_code == 400
+
+
+def test_wifi_network_editor_rotates_password_without_reusing_it_for_a_new_ssid(tmp_path, legacy, monkeypatch):
+    data = tmp_path / 'station data'
+    _prepare(legacy, data, '--services-stopped')
+    volume = data / 'fleet-sidecars'
+    monkeypatch.setenv('MDS_FLEET_SIDECAR_DIR', str(volume))
+    client = _client(_make_deps(legacy), monkeypatch)
+    route = f'{API}/{WIFI}/baseline'
+    new_password = 'new-fixture-passphrase'
+
+    def edit(ssid, **updates):
+        review = client.post(f'{route}/review', headers=MUTATION_HEADERS, json={'wifi_network': {
+            'network_id': 'field', 'ssid': ssid, 'priority': 70, 'autoconnect': False, **updates,
+        }})
+        assert review.status_code == 200, review.text
+        draft = review.json()
+        assert draft['credential_changed'] == ('password' in updates)
+        checked = client.get(f"{API}/jobs/{draft['job_id']}")
+        for response in (review, checked):
+            assert new_password not in response.text
+            assert SECRET not in response.text
+        saved = client.post(f'{route}/save', headers=MUTATION_HEADERS, json={
+            'dry_run_id': draft['job_id'], 'confirmation': {
+                'acknowledged_risks': True, 'confirmation_token': draft['confirmation_token'],
+            },
+        })
+        assert saved.status_code == 200, saved.text
+        assert new_password not in saved.text
+        return json.loads((volume / f'{WIFI}.json').read_text())['profiles'][0]
+
+    changed = edit('Field', password=new_password)
+    assert changed['id'] == 'field' and changed['password'] == new_password
+    assert changed['autoconnect'] is False
+    assert new_password not in client.get(f'{route}/export').text
+    renamed = edit('New field')
+    assert renamed['id'] != 'field' and renamed['ssid'] == 'New field' and 'password' not in renamed

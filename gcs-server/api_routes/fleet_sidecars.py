@@ -15,14 +15,15 @@ import time
 import uuid
 from contextlib import contextmanager
 from copy import deepcopy
+from ipaddress import IPv4Address
 from typing import Any
 
 import requests
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 from src.fleet_sidecar_store import POLICY_MODES, SIDECAR_SCHEMA, FleetSidecarStore
-from src.project_data.contracts import content_digest
+from src.project_data.contracts import RevisionConflict, canonical_bytes, content_digest
 
 
 HASH_SEMANTICS = "sha256:canonical-sanitized-payload:12"
@@ -59,6 +60,24 @@ class PromoteDraftRequest(BaseModel):
     model_config = {"extra": "forbid"}
 
     node_id: str
+
+
+class WifiNetworkEdit(BaseModel):
+    model_config = {"extra": "forbid", "hide_input_in_errors": True}
+
+    network_id: str | None = None
+    ssid: str
+    priority: int = Field(default=100, ge=0)
+    autoconnect: bool = True
+    password: SecretStr | None = None
+
+
+class BaselineReviewRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    node_id: str | None = None
+    profile: dict[str, Any] | None = None
+    wifi_network: WifiNetworkEdit | None = None
 
 
 class ReconcileDryRunRequest(BaseModel):
@@ -125,6 +144,18 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
         _require_sidecar(sidecar)
         return _load_baseline_summary(deps, sidecar)
 
+    @router.get("/{sidecar}/baseline/export")
+    async def export_baseline(sidecar: str) -> dict[str, Any]:
+        _require_sidecar(sidecar)
+        saved = _load_baseline_config(deps, sidecar)
+        if saved is None:
+            raise HTTPException(404, "Save a fleet profile before exporting.")
+        try:
+            profile = _portable_baseline(sidecar, saved, {})
+        except (TypeError, ValueError):
+            raise HTTPException(409, "The saved profile needs review before export.") from None
+        return {"schema": SIDECAR_SCHEMA, "backend": sidecar, "profile": profile}
+
     @router.get("/{sidecar}/nodes/{hw_id}")
     async def get_sidecar_node(sidecar: str, hw_id: str) -> dict[str, Any]:
         _require_sidecar(sidecar)
@@ -148,6 +179,73 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
             "draft": _sanitize_public_value(result),
             "mutated_repo_baseline": False,
         }
+
+    @router.post("/{sidecar}/baseline/review")
+    async def review_baseline(sidecar: str, request: BaselineReviewRequest, http_request: Request) -> dict[str, Any]:
+        _require_sidecar(sidecar)
+        _require_mutation_authority(http_request)
+        if sum(source is not None for source in (request.node_id, request.profile, request.wifi_network)) != 1:
+            raise HTTPException(400, "Choose one source for the fleet profile.")
+        with _station_records(deps) as store:
+            if store.managed is None:
+                raise HTTPException(409, "Saving fleet settings requires managed station storage.")
+            revision, current = store.review_baseline(sidecar)
+        payload = request.profile
+        if request.node_id is not None:
+            node = _node_row(deps, sidecar, request.node_id)
+            if not node:
+                raise HTTPException(404, "Aircraft not found.")
+            if node["presence"]["state"] != "online":
+                raise HTTPException(409, "Aircraft is offline.")
+            payload = _post_sidecar(deps, sidecar, node, "promote-reference-draft", {})
+        try:
+            if request.wifi_network is None:
+                candidate = _portable_baseline(sidecar, payload, current or {})
+            else:
+                if sidecar != "smart-wifi-manager":
+                    raise ValueError("Expected Wi-Fi networks")
+                candidate = _edit_wifi_network(current, request.wifi_network)
+            canonical_bytes(candidate)
+        except (TypeError, ValueError, RecursionError):
+            raise HTTPException(400, "The file or aircraft did not provide a valid profile for this manager.") from None
+        job = {
+            "job_id": f"baseline-{uuid.uuid4().hex}",
+            "kind": "baseline-review",
+            "sidecar": sidecar,
+            "created_at": int(time.time() * 1000),
+            "baseline_revision": revision,
+            "baseline_candidate": candidate,
+            "current": _baseline_summary(sidecar, None, current),
+            "proposed": _baseline_summary(sidecar, None, candidate),
+            "network_label": request.wifi_network.ssid.strip() if request.wifi_network is not None else None,
+            "credential_changed": request.wifi_network is not None and bool(request.wifi_network.password),
+            "applied": False,
+        }
+        job["confirmation_token"] = _job_confirmation_token(job)
+        for key, existing in list(_jobs.items()):
+            if existing["kind"] == "baseline-review" and job["created_at"] - existing["created_at"] > JOB_TTL_MS:
+                del _jobs[key]
+        _jobs[job["job_id"]] = job
+        return _public_job(job, include_confirmation_token=True)
+
+    @router.post("/{sidecar}/baseline/save")
+    async def save_baseline(sidecar: str, request: ReconcileApplyRequest, http_request: Request) -> dict[str, Any]:
+        _require_sidecar(sidecar)
+        _require_mutation_authority(http_request)
+        job = _jobs.get(request.dry_run_id)
+        if not job or job["kind"] != "baseline-review" or job["sidecar"] != sidecar:
+            raise HTTPException(404, "Review the profile before saving.")
+        _validate_job_confirmation(job, request.confirmation)
+        with _station_records(deps) as store:
+            if store.managed is None:
+                raise HTTPException(409, "Saving fleet settings requires managed station storage.")
+            try:
+                store.save_baseline(sidecar, job["baseline_revision"], job["baseline_candidate"])
+            except RevisionConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
+        job["applied"] = True
+        job.pop("baseline_candidate")
+        return _load_baseline_summary(deps, sidecar)
 
     @router.post("/{sidecar}/reconcile/dry-run")
     async def dry_run_reconcile(sidecar: str, request: ReconcileDryRunRequest, http_request: Request) -> dict[str, Any]:
@@ -215,7 +313,9 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
         apply_results: dict[str, Any] = {}
         for node_id, node_result in job.get("results", {}).items():
             if not node_result.get("ok"):
-                apply_results[node_id] = {"ok": False, "error": node_result.get("error", "dry-run failed")}
+                apply_results[node_id] = {
+                    "ok": False, "skipped": True, "error": node_result.get("error", "dry-run failed"),
+                }
                 continue
             dry_run = node_result.get("result", {})
             node = _node_row(deps, sidecar, node_id)
@@ -376,9 +476,8 @@ def _confirmation_token_matches(job: dict[str, Any], supplied: str | None) -> bo
 
 def _public_job(job: dict[str, Any], *, include_confirmation_token: bool) -> dict[str, Any]:
     top_level_token = job.get("confirmation_token") if include_confirmation_token else None
-    payload = deepcopy(job)
-    payload.pop("confirmation_token", None)
-    payload.pop("baseline_revision", None)
+    private = {"confirmation_token", "baseline_revision", "baseline_candidate"}
+    payload = deepcopy({key: value for key, value in job.items() if key not in private})
     for node_result in (payload.get("results") or {}).values():
         if isinstance(node_result, dict):
             result = node_result.get("result")
@@ -602,7 +701,11 @@ def _load_baseline_config(deps: Any, sidecar: str) -> dict[str, Any] | None:
 def _load_baseline_summary(deps: Any, sidecar: str) -> dict[str, Any]:
     with _station_records(deps) as store:
         path, payload = store.baseline(sidecar)
-    if not path or payload is None:
+    return {**_baseline_summary(sidecar, path, payload), "editable": store.managed is not None}
+
+
+def _baseline_summary(sidecar: str, path: str | None, payload: dict | None) -> dict[str, Any]:
+    if payload is None:
         return {
             "schema": SIDECAR_SCHEMA,
             "sidecar": sidecar,
@@ -619,8 +722,15 @@ def _load_baseline_summary(deps: Any, sidecar: str) -> dict[str, Any]:
     endpoints = redacted.get("endpoints", [])
     if sidecar == "smart-wifi-manager":
         profiles = _smart_wifi_public_profiles(payload)
-    if sidecar == "mavlink-anywhere":
+        settings = [(label, payload[key]) for key, label in (
+            ("scan_interval_sec", "Scan interval (s)"), ("signal_switch_threshold", "Switch threshold"),
+            ("connect_timeout_sec", "Connection timeout (s)"), ("cooldown_sec", "Cooldown (s)"),
+            ("allow_open_networks", "Open networks")) if key in payload]
+    else:
         endpoints = _mavlink_policy_endpoints(redacted)
+        general = payload.get("general") or {}
+        settings = [(label, general[key]) for key, label in (
+            ("tcpServerPort", "TCP listener port"), ("reportStats", "Report statistics")) if key in general]
     return {
         "schema": SIDECAR_SCHEMA,
         "sidecar": sidecar,
@@ -631,8 +741,116 @@ def _load_baseline_summary(deps: Any, sidecar: str) -> dict[str, Any]:
         "profile_count": _baseline_profile_count(sidecar, payload),
         "profiles": profiles,
         "endpoints": endpoints,
+        "settings": [(label, ("On" if value else "Off") if isinstance(value, bool) else value)
+                     for label, value in settings],
         "mode": _normalize_sidecar_mode(payload.get("mode"), default=SIDECARS[sidecar]["default_mode"], sidecar=sidecar),
     }
+
+
+def _portable_baseline(sidecar: str, payload: dict, current: dict) -> dict:
+    kind = f"{sidecar}-profile"
+    if "profile" in payload:
+        if payload.get("schema") != SIDECAR_SCHEMA or payload.get("backend") != sidecar:
+            raise ValueError("Wrong profile envelope")
+        payload = payload["profile"]
+    if not isinstance(payload, dict) or payload.get("kind", kind) != kind:
+        raise ValueError("Wrong native profile type")
+    if sidecar == "smart-wifi-manager":
+        rows = payload.get("profiles")
+        if payload.get("version", 1) != 1 or not isinstance(rows, list):
+            raise ValueError("Expected Wi-Fi networks")
+        candidate = {key: current[key] for key in ("interface", "mode") if key in current}
+        candidate.update(version=1, profiles=[])
+        for key, minimum in (("scan_interval_sec", 2), ("connect_timeout_sec", 3),
+                             ("signal_switch_threshold", 0), ("cooldown_sec", 0)):
+            if key in payload:
+                if type(payload[key]) is not int or payload[key] < minimum:
+                    raise ValueError("Invalid Wi-Fi preference")
+                candidate[key] = payload[key]
+        if "allow_open_networks" in payload:
+            if type(payload["allow_open_networks"]) is not bool:
+                raise ValueError("Invalid Wi-Fi preference")
+            candidate["allow_open_networks"] = payload["allow_open_networks"]
+        keys = set()
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("ssid"), str) or not row["ssid"].strip():
+                raise ValueError("Missing Wi-Fi network name")
+            ssid = row["ssid"].strip()
+            name = row.get("id") or ssid
+            priority = row.get("priority", 100)
+            if (not isinstance(name, str) or not name.strip() or name.strip() in keys
+                    or type(priority) is not int or priority < 0
+                    or any(type(row.get(key, True)) is not bool for key in ("autoconnect", "disabled"))):
+                raise ValueError("Invalid or duplicate Wi-Fi network")
+            name = name.strip()
+            keys.add(name)
+            preserved = next((item for item in (current.get("profiles") or []) if isinstance(item, dict)
+                              if (item.get("id") or item.get("ssid"), item.get("ssid")) == (name, ssid)), {})
+            network = {"id": name, "ssid": ssid, "priority": priority,
+                       "autoconnect": row.get("autoconnect", True), "disabled": row.get("disabled", False)}
+            network.update({key: preserved[key] for key in ("password", "password_file", "connection_name")
+                            if key in preserved})
+            candidate["profiles"].append(network)
+        return candidate
+
+    rows = payload.get("endpoints")
+    general = payload.get("general") or {}
+    if payload.get("schemaVersion", "1") != "1" or not isinstance(rows, list) or not isinstance(general, dict):
+        raise ValueError("Expected MAVLink endpoints")
+    if any(not isinstance(row, dict) for row in rows):
+        raise ValueError("Invalid MAVLink endpoints")
+    tcp = general.get("tcpServerPort", 0)
+    report = general.get("reportStats", False)
+    if type(tcp) is not int or not 0 <= tcp <= 65535 or type(report) is not bool:
+        raise ValueError("Invalid MAVLink preferences")
+    endpoints = []
+    names = set()
+    for row in _mavlink_policy_endpoints(payload):
+        name, kind, port = row.get("name"), row.get("type"), row.get("port")
+        mode = row.get("mode") or "normal"
+        if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", name) or name in names
+                or kind not in ("UdpEndpoint", "TcpEndpoint") or mode not in ("normal", "server")
+                or type(port) is not int or not 1 <= port <= 65535 or not isinstance(row.get("address"), str)
+                or any(type(row.get(key, True)) is not bool for key in ("enabled", "removable"))
+                or row.get("category", "custom") not in {"gcs", "local", "input", "custom"}):
+            raise ValueError("Invalid or duplicate MAVLink endpoint")
+        names.add(name)
+        endpoints.append({"name": name, "type": kind, "mode": mode, "port": port,
+                          "address": str(IPv4Address(row["address"])),
+                          "enabled": row.get("enabled", True), "removable": row.get("removable", True),
+                          "category": row.get("category", "custom")})
+    return {"schemaVersion": "1", "kind": "mavlink-anywhere-profile",
+            "general": {"tcpServerPort": tcp, "reportStats": report}, "endpoints": endpoints}
+
+
+def _edit_wifi_network(current: dict | None, edit: WifiNetworkEdit) -> dict:
+    candidate = deepcopy(current) if current else {"version": 1, "profiles": []}
+    profiles = candidate["profiles"]
+    existing = next((row for row in profiles if (row.get("id") or row["ssid"]) == edit.network_id), None)
+    if edit.network_id is not None and existing is None:
+        raise HTTPException(409, "The network changed. Refresh fleet settings.")
+    ssid = edit.ssid.strip()
+    if not ssid or len(ssid.encode("utf-8")) > 32 or any(ord(char) < 32 or ord(char) == 127 for char in ssid):
+        raise HTTPException(400, "Enter a Wi-Fi name up to 32 bytes.")
+    password = edit.password.get_secret_value() if edit.password is not None else ""
+    if password and not (
+        8 <= len(password.encode("utf-8")) <= 63 or re.fullmatch(r"[a-fA-F0-9]{64}", password)
+    ):
+        raise HTTPException(400, "Enter an 8–63 byte Wi-Fi password or a 64-digit hexadecimal key.")
+    if existing is not None and ssid == existing["ssid"]:
+        network = existing
+    else:
+        # Native merge inherits credentials by profile ID. A different SSID needs a new ID.
+        network = {"id": uuid.uuid4().hex, "ssid": ssid}
+        if existing is None:
+            profiles.append(network)
+        else:
+            profiles[profiles.index(existing)] = network
+    network.update(priority=edit.priority, autoconnect=edit.autoconnect)
+    if password:
+        network["password"] = password
+        network.pop("password_file", None)
+    return candidate
 
 
 def _redacted_profile_config(payload: dict[str, Any]) -> dict[str, Any]:

@@ -1,12 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FaBroadcastTower,
   FaCheckCircle,
   FaClipboardCheck,
   FaEye,
+  FaEyeSlash,
   FaExternalLinkAlt,
   FaFileExport,
+  FaFileImport,
   FaListUl,
+  FaPen,
+  FaPlus,
   FaProjectDiagram,
   FaRedo,
   FaWifi,
@@ -16,12 +20,16 @@ import {
   applyFleetSidecarReconcileResponse,
   dryRunFleetSidecarPolicyResponse,
   dryRunFleetSidecarReconcileResponse,
+  exportFleetSidecarBaselineResponse,
   getFleetSidecarResponse,
   promoteFleetSidecarDraftResponse,
+  reviewFleetSidecarBaselineResponse,
+  saveFleetSidecarBaselineResponse,
 } from '../services/gcsApiService';
 import InfoHint from '../components/InfoHint';
 import { ConfirmDialog, DocsLink } from '../components/ui';
 import { formatCompactDroneIdentity } from '../utilities/missionIdentityUtils';
+import { downloadJson } from '../utilities/environmentProfile';
 import '../styles/FleetOpsSidecarPage.css';
 
 export const SMART_WIFI_SIDECAR_CONFIG = {
@@ -308,6 +316,7 @@ function ProfileList({
   sources = [],
   itemKind = 'wifi',
   emptyLabel = 'No profiles reported.',
+  onEditNetwork,
 }) {
   if (itemKind === 'mavlink') {
     const groups = [
@@ -346,11 +355,16 @@ function ProfileList({
       {profiles.map((item) => (
         <div className="fleet-sidecar__profile-row" key={item.id || item.ssid}>
           <div>
-            <strong>{item.ssid || item.id || 'profile'}</strong>
+            {onEditNetwork ? (
+              <button type="button" onClick={() => onEditNetwork(item)}
+                aria-label={`Edit ${item.ssid}`}>
+                <FaPen aria-hidden="true" /> {item.ssid}
+              </button>
+            ) : <strong>{item.ssid || item.id || 'profile'}</strong>}
             <span>{item.id || item.connection_name || 'no id'}</span>
           </div>
           <span className="fleet-sidecar__badge">password {item.secret_status || 'missing'}</span>
-          <span>{item.disabled ? 'Disabled' : `Priority ${item.priority ?? 0}`}</span>
+          <span>{item.disabled ? 'Disabled' : `Priority ${item.priority ?? 0}${item.autoconnect === false ? ' · Manual' : ''}`}</span>
         </div>
       ))}
     </div>
@@ -481,16 +495,19 @@ export function SidecarStatusTable({ rows, selected, includeUnreachable, itemKin
   );
 }
 
-function SidecarProfileDialog({ config, table, dialog, closeDialog }) {
+function SidecarProfileDialog({ config, table, dialog, closeDialog, exportBaseline, loading, modalError, editNetwork }) {
   if (dialog?.type === 'baseline') {
+    const editableWifi = table?.baseline?.editable && config.itemKind === 'wifi';
     return (
       <Modal title={config.baselineTitle} onClose={closeDialog}>
+        {modalError && <p role="alert">{modalError}</p>}
         <ProfileList
           profiles={table?.baseline?.profiles || []}
           endpoints={table?.baseline?.endpoints || []}
           sources={table?.baseline?.sources || []}
           itemKind={config.itemKind}
           emptyLabel={table?.baseline?.present ? config.emptyLabel : 'No fleet settings saved.'}
+          onEditNetwork={editableWifi ? editNetwork : undefined}
         />
         <details className="fleet-sidecar__more">
           <summary>Technical details</summary>
@@ -500,6 +517,18 @@ function SidecarProfileDialog({ config, table, dialog, closeDialog }) {
           ]} />
           <p>{config.baselineDescription}</p>
         </details>
+        <div className="fleet-sidecar__confirm">
+          {editableWifi && (
+            <button type="button" onClick={() => editNetwork(null)} disabled={loading}>
+              <FaPlus aria-hidden="true" /> Add network
+            </button>
+          )}
+          {table?.baseline?.present && (
+            <button type="button" onClick={exportBaseline} disabled={loading}>
+              <FaFileExport aria-hidden="true" /> Export profile
+            </button>
+          )}
+        </div>
       </Modal>
     );
   }
@@ -554,6 +583,70 @@ function SidecarProfileDialog({ config, table, dialog, closeDialog }) {
   }
 
   return null;
+}
+
+function WifiNetworkEditor({ network, onReview, onCancel, busy, error }) {
+  const [ssid, setSsid] = useState(network?.ssid || '');
+  const [priority, setPriority] = useState(String(network?.priority ?? 100));
+  const [autoconnect, setAutoconnect] = useState(network?.autoconnect ?? true);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const sameNetwork = network?.ssid === ssid.trim();
+  return (
+    <ConfirmDialog open appearance="console" title={network ? 'Edit Wi-Fi network' : 'Add Wi-Fi network'}
+      cancelLabel="Cancel" onCancel={onCancel} confirmLabel="Review" busy={busy}
+      confirmDisabled={!ssid.trim() || !priority.trim() || !Number.isSafeInteger(Number(priority)) || Number(priority) < 0}
+      onConfirm={() => onReview({
+        network_id: network?.id, ssid, priority: Number(priority), autoconnect,
+        ...(password ? { password } : {}),
+      })}
+      message={<div className="fleet-sidecar__network-editor">
+        {error && <p role="alert">{error}</p>}
+        <label>Network name (SSID)
+          <input type="text" value={ssid} onChange={(event) => setSsid(event.target.value)} />
+        </label>
+        <div className="fleet-sidecar__password-edit">
+          <label>{sameNetwork ? 'New password' : 'Password'}
+            <input type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password}
+              placeholder={sameNetwork ? 'Leave blank to keep current' : 'For secured networks'}
+              onChange={(event) => setPassword(event.target.value)} />
+          </label>
+          <button type="button" aria-label={showPassword ? 'Hide entered password' : 'Show entered password'}
+            onClick={() => setShowPassword(!showPassword)}>
+            {showPassword ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
+          </button>
+        </div>
+        <label>Priority
+          <input type="number" min="0" value={priority} onChange={(event) => setPriority(event.target.value)} />
+        </label>
+        <label className="fleet-sidecar__inline-check">
+          <input type="checkbox" checked={autoconnect} onChange={(event) => setAutoconnect(event.target.checked)} />
+          Connect automatically
+        </label>
+      </div>} />
+  );
+}
+
+function BaselineChanges({ review, itemKind }) {
+  const { current, proposed } = review;
+  const collection = itemKind === 'wifi' ? 'profiles' : 'endpoints';
+  return [
+    ['Added or changed', proposed, current],
+    ['Replaced or removed', current, proposed],
+  ].map(([label, profile, other]) => {
+    const same = new Set((other[collection] || []).map(stableValue));
+    const changed = (profile[collection] || []).filter((row) => !same.has(stableValue(row)));
+    const otherSettings = new Map(other.settings);
+    const settings = (profile.settings || []).filter(([key, value]) => otherSettings.get(key) !== value);
+    return (
+      <section key={label} aria-label={label}>
+        <h3>{label}</h3>
+        <ProfileList {...{ [collection]: changed }} itemKind={itemKind}
+          emptyLabel={settings.length ? '' : 'None'} />
+        {settings.length > 0 && <DetailGrid items={settings} />}
+      </section>
+    );
+  });
 }
 
 function PolicyModeDialog({ mode, setMode, modes }) {
@@ -613,10 +706,13 @@ function DryRunApplyDialog({
       <div className="fleet-sidecar__job-results">
         {getJobResults(job).map(([nodeId, result]) => {
           const plan = result?.result || {};
+          const label = isPreview
+            ? (result.ok ? 'Ready' : 'Blocked')
+            : (result.skipped ? 'Skipped' : result.ok ? 'Applied' : 'Failed');
           return (
             <div className="fleet-sidecar__job-row" key={nodeId}>
               <span>{nodeId}</span>
-              <span className={`fleet-sidecar__badge ${result.ok ? 'ok' : 'bad'}`}>{result.ok ? (isPreview ? 'Ready' : 'Applied') : (isPreview ? 'Blocked' : 'Failed')}</span>
+              <span className={`fleet-sidecar__badge ${result.ok ? 'ok' : result.skipped ? 'warn' : 'bad'}`}>{label}</span>
               <span className="fleet-sidecar__result-detail">
                 <span>{result.error || STATUS_LABELS[plan.diff?.drift_state] || plan.diff?.drift_state}</span>
                 {(result.error || plan.dry_run_id) ? (
@@ -678,6 +774,8 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
   const [error, setError] = useState('');
   const [modalError, setModalError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState('');
+  const importInput = useRef(null);
 
   const rows = table?.rows || EMPTY_ROWS;
   const selectedRows = useMemo(
@@ -838,6 +936,10 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
       setModalError('Select exactly one reference drone.');
       return;
     }
+    if (table?.baseline?.editable) {
+      await reviewBaseline(async () => ({ node_id: String(dialog.row.hw_id) }));
+      return;
+    }
     setLoading(true);
     setModalError('');
     try {
@@ -848,6 +950,69 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
       await load();
     } catch (err) {
       setModalError(errorMessage(err, 'Promote draft failed.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const reviewBaseline = async (input) => {
+    setLoading(true);
+    setModalError('');
+    setError('');
+    setNotice('');
+    try {
+      const response = await reviewFleetSidecarBaselineResponse(sidecar, await input());
+      setDialog({ type: 'baseline-review', review: response?.data || response });
+    } catch (err) {
+      const message = errorMessage(err, 'Could not review the fleet profile.');
+      if (dialog) setModalError(message);
+      else setError(message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const importBaseline = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    reviewBaseline(async () => {
+      if (file.size > 1024 * 1024) throw new Error('Choose a JSON profile under 1 MB.');
+      try {
+        const profile = JSON.parse(await file.text());
+        if (profile === null || typeof profile !== 'object' || Array.isArray(profile)) {
+          throw new Error('Expected a profile object');
+        }
+        return { profile };
+      } catch {
+        throw new Error('Choose a valid JSON profile.');
+      }
+    });
+  };
+
+  const saveBaseline = async () => {
+    setLoading(true);
+    setModalError('');
+    try {
+      const response = await saveFleetSidecarBaselineResponse(sidecar, dialog.review);
+      setTable((current) => ({ ...current, baseline: response?.data || response }));
+      setDialog(null);
+      setNotice('Fleet settings saved. Select aircraft to review and apply.');
+    } catch (err) {
+      setModalError(errorMessage(err, 'Could not save fleet settings.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const exportBaseline = async () => {
+    setLoading(true);
+    setModalError('');
+    try {
+      const { data } = await exportFleetSidecarBaselineResponse(sidecar);
+      downloadJson(`fleet-${sidecar}.json`, data);
+    } catch (err) {
+      setModalError(errorMessage(err, 'Could not export fleet settings.'));
     } finally {
       setLoading(false);
     }
@@ -871,9 +1036,21 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
       </header>
 
       {error && <div className="fleet-sidecar__alert">{error}</div>}
+      {notice && <p role="status">{notice}</p>}
 
       <section className="fleet-sidecar__toolbar" aria-label="Fleet settings and selection">
-        <button type="button" onClick={() => setDialog({ type: 'baseline' })}><FaEye aria-hidden="true" /> Fleet settings</button>
+        <button type="button" onClick={() => { setModalError(''); setDialog({ type: 'baseline' }); }}>
+          <FaEye aria-hidden="true" /> Fleet settings
+        </button>
+        {table?.baseline?.editable && (
+          <>
+            <button type="button" onClick={() => importInput.current?.click()} disabled={loading}>
+              <FaFileImport aria-hidden="true" /> Import profile
+            </button>
+            <input hidden ref={importInput} type="file" accept=".json,application/json"
+              aria-label="Profile file" onChange={importBaseline} disabled={loading} />
+          </>
+        )}
         {selectedRows.length > 0 && <>
           <PolicyModeDialog mode={mode} setMode={setMode} modes={modes} />
           <button type="button" onClick={openPromoteDialog} disabled={loading || selected.length !== 1}><FaFileExport aria-hidden="true" /> Copy from aircraft</button>
@@ -920,7 +1097,15 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
         onOpenNode={(row, focus = 'details') => setDialog({ type: 'node', row, focus })}
       />
 
-      <SidecarProfileDialog config={config} table={table} dialog={dialog} closeDialog={closeDialog} />
+      <SidecarProfileDialog config={config} table={table} dialog={dialog} closeDialog={closeDialog}
+        exportBaseline={exportBaseline} loading={loading} modalError={modalError}
+        editNetwork={(network) => { setModalError(''); setDialog({ type: 'edit-network', network }); }} />
+
+      {dialog?.type === 'edit-network' && (
+        <WifiNetworkEditor network={dialog.network} busy={loading} error={modalError}
+          onReview={(wifi_network) => reviewBaseline(async () => ({ wifi_network }))}
+          onCancel={() => { setModalError(''); setDialog({ type: 'baseline' }); }} />
+      )}
 
       {dialog?.type === 'promote-confirm' && (
         <Modal title="Copy from aircraft" onClose={closeDialog}>
@@ -960,6 +1145,20 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
             emptyLabel={config.emptyLabel}
           />
         </Modal>
+      )}
+
+      {dialog?.type === 'baseline-review' && (
+        <ConfirmDialog open appearance="console" title="Review fleet profile"
+          confirmLabel="Save fleet settings" onConfirm={saveBaseline} busy={loading}
+          cancelLabel="Cancel" onCancel={closeDialog}
+          message={<>
+            {modalError && <p role="alert">{modalError}</p>}
+            <p>This replaces the station profile. Apply it separately to selected aircraft.</p>
+            {dialog.review.credential_changed && <p>New password for <strong>{dialog.review.network_label}</strong>.</p>}
+            {itemKind === 'wifi' && !dialog.review.credential_changed && !dialog.review.network_label &&
+              <p>New networks need credentials on each aircraft.</p>}
+            <BaselineChanges review={dialog.review} itemKind={itemKind} />
+          </>} />
       )}
 
       {dialog?.type === 'job' && job && (

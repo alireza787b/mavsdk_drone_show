@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Copy or import a shared Fleet Ops profile, review the changes, and save it
+  to managed station storage. Apply the saved profile to selected aircraft
+  through the native sidecar review. Preserve matching station Wi-Fi
+  credentials and keep MAVLink input connections on their aircraft.
+
 - Prepare fresh companion command storage as the configured service user.
   Keep the database on retry and report systemd reload, enable and start failures.
 - Include configuration transfers in the companion's idle admission checks.

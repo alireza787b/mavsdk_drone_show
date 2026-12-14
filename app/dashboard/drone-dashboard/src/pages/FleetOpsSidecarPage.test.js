@@ -15,6 +15,8 @@ jest.mock('../services/gcsApiService', () => ({
   dryRunFleetSidecarReconcileResponse: jest.fn(),
   getFleetSidecarResponse: jest.fn(),
   promoteFleetSidecarDraftResponse: jest.fn(),
+  reviewFleetSidecarBaselineResponse: jest.fn(),
+  saveFleetSidecarBaselineResponse: jest.fn(),
 }));
 
 const wifiTable = {
@@ -418,4 +420,23 @@ describe('FleetOpsSidecarPage', () => {
     expect(window.sessionStorage.getItem('fleetOpsMutationToken')).toBeNull();
     expect(window.localStorage.getItem('fleetOpsMutationToken')).toBeNull();
   });
+});
+
+test('managed profile copy shows changed networks and keeps a conflicting review open', async () => {
+  const current = wifiTable.baseline;
+  const proposed = { ...current, profiles: [...current.profiles, { id: 'guest', ssid: 'Training field' }] };
+  const api = jest.requireMock('../services/gcsApiService');
+  getFleetSidecarResponse.mockResolvedValue({ data: { ...wifiTable, baseline: { ...current, editable: true } } });
+  api.reviewFleetSidecarBaselineResponse.mockResolvedValue({ data: { current, proposed, job_id: 'review' } });
+  api.saveFleetSidecarBaselineResponse.mockRejectedValue(new Error('Fleet settings changed. Review the profile again.'));
+  render(<FleetOpsSidecarPage />);
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select P1|H1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Copy from aircraft' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Generate Draft' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Review fleet profile' });
+  expect(within(dialog).getByText('Training field')).toBeInTheDocument();
+  expect(within(dialog).queryByText('Demo Field')).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save fleet settings' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Fleet settings changed');
+  expect(api.reviewFleetSidecarBaselineResponse).toHaveBeenCalledWith('smart-wifi-manager', { node_id: '1' });
 });
