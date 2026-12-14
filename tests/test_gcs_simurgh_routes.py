@@ -1903,7 +1903,10 @@ async def test_cancel_remaining_drains_active_flight_command_before_terminal(mon
             message=f"confirm action {draft_id}",
         ),
     )
-    run_id = confirm_response.model_dump(mode="json")["trace"]["safety"]["action_run"]["run_id"]
+    confirm_payload = confirm_response.model_dump(mode="json")
+    safety = confirm_payload["trace"]["safety"]
+    run_id = safety.get("action_run", {}).get("run_id")
+    assert run_id, (safety.get("action_execution"), confirm_payload["content"])
     await asyncio.wait_for(command_monitor_started.wait(), timeout=5.0)
 
     cancelled = action_run_store.request_control(

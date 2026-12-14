@@ -2,18 +2,49 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+import fcntl
 import json
 from pathlib import Path
 import os
 import pwd
 import stat
 import subprocess
+import sys
 
 from src.enrollment_endpoints import EndpointIdentity
 from src.settings.env_files import env_assignments, read_env_text
 from .companion_commands import _binding, RECEIPT
 from .host_instance import host_binding_provider
 from .paths import ProjectPaths
+
+
+_MAINTENANCE_ROOT = Path('/run/mds-companion-maintenance')
+
+
+@contextmanager
+def _maintenance_lock(unit):
+    from .systemd_boundary import _unit_group
+    _unit_group(unit)
+    directory = _MAINTENANCE_ROOT
+    directory.mkdir(mode=0o700, exist_ok=True)
+    info = directory.lstat()
+    if (directory.resolve() != directory or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.geteuid() or info.st_mode & 0o077):
+        raise ValueError('Invalid companion maintenance directory')
+    fd = os.open(directory / unit, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_nlink != 1 or info.st_mode & 0o077):
+            raise ValueError('Invalid companion maintenance lock')
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError('Companion maintenance is already running; wait for it to finish') from exc
+        yield
+    finally:
+        os.close(fd)
 
 
 def _env(path):
@@ -103,9 +134,12 @@ def maintain_installed_service(*, unit, unit_user, home, code, environment_file)
         raise ValueError('Installed service requires a prepared companion binding')
 
     def manager(action, target):
+        print(f'{action.capitalize()} {target}', file=sys.stderr, flush=True)
         subprocess.run(['/usr/bin/systemctl', action, target], check=True, timeout=330)
 
     def worker(*arguments):
+        print('Checking command history' if arguments[0] == '--native-run-status'
+              else 'Verifying stopped generation', file=sys.stderr, flush=True)
         result = subprocess.run([
             '/usr/sbin/runuser', '-u', unit_user, '--', '/usr/bin/env', '-i',
             f'HOME={home}', 'PATH=/usr/local/bin:/usr/bin:/bin',
@@ -114,7 +148,10 @@ def maintain_installed_service(*, unit, unit_user, home, code, environment_file)
         ], check=True, capture_output=True, text=True, timeout=60)
         return json.loads(result.stdout)
 
-    restart_converted(unit, systemctl=manager, as_service_user=worker)
+    if os.geteuid() != 0:
+        raise PermissionError('Run companion service maintenance with sudo')
+    with _maintenance_lock(unit):
+        restart_converted(unit, systemctl=manager, as_service_user=worker)
 
 
 def main(argv=None):
@@ -135,15 +172,21 @@ def main(argv=None):
     restart.add_argument('--code', required=True)
     restart.add_argument('--environment-file', required=True)
     args = parser.parse_args(argv)
-    if args.command == 'render':
-        unit = render_unit(args.template, unit_user=args.user, home=args.home, code=args.code,
-                           environment_file=args.environment_file, installed_unit=args.installed_unit)
-        Path(args.output).write_text(unit)
-        return 0
-    if args.command == 'restart':
-        maintain_installed_service(unit=args.unit, unit_user=args.user, home=args.home,
-                                  code=args.code, environment_file=args.environment_file)
-        return 0
+    try:
+        if args.command == 'render':
+            unit = render_unit(args.template, unit_user=args.user, home=args.home, code=args.code,
+                               environment_file=args.environment_file, installed_unit=args.installed_unit)
+            Path(args.output).write_text(unit)
+            return 0
+        if args.command == 'restart':
+            maintain_installed_service(unit=args.unit, unit_user=args.user, home=args.home,
+                                      code=args.code, environment_file=args.environment_file)
+            print('Companion service started', file=sys.stderr, flush=True)
+            return 0
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)
+        print(f'Companion service {args.command} failed: {detail}', file=sys.stderr, flush=True)
+        return 1
     return 2
 
 

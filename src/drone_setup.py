@@ -174,7 +174,7 @@ class DroneSetup:
     - Logs success/failure with detailed info.
     """
 
-    def __init__(self, params, drone_config, *, command_history=None):
+    def __init__(self, params, drone_config, *, command_history=None, api_server=None):
         """
         Args:
             params: Configuration parameters (must include 'trigger_sooner_seconds', etc.).
@@ -183,6 +183,7 @@ class DroneSetup:
         self.params = params
         self.drone_config = drone_config
         self.command_history = command_history
+        self._api_server = api_server
         self.controller_spawn_attempted = False
         self._settlement_write_task = None
         self._settlement_retry_at = 0.0
@@ -1495,6 +1496,28 @@ class DroneSetup:
         if not acquired:
             raise RuntimeError("Failed to acquire command-state transaction lock")
 
+    async def try_fence_idle_commands(self, stop_event) -> bool:
+        """Close scheduler and HTTP admission only. This does not authorize an exec."""
+        if asyncio.get_running_loop() is not self._mission_event_loop:
+            raise RuntimeError("Command admission belongs to the scheduler loop")
+        api_server = self._api_server
+        if (api_server is None or api_server.drone_config is not self.drone_config
+                or self.drone_config.drone_setup is not self
+                or api_server._command_state_transaction_lock is not self.command_state_transaction_lock):
+            raise RuntimeError("Command admission owners differ")
+        await self._acquire_command_state_transaction_lock()
+        try:
+            async with self.process_lock:
+                if (self.drone_config.state != State.IDLE.value or self.drone_config.mission != Mission.NONE.value
+                        or self.drone_config.current_command_id or self.drone_config.trigger_time
+                        or self._active_scheduler_claim or self._active_mission_owner_token
+                        or self._active_mission_command_id or self.running_processes or self.controller_spawn_attempted
+                        or self._retrying_start_commands or any(self.command_bookkeeping_status().values())):
+                    return False
+                return api_server._fence_idle_native_work(stop_event)
+        finally:
+            self.command_state_transaction_lock.release()
+
     async def _retire_process_and_update_state(
         self,
         process_record: RunningMissionProcess,
@@ -2659,6 +2682,8 @@ class DroneSetup:
 
     async def schedule_mission(self):
         """Periodically start or handle one mission on the scheduler loop."""
+        if self._api_server is not None and self._api_server.commands_fenced:
+            return
         self._start_settlement_flush()
         # The API server uses this same cross-thread lock for its complete
         # validate/prepare/commit transaction. Holding it until this scheduler
@@ -2669,6 +2694,8 @@ class DroneSetup:
         # method returns and therefore never holds the lock for its flight.
         await self._acquire_command_state_transaction_lock()
         try:
+            if self._api_server is not None and self._api_server.commands_fenced:
+                return
             # Guard: if already triggered, skip to avoid double triggers
             if self.drone_config.state == State.MISSION_EXECUTING.value:
                 logger.debug("schedule_mission: Drone is already in TRIGGERED state, skipping.")

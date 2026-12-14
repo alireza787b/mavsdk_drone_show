@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-import fcntl
 import os
 import sqlite3
 import ssl
@@ -28,7 +27,7 @@ from .assets import AssetStore, AssetCorruptionError
 from .contracts import MAX_PAYLOAD_BYTES, RevisionConflict, canonical_bytes, identifier
 from .native_context import SelectedNativeContext
 from .node_cache import FleetPlanProjection, NodeConfigCache, PairingMismatch, require_empty_unpaired_assets
-from .storage_identity import FileIdentity
+from .pull_owner_lock import inherited_pull_owner_fd, open_pull_owner
 
 
 FETCH_BODY_TIMEOUT_SEC = 8.0
@@ -77,35 +76,34 @@ class CompanionConfigurationPull:
             raise
 
     def __init__(self, paths, *, identity: dict, process_boot_id: str):
-        self._identity = _InstalledIdentity.model_validate({
-            "node_uuid": identity.get("node_uuid"), "hw_id": str(identity.get("hw_id")),
-            "runtime_mode": identity.get("runtime_mode")})
-        identifier(self.identity.node_uuid)
-        self._require_installed_identity()
-        if paths.mode != self.identity.runtime_mode:
-            raise PairingMismatch("Installed runtime mode differs from the configuration storage mode")
-        self.paths, self.process_boot_id = paths, identifier(process_boot_id)
-        self.url = gcs_api_url("/api/v1/fleet/configuration")
-        self.object_url = self.url + '/object'
         self._lock = threading.RLock()
-        self._pull_lock = asyncio.Lock()
-        self._pid = os.getpid()
         self._cache = None
         self._client = None
         self._closed = False
-        self._conditional = None
-        self._interrupted = threading.Event()
-        self._state = "awaiting_assignment"
-        directory = paths.mode_root / "node"
-        if directory.resolve() != directory:
-            raise ValueError("Native configuration storage cannot follow symlinks")
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        lock_path = directory / "pull-owner.lock"
-        self._owner_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        self._owner_fd = inherited_pull_owner_fd(consume=True)
         try:
-            self._owner_identity = FileIdentity.capture(lock_path, descriptor=self._owner_fd)
+            self._identity = _InstalledIdentity.model_validate({
+                "node_uuid": identity.get("node_uuid"), "hw_id": str(identity.get("hw_id")),
+                "runtime_mode": identity.get("runtime_mode")})
+            identifier(self.identity.node_uuid)
+            self._require_installed_identity()
+            if paths.mode != self.identity.runtime_mode:
+                raise PairingMismatch("Installed runtime mode differs from the configuration storage mode")
+            self.paths, self.process_boot_id = paths, identifier(process_boot_id)
+            self.url = gcs_api_url("/api/v1/fleet/configuration")
+            self.object_url = self.url + '/object'
+            self._pull_lock = asyncio.Lock()
+            self._pid = os.getpid()
+            self._conditional = None
+            self._interrupted = threading.Event()
+            self._state = "awaiting_assignment"
+            directory = paths.mode_root / "node"
+            if directory.resolve() != directory:
+                raise ValueError("Native configuration storage cannot follow symlinks")
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            lock_path = directory / "pull-owner.lock"
             try:
-                fcntl.flock(self._owner_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self._owner_fd, self._owner_identity = open_pull_owner(lock_path, inherited_fd=self._owner_fd)
             except BlockingIOError:
                 raise RuntimeError("Another native configuration owner is already running") from None
             self._cache = NodeConfigCache.open_installed(paths, device_uuid=self.identity.node_uuid,
@@ -147,7 +145,8 @@ class CompanionConfigurationPull:
                     if self._cache is not None:
                         self._cache.close()
                 finally:
-                    os.close(self._owner_fd)
+                    if self._owner_fd is not None:
+                        os.close(self._owner_fd)
 
     async def aclose(self):
         async with self._pull_lock:

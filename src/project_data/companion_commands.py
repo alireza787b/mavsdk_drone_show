@@ -5,7 +5,6 @@ and inhibit restart before preparation; a consistent SQLite copy is not custody.
 """
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
-import fcntl
 import hashlib
 import json
 import os
@@ -17,6 +16,7 @@ from uuid import UUID
 
 from src.enrollment_endpoints import EndpointIdentity
 from src.node_command_history import NodeCommandHistory
+from .pull_owner_lock import inherited_pull_owner_fd, open_pull_owner
 from .storage_identity import FileIdentity
 from .native_run import RunCustody
 from .runtime_migration import _copy_or_hash, _write
@@ -140,23 +140,22 @@ def _recover_wal(db, path):
 
 
 @contextmanager
-def _owner(paths):
+def _owner(paths, *, inherited_fd=None):
     paths.initialize()
     node = paths.mode_root / 'node'
     _canonical(node)
     node.mkdir(mode=0o700, exist_ok=True)
     _directory(node)
-    fd = os.open(node / 'pull-owner.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    fd = os.dup(inherited_fd) if inherited_fd is not None else None
     try:
-        _regular(node / 'pull-owner.lock')
-        FileIdentity.capture(node / 'pull-owner.lock', descriptor=fd)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fd, _ = open_pull_owner(node / 'pull-owner.lock', inherited_fd=fd)
         except BlockingIOError:
             raise ValueError('Command storage is busy; stop the installed owner before preparation') from None
         yield node / 'commands'
     finally:
-        os.close(fd)
+        if fd is not None:
+            os.close(fd)
 
 
 def _binding(environ, directory):
@@ -301,11 +300,11 @@ def prepare_command_storage(paths, *, identity, code_root, environ=None,
 
 
 @contextmanager
-def locked_command_storage(paths, *, identity, code_root, environ=None):
+def locked_command_storage(paths, *, identity, code_root, environ=None, _startup_owner_fd=None):
     """Retain the same installation flock across verified maintenance operations."""
     env = os.environ if environ is None else environ
     identity = _identity(identity, paths)
-    with _owner(paths) as directory:
+    with _owner(paths, inherited_fd=_startup_owner_fd) as directory:
         if not directory.exists():
             raise ValueError('Installed command storage is not prepared; resume companion setup')
         assignment, explicit = _binding(env, directory)
@@ -315,8 +314,10 @@ def locked_command_storage(paths, *, identity, code_root, environ=None):
 
 def bind_command_storage(paths, *, identity, code_root, environ=None):
     """Bind only verified prepared storage before native command admission."""
+    inherited_fd = inherited_pull_owner_fd()
     env = os.environ if environ is None else environ
-    with locked_command_storage(paths, identity=identity, code_root=code_root, environ=env) as result:
+    with locked_command_storage(paths, identity=identity, code_root=code_root, environ=env,
+                                _startup_owner_fd=inherited_fd) as result:
         env[ENV_PATH] = str(result.assignment)
         return result
 

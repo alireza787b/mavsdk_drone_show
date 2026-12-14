@@ -182,3 +182,27 @@ def test_dangling_conversion_marker_cannot_silently_render_legacy(service):
     (service.data / 'binding.json').symlink_to(service.data / 'missing')
     with pytest.raises(ValueError, match='unreadable'):
         render(service)
+
+
+def test_concurrent_service_maintenance_is_rejected_without_waiting(tmp_path, monkeypatch):
+    monkeypatch.setattr(owner, '_MAINTENANCE_ROOT', tmp_path / 'maintenance')
+    with owner._maintenance_lock('coordinator.service'):
+        with pytest.raises(ValueError, match='already running'):
+            with owner._maintenance_lock('coordinator.service'):
+                pytest.fail('Concurrent maintenance acquired the same unit')
+    with owner._maintenance_lock('coordinator.service'):
+        pass
+
+
+@pytest.mark.parametrize('command', ['render', 'restart'])
+def test_service_cli_reports_a_concise_failure(service, monkeypatch, capsys, command):
+    def reject(*args, **kwargs):
+        raise ValueError('Existing command history needs recovery')
+    monkeypatch.setattr(owner, 'render_unit', reject)
+    monkeypatch.setattr(owner, 'maintain_installed_service', reject)
+    args = [command, '--user', 'mds', '--home', str(service.home), '--code', str(service.code),
+            '--environment-file', str(service.local_env)]
+    args += ['--unit', 'coordinator.service'] if command == 'restart' else [
+        '--template', str(TEMPLATE), '--output', str(service.home / 'output')]
+    assert owner.main(args) == 1
+    assert capsys.readouterr().err == f'Companion service {command} failed: Existing command history needs recovery\n'

@@ -5,6 +5,10 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.project_data.pull_owner_lock import inherited_pull_owner_fd
+
+inherited_pull_owner_fd()  # Seal the private exec handoff before runtime imports can spawn helpers.
+
 from src.companion_service import main
 
 if __name__ == '__main__':

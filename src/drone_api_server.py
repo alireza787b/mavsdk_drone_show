@@ -38,8 +38,8 @@ import shutil
 import hashlib
 import threading
 from collections import OrderedDict
-from contextlib import asynccontextmanager, AsyncExitStack
-from dataclasses import dataclass
+from contextlib import asynccontextmanager, AsyncExitStack, nullcontext
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Set, Tuple, Literal
 from urllib.parse import quote
@@ -464,6 +464,7 @@ class _LaunchCommitAdmission:
     command: DroneCommandRequest
     launch_required: bool
     authorized: bool
+    lookup_only: bool = False
     existing_record_seen: bool = False
     error_code: Optional[str] = None
     error_detail: Optional[str] = None
@@ -1016,6 +1017,9 @@ class DroneAPIServer:
         )
 
         self.params = params
+        self.commands_fenced = False
+        self._native_work_lock = threading.Lock()
+        self._native_work_count = 0
         self.native_helper_spawn_attempted = False
         self._server = None
         self._server_thread = None
@@ -1155,6 +1159,49 @@ class DroneAPIServer:
                 if acquired:
                     self._command_state_transaction_lock.release()
 
+    def _begin_native_work(self):
+        # Only registration and the scheduler's idle claim own this short lock.
+        with self._native_work_lock:
+            if self.commands_fenced:
+                return False
+            self._native_work_count += 1
+            return True
+
+    def _end_native_work(self):
+        with self._native_work_lock:
+            self._native_work_count -= 1
+
+    def _fence_idle_native_work(self, stop_event):
+        """Called only by the owning scheduler under its transaction and process locks."""
+        with self._native_work_lock:
+            if self.commands_fenced or stop_event.is_set() or self._native_work_count or self.native_helper_spawn_attempted:
+                return False
+            self._launch_preparation_store.invalidate()
+            self.commands_fenced = True
+            return True
+
+    async def _admit_native_request(self):
+        if not self._begin_native_work():
+            raise HTTPException(503, detail="Configuration handover in progress")
+        try:
+            yield
+        finally:
+            self._end_native_work()
+
+    def _track_native_task(self, coroutine):
+        # Register before scheduling, including tasks cancelled before they start.
+        if not self._begin_native_work():
+            coroutine.close()
+            raise RuntimeError("Configuration handover in progress")
+        try:
+            task = asyncio.create_task(coroutine)
+        except BaseException:
+            coroutine.close()
+            self._end_native_work()
+            raise
+        task.add_done_callback(lambda _: self._end_native_work())
+        return task
+
     def set_drone_communicator(self, drone_communicator):
         """Setter for injecting the DroneCommunicator dependency after initialization."""
         self.drone_communicator = drone_communicator
@@ -1209,7 +1256,7 @@ class DroneAPIServer:
             )
             return
 
-        task = asyncio.create_task(
+        task = self._track_native_task(
             self._report_pending_command_superseded(
                 command_id=command_id,
                 override_mission_type=override_mission_type,
@@ -1835,7 +1882,7 @@ class DroneAPIServer:
             await self._ulog_service.mark_job_failed(job_id, str(exc))
 
     def _start_ulog_download_task(self, job_id: str) -> None:
-        task = asyncio.create_task(self._run_ulog_download_job(job_id))
+        task = self._track_native_task(self._run_ulog_download_job(job_id))
         self._ulog_download_tasks.add(task)
         task.add_done_callback(self._ulog_download_tasks.discard)
 
@@ -2309,6 +2356,7 @@ class DroneAPIServer:
 
     def setup_routes(self):
         """Define all API routes (same as Flask version)"""
+        native_work = [Depends(self._admit_native_request)]
 
         @self.app.get(DRONE_STATE_ROUTE, response_model=DroneStateResponse)
         async def get_drone_state(request: Request):
@@ -2343,7 +2391,7 @@ class DroneAPIServer:
             except Exception as exc:
                 raise HTTPException(status_code=500, detail=f"error_in_get_swarm_state: {str(exc)}")
 
-        @self.app.get(DRONE_LIVE_ARMABILITY_ROUTE, response_model=LiveArmabilityResponse)
+        @self.app.get(DRONE_LIVE_ARMABILITY_ROUTE, dependencies=native_work, response_model=LiveArmabilityResponse)
         async def get_live_armability(
             require_global_position: bool = True, mission_type: Optional[int] = None, include_px4_report: bool = False,
         ):
@@ -2356,6 +2404,7 @@ class DroneAPIServer:
 
         @self.app.post(
             DRONE_LAUNCH_PREPARATION_ROUTE,
+            dependencies=native_work,
             response_model=LaunchPreparationResponse,
         )
         async def prepare_launch(
@@ -2546,25 +2595,21 @@ class DroneAPIServer:
                 ),
             )
 
-        async def evaluate_command_admission(
-            command: DroneCommandRequest,
-            launch_preparation_token: Optional[str] = Header(
-                None,
-                alias=LAUNCH_PREPARATION_TOKEN_HEADER,
-            ),
-        ) -> _LaunchCommitAdmission:
-            return await self._evaluate_launch_commit_admission(
-                command,
-                launch_preparation_token,
-            )
-
         async def admitted_command_transaction(
-            admission: _LaunchCommitAdmission = Depends(evaluate_command_admission),
+            command: DroneCommandRequest,
+            launch_preparation_token: Optional[str] = Header(None, alias=LAUNCH_PREPARATION_TOKEN_HEADER),
         ):
-            # The launch probe above never owns the scheduler transaction lock;
-            # recovery admission therefore cannot queue behind network I/O.
-            async for _ in self._command_transaction_guard():
-                yield admission
+            if not self._begin_native_work():
+                # This fence is final for this scheduler. Durable replay needs
+                # no command transaction or launch authority once it's closed.
+                yield _LaunchCommitAdmission(command, launch_required=False, authorized=False, lookup_only=True)
+                return
+            try:
+                admission = await self._evaluate_launch_commit_admission(command, launch_preparation_token)
+                async with asynccontextmanager(self._command_transaction_guard)():
+                    yield admission
+            finally:
+                self._end_native_work()
 
         @self.app.post(DRONE_COMMANDS_ROUTE, response_model=CommandAckResponse)
         async def send_drone_command(
@@ -2678,8 +2723,13 @@ class DroneAPIServer:
                         mission_type=mission_type,
                         trigger_time=trigger_time,
                         known_command=known_command,
+                        lookup_only=admission.lookup_only,
                     )
                 )
+                if admission.lookup_only and idempotency_classification == "new":
+                    raise HTTPException(503, detail="Configuration handover in progress; command was not accepted")
+                if admission.lookup_only and idempotency_classification == "unavailable":
+                    raise HTTPException(503, detail="Cannot verify the retained command outcome")
                 if idempotency_classification == "conflict":
                     return self._command_idempotency_conflict_response(
                         command_id=command_id,
@@ -2717,8 +2767,12 @@ class DroneAPIServer:
                         timestamp=timestamp,
                     )
                 if idempotency_classification == "replay" and idempotency_record is not None:
+                    replay_record = idempotency_record
+                    if admission.lookup_only:
+                        # A malformed retained receipt must never be finalized as a new rejection.
+                        idempotency_record = None
                     return self._build_idempotent_replay_response(
-                        record=idempotency_record,
+                        record=replay_record,
                         known_command=known_command,
                         hw_id=hw_id,
                         pos_id=pos_id,
@@ -3447,7 +3501,7 @@ class DroneAPIServer:
             """Return the local PX4 parameter subsystem policy envelope."""
             return self._px4_param_service.build_policy()
 
-        @self.app.post(DRONE_PX4_PARAMS_SNAPSHOT_REFRESH_ROUTE, response_model=Px4ParamSnapshotResponse)
+        @self.app.post(DRONE_PX4_PARAMS_SNAPSHOT_REFRESH_ROUTE, dependencies=native_work, response_model=Px4ParamSnapshotResponse)
         async def refresh_px4_param_snapshot(request: Px4ParamSnapshotRequest):
             """Fetch a fresh PX4 parameter snapshot from the local vehicle."""
             try:
@@ -3472,7 +3526,7 @@ class DroneAPIServer:
                 raise HTTPException(status_code=404, detail="No PX4 parameter snapshot cached yet")
             return self._px4_param_snapshot_cache
 
-        @self.app.get(DRONE_PX4_PARAM_VALUE_ROUTE_TEMPLATE, response_model=Px4ParamValueResponse)
+        @self.app.get(DRONE_PX4_PARAM_VALUE_ROUTE_TEMPLATE, dependencies=native_work, response_model=Px4ParamValueResponse)
         async def get_px4_param_value(name: str):
             """Read one PX4 parameter directly from the local vehicle."""
             try:
@@ -3485,7 +3539,7 @@ class DroneAPIServer:
                 logger.error(f"Error reading PX4 parameter {name}: {exc}")
                 raise self._px4_param_failure_http_exception("read_px4_param_value", exc) from exc
 
-        @self.app.patch(DRONE_PX4_PARAM_VALUE_ROUTE_TEMPLATE, response_model=Px4ParamSetResponse)
+        @self.app.patch(DRONE_PX4_PARAM_VALUE_ROUTE_TEMPLATE, dependencies=native_work, response_model=Px4ParamSetResponse)
         async def set_px4_param_value(name: str, request: Px4ParamSetRequest):
             """Write one PX4 parameter and optionally verify readback."""
             if request.operation_id is None:
@@ -3504,7 +3558,7 @@ class DroneAPIServer:
                 logger.error(f"Error writing PX4 parameter {name}: {exc}")
                 raise self._px4_param_failure_http_exception("write_px4_param_value", exc) from exc
 
-        @self.app.post(DRONE_PX4_PARAMS_PATCH_APPLY_ROUTE, response_model=Px4ParamPatchApplyResponse)
+        @self.app.post(DRONE_PX4_PARAMS_PATCH_APPLY_ROUTE, dependencies=native_work, response_model=Px4ParamPatchApplyResponse)
         async def apply_px4_param_patch(request: Px4ParamPatchApplyRequest):
             """Apply a batch parameter patch to the local PX4 vehicle."""
             if request.operation_id is None:
@@ -3534,7 +3588,7 @@ class DroneAPIServer:
                 ulog_capability=self._build_ulog_capability()
             )
 
-        @self.app.get(DRONE_ULOG_FILES_ROUTE)
+        @self.app.get(DRONE_ULOG_FILES_ROUTE, dependencies=native_work)
         async def list_onboard_ulog_files(request: Request):
             """List onboard PX4 ULog files visible through MAVSDK."""
             self._require_ulog_machine_credential(
@@ -3554,7 +3608,7 @@ class DroneAPIServer:
                 logger.error(f"Error listing onboard ULogs: {exc}")
                 raise self._ulog_failure_http_exception("list_onboard_ulogs", exc) from exc
 
-        @self.app.get(DRONE_ULOG_FILE_SUMMARY_ROUTE_TEMPLATE, response_model=OnboardUlogSummaryResponse)
+        @self.app.get(DRONE_ULOG_FILE_SUMMARY_ROUTE_TEMPLATE, dependencies=native_work, response_model=OnboardUlogSummaryResponse)
         async def summarize_onboard_ulog_file(log_id: int, request: Request):
             """Return a safe derived summary for one onboard PX4 ULog."""
             from mds_logging.ulog_analysis import UlogSummaryError
@@ -3591,7 +3645,7 @@ class DroneAPIServer:
                 logger.error(f"Error summarizing onboard ULog {log_id}: {exc}")
                 raise self._ulog_failure_http_exception("summarize_ulog", exc) from exc
 
-        @self.app.post(DRONE_ULOG_FILE_DOWNLOAD_ROUTE_TEMPLATE)
+        @self.app.post(DRONE_ULOG_FILE_DOWNLOAD_ROUTE_TEMPLATE, dependencies=native_work)
         async def create_onboard_ulog_download(
             log_id: int,
             http_request: Request,
@@ -3687,7 +3741,7 @@ class DroneAPIServer:
                 raise HTTPException(status_code=404, detail=f"ULog download job {job_id} not found")
             return job
 
-        @self.app.delete(DRONE_ULOG_DOWNLOAD_JOB_ROUTE_TEMPLATE)
+        @self.app.delete(DRONE_ULOG_DOWNLOAD_JOB_ROUTE_TEMPLATE, dependencies=native_work)
         async def delete_onboard_ulog_download_job(
             job_id: str,
             request: Request,
@@ -3717,68 +3771,37 @@ class DroneAPIServer:
                 timestamp=int(time.time() * 1000),
             )
 
-        @self.app.get(DRONE_ULOG_DOWNLOAD_CONTENT_ROUTE_TEMPLATE)
-        async def download_onboard_ulog_content(
+        async def lease_ulog_content(
             job_id: str,
             request: Request,
-            ulog_job_token: str | None = Header(
-                default=None,
-                alias=DRONE_ULOG_JOB_TOKEN_HEADER,
-            ),
+            ulog_job_token: str | None = Header(default=None, alias=DRONE_ULOG_JOB_TOKEN_HEADER),
         ):
-            """Stream the staged onboard ULog file once the node-local job is ready."""
-            self._require_ulog_machine_credential(
-                request,
-                operation=ULOG_OP_DOWNLOAD_CONTENT,
-            )
+            self._require_ulog_machine_credential(request, operation=ULOG_OP_DOWNLOAD_CONTENT)
             await self._assert_ulog_job_access(job_id, ulog_job_token)
-            lease = self._ulog_service.lease_ready_file(job_id)
             try:
-                file_handle, _stage_path, job = await lease.__aenter__()
+                async with self._ulog_service.lease_ready_file(job_id) as leased:
+                    yield leased
             except UlogServiceError as exc:
-                raise self._ulog_failure_http_exception(
-                    "stream_ulog_download",
-                    exc,
-                ) from exc
+                raise self._ulog_failure_http_exception("stream_ulog_download", exc) from exc
 
-            async def stream_file():
-                try:
-                    while True:
-                        chunk = await asyncio.to_thread(
-                            file_handle.read,
-                            1024 * 1024,
-                        )
-                        if not chunk:
-                            break
-                        yield chunk
-                finally:
-                    await lease.__aexit__(None, None, None)
+        @self.app.get(DRONE_ULOG_DOWNLOAD_CONTENT_ROUTE_TEMPLATE, dependencies=native_work)
+        async def download_onboard_ulog_content(leased=Depends(lease_ulog_content)):
+            """The request owns the lease even if the client disconnects before the first byte."""
+            file_handle, _stage_path, job = leased
+            filename = Path(
+                job.download_filename or f"mds-ulog_H{self.drone_config.hw_id}_L{job.log_id}.ulg"
+            ).name
+            encoded_filename = quote(filename, safe="._-")
+            return StreamingResponse(
+                iter(lambda: file_handle.read(1024 * 1024), b""),
+                media_type="application/octet-stream",
+                headers={
+                    "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}",
+                    "Content-Length": str(os.fstat(file_handle.fileno()).st_size),
+                },
+            )
 
-            try:
-                filename = Path(
-                    job.download_filename
-                    or f"mds-ulog_H{self.drone_config.hw_id}_L{job.log_id}.ulg"
-                ).name
-                encoded_filename = quote(filename, safe="._-")
-                response = StreamingResponse(
-                    stream_file(),
-                    media_type="application/octet-stream",
-                    headers={
-                        "Content-Disposition": (
-                            "attachment; "
-                            f"filename*=UTF-8''{encoded_filename}"
-                        ),
-                        "Content-Length": str(
-                            os.fstat(file_handle.fileno()).st_size
-                        ),
-                    },
-                )
-            except BaseException as exc:
-                await lease.__aexit__(type(exc), exc, exc.__traceback__)
-                raise
-            return response
-
-        @self.app.post(DRONE_ULOG_ERASE_ALL_ROUTE)
+        @self.app.post(DRONE_ULOG_ERASE_ALL_ROUTE, dependencies=native_work)
         async def erase_all_onboard_ulogs(request: Request):
             """Erase all onboard PX4 ULog files through MAVSDK."""
             self._require_ulog_machine_credential(
@@ -4095,6 +4118,7 @@ class DroneAPIServer:
         mission_type: int,
         trigger_time: int,
         known_command: Optional[Dict[str, Any]],
+        lookup_only: bool = False,
     ) -> Tuple[str, Optional[_NodeCommandRecord], Optional[str]]:
         """Reserve a new command ID or classify an existing delivery.
 
@@ -4108,12 +4132,16 @@ class DroneAPIServer:
 
         normalized_command_id = str(command_id).strip()
         now_monotonic = time.monotonic()
-        with self._command_idempotency_lock:
-            protected_ids = self._prune_command_idempotency_records_locked(now_monotonic)
+        # A fenced lookup reads detached copies; all cache writers have left admission.
+        with nullcontext() if lookup_only else self._command_idempotency_lock:
+            protected_ids = set() if lookup_only else self._prune_command_idempotency_records_locked(now_monotonic)
             record = self._command_idempotency_records.get(normalized_command_id)
             if record is not None:
-                record.last_seen_monotonic = now_monotonic
-                self._command_idempotency_records.move_to_end(normalized_command_id)
+                if lookup_only:
+                    record = replace(record)
+                else:
+                    record.last_seen_monotonic = now_monotonic
+                    self._command_idempotency_records.move_to_end(normalized_command_id)
                 if record.semantic_identity.fingerprint != semantic_identity.fingerprint:
                     return (
                         "conflict",
@@ -4140,7 +4168,7 @@ class DroneAPIServer:
             # recent state. Bind the first matching delivery to its full
             # semantic fingerprint and never execute it again. The warning is
             # auditable because historical optional fields cannot be recovered.
-            if known_command is not None:
+            if not lookup_only and known_command is not None:
                 known_mission_type = int(known_command.get("mission_type", Mission.NONE.value))
                 trigger_time_authoritative = bool(
                     known_command.get("trigger_time_authoritative", True)
@@ -4163,10 +4191,15 @@ class DroneAPIServer:
                         ),
                     )
 
-            if known_command is None and not self._make_command_idempotency_room_locked(protected_ids):
+            if not lookup_only and known_command is None and not self._make_command_idempotency_room_locked(protected_ids):
                 return "capacity", None, None
             try:
-                previous = self._command_history.reserve(normalized_command_id, semantic_identity.fingerprint)
+                if lookup_only:
+                    previous = self._command_history.get(normalized_command_id)
+                    if previous is None:
+                        return "new", None, None
+                else:
+                    previous = self._command_history.reserve(normalized_command_id, semantic_identity.fingerprint)
             except (OSError, ValueError, sqlite3.Error):
                 logger.exception("Cannot durably reserve command_id=%s; no command installed", normalized_command_id)
                 return "unavailable", None, "Durable replay protection could not be established; no actuation was requested."
@@ -4183,7 +4216,7 @@ class DroneAPIServer:
                     mission_type=mission_type, trigger_time=trigger_time, phase=phase,
                     outcome=self._public_command_lifecycle(phase)[1], response=response,
                     created_at_monotonic=now_monotonic, last_seen_monotonic=now_monotonic)
-                if self._make_command_idempotency_room_locked(protected_ids):
+                if not lookup_only and self._make_command_idempotency_room_locked(protected_ids):
                     self._command_idempotency_records[normalized_command_id] = record
                 return "replay", record, None
 
