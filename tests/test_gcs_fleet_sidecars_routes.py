@@ -646,7 +646,8 @@ def test_managed_reconcile_uses_one_native_path(tmp_path, monkeypatch, outcome):
     if outcome == 'saved':
         assert result['ok'] and result['result']['applied']
     elif outcome == 'timeout':
-        assert not result['ok'] and 'outcome is unknown' in result['error']
+        assert not result['ok'] and result['outcome'] == 'unknown'
+        assert 'Refresh the aircraft profile' in result['error']
     else:
         assert result['skipped'] and not result['ok']
         if outcome == 'old-companion':

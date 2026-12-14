@@ -354,6 +354,8 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
                 }
             except HTTPException as exc:
                 apply_results[node_id] = {"ok": False, "error": exc.detail}
+                if node_id in reviewed_addresses and exc.status_code in {502, 504}:
+                    apply_results[node_id]["outcome"] = "unknown"
         job["applied"] = True
         job["applied_at"] = int(time.time() * 1000)
         job["apply_results"] = apply_results

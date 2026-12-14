@@ -714,13 +714,14 @@ function DryRunApplyDialog({
         {getJobResults(job).map(([nodeId, result]) => {
           const plan = result?.result || {};
           const error = result.error && sidecarErrorText(result.error, 'Check aircraft profile and review again.');
-          const label = isPreview
+          const uncertain = result.outcome === 'unknown';
+          const label = uncertain ? 'Unconfirmed' : isPreview
             ? (result.ok ? 'Ready' : 'Blocked')
             : (result.skipped ? 'Skipped' : result.ok ? (plan.managed_profile ? 'Saved on aircraft' : 'Applied') : 'Failed');
           return (
             <div className="fleet-sidecar__job-row" key={nodeId}>
               <span>{nodeId}</span>
-              <span className={`fleet-sidecar__badge ${result.ok ? 'ok' : result.skipped ? 'warn' : 'bad'}`}>{label}</span>
+              <span className={`fleet-sidecar__badge ${result.ok ? 'ok' : uncertain || result.skipped ? 'warn' : 'bad'}`}>{label}</span>
               <span className="fleet-sidecar__result-detail">
                 <span>{error || STATUS_LABELS[plan.diff?.drift_state] || plan.diff?.drift_state}</span>
                 {(error || plan.dry_run_id) ? (

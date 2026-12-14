@@ -288,7 +288,10 @@ describe('FleetOpsSidecarPage', () => {
     expect(screen.getByText('gcs_ops')).toBeInTheDocument();
   });
 
-  test('requires preview token acknowledgement before reconcile apply', async () => {
+  test.each([
+    [{ ok: true, result: { managed_profile: true, applied: true } }, 'Saved on aircraft'],
+    [{ ok: false, outcome: 'unknown', error: 'Refresh the aircraft profile before retrying.' }, 'Unconfirmed'],
+  ])('requires preview approval and shows %j as %s', async (outcome, label) => {
     dryRunFleetSidecarReconcileResponse.mockResolvedValue({
       data: {
         schema: 'mds.sidecar_profile.v1',
@@ -310,7 +313,7 @@ describe('FleetOpsSidecarPage', () => {
         job_id: 'dryrun-1',
         sidecar: 'smart-wifi-manager',
         applied: true,
-        results: { 1: { ok: true, result: { managed_profile: true, applied: true } } },
+        results: { 1: outcome },
       },
     });
 
@@ -352,7 +355,7 @@ describe('FleetOpsSidecarPage', () => {
       );
     });
     const receipt = within(await screen.findByRole('dialog', { name: 'Settings results' }));
-    expect(receipt.getByText('Saved on aircraft')).toBeVisible();
+    expect(receipt.getByText(label)).toBeVisible();
     expect(receipt.queryByText('Confirmation token')).toBeNull();
   });
 
