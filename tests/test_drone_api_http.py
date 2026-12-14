@@ -397,6 +397,41 @@ class TestSidecarProfileProxy:
         assert captured["refresh_cwd"] == str(repo_root)
         assert captured["refresh_timeout"] == 60
 
+    @pytest.mark.parametrize('outcome', ['saved', 'wrong-token', 'timeout', 'unmanaged', 'handover'])
+    def test_managed_profile_proxy_leaves_configuration_with_native_manager(
+        self, test_client, monkeypatch, api_server, outcome,
+    ):
+        import requests
+
+        monkeypatch.setattr(api_server, '_native_context', None if outcome == 'unmanaged' else object())
+        if outcome == 'handover':
+            api_server._native_admission.fenced = True
+        legacy = Mock(side_effect=AssertionError('Legacy profile importer was called'))
+        monkeypatch.setattr('src.drone_api_server._run_sidecar_reconcile_refresh', legacy)
+        monkeypatch.setattr('src.drone_api_server._smart_wifi_local_profile_fallback', legacy)
+        native = Mock()
+        monkeypatch.setattr('src.drone_api_server.requests.post', native)
+        if outcome == 'timeout':
+            native.side_effect = requests.Timeout('reply lost')
+        elif outcome == 'wrong-token':
+            native.return_value = Mock(status_code=403, json=lambda: {
+                'error': 'SMART_WIFI_MANAGER_API_TOKEN is required for remote mutating requests',
+            })
+        else:
+            native.return_value = Mock(status_code=200, json=lambda: {'applied': True})
+
+        response = test_client.post('/api/v1/sidecars/smart-wifi-manager/managed-profiles/apply',
+                                    json={'dry_run_id': 'native-review'})
+        assert response.status_code == {
+            'saved': 200, 'wrong-token': 403, 'timeout': 502, 'unmanaged': 409, 'handover': 503,
+        }[outcome]
+        assert legacy.call_count == 0
+        assert native.call_count == (0 if outcome in {'unmanaged', 'handover'} else 1)
+        if outcome == 'saved':
+            assert response.json() == {'managed_profile': True, 'applied': True}
+        if outcome == 'timeout':
+            assert 'outcome is unknown' in response.json()['detail']
+
     def test_profile_import_uses_local_reconcile_preview_for_legacy_mode_error(self, test_client, monkeypatch, tmp_path):
         repo_root = tmp_path / "repo"
         helper = repo_root / "tools" / "reconcile_connectivity.sh"

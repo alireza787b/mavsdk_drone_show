@@ -3550,6 +3550,8 @@
       "source_of_truth": "/etc/mds/local.env",
       "value_type": "integer",
       "default": 8,
+      "minimum": 1,
+      "project_portable": true,
       "secret": false,
       "editable": true,
       "ui_visibility": "advanced",
@@ -3564,7 +3566,7 @@
         "src/params.py",
         "src/ulog_service.py"
       ],
-      "notes": "Maximum retained raw ULog jobs per drone node. Active jobs are never evicted to make room.",
+      "notes": "Maximum retained raw ULog jobs per drone node. Review and apply a project preset to an enrolled node, then restart its companion service. Active jobs are never evicted to make room.",
       "owner": "logging"
     },
     {

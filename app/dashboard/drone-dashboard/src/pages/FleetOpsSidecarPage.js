@@ -118,7 +118,14 @@ function isReconcileMode(mode) {
 }
 
 function errorMessage(error, fallback) {
-  return error?.response?.data?.detail || error?.message || fallback;
+  return sidecarErrorText(error?.response?.data?.detail, error?.message || fallback);
+}
+
+function sidecarErrorText(detail, fallback) {
+  const message = detail?.detail ?? detail?.error ?? detail;
+  if (typeof message === 'string') return message;
+  if (typeof message?.error === 'string') return message.error;
+  return fallback;
 }
 
 function installedRefLabel(value) {
@@ -706,18 +713,19 @@ function DryRunApplyDialog({
       <div className="fleet-sidecar__job-results">
         {getJobResults(job).map(([nodeId, result]) => {
           const plan = result?.result || {};
+          const error = result.error && sidecarErrorText(result.error, 'Check aircraft profile and review again.');
           const label = isPreview
             ? (result.ok ? 'Ready' : 'Blocked')
-            : (result.skipped ? 'Skipped' : result.ok ? 'Applied' : 'Failed');
+            : (result.skipped ? 'Skipped' : result.ok ? (plan.managed_profile ? 'Saved on aircraft' : 'Applied') : 'Failed');
           return (
             <div className="fleet-sidecar__job-row" key={nodeId}>
               <span>{nodeId}</span>
               <span className={`fleet-sidecar__badge ${result.ok ? 'ok' : result.skipped ? 'warn' : 'bad'}`}>{label}</span>
               <span className="fleet-sidecar__result-detail">
-                <span>{result.error || STATUS_LABELS[plan.diff?.drift_state] || plan.diff?.drift_state}</span>
-                {(result.error || plan.dry_run_id) ? (
+                <span>{error || STATUS_LABELS[plan.diff?.drift_state] || plan.diff?.drift_state}</span>
+                {(error || plan.dry_run_id) ? (
                   <InfoHint
-                    content={result.error || plan.dry_run_id}
+                    content={error || plan.dry_run_id}
                     label={`Result detail for node ${nodeId}`}
                     placement="left"
                   />

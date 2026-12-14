@@ -874,6 +874,10 @@ schedule_systemd_restart() {
     return 0
 }
 
+uses_installed_companion() {
+    grep -Fq 'tools/run_companion.py' "${SYSTEMD_DIR}/coordinator.service" 2>/dev/null
+}
+
 apply_post_sync_service_actions() {
     local component="RUNTIME-RESTART"
     local restart_action=""
@@ -907,7 +911,7 @@ apply_post_sync_service_actions() {
         return 0
     fi
 
-    if grep -Fq 'tools/run_companion.py' "${SYSTEMD_DIR}/coordinator.service" 2>/dev/null; then
+    if uses_installed_companion; then
         log_info "$component" "Converted coordinator update awaits explicit stopped maintenance"
         record_deferred_unit_action "coordinator.service:stopped_maintenance_required"
         return 0
@@ -1056,6 +1060,11 @@ check_service_updates() {
 
 check_connectivity_updates() {
     local component="CONNECTIVITY"
+    if uses_installed_companion; then
+        CONNECTIVITY_RECONCILE_STATUS="not_required"
+        log_info "$component" "Installed Smart Wi-Fi profile retained"
+        return 0
+    fi
     local backend="${MDS_CONNECTIVITY_BACKEND:-none}"
     local reconcile_script="${REPO_DIR}/tools/reconcile_connectivity.sh"
 
@@ -1165,6 +1174,11 @@ mavlink_runtime_currently_healthy() {
 
 check_mavlink_runtime_updates() {
     local component="MAVLINK-RUNTIME"
+    if uses_installed_companion; then
+        MAVLINK_RUNTIME_RECONCILE_STATUS="not_required"
+        log_info "$component" "Installed MAVLink profile retained"
+        return 0
+    fi
     local management_mode="${MDS_MAVLINK_MANAGEMENT_MODE:-${MDS_DEFAULT_MAVLINK_MANAGEMENT_MODE:-local}}"
     local reconcile_script="${REPO_DIR}/tools/reconcile_mavlink_runtime.sh"
 

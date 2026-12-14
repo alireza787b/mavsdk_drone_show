@@ -164,6 +164,14 @@ On a managed station, use the same workflow under **Wi-Fi networks** and
 3. Select the destination aircraft, choose **Review settings**, and confirm
    **Apply settings**. Check the result for each aircraft.
 
+**Saved on aircraft** confirms the manager accepted the profile. Open the
+aircraft's details to check its connection separately. If its address changes
+or it goes offline after review, refresh the fleet and review again. When an
+apply reply is lost, check the aircraft profile before retrying.
+Converted companions keep their installed sidecar profiles during software
+sync. Use Fleet Ops for a fleet profile change and the local manager for
+board-specific settings.
+
 Choose **Fleet settings → Export profile** to download a portable JSON profile.
 Import it through the same review on another station.
 

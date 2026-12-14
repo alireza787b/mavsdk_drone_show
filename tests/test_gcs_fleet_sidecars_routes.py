@@ -596,3 +596,59 @@ def test_mavlink_baseline_ignores_hardware_input_overlay_for_hash(monkeypatch, t
     second = client.get("/api/v1/fleet/sidecars/mavlink-anywhere/baseline")
     assert second.status_code == 200
     assert second.json()["hash"] == first_hash
+
+
+@pytest.mark.parametrize('outcome', ['saved', 'timeout', 'changed-address', 'went-offline', 'old-companion'])
+def test_managed_reconcile_uses_one_native_path(tmp_path, monkeypatch, outcome):
+    root = tmp_path / 'station'
+    root.mkdir()
+    sidecar_dir = tmp_path / 'fleet-sidecars'
+    sidecar_dir.mkdir(mode=0o700)
+    sidecar = 'smart-wifi-manager'
+    for name, value in ((f'{sidecar}.json', {'profiles': [{'id': 'demo', 'ssid': 'Demo'}]}),
+                        (f'{sidecar}.policy.json', {'node_modes': {}})):
+        path = sidecar_dir / name
+        path.write_text(json.dumps(value))
+        path.chmod(0o600)
+    monkeypatch.setenv('MDS_FLEET_SIDECAR_DIR', str(sidecar_dir))
+    deps = _make_deps(root)
+    client = _client(deps, monkeypatch)
+    calls = []
+
+    def native_post(url, **kwargs):
+        calls.append(url)
+        assert '/managed-profiles/' in url
+        action = url.rsplit('/', 1)[-1]
+        if outcome == 'old-companion':
+            return SimpleNamespace(status_code=404, json=lambda: {'detail': 'Not Found'})
+        if action == 'apply' and outcome == 'timeout':
+            raise fleet_sidecars.requests.Timeout('reply lost')
+        receipt = {'managed_profile': True}
+        if action == 'import':
+            receipt.update(dry_run_id='native-test-id', confirmation_token='native-test-approval')
+        else:
+            receipt['applied'] = True
+        return SimpleNamespace(status_code=200, json=lambda: receipt)
+
+    monkeypatch.setattr(fleet_sidecars.requests, 'post', native_post)
+    route = f'/api/v1/fleet/sidecars/{sidecar}/reconcile'
+    review = client.post(f'{route}/dry-run', json={'node_ids': ['1']}, headers=MUTATION_HEADERS).json()
+    assert 'reviewed_addresses' not in review
+    if outcome == 'changed-address':
+        deps.load_config = lambda: [{'hw_id': '1', 'pos_id': 1, 'ip': '198.51.100.22'}]
+    if outcome == 'went-offline':
+        deps.get_all_heartbeats = lambda: {}
+    result = client.post(f'{route}/apply', headers=MUTATION_HEADERS, json={
+        'dry_run_id': review['job_id'], 'confirmation': {
+            'acknowledged_risks': True, 'confirmation_token': review['confirmation_token'],
+        },
+    }).json()['results']['1']
+    if outcome == 'saved':
+        assert result['ok'] and result['result']['applied']
+    elif outcome == 'timeout':
+        assert not result['ok'] and 'outcome is unknown' in result['error']
+    else:
+        assert result['skipped'] and not result['ok']
+        if outcome == 'old-companion':
+            assert 'Update the companion' in result['error']
+    assert len(calls) == (2 if outcome in {'saved', 'timeout'} else 1)

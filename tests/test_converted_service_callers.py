@@ -129,6 +129,23 @@ def test_installer_leaves_active_converted_coordinator_serving(installed_unit, t
     assert "stopped maintenance" in (result.stdout + result.stderr).lower()
 
 
+def test_software_sync_preserves_both_installed_native_profiles(installed_unit):
+    result = run_bash(r'''
+        source tools/update_repo_ssh.sh
+        MDS_CONNECTIVITY_BACKEND=smart-wifi-manager
+        MDS_MAVLINK_MANAGEMENT_MODE=fleet-merge
+        log_info() { :; }
+        log_debug() { :; }
+        log_warn() { :; }
+        run_privileged() { exit 91; }
+        check_connectivity_updates
+        check_mavlink_runtime_updates
+        printf '%s\n' "$CONNECTIVITY_RECONCILE_STATUS" "$MAVLINK_RUNTIME_RECONCILE_STATUS"
+    ''')
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["not_required", "not_required"]
+
+
 def test_update_service_restarts_converted_unit_through_canonical_owner(installed_unit, tmp_path, monkeypatch):
     code = tmp_path / "mds checkout"
     rendered = installed_unit.read_text() + "Restart=always\n"

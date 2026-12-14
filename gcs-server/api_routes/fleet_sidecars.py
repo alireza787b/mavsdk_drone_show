@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 
 from src.fleet_sidecar_store import POLICY_MODES, SIDECAR_SCHEMA, FleetSidecarStore
+from src.drone_api_routes import DRONE_MANAGED_SIDECAR_PROFILE_ROUTE_TEMPLATE, DRONE_SIDECAR_PROFILE_PROXY_ROUTE_TEMPLATE
 from src.project_data.contracts import RevisionConflict, canonical_bytes, content_digest
 
 
@@ -253,7 +254,9 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
         _require_mutation_authority(http_request)
         _validate_mode(request.mode)
         _validate_reconcile_mode(request.mode)
-        baseline = _load_baseline_config(deps, sidecar)
+        with _station_records(deps) as store:
+            _, baseline = store.baseline(sidecar)
+            managed = store.managed is not None
         if not baseline:
             raise HTTPException(status_code=400, detail="fleet baseline is not configured")
         try:
@@ -263,10 +266,14 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
         node_ids = _require_selected_node_ids(request.node_ids)
         job_id = f"dryrun-{uuid.uuid4().hex[:12]}"
         node_results: dict[str, Any] = {}
+        rows = {str(row["hw_id"]): row for row in _build_sidecar_table(deps, sidecar)["rows"]}
         for node_id in node_ids:
-            node = _node_row(deps, sidecar, node_id)
+            node = rows.get(node_id)
             if not node:
                 node_results[str(node_id)] = {"ok": False, "error": "node not found"}
+                continue
+            if managed and not node["presence"]["fresh"]:
+                node_results[node_id] = {"ok": False, "error": "Aircraft is offline."}
                 continue
             try:
                 payload = {"mode": request.mode, "dry_run": True, "baseline": baseline}
@@ -285,6 +292,8 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
             "node_ids": node_ids,
             "baseline_hash": _sanitized_hash(sidecar, baseline),
             "baseline_revision": baseline_revision,
+            "reviewed_addresses": {node_id: rows[node_id]["ip"] for node_id, result in node_results.items()
+                                   if managed and result["ok"]},
             "results": node_results,
             "created_at": int(time.time() * 1000),
             "applied": False,
@@ -311,6 +320,8 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
             raise HTTPException(status_code=409, detail="fleet baseline changed since dry-run; run a new dry-run")
 
         apply_results: dict[str, Any] = {}
+        reviewed_addresses = job.get("reviewed_addresses", {})
+        rows = {str(row["hw_id"]): row for row in _build_sidecar_table(deps, sidecar)["rows"]}
         for node_id, node_result in job.get("results", {}).items():
             if not node_result.get("ok"):
                 apply_results[node_id] = {
@@ -318,9 +329,14 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
                 }
                 continue
             dry_run = node_result.get("result", {})
-            node = _node_row(deps, sidecar, node_id)
+            node = rows.get(node_id)
             if not node:
                 apply_results[node_id] = {"ok": False, "error": "node not found"}
+                continue
+            if node_id in reviewed_addresses and (
+                node["ip"] != reviewed_addresses[node_id] or not node["presence"]["fresh"]
+            ):
+                apply_results[node_id] = {"ok": False, "skipped": True, "error": "Aircraft connection changed. Review again."}
                 continue
             payload = {
                 "dry_run_id": dry_run.get("dry_run_id"),
@@ -476,7 +492,7 @@ def _confirmation_token_matches(job: dict[str, Any], supplied: str | None) -> bo
 
 def _public_job(job: dict[str, Any], *, include_confirmation_token: bool) -> dict[str, Any]:
     top_level_token = job.get("confirmation_token") if include_confirmation_token else None
-    private = {"confirmation_token", "baseline_revision", "baseline_candidate"}
+    private = {"confirmation_token", "baseline_revision", "baseline_candidate", "reviewed_addresses"}
     payload = deepcopy({key: value for key, value in job.items() if key not in private})
     for node_result in (payload.get("results") or {}).values():
         if isinstance(node_result, dict):
@@ -1035,18 +1051,32 @@ def _post_sidecar(deps: Any, sidecar: str, node: dict[str, Any], action: str, pa
         raise HTTPException(status_code=400, detail="node ip is not configured")
 
     sidecar_payload = _sidecar_api_payload(sidecar, payload)
-    proxy_url = f"http://{ip}:{_drone_api_port(deps)}/api/v1/sidecars/{sidecar}/profiles/{action}"
+    with _station_records(deps) as store:
+        managed = store.managed is not None
+    route = DRONE_MANAGED_SIDECAR_PROFILE_ROUTE_TEMPLATE if managed else DRONE_SIDECAR_PROFILE_PROXY_ROUTE_TEMPLATE
+    proxy_url = f"http://{ip}:{_drone_api_port(deps)}" + route.format(sidecar=sidecar, action=action)
     try:
         response = requests.post(proxy_url, json=sidecar_payload, timeout=90 if action == "apply" else 10)
-        if response.status_code != 404:
+        if response.status_code != 404 or managed:
             if response.status_code >= 400:
-                raise HTTPException(status_code=response.status_code, detail=_sidecar_error_detail(response))
+                detail = _sidecar_error_detail(response)
+                if managed and response.status_code == 404 and detail == {"detail": "Not Found"}:
+                    raise HTTPException(409, "Update the companion before managing its fleet profile.")
+                raise HTTPException(status_code=response.status_code, detail=detail)
             try:
-                return response.json()
+                result = response.json()
             except ValueError as exc:
                 raise HTTPException(status_code=502, detail="sidecar proxy returned non-json response") from exc
-    except requests.RequestException:
-        pass
+            if managed and (not isinstance(result, dict) or result.get("managed_profile") is not True):
+                raise HTTPException(409, "Update the companion before managing its fleet profile.")
+            if managed and action == "apply" and result.get("applied") is not True:
+                raise HTTPException(502, "The manager did not confirm the save. Refresh the aircraft profile.")
+            return result
+    except requests.RequestException as exc:
+        if managed:
+            if action == "apply":
+                raise HTTPException(502, "Apply outcome is unknown. Refresh the aircraft profile before retrying.") from exc
+            raise HTTPException(502, "Could not reach the aircraft profile manager.") from exc
 
     port = ((node.get("dashboard") or {}).get("port")) or SIDECARS[sidecar]["dashboard_port"]
     url = f"http://{ip}:{port}/api/v1/profiles/{action}"

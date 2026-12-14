@@ -107,6 +107,11 @@ Open **Fleet → Settings**. **Ground station** and **Fleet nodes** open the sel
 3. For the preset alone, choose **Export**. On the other station choose the same scope in **Project preset**, select **Import**, then select the JSON and review the changes. An omitted or unchecked setting keeps its destination value, including an explicit **Disabled**. A version 1 profile containing only the log level still works. If another operator saves first, reopen the comparison against the latest values.
 4. For a complete project, use **Mission Config → Backup**. Open **Project preset** on the destination to inspect the restored choices. Choose an enrolled aircraft on that station to apply the project preset. [Stage a preset for an aircraft](#stage-a-preset-for-an-aircraft)
 
+Under **Logging**, the **Raw ULog staged-job limit** controls how many staged
+downloads each aircraft retains. The default is eight. After applying the
+preset and restarting the companion service, compare **Saved** with **Running**
+in its settings. Active downloads keep their slots.
+
 ![Project preset import with Log level checked and Online parameter descriptions left at the destination value](../assets/operator-workspaces/project-settings-review.png)
 
 ### Change the ground station's software-status refresh

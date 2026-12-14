@@ -147,6 +147,7 @@ from src.drone_api_routes import (
     DRONE_PX4_PARAM_VALUE_ROUTE_TEMPLATE,
     DRONE_POSITION_DEVIATION_ROUTE,
     DRONE_SIDECAR_PROFILE_PROXY_ROUTE_TEMPLATE,
+    DRONE_MANAGED_SIDECAR_PROFILE_ROUTE_TEMPLATE,
     DRONE_STATE_ROUTE,
     DRONE_SWARM_CONFIG_ROUTE,
     DRONE_SWARM_STATE_ROUTE,
@@ -3304,15 +3305,32 @@ class DroneAPIServer:
 
         self.app.include_router(create_node_env_router(lambda: self.drone_config.hw_id, running_params=lambda: self.params))
 
-        @self.app.post(DRONE_SIDECAR_PROFILE_PROXY_ROUTE_TEMPLATE)
-        async def proxy_sidecar_profile_request(sidecar: str, action: str, payload: Dict[str, Any]):
+        @self.app.post(DRONE_SIDECAR_PROFILE_PROXY_ROUTE_TEMPLATE, dependencies=native_work)
+        @self.app.post(DRONE_MANAGED_SIDECAR_PROFILE_ROUTE_TEMPLATE, dependencies=native_work)
+        def proxy_sidecar_profile_request(sidecar: str, action: str, payload: Dict[str, Any], request: Request):
             """Proxy profile-control requests to node-local sidecar loopback APIs."""
             url = _sidecar_profile_proxy_url(sidecar, action)
             headers = _sidecar_profile_proxy_headers(sidecar)
+            managed = self._native_context is not None
+            if not managed and request.scope["route"].path == DRONE_MANAGED_SIDECAR_PROFILE_ROUTE_TEMPLATE:
+                raise HTTPException(409, "Aircraft has no active managed configuration.")
             try:
-                response = requests.post(url, json=payload or {}, headers=headers, timeout=10)
+                response = requests.post(url, json=payload or {}, headers=headers, timeout=65 if managed and action == "apply" else 10)
             except requests.RequestException as exc:
+                if managed and action == "apply":
+                    raise HTTPException(502, "Apply outcome is unknown. Refresh the aircraft profile before retrying.") from exc
                 raise HTTPException(status_code=502, detail=f"sidecar loopback request failed: {exc}") from exc
+            if managed:
+                # The native profile worker owns the saved config and service lifecycle.
+                if response.status_code >= 400:
+                    raise HTTPException(response.status_code, _sidecar_proxy_error_detail(response))
+                try:
+                    data = response.json()
+                except ValueError as exc:
+                    raise HTTPException(502, "The manager returned an invalid profile receipt.") from exc
+                if not isinstance(data, dict):
+                    raise HTTPException(502, "The manager returned an invalid profile receipt.")
+                return {**data, "managed_profile": True}
             repair_refresh = None
             mode_repair = None
             if response.status_code >= 400 and _sidecar_proxy_has_smart_wifi_mode_error(sidecar, response):

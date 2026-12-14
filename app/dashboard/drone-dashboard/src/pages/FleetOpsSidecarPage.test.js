@@ -310,7 +310,7 @@ describe('FleetOpsSidecarPage', () => {
         job_id: 'dryrun-1',
         sidecar: 'smart-wifi-manager',
         applied: true,
-        results: { 1: { ok: true } },
+        results: { 1: { ok: true, result: { managed_profile: true, applied: true } } },
       },
     });
 
@@ -352,7 +352,7 @@ describe('FleetOpsSidecarPage', () => {
       );
     });
     const receipt = within(await screen.findByRole('dialog', { name: 'Settings results' }));
-    expect(receipt.getByText('Applied')).toBeVisible();
+    expect(receipt.getByText('Saved on aircraft')).toBeVisible();
     expect(receipt.queryByText('Confirmation token')).toBeNull();
   });
 

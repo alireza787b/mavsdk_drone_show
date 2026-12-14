@@ -112,6 +112,31 @@ def test_console_and_online_docs_readbacks_are_independent_of_saved_values(compa
     assert all(row["effective_value"] is None for row in values().values())
 
 
+def test_ulog_retention_reports_saved_and_running_values(companion):
+    client, path, _, running = companion
+    key = "MDS_ULOG_DOWNLOAD_MAX_JOBS"
+    running["params"] = SimpleNamespace(ULOG_DOWNLOAD_MAX_JOBS=8)
+    path.touch()
+
+    def value():
+        return next(row for row in client.get(DRONE_ENV_ROUTE).json()["values"] if row["name"] == key)
+
+    request = review(client, **{key: 2})
+    assert client.patch(DRONE_ENV_ROUTE, json=dict(request, dry_run=True)).status_code == 200
+    assert client.patch(DRONE_ENV_ROUTE, json=request).status_code == 200
+    saved = value()
+    assert (saved["value"], saved["effective_value"], saved["effective_source"]) == ("2", "8", "running_companion")
+    env = {name: value for name, value in os.environ.items() if not name.startswith("MDS_")}
+    env.update(MDS_LOCAL_ENV_FILE=str(path), MDS_MODE="sitl", MDS_LOG_DIR=str(path.parent / "logs"),
+               MDS_DEPLOYMENT_PROFILE_FILE=str(path.parent / "deployment.json"))
+    result = subprocess.run(
+        [sys.executable, "-c", "from src.params import Params; print(Params.ULOG_DOWNLOAD_MAX_JOBS)"],
+        env=env, capture_output=True, text=True, check=True, timeout=20,
+    )
+    running["params"] = SimpleNamespace(ULOG_DOWNLOAD_MAX_JOBS=int(result.stdout))
+    assert value()["effective_value"] == "2"
+
+
 def test_native_review_partial_save_keeps_baseline_secret_and_default_distinct(companion):
     client, path, _, _ = companion
     path.write_text(f"# mirror\nMDS_PRIVATE_TEST=test-secret\n{LEVEL}=INFO\nexport {LEVEL}=DEBUG # effective\n")

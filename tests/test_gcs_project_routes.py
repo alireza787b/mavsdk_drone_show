@@ -1478,6 +1478,21 @@ def test_portable_settings_resource_rejects_foreign_graph_metadata(storage):
         service.validate_resource_references("settings-preset", [{"domain": "unreviewed"}])
 
 
+def test_ulog_retention_is_a_positive_integer_project_preference(storage):
+    client = storage.client
+    project = _create(storage).json()["project"]["project_id"]
+    _select_project(client, project)
+    view = client.get(_PRESET).json()
+    key = "MDS_ULOG_DOWNLOAD_MAX_JOBS"
+    field = next(field for field in view["settings"] if field["name"] == key)
+    assert (field["default"], field["minimum"], field["group_label"]) == ("8", 1, "Logging")
+    for invalid in (0, -1, 1.5, True):
+        assert client.put(_PRESET, json=_preset_edit(view, {key: invalid})).status_code == 422
+    response = client.put(_PRESET, json=_preset_edit(view, {key: 1}))
+    assert response.status_code == 200 and response.json()["profile"]["entries"] == {key: "1"}
+    assert client.get(_PRESET).json() == response.json()
+
+
 def test_preset_backup_preview_rejects_rehashed_untrusted_settings_domain(storage):
     from src.project_data.contracts import content_digest
 

@@ -9,6 +9,13 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Keep converted companions' reviewed Wi-Fi and MAVLink profiles during
+  software sync. Managed fleet applies use the native profile API and show the
+  saved result separately from connection status. Changed or unreachable
+  aircraft need a fresh review.
+- Include the raw ULog staged-job limit in portable aircraft settings and show
+  the value the companion is using.
+
 - Copy or import a shared Fleet Ops profile, review the changes, and save it
   to managed station storage. Apply the saved profile to selected aircraft
   through the native sidecar review. Preserve matching station Wi-Fi

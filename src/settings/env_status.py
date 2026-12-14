@@ -160,6 +160,9 @@ def build_node_env_response(*, running_hw_id=None, running_params=None, include_
     if binding:
         effective = {"MDS_LOG_LEVEL": running_console_log_level()}
         if running_params is not None:
+            log_jobs = getattr(running_params, "ULOG_DOWNLOAD_MAX_JOBS", None)
+            if type(log_jobs) is int:
+                effective["MDS_ULOG_DOWNLOAD_MAX_JOBS"] = str(max(1, log_jobs))
             age, capacity = docs_cache_policy(running_params)
             effective.update({
                 DOCS_ONLINE_KEY: "true" if online_docs_enabled(running_params) else "false",
