@@ -1899,20 +1899,24 @@ def test_gcs_repo_reconcile_updates_remote_to_requested_runtime_repo():
 def test_install_service_renders_runtime_user_and_install_dir():
     result = run_bash(
         f"""
+        set -e
         tmpdir="$(mktemp -d)"
         MDS_USER="skyfleet"
         MDS_HOME="/srv/skyfleet"
         MDS_INSTALL_DIR="{REPO_ROOT}"
         MDS_SYSTEMD_DIR="$tmpdir/systemd"
+        MDS_LOCAL_ENV_FILE="$tmpdir/local.env"
         mkdir -p "$MDS_SYSTEMD_DIR"
+        source "{COMMON_LIB}"
+        source "{SERVICES_LIB}"
         log_step() {{ :; }}
         log_info() {{ :; }}
         log_warn() {{ echo "$1" >&2; }}
         log_success() {{ :; }}
         backup_file() {{ :; }}
+        chown() {{ :; }}
+        python3() {{ "{sys.executable}" "$@"; }}
         is_dry_run() {{ return 1; }}
-        source "{COMMON_LIB}"
-        source "{SERVICES_LIB}"
         install_service coordinator.service tools/coordinator.service
         service_file="$MDS_SYSTEMD_DIR/coordinator.service"
         test -f "$service_file"

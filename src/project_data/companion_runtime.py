@@ -46,6 +46,7 @@ class CompanionRuntime:
         try:
             paths, identity, process_boot_id = self._inputs
             self._pull = await CompanionConfigurationPull.create(paths, identity=identity, process_boot_id=process_boot_id)
+            self.native_admission.stop = self._stop
             if self._stop is not None and self._stop.is_set():
                 return self
             self.heartbeat = HeartbeatSender(identity=self._pull.identity.model_dump())
@@ -55,6 +56,20 @@ class CompanionRuntime:
             await self.aclose()
             raise
         return self
+
+    @property
+    def native_admission(self):
+        return self._pull.admission
+
+    def pending_candidate(self):
+        """Read the selected context for preflight; the scheduler must recheck it at claim."""
+        with self._lock:
+            self._require_active()
+            context = self._pull.selected_context()
+            with self.native_admission.lock:
+                if self.native_admission.matches_candidate_locked(self._configuration, context):
+                    return context
+        return None
 
     def _require_active(self):
         if not self._entered or self._closed:
@@ -103,6 +118,8 @@ class CompanionRuntime:
                 self.heartbeat.install_configuration(config, lifecycle=snapshot)
                 self._native_lifecycle = snapshot
                 self._native_configuration = config
+                with self.native_admission.lock:
+                    self.native_admission.running = config
             elif self._native_configuration is not config:
                 raise ValueError("Native startup was already bound to another configuration")
             return config
@@ -132,6 +149,8 @@ class CompanionRuntime:
         with self._lock:
             if config is not self._configuration:
                 raise ValueError("Native stop configuration is different from the constructed configuration")
+            with self.native_admission.lock:
+                self.native_admission.running = None
             snapshot = {'state': 'draining', 'generation': self._inputs[2]}
             self.heartbeat.clear_configuration(config, lifecycle=snapshot)
             self._native_lifecycle = snapshot
@@ -195,6 +214,9 @@ class CompanionRuntime:
     async def _close(self, caller):
         with self._lock:
             self._closed = True
+            if self._pull is not None:
+                with self.native_admission.lock:
+                    self.native_admission.running = None
             self._updated.set()
         try:
             task = self._poll_task

@@ -1496,7 +1496,7 @@ class DroneSetup:
         if not acquired:
             raise RuntimeError("Failed to acquire command-state transaction lock")
 
-    async def try_fence_idle_commands(self, stop_event) -> bool:
+    async def try_fence_idle_commands(self, stop_event, *, candidate=None) -> bool:
         """Close scheduler and HTTP admission only. This does not authorize an exec."""
         if asyncio.get_running_loop() is not self._mission_event_loop:
             raise RuntimeError("Command admission belongs to the scheduler loop")
@@ -1514,7 +1514,7 @@ class DroneSetup:
                         or self._active_mission_command_id or self.running_processes or self.controller_spawn_attempted
                         or self._retrying_start_commands or any(self.command_bookkeeping_status().values())):
                     return False
-                return api_server._fence_idle_native_work(stop_event)
+                return api_server._fence_idle_native_work(stop_event, candidate)
         finally:
             self.command_state_transaction_lock.release()
 

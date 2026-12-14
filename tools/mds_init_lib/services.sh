@@ -249,6 +249,7 @@ render_service_template() {
 install_service() {
     local service_name="$1"
     local source_path="$2"
+    local fresh_coordinator="${3:-false}"
     local full_source="${MDS_INSTALL_DIR}/${source_path}"
     local dest="${SYSTEMD_DIR}/${service_name}"
 
@@ -266,7 +267,7 @@ install_service() {
     fi
 
     local rendered_source
-    rendered_source=$(mktemp) || {
+    rendered_source=$(mktemp "${SYSTEMD_DIR}/.${service_name}.XXXXXX") || {
         log_warn "Failed to allocate temp file for ${service_name}"
         return 1
     }
@@ -275,27 +276,35 @@ install_service() {
         log_warn "Cannot render ${service_name}; keeping the installed unit"
         return 1
     fi
+    if [[ "$fresh_coordinator" == "true" && "$service_name" == "coordinator.service" ]] &&
+        ! grep -Fq 'tools/run_companion.py' "${rendered_source}"; then
+        rm -f "${rendered_source}"
+        log_error "Fresh coordinator unit did not render the prepared companion entry"
+        return 1
+    fi
 
     # Check if service file changed
     if [[ -f "${dest}" ]]; then
-        local current_hash new_hash
-        current_hash=$(md5sum "${dest}" 2>/dev/null | awk '{print $1}')
-        new_hash=$(md5sum "${rendered_source}" 2>/dev/null | awk '{print $1}')
-
-        if [[ "$current_hash" == "$new_hash" ]]; then
+        if cmp -s "${dest}" "${rendered_source}"; then
             log_info "${service_name} unchanged"
             rm -f "${rendered_source}"
             return 0
         fi
 
-        backup_file "${dest}"
+        if ! backup_file "${dest}"; then
+            rm -f "${rendered_source}"
+            log_warn "Cannot back up ${service_name}; keeping the installed unit"
+            return 1
+        fi
     fi
 
-    # Install rendered service file
-    cp "${rendered_source}" "${dest}"
-    chmod 644 "${dest}"
-    chown root:root "${dest}"
-    rm -f "${rendered_source}"
+    if ! chmod 644 "${rendered_source}" ||
+        ! chown root:root "${rendered_source}" ||
+        ! mv -fT "${rendered_source}" "${dest}"; then
+        rm -f "${rendered_source}"
+        log_error "Cannot install ${service_name}; keeping the installed unit"
+        return 1
+    fi
 
     log_success "${service_name} installed"
     return 0
@@ -350,6 +359,7 @@ start_service() {
 
 # Install all MDS services
 install_all_services() {
+    local fresh_coordinator="${1:-false}"
     log_step "Installing all MDS services..."
 
     local failed=0
@@ -363,8 +373,11 @@ install_all_services() {
             continue
         fi
 
-        if ! install_service "$service_name" "$source_path"; then
-            ((failed++))
+        if ! install_service "$service_name" "$source_path" "$fresh_coordinator"; then
+            if [[ "$service_name" == "coordinator.service" ]]; then
+                return 1
+            fi
+            ((++failed))
         fi
     done
 
@@ -505,6 +518,27 @@ verify_services() {
 # MAIN SERVICES RUNNER
 # =============================================================================
 
+prepare_fresh_coordinator_commands() {
+    local python_cmd="${MDS_INSTALL_DIR}/venv/bin/python"
+    local data_tool="${MDS_INSTALL_DIR}/tools/mds_companion_data.py"
+    log_step "Preparing fresh companion command storage..."
+    if [[ ! -x "$python_cmd" || ! -f "$data_tool" ]]; then
+        log_error "Companion data preparation requires the installed Python environment and data tool"
+        return 1
+    fi
+
+    if ! (
+        cd "${MDS_INSTALL_DIR}" &&
+            runuser -u "${MDS_USER}" -- /usr/bin/env -i \
+                "HOME=${MDS_HOME}" PATH=/usr/local/bin:/usr/bin:/bin \
+                "MDS_LOCAL_ENV_FILE=${MDS_LOCAL_ENV_FILE:-$MDS_LOCAL_ENV}" \
+                "$python_cmd" "$data_tool" --fresh --stopped
+    ); then
+        log_error "Companion command storage preparation failed; coordinator unit installation was skipped"
+        return 1
+    fi
+}
+
 run_services_phase() {
     print_phase_header "9" "Services Installation"
 
@@ -535,8 +569,30 @@ run_services_phase() {
 
     set_led_state "SERVICES_UPDATING"
 
+    local coordinator_unit="${SYSTEMD_DIR}/coordinator.service"
+    local fresh_coordinator=false
+    if [[ -f "${MDS_INSTALL_DIR}/src/project_data/coordinator_service.py" &&
+          ! -e "$coordinator_unit" && ! -L "$coordinator_unit" ]] && ! is_dry_run; then
+        local manager_state
+        if ! manager_state=$(systemctl --system --no-pager --all show \
+                --property=LoadState --property=ActiveState --property=Job -- coordinator.service) ||
+            ! grep -Eq '^LoadState=[^[:space:]]+$' <<< "$manager_state" ||
+            ! grep -Eq '^ActiveState=[^[:space:]]+$' <<< "$manager_state" ||
+            ! grep -q '^Job=' <<< "$manager_state"; then
+            log_error "Cannot determine coordinator unit state; resume setup with systemd available"
+            return 1
+        fi
+        if grep -Fxq 'LoadState=not-found' <<< "$manager_state" &&
+            grep -Fxq 'ActiveState=inactive' <<< "$manager_state" &&
+            grep -Fxq 'Job=' <<< "$manager_state" &&
+            [[ ! -e "$coordinator_unit" && ! -L "$coordinator_unit" ]]; then
+            prepare_fresh_coordinator_commands || return 1
+            fresh_coordinator=true
+        fi
+    fi
+
     # Install all services
-    install_all_services
+    install_all_services "$fresh_coordinator" || return 1
 
     # Reload systemd
     reload_systemd || return 1

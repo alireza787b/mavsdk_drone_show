@@ -10,6 +10,7 @@ import time
 import pytest
 
 from src.drone_api_server import DroneAPIServer
+from src.project_data.native_admission import NativeWorkAdmission
 from src.drone_communicator import DroneCommunicator
 from src.local_mavlink_controller import LocalMavlinkController
 from src.pos_id_auto_detector import PosIDAutoDetector
@@ -277,6 +278,7 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
         projection(), process_boot_id='coordinator-test', hw_id=1, mode='real'))
     borrowed = HeartbeatSender(identity={'node_uuid': 'node-a', 'hw_id': 1, 'runtime_mode': 'real'})
     runtime = SimpleNamespace(paths=ProjectPaths(tmp_path / 'instance', 'real'),
+                              native_admission=NativeWorkAdmission('coordinator-test'),
                               drones={}, configuration=lambda: config, heartbeat=borrowed, command_history=None,
                               native_started=borrowed.install_configuration,
                               native_stopped=lambda selected: borrowed.clear_configuration(selected),

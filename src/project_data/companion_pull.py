@@ -25,6 +25,7 @@ from src.gcs_auth_client import gcs_api_url, gcs_auth_headers
 from .active_station import decode_json
 from .assets import AssetStore, AssetCorruptionError
 from .contracts import MAX_PAYLOAD_BYTES, RevisionConflict, canonical_bytes, identifier
+from .native_admission import NativeWorkAdmission
 from .native_context import SelectedNativeContext
 from .node_cache import FleetPlanProjection, NodeConfigCache, PairingMismatch, require_empty_unpaired_assets
 from .pull_owner_lock import inherited_pull_owner_fd, open_pull_owner
@@ -90,6 +91,7 @@ class CompanionConfigurationPull:
             if paths.mode != self.identity.runtime_mode:
                 raise PairingMismatch("Installed runtime mode differs from the configuration storage mode")
             self.paths, self.process_boot_id = paths, identifier(process_boot_id)
+            self.admission = NativeWorkAdmission(self.process_boot_id)
             self.url = gcs_api_url("/api/v1/fleet/configuration")
             self.object_url = self.url + '/object'
             self._pull_lock = asyncio.Lock()
@@ -357,7 +359,17 @@ class CompanionConfigurationPull:
         return "unchanged" if before is not None and before == projection else "selected"
 
     async def refresh(self):
-        """One cancellable fetch. Local storage failures propagate, never self-repair."""
+        """Register even a queued fetch before it may select a new configuration."""
+        if not self.admission.begin():
+            return self.status()
+        result = None
+        try:
+            result = await self._refresh()
+            return result
+        finally:
+            self.admission.finish_pull(result)
+
+    async def _refresh(self):
         async with self._pull_lock:
             with self._lock:
                 self._require_owner()

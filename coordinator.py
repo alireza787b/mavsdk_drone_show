@@ -445,7 +445,8 @@ def main(*, runtime=None, stop_event=None):
                 "DroneAPIServer",
                 lambda: DroneAPIServer(params, drone_config,
                     command_history=runtime.command_history if runtime is not None else None,
-                    project_paths=runtime.paths if runtime is not None else None),
+                    project_paths=runtime.paths if runtime is not None else None,
+                    native_admission=runtime.native_admission if runtime is not None else None),
                 led_controller,
                 critical=True
             )

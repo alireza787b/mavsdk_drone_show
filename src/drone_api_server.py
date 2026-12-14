@@ -199,6 +199,7 @@ from src.px4_param_models import (
     Px4ParamValueResponse,
 )
 from src.px4_params.service import Px4ParamService
+from src.project_data.native_admission import NativeWorkAdmission
 from src.node_command_history import NodeCommandHistory, SETTLED_COMMAND_PHASES
 from src.ulog_service import (
     OnboardUlogService,
@@ -988,7 +989,7 @@ class DroneAPIServer:
     _origin_fetch_error_logged = False
     _origin_fetch_last_issue = None
 
-    def __init__(self, params: Params, drone_config: DroneConfig, *, command_history=None, project_paths=None):
+    def __init__(self, params: Params, drone_config: DroneConfig, *, command_history=None, project_paths=None, native_admission=None):
         """
         Initialize the DroneAPIServer with params and drone_config.
         DroneCommunicator will be injected later using the set_drone_communicator() method.
@@ -1017,9 +1018,7 @@ class DroneAPIServer:
         )
 
         self.params = params
-        self.commands_fenced = False
-        self._native_work_lock = threading.Lock()
-        self._native_work_count = 0
+        self._native_admission = native_admission if native_admission is not None else NativeWorkAdmission()
         self.native_helper_spawn_attempted = False
         self._server = None
         self._server_thread = None
@@ -1159,25 +1158,25 @@ class DroneAPIServer:
                 if acquired:
                     self._command_state_transaction_lock.release()
 
+    @property
+    def commands_fenced(self):
+        return self._native_admission.fenced
+
     def _begin_native_work(self):
-        # Only registration and the scheduler's idle claim own this short lock.
-        with self._native_work_lock:
-            if self.commands_fenced:
-                return False
-            self._native_work_count += 1
-            return True
+        return self._native_admission.begin()
 
     def _end_native_work(self):
-        with self._native_work_lock:
-            self._native_work_count -= 1
+        self._native_admission.end()
 
-    def _fence_idle_native_work(self, stop_event):
+    def _fence_idle_native_work(self, stop_event, candidate):
         """Called only by the owning scheduler under its transaction and process locks."""
-        with self._native_work_lock:
-            if self.commands_fenced or stop_event.is_set() or self._native_work_count or self.native_helper_spawn_attempted:
+        admission = self._native_admission
+        with admission.lock:
+            if (admission.fenced or stop_event.is_set() or admission.active or self.native_helper_spawn_attempted
+                    or not admission.matches_candidate_locked(self.drone_config, candidate)):
                 return False
             self._launch_preparation_store.invalidate()
-            self.commands_fenced = True
+            admission.fenced = True
             return True
 
     async def _admit_native_request(self):

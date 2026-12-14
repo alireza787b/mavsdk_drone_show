@@ -174,7 +174,8 @@ async def test_coordinator_uses_lifecycle_configuration_without_second_heartbeat
         assert "HeartbeatSender" not in [name for name, _ in seen]
         assert coordinator.heartbeat_sender is heartbeat
         assert coordinator.drones is runtime.drones
-        assert api_inputs == [{'command_history': runtime.command_history, 'project_paths': paths}]
+        assert api_inputs == [{'command_history': runtime.command_history, 'project_paths': paths,
+                               'native_admission': runtime.native_admission}]
         assert len(loops) == 1
         assert isinstance(loops[0]['stop_event'], threading.Event)
         assert callable(loops[0]['check_workers'])
