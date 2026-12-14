@@ -1163,7 +1163,12 @@ class DroneAPIServer:
         return self._native_admission.fenced
 
     def _begin_native_work(self):
-        return self._native_admission.begin()
+        return self._native_admission.begin(request=True)
+
+    def _native_unavailable_detail(self):
+        if self.commands_fenced:
+            return "Configuration handover in progress"
+        return "Companion configuration unavailable"
 
     def _end_native_work(self):
         self._native_admission.end()
@@ -1181,7 +1186,7 @@ class DroneAPIServer:
 
     async def _admit_native_request(self):
         if not self._begin_native_work():
-            raise HTTPException(503, detail="Configuration handover in progress")
+            raise HTTPException(503, detail=self._native_unavailable_detail())
         try:
             yield
         finally:
@@ -1189,7 +1194,7 @@ class DroneAPIServer:
 
     def _track_native_task(self, coroutine):
         # Register before scheduling, including tasks cancelled before they start.
-        if not self._begin_native_work():
+        if not self._native_admission.begin():
             coroutine.close()
             raise RuntimeError("Configuration handover in progress")
         try:
@@ -2726,7 +2731,7 @@ class DroneAPIServer:
                     )
                 )
                 if admission.lookup_only and idempotency_classification == "new":
-                    raise HTTPException(503, detail="Configuration handover in progress; command was not accepted")
+                    raise HTTPException(503, detail=f"{self._native_unavailable_detail()}; command was not accepted")
                 if admission.lookup_only and idempotency_classification == "unavailable":
                     raise HTTPException(503, detail="Cannot verify the retained command outcome")
                 if idempotency_classification == "conflict":

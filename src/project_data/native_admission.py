@@ -16,9 +16,9 @@ class NativeWorkAdmission:
         self.running = None
         self._selected = None
 
-    def begin(self):
+    def begin(self, *, request=False):
         with self.lock:
-            if self.fenced:
+            if self.fenced or (request and self.process_boot_id is not None and self.running is None):
                 return False
             self.active += 1
             return True

@@ -42,6 +42,33 @@ def native(runtime, mock_params, *, bind_loop=True):
     return setup_owner, server
 
 
+async def test_native_command_waits_for_the_working_receipt(setup, heartbeat, monkeypatch, mock_params):
+    from src.drone_communicator import DroneCommunicator
+    from src.params import Params
+
+    paths, identity, _ = setup
+    monkeypatch.setattr("src.drone_config.Params.runtime_mode", "real")
+    async with CompanionRuntime(paths, identity=identity, process_boot_id=str(uuid4())) as runtime:
+        await runtime.refresh()
+        config = runtime.configuration()
+        history = NodeCommandHistory(config.hw_id)
+        server = DroneAPIServer(mock_params, config, command_history=history,
+                                project_paths=paths, native_admission=runtime.native_admission)
+        server.set_drone_communicator(DroneCommunicator(config, Params, runtime.drones))
+        body = {"mission_type": 101, "command_id": "during-native-start"}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),
+                                     base_url="http://companion") as client:
+            response = await client.post("/api/v1/drone/commands", json=body)
+            assert response.status_code == 503
+            assert response.json()["detail"] == "Companion configuration unavailable; command was not accepted"
+            assert history.get(body["command_id"]) is None
+
+            runtime.native_started(config)
+            response = await client.post("/api/v1/drone/commands", json=body)
+            assert response.json()["status"] == "accepted"
+            assert history.get(body["command_id"]) is not None
+
+
 @pytest.mark.asyncio
 async def test_midtransfer_binding_and_newer_selection_fence_only_the_captured_candidate(
     setup, heartbeat, monkeypatch, mock_params,
@@ -119,9 +146,9 @@ async def test_pull_after_claim_linearizes_with_http_and_selection(setup, heartb
             return invalidate()
         monkeypatch.setattr(api._launch_preparation_store, "invalidate", at_claim)
         begin = runtime.native_admission.begin
-        def enter_pull():
+        def enter_pull(**kwargs):
             attempting.set()
-            return begin()
+            return begin(**kwargs)
         monkeypatch.setattr(runtime.native_admission, "begin", enter_pull)
         # The pull runs on its owner loop. The scheduler binds its own thread's loop.
         async def submit_claim():
