@@ -715,13 +715,14 @@ function DryRunApplyDialog({
           const plan = result?.result || {};
           const error = result.error && sidecarErrorText(result.error, 'Check aircraft profile and review again.');
           const uncertain = result.outcome === 'unknown';
-          const label = uncertain ? 'Unconfirmed' : isPreview
+          const restored = result.outcome === 'rolled_back';
+          const label = uncertain ? 'Unconfirmed' : restored ? 'Wi-Fi restored' : isPreview
             ? (result.ok ? 'Ready' : 'Blocked')
             : (result.skipped ? 'Skipped' : result.ok ? (plan.managed_profile ? 'Saved on aircraft' : 'Applied') : 'Failed');
           return (
             <div className="fleet-sidecar__job-row" key={nodeId}>
               <span>{nodeId}</span>
-              <span className={`fleet-sidecar__badge ${result.ok ? 'ok' : uncertain || result.skipped ? 'warn' : 'bad'}`}>{label}</span>
+              <span className={`fleet-sidecar__badge ${result.ok ? 'ok' : uncertain || restored || result.skipped ? 'warn' : 'bad'}`}>{label}</span>
               <span className="fleet-sidecar__result-detail">
                 <span>{error || STATUS_LABELS[plan.diff?.drift_state] || plan.diff?.drift_state}</span>
                 {(error || plan.dry_run_id) ? (
@@ -747,8 +748,10 @@ function DryRunApplyDialog({
             <label><input type="checkbox" checked={allowPartial} onChange={(event) => setAllowPartial(event.target.checked)} /> Apply to ready aircraft only</label>
           )}
           <input value={confirmText} onChange={(event) => setConfirmText(event.target.value)} placeholder="Preview token" aria-label="Type preview confirmation token" />
-          <button type="button" onClick={job.kind === 'policy-dry-run' ? onApplyPolicy : onApplyReconcile} disabled={loading || !canConfirmApply}>
-            <FaCheckCircle aria-hidden="true" /> {job.kind === 'policy-dry-run' ? 'Save mode' : 'Apply settings'}
+          <button type="button" onClick={isPolicy ? onApplyPolicy : onApplyReconcile} disabled={loading || !canConfirmApply}>
+            <FaCheckCircle aria-hidden="true" />
+            {loading ? <span role="status">{isPolicy ? 'Saving mode…' : 'Applying settings…'}</span>
+              : (isPolicy ? 'Save mode' : 'Apply settings')}
           </button>
         </div>
       )}

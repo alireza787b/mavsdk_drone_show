@@ -290,6 +290,7 @@ describe('FleetOpsSidecarPage', () => {
 
   test.each([
     [{ ok: true, result: { managed_profile: true, applied: true } }, 'Saved on aircraft'],
+    [{ ok: false, outcome: 'rolled_back', error: 'Previous Wi-Fi connection restored.' }, 'Wi-Fi restored'],
     [{ ok: false, outcome: 'unknown', error: 'Refresh the aircraft profile before retrying.' }, 'Unconfirmed'],
   ])('requires preview approval and shows %j as %s', async (outcome, label) => {
     dryRunFleetSidecarReconcileResponse.mockResolvedValue({
@@ -307,7 +308,9 @@ describe('FleetOpsSidecarPage', () => {
         },
       },
     });
-    applyFleetSidecarReconcileResponse.mockResolvedValue({
+    let finishApply;
+    applyFleetSidecarReconcileResponse.mockImplementationOnce(() => new Promise(resolve => { finishApply = resolve; }));
+    const receiptPayload = {
       data: {
         schema: 'mds.sidecar_profile.v1',
         job_id: 'dryrun-1',
@@ -315,7 +318,7 @@ describe('FleetOpsSidecarPage', () => {
         applied: true,
         results: { 1: outcome },
       },
-    });
+    };
 
     render(<FleetOpsSidecarPage config={SMART_WIFI_SIDECAR_CONFIG} />);
 
@@ -339,6 +342,8 @@ describe('FleetOpsSidecarPage', () => {
     });
     expect(applyButton).not.toBeDisabled();
     fireEvent.click(applyButton);
+    expect(await screen.findByText('Applying settings…')).toBeVisible();
+    expect(applyButton).toBeDisabled();
 
     await waitFor(() => {
       expect(applyFleetSidecarReconcileResponse).toHaveBeenCalledWith(
@@ -354,6 +359,7 @@ describe('FleetOpsSidecarPage', () => {
         }
       );
     });
+    finishApply(receiptPayload);
     const receipt = within(await screen.findByRole('dialog', { name: 'Settings results' }));
     expect(receipt.getByText(label)).toBeVisible();
     expect(receipt.queryByText('Confirmation token')).toBeNull();

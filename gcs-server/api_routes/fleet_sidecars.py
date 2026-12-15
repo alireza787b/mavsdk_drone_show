@@ -21,6 +21,7 @@ from typing import Any
 import requests
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
+from starlette.concurrency import run_in_threadpool
 
 from src.fleet_sidecar_store import POLICY_MODES, SIDECAR_SCHEMA, FleetSidecarStore
 from src.drone_api_routes import DRONE_MANAGED_SIDECAR_PROFILE_ROUTE_TEMPLATE, DRONE_SIDECAR_PROFILE_PROXY_ROUTE_TEMPLATE
@@ -318,6 +319,9 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
             current_revision = None
         if current_revision is None or current_revision != job.get("baseline_revision"):
             raise HTTPException(status_code=409, detail="fleet baseline changed since dry-run; run a new dry-run")
+        if job.get("apply_started"):
+            raise HTTPException(status_code=409, detail="This review has already been submitted. Refresh aircraft settings.")
+        job["apply_started"] = True
 
         apply_results: dict[str, Any] = {}
         reviewed_addresses = job.get("reviewed_addresses", {})
@@ -348,10 +352,12 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
                 },
             }
             try:
-                apply_results[node_id] = {
-                    "ok": True,
-                    "result": _post_sidecar(deps, sidecar, node, "apply", payload),
-                }
+                result = await run_in_threadpool(_post_sidecar, deps, sidecar, node, "apply", payload)
+                outcome = result.get("outcome")
+                if sidecar == "smart-wifi-manager" and result.get("applied") is False and outcome in ("rolled_back", "unknown"):
+                    apply_results[node_id] = {"ok": False, "outcome": outcome, "error": result.get("error")}
+                else:
+                    apply_results[node_id] = {"ok": True, "result": result}
             except HTTPException as exc:
                 apply_results[node_id] = {"ok": False, "error": exc.detail}
                 if node_id in reviewed_addresses and exc.status_code in {502, 504}:
@@ -1071,7 +1077,12 @@ def _post_sidecar(deps: Any, sidecar: str, node: dict[str, Any], action: str, pa
                 raise HTTPException(status_code=502, detail="sidecar proxy returned non-json response") from exc
             if managed and (not isinstance(result, dict) or result.get("managed_profile") is not True):
                 raise HTTPException(409, "Update the companion before managing its fleet profile.")
-            if managed and action == "apply" and result.get("applied") is not True:
+            known_wifi_result = (
+                sidecar == "smart-wifi-manager"
+                and result.get("applied") is False
+                and result.get("outcome") in ("rolled_back", "unknown")
+            )
+            if managed and action == "apply" and result.get("applied") is not True and not known_wifi_result:
                 raise HTTPException(502, "The manager did not confirm the save. Refresh the aircraft profile.")
             return result
     except requests.RequestException as exc:

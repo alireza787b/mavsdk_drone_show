@@ -598,7 +598,7 @@ def test_mavlink_baseline_ignores_hardware_input_overlay_for_hash(monkeypatch, t
     assert second.json()["hash"] == first_hash
 
 
-@pytest.mark.parametrize('outcome', ['saved', 'timeout', 'changed-address', 'went-offline', 'old-companion'])
+@pytest.mark.parametrize('outcome', ['saved', 'rolled-back', 'native-unknown', 'timeout', 'changed-address', 'went-offline', 'old-companion'])
 def test_managed_reconcile_uses_one_native_path(tmp_path, monkeypatch, outcome):
     root = tmp_path / 'station'
     root.mkdir()
@@ -626,6 +626,10 @@ def test_managed_reconcile_uses_one_native_path(tmp_path, monkeypatch, outcome):
         receipt = {'managed_profile': True}
         if action == 'import':
             receipt.update(dry_run_id='native-test-id', confirmation_token='native-test-approval')
+        elif outcome == 'rolled-back':
+            receipt.update(applied=False, outcome='rolled_back', error='Previous Wi-Fi connection restored.')
+        elif outcome == 'native-unknown':
+            receipt.update(applied=False, outcome='unknown', error='Wi-Fi recovery could not be confirmed.')
         else:
             receipt['applied'] = True
         return SimpleNamespace(status_code=200, json=lambda: receipt)
@@ -643,8 +647,19 @@ def test_managed_reconcile_uses_one_native_path(tmp_path, monkeypatch, outcome):
             'acknowledged_risks': True, 'confirmation_token': review['confirmation_token'],
         },
     }).json()['results']['1']
+    if outcome == 'rolled-back':
+        replay = client.post(f'{route}/apply', headers=MUTATION_HEADERS, json={
+            'dry_run_id': review['job_id'], 'confirmation': {
+                'acknowledged_risks': True, 'confirmation_token': review['confirmation_token'],
+            },
+        })
+        assert replay.status_code == 409
     if outcome == 'saved':
         assert result['ok'] and result['result']['applied']
+    elif outcome == 'rolled-back':
+        assert result == {'ok': False, 'outcome': 'rolled_back', 'error': 'Previous Wi-Fi connection restored.'}
+    elif outcome == 'native-unknown':
+        assert result == {'ok': False, 'outcome': 'unknown', 'error': 'Wi-Fi recovery could not be confirmed.'}
     elif outcome == 'timeout':
         assert not result['ok'] and result['outcome'] == 'unknown'
         assert 'Refresh the aircraft profile' in result['error']
@@ -652,4 +667,4 @@ def test_managed_reconcile_uses_one_native_path(tmp_path, monkeypatch, outcome):
         assert result['skipped'] and not result['ok']
         if outcome == 'old-companion':
             assert 'Update the companion' in result['error']
-    assert len(calls) == (2 if outcome in {'saved', 'timeout'} else 1)
+    assert len(calls) == (2 if outcome in {'saved', 'rolled-back', 'native-unknown', 'timeout'} else 1)

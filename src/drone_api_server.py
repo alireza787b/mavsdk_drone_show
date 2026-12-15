@@ -42,7 +42,7 @@ from contextlib import asynccontextmanager, AsyncExitStack, nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Set, Tuple, Literal
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 # FastAPI imports
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -166,8 +166,9 @@ from src.drone_api_routes import (
 from src.gcs_api_routes import (
     GCS_COMMAND_REPORT_EXECUTION_RESULT_ROUTE,
     GCS_ORIGIN_BOOTSTRAP_ROUTE,
+    GCS_SYSTEM_HEALTH_ROUTE,
 )
-from src.gcs_auth_client import gcs_auth_headers, read_gcs_api_token
+from src.gcs_auth_client import gcs_api_url, gcs_auth_headers, read_gcs_api_token
 from src.managed_runtime_status import (
     build_connectivity_runtime_summary,
     build_mavlink_runtime_summary,
@@ -3314,6 +3315,18 @@ class DroneAPIServer:
             managed = self._native_context is not None
             if not managed and request.scope["route"].path == DRONE_MANAGED_SIDECAR_PROFILE_ROUTE_TEMPLATE:
                 raise HTTPException(409, "Aircraft has no active managed configuration.")
+            guarded_wifi = managed and sidecar == "smart-wifi-manager" and action == "apply"
+            if guarded_wifi:
+                try:
+                    station = urlsplit(gcs_api_url(
+                        GCS_SYSTEM_HEALTH_ROUTE, host=self.params.GCS_IP, port=self.params.gcs_api_port,
+                    ))
+                except (TypeError, ValueError) as exc:
+                    raise HTTPException(409, "The installed station endpoint is unavailable.") from exc
+                payload = {**payload, "station": {
+                    "host": station.hostname, "port": station.port or (443 if station.scheme == "https" else 80),
+                }}
+                url = url.removesuffix("/apply") + "/guarded-apply"
             try:
                 response = requests.post(url, json=payload or {}, headers=headers, timeout=65 if managed and action == "apply" else 10)
             except requests.RequestException as exc:
@@ -3322,6 +3335,8 @@ class DroneAPIServer:
                 raise HTTPException(status_code=502, detail=f"sidecar loopback request failed: {exc}") from exc
             if managed:
                 # The native profile worker owns the saved config and service lifecycle.
+                if guarded_wifi and response.status_code == 404:
+                    raise HTTPException(409, "Update the aircraft Wi-Fi manager before applying settings.")
                 if response.status_code >= 400:
                     raise HTTPException(response.status_code, _sidecar_proxy_error_detail(response))
                 try:

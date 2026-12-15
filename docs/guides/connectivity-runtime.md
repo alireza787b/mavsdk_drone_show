@@ -96,6 +96,16 @@ If Fleet Ops reports `Profile missing`, check the companion’s configured nativ
 profile source. Open **Fleet settings** in the Fleet Ops Wi-Fi table to review the
 separate GCS baseline used for reconcile.
 
+On managed companions, **Apply settings** shows progress while each selected
+aircraft reviews and saves its own profile. When the active Wi-Fi link changes,
+Smart Wi-Fi Manager checks the association and opens a fresh connection to the
+companion's configured station endpoint before committing. A saved standby
+network can be applied without switching to it. **Wi-Fi restored** means the
+manager recovered the previous connection and kept the previous settings.
+With **Unconfirmed**, refresh the aircraft profile before starting a new review.
+If Fleet Ops asks for a Wi-Fi Manager update, install the version paired with
+the MDS release before applying from the dashboard.
+
 For an existing field node, enable Smart Wi-Fi Manager only while a known-good
 management path is still available, such as Ethernet or a stable NetBird route.
 Start with `MDS_SMART_WIFI_MANAGER_MODE=observe` when you only need the

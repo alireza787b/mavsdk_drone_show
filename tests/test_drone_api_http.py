@@ -397,11 +397,12 @@ class TestSidecarProfileProxy:
         assert captured["refresh_cwd"] == str(repo_root)
         assert captured["refresh_timeout"] == 60
 
-    @pytest.mark.parametrize('outcome', ['saved', 'wrong-token', 'timeout', 'unmanaged', 'handover'])
+    @pytest.mark.parametrize('outcome', ['saved', 'old-manager', 'wrong-token', 'timeout', 'unmanaged', 'handover'])
     def test_managed_profile_proxy_leaves_configuration_with_native_manager(
         self, test_client, monkeypatch, api_server, outcome,
     ):
         import requests
+        monkeypatch.setenv('MDS_GCS_API_BASE_URL', 'https://station.example.test:8443/station')
 
         monkeypatch.setattr(api_server, '_native_context', None if outcome == 'unmanaged' else object())
         if outcome == 'handover':
@@ -413,6 +414,8 @@ class TestSidecarProfileProxy:
         monkeypatch.setattr('src.drone_api_server.requests.post', native)
         if outcome == 'timeout':
             native.side_effect = requests.Timeout('reply lost')
+        elif outcome == 'old-manager':
+            native.return_value = Mock(status_code=404)
         elif outcome == 'wrong-token':
             native.return_value = Mock(status_code=403, json=lambda: {
                 'error': 'SMART_WIFI_MANAGER_API_TOKEN is required for remote mutating requests',
@@ -421,12 +424,15 @@ class TestSidecarProfileProxy:
             native.return_value = Mock(status_code=200, json=lambda: {'applied': True})
 
         response = test_client.post('/api/v1/sidecars/smart-wifi-manager/managed-profiles/apply',
-                                    json={'dry_run_id': 'native-review'})
+                                    json={'dry_run_id': 'native-review', 'station': {'host': 'other.test', 'port': 80}})
         assert response.status_code == {
-            'saved': 200, 'wrong-token': 403, 'timeout': 502, 'unmanaged': 409, 'handover': 503,
+            'saved': 200, 'old-manager': 409, 'wrong-token': 403, 'timeout': 502, 'unmanaged': 409, 'handover': 503,
         }[outcome]
         assert legacy.call_count == 0
         assert native.call_count == (0 if outcome in {'unmanaged', 'handover'} else 1)
+        if native.call_count:
+            assert native.call_args.args[0].endswith('/profiles/guarded-apply')
+            assert native.call_args.kwargs['json']['station'] == {'host': 'station.example.test', 'port': 8443}
         if outcome == 'saved':
             assert response.json() == {'managed_profile': True, 'applied': True}
         if outcome == 'timeout':
