@@ -2,8 +2,14 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+from types import SimpleNamespace
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from api_routes.core import create_core_router
+from running_software import capture_running_software
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "gcs_fast_forward_update.sh"
@@ -41,6 +47,12 @@ def test_worker_applies_only_the_reviewed_git_range(tmp_path, change):
     later = commit("C")
     git("update-ref", "refs/remotes/origin/main", later)
     git("reset", "--hard", current)
+    deps = SimpleNamespace(MDS_VERSION="fixture", running_gcs_software=capture_running_software(repo))
+    app = FastAPI()
+    app.include_router(create_core_router(deps))
+    client = TestClient(app)
+    old = client.get("/api/v1/system/health").json()["running_software"]
+    assert old["commit"] == current and old["tracked_changes"] is False
     if change == "different-branch":
         git("switch", "-c", "other")
     elif change == "dirty":
@@ -65,6 +77,11 @@ def test_worker_applies_only_the_reviewed_git_range(tmp_path, change):
         assert data.read_text() == "B"
         assert git("rev-parse", "HEAD") == receipt.read_text().strip() == reviewed
         assert git("rev-parse", "origin/main") == later
+        assert client.get("/api/v1/system/health").json()["running_software"] == old
+        deps.running_gcs_software = capture_running_software(repo)
+        relaunched = client.get("/api/v1/system/health").json()["running_software"]
+        assert relaunched["commit"] == reviewed and relaunched["branch"] == "main"
+        assert relaunched["launch_id"] != old["launch_id"]
     else:
         assert result.returncode != 0
         assert git("rev-parse", "HEAD") == (later if change == "head-changed" else current)

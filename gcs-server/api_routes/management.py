@@ -921,6 +921,7 @@ def _build_runtime_status_response(deps: Any) -> RuntimeStatusResponse:
 
     return RuntimeStatusResponse(
         version=str(getattr(deps, "MDS_VERSION", "unknown")),
+        running_software=getattr(deps, "running_gcs_software", None),
         timestamp=int(time.time() * 1000),
         uptime_seconds=max(0.0, time.monotonic() - _PROCESS_START_MONOTONIC),
         mode=runtime_mode.mode,

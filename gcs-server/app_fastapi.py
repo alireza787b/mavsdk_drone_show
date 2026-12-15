@@ -51,10 +51,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 # Import schemas
 from schemas import *
 from api_errors import DEFAULT_ERROR_RESPONSES, build_error_payload, normalize_validation_errors
+from running_software import capture_running_software
 
 # Configure base directories
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 root_dir = BASE_DIR
+running_gcs_software = capture_running_software(BASE_DIR)
 
 # Add paths for imports
 sys.path.append(os.path.join(BASE_DIR, 'src'))

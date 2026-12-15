@@ -236,6 +236,7 @@ class TestHealthEndpoints:
         assert 'timestamp' in data
         assert isinstance(data['uptime_seconds'], (int, float))
         assert data['uptime_seconds'] >= 0
+        assert data["running_software"]["launch_id"]
 
     def test_cors_echoes_allowed_origin_for_credentialed_dashboard_requests(self, test_client):
         """Credentialed dashboard requests must not receive wildcard CORS."""

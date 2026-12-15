@@ -2233,10 +2233,21 @@ class RuntimeConnectivityRuntimeResponse(BaseModel):
     last_apply_result: Optional[str] = Field(None, description="Last sidecar reconcile/apply result")
 
 
+class GCSRunningSoftware(BaseModel):
+    """Source seen at worker startup, independent of later checkout changes."""
+
+    model_config = ConfigDict(frozen=True)
+    launch_id: UUID
+    commit: Optional[str] = None
+    branch: Optional[str] = None
+    tracked_changes: Optional[bool] = None
+
+
 class RuntimeStatusResponse(BaseModel):
     """Expanded runtime/admin status surface for the GCS."""
 
     version: str = Field(..., description="Running MDS version")
+    running_software: Optional[GCSRunningSoftware] = None
     timestamp: int = Field(..., description="Server timestamp (Unix ms)")
     uptime_seconds: float = Field(..., ge=0, description="GCS process uptime in seconds")
     mode: str = Field(..., description="Canonical runtime mode")
@@ -2296,6 +2307,7 @@ class HealthCheckResponse(BaseModel):
     timestamp: int = Field(..., description="Server timestamp (Unix ms)")
     uptime_seconds: Optional[float] = Field(None, ge=0, description="Server uptime")
     version: Optional[str] = Field(None, description="Server version")
+    running_software: Optional[GCSRunningSoftware] = None
 
 
 # ============================================================================
