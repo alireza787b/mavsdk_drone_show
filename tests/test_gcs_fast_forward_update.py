@@ -18,7 +18,7 @@ from station_software_update import StationSoftwareUpdates, StationUpdatePending
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "gcs_fast_forward_update.sh"
 
 
-@pytest.mark.parametrize("change", ["tracking-advanced", "dirty", "different-branch", "head-changed"])
+@pytest.mark.parametrize("change", ["tracking-advanced", "dirty", "different-branch", "head-changed", "failed-start"])
 def test_worker_applies_only_the_reviewed_git_range(tmp_path, change):
     repo = tmp_path / "station"
     repo.mkdir()
@@ -56,6 +56,7 @@ def test_worker_applies_only_the_reviewed_git_range(tmp_path, change):
     client = TestClient(app)
     old = client.get("/api/v1/system/health").json()["running_software"]
     assert old["commit"] == current and old["tracked_changes"] is False
+    store = StationSoftwareUpdates(tmp_path, repo)
     if change == "different-branch":
         git("switch", "-c", "other")
     elif change == "dirty":
@@ -75,12 +76,29 @@ def test_worker_applies_only_the_reviewed_git_range(tmp_path, change):
     result = subprocess.run(
         ["bash", str(worker), current, reviewed, "main", "sitl"], env=env, check=False, timeout=10,
     )
-    if change == "tracking-advanced":
+    if change in {"tracking-advanced", "failed-start"}:
         assert result.returncode == 0, update_log.read_text()
         assert data.read_text() == "B"
         assert git("rev-parse", "HEAD") == receipt.read_text().strip() == reviewed
         assert git("rev-parse", "origin/main") == later
         assert client.get("/api/v1/system/health").json()["running_software"] == old
+        if change == "failed-start":
+            before = GCSRunningSoftware.model_validate(old)
+            store.begin(before, reviewed)
+            data.write_text("operator edit")
+            with pytest.raises(ValueError, match="checkout changed"):
+                store.restore_previous_checkout()
+            assert git("rev-parse", "HEAD") == reviewed and data.read_text() == "operator edit"
+            git("restore", str(data))
+            assert store.restore_previous_checkout() == current
+            assert git("rev-parse", "HEAD") == current and data.read_text() == "A"
+            assert store.read().phase == "restore_pending"
+            assert store.restore_previous_checkout() == current
+            restored = store.observe_startup(capture_running_software(repo))
+            assert restored.phase == "restored" and restored.last_verified.commit == current
+            with pytest.raises(ValueError, match="no interrupted"):
+                store.restore_previous_checkout()
+            return
         deps.running_gcs_software = capture_running_software(repo)
         relaunched = client.get("/api/v1/system/health").json()["running_software"]
         assert relaunched["commit"] == reviewed and relaunched["branch"] == "main"

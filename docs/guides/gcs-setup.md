@@ -682,6 +682,22 @@ Current operator rules:
   If the local checkout changes before the update starts, review it again.
   Use the manual update path for launcher, frontend, tooling, or dependency changes.
 
+If a reviewed update leaves the GCS unable to start, stop it and restore the
+previous software as the account that runs the station. For the standard
+systemd installation, run these from the MDS checkout:
+
+```bash
+sudo systemctl stop mds-gcs
+sudo bash app/linux_dashboard_start.sh --restore-previous-software
+sudo systemctl start mds-gcs
+```
+
+For a station started manually, use `bash app/linux_dashboard_start.sh --stop`,
+run the same restore option as that user, then start with `--prod`. The
+receipt limits the restore to the interrupted update and its previous
+revision. After startup, **GCS Runtime** reports **Previous software restored**
+when the previous revision is running.
+
 When switching between SITL and real mode:
 
 - save the desired mode first

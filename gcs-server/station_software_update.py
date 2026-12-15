@@ -1,10 +1,13 @@
 """Persist the reviewed station update across worker and service restarts."""
 
 from contextlib import closing, contextmanager
+import fcntl
 import hashlib
 import os
 from pathlib import Path
+import re
 import sqlite3
+import subprocess
 from uuid import uuid4
 
 from schemas import GCSRunningSoftware, GCSUpdateReceipt
@@ -17,11 +20,12 @@ class StationUpdatePending(Exception):
 
 class StationSoftwareUpdates:
     def __init__(self, state_dir, code_root):
+        self.code_root = Path(code_root).resolve()
         state_dir = (resolve_gcs_runtime_dir(code_root=code_root)
                      if "MDS_GCS_RUNTIME_DIR" in os.environ else Path(state_dir))
         if not state_dir.is_absolute():
             raise ValueError("Station update state directory must be absolute")
-        key = hashlib.sha256(os.fsencode(Path(code_root).resolve())).hexdigest()[:16]
+        key = hashlib.sha256(os.fsencode(self.code_root)).hexdigest()[:16]
         self.path = state_dir / f"station-software-{key}.sqlite3"
 
     @contextmanager
@@ -53,7 +57,7 @@ class StationSoftwareUpdates:
     def begin(self, before: GCSRunningSoftware, target_commit: str):
         with self._write() as db:
             previous = self._read(db)
-            if previous and previous.phase == "pending":
+            if previous and previous.phase in {"pending", "restore_pending"}:
                 raise StationUpdatePending
             return self._save(db, GCSUpdateReceipt(
                 operation_id=uuid4(), phase="pending", previous=before, target_commit=target_commit,
@@ -62,19 +66,22 @@ class StationSoftwareUpdates:
 
     def observe_startup(self, running: GCSRunningSoftware):
         current = self.read()
-        if not current or current.phase != "pending" or running.launch_id == current.previous.launch_id:
+        if (not current or current.phase not in {"pending", "restore_pending"}
+                or running.launch_id == current.previous.launch_id):
             return current
         with self._write() as db:
             latest = self._read(db)
             if latest != current:
                 return latest
+            restoring = current.phase == "restore_pending"
+            expected = current.previous.commit if restoring else current.target_commit
             matches = (
-                running.commit == current.target_commit
+                running.commit is not None and running.commit == expected
                 and running.branch == current.previous.branch
                 and running.tracked_changes is False
             )
             updated = current.model_copy(update={
-                "phase": "verified" if matches else "unconfirmed",
+                "phase": ("restored" if restoring else "verified") if matches else "unconfirmed",
                 "last_verified": running if matches else current.last_verified,
             })
             return self._save(db, updated)
@@ -84,3 +91,43 @@ class StationSoftwareUpdates:
             current = self._read(db)
             if current and current.operation_id == operation_id and current.phase == "pending":
                 self._save(db, current.model_copy(update={"phase": "unconfirmed"}))
+
+    def restore_previous_checkout(self):
+        """Restore the checkout after the operator stops the station."""
+        def git(*args):
+            return subprocess.check_output(
+                ["git", *args], cwd=self.code_root, text=True, timeout=15,
+            ).strip()
+
+        git_dir = Path(git("rev-parse", "--absolute-git-dir"))
+        with (git_dir / "mds-runtime-update.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self._write() as db:
+                receipt = self._read(db)
+                if not receipt or receipt.phase not in {"pending", "unconfirmed", "restore_pending"}:
+                    raise ValueError("There is no interrupted station software update to restore.")
+                prior = receipt.previous
+                head = git("rev-parse", "--verify", "HEAD")
+                branch = git("symbolic-ref", "--quiet", "--short", "HEAD")
+                if (prior.branch != branch or prior.tracked_changes is not False
+                        or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", prior.commit or "")
+                        or head not in (prior.commit, receipt.target_commit)
+                        or git("status", "--porcelain", "--untracked-files=normal")):
+                    raise ValueError("The checkout changed since review. Inspect it before restoring.")
+                # Save the recovery intent before moving the branch, so an interruption can be resumed.
+                self._save(db, receipt.model_copy(update={"phase": "restore_pending"}))
+            if head != prior.commit:
+                git("checkout", "--no-overwrite-ignore", "-B", branch, prior.commit)
+            return prior.commit
+
+
+if __name__ == "__main__":
+    from src.params import Params
+
+    try:
+        commit = StationSoftwareUpdates(
+            Params.GCS_COMMAND_STATE_DIR, Path(__file__).resolve().parents[1],
+        ).restore_previous_checkout()
+    except (OSError, sqlite3.Error, ValueError, subprocess.SubprocessError) as exc:
+        raise SystemExit(f"Could not restore the previous GCS checkout. {exc}") from exc
+    print(f"Checkout restored to {commit[:8]}. Start the GCS to verify it.")

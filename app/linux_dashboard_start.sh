@@ -133,6 +133,7 @@ USE_SITL=false
 USE_REAL=false
 STATUS_ONLY=false
 STOP_ONLY=false
+RESTORE_SOFTWARE=false
 OVERWRITE_IP=""
 SKIP_DEPENDENCY_CHECK=false
 # Repository Configuration: Environment Variable Support (MDS v3.1+)
@@ -700,6 +701,8 @@ SERVICE OPTIONS:
   -n                    : Do NOT use tmux (default: uses tmux)
   -s                    : Run components in separate windows (default: combined)
   --stop                : Stop the managed tmux session and any listeners on configured GCS/dashboard ports
+  --restore-previous-software
+                        : Restore the reviewed checkout after stopping a failed GCS update
 
 DIAGNOSTICS:
   --check               : Check configuration and dependencies without starting
@@ -736,6 +739,7 @@ parse_arguments() {
             --check) CHECK_ONLY=true; shift ;;
             --status) STATUS_ONLY=true; shift ;;
             --stop) STOP_ONLY=true; shift ;;
+            --restore-previous-software) RESTORE_SOFTWARE=true; shift ;;
             --sitl)
                 if [[ "$USE_REAL" == "true" ]]; then
                     log_error "Cannot use --sitl and --real simultaneously."
@@ -1723,6 +1727,21 @@ fi
 if [[ "$STOP_ONLY" == "true" ]]; then
     stop_services
     exit 0
+fi
+
+if [[ "$RESTORE_SOFTWARE" == "true" ]]; then
+    service_state=$(systemctl show mds-gcs.service --property=ActiveState --value 2>/dev/null || true)
+    if [[ -n "$service_state" && "$service_state" != inactive && "$service_state" != failed ]]; then
+        log_error "Stop mds-gcs.service before restoring its checkout."
+        exit 1
+    fi
+    if ! command -v lsof >/dev/null 2>&1 || [[ -n "$(listening_pids "$DEV_GCS_PORT")" || -n "$(listening_pids "$DEV_REACT_PORT")" ]]; then
+        log_error "Stop the station and check that lsof is available before restoring its checkout."
+        exit 1
+    fi
+    cd "$PROJECT_ROOT"
+    export PYTHONPATH="$PROJECT_ROOT${PYTHONPATH:+:$PYTHONPATH}"
+    exec "$VENV_PATH/bin/python" -B "$GCS_SERVER_DIR/station_software_update.py"
 fi
 
 # Reject incompatible prebuilt-only options before repository, .env, build,

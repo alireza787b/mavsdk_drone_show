@@ -676,8 +676,11 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             {!restartWatch && !notice && savedUpdate?.phase === 'pending' && (
               <StatusPill tone="neutral">Update pending</StatusPill>
             )}
-            {!restartWatch && !notice && savedUpdate?.phase === 'unconfirmed' && (
+            {!restartWatch && !notice && ['unconfirmed', 'restore_pending'].includes(savedUpdate?.phase) && (
               <StatusPill tone="warning">Update unconfirmed</StatusPill>
+            )}
+            {!restartWatch && !notice && savedUpdate?.phase === 'restored' && (
+              <StatusPill tone="neutral">Previous software restored</StatusPill>
             )}
             <button
               type="button"

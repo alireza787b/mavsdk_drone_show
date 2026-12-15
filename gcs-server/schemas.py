@@ -2246,7 +2246,7 @@ class GCSRunningSoftware(BaseModel):
 
 class GCSUpdateReceipt(BaseModel):
     operation_id: UUID
-    phase: Literal["pending", "verified", "unconfirmed"]
+    phase: Literal["pending", "verified", "unconfirmed", "restore_pending", "restored"]
     previous: GCSRunningSoftware
     target_commit: str
     last_verified: GCSRunningSoftware
