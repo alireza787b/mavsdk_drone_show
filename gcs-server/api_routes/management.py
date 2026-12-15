@@ -4,6 +4,7 @@ import asyncio
 import os
 import re
 import shlex
+import sqlite3
 import subprocess
 import threading
 import time
@@ -65,6 +66,7 @@ from src.ulog_proxy_policy import drone_ulog_proxy_timeout_readback
 from src.project_data.settings_preset import current_gcs_overrides
 from src.security.auth import BROWSER_AUTH_FLAG_DEFAULTS, browser_auth_flag_readback, session_ttl_readback
 from fleet_git_poll import git_status_poll_interval
+from station_software_update import StationSoftwareUpdates, StationUpdatePending
 
 _PROCESS_START_MONOTONIC = time.monotonic()
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -856,7 +858,7 @@ def _blocked_gcs_update_paths(paths: list[str]) -> list[str]:
     return blocked
 
 
-def _schedule_gcs_runtime_update(*, target_mode: str, current_commit: str, target_commit: str, branch: str) -> bool:
+def _schedule_gcs_runtime_update(*, target_mode: str, current_commit: str, target_commit: str, branch: str, state_dir, running) -> bool:
     global _LAST_UPDATE_SCHEDULE_AT_MONOTONIC
 
     with _UPDATE_SCHEDULE_LOCK:
@@ -867,22 +869,32 @@ def _schedule_gcs_runtime_update(*, target_mode: str, current_commit: str, targe
         if not _GCS_RUNTIME_UPDATE_SCRIPT.is_file():
             raise RuntimeError(f"GCS runtime update script not found at {_GCS_RUNTIME_UPDATE_SCRIPT}")
 
-        update_log_path = Path(os.environ.get("MDS_GCS_UPDATE_LOG", "/tmp/mds_gcs_update.log"))
+        journal = StationSoftwareUpdates(state_dir, _REPO_ROOT)
+        try:
+            receipt = journal.begin(running, target_commit)
+        except StationUpdatePending:
+            return False
+        update_log_path = Path(os.environ.get("MDS_GCS_UPDATE_LOG", str(journal.path.with_suffix(".log"))))
         env = os.environ.copy()
         env["MDS_GCS_UPDATE_LOG"] = str(update_log_path)
         env["MDS_GCS_UPDATE_RESTART_DELAY_SECONDS"] = str(max(1, int(_UPDATE_DELAY_MS / 1000)))
 
-        with open(os.devnull, "rb") as devnull_in, open(os.devnull, "ab") as devnull_out:
-            subprocess.Popen(
-                [str(_GCS_RUNTIME_UPDATE_SCRIPT), current_commit, target_commit, branch, target_mode],
-                cwd=str(_REPO_ROOT),
-                stdin=devnull_in,
-                stdout=devnull_out,
-                stderr=devnull_out,
-                start_new_session=True,
-                close_fds=True,
-                env=env,
-            )
+        try:
+            with open(os.devnull, "rb") as devnull_in, open(os.devnull, "ab") as devnull_out:
+                worker = subprocess.Popen(
+                    [str(_GCS_RUNTIME_UPDATE_SCRIPT), current_commit, target_commit, branch, target_mode],
+                    cwd=str(_REPO_ROOT), stdin=devnull_in, stdout=devnull_out, stderr=devnull_out,
+                    start_new_session=True, close_fds=True, env=env,
+                )
+        except OSError:
+            journal.mark_worker_failed(receipt.operation_id)
+            raise
+
+        def watch_worker():
+            if worker.wait():
+                journal.mark_worker_failed(receipt.operation_id)
+
+        threading.Thread(target=watch_worker, name="gcs-update-receipt", daemon=True).start()
 
         _LAST_UPDATE_SCHEDULE_AT_MONOTONIC = now
         return True
@@ -910,6 +922,13 @@ def _build_runtime_status_response(deps: Any) -> RuntimeStatusResponse:
     repo_access_mode = _describe_repo_access_mode(repo_url, git_auth_token_file or "", git_ssh_key_file or "")
     configured_mode = _resolve_configured_runtime_mode(gcs_config_values, runtime_mode.mode)
     sitl_instance_count = _list_sitl_instance_count(deps)
+    software_update = None
+    state_dir = getattr(deps.Params, "GCS_COMMAND_STATE_DIR", None)
+    if state_dir:
+        try:
+            software_update = StationSoftwareUpdates(state_dir, _REPO_ROOT).read()
+        except (OSError, sqlite3.Error, ValueError):
+            pass
 
     docs = RuntimeDocsResponse(
         mds_init_setup=f"{docs_base}/docs/guides/mds-init-setup.md" if docs_base else None,
@@ -922,6 +941,7 @@ def _build_runtime_status_response(deps: Any) -> RuntimeStatusResponse:
     return RuntimeStatusResponse(
         version=str(getattr(deps, "MDS_VERSION", "unknown")),
         running_software=getattr(deps, "running_gcs_software", None),
+        software_update=software_update,
         timestamp=int(time.time() * 1000),
         uptime_seconds=max(0.0, time.monotonic() - _PROCESS_START_MONOTONIC),
         mode=runtime_mode.mode,
@@ -1396,11 +1416,17 @@ def create_management_router(deps: Any) -> APIRouter:
                     warnings=warnings,
                 )
 
+            running = getattr(deps, "running_gcs_software", None)
+            if (not running or running.commit != refreshed_sync_status.commit
+                    or running.branch != refreshed_sync_status.branch or running.tracked_changes is not False):
+                raise HTTPException(409, "Restart the GCS on the clean checkout before updating.")
             scheduled = _schedule_gcs_runtime_update(
                 target_mode=runtime_status.mode,
                 current_commit=refreshed_sync_status.commit,
                 target_commit=target_commit,
                 branch=refreshed_sync_status.branch,
+                state_dir=deps.Params.GCS_COMMAND_STATE_DIR,
+                running=running,
             )
             if not scheduled:
                 return GCSRuntimeUpdateResponse(
@@ -1425,10 +1451,11 @@ def create_management_router(deps: Any) -> APIRouter:
             return GCSRuntimeUpdateResponse(
                 success=True,
                 status="scheduled",
-                message="Controlled GCS update scheduled. The host will fast-forward to the fetched upstream commit and relaunch through the canonical launcher.",
+                message="Updating the station to the reviewed revision.",
                 update_readiness=refreshed_sync_status.update_readiness,
                 current_commit=refreshed_sync_status.commit,
                 target_commit=target_commit,
+                previous_launch_id=running.launch_id,
                 tracking_branch=tracking_branch,
                 pending_paths_count=len(pending_paths),
                 blocked_paths=[],

@@ -2,6 +2,7 @@ import threading
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -9,6 +10,7 @@ from fastapi import FastAPI
 
 import api_routes.management as management_module
 from api_routes.management import create_management_router
+from schemas import GCSRunningSoftware
 from tests.conftest import SyncASGITestClient as TestClient
 
 
@@ -505,8 +507,12 @@ def test_management_router_apply_gcs_config_schedules_restart(monkeypatch, tmp_p
     assert data["warnings"]
 
 
-def test_management_router_runtime_update_schedules_safe_fast_forward(monkeypatch):
+def test_management_router_runtime_update_schedules_safe_fast_forward(monkeypatch, tmp_path):
     deps = _make_deps()
+    deps.Params.GCS_COMMAND_STATE_DIR = str(tmp_path)
+    deps.running_gcs_software = GCSRunningSoftware(
+        launch_id=uuid4(), commit="a" * 40, branch="customer-demo", tracked_changes=False,
+    )
     app = FastAPI()
     app.include_router(create_management_router(deps))
     monkeypatch.setattr(
@@ -542,8 +548,9 @@ def test_management_router_runtime_update_schedules_safe_fast_forward(monkeypatc
         assert (current_commit, target_commit) == ("a" * 40, "b" * 40)
         return ["src/runtime.py", "docs/guides/runtime.md"]
 
-    def schedule(*, target_mode, current_commit, target_commit, branch):
+    def schedule(*, target_mode, current_commit, target_commit, branch, state_dir, running):
         assert (target_mode, current_commit, target_commit, branch) == ("real", "a" * 40, "b" * 40, "customer-demo")
+        assert state_dir == str(tmp_path) and running == deps.running_gcs_software
         return True
 
     monkeypatch.setattr(management_module, "_list_pending_update_paths", diff)
@@ -558,9 +565,14 @@ def test_management_router_runtime_update_schedules_safe_fast_forward(monkeypatc
     assert data["status"] == "scheduled"
     assert data["scheduled"] is True
     assert data["target_commit"] == "b" * 40
+    assert data["previous_launch_id"] == str(deps.running_gcs_software.launch_id)
     assert data["pending_paths_count"] == 2
     assert data["blocked_paths"] == []
     assert data["restart_delay_ms"] == management_module._UPDATE_DELAY_MS
+
+    deps.running_gcs_software = deps.running_gcs_software.model_copy(update={"commit": "d" * 40})
+    with TestClient(app) as client:
+        assert client.post("/api/v1/system/runtime-update").status_code == 409
 
 
 def test_management_router_runtime_update_blocks_manual_paths(monkeypatch):

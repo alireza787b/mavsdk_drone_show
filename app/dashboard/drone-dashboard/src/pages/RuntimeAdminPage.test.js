@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 const mockSaveGcsConfigResponse = jest.fn();
 const mockApplyGcsConfigResponse = jest.fn();
 const mockApplyRuntimeUpdateResponse = jest.fn();
+const mockFetchGcsResource = jest.fn();
 let mockAuthContext = {
   dashboardAuthEnabled: false,
   apiAuthEnabled: false,
@@ -32,7 +33,7 @@ jest.mock('../services/gcsApiService', () => ({
   saveGcsConfigResponse: (...args) => mockSaveGcsConfigResponse(...args),
   applyGcsConfigResponse: (...args) => mockApplyGcsConfigResponse(...args),
   applyRuntimeUpdateResponse: (...args) => mockApplyRuntimeUpdateResponse(...args),
-  fetchGcsResource: jest.fn().mockResolvedValue({ data: { mode: 'real' } }),
+  fetchGcsResource: (...args) => mockFetchGcsResource(...args),
   GCS_ROUTE_KEYS: {
     systemRuntimeStatus: 'systemRuntimeStatus',
   },
@@ -142,6 +143,7 @@ const baseRuntimeStatus = {
 describe('RuntimeAdminPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockFetchGcsResource.mockReset().mockResolvedValue({ data: { mode: 'real' } });
     mockAuthContext = {
       dashboardAuthEnabled: false,
       apiAuthEnabled: false,
@@ -377,6 +379,40 @@ describe('RuntimeAdminPage', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
       expect(screen.getByRole('progressbar', { name: 'Station reconnecting' })).toBeVisible();
       expect(mockApplyGcsConfigResponse).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('confirms the update only when a new worker serves the reviewed revision', async () => {
+    jest.useFakeTimers();
+    try {
+      const current = 'a'.repeat(40);
+      const target = 'b'.repeat(40);
+      const status = (commit, launch_id) => ({ data: {
+        mode: 'real', running_software: { commit, launch_id, tracked_changes: false },
+      } });
+      mockApplyRuntimeUpdateResponse.mockResolvedValue({ data: {
+        status: 'scheduled', scheduled: true, target_commit: target, previous_launch_id: 'old-worker',
+      } });
+      mockFetchGcsResource
+        .mockResolvedValueOnce(status(current, 'old-worker'))
+        .mockResolvedValueOnce(status('c'.repeat(40), 'other-worker'))
+        .mockResolvedValueOnce(status(target, 'old-worker'))
+        .mockResolvedValueOnce(status(target, 'new-worker'));
+      render(
+        <MemoryRouter future={routerFuture}>
+          <RuntimeAdminPage runtimeOverride={baseRuntimeStatus} gitInfoOverride={baseGitInfo} />
+        </MemoryRouter>
+      );
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /run controlled gcs update/i })); });
+      for (const delay of [4500, 2500, 2500]) {
+        await act(async () => { jest.advanceTimersByTime(delay); });
+        expect(screen.getByText('Waiting for the reviewed revision')).toBeVisible();
+      }
+      await act(async () => { jest.advanceTimersByTime(2500); });
+      expect(screen.getByText('GCS updated to bbbbbbbb.')).toBeVisible();
+      expect(screen.queryByRole('progressbar', { name: 'Station reconnecting' })).toBeNull();
     } finally {
       jest.useRealTimers();
     }

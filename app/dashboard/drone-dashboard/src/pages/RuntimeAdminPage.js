@@ -226,6 +226,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
   const canRunControlledUpdate = Boolean(
     runtime.repoSyncStatus?.fast_forward_update_available && !effectiveRestartRequired
   );
+  const savedUpdate = runtime.raw?.software_update;
   const controlledUpdateHint = effectiveRestartRequired
     ? 'Apply the pending runtime restart before attempting an in-place GCS update.'
     : 'Only runtime-safe fast-forward changes are eligible here. Frontend, launcher, tooling, and dependency updates still require the manual update path.';
@@ -264,7 +265,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     return { payload, restartRequired, configuredMode };
   };
 
-  const beginRestartWatch = (payload = {}, targetMode = effectiveConfiguredMode) => {
+  const beginRestartWatch = (payload = {}, targetMode = effectiveConfiguredMode, update = false) => {
     if (!payload.scheduled || typeof window === 'undefined') {
       return;
     }
@@ -273,6 +274,9 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     setRestartWatch({
       targetMode: String(targetMode || effectiveConfiguredMode || '').trim().toLowerCase(),
       firstCheckMs: Math.max(Number(payload.restart_delay_ms || 0), 2000) + 2500,
+      update,
+      targetCommit: payload.target_commit,
+      previousLaunchId: payload.previous_launch_id || runtime.raw?.running_software?.launch_id,
     });
   };
 
@@ -288,8 +292,24 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
         const runningMode = String(response?.data?.mode || '').trim().toLowerCase();
         if (stopped) return;
         if (runningMode && (!restartWatch.targetMode || runningMode === restartWatch.targetMode)) {
-          window.location.reload();
-          return;
+          if (!restartWatch.update) {
+            window.location.reload();
+            return;
+          }
+          const software = response.data.running_software;
+          if (restartWatch.previousLaunchId && software?.commit && software.commit === restartWatch.targetCommit
+            && software.tracked_changes === false && software.launch_id
+            && software.launch_id !== restartWatch.previousLaunchId) {
+            setRestartWatch(null);
+            setNotice({ tone: 'success', message: `GCS updated to ${software.commit.slice(0, 8)}.`, warnings: [] });
+            runtimeState.refresh?.();
+            return;
+          }
+          const update = response.data.software_update;
+          if (update?.target_commit === restartWatch.targetCommit && update.phase === 'unconfirmed') {
+            setRestartWatch({ ...restartWatch, timedOut: true });
+            return;
+          }
         }
       } catch (error) {
         // Expected while the launcher recycles the API process.
@@ -305,7 +325,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
 
     timer = window.setTimeout(poll, restartWatch.firstCheckMs);
     return () => { stopped = true; window.clearTimeout(timer); };
-  }, [restartWatch]);
+  }, [restartWatch, runtimeState.refresh]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -349,7 +369,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
       const response = await applyRuntimeUpdateResponse();
       const payload = response?.data || {};
       setNotice(buildNotice(payload, payload.scheduled ? 'success' : 'warning'));
-      beginRestartWatch(payload, effectiveConfiguredMode);
+      beginRestartWatch(payload, runtime.mode, true);
     } catch (error) {
       const message = error?.response?.data?.detail || error?.message || 'Failed to schedule a controlled GCS update.';
       setNotice({ tone: 'danger', message, warnings: [] });
@@ -480,17 +500,18 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
       ) : null}
 
       {restartWatch?.timedOut ? (
-        <OperatorNotice tone="warning" title="Restart unconfirmed" action={(
+        <OperatorNotice tone="warning" title={restartWatch.update ? 'Update unconfirmed' : 'Restart unconfirmed'} action={(
           <button type="button" className="runtime-admin-page__action-btn"
-            onClick={() => setRestartWatch({ targetMode: restartWatch.targetMode, firstCheckMs: 0 })}>
+            onClick={() => setRestartWatch({ ...restartWatch, timedOut: false, firstCheckMs: 0 })}>
             <FaRedoAlt aria-hidden="true" /> Check again
           </button>
         )}>
           The station hasn’t confirmed the new runtime yet.
         </OperatorNotice>
       ) : restartWatch ? (
-        <OperatorNotice tone="info" title="GCS reconnecting" icon={<FaRedoAlt />}>
-          <span>{restartWatch.targetMode ? `Waiting for ${restartWatch.targetMode.toUpperCase()}` : 'Waiting for the station'}</span>
+        <OperatorNotice tone="info" title={restartWatch.update ? 'Updating GCS' : 'GCS reconnecting'} icon={<FaRedoAlt />}>
+          <span>{restartWatch.update ? 'Waiting for the reviewed revision'
+            : restartWatch.targetMode ? `Waiting for ${restartWatch.targetMode.toUpperCase()}` : 'Waiting for the station'}</span>
           <progress className="operator-progress" aria-label="Station reconnecting" />
         </OperatorNotice>
       ) : null}
@@ -652,11 +673,17 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             <p className="runtime-admin-page__empty">{controlledUpdateHint}</p>
           </details>
           <div className="runtime-admin-page__control-actions runtime-admin-page__control-actions--inline">
+            {!restartWatch && !notice && savedUpdate?.phase === 'pending' && (
+              <StatusPill tone="neutral">Update pending</StatusPill>
+            )}
+            {!restartWatch && !notice && savedUpdate?.phase === 'unconfirmed' && (
+              <StatusPill tone="warning">Update unconfirmed</StatusPill>
+            )}
             <button
               type="button"
               className="runtime-admin-page__action-btn"
               onClick={handleRuntimeUpdate}
-              disabled={!canRunControlledUpdate || saving || applying || updating}
+              disabled={!canRunControlledUpdate || saving || applying || updating || Boolean(restartWatch && !restartWatch.timedOut)}
               aria-label="Run controlled GCS update"
             >
               <FaRedoAlt />

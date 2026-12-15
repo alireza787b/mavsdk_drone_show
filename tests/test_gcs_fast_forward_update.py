@@ -3,6 +3,7 @@ from pathlib import Path
 import shutil
 import subprocess
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -10,6 +11,8 @@ from fastapi.testclient import TestClient
 
 from api_routes.core import create_core_router
 from running_software import capture_running_software
+from schemas import GCSRunningSoftware
+from station_software_update import StationSoftwareUpdates, StationUpdatePending
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "gcs_fast_forward_update.sh"
@@ -88,3 +91,27 @@ def test_worker_applies_only_the_reviewed_git_range(tmp_path, change):
         assert not receipt.exists()
         if change == "dirty":
             assert data.read_text() == "local edit"
+
+
+def test_station_approval_survives_restart_and_requires_the_reviewed_worker(tmp_path):
+    def software(commit, *, launch_id=None):
+        return GCSRunningSoftware(launch_id=launch_id or uuid4(), commit=commit * 40,
+                                  branch="main", tracked_changes=False)
+
+    before = software("a")
+    store = StationSoftwareUpdates(tmp_path, "/station")
+    assert store.read() is None
+    receipt = store.begin(before, "b" * 40)
+    reopened = StationSoftwareUpdates(tmp_path, "/station")
+    with pytest.raises(StationUpdatePending):
+        reopened.begin(before, "c" * 40)
+    assert reopened.observe_startup(software("b", launch_id=before.launch_id)) == receipt
+    interrupted = reopened.observe_startup(software("a"))
+    assert interrupted.phase == "unconfirmed" and interrupted.last_verified == before
+
+    receipt = reopened.begin(before, "b" * 40)
+    after = software("b")
+    verified = reopened.observe_startup(after)
+    assert verified.phase == "verified" and verified.last_verified == after
+    reopened.mark_worker_failed(receipt.operation_id)
+    assert store.read() == verified

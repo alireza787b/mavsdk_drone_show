@@ -1886,6 +1886,7 @@ class GCSRuntimeUpdateResponse(BaseModel):
     update_readiness: str = Field(..., description="Resolved repo update posture at decision time")
     current_commit: str = Field(..., description="Current local commit when the decision was made")
     target_commit: Optional[str] = Field(None, description="Fetched upstream commit that would be applied")
+    previous_launch_id: Optional[UUID] = None
     tracking_branch: Optional[str] = Field(None, description="Tracking branch used for the update decision")
     pending_paths_count: int = Field(0, ge=0, description="Number of pending changed paths between HEAD and tracking branch")
     blocked_paths: List[str] = Field(default_factory=list, description="Changed paths that require manual update handling")
@@ -2243,11 +2244,20 @@ class GCSRunningSoftware(BaseModel):
     tracked_changes: Optional[bool] = None
 
 
+class GCSUpdateReceipt(BaseModel):
+    operation_id: UUID
+    phase: Literal["pending", "verified", "unconfirmed"]
+    previous: GCSRunningSoftware
+    target_commit: str
+    last_verified: GCSRunningSoftware
+
+
 class RuntimeStatusResponse(BaseModel):
     """Expanded runtime/admin status surface for the GCS."""
 
     version: str = Field(..., description="Running MDS version")
     running_software: Optional[GCSRunningSoftware] = None
+    software_update: Optional[GCSUpdateReceipt] = None
     timestamp: int = Field(..., description="Server timestamp (Unix ms)")
     uptime_seconds: float = Field(..., ge=0, description="GCS process uptime in seconds")
     mode: str = Field(..., description="Canonical runtime mode")

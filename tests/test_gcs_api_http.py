@@ -1631,6 +1631,11 @@ class TestGCSManagementEndpoints:
 
     def test_runtime_update_schedules_safe_fast_forward(self, test_client, monkeypatch):
         import api_routes.management as management_module
+        import app_fastapi
+
+        monkeypatch.setattr(app_fastapi, "running_gcs_software", app_fastapi.running_gcs_software.model_copy(
+            update={"commit": "a" * 40, "branch": "customer-demo", "tracked_changes": False},
+        ))
 
         monkeypatch.setattr(
             management_module,
@@ -1668,7 +1673,7 @@ class TestGCSManagementEndpoints:
         )
         monkeypatch.setattr(management_module, '_blocked_gcs_update_paths', lambda paths: [])
         monkeypatch.setattr(management_module, '_resolve_target_commit', lambda tracking_branch: 'b' * 40)
-        monkeypatch.setattr(management_module, '_schedule_gcs_runtime_update', lambda *, target_mode, current_commit, target_commit, branch: True)
+        monkeypatch.setattr(management_module, '_schedule_gcs_runtime_update', lambda **kwargs: True)
 
         response = test_client.post('/api/v1/system/runtime-update')
 
