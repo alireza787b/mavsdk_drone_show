@@ -527,7 +527,7 @@ def test_management_router_runtime_update_schedules_safe_fast_forward(monkeypatc
         "_refresh_repo_sync_status",
         lambda deps: management_module.RuntimeRepoSyncStatusResponse(
             branch="customer-demo",
-            commit="abc12345",
+            commit="a" * 40,
             remote_url="https://github.com/demo/customer-mds.git",
             tracking_branch="origin/customer-demo",
             status="clean",
@@ -538,14 +538,17 @@ def test_management_router_runtime_update_schedules_safe_fast_forward(monkeypatc
             fast_forward_update_available=True,
         ),
     )
-    monkeypatch.setattr(
-        management_module,
-        "_list_pending_update_paths",
-        lambda tracking_branch: ["src/runtime.py", "docs/guides/runtime.md"],
-    )
-    monkeypatch.setattr(management_module, "_blocked_gcs_update_paths", lambda paths: [])
-    monkeypatch.setattr(management_module, "_resolve_target_commit", lambda tracking_branch: "fedcba98")
-    monkeypatch.setattr(management_module, "_schedule_gcs_runtime_update", lambda *, target_mode, tracking_branch: True)
+    def diff(current_commit, target_commit):
+        assert (current_commit, target_commit) == ("a" * 40, "b" * 40)
+        return ["src/runtime.py", "docs/guides/runtime.md"]
+
+    def schedule(*, target_mode, current_commit, target_commit, branch):
+        assert (target_mode, current_commit, target_commit, branch) == ("real", "a" * 40, "b" * 40, "customer-demo")
+        return True
+
+    monkeypatch.setattr(management_module, "_list_pending_update_paths", diff)
+    monkeypatch.setattr(management_module, "_resolve_target_commit", lambda tracking_branch: "b" * 40)
+    monkeypatch.setattr(management_module, "_schedule_gcs_runtime_update", schedule)
 
     with TestClient(app) as client:
         response = client.post("/api/v1/system/runtime-update")
@@ -554,7 +557,7 @@ def test_management_router_runtime_update_schedules_safe_fast_forward(monkeypatc
     data = response.json()
     assert data["status"] == "scheduled"
     assert data["scheduled"] is True
-    assert data["target_commit"] == "fedcba98"
+    assert data["target_commit"] == "b" * 40
     assert data["pending_paths_count"] == 2
     assert data["blocked_paths"] == []
     assert data["restart_delay_ms"] == management_module._UPDATE_DELAY_MS
@@ -582,7 +585,7 @@ def test_management_router_runtime_update_blocks_manual_paths(monkeypatch):
         "_refresh_repo_sync_status",
         lambda deps: management_module.RuntimeRepoSyncStatusResponse(
             branch="customer-demo",
-            commit="abc12345",
+            commit="a" * 40,
             remote_url="https://github.com/demo/customer-mds.git",
             tracking_branch="origin/customer-demo",
             status="clean",
@@ -593,17 +596,10 @@ def test_management_router_runtime_update_blocks_manual_paths(monkeypatch):
             fast_forward_update_available=True,
         ),
     )
-    monkeypatch.setattr(
-        management_module,
-        "_list_pending_update_paths",
-        lambda tracking_branch: ["app/dashboard/drone-dashboard/src/App.js", "src/runtime.py"],
-    )
-    monkeypatch.setattr(
-        management_module,
-        "_blocked_gcs_update_paths",
-        lambda paths: ["app/dashboard/drone-dashboard/src/App.js"],
-    )
-    monkeypatch.setattr(management_module, "_resolve_target_commit", lambda tracking_branch: "fedcba98")
+    blocked = ["app/dashboard/drone-dashboard/src/App.js", ".github/workflows/test.yml"]
+    monkeypatch.setattr(management_module, "_list_pending_update_paths",
+                        lambda current_commit, target_commit: [*blocked, "src/runtime.py"])
+    monkeypatch.setattr(management_module, "_resolve_target_commit", lambda tracking_branch: "b" * 40)
 
     with TestClient(app) as client:
         response = client.post("/api/v1/system/runtime-update")
@@ -612,8 +608,8 @@ def test_management_router_runtime_update_blocks_manual_paths(monkeypatch):
     data = response.json()
     assert data["status"] == "manual_update_required"
     assert data["scheduled"] is False
-    assert data["pending_paths_count"] == 2
-    assert data["blocked_paths"] == ["app/dashboard/drone-dashboard/src/App.js"]
+    assert data["pending_paths_count"] == 3
+    assert data["blocked_paths"] == blocked
     assert data["warnings"]
 
 

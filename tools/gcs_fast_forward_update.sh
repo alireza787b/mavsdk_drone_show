@@ -3,7 +3,7 @@
 # gcs_fast_forward_update.sh - constrained GCS fast-forward updater
 #
 # This script is intentionally narrow:
-# - only fast-forward merges to the current tracking branch
+# - only fast-forward merges to the reviewed commit
 # - no dependency install / frontend rebuild / repo repair
 # - restart happens through the canonical linux_dashboard_start.sh launcher
 #
@@ -16,8 +16,10 @@ START_SCRIPT="${REPO_ROOT}/app/linux_dashboard_start.sh"
 UPDATE_LOG="${MDS_GCS_UPDATE_LOG:-/tmp/mds_gcs_update.log}"
 RESTART_DELAY_SECONDS="${MDS_GCS_UPDATE_RESTART_DELAY_SECONDS:-2}"
 
-TRACKING_BRANCH="${1:-}"
-TARGET_MODE="${2:-}"
+REVIEWED_HEAD="${1:-}"
+REVIEWED_TARGET="${2:-}"
+REVIEWED_BRANCH="${3:-}"
+TARGET_MODE="${4:-}"
 
 log() {
     local message="$1"
@@ -30,8 +32,9 @@ fail() {
     exit 1
 }
 
-if [[ -z "$TRACKING_BRANCH" ]]; then
-    fail "tracking branch argument is required"
+commit_pattern='^([0-9a-f]{40}|[0-9a-f]{64})$'
+if [[ ! "$REVIEWED_HEAD" =~ $commit_pattern || ! "$REVIEWED_TARGET" =~ $commit_pattern || -z "$REVIEWED_BRANCH" ]]; then
+    fail "reviewed branch and full Git revisions are required"
 fi
 
 if [[ "$TARGET_MODE" != "sitl" && "$TARGET_MODE" != "real" ]]; then
@@ -44,16 +47,25 @@ fi
 
 cd "$REPO_ROOT"
 
-current_commit="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
-target_commit="$(git rev-parse --short "$TRACKING_BRANCH" 2>/dev/null || echo unknown)"
-log "Starting controlled fast-forward update current=${current_commit} tracking=${TRACKING_BRANCH} target=${target_commit} mode=${TARGET_MODE}"
+git_dir="$(git rev-parse --absolute-git-dir)" || fail "Git checkout is unavailable"
+exec 9>"$git_dir/mds-runtime-update.lock"
+flock -n 9 || fail "Another GCS update is in progress"
+current_commit="$(git rev-parse --verify HEAD)" || fail "Installed revision is unavailable"
+current_branch="$(git symbolic-ref --quiet --short HEAD)" || fail "Current branch is unavailable"
+worktree_status="$(git status --porcelain --untracked-files=normal)" || fail "Working tree could not be checked"
+if [[ "$REVIEWED_HEAD" != "$current_commit" || "$REVIEWED_BRANCH" != "$current_branch" || -n "$worktree_status" ]]; then
+    fail "Checkout changed since the update was reviewed"
+fi
+log "Starting controlled fast-forward update current=${current_commit} branch=${current_branch} target=${REVIEWED_TARGET} mode=${TARGET_MODE}"
 
-git merge --ff-only "$TRACKING_BRANCH" >> "$UPDATE_LOG" 2>&1 || fail "git merge --ff-only ${TRACKING_BRANCH} failed"
+git merge --ff-only "$REVIEWED_TARGET" >> "$UPDATE_LOG" 2>&1 || fail "Reviewed revision could not be applied"
 
-updated_commit="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+updated_commit="$(git rev-parse --verify HEAD)" || fail "Could not read the applied revision"
+[[ "$updated_commit" == "$REVIEWED_TARGET" ]] || fail "Checkout does not match the reviewed revision"
 log "Fast-forward complete new_commit=${updated_commit}; relaunching through canonical launcher"
 
 sleep "$RESTART_DELAY_SECONDS"
+exec 9>&-
 if [[ "${MDS_GCS_SYSTEMD_UNIT:-}" == "mds-gcs.service" ]]; then
     exec systemctl --no-block restart mds-gcs.service >> "$UPDATE_LOG" 2>&1
 fi

@@ -1649,7 +1649,7 @@ class TestGCSManagementEndpoints:
             '_refresh_repo_sync_status',
             lambda deps: management_module.RuntimeRepoSyncStatusResponse(
                 branch='customer-demo',
-                commit='abc12345',
+                commit='a' * 40,
                 remote_url='https://github.com/demo/customer-mds.git',
                 tracking_branch='origin/customer-demo',
                 status='clean',
@@ -1663,11 +1663,11 @@ class TestGCSManagementEndpoints:
         monkeypatch.setattr(
             management_module,
             '_list_pending_update_paths',
-            lambda tracking_branch: ['src/runtime.py'],
+            lambda current_commit, target_commit: ['src/runtime.py'],
         )
         monkeypatch.setattr(management_module, '_blocked_gcs_update_paths', lambda paths: [])
-        monkeypatch.setattr(management_module, '_resolve_target_commit', lambda tracking_branch: 'fedcba98')
-        monkeypatch.setattr(management_module, '_schedule_gcs_runtime_update', lambda *, target_mode, tracking_branch: True)
+        monkeypatch.setattr(management_module, '_resolve_target_commit', lambda tracking_branch: 'b' * 40)
+        monkeypatch.setattr(management_module, '_schedule_gcs_runtime_update', lambda *, target_mode, current_commit, target_commit, branch: True)
 
         response = test_client.post('/api/v1/system/runtime-update')
 
@@ -1675,7 +1675,7 @@ class TestGCSManagementEndpoints:
         data = response.json()
         assert data['status'] == 'scheduled'
         assert data['scheduled'] is True
-        assert data['target_commit'] == 'fedcba98'
+        assert data['target_commit'] == 'b' * 40
 
     def test_runtime_update_blocks_when_pending_changes_require_manual_path(self, test_client, monkeypatch):
         import api_routes.management as management_module
@@ -1698,7 +1698,7 @@ class TestGCSManagementEndpoints:
             '_refresh_repo_sync_status',
             lambda deps: management_module.RuntimeRepoSyncStatusResponse(
                 branch='customer-demo',
-                commit='abc12345',
+                commit='a' * 40,
                 remote_url='https://github.com/demo/customer-mds.git',
                 tracking_branch='origin/customer-demo',
                 status='clean',
@@ -1712,14 +1712,14 @@ class TestGCSManagementEndpoints:
         monkeypatch.setattr(
             management_module,
             '_list_pending_update_paths',
-            lambda tracking_branch: ['app/dashboard/drone-dashboard/src/App.js'],
+            lambda current_commit, target_commit: ['app/dashboard/drone-dashboard/src/App.js'],
         )
         monkeypatch.setattr(
             management_module,
             '_blocked_gcs_update_paths',
             lambda paths: ['app/dashboard/drone-dashboard/src/App.js'],
         )
-        monkeypatch.setattr(management_module, '_resolve_target_commit', lambda tracking_branch: 'fedcba98')
+        monkeypatch.setattr(management_module, '_resolve_target_commit', lambda tracking_branch: 'b' * 40)
 
         response = test_client.post('/api/v1/system/runtime-update')
 

@@ -678,9 +678,9 @@ Current operator rules:
 - use GCS Runtime for host-local GCS behavior only
 - use Mission Config for saved aircraft definitions and the formation editor for formation data. On fresh installations these use station storage. Use Enrollment to pair an actual device.
 - do not treat GCS Runtime as the place to edit raw GitHub secrets
-- use the built-in `Update GCS` action only for safe fast-forward runtime
-  updates; it intentionally blocks launcher, frontend, tooling, and dependency
-  changes so those still go through the manual update path
+- **Update GCS** applies the reviewed revision to the checkout it inspected.
+  If the local checkout changes before the update starts, review it again.
+  Use the manual update path for launcher, frontend, tooling, or dependency changes.
 
 When switching between SITL and real mode:
 

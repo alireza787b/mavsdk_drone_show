@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import shlex
 import subprocess
 import threading
@@ -818,17 +819,16 @@ def _refresh_repo_sync_status(deps: Any) -> RuntimeRepoSyncStatusResponse:
     return _build_runtime_repo_sync_status_from_report(refreshed_report)
 
 
-def _list_pending_update_paths(tracking_branch: str | None) -> list[str]:
-    normalized_tracking = str(tracking_branch or "").strip()
-    if not normalized_tracking:
-        return []
-
-    result = _run_repo_command(["git", "diff", "--name-only", f"HEAD..{normalized_tracking}"], timeout=15)
+def _list_pending_update_paths(current_commit: str, target_commit: str) -> list[str]:
+    result = _run_repo_command(
+        ["git", "diff", "--name-only", "--no-renames", "-z", current_commit, target_commit, "--"],
+        timeout=15,
+    )
     if result.returncode != 0:
         stderr = (result.stderr or result.stdout or "").strip()
-        raise RuntimeError(stderr or f"git diff failed for {normalized_tracking}")
+        raise RuntimeError(stderr or "Could not compare the installed and reviewed revisions.")
 
-    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    return [path for path in result.stdout.split("\0") if path]
 
 
 def _resolve_target_commit(tracking_branch: str | None) -> str | None:
@@ -836,7 +836,7 @@ def _resolve_target_commit(tracking_branch: str | None) -> str | None:
     if not normalized_tracking:
         return None
 
-    result = _run_repo_command(["git", "rev-parse", normalized_tracking], timeout=10)
+    result = _run_repo_command(["git", "rev-parse", "--verify", "--end-of-options", f"{normalized_tracking}^{{commit}}"], timeout=10)
     if result.returncode != 0:
         return None
     return result.stdout.strip() or None
@@ -845,7 +845,7 @@ def _resolve_target_commit(tracking_branch: str | None) -> str | None:
 def _blocked_gcs_update_paths(paths: list[str]) -> list[str]:
     blocked: list[str] = []
     for raw_path in paths:
-        normalized = str(raw_path or "").strip().lstrip("./")
+        normalized = raw_path.removeprefix("./")
         if not normalized:
             continue
         if any(normalized.startswith(prefix) for prefix in _GCS_RUNTIME_UPDATE_BLOCKED_PREFIXES):
@@ -856,7 +856,7 @@ def _blocked_gcs_update_paths(paths: list[str]) -> list[str]:
     return blocked
 
 
-def _schedule_gcs_runtime_update(*, target_mode: str, tracking_branch: str) -> bool:
+def _schedule_gcs_runtime_update(*, target_mode: str, current_commit: str, target_commit: str, branch: str) -> bool:
     global _LAST_UPDATE_SCHEDULE_AT_MONOTONIC
 
     with _UPDATE_SCHEDULE_LOCK:
@@ -874,7 +874,7 @@ def _schedule_gcs_runtime_update(*, target_mode: str, tracking_branch: str) -> b
 
         with open(os.devnull, "rb") as devnull_in, open(os.devnull, "ab") as devnull_out:
             subprocess.Popen(
-                [str(_GCS_RUNTIME_UPDATE_SCRIPT), tracking_branch, target_mode],
+                [str(_GCS_RUNTIME_UPDATE_SCRIPT), current_commit, target_commit, branch, target_mode],
                 cwd=str(_REPO_ROOT),
                 stdin=devnull_in,
                 stdout=devnull_out,
@@ -1369,7 +1369,12 @@ def create_management_router(deps: Any) -> APIRouter:
                     warnings=warnings,
                 )
 
-            pending_paths = _list_pending_update_paths(tracking_branch)
+            if not target_commit:
+                raise HTTPException(409, "The tracking revision is unavailable. Refresh and retry.")
+            if not all(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit or "")
+                       for commit in (refreshed_sync_status.commit, target_commit)):
+                raise HTTPException(409, "The update needs full Git revisions. Refresh and retry.")
+            pending_paths = _list_pending_update_paths(refreshed_sync_status.commit, target_commit)
             blocked_paths = _blocked_gcs_update_paths(pending_paths)
             if blocked_paths:
                 warnings.append(
@@ -1392,7 +1397,9 @@ def create_management_router(deps: Any) -> APIRouter:
 
             scheduled = _schedule_gcs_runtime_update(
                 target_mode=runtime_status.mode,
-                tracking_branch=tracking_branch,
+                current_commit=refreshed_sync_status.commit,
+                target_commit=target_commit,
+                branch=refreshed_sync_status.branch,
             )
             if not scheduled:
                 return GCSRuntimeUpdateResponse(
@@ -1428,6 +1435,8 @@ def create_management_router(deps: Any) -> APIRouter:
                 restart_delay_ms=_UPDATE_DELAY_MS,
                 warnings=warnings,
             )
+        except HTTPException:
+            raise
         except Exception as exc:
             _log_error(deps, f"GCS runtime update failed: {exc}")
             raise HTTPException(status_code=500, detail=str(exc)) from exc
