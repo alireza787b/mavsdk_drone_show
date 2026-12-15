@@ -181,3 +181,52 @@ def test_real_source_sync_rolls_back_before_sdk_or_service_writes(deployment):
     assert (deployment / 'mavsdk_server').read_bytes() == b'known-working-server'
     assert not (deployment / 'mutated').exists()
     assert all(line.endswith(' python-check') for line in python.with_name('calls').read_text().splitlines())
+
+
+@pytest.mark.parametrize("case", ["approved", "unavailable", "offline", "local-edit"])
+def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployment, case):
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(deployment), *args], text=True, stderr=subprocess.PIPE).strip()
+
+    git("init", "-b", "main")
+    git("config", "user.name", "MDS fixture")
+    git("config", "user.email", "fixture@example.invalid")
+    revision = deployment / "revision.txt"
+
+    def write_commit(value):
+        revision.write_text(value)
+        git("add", ".")
+        git("commit", "-m", value)
+        return git("rev-parse", "HEAD")
+
+    before = write_commit("A")
+    approved = write_commit("B")
+    tip = write_commit("C")
+    remote = deployment.parent / "origin.git"
+    git("clone", "--bare", ".", str(remote))
+    git("remote", "add", "origin", str(remote))
+    git("reset", "--hard", before)
+    if case == "local-edit":
+        revision.write_text("operator edit")
+    elif case == "offline":
+        remote.rename(remote.with_suffix(".offline"))
+    requested = "d" * 40 if case == "unavailable" else approved
+    result = run_shell(deployment, f'''
+        LOG_FILE=/dev/null
+        cd "$REPO_DIR"
+        parse_arguments --branch main --commit {requested}
+        retry_with_backoff() {{ shift 2; "$@"; }}
+        check_git_integrity() {{ exit 93; }}
+        clean_reclone_repository() {{ exit 94; }}
+        if ! perform_git_fetch {shlex.quote(str(remote))}; then exit 78; fi
+        checkout_approved_commit
+    ''')
+    if case == "approved":
+        assert result.returncode == 0, result.stderr
+        assert git("rev-parse", "HEAD") == approved
+        assert git("rev-parse", "refs/remotes/origin/main") == tip
+        assert revision.read_text() == "B"
+    else:
+        assert result.returncode == (78 if case == "offline" else 1), result.stderr
+        assert git("rev-parse", "HEAD") == before
+        assert revision.read_text() == ("operator edit" if case == "local-edit" else "A")

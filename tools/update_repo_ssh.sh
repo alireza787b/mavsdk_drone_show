@@ -1877,6 +1877,10 @@ determine_git_url() {
 perform_git_fetch() {
     local component="GIT-FETCH"
     local git_url="$1"
+    local fetch_args=(fetch --all --prune)
+    if [[ -n "${TARGET_COMMIT:-}" ]]; then
+        fetch_args=(fetch --no-tags origin "+refs/heads/$BRANCH_NAME:refs/remotes/origin/$BRANCH_NAME")
+    fi
     
     log_info "$component" "Fetching updates from $git_url..."
     
@@ -1897,16 +1901,20 @@ perform_git_fetch() {
                 MDS_GIT_AUTH_USERNAME="${MDS_GIT_AUTH_USERNAME:-$GIT_AUTH_USERNAME}" \
                 MDS_GIT_AUTH_TOKEN_FILE="${MDS_GIT_AUTH_TOKEN_FILE:-}" \
                 timeout "$FETCH_TIMEOUT" \
-                git -c credential.username="${MDS_GIT_AUTH_USERNAME:-$GIT_AUTH_USERNAME}" fetch --all --prune; then
+                git -c credential.username="${MDS_GIT_AUTH_USERNAME:-$GIT_AUTH_USERNAME}" "${fetch_args[@]}"; then
             log_info "$component" "Fetch completed successfully"
             return 0
         fi
-    elif retry_with_backoff "$MAX_RETRIES" "$component" timeout "$FETCH_TIMEOUT" git fetch --all --prune; then
+    elif retry_with_backoff "$MAX_RETRIES" "$component" timeout "$FETCH_TIMEOUT" git "${fetch_args[@]}"; then
         log_info "$component" "Fetch completed successfully"
         return 0
     fi
 
     log_error "$component" "Fetch failed after retries"
+    # A branch-tip recovery checkout could replace the running installation with an unapproved revision.
+    if [[ -n "${TARGET_COMMIT:-}" ]]; then
+        return 1
+    fi
 
     # Check for repository corruption
     if ! check_git_integrity; then
@@ -1927,6 +1935,22 @@ perform_git_fetch() {
     return 1
 }
 
+checkout_approved_commit() {
+    local ref="refs/remotes/origin/$BRANCH_NAME"
+    local status
+    status=$(git status --porcelain --untracked-files=normal) || return 1
+    if [[ -n "$status" ]]; then
+        log_error "GIT-EXACT" "Working tree changed. Review the local changes before applying the approved commit."
+        return 1
+    fi
+    if ! git merge-base --is-ancestor "$TARGET_COMMIT" "$ref"; then
+        log_error "GIT-EXACT" "Approved commit is outside the fetched source branch."
+        return 1
+    fi
+    git checkout --no-overwrite-ignore -B "$BRANCH_NAME" "$TARGET_COMMIT" &&
+        [[ "$(git rev-parse --verify HEAD)" == "$TARGET_COMMIT" ]]
+}
+
 # ----------------------------------
 # Argument Parsing
 # ----------------------------------
@@ -1936,7 +1960,8 @@ parse_arguments() {
     local repo_dir=""
     
     local parsed_options
-    if ! parsed_options=$(getopt -n "$0" -o b:hvd --long branch:,sitl,real,repo-url:,repo-dir:,help,version,debug -- "$@"); then
+    TARGET_COMMIT=""
+    if ! parsed_options=$(getopt -n "$0" -o b:hvd --long branch:,commit:,sitl,real,repo-url:,repo-dir:,help,version,debug -- "$@"); then
         echo "Error parsing options." >&2
         exit 1
     fi
@@ -1946,6 +1971,14 @@ parse_arguments() {
         case "$1" in
             -b|--branch)
                 branch_name="$2"
+                shift 2
+                ;;
+            --commit)
+                TARGET_COMMIT="$2"
+                if [[ ! "$TARGET_COMMIT" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+                    echo "An exact update requires a full Git commit." >&2
+                    exit 1
+                fi
                 shift 2
                 ;;
             --sitl)
@@ -1989,6 +2022,10 @@ parse_arguments() {
     
     # Set values with precedence: CLI args > canonical env vars > defaults
     BRANCH_NAME="${branch_name:-${MDS_BRANCH:-$DEFAULT_BRANCH}}"
+    if [[ -n "$TARGET_COMMIT" ]] && ! git check-ref-format "refs/heads/$BRANCH_NAME"; then
+        echo "An exact update requires a valid source branch." >&2
+        exit 1
+    fi
     REPO_URL="${repo_url:-${MDS_REPO_URL:-$DEFAULT_SSH_GIT_URL}}"
     REPO_DIR="${repo_dir:-$REPO_DIR}"
     
@@ -2003,6 +2040,7 @@ Usage: $0 [OPTIONS]
 
 OPTIONS:
     -b, --branch BRANCH     Use specific branch
+    --commit COMMIT         Apply a full commit from the installed origin and selected branch
     --sitl                  Use SITL branch ($SITL_BRANCH)
     --real                  Use production branch ($REAL_BRANCH)
     --repo-url URL          Override repository URL
@@ -2038,6 +2076,7 @@ EOF
 main() {
     local start_time=$(date +%s)
     local previous_head="${MDS_GIT_SYNC_PREVIOUS_HEAD:-}"
+    local TARGET_COMMIT=""
     
     # Initialize logging
     mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
@@ -2063,7 +2102,9 @@ main() {
     log_info "CONFIG" "Directory: $REPO_DIR"
     log_info "CONFIG" "Recovery Strategy: $RECOVERY_STRATEGY"
     log_info "CONFIG" "Environment: $ENVIRONMENT"
-    configure_git_ssh_auth "$REPO_URL"
+    if [[ -z "$TARGET_COMMIT" ]]; then
+        configure_git_ssh_auth "$REPO_URL"
+    fi
     report_git_sync_phase "starting" "Git sync service started for ${BRANCH_NAME}" "running"
     
     # Acquire exclusive lock
@@ -2098,18 +2139,22 @@ main() {
     # FIXED: Determine optimal git URL without variable corruption
     local git_url
     report_git_sync_phase "git_url" "Resolving repository access" "running"
-    git_url=$(determine_git_url "$REPO_URL")
-    
-    # Update remote origin if necessary
     local current_remote_url
     current_remote_url=$(git remote get-url origin 2>/dev/null || echo "")
-    if [[ "$current_remote_url" != "$git_url" ]]; then
-        log_info "GIT-REMOTE" "Updating remote URL from '$current_remote_url' to '$git_url'"
-        run_git_command "$git_url" remote set-url origin "$git_url" || log_error_and_exit "GIT-REMOTE" "Failed to set remote URL"
+    if [[ -n "$TARGET_COMMIT" ]]; then
+        [[ -n "$current_remote_url" ]] || log_error_and_exit "GIT-EXACT" "The installed origin is unavailable."
+        git_url="$current_remote_url"
+        configure_git_ssh_auth "$git_url"
+    else
+        git_url=$(determine_git_url "$REPO_URL")
+        if [[ "$current_remote_url" != "$git_url" ]]; then
+            log_info "GIT-REMOTE" "Updating remote URL from '$current_remote_url' to '$git_url'"
+            run_git_command "$git_url" remote set-url origin "$git_url" || log_error_and_exit "GIT-REMOTE" "Failed to set remote URL"
+        fi
     fi
     
     # Stash local changes
-    if git status --porcelain | grep -q .; then
+    if [[ -z "$TARGET_COMMIT" ]] && git status --porcelain | grep -q .; then
         report_git_sync_phase "stash" "Stashing local repository changes before sync" "running"
         log_info "GIT-STASH" "Stashing local changes..."
         git stash push --include-untracked -m "Auto-stash before sync at $(date)" || \
@@ -2119,7 +2164,9 @@ main() {
     # Perform git fetch with retry logic
     report_git_sync_phase "fetch" "Fetching repository updates" "running"
     if ! perform_git_fetch "$git_url"; then
-        if [[ "$RECOVERY_STRATEGY" == "graceful" ]]; then
+        if [[ -n "$TARGET_COMMIT" ]]; then
+            log_error_and_exit "GIT-EXACT" "Could not fetch the approved commit. Existing checkout retained."
+        elif [[ "$RECOVERY_STRATEGY" == "graceful" ]]; then
             log_warn "GIT-FETCH" "Fetch failed, continuing with existing repository state"
             set_led_status "GIT_FAILED_CONTINUING"  # Yellow - indicates cached code being used
             report_git_sync_phase "fetch_failed_cached" "Fetch failed; continuing with cached repository state" "warning"
@@ -2134,34 +2181,39 @@ main() {
     # Clean up any locks that might have been created during fetch
     cleanup_git_locks "$REPO_DIR"
     
-    # Switch to target branch
-    local current_branch
-    local detached_target=false
-    current_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
-    if [[ "$current_branch" != "$BRANCH_NAME" ]]; then
-        report_git_sync_phase "checkout" "Switching repository to ${BRANCH_NAME}" "running"
-        log_info "GIT-BRANCH" "Switching from '$current_branch' to '$BRANCH_NAME'"
-        if ! git checkout "$BRANCH_NAME"; then
-            log_warn "GIT-BRANCH" "Local branch checkout failed; attempting detached origin/$BRANCH_NAME checkout (worktree-safe)"
-            if git checkout --detach "origin/$BRANCH_NAME"; then
-                detached_target=true
-            else
-                log_error_and_exit "GIT-BRANCH" "Failed to checkout branch '$BRANCH_NAME'"
+    if [[ -n "$TARGET_COMMIT" ]]; then
+        report_git_sync_phase "checkout" "Applying approved revision $TARGET_COMMIT" "running"
+        checkout_approved_commit || log_error_and_exit "GIT-EXACT" "Could not apply the approved revision."
+    else
+        # Switch to target branch
+        local current_branch
+        local detached_target=false
+        current_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
+        if [[ "$current_branch" != "$BRANCH_NAME" ]]; then
+            report_git_sync_phase "checkout" "Switching repository to ${BRANCH_NAME}" "running"
+            log_info "GIT-BRANCH" "Switching from '$current_branch' to '$BRANCH_NAME'"
+            if ! git checkout "$BRANCH_NAME"; then
+                log_warn "GIT-BRANCH" "Local branch checkout failed; attempting detached origin/$BRANCH_NAME checkout (worktree-safe)"
+                if git checkout --detach "origin/$BRANCH_NAME"; then
+                    detached_target=true
+                else
+                    log_error_and_exit "GIT-BRANCH" "Failed to checkout branch '$BRANCH_NAME'"
+                fi
             fi
         fi
+
+        # Reset to match origin
+        report_git_sync_phase "reset" "Resetting runtime repository to origin/${BRANCH_NAME}" "running"
+        log_info "GIT-RESET" "Resetting $BRANCH_NAME to origin/$BRANCH_NAME"
+        if ! retry_with_backoff "$MAX_RETRIES" "GIT-RESET" git reset --hard "origin/$BRANCH_NAME"; then
+            log_error_and_exit "GIT-RESET" "Failed to reset branch $BRANCH_NAME"
+        fi
+
+        # No final `git pull` is needed here.
+        # The runtime already fetched origin/$BRANCH_NAME and hard-reset to that exact tip.
+        # Skipping pull avoids false failures on custom branches without a configured upstream.
+        log_info "GIT-PULL" "Skipping final git pull; fetch + reset already pinned runtime to origin/$BRANCH_NAME"
     fi
-    
-    # Reset to match origin
-    report_git_sync_phase "reset" "Resetting runtime repository to origin/${BRANCH_NAME}" "running"
-    log_info "GIT-RESET" "Resetting $BRANCH_NAME to origin/$BRANCH_NAME"
-    if ! retry_with_backoff "$MAX_RETRIES" "GIT-RESET" git reset --hard "origin/$BRANCH_NAME"; then
-        log_error_and_exit "GIT-RESET" "Failed to reset branch $BRANCH_NAME"
-    fi
-    
-    # No final `git pull` is needed here.
-    # The runtime already fetched origin/$BRANCH_NAME and hard-reset to that exact tip.
-    # Skipping pull avoids false failures on custom branches without a configured upstream.
-    log_info "GIT-PULL" "Skipping final git pull; fetch + reset already pinned runtime to origin/$BRANCH_NAME"
 
     # Post-sync checks: service files and requirements
     set_led_status "GIT_SUCCESS"
