@@ -77,10 +77,10 @@ def _env_flag(name: str, default: bool) -> bool:
 
 
 def _positive_env_float(name: str, default: float) -> float:
-    """Load a motion limit without allowing non-finite/disabled envelopes."""
+    """Load a finite, positive setting or use its default."""
     value = _safe_float(os.environ.get(name, str(default)), default)
     if not math.isfinite(value) or value <= 0:
-        logger.warning("Invalid positive motion limit %s=%r; using %s", name, value, default)
+        logger.warning("Invalid positive setting %s=%r, using %s", name, value, default)
         return default
     return value
 
@@ -547,7 +547,9 @@ class Params:
     QUICKSCOUT_FINISHED_CHECK_TIMEOUT_SEC = 5.0   # Timeout for each is_mission_finished probe during QuickScout monitoring
     ULOG_DOWNLOAD_REQUIRE_DISARMED = _env_flag("MDS_ULOG_DOWNLOAD_REQUIRE_DISARMED", True)
     ULOG_ERASE_REQUIRE_DISARMED = _env_flag("MDS_ULOG_ERASE_REQUIRE_DISARMED", True)
-    ULOG_DOWNLOAD_JOB_TTL_SEC = _safe_float(os.environ.get("MDS_ULOG_DOWNLOAD_JOB_TTL_SEC", "1800"), 1800.0)
+    ULOG_DOWNLOAD_JOB_TTL_SEC = _positive_env_float(
+        "MDS_ULOG_DOWNLOAD_JOB_TTL_SEC", shipped_setting("MDS_ULOG_DOWNLOAD_JOB_TTL_SEC").default,
+    )
     ULOG_DOWNLOAD_MAX_JOBS = max(1, _registered_env_number("MDS_ULOG_DOWNLOAD_MAX_JOBS", _safe_int))
     ULOG_DOWNLOAD_STAGE_DIR = os.environ.get("MDS_ULOG_DOWNLOAD_STAGE_DIR", "runtime_data/ulog_downloads")
     ULOG_FILESYSTEM_FALLBACK_DIRS = os.environ.get(

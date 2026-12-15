@@ -163,6 +163,9 @@ def build_node_env_response(*, running_hw_id=None, running_params=None, include_
             log_jobs = getattr(running_params, "ULOG_DOWNLOAD_MAX_JOBS", None)
             if type(log_jobs) is int:
                 effective["MDS_ULOG_DOWNLOAD_MAX_JOBS"] = str(max(1, log_jobs))
+            log_retention = getattr(running_params, "ULOG_DOWNLOAD_JOB_TTL_SEC", None)
+            if type(log_retention) is float:
+                effective["MDS_ULOG_DOWNLOAD_JOB_TTL_SEC"] = str(log_retention)
             age, capacity = docs_cache_policy(running_params)
             effective.update({
                 DOCS_ONLINE_KEY: "true" if online_docs_enabled(running_params) else "false",
