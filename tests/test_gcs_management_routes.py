@@ -11,6 +11,8 @@ from fastapi import FastAPI
 import api_routes.management as management_module
 from api_routes.management import create_management_router
 from schemas import GCSRunningSoftware
+from src.gcs_api_routes import GCS_SOFTWARE_APPROVAL_ROUTE
+from station_software_update import StationSoftwareUpdates
 from tests.conftest import SyncASGITestClient as TestClient
 
 
@@ -623,6 +625,36 @@ def test_management_router_runtime_update_blocks_manual_paths(monkeypatch):
     assert data["pending_paths_count"] == 3
     assert data["blocked_paths"] == blocked
     assert data["warnings"]
+
+
+def test_read_only_station_approval_retains_previous_source_until_matched_relaunch(tmp_path, monkeypatch):
+    deps = _make_deps()
+    deps.Params.GCS_COMMAND_STATE_DIR = str(tmp_path)
+    monkeypatch.setattr(management_module, "_REPO_ROOT", tmp_path / "source")
+    journal = StationSoftwareUpdates(tmp_path, tmp_path / "source")
+    app = FastAPI()
+    app.include_router(create_management_router(deps))
+    before = GCSRunningSoftware(
+        launch_id=uuid4(), commit="a" * 40, branch="main", tracked_changes=False,
+        repository="github.com/team/mds", source_ref="refs/heads/main",
+    )
+    after = before.model_copy(update={"launch_id": uuid4(), "commit": "b" * 40})
+    with TestClient(app) as client:
+        assert client.get(GCS_SOFTWARE_APPROVAL_ROUTE).json() is None
+        journal.begin(before, after.commit)
+        pending = client.get(GCS_SOFTWARE_APPROVAL_ROUTE)
+        assert pending.headers["cache-control"] == "no-store"
+        assert pending.json() == {
+            "approval_id": str(before.launch_id), "repository": before.repository,
+            "source_ref": before.source_ref, "branch": before.branch, "commit": before.commit,
+        }
+        wrong_source = after.model_copy(update={"repository": "github.com/other/mds"})
+        assert journal.observe_startup(wrong_source).phase == "unconfirmed"
+        assert client.get(GCS_SOFTWARE_APPROVAL_ROUTE).json() == pending.json()
+        journal.begin(before, after.commit)
+        assert journal.observe_startup(after).phase == "verified"
+        assert client.get(GCS_SOFTWARE_APPROVAL_ROUTE).json()["commit"] == after.commit
+        assert client.post(GCS_SOFTWARE_APPROVAL_ROUTE).status_code == 405
 
 
 def test_management_router_save_gcs_config_rejects_conflicting_mode_inputs(monkeypatch, tmp_path):

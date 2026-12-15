@@ -2242,6 +2242,16 @@ class GCSRunningSoftware(BaseModel):
     commit: Optional[str] = None
     branch: Optional[str] = None
     tracked_changes: Optional[bool] = None
+    repository: Optional[str] = None
+    source_ref: Optional[str] = None
+
+
+class GCSApprovedSoftware(BaseModel):
+    approval_id: UUID
+    repository: str
+    source_ref: str
+    branch: str
+    commit: str
 
 
 class GCSUpdateReceipt(BaseModel):

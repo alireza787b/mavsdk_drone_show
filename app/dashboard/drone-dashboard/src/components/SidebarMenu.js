@@ -26,6 +26,7 @@ import {
   FaSignOutAlt,
   FaUserShield,
   FaKey,
+  FaRedoAlt,
 } from 'react-icons/fa';
 import { useTheme } from '../hooks/useTheme';
 import ThemeToggle from './ThemeToggle';
@@ -43,7 +44,7 @@ const getInitialCollapsed = () => {
   return window.innerWidth <= 960;
 };
 
-function SystemAbout({ gitInfo, onClose }) {
+function SystemAbout({ gitInfo, runtimeStatus, onClose }) {
   const dialogRef = useRef(null);
   useEffect(() => {
     const previous = document.activeElement;
@@ -53,23 +54,27 @@ function SystemAbout({ gitInfo, onClose }) {
     dialog.querySelector('button')?.focus();
     return () => { dialog.close?.(); if (previous?.isConnected) previous.focus(); };
   }, []);
-  const raw = gitInfo.raw || {};
+  const software = runtimeStatus.raw?.running_software;
+  const sameCommit = gitInfo.commit && software?.commit?.startsWith(gitInfo.commit);
+  const details = sameCommit ? gitInfo.raw || {} : {};
+  const edited = software?.tracked_changes;
   return <dialog ref={dialogRef} className="sidebar-system" aria-labelledby="sidebar-system-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }}
     onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <header><div><h2 id="sidebar-system-title">System / About</h2><span>MDS · {VERSION_DISPLAY}</span></div>
+    <header><div><h2 id="sidebar-system-title">System / About</h2><span>MDS · {runtimeStatus.raw?.version || VERSION_DISPLAY}</span></div>
       <button type="button" onClick={onClose} aria-label="Close System / About">×</button></header>
-    <section aria-label="Repository information"><h3>Repository</h3><dl>
-      <dt>Repository</dt><dd>{gitInfo.repo || 'Unavailable'}</dd>
-      <dt>Branch</dt><dd>{gitInfo.branch || 'Unavailable'}</dd>
-      <dt>Commit</dt><dd>{gitInfo.commit || 'Unavailable'}</dd>
+    <section aria-label="Running software"><h3>Running software</h3><dl>
+      <dt>Repository</dt><dd>{software?.repository || 'Unavailable'}</dd>
+      <dt>Branch</dt><dd>{software?.branch || 'Unavailable'}</dd>
+      <dt>Commit</dt><dd>{software?.commit?.slice(0, 8) || 'Unavailable'}</dd>
     </dl>
       <details><summary>Commit details</summary><dl>
-        <dt>Author</dt><dd>{raw.author_name || 'Unavailable'}</dd>
-        <dt>Date</dt><dd>{raw.commit_date || 'Unavailable'}</dd>
-        <dt>Message</dt><dd>{raw.commit_message || 'Unavailable'}</dd>
-        <dt>Uncommitted changes</dt><dd>{Array.isArray(raw.uncommitted_changes) ? raw.uncommitted_changes.length : 'Unavailable'}</dd>
+        <dt>Author</dt><dd>{details.author_name || 'Unavailable'}</dd>
+        <dt>Date</dt><dd>{details.commit_date || 'Unavailable'}</dd>
+        <dt>Message</dt><dd>{details.commit_message || 'Unavailable'}</dd>
+        <dt>Local edits at startup</dt><dd>{edited == null ? 'Unavailable' : edited ? 'Present' : 'None'}</dd>
       </dl></details>
+      <Link to="/runtime-admin" onClick={onClose}><FaRedoAlt aria-hidden="true" /> Software updates</Link>
     </section>
     <section aria-label="Browser clock diagnostics"><h3><FaClock aria-hidden="true" /> Browser clock</h3>
       <p>Local time and Unix seconds · not a GCS synchronization check.</p><CurrentTime /></section>
@@ -407,7 +412,9 @@ const SidebarMenu = ({
   return (
     <div aria-hidden={mobile && !mobileOpen ? true : undefined} className={`modern-sidebar-wrapper ${isCollapsed ? 'collapsed' : 'expanded'} ${mobile ? 'mobile' : 'desktop'} ${mobileOpen ? 'mobile-open' : ''} ${isDark ? 'dark' : 'light'}`}>
       {navTooltip}
-      {aboutOpen && createPortal(<SystemAbout gitInfo={gitInfo} onClose={() => setAboutOpen(false)} />, document.body)}
+      {aboutOpen && createPortal(
+        <SystemAbout gitInfo={gitInfo} runtimeStatus={runtimeStatus} onClose={() => setAboutOpen(false)} />, document.body,
+      )}
       {/* Toggle Button */}
       <button
         className="sidebar-toggle"

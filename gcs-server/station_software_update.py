@@ -10,7 +10,7 @@ import sqlite3
 import subprocess
 from uuid import uuid4
 
-from schemas import GCSRunningSoftware, GCSUpdateReceipt
+from schemas import GCSApprovedSoftware, GCSRunningSoftware, GCSUpdateReceipt
 from src.project_data.runtime_paths import resolve_gcs_runtime_dir
 
 
@@ -54,6 +54,17 @@ class StationSoftwareUpdates:
         with closing(sqlite3.connect(f"{self.path.as_uri()}?mode=ro", uri=True, timeout=5)) as db:
             return self._read(db)
 
+    def approval(self):
+        receipt = self.read()
+        running = receipt.last_verified if receipt else None
+        if (not running or running.tracked_changes is not False
+                or not running.repository or not running.source_ref or not running.branch or not running.commit):
+            return None
+        return GCSApprovedSoftware(
+            approval_id=running.launch_id, repository=running.repository, source_ref=running.source_ref,
+            branch=running.branch, commit=running.commit,
+        )
+
     def begin(self, before: GCSRunningSoftware, target_commit: str):
         with self._write() as db:
             previous = self._read(db)
@@ -78,6 +89,8 @@ class StationSoftwareUpdates:
             matches = (
                 running.commit is not None and running.commit == expected
                 and running.branch == current.previous.branch
+                and running.repository == current.previous.repository
+                and running.source_ref == current.previous.source_ref
                 and running.tracked_changes is False
             )
             updated = current.model_copy(update={

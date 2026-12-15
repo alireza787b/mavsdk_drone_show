@@ -235,6 +235,9 @@ describe('SidebarMenu', () => {
         collapsed={false}
         gitInfoOverride={baseGitInfo}
         themeOverride={baseTheme}
+        runtimeStatus={{ raw: { running_software: {
+          repository: 'github.com/example/mds', branch: 'main', commit: 'abcdef1' + 'a'.repeat(33), tracked_changes: false,
+        } } }}
       />
     );
 
@@ -246,9 +249,10 @@ describe('SidebarMenu', () => {
     fireEvent.click(trigger);
     const about = screen.getByRole('dialog', { name: 'System / About' });
     expect(about.closest('.modern-sidebar-wrapper')).toBeNull();
-    expect(within(about).getByText('example/mds')).toBeInTheDocument();
+    expect(within(about).getByText('github.com/example/mds')).toBeInTheDocument();
     expect(within(about).getByText('main')).toBeInTheDocument();
-    expect(within(about).getByText('abcdef1')).toBeInTheDocument();
+    expect(within(about).getByText('abcdef1a')).toBeInTheDocument();
+    expect(within(about).getByRole('link', { name: 'Software updates' })).toHaveAttribute('href', '/runtime-admin');
     expect(within(about).getByText('Commit details').tagName).toBe('SUMMARY');
     fireEvent.click(within(about).getByText('Commit details'));
     expect(within(about).getByText('Example maintainer')).toBeInTheDocument();
@@ -262,10 +266,21 @@ describe('SidebarMenu', () => {
     expect(document.querySelector('.current-time')).toBeNull();
   });
 
+  it('uses the running revision when the checkout has moved', () => {
+    renderSidebar(<SidebarMenu gitInfoOverride={baseGitInfo} themeOverride={baseTheme}
+      runtimeStatus={{ raw: { running_software: { branch: 'release', commit: 'b'.repeat(40) } } }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'System / About' }));
+    const about = within(screen.getByRole('dialog', { name: 'System / About' }));
+    expect(about.getByText('bbbbbbbb')).toBeVisible();
+    expect(about.getByText('release')).toBeVisible();
+    expect(about.queryByText('Example checkpoint')).not.toBeInTheDocument();
+  });
+
   it('opens diagnostics from the collapsed sidebar and closes on native Escape cancellation', () => {
     renderSidebar(<SidebarMenu collapsed gitInfoOverride={baseGitInfo} />);
     fireEvent.click(screen.getByRole('button', { name: 'System / About' }));
-    expect(screen.getByText('example/mds')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Running software' })).toBeVisible();
+    expect(screen.queryByText('abcdef1')).not.toBeInTheDocument();
     fireEvent(screen.getByRole('dialog', { name: 'System / About' }), new Event('cancel', { bubbles: true, cancelable: true }));
     expect(screen.queryByRole('dialog', { name: 'System / About' })).not.toBeInTheDocument();
   });

@@ -14,6 +14,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
 from src.security.auth import AUTH_DOCS_URL, SESSION_COOKIE_NAME, build_auth_service
+from src.gcs_api_routes import GCS_SOFTWARE_APPROVAL_ROUTE
 
 from agent_runtime.mcp_metadata import MCP_ENDPOINT_PATH, mcp_bearer_challenge
 from simurgh_internal_auth import INTERNAL_TOOL_CALL_HEADER, INTERNAL_TOOL_CALL_VALUE, INTERNAL_TOOL_CLIENT_HOST
@@ -31,6 +32,7 @@ PUBLIC_PATHS = {
 }
 DOC_PATHS = {"/docs", "/redoc", "/openapi.json"}
 MACHINE_ENDPOINTS = {
+    ("GET", GCS_SOFTWARE_APPROVAL_ROUTE),
     ("GET", "/api/v1/fleet/configuration"),
     ("GET", "/api/v1/fleet/configuration/object"),
     ("GET", "/api/v1/config/swarm"),

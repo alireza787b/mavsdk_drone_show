@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from api_routes.enrollment_project import project_actor
@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from schemas import (
+    GCSApprovedSoftware,
     GCSConfigApplyResponse,
     GCSConfigResponse,
     GCSConfigSaveResponse,
@@ -67,6 +68,7 @@ from src.project_data.settings_preset import current_gcs_overrides
 from src.security.auth import BROWSER_AUTH_FLAG_DEFAULTS, browser_auth_flag_readback, session_ttl_readback
 from fleet_git_poll import git_status_poll_interval
 from station_software_update import StationSoftwareUpdates, StationUpdatePending
+from src.gcs_api_routes import GCS_SOFTWARE_APPROVAL_ROUTE
 
 _PROCESS_START_MONOTONIC = time.monotonic()
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -999,6 +1001,17 @@ def _build_runtime_status_response(deps: Any) -> RuntimeStatusResponse:
 
 def create_management_router(deps: Any) -> APIRouter:
     router = APIRouter()
+
+    @router.get(GCS_SOFTWARE_APPROVAL_ROUTE, response_model=GCSApprovedSoftware | None, tags=["GCS Management"])
+    def get_software_approval(response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        state_dir = getattr(deps.Params, "GCS_COMMAND_STATE_DIR", None)
+        if not state_dir:
+            return None
+        try:
+            return StationSoftwareUpdates(state_dir, _REPO_ROOT).approval()
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "The confirmed station software is unavailable.") from exc
 
     @router.get("/api/v1/system/gcs-config", response_model=GCSConfigResponse, tags=["GCS Management"])
     def get_gcs_config():

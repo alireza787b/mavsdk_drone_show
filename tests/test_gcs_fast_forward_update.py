@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from api_routes.core import create_core_router
 from running_software import capture_running_software
 from schemas import GCSRunningSoftware
+from src.software_source import repository_identity
 from station_software_update import StationSoftwareUpdates, StationUpdatePending
 
 
@@ -133,3 +134,35 @@ def test_station_approval_survives_restart_and_requires_the_reviewed_worker(tmp_
     assert verified.phase == "verified" and verified.last_verified == after
     reopened.mark_worker_failed(receipt.operation_id)
     assert store.read() == verified
+
+
+@pytest.mark.parametrize("remote", [
+    "https://user:example-only@github.com/Team/MDS.git",
+    "git@github.com:team/mds.git",
+    "ssh://git@github.com:22/team/mds.git",
+])
+def test_approved_repository_identity_excludes_credentials_and_transport(remote):
+    assert repository_identity(remote) == "github.com/team/mds"
+    assert repository_identity("https://github.com/team/mds.git?secret=fixture") is None
+
+
+def test_worker_captures_the_tracking_repository_and_public_health_keeps_it_private(tmp_path):
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+    git("init", "--initial-branch=main")
+    git("-c", "user.name=fixture", "-c", "user.email=fixture@localhost",
+        "commit", "--allow-empty", "-m", "Initial")
+    git("remote", "add", "upstream", "https://example:fixture@github.com/private-demo/mds.git")
+    git("config", "branch.main.remote", "upstream")
+    git("config", "branch.main.merge", "refs/heads/release")
+
+    running = capture_running_software(tmp_path)
+    assert running.repository == "github.com/private-demo/mds"
+    assert running.source_ref == "refs/heads/release"
+    deps = SimpleNamespace(MDS_VERSION="fixture", running_gcs_software=running)
+    app = FastAPI()
+    app.include_router(create_core_router(deps))
+    response = TestClient(app).get("/api/v1/system/health")
+    assert response.json()["running_software"]["commit"] == running.commit
+    assert "private-demo" not in response.text and "refs/heads/release" not in response.text

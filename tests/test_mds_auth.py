@@ -12,6 +12,7 @@ from itsdangerous import TimestampSigner
 
 from api_routes.auth import create_auth_router
 from auth_runtime import MDSAuthMiddleware
+from src.gcs_api_routes import GCS_SOFTWARE_APPROVAL_ROUTE
 from src.security.auth import AuthService, AuthSettings, hash_password, verify_password
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +34,10 @@ def _make_app():
     app = FastAPI()
     app.add_middleware(MDSAuthMiddleware)
     app.include_router(create_auth_router(None))
+
+    @app.get(GCS_SOFTWARE_APPROVAL_ROUTE)
+    async def software_approval():
+        return {"ok": True}
 
     @app.get("/api/protected")
     async def protected_get():
@@ -472,6 +477,7 @@ def test_machine_endpoint_open_until_api_auth_enabled(monkeypatch, tmp_path):
     assert client.post("/api/v1/fleet/heartbeats").status_code == 200
     assert client.post("/api/v1/fleet/node-boot-status").status_code == 200
     assert client.get("/api/v1/origin/bootstrap").status_code == 200
+    assert client.get(GCS_SOFTWARE_APPROVAL_ROUTE).status_code == 200
     assert client.post("/api/sar/mission/mission-1/progress").status_code == 200
 
 
@@ -485,6 +491,7 @@ def test_machine_endpoint_requires_bearer_when_api_auth_enabled(monkeypatch, tmp
     assert client.post("/api/v1/fleet/heartbeats").status_code == 401
     assert client.post("/api/v1/fleet/node-boot-status").status_code == 401
     assert client.get("/api/v1/origin/bootstrap").status_code == 401
+    assert client.get(GCS_SOFTWARE_APPROVAL_ROUTE).status_code == 401
     assert client.post("/api/sar/mission/mission-1/progress").status_code == 401
     response = client.post("/api/v1/fleet/heartbeats", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200
@@ -492,5 +499,6 @@ def test_machine_endpoint_requires_bearer_when_api_auth_enabled(monkeypatch, tmp
     assert response.status_code == 200
     response = client.get("/api/v1/origin/bootstrap", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200
+    assert client.get(GCS_SOFTWARE_APPROVAL_ROUTE, headers={"Authorization": f"Bearer {token}"}).status_code == 200
     response = client.post("/api/sar/mission/mission-1/progress", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200

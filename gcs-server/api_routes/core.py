@@ -35,12 +35,15 @@ _PROCESS_START_MONOTONIC = time.monotonic()
 
 
 def _build_health_check_response(deps: Any) -> HealthCheckResponse:
+    running = getattr(deps, "running_gcs_software", None)
+    if running is not None:
+        running = running.model_copy(update={"repository": None, "source_ref": None})
     return HealthCheckResponse(
         status="ok",
         timestamp=int(time.time() * 1000),
         uptime_seconds=max(0.0, time.monotonic() - _PROCESS_START_MONOTONIC),
         version=deps.MDS_VERSION,
-        running_software=getattr(deps, "running_gcs_software", None),
+        running_software=running,
     )
 
 
