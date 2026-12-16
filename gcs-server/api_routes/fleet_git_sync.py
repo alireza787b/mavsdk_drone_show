@@ -18,6 +18,7 @@ from command_tracker import CommandCompletionAuthority
 from fleet_git_operations import ACTIVE_PHASES, GitOperationStore, GitUpdateStatus, update_phase
 from schemas import FleetGitSyncApplyResponse, SubmitCommandRequest
 from src.enums import Mission
+from src.software_approval import SoftwareApproval
 
 FLEET_OPS_MUTATION_TOKEN_ENV = "MDS_FLEET_OPS_MUTATION_TOKEN"
 
@@ -110,7 +111,9 @@ def create_fleet_git_sync_router(deps, prepare_preview, check_preview) -> APIRou
 
         def prepare():
             preview = prepare_preview(deps, sync_request)
-            return {**preview, **get_journal().create(preview)}
+            status = get_journal().create(preview)
+            preview.pop("software_approval", None)
+            return {**preview, **status}
 
         return await asyncio.to_thread(prepare)
 
@@ -126,9 +129,12 @@ def create_fleet_git_sync_router(deps, prepare_preview, check_preview) -> APIRou
             update_phase(record, phase, message, **details)
             await asyncio.to_thread(store.save, record)
         try:
+            pinned = record.get("software_approval")
+            approval = SoftwareApproval.model_validate(pinned) if pinned else None
             receipt = await submit_tracked_command(
                 deps, SubmitCommandRequest(mission_type=Mission.UPDATE_CODE.value, trigger_time=0,
-                    update_branch=status["target_branch"], target_drone_ids=[t["hw_id"] for t in targets],
+                    update_branch=None if approval else status["target_branch"], software_approval=approval,
+                    target_drone_ids=[t["hw_id"] for t in targets],
                     idempotency_key=f"fleet-git-sync:{status['operation_id']}"),
                 authority=CommandSubmissionAuthority.FLEET_OPS_GIT_SYNC,
             )
@@ -138,8 +144,11 @@ def create_fleet_git_sync_router(deps, prepare_preview, check_preview) -> APIRou
             await save("verifying", "Checking aircraft revisions")
             async def progress(verified):
                 await save("verifying", "Checking aircraft revisions", verified=verified)
-            verified, _ = await deps._verify_sync_targets(targets, expected_branch=status["target_branch"],
-                                                          expected_commit=status["target_commit"], on_verified=progress)
+            verify_options = {"expected_approval": approval} if approval else {}
+            verified, _ = await deps._verify_sync_targets(
+                targets, expected_branch=status["target_branch"], expected_commit=status["target_commit"],
+                on_verified=progress, **verify_options,
+            )
             verified = set(map(str, verified))
             completion = {t["hw_id"]: {"success": t["hw_id"] in verified, "error_message": None if t["hw_id"] in verified
                           else "Could not verify the reviewed revision and clean worktree before the deadline"} for t in targets}

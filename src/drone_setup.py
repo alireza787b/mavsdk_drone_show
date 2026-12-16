@@ -21,6 +21,7 @@ import aiohttp
 from mds_logging import get_logger
 from src.swarm_runtime_state import create_swarm_reentry_context, supersede_swarm_reentry
 from src.action_safety import ACTION_PROCESS_CLEANUP_GRACE_SEC
+from src.software_approval import SoftwareApproval
 from src.action_result_protocol import (
     ACTION_RESULT_FD_ENV,
     TerminalActionResult,
@@ -296,7 +297,8 @@ class DroneSetup:
         }
 
         # Additional validation for UPDATE_CODE mission
-        if self.drone_config.mission == Mission.UPDATE_CODE.value:
+        if (self.drone_config.mission == Mission.UPDATE_CODE.value
+                and not isinstance(getattr(self.drone_config, "software_approval", None), SoftwareApproval)):
             required_attrs['update_branch'] = (str,)
 
         for attr, expected_types in required_attrs.items():
@@ -3045,6 +3047,15 @@ class DroneSetup:
 
     async def _execute_update_code(self, current_time: int = None, earlier_trigger_time: int = None) -> tuple:
         """Handler for Mission.UPDATE_CODE."""
+        approval = getattr(self.drone_config, "software_approval", None)
+        if isinstance(approval, SoftwareApproval):
+            return await self._execute_immediate_script_mission(
+                "Update to approved station software",
+                "actions.py",
+                ["--action=update_code", "--request-json", approval.model_dump_json()],
+                current_time,
+                earlier_trigger_time,
+            )
         branch_name = getattr(self.drone_config, 'update_branch', None)
         if not branch_name:
             logger.error("Branch name not specified for UPDATE_CODE mission.")

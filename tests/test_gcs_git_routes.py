@@ -500,6 +500,79 @@ def _confirmed(preview):
             "confirmation": {"acknowledged_risks": True, "confirmation_token": preview["confirmation_token"]}}
 
 
+def _managed_deps(monkeypatch, tmp_path):
+    from src.software_approval import SoftwareApproval
+    approval = SoftwareApproval(
+        approval_id="11111111-1111-4111-8111-111111111111",
+        repository="github.com/team/mds", source_ref="refs/heads/release",
+        branch="station", commit="b" * 40,
+    )
+    deps = _make_deps(tmp_path)
+    deps.active_station_store = lambda: object()
+    deps.get_all_heartbeats = lambda: {"1": {"timestamp": time.time()}}
+    monkeypatch.setattr(git_routes, "read_station_software_approval", lambda params: approval)
+    deps.git_status_data_all_drones["1"].update(
+        hw_id="1", branch="station", commit=approval.commit, last_check=int(time.time()*1000),
+        remote_url="git@github.com:team/mds.git", commits_behind=1,
+        running_software=dict(repository=approval.repository, branch=approval.branch,
+                              commit=approval.commit, tracked_changes=False),
+    )
+    return deps, approval
+
+
+def test_managed_apply_carries_the_approval_and_ignores_moving_checkout(monkeypatch, tmp_path):
+    deps, approval = _managed_deps(monkeypatch, tmp_path)
+    deps.get_gcs_git_report = lambda: {"branch": "unreviewed", "commit": "c" * 40}
+    submit, _ = _patch_tracked_submission(monkeypatch)
+    client = _fleet_client(deps)
+    preview = client.post("/api/v1/fleet/git-sync/dry-run", json={"hw_ids": ["1"]}).json()
+    assert preview["target_commit"] == approval.commit
+    assert "software_approval" not in preview
+    response = client.post("/api/v1/fleet/git-sync/apply", json=_confirmed(preview))
+    assert response.status_code == 200
+    command = submit.await_args.args[1]
+    assert command.software_approval == approval
+    assert command.update_branch is None
+    assert command.to_drone_payload()["software_approval"]["approval_id"] == str(approval.approval_id)
+    assert deps._verify_sync_targets.await_args.kwargs["expected_approval"] == approval
+
+
+def test_managed_review_expires_when_approval_id_changes(monkeypatch, tmp_path):
+    deps, approval = _managed_deps(monkeypatch, tmp_path)
+    submit, _ = _patch_tracked_submission(monkeypatch)
+    client = _fleet_client(deps)
+    preview = client.post("/api/v1/fleet/git-sync/dry-run", json={}).json()
+    newer = approval.model_copy(update={"approval_id": "22222222-2222-4222-8222-222222222222"})
+    monkeypatch.setattr(git_routes, "read_station_software_approval", lambda params: newer)
+    assert client.post("/api/v1/fleet/git-sync/apply", json=_confirmed(preview)).status_code == 409
+    submit.assert_not_awaited()
+
+
+@pytest.mark.parametrize("change", ["no_approval", "older_installer", "wrong_repository", "undated_report"])
+def test_managed_preview_requires_confirmed_source_and_dated_capability(monkeypatch, tmp_path, change):
+    deps, approval = _managed_deps(monkeypatch, tmp_path)
+    report = deps.git_status_data_all_drones["1"]
+    if change == "no_approval":
+        monkeypatch.setattr(git_routes, "read_station_software_approval", lambda params: None)
+    elif change == "older_installer":
+        report.pop("running_software")
+    elif change == "wrong_repository":
+        report["remote_url"] = "https://github.com/other/software.git"
+    else:
+        report.pop("last_check")
+    client = _fleet_client(deps)
+    preview = client.post("/api/v1/fleet/git-sync/dry-run", json={}).json()
+    assert preview["targets"] == []
+
+
+def test_managed_version_matches_the_running_process_even_behind_upstream(monkeypatch, tmp_path):
+    deps, approval = _managed_deps(monkeypatch, tmp_path)
+    client = _fleet_client(deps)
+    assert client.get("/api/v1/fleet/git-sync").json()["rows"][0]["in_sync_with_gcs"] is True
+    deps.git_status_data_all_drones["1"]["running_software"]["commit"] = "a" * 40
+    assert client.get("/api/v1/fleet/git-sync").json()["rows"][0]["in_sync_with_gcs"] is False
+
+
 def test_preview_excludes_unknown_and_offline_and_preserves_empty_scope(tmp_path):
     deps = _make_deps(tmp_path)
     deps.load_config = lambda: [{"hw_id": str(i), "pos_id": 10 + i, "ip": f"10.0.0.{i}"} for i in (1, 2, 3)]

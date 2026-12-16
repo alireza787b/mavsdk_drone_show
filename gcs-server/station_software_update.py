@@ -18,6 +18,11 @@ class StationUpdatePending(Exception):
     """A previous review is still waiting for its worker or relaunch."""
 
 
+def read_station_software_approval(params, code_root=Path(__file__).resolve().parents[1]):
+    state_dir = getattr(params, "GCS_COMMAND_STATE_DIR", None)
+    return StationSoftwareUpdates(state_dir, code_root).approval() if state_dir else None
+
+
 class StationSoftwareUpdates:
     def __init__(self, state_dir, code_root):
         self.code_root = Path(code_root).resolve()

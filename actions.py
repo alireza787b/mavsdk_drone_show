@@ -71,6 +71,7 @@ from src.action_safety import (
     observe_authoritative_vehicle_state,
 )
 from src.command_contract import GroundTestSafetyAcknowledgement
+from src.software_approval import SoftwareApproval
 from src.drone_config import ConfigLoader
 from src.flight_timeout_utils import calculate_land_disarm_timeout, calculate_rtl_completion_timeout
 from src.drone_api_routes import DRONE_NAVIGATION_HOME_ROUTE, DRONE_STATE_ROUTE
@@ -1293,6 +1294,9 @@ async def _run_reboot_sys(context: ActionExecutionContext, invocation: ActionInv
 
 
 async def _run_update_code(context: ActionExecutionContext, invocation: ActionInvocation) -> bool:
+    if invocation.request_payload is not None:
+        approval = SoftwareApproval.model_validate(invocation.request_payload)
+        return await safe_action(update_code, approval=approval)
     return await safe_action(update_code, invocation.branch)
 
 
@@ -2163,7 +2167,7 @@ async def reboot_system():
     else:
         logger.info("System reboot command executed successfully.")
 
-async def update_code(branch=None):
+async def update_code(branch=None, *, approval: SoftwareApproval | None = None):
     """
     Pulls latest code from a git repository (via tools/update_repo_ssh.sh).
     Optionally checks out a specific branch.
@@ -2176,7 +2180,10 @@ async def update_code(branch=None):
     try:
         script_path = os.path.join('tools', 'update_repo_ssh.sh')
         command = [script_path]
-        if branch:
+        if approval is not None:
+            command.extend(["--branch", approval.branch, "--commit", approval.commit,
+                            "--source-ref", approval.source_ref, "--expected-repository", approval.repository])
+        elif branch:
             command.extend(['--branch', branch])
         logger.info(f"Executing update script: {' '.join(command)}")
 

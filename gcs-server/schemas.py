@@ -28,6 +28,7 @@ from src.control_release_protocol import ControlReleaseResult
 from src.px4_preflight_telemetry import FleetPx4PreflightReport
 from src.enums import CommandOutcome, CommandPhase, CommandStatus
 from src.swarm_trajectory_contract import SwarmTrajectoryPackage
+from src.software_approval import SoftwareApproval as GCSApprovedSoftware
 from command_contract import SubmitCommandRequest as SharedSubmitCommandRequest
 from swarm_height_advisory import HEIGHT_REVIEW_THRESHOLD_M
 from src.telemetry_display import ALTITUDE_STALE_AFTER_MS
@@ -2244,14 +2245,6 @@ class GCSRunningSoftware(BaseModel):
     tracked_changes: Optional[bool] = None
     repository: Optional[str] = None
     source_ref: Optional[str] = None
-
-
-class GCSApprovedSoftware(BaseModel):
-    approval_id: UUID
-    repository: str
-    source_ref: str
-    branch: str
-    commit: str
 
 
 class GCSUpdateReceipt(BaseModel):

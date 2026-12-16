@@ -113,6 +113,7 @@ from src.project_data.native_context import SelectedNativeContext
 from src.constants import NetworkDefaults
 from src.coordinate_utils import latlon_to_ne, get_expected_position_from_trajectory
 from src.command_contract import DroneCommandRequest
+from src.software_source import checkout_state, git_read, repository_identity
 from src.command_admission import (
     AirborneAdmissionStatus,
     evaluate_cached_airborne_admission,
@@ -656,6 +657,7 @@ class DroneGitStatusResponse(BaseModel):
     git_auth_health_status: str = "unknown"
     git_auth_health_summary: str = ""
     git_auth_health_issues: List[str] = Field(default_factory=list)
+    running_software: Optional[Dict[str, Any]] = None
     mavlink_runtime: Optional[DroneManagedMavlinkRuntimeResponse] = None
     smart_swarm_policy: Dict[str, Any] = Field(default_factory=dict)
     connectivity_runtime: Optional[DroneManagedConnectivityRuntimeResponse] = None
@@ -1031,6 +1033,16 @@ class DroneAPIServer:
         self._native_context = context if isinstance(context, SelectedNativeContext) else None
         if self._native_context is not None and context.hw_id != drone_config.hw_id:
             raise ValueError("A peer observation cannot own the local API")
+        self._running_software = None
+        if self._native_context is not None:
+            commit, branch, dirty = checkout_state(BASE_DIR)
+            try:
+                repository = repository_identity(git_read(BASE_DIR, "remote", "get-url", "origin"))
+            except (OSError, subprocess.SubprocessError):
+                repository = None
+            self._running_software = {
+                "repository": repository, "commit": commit, "branch": branch, "tracked_changes": dirty,
+            }
 
         # WebSocket connection management
         self.active_websockets: List[WebSocket] = []
@@ -3271,6 +3283,7 @@ class DroneAPIServer:
                 'git_auth_health_status': git_report.get('git_auth_health_status', 'unknown'),
                 'git_auth_health_summary': git_report.get('git_auth_health_summary', ''),
                 'git_auth_health_issues': git_report.get('git_auth_health_issues', []),
+                'running_software': self._running_software,
                 'mavlink_runtime': build_mavlink_runtime_summary(Path(BASE_DIR)),
                 'smart_swarm_policy': {
                     'leader_loss_strategy': Params.SMART_SWARM_LEADER_LOSS_STRATEGY,

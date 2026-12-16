@@ -283,6 +283,26 @@ Current expectation:
 - loopback-only dashboards are shown as local-only instead of rendering broken
   links
 
+### Exact software review on a database-managed station
+
+Fleet Ops uses the station's last confirmed running software approval for its
+preview and apply operation. The approval identifies the repository, source
+ref, local branch and full commit. An upstream branch advancing during the
+operation does not change the reviewed target.
+
+Verification checks the companion's running-process revision as well as its
+checkout. A checkout change awaiting restart stays unconfirmed. A companion
+behind a newer upstream tip can still match the approved station revision.
+An unavailable approval, incompatible companion installer or different software
+source appears in the existing update progress details.
+
+For maintenance scripts, the existing worker accepts `--branch LOCAL_BRANCH
+--commit FULL_SHA --source-ref refs/heads/SOURCE_BRANCH
+--expected-repository HOST/OWNER/REPOSITORY`. It reads the installed origin and
+verifies its credential-free identity. These options require a full commit.
+Companion boot adoption and automatic local-change repair have separate release
+acceptance checks.
+
 ## 7. Current Support Versus Planned Support
 
 ### Supported now

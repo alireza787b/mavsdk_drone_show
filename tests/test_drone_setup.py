@@ -1336,6 +1336,28 @@ class TestActionMissionHandlerRouting:
         )
 
     @pytest.mark.asyncio
+    async def test_exact_update_handler_preserves_the_structured_approval(self):
+        from src.drone_setup import DroneSetup
+        from src.software_approval import SoftwareApproval
+        approval = SoftwareApproval(
+            approval_id="11111111-1111-4111-8111-111111111111",
+            repository="github.com/team/mds", source_ref="refs/heads/release",
+            branch="station", commit="b" * 40,
+        )
+        config = create_mock_drone_config()
+        config.software_approval = approval
+        params = Mock()
+        params.trigger_sooner_seconds = 4
+        setup = DroneSetup(params, config)
+        with patch.object(setup, "_execute_immediate_script_mission",
+                          AsyncMock(return_value=(True, "started"))) as execute:
+            assert await setup._execute_update_code() == (True, "started")
+        args = execute.await_args.args
+        assert args[1] == "actions.py"
+        assert args[2][:2] == ["--action=update_code", "--request-json"]
+        assert SoftwareApproval.model_validate_json(args[2][2]) == approval
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("follow_value", ["0", "2"])
     async def test_smart_swarm_handler_always_launches_runtime(self, follow_value):
         from src.drone_setup import DroneSetup

@@ -1879,7 +1879,7 @@ perform_git_fetch() {
     local git_url="$1"
     local fetch_args=(fetch --all --prune)
     if [[ -n "${TARGET_COMMIT:-}" ]]; then
-        fetch_args=(fetch --no-tags origin "+refs/heads/$BRANCH_NAME:refs/remotes/origin/$BRANCH_NAME")
+        fetch_args=(fetch --no-tags origin "+$SOURCE_REF:refs/remotes/origin/${SOURCE_REF#refs/heads/}")
     fi
     
     log_info "$component" "Fetching updates from $git_url..."
@@ -1935,8 +1935,18 @@ perform_git_fetch() {
     return 1
 }
 
+check_approved_repository() {
+    python3 -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from src.software_source import repository_identity
+identity = repository_identity(sys.stdin.read().removesuffix("\n"))
+sys.exit(0 if identity is not None and identity == sys.argv[2] else 1)
+' "$MDS_REPO_ROOT" "$2" <<<"$1"
+}
+
 checkout_approved_commit() {
-    local ref="refs/remotes/origin/$BRANCH_NAME"
+    local ref="refs/remotes/origin/${SOURCE_REF#refs/heads/}"
     local status
     status=$(git status --porcelain --untracked-files=normal) || return 1
     if [[ -n "$status" ]]; then
@@ -1961,7 +1971,7 @@ parse_arguments() {
     
     local parsed_options
     TARGET_COMMIT=""
-    if ! parsed_options=$(getopt -n "$0" -o b:hvd --long branch:,commit:,sitl,real,repo-url:,repo-dir:,help,version,debug -- "$@"); then
+    if ! parsed_options=$(getopt -n "$0" -o b:hvd --long branch:,commit:,source-ref:,expected-repository:,sitl,real,repo-url:,repo-dir:,help,version,debug -- "$@"); then
         echo "Error parsing options." >&2
         exit 1
     fi
@@ -1979,6 +1989,14 @@ parse_arguments() {
                     echo "An exact update requires a full Git commit." >&2
                     exit 1
                 fi
+                shift 2
+                ;;
+            --source-ref)
+                SOURCE_REF="$2"
+                shift 2
+                ;;
+            --expected-repository)
+                EXPECTED_REPOSITORY="$2"
                 shift 2
                 ;;
             --sitl)
@@ -2022,8 +2040,15 @@ parse_arguments() {
     
     # Set values with precedence: CLI args > canonical env vars > defaults
     BRANCH_NAME="${branch_name:-${MDS_BRANCH:-$DEFAULT_BRANCH}}"
-    if [[ -n "$TARGET_COMMIT" ]] && ! git check-ref-format "refs/heads/$BRANCH_NAME"; then
-        echo "An exact update requires a valid source branch." >&2
+    if [[ -n "$TARGET_COMMIT" ]]; then
+        SOURCE_REF="${SOURCE_REF:-refs/heads/$BRANCH_NAME}"
+        if [[ "$BRANCH_NAME" == -* || "$SOURCE_REF" != refs/heads/* ]] ||
+            ! git check-ref-format "refs/heads/$BRANCH_NAME" || ! git check-ref-format "$SOURCE_REF"; then
+            echo "An exact update requires valid local and source branches." >&2
+            exit 1
+        fi
+    elif [[ -n "$SOURCE_REF" || -n "$EXPECTED_REPOSITORY" ]]; then
+        echo "Source ref and repository checks require an exact commit." >&2
         exit 1
     fi
     REPO_URL="${repo_url:-${MDS_REPO_URL:-$DEFAULT_SSH_GIT_URL}}"
@@ -2041,6 +2066,8 @@ Usage: $0 [OPTIONS]
 OPTIONS:
     -b, --branch BRANCH     Use specific branch
     --commit COMMIT         Apply a full commit from the installed origin and selected branch
+    --source-ref REF        Use a specific origin refs/heads ref for an exact update
+    --expected-repository  Verify the installed origin identity for an exact update
     --sitl                  Use SITL branch ($SITL_BRANCH)
     --real                  Use production branch ($REAL_BRANCH)
     --repo-url URL          Override repository URL
@@ -2077,6 +2104,8 @@ main() {
     local start_time=$(date +%s)
     local previous_head="${MDS_GIT_SYNC_PREVIOUS_HEAD:-}"
     local TARGET_COMMIT=""
+    local SOURCE_REF=""
+    local EXPECTED_REPOSITORY=""
     
     # Initialize logging
     mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
@@ -2143,6 +2172,10 @@ main() {
     current_remote_url=$(git remote get-url origin 2>/dev/null || echo "")
     if [[ -n "$TARGET_COMMIT" ]]; then
         [[ -n "$current_remote_url" ]] || log_error_and_exit "GIT-EXACT" "The installed origin is unavailable."
+        if [[ -n "$EXPECTED_REPOSITORY" ]]; then
+            check_approved_repository "$current_remote_url" "$EXPECTED_REPOSITORY" ||
+                log_error_and_exit "GIT-EXACT" "The installed origin does not match the approved station repository."
+        fi
         git_url="$current_remote_url"
         configure_git_ssh_auth "$git_url"
     else

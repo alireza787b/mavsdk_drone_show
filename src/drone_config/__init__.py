@@ -243,6 +243,14 @@ class DroneConfig:
         self._state.update_branch = value
 
     @property
+    def software_approval(self):
+        return self._state.software_approval
+
+    @software_approval.setter
+    def software_approval(self, value):
+        self._state.software_approval = value
+
+    @property
     def ground_test_request_file(self) -> Optional[str]:
         return self._state.ground_test_request_file
 

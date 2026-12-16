@@ -64,6 +64,26 @@ class TestDroneCommandEndpoint:
 @pytest.mark.unit
 @pytest.mark.command
 class TestDroneCommandInstallation:
+    def test_exact_approval_is_installed_and_cleared_by_next_command(self):
+        from src.command_contract import DroneCommandRequest
+        from src.software_approval import SoftwareApproval
+        approval = SoftwareApproval(
+            approval_id="11111111-1111-4111-8111-111111111111",
+            repository="github.com/team/mds", source_ref="refs/heads/release",
+            branch="station", commit="b" * 40,
+        )
+        command = DroneCommandRequest(mission_type=Mission.UPDATE_CODE.value, trigger_time=0,
+                                      software_approval=approval)
+        config = create_mock_drone_config()
+        communicator = DroneCommunicator(config, communicator_params(), {})
+        result = communicator.process_command(command.model_dump(mode="json", exclude_none=True))
+        assert result.committed is True
+        assert config.software_approval == approval
+        assert config.update_branch is None
+        result = communicator.process_command({"mission_type": Mission.TEST_LED.value, "trigger_time": 0})
+        assert result.committed is True
+        assert config.software_approval is None
+
     def test_update_code_preserves_runtime_branch(self):
         drone_config = create_mock_drone_config()
         drone_config.update_branch = None

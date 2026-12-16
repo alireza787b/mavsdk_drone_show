@@ -16,6 +16,8 @@ const stateLabels = {
 const blockedReasons = {
   offline: 'Offline', not_online: 'Offline', stale: 'Heartbeat stale', version_unknown: 'Version unknown', gcs_revision_unknown: 'GCS version unknown',
   simulator_image_managed: 'Uses its simulator image',
+  exact_update_unavailable: 'Aircraft installer update needed',
+  repository_mismatch: 'Different software source',
   identity_changed: 'Identity changed', verification_timeout: 'Verification timed out',
   gcs_interrupted: 'Ground station interrupted', update_unconfirmed: 'Update could not be confirmed',
 };

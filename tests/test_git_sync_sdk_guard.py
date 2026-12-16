@@ -183,7 +183,7 @@ def test_real_source_sync_rolls_back_before_sdk_or_service_writes(deployment):
     assert all(line.endswith(' python-check') for line in python.with_name('calls').read_text().splitlines())
 
 
-@pytest.mark.parametrize("case", ["approved", "unavailable", "offline", "local-edit"])
+@pytest.mark.parametrize("case", ["approved", "unavailable", "offline", "local-edit", "different-source-ref"])
 def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployment, case):
     def git(*args):
         return subprocess.check_output(["git", "-C", str(deployment), *args], text=True, stderr=subprocess.PIPE).strip()
@@ -205,6 +205,10 @@ def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployme
     remote = deployment.parent / "origin.git"
     git("clone", "--bare", ".", str(remote))
     git("remote", "add", "origin", str(remote))
+    options = "--branch main"
+    if case == "different-source-ref":
+        git("--git-dir=" + str(remote), "branch", "release", tip)
+        options = "--branch station --source-ref refs/heads/release"
     git("reset", "--hard", before)
     if case == "local-edit":
         revision.write_text("operator edit")
@@ -214,19 +218,34 @@ def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployme
     result = run_shell(deployment, f'''
         LOG_FILE=/dev/null
         cd "$REPO_DIR"
-        parse_arguments --branch main --commit {requested}
+        parse_arguments {options} --commit {requested}
         retry_with_backoff() {{ shift 2; "$@"; }}
         check_git_integrity() {{ exit 93; }}
         clean_reclone_repository() {{ exit 94; }}
         if ! perform_git_fetch {shlex.quote(str(remote))}; then exit 78; fi
         checkout_approved_commit
     ''')
-    if case == "approved":
+    if case in ("approved", "different-source-ref"):
         assert result.returncode == 0, result.stderr
         assert git("rev-parse", "HEAD") == approved
-        assert git("rev-parse", "refs/remotes/origin/main") == tip
+        source = "release" if case == "different-source-ref" else "main"
+        assert git("rev-parse", f"refs/remotes/origin/{source}") == tip
+        assert git("branch", "--show-current") == ("station" if case == "different-source-ref" else "main")
         assert revision.read_text() == "B"
     else:
         assert result.returncode == (78 if case == "offline" else 1), result.stderr
         assert git("rev-parse", "HEAD") == before
         assert revision.read_text() == ("operator edit" if case == "local-edit" else "A")
+
+
+@pytest.mark.parametrize(("remote", "expected"), [
+    ("git@github.com:team/mds.git", 0),
+    ("https://example-only:credential@github.com/Team/MDS.git", 0),
+    ("https://github.com/other/software.git", 1),
+    ("https://github.com/team/mds.git?other=ref", 1),
+])
+def test_exact_sync_checks_the_installed_source_without_disclosing_credentials(deployment, remote, expected):
+    result = run_shell(deployment,
+        f"check_approved_repository {shlex.quote(remote)} github.com/team/mds")
+    assert result.returncode == expected, result.stderr
+    assert "credential" not in result.stdout + result.stderr

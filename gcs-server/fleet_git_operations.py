@@ -119,6 +119,7 @@ class GitOperationStore:
                                         "error_code": r.get("error_code")} for hw, r in preview["results"].items()},
         }
         record = {"status": public, "targets": preview["targets"],
+                  "software_approval": preview.get("software_approval"),
                   "proof": hashlib.sha256(preview["confirmation_token"].encode()).hexdigest()}
         update_phase(record, "review", "Review aircraft")
         with closing(self._connect()) as db:

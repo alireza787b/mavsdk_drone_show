@@ -1,6 +1,7 @@
 """Git status and repo sync routes for the GCS FastAPI app."""
 
 import secrets
+import sqlite3
 import time
 import uuid
 from typing import Any
@@ -25,8 +26,10 @@ from schemas import (
     GitStatusResponse,
     GitStatusSnapshotResponse,
 )
+from station_software_update import read_station_software_approval
 from src.managed_runtime_status import resolve_dashboard_access
 from src.sitl_control_service import SitlControlService
+from src.software_source import repository_identity
 
 GIT_SYNC_SCHEMA = "mds.fleet_git_sync.v1"
 
@@ -48,10 +51,7 @@ def _build_git_status_response(deps: Any) -> GitStatusResponse:
     drones_config = deps.load_config()
     drone_map = {str(drone["hw_id"]): drone for drone in drones_config}
 
-    try:
-        gcs_status = deps.get_gcs_git_report()
-    except Exception:
-        gcs_status = None
+    managed, approval, gcs_status = _software_target(deps)
 
     gcs_branch = (gcs_status or {}).get("branch")
     transformed_git_status = {}
@@ -67,7 +67,9 @@ def _build_git_status_response(deps: Any) -> GitStatusResponse:
     for hw_id, raw_data in reports.items():
         drone_info = drone_map.get(hw_id, {})
         raw_data = raw_data or {}
-        mapped_status, in_sync_with_gcs = _git_row_status(raw_data, gcs_status, age_limit)
+        mapped_status, in_sync_with_gcs = _git_row_status(
+            raw_data, gcs_status, age_limit, managed=managed, approval=approval,
+        )
         commit_hash = raw_data.get("commit") or "unknown"
         reviewable = reviewable_hw_ids is None or hw_id in reviewable_hw_ids
         if (reviewable and in_sync_with_gcs and gcs_branch
@@ -320,13 +322,25 @@ def _presence_for_hw_id(deps: Any, hw_id: str, heartbeats: dict[str, dict[str, A
             "last_seen_ms": received, "age_seconds": round(age, 1)}
 
 
-def _git_row_status(raw_data: dict[str, Any], gcs_status: dict[str, Any] | None, max_age: float | None) -> tuple[GitStatus, bool]:
+def _git_row_status(raw_data: dict[str, Any], gcs_status: dict[str, Any] | None, max_age: float | None,
+                    *, managed=False, approval=None) -> tuple[GitStatus, bool]:
     """Compare reported revisions independently of the two checkout branch names."""
     # An online heartbeat cannot refresh an older repository observation.
     last_check = _safe_int(raw_data.get("last_check"))
     if max_age is None or (last_check and time.time() - last_check / 1000 > max_age):
         return GitStatus.UNKNOWN, False
     raw_status = raw_data.get("status")
+    if managed:
+        if not last_check or last_check > now_ms():
+            return GitStatus.UNKNOWN, False
+        running = raw_data.get("running_software")
+        if not approval or not isinstance(running, dict) or not running.get("commit"):
+            return GitStatus.UNKNOWN, False
+        if raw_status == "dirty" or raw_data.get("uncommitted_changes"):
+            return GitStatus.DIRTY, False
+        if raw_status != "clean":
+            return GitStatus.UNKNOWN, False
+        return GitStatus.SYNCED, approval.matches_running_report(raw_data)
     ahead = tracking_count(raw_data, "commits_ahead")
     behind = tracking_count(raw_data, "commits_behind")
     commit = raw_data.get("commit")
@@ -369,10 +383,7 @@ def _maintenance_drift(mavlink, connectivity, sync, *, sitl=False) -> bool:
 
 def _build_fleet_git_sync_table(deps: Any) -> dict[str, Any]:
     drones_config = deps.load_config()
-    try:
-        gcs_status = deps.get_gcs_git_report()
-    except Exception:
-        gcs_status = None
+    managed, approval, gcs_status = _software_target(deps)
     heartbeats = _safe_heartbeats(deps)
     rows = []
     with deps.data_lock_git_status:
@@ -380,7 +391,9 @@ def _build_fleet_git_sync_table(deps: Any) -> dict[str, Any]:
     for drone in drones_config:
         hw_id = str(drone.get("hw_id"))
         raw_data = git_snapshot.get(hw_id, {}) or {}
-        status, in_sync = _git_row_status(raw_data, gcs_status, deps.background_services.git_report_max_age)
+        status, in_sync = _git_row_status(
+            raw_data, gcs_status, deps.background_services.git_report_max_age, managed=managed, approval=approval,
+        )
         presence = _presence_for_hw_id(deps, hw_id, heartbeats)
         rows.append(
             {
@@ -417,12 +430,19 @@ def _configured_git_targets(deps: Any) -> dict[str, dict]:
     return indexed
 
 
-def _target_revision(deps: Any) -> tuple[str, str]:
+def _software_target(deps: Any):
+    active_store = getattr(deps, "active_station_store", None)
+    if active_store is not None and active_store() is not None:
+        try:
+            approval = read_station_software_approval(deps.Params)
+        except (OSError, sqlite3.Error, ValueError):
+            approval = None
+        return True, approval, {"branch": approval.branch, "commit": approval.commit} if approval else None
     try:
-        gcs = deps.get_gcs_git_report() or {}
+        gcs = deps.get_gcs_git_report()
     except Exception:
-        gcs = {}
-    return str(gcs.get("branch") or ""), str(gcs.get("commit") or "")
+        gcs = None
+    return False, None, gcs
 
 
 def _image_managed_simulators(deps: Any) -> set[str]:
@@ -433,7 +453,7 @@ def _image_managed_simulators(deps: Any) -> set[str]:
             if instance.state == "running" and instance.hw_id and instance.git_sync_enabled is False}
 
 
-def _target_evidence(deps: Any, targets, branch: str, commit: str) -> dict:
+def _target_evidence(deps: Any, targets, branch: str, commit: str, *, managed=False, approval=None) -> dict:
     with deps.data_lock_git_status:
         software = {str(hw): report for hw, report in deps.git_status_data_all_drones.items()}
     heartbeats = _safe_heartbeats(deps)
@@ -450,14 +470,21 @@ def _target_evidence(deps: Any, targets, branch: str, commit: str) -> dict:
             error_code = "simulator_image_managed"
         elif not branch or branch == "unknown" or not commits_match(commit, commit):
             error_code = "gcs_revision_unknown"
-        elif (_git_row_status(report, {"commit": commit}, deps.background_services.git_report_max_age)[0] == GitStatus.UNKNOWN
-                or report.get("error")
-                or str(report.get("hw_id", hw)) != hw):
+        elif managed and report.get("running_software") is None:
+            error_code = "exact_update_unavailable"
+        elif (_git_row_status(report, {"commit": commit}, deps.background_services.git_report_max_age,
+                              managed=managed, approval=approval)[0] == GitStatus.UNKNOWN
+                or report.get("error") or str(report.get("hw_id", hw)) != hw
+                or (managed and str(report.get("hw_id") or "") != hw)):
             error_code = "version_unknown"
+        elif approval and repository_identity(str(report.get("remote_url") or "")) != approval.repository:
+            error_code = "repository_mismatch"
         results[hw] = {**target, "presence": presence, "ok": error_code is None, "error_code": error_code}
         if error_code:
             results[hw]["error"] = {"offline": "Aircraft offline", "version_unknown": "Version unavailable",
                                     "simulator_image_managed": "Use SITL Control to replace the simulator image",
+                                    "exact_update_unavailable": "Aircraft needs a compatible software installer",
+                                    "repository_mismatch": "Aircraft uses a different software source",
                                     "gcs_revision_unknown": "GCS version unavailable"}[error_code]
         else:
             results[hw].update(planned_command="UPDATE_CODE", target_branch=branch, target_commit=commit, warnings=[])
@@ -481,11 +508,14 @@ def _build_git_sync_dry_run(deps: Any, request_payload: FleetGitSyncDryRunReques
     else:
         targets = list(by_hw.values())
 
-    branch, commit = _target_revision(deps)
-    results = _target_evidence(deps, targets, branch, commit)
+    managed, approval, gcs = _software_target(deps)
+    branch = str((gcs or {}).get("branch") or "")
+    commit = str((gcs or {}).get("commit") or "")
+    results = _target_evidence(deps, targets, branch, commit, managed=managed, approval=approval)
     operation_id = f"git-sync-{uuid.uuid4().hex}"
     return {"schema": GIT_SYNC_SCHEMA, "job_id": operation_id, "kind": "git-sync-dry-run",
             "target_branch": branch, "target_commit": commit, "results": results,
+            "software_approval": approval.model_dump(mode="json") if approval else None,
             "targets": [target for target in targets if results[target["hw_id"]]["ok"]],
             "created_at": now_ms(), "applied": False, "confirmation_token": secrets.token_urlsafe(32)}
 
@@ -495,13 +525,19 @@ def _check_review(deps, record):
     status, targets = record["status"], record["targets"]
     if not targets:
         raise HTTPException(409, "No eligible aircraft in this preview")
-    branch, commit = _target_revision(deps)
-    if (branch, commit) != (status["target_branch"], status["target_commit"]):
+    managed, approval, gcs = _software_target(deps)
+    branch = str((gcs or {}).get("branch") or "")
+    commit = str((gcs or {}).get("commit") or "")
+    if ((branch, commit) != (status["target_branch"], status["target_commit"])
+            or (approval.model_dump(mode="json") if approval else None) != record.get("software_approval")
+            or (managed and approval is None)):
         raise HTTPException(409, "GCS revision changed. Review aircraft again.")
     current = _configured_git_targets(deps)
     if any(current.get(t["hw_id"]) != t for t in targets):
         raise HTTPException(409, "Aircraft identity or endpoint changed. Review aircraft again.")
-    if not all(row["ok"] for row in _target_evidence(deps, targets, branch, commit).values()):
+    if not all(row["ok"] for row in _target_evidence(
+        deps, targets, branch, commit, managed=managed, approval=approval,
+    ).values()):
         raise HTTPException(409, "Aircraft presence or version changed. Review aircraft again.")
 
 

@@ -67,7 +67,7 @@ from src.ulog_proxy_policy import drone_ulog_proxy_timeout_readback
 from src.project_data.settings_preset import current_gcs_overrides
 from src.security.auth import BROWSER_AUTH_FLAG_DEFAULTS, browser_auth_flag_readback, session_ttl_readback
 from fleet_git_poll import git_status_poll_interval
-from station_software_update import StationSoftwareUpdates, StationUpdatePending
+from station_software_update import StationSoftwareUpdates, StationUpdatePending, read_station_software_approval
 from src.gcs_api_routes import GCS_SOFTWARE_APPROVAL_ROUTE
 
 _PROCESS_START_MONOTONIC = time.monotonic()
@@ -1005,11 +1005,8 @@ def create_management_router(deps: Any) -> APIRouter:
     @router.get(GCS_SOFTWARE_APPROVAL_ROUTE, response_model=GCSApprovedSoftware | None, tags=["GCS Management"])
     def get_software_approval(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        state_dir = getattr(deps.Params, "GCS_COMMAND_STATE_DIR", None)
-        if not state_dir:
-            return None
         try:
-            return StationSoftwareUpdates(state_dir, _REPO_ROOT).approval()
+            return read_station_software_approval(deps.Params, _REPO_ROOT)
         except (OSError, sqlite3.Error, ValueError) as exc:
             raise HTTPException(503, "The confirmed station software is unavailable.") from exc
 

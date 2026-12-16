@@ -11,6 +11,7 @@ including telemetry, mission state, and sensor data.
 import logging
 import math
 from typing import Dict, Any, Optional
+from src.software_approval import SoftwareApproval
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,7 @@ class DroneState:
         self.runtime_takeoff_altitude: Optional[float] = None  # Runtime override for takeoff command
         self.takeoff_mode: Optional[str] = None  # Command-owned; never a saved flight preference
         self.update_branch: Optional[str] = None
+        self.software_approval: Optional[SoftwareApproval] = None
         self.ground_test_request_file: Optional[str] = None
         self.quickscout_mission_id: Optional[str] = None
         self.quickscout_waypoints_file: Optional[str] = None

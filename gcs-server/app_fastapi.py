@@ -1118,6 +1118,8 @@ def _is_git_sync_verified(
     expected_branch: str,
     expected_commit: str,
     expected_hw_id: str,
+    *,
+    expected_approval=None,
 ) -> bool:
     """Check whether a drone repo actually converged to the expected revision."""
     if not git_status or git_status.get('error'):
@@ -1128,6 +1130,9 @@ def _is_git_sync_verified(
     # reports the exact hardware identity that was targeted.
     if str(git_status.get('hw_id') or '').strip() != str(expected_hw_id).strip():
         return False
+
+    if expected_approval is not None:
+        return expected_approval.matches_running_report(git_status)
 
     if git_status.get('branch') != expected_branch:
         return False
@@ -1150,7 +1155,7 @@ async def _verify_sync_targets(
     expected_commit: str,
     timeout_sec: Optional[float] = None,
     poll_interval_sec: float = _SYNC_VERIFY_POLL_SEC,
-    *, on_verified=None,
+    *, on_verified=None, expected_approval=None,
 ) -> tuple[List[str], List[str]]:
     """Poll targeted drones until their repos actually match the expected revision."""
     if not target_drones:
@@ -1178,7 +1183,7 @@ async def _verify_sync_targets(
             previous = git_status_data_all_drones.get(hw_id, {})
             if (previous.get("last_check") or 0) <= started:
                 git_status_data_all_drones[hw_id] = report
-        if _is_git_sync_verified(report, expected_branch, expected_commit, hw_id):
+        if _is_git_sync_verified(report, expected_branch, expected_commit, hw_id, expected_approval=expected_approval):
             pending.pop(hw_id, None)
             verified_hw_ids.add(hw_id)
             newly_verified.append(hw_id)

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from src.enums import Mission, resolve_executable_mission
 from src.smart_swarm_contract import SmartSwarmSession
+from src.software_approval import SoftwareApproval
 from src.swarm_trajectory_contract import SwarmTrajectoryPackage
 
 
@@ -320,6 +321,7 @@ class CommandPayloadRequest(BaseModel):
         min_length=1,
         description="Git branch requested for UPDATE_CODE",
     )
+    software_approval: Optional[SoftwareApproval] = None
     ground_test_safety: Optional[GroundTestSafetyAcknowledgement] = Field(
         None,
         description="Required physical-safety acknowledgement for Mission.TEST",
@@ -358,6 +360,10 @@ class CommandPayloadRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_mission_payload(self) -> "CommandPayloadRequest":
+        if self.software_approval is not None and (
+            self.mission_type != Mission.UPDATE_CODE.value or self.update_branch is not None
+        ):
+            raise ValueError("software_approval requires UPDATE_CODE with no branch-tip override")
         if self.accept_swarm_readiness_advisories is not None and self.mission_type != Mission.SMART_SWARM.value:
             raise ValueError("accept_swarm_readiness_advisories is only valid for SMART_SWARM")
         if self.takeoff_mode is not None and self.mission_type != Mission.TAKE_OFF.value:

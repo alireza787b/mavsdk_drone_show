@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functions.data_utils import safe_float, safe_get, safe_int
 from mds_logging import get_logger
 from src.command_contract import GroundTestSafetyAcknowledgement, PrecisionMoveRequest
+from src.software_approval import SoftwareApproval
 from src.command_installation import (
     CommandInstallationRejected,
     CommandInstallationResult,
@@ -520,6 +521,7 @@ class DroneCommunicator:
                 ("runtime_takeoff_altitude", None),
                 ("takeoff_mode", None),
                 ("update_branch", None),
+                ("software_approval", None),
                 ("ground_test_request_file", None),
                 ("quickscout_mission_id", None),
                 ("quickscout_waypoints_file", None),
@@ -623,6 +625,9 @@ class DroneCommunicator:
                 updates.append(("precision_move_request_file", str(target)))
             elif mission == Mission.UPDATE_CODE.value:
                 updates.append(("update_branch", command_data.get("update_branch")))
+                approval = command_data.get("software_approval")
+                if approval is not None:
+                    updates.append(("software_approval", SoftwareApproval.model_validate(approval)))
             elif mission == Mission.TEST.value:
                 acknowledgement = GroundTestSafetyAcknowledgement.model_validate(
                     command_data.get("ground_test_safety")

@@ -46,6 +46,22 @@ import actions  # noqa: E402
 from src.action_runners.coordinated_takeoff import CoordinatedTakeoffGate
 
 
+@pytest.mark.asyncio
+async def test_update_runner_preserves_exact_station_approval(monkeypatch):
+    from unittest.mock import AsyncMock
+    from src.software_approval import SoftwareApproval
+    approval = SoftwareApproval(
+        approval_id="11111111-1111-4111-8111-111111111111",
+        repository="github.com/team/mds", source_ref="refs/heads/release",
+        branch="station", commit="b" * 40,
+    )
+    update = AsyncMock(return_value=True)
+    monkeypatch.setattr(actions, "update_code", update)
+    invocation = actions.ActionInvocation(action="update_code", request_payload=approval.model_dump(mode="json"))
+    assert await actions._run_update_code(None, invocation) is True
+    update.assert_awaited_once_with(approval=approval)
+
+
 def _coordinated_action_fixture(mocker):
     ground = _vehicle_state(armed=True)
     airborne = _vehicle_state(armed=True, landed_state="IN_AIR", relative_altitude_m=10)
