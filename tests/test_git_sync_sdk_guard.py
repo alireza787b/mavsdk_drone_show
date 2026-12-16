@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 
 import pytest
 
@@ -291,3 +292,49 @@ def test_managed_startup_keeps_the_station_pin_across_updater_reentry(deployment
     else:
         assert not saved.exists()
         assert ("manual" if outcome == "manual" else "station_pending") in result.stdout
+
+
+def test_native_updater_reexec_retains_all_exact_source_arguments(deployment):
+    import json
+
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(deployment), *args],
+                                       text=True, stderr=subprocess.PIPE).strip()
+
+    git('init', '-b', 'main')
+    git('config', 'user.name', 'Updater fixture')
+    git('config', 'user.email', 'fixture@example.invalid')
+    updater = deployment / 'tools/update_repo_ssh.sh'
+    updater.write_text('# previous updater\n')
+    git('add', '.')
+    git('commit', '-m', 'Previous updater')
+    previous = git('rev-parse', 'HEAD')
+    updater.write_text('''#!/bin/bash
+exec "$MDS_TEST_PYTHON" -c '
+import json, os, sys
+print(json.dumps(dict(arguments=sys.argv[1:], count=os.environ["MDS_GIT_SYNC_REEXEC_COUNT"],
+                      previous=os.environ["MDS_GIT_SYNC_PREVIOUS_HEAD"])))
+' "$@"
+''')
+    git('add', '.')
+    git('commit', '-m', 'Replacement updater')
+    target = git('rev-parse', 'HEAD')
+    reader = deployment.parent / 'read-station'
+    reader.write_text("#!/bin/sh\nprintf '%s\\n' " + shlex.quote(
+        f'approved\nstation\n{target}\nrefs/heads/release\ngithub.com/team/mds') + '\n')
+    reader.chmod(0o755)
+    result = run_shell(deployment, f'''
+        LOG_FILE=/dev/null
+        load_runtime_env_files() {{ :; }}; refresh_derived_runtime_paths() {{ :; }}
+        configure_git_ssh_auth() {{ exit 92; }}; acquire_lock() {{ :; }}
+        resolve_sdk_sync_python() {{ printf '%s' {shlex.quote(str(reader))}; }}
+        report_git_sync_phase() {{ :; }}
+        set_led_status() {{ maybe_reexec_updated_sync_script {previous} {target}; exit 91; }}
+        cleanup_on_exit() {{ :; }}
+        main --station-approved
+    ''', MDS_TEST_PYTHON=sys.executable)
+    assert result.returncode == 0, result.stderr
+    record = json.loads(result.stdout)
+    assert record == dict(count='1', previous=previous, arguments=[
+        '--branch', 'station', '--commit', target, '--source-ref', 'refs/heads/release',
+        '--expected-repository', 'github.com/team/mds', '--repo-dir', str(deployment)])
