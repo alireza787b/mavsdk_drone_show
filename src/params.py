@@ -6,7 +6,7 @@ from pathlib import Path
 
 from mds_logging import get_logger
 from src.settings.deployment_profile import load_deployment_profile
-from src.settings.env_registry import shipped_setting
+from src.settings.env_registry import coerce_value, shipped_setting
 from src.settings.runtime import preload_local_env, resolve_runtime_mode
 from src.mission_timing import resolve_show_preparation_seconds
 from src.drone_api_routes import (
@@ -58,6 +58,15 @@ def _safe_float(value: str, default: float) -> float:
 def _registered_env_number(name, parse):
     default = shipped_setting(name).default
     return parse(os.environ.get(name, default), default)
+
+
+def _registered_env_value(name):
+    entry = shipped_setting(name)
+    try:
+        return coerce_value(entry, os.environ.get(name, entry.default))
+    except ValueError:
+        logger.warning("Invalid setting %s; using the release default", name)
+        return coerce_value(entry, entry.default)
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -259,8 +268,8 @@ class Params:
     SMART_SWARM_STREAM_BACKOFF_MAX_SEC = 2.0
     SMART_SWARM_STREAM_PREDICT_GRACE_SEC = 2.5
     SMART_SWARM_USE_LOCAL_NED_WHEN_VALID = False
-    SMART_SWARM_POSITION_GAIN = 0.5
-    SMART_SWARM_KV = 0.35
+    SMART_SWARM_POSITION_GAIN = float(_registered_env_value('MDS_SMART_SWARM_POSITION_GAIN'))
+    SMART_SWARM_KV = float(_registered_env_value('MDS_SMART_SWARM_VELOCITY_GAIN'))
     SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD = 1.0
     SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S = _positive_env_float(
         'MDS_SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S', 5.0)

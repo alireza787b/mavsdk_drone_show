@@ -57,6 +57,30 @@ def _seed(service):
     return active, empty, old, private
 
 
+@pytest.mark.parametrize('entries', [{}, {'MDS_SMART_SWARM_POSITION_GAIN': 0.8, 'MDS_SMART_SWARM_VELOCITY_GAIN': 0}])
+def test_follower_gain_preset_transfers_without_materializing_inherited_values(tmp_path, service_factory, entries):
+    from src.project_data.settings_preset import empty_settings_preset, preset_settings
+    source = service_factory('source')
+    source.catalog.create_project('Gain transfer', project_id='gain-project')
+    source.save_configuration('gain-project', FLEET, [{'hw_id': 1}], ORIGIN,
+                              expected_revision=None, actor='operator')
+    selected = workspace.choose_workspace(source, 'gain-project',
+        expected_tag=workspace.read_workspace(source.catalog)['etag'], candidate_etag=None, actor='operator')
+    saved = source.save_resource('gain-project', 'settings-preset',
+        {**empty_settings_preset(), 'entries': entries}, expected_revision=None, actor='operator',
+        expected_workspace_generation=selected['generation'])
+    archive = tmp_path / 'project.zip'
+    bundles.export_project(source, 'gain-project', archive)
+    destination = service_factory('destination')
+    imported = bundles.import_project(destination, archive, actor='operator')
+    restored = destination.get_resource(imported['project']['project_id'], 'settings-preset')
+    assert restored['payload']['data'] == saved['payload']['data']
+    assert set(restored['payload']['data']['entries']) == set(entries)
+    metadata = {entry['name']: entry for entry in preset_settings()}
+    assert float(metadata['MDS_SMART_SWARM_POSITION_GAIN']['default']) == 0.5
+    assert float(metadata['MDS_SMART_SWARM_VELOCITY_GAIN']['default']) == 0.35
+
+
 def _manifest(service, *, data=b"artifact"):
     checksum = hashlib.sha256(data).hexdigest()
     payload = {"schema_version": 1,

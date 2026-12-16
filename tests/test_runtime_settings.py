@@ -13,6 +13,18 @@ from src.settings.identity import resolve_hw_id_info
 from src.settings.runtime import resolve_runtime_mode
 
 
+@pytest.mark.parametrize('position,velocity,expected', [
+    ('0.8', '0.2', (0.8, 0.2)), ('0', '0', (0, 0)),
+    ('nan', 'inf', (0.5, 0.35)), ('-1', 'invalid', (0.5, 0.35)),
+])
+def test_follower_gains_read_validated_registry_values(monkeypatch, tmp_path, position, velocity, expected):
+    monkeypatch.setenv('MDS_LOCAL_ENV_FILE', str(tmp_path / 'absent.env'))
+    monkeypatch.setenv('MDS_SMART_SWARM_POSITION_GAIN', position)
+    monkeypatch.setenv('MDS_SMART_SWARM_VELOCITY_GAIN', velocity)
+    params = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'src/params.py'))['Params']
+    assert (params.SMART_SWARM_POSITION_GAIN, params.SMART_SWARM_KV) == expected
+
+
 @pytest.mark.parametrize('value,expected', [('12.5', 12.5), ('0', 10), ('nan', 10), ('inf', 10), ('invalid', 10)])
 def test_show_preparation_setting_does_not_change_other_timing_contracts(monkeypatch, tmp_path, value, expected):
     monkeypatch.setenv('MDS_LOCAL_ENV_FILE', str(tmp_path / 'absent.env'))

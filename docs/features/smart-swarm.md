@@ -9,6 +9,26 @@ in-flight request boundary, see [Pilot authority and recovery verification](../g
 
 ## Overview
 
+### Follower gain settings
+
+**Settings → Project preset → Aircraft preferences** includes a **Smart Swarm**
+group. Position
+correction gain (`MDS_SMART_SWARM_POSITION_GAIN`, default 0.5 1/s) controls the
+softened position-error correction. Velocity correction gain
+(`MDS_SMART_SWARM_VELOCITY_GAIN`, default 0.35) weights leader-minus-follower
+velocity error; leader feedforward is separate. Both accept finite non-negative
+numbers, including zero to disable the corresponding feedback term.
+
+Save, compare and transfer these values using the existing project settings
+workflow. Review/apply them to the intended aircraft and restart its companion
+through the existing maintenance workflow. Saved values and running values stay
+separate until that restart. This is not live in-flight tuning. Leaving a value
+inherited, including in an older backup, retains the release default. The Python
+attributes `SMART_SWARM_POSITION_GAIN` and `SMART_SWARM_KV` remain compatible;
+their defaults now come from the registry rather than duplicate Python literals.
+
+### Formation workflow
+
 Design and Operate expose a compact graphical **Formation** strip: **Edit layout**
 opens the editable saved layout or existing draft; **Capture positions** previews
 settled aircraft spacing. These setup workflows share one draft and never silently

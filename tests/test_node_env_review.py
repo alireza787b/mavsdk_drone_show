@@ -21,6 +21,34 @@ SIZE = "MDS_LOG_MAX_SIZE_MB"
 ONLINE_DOCS = "MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED"
 
 
+def test_follower_gains_review_save_and_running_readback(companion):
+    client, path, _, running = companion
+    keys = ('MDS_SMART_SWARM_POSITION_GAIN', 'MDS_SMART_SWARM_VELOCITY_GAIN')
+    running['params'] = SimpleNamespace(SMART_SWARM_POSITION_GAIN=0.5, SMART_SWARM_KV=0.35)
+    request = review(client, **dict(zip(keys, (0.8, 0))))
+    preview = client.patch(DRONE_ENV_ROUTE, json=dict(request, dry_run=True))
+    assert preview.status_code == 200 and not path.exists()
+    assert preview.json()['restart_required']
+    assert client.patch(DRONE_ENV_ROUTE, json=request).status_code == 200
+    entries = {item['name']: item for item in client.get(DRONE_ENV_ROUTE).json()['values']}
+    assert [float(entries[key]['value']) for key in keys] == [0.8, 0]
+    assert [float(entries[key]['effective_value']) for key in keys] == [0.5, 0.35]
+    env = {key: value for key, value in os.environ.items() if not key.startswith('MDS_')}
+    env.update(MDS_LOCAL_ENV_FILE=str(path), MDS_MODE='sitl', MDS_LOG_DIR=str(path.parent / 'logs'))
+    result = subprocess.run([sys.executable, '-c',
+        'import json; from src.params import Params; print(json.dumps([Params.SMART_SWARM_POSITION_GAIN, Params.SMART_SWARM_KV]))'],
+        env=env, capture_output=True, text=True, check=True, timeout=20)
+    assert json.loads(result.stdout) == [0.8, 0]
+    running['params'] = SimpleNamespace(SMART_SWARM_POSITION_GAIN=0.8, SMART_SWARM_KV=0)
+    entries = {item['name']: item for item in client.get(DRONE_ENV_ROUTE).json()['values']}
+    assert [float(entries[key]['effective_value']) for key in keys] == [0.8, 0]
+    before = path.read_bytes()
+    for bad in (-1, 'nan', 'inf', True):
+        req = review(client, **{keys[0]: bad})
+        assert client.patch(DRONE_ENV_ROUTE, json=req).status_code == 422
+        assert path.read_bytes() == before
+
+
 @pytest.fixture
 def companion(tmp_path, monkeypatch):
     reset_preloaded_local_env_state()

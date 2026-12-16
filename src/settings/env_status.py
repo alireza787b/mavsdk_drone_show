@@ -174,6 +174,13 @@ def build_node_env_response(*, running_hw_id=None, running_params=None, include_
             })
         for entry in entries:
             value = effective.get(entry["name"])
+            if value is None and running_params is not None and entry["params_attribute"] and not entry["secret"]:
+                raw = getattr(running_params, entry["params_attribute"], None)
+                if type(raw) in (str, bool, int, float):
+                    try:
+                        value = coerce_value(registry.require(entry["name"]), raw)
+                    except ValueError:
+                        pass
             if value is not None and not entry["secret"]:
                 entry.update(effective_value=value, effective_source="running_companion")
 
