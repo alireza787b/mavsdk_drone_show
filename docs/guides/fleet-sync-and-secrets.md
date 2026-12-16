@@ -290,6 +290,11 @@ preview and apply operation. The approval identifies the repository, source
 ref, local branch and full commit. An upstream branch advancing during the
 operation does not change the reviewed target.
 
+A fresh station records its initial clean running version when startup
+completes. This requires a full commit and a known repository, branch and
+tracking ref. Incomplete or locally modified startup sources remain unapproved.
+Existing update/recovery receipts are preserved across ordinary restarts.
+
 Verification checks the companion's running-process revision as well as its
 checkout. A checkout change awaiting restart stays unconfirmed. A companion
 behind a newer upstream tip can still match the approved station revision.

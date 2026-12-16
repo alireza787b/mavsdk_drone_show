@@ -61,14 +61,19 @@ class StationSoftwareUpdates:
 
     def approval(self):
         receipt = self.read()
-        running = receipt.last_verified if receipt else None
-        if (not running or running.tracked_changes is not False
-                or not running.repository or not running.source_ref or not running.branch or not running.commit):
+        return self._approval(receipt.last_verified if receipt else None)
+
+    @staticmethod
+    def _approval(running):
+        if not running or running.tracked_changes is not False:
             return None
-        return GCSApprovedSoftware(
-            approval_id=running.launch_id, repository=running.repository, source_ref=running.source_ref,
-            branch=running.branch, commit=running.commit,
-        )
+        try:
+            return GCSApprovedSoftware(
+                approval_id=running.launch_id, repository=running.repository, source_ref=running.source_ref,
+                branch=running.branch, commit=running.commit,
+            )
+        except ValueError:
+            return None
 
     def begin(self, before: GCSRunningSoftware, target_commit: str):
         with self._write() as db:
@@ -82,7 +87,19 @@ class StationSoftwareUpdates:
 
     def observe_startup(self, running: GCSRunningSoftware):
         current = self.read()
-        if (not current or current.phase not in {"pending", "restore_pending"}
+        if current is None:
+            if self._approval(running) is None:
+                return None
+            with self._write() as db:
+                # Another worker may have recorded startup or begun an update meanwhile.
+                latest = self._read(db)
+                if latest is not None:
+                    return latest
+                return self._save(db, GCSUpdateReceipt(
+                    operation_id=uuid4(), phase="verified", previous=running,
+                    target_commit=running.commit, last_verified=running,
+                ))
+        if (current.phase not in {"pending", "restore_pending"}
                 or running.launch_id == current.previous.launch_id):
             return current
         with self._write() as db:

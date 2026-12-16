@@ -136,6 +136,35 @@ def test_station_approval_survives_restart_and_requires_the_reviewed_worker(tmp_
     assert store.read() == verified
 
 
+def test_fresh_station_records_its_first_clean_running_version(tmp_path):
+    running = GCSRunningSoftware(launch_id=uuid4(), commit='a' * 40, branch='main',
+        repository='github.com/team/mds', source_ref='refs/heads/main', tracked_changes=False)
+    store = StationSoftwareUpdates(tmp_path, '/station')
+    assert store.approval() is None
+    receipt = store.observe_startup(running)
+    assert receipt.phase == 'verified' and receipt.last_verified == running
+    approval = StationSoftwareUpdates(tmp_path, '/station').approval()
+    assert approval.commit == running.commit and approval.approval_id == running.launch_id
+    assert approval.repository == running.repository and approval.source_ref == running.source_ref
+    # Routine restarts do not create a new approval or overwrite update history.
+    later_worker = running.model_copy(update={'launch_id': uuid4()})
+    assert store.observe_startup(later_worker) == receipt
+    pending = store.begin(later_worker, 'b' * 40)
+    assert store.observe_startup(later_worker) == pending
+
+
+@pytest.mark.parametrize('change', [
+    {'tracked_changes': True}, {'tracked_changes': None}, {'repository': None},
+    {'source_ref': None}, {'branch': None}, {'commit': None}, {'commit': 'not-a-commit'},
+])
+def test_fresh_station_does_not_approve_incomplete_or_dirty_startup(tmp_path, change):
+    running = GCSRunningSoftware(launch_id=uuid4(), commit='a' * 40, branch='main',
+        repository='github.com/team/mds', source_ref='refs/heads/main', tracked_changes=False)
+    store = StationSoftwareUpdates(tmp_path, '/station')
+    assert store.observe_startup(running.model_copy(update=change)) is None
+    assert store.approval() is None and not store.path.exists()
+
+
 @pytest.mark.parametrize("remote", [
     "https://user:example-only@github.com/Team/MDS.git",
     "git@github.com:team/mds.git",
@@ -160,6 +189,9 @@ def test_worker_captures_the_tracking_repository_and_public_health_keeps_it_priv
     running = capture_running_software(tmp_path)
     assert running.repository == "github.com/private-demo/mds"
     assert running.source_ref == "refs/heads/release"
+    store = StationSoftwareUpdates(tmp_path / 'state', tmp_path)
+    assert store.observe_startup(running).last_verified == running
+    assert store.approval().commit == running.commit
     deps = SimpleNamespace(MDS_VERSION="fixture", running_gcs_software=running)
     app = FastAPI()
     app.include_router(create_core_router(deps))
