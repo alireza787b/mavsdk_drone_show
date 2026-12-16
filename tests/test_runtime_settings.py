@@ -25,6 +25,19 @@ def test_follower_gains_read_validated_registry_values(monkeypatch, tmp_path, po
     assert (params.SMART_SWARM_POSITION_GAIN, params.SMART_SWARM_KV) == expected
 
 
+@pytest.mark.parametrize('suffix,default', [
+    ('HORIZONTAL_SPEED_M_S', 5.0), ('VERTICAL_SPEED_M_S', 0.75),
+    ('ACCELERATION_M_S2', 1.0), ('JERK_M_S3', 2.0),
+])
+@pytest.mark.parametrize('value', ['0.4', '0', '-1', 'nan', 'inf', 'invalid'])
+def test_follower_motion_envelope_keeps_existing_runtime_validation(monkeypatch, tmp_path, suffix, default, value):
+    monkeypatch.setenv('MDS_LOCAL_ENV_FILE', str(tmp_path / 'absent.env'))
+    attr = 'SMART_SWARM_MAX_' + suffix
+    monkeypatch.setenv('MDS_' + attr, value)
+    params = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'src/params.py'))['Params']
+    assert getattr(params, attr) == (0.4 if value == '0.4' else default)
+
+
 @pytest.mark.parametrize('value,expected', [('12.5', 12.5), ('0', 10), ('nan', 10), ('inf', 10), ('invalid', 10)])
 def test_show_preparation_setting_does_not_change_other_timing_contracts(monkeypatch, tmp_path, value, expected):
     monkeypatch.setenv('MDS_LOCAL_ENV_FILE', str(tmp_path / 'absent.env'))

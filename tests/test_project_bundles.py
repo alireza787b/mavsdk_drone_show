@@ -57,7 +57,11 @@ def _seed(service):
     return active, empty, old, private
 
 
-@pytest.mark.parametrize('entries', [{}, {'MDS_SMART_SWARM_POSITION_GAIN': 0.8, 'MDS_SMART_SWARM_VELOCITY_GAIN': 0}])
+@pytest.mark.parametrize('entries', [{},
+    {'MDS_SMART_SWARM_POSITION_GAIN': 0.8, 'MDS_SMART_SWARM_VELOCITY_GAIN': 0},
+    {'MDS_SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S': 4.0, 'MDS_SMART_SWARM_MAX_VERTICAL_SPEED_M_S': 0.5,
+     'MDS_SMART_SWARM_MAX_ACCELERATION_M_S2': 0.8, 'MDS_SMART_SWARM_MAX_JERK_M_S3': 1.5},
+])
 def test_follower_gain_preset_transfers_without_materializing_inherited_values(tmp_path, service_factory, entries):
     from src.project_data.settings_preset import empty_settings_preset, preset_settings
     source = service_factory('source')

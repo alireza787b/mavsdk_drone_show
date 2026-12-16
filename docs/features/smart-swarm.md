@@ -27,6 +27,20 @@ inherited, including in an older backup, retains the release default. The Python
 attributes `SMART_SWARM_POSITION_GAIN` and `SMART_SWARM_KV` remain compatible;
 their defaults now come from the registry rather than duplicate Python literals.
 
+The same group also owns the existing follower motion limits:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `MDS_SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S` | 5 m/s | Horizontal speed ceiling |
+| `MDS_SMART_SWARM_MAX_VERTICAL_SPEED_M_S` | 0.75 m/s | Symmetric climb/descent ceiling |
+| `MDS_SMART_SWARM_MAX_ACCELERATION_M_S2` | 1 m/s² | Velocity-change limit |
+| `MDS_SMART_SWARM_MAX_JERK_M_S3` | 2 m/s³ | Acceleration-change limit |
+
+These four values must be finite and strictly positive. Review and transfer
+an intended motion profile together; saving does not change the active controller
+until companion restart. Existing environment keys and Python attribute names
+remain supported. Registry defaults preserve the shipped behavior.
+
 ### Formation workflow
 
 Design and Operate expose a compact graphical **Formation** strip: **Edit layout**

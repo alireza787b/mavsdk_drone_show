@@ -49,6 +49,39 @@ def test_follower_gains_review_save_and_running_readback(companion):
         assert path.read_bytes() == before
 
 
+@pytest.mark.parametrize('suffix,default,proposed', [
+    ('HORIZONTAL_SPEED_M_S', 5.0, 4.0), ('VERTICAL_SPEED_M_S', 0.75, 0.5),
+    ('ACCELERATION_M_S2', 1.0, 0.8), ('JERK_M_S3', 2.0, 1.5),
+])
+def test_follower_motion_envelope_is_portable_validated_and_restart_bound(companion, suffix, default, proposed):
+    from src.project_data.settings_preset import preset_settings
+
+    client, path, _, running = companion
+    attr = 'SMART_SWARM_MAX_' + suffix
+    key = 'MDS_' + attr
+    metadata = {entry['name']: entry for entry in preset_settings()}
+    assert metadata[key]['exclusive_minimum'] == 0
+    assert float(metadata[key]['default']) == default
+    running['params'] = SimpleNamespace(**{attr: default})
+    request = review(client, **{key: proposed})
+    assert client.patch(DRONE_ENV_ROUTE, json=dict(request, dry_run=True)).json()['restart_required']
+    assert not path.exists()
+    assert client.patch(DRONE_ENV_ROUTE, json=request).status_code == 200
+    entry = next(item for item in client.get(DRONE_ENV_ROUTE).json()['values'] if item['name'] == key)
+    assert float(entry['value']) == proposed
+    assert float(entry['effective_value']) == default
+    env = {name: value for name, value in os.environ.items() if not name.startswith('MDS_')}
+    env.update(MDS_LOCAL_ENV_FILE=str(path), MDS_MODE='sitl', MDS_LOG_DIR=str(path.parent / 'logs'))
+    result = subprocess.run([sys.executable, '-c',
+        f'from src.params import Params; print(Params.{attr})'],
+        env=env, capture_output=True, text=True, check=True, timeout=20)
+    assert float(result.stdout) == proposed
+    before = path.read_bytes()
+    for bad in (0, -1, 'nan', 'inf', True):
+        assert client.patch(DRONE_ENV_ROUTE, json=review(client, **{key: bad})).status_code == 422
+        assert path.read_bytes() == before
+
+
 @pytest.fixture
 def companion(tmp_path, monkeypatch):
     reset_preloaded_local_env_state()
