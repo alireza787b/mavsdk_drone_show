@@ -38,7 +38,7 @@ declare -a ORIGINAL_ARGV=("$@")
 RESOLVED_USER="${USER:-$(whoami 2>/dev/null || echo root)}"
 RESOLVED_HOME="${HOME:-/root}"
 REPO_USER="${REPO_USER:-$RESOLVED_USER}"
-REPO_DIR="${REPO_DIR:-$RESOLVED_HOME/mavsdk_drone_show}"
+REPO_DIR="${REPO_DIR:-$MDS_REPO_ROOT}"
 
 # Default values - can be overridden by environment variables
 MAX_RETRIES="${MAX_RETRIES:-10}"
@@ -354,7 +354,7 @@ refresh_derived_runtime_paths() {
     if [[ -n "${MDS_INSTALL_DIR:-}" ]]; then
         REPO_DIR="${MDS_INSTALL_DIR}"
     else
-        REPO_DIR="${REPO_DIR:-${RESOLVED_HOME}/mavsdk_drone_show}"
+        REPO_DIR="${REPO_DIR:-$MDS_REPO_ROOT}"
     fi
 
     LED_CMD="${REPO_DIR}/venv/bin/python ${REPO_DIR}/led_indicator.py"

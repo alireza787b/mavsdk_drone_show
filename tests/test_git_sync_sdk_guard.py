@@ -37,6 +37,20 @@ def test_process_manual_policy_wins_over_saved_automatic_default(tmp_path):
     assert result.returncode == 0, result.stderr
 
 
+def test_default_update_directory_is_the_invoked_checkout(tmp_path):
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith('MDS_') and key != 'REPO_DIR'}
+    env['HOME'] = str(tmp_path)
+    result = subprocess.run(['bash', '-c', f'''
+        source {shlex.quote(str(SCRIPT))}
+        printf '%s\\n' "$REPO_DIR"
+        refresh_derived_runtime_paths
+        printf '%s\\n' "$REPO_DIR"
+    '''], env=env, capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [str(ROOT), str(ROOT)]
+
+
 @pytest.fixture
 def deployment(tmp_path):
     repo = tmp_path / 'deployment'
