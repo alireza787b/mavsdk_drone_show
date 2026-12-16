@@ -42,6 +42,7 @@ def deployment(tmp_path):
     repo = tmp_path / 'deployment'
     (repo / 'config').mkdir(parents=True)
     (repo / 'config/mavsdk-runtime.json').write_text('{}')
+    (repo / 'config/software-update.json').write_text('{"protocol":"mds-exact-software-v1"}')
     (repo / 'tools').mkdir()
     (repo / 'tools/mavsdk_runtime.py').write_text('# interpreter fixture handles requests\n')
     (repo / 'requirements.txt').write_text('example==1\n')
@@ -140,7 +141,7 @@ def test_existing_binary_without_environment_is_not_fresh_bootstrap(deployment):
 def test_main_admission_precedes_all_runtime_mutations():
     main = SCRIPT.read_text().split('main() {', 1)[1]
     admission = main.index('! preflight_validate_mavsdk_sync_environment')
-    for mutation in ('if ! check_service_updates', 'if ! ensure_mavsdk_runtime_artifact',
+    for mutation in ('\n    maybe_reexec_updated_sync_script', 'if ! check_service_updates', 'if ! ensure_mavsdk_runtime_artifact',
                      '\n    check_connectivity_updates', '\n    check_mavlink_runtime_updates',
                      'if ! check_requirements_update', '\n    apply_post_sync_service_actions'):
         assert admission < main.index(mutation)
@@ -164,6 +165,8 @@ def test_real_source_sync_rolls_back_before_sdk_or_service_writes(deployment):
     library = deployment / 'tools/git_sync_mds/sdk_runtime_guard.sh'
     library.parent.mkdir()
     library.write_text((ROOT / 'tools/git_sync_mds/sdk_runtime_guard.sh').read_text())
+    (deployment / 'tools/update_repo_ssh.sh').write_text('#!/bin/bash\n'
+        + 'touch ' + shlex.quote(str(deployment / 'executed-before-admission')) + '\nexit 91\n')
     (deployment / 'revision.txt').write_text('incompatible new source')
     git('add', '.')
     git('commit', '-m', 'SDK migration')
@@ -180,7 +183,7 @@ def test_real_source_sync_rolls_back_before_sdk_or_service_writes(deployment):
         report_git_sync_phase() {{ :; }}; set_led_status() {{ :; }}
         cleanup_git_locks() {{ :; }}; check_network_connectivity() {{ :; }}
         determine_git_url() {{ printf '%s' "$REPO_DIR"; }}
-        perform_git_fetch() {{ :; }}; maybe_reexec_updated_sync_script() {{ :; }}
+        perform_git_fetch() {{ :; }}
         check_runtime_process_updates() {{ :; }}; check_repo_update_restart_policy() {{ :; }}
         preflight_validate_post_sync_runtime_changes() {{ :; }}
         persist_git_sync_state() {{ :; }}; cleanup_on_exit() {{ :; }}
@@ -194,11 +197,13 @@ def test_real_source_sync_rolls_back_before_sdk_or_service_writes(deployment):
     assert (deployment / 'revision.txt').read_text() == 'working'
     assert (deployment / 'mavsdk_server').read_bytes() == b'known-working-server'
     assert not (deployment / 'mutated').exists()
+    assert not (deployment / 'executed-before-admission').exists()
     assert all(line.endswith(' python-check') for line in python.with_name('calls').read_text().splitlines())
 
 
 @pytest.mark.parametrize("case", ["approved", "unavailable", "offline", "local-edit", "different-source-ref",
-    "untracked", "protected-override", "stash-failed", "stash-cleanup-failed", "ignored-clobber", "dirty-unavailable", "dirty-offline"])
+    "untracked", "protected-override", "stash-failed", "stash-cleanup-failed", "ignored-clobber", "dirty-unavailable", "dirty-offline",
+    "unsupported-target", "missing-contract", "dirty-unsupported-target"])
 def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployment, case):
     def git(*args):
         return subprocess.check_output(["git", "-C", str(deployment), *args], text=True, stderr=subprocess.PIPE).strip()
@@ -214,6 +219,10 @@ def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployme
         if value == 'B' and case == 'ignored-clobber':
             (deployment / 'mavsdk_server').write_bytes(b'target-server')
             git('add', '--force', 'mavsdk_server')
+        if value == 'B' and case in {'unsupported-target', 'dirty-unsupported-target'}:
+            (deployment / 'config/software-update.json').write_text('{"protocol":"unknown"}')
+        if value == 'B' and case == 'missing-contract':
+            (deployment / 'config/software-update.json').unlink()
         git("add", ".")
         git("commit", "-m", value)
         return git("rev-parse", "HEAD")
@@ -238,7 +247,8 @@ def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployme
     for path, content in preserved.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-    dirty_cases = {'local-edit', 'protected-override', 'stash-failed', 'stash-cleanup-failed', 'dirty-unavailable', 'dirty-offline'}
+    dirty_cases = {'local-edit', 'protected-override', 'stash-failed', 'stash-cleanup-failed', 'dirty-unavailable', 'dirty-offline',
+                   'dirty-unsupported-target'}
     if case in dirty_cases:
         revision.write_text("operator edit")
     if case == 'untracked':

@@ -305,6 +305,11 @@ For maintenance scripts, the existing worker accepts `--branch LOCAL_BRANCH
 --commit FULL_SHA --source-ref refs/heads/SOURCE_BRANCH
 --expected-repository HOST/OWNER/REPOSITORY`. It reads the installed origin and
 verifies its credential-free identity. These options require a full commit.
+The target must declare `mds-exact-software-v1` in its code-owned
+`config/software-update.json`. This declares the exact commit/ref/source options
+and startup approval behavior. Missing or unsupported declarations leave the
+installed checkout and local edits intact. Older releases require an explicit
+staged migration; the updater does not guess whether their installer is compatible.
 
 For a prepared database-managed companion, the installed Git sync service uses
 `--station-approved`. At startup it reads the approval from its configured GCS
@@ -337,6 +342,11 @@ or restore workflow rather than committing credentials or instance data.
 Missing/offline targets are rejected before preservation; a failed preservation
 does not advance the checkout. If Git saved recovery material before a cleanup
 failure, its reference remains in the progress details.
+
+Changed runtime files and the installed SDK environment are checked before
+replacing the running updater. Failed validation restores the previous source
+before any service, dependency or native-server changes. The successful update
+indicator is emitted after reconciliation and service actions finish.
 
 Local startup policy, service rendering and preservation checks are recorded
 for this candidate. Complete native updater/service activation retains its

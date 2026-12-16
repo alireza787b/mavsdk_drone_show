@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 import httpx
@@ -11,6 +12,19 @@ from src.settings.env_registry import DEFAULT_ENV_REGISTRY_PATH, coerce_value, l
 from src.settings.runtime import preload_local_env
 from src.software_approval import SoftwareApproval
 from src.software_source import git_read
+
+
+def validate_update_target(code_root, commit):
+    """Check the target's declared updater contract before changing checkout."""
+    manifest = f"{commit}:config/software-update.json"
+    try:
+        if int(git_read(code_root, "cat-file", "-s", manifest)) > 4096:
+            raise ValueError("Software update declaration exceeds its size limit")
+        payload = json.loads(git_read(code_root, "show", manifest))
+        if not isinstance(payload, dict) or payload.get("protocol") != "mds-exact-software-v1":
+            raise ValueError("Unsupported software update protocol")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError("Approved software lacks a compatible updater declaration; keeping installed software") from exc
 
 
 def guard_local_change_preservation(code_root, environment_files=()):

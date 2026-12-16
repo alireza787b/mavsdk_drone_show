@@ -1955,17 +1955,20 @@ checkout_approved_commit() {
         return 1
     fi
     status=$(git status --porcelain --untracked-files=normal) || return 1
-    if [[ -n "$status" ]]; then
-        python=$(resolve_sdk_sync_python) || return 1
-        "$python" -c '
+    python=$(resolve_sdk_sync_python) || return 1
+    "$python" -c '
 import sys
 sys.path.insert(0, sys.argv[1])
-from src.companion_software import guard_local_change_preservation
+from src.companion_software import guard_local_change_preservation, validate_update_target
 try:
-    guard_local_change_preservation(sys.argv[2], sys.argv[3:])
+    validate_update_target(sys.argv[2], sys.argv[3])
+    if sys.argv[4]:
+        guard_local_change_preservation(sys.argv[2], sys.argv[5:])
 except (OSError, ValueError) as exc:
     raise SystemExit(str(exc))
-' "$MDS_REPO_ROOT" "$REPO_DIR" "$GCS_ENV_FILE" "$LOCAL_ENV_FILE" "$USER_ENV_FILE" || return 1
+' "$MDS_REPO_ROOT" "$REPO_DIR" "$TARGET_COMMIT" "${status:+dirty}" \
+        "$GCS_ENV_FILE" "$LOCAL_ENV_FILE" "$USER_ENV_FILE" || return 1
+    if [[ -n "$status" ]]; then
         previous_stash=$(git rev-parse --verify refs/stash 2>/dev/null || true)
         report_git_sync_phase "stash" "Preserving local software changes" "running"
         stash_status=0
@@ -2309,10 +2312,8 @@ main() {
     fi
 
     # Post-sync checks: service files and requirements
-    set_led_status "GIT_SUCCESS"
     local current_head
     current_head=$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || echo "")
-    maybe_reexec_updated_sync_script "$previous_head" "$current_head"
     check_runtime_process_updates "$previous_head" "$current_head"
     check_repo_update_restart_policy "$previous_head" "$current_head"
     report_git_sync_phase "validate" "Validating pulled runtime changes" "running"
@@ -2324,7 +2325,7 @@ main() {
         log_error_and_exit "POST-SYNC-VALIDATION" "Pulled runtime changes failed validation and rollback did not succeed"
     fi
     # Admit the complete SDK source/environment contract before changing any
-    # server binary, requirements, systemd templates or connectivity sidecars.
+    # updater process, server binary, requirements, units or connectivity sidecars.
     if ! source "${REPO_DIR}/tools/git_sync_mds/sdk_runtime_guard.sh" ||
        ! preflight_validate_mavsdk_sync_environment; then
         if rollback_repository_to_previous_head "$previous_head" "SDK-MAINTENANCE"; then
@@ -2332,6 +2333,7 @@ main() {
         fi
         log_error_and_exit "SDK-MAINTENANCE" "SDK admission failed and source rollback did not succeed"
     fi
+    maybe_reexec_updated_sync_script "$previous_head" "$current_head"
     report_git_sync_phase "service_reconcile" "Reconciling systemd service templates" "running"
     if ! check_service_updates; then
         exit_with_failure_result "SERVICE-UPDATE" "Post-sync systemd unit reconcile failed and requires manual recovery" 1 "GIT_FAILED_CONTINUING"
@@ -2347,6 +2349,7 @@ main() {
     fi
     report_git_sync_phase "restart" "Applying post-sync service actions" "running"
     apply_post_sync_service_actions
+    set_led_status "GIT_SUCCESS"
 
     # Get commit information for logging
     local commit_hash
