@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -217,7 +218,7 @@ def test_real_source_sync_rolls_back_before_sdk_or_service_writes(deployment):
 
 @pytest.mark.parametrize("case", ["approved", "unavailable", "offline", "local-edit", "different-source-ref",
     "untracked", "protected-override", "stash-failed", "stash-cleanup-failed", "ignored-clobber", "dirty-unavailable", "dirty-offline",
-    "unsupported-target", "missing-contract", "dirty-unsupported-target"])
+    "unsupported-target", "missing-contract", "dirty-unsupported-target", "ignored-collision", "ignored-generated", "local-commit"])
 def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployment, case):
     def git(*args):
         return subprocess.check_output(["git", "-C", str(deployment), *args], text=True, stderr=subprocess.PIPE).strip()
@@ -225,14 +226,18 @@ def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployme
     git("init", "-b", "main")
     git("config", "user.name", "MDS fixture")
     git("config", "user.email", "fixture@example.invalid")
-    (deployment / '.gitignore').write_text('venv/\nstate-home/\nmavsdk_server\nlogs/\n')
+    (deployment / '.gitignore').write_text('venv/\nstate-home/\nmavsdk_server\nlogs/\ngenerated*\n')
     revision = deployment / "revision.txt"
+    generated = 'generated [trace]\n.txt'
 
     def write_commit(value):
         revision.write_text(value)
         if value == 'B' and case == 'ignored-clobber':
             (deployment / 'mavsdk_server').write_bytes(b'target-server')
             git('add', '--force', 'mavsdk_server')
+        if value == 'B' and case == 'ignored-collision':
+            (deployment / generated).write_text('tracked release data')
+            git('add', '--force', generated)
         if value == 'B' and case in {'unsupported-target', 'dirty-unsupported-target'}:
             (deployment / 'config/software-update.json').write_text('{"protocol":"unknown"}')
         if value == 'B' and case == 'missing-contract':
@@ -267,16 +272,31 @@ def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployme
         revision.write_text("operator edit")
     if case == 'untracked':
         (deployment / 'temporary.txt').write_text('local artifact')
+    if case in {'ignored-collision', 'ignored-generated'}:
+        (deployment / generated).write_text('generated local data')
+    if case == 'local-commit':
+        revision.write_text('local commit')
+        git('add', '.')
+        git('commit', '-m', 'Local software divergence')
+        local_commit = git('rev-parse', 'HEAD')
     if case == 'protected-override':
         credential = deployment / 'node-key'
         credential.write_text('fixture credential')
     if case in {"offline", 'dirty-offline'}:
         remote.rename(remote.with_suffix(".offline"))
     requested = "d" * 40 if case in {"unavailable", 'dirty-unavailable'} else approved
-    fault = "git() { if [[ $1 == stash ]]; then return 73; fi; command git \"$@\"; }" if case == 'stash-failed' else ''
-    if case == 'stash-cleanup-failed':
-        fault = 'git() { if [[ $1 == stash ]]; then command git "$@"; return 73; fi; command git "$@"; }'
+    fault = ''
     env = {'MDS_PYTHON_BIN': sys.executable}
+    if case in {'stash-failed', 'stash-cleanup-failed'}:
+        bin_dir = deployment.parent / 'fault-bin'
+        bin_dir.mkdir()
+        real_git = shlex.quote(shutil.which('git'))
+        call = f'{real_git} "$@"\n' if case == 'stash-cleanup-failed' else ''
+        wrapper = bin_dir / 'git'
+        wrapper.write_text('#!/bin/bash\nif [[ $1 == stash || ${2:-} == stash ]]; then\n' + call +
+                           'exit 73\nfi\nexec ' + real_git + ' "$@"\n')
+        wrapper.chmod(0o755)
+        env['PATH'] = str(bin_dir) + os.pathsep + os.environ['PATH']
     if case == 'protected-override':
         env['MDS_GIT_AUTH_TOKEN_FILE'] = str(credential)
     result = run_shell(deployment, f'''
@@ -291,7 +311,7 @@ def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployme
         checkout_approved_commit
     ''', **env)
     assert all(path.read_bytes() == value for path, value in preserved.items())
-    if case in ("approved", "different-source-ref", "local-edit", 'untracked'):
+    if case in ("approved", "different-source-ref", "local-edit", 'untracked', 'ignored-collision', 'ignored-generated', 'local-commit'):
         assert result.returncode == 0, result.stderr
         assert git("rev-parse", "HEAD") == approved
         source = "release" if case == "different-source-ref" else "main"
@@ -303,6 +323,13 @@ def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployme
         if case == 'untracked':
             assert git('show', 'refs/stash^3:temporary.txt') == 'local artifact'
             assert not (deployment / 'temporary.txt').exists()
+        if case == 'ignored-collision':
+            assert git('show', 'refs/stash^3:' + generated) == 'generated local data'
+            assert (deployment / generated).read_text() == 'tracked release data'
+        if case == 'ignored-generated':
+            assert (deployment / generated).read_text() == 'generated local data'
+        if case == 'local-commit':
+            assert git('show', local_commit + ':revision.txt') == 'local commit'
     else:
         assert result.returncode != 0, result.stderr
         if case in {'offline', 'dirty-offline'}:

@@ -33,6 +33,7 @@ readonly SCRIPT_NAME="git-sync"
 readonly MAX_GIT_SYNC_SELF_REEXECS=1
 
 declare -a ORIGINAL_ARGV=("$@")
+readonly -a GIT_SYNC_RUNTIME_ARTIFACTS=(mavsdk_server venv .venv logs runtime_data)
 
 # Use dynamic variables for user and home directory
 RESOLVED_USER="${USER:-$(whoami 2>/dev/null || echo root)}"
@@ -1717,15 +1718,7 @@ preserve_runtime_artifacts_from_backup() {
     local backup_dir="$1"
     local target_dir="$2"
     local artifact
-    local allowlist=(
-        "mavsdk_server"
-        "venv"
-        ".venv"
-        "logs"
-        "runtime_data"
-    )
-
-    for artifact in "${allowlist[@]}"; do
+    for artifact in "${GIT_SYNC_RUNTIME_ARTIFACTS[@]}"; do
         if [[ -e "${backup_dir}/${artifact}" && ! -e "${target_dir}/${artifact}" ]]; then
             cp -a "${backup_dir}/${artifact}" "${target_dir}/${artifact}" 2>/dev/null || {
                 log_warn "$component" "Failed to preserve runtime artifact: ${artifact}"
@@ -1949,40 +1942,36 @@ sys.exit(0 if identity is not None and identity == sys.argv[2] else 1)
 
 checkout_approved_commit() {
     local ref="refs/remotes/origin/${SOURCE_REF#refs/heads/}"
-    local status python stash previous_stash stash_status
+    local python stash stash_status artifact
+    local -a protected_paths=("$GCS_ENV_FILE" "$LOCAL_ENV_FILE" "$USER_ENV_FILE")
     if ! git merge-base --is-ancestor "$TARGET_COMMIT" "$ref"; then
         log_error "GIT-EXACT" "Approved commit is outside the fetched source branch."
         return 1
     fi
-    status=$(git status --porcelain --untracked-files=normal) || return 1
+    for artifact in "${GIT_SYNC_RUNTIME_ARTIFACTS[@]}"; do
+        protected_paths+=("$REPO_DIR/$artifact")
+    done
     python=$(resolve_sdk_sync_python) || return 1
-    "$python" -c '
+    report_git_sync_phase "stash" "Checking and preserving local software changes" "running"
+    stash_status=0
+    stash=$("$python" -c '
 import sys
 sys.path.insert(0, sys.argv[1])
-from src.companion_software import guard_local_change_preservation, validate_update_target
+from src.companion_software import preserve_update_changes
 try:
-    validate_update_target(sys.argv[2], sys.argv[3])
-    if sys.argv[4]:
-        guard_local_change_preservation(sys.argv[2], sys.argv[5:])
+    status, saved = preserve_update_changes(sys.argv[2], sys.argv[3], sys.argv[5:], float(sys.argv[4]))
 except (OSError, ValueError) as exc:
     raise SystemExit(str(exc))
-' "$MDS_REPO_ROOT" "$REPO_DIR" "$TARGET_COMMIT" "${status:+dirty}" \
-        "$GCS_ENV_FILE" "$LOCAL_ENV_FILE" "$USER_ENV_FILE" || return 1
-    if [[ -n "$status" ]]; then
-        previous_stash=$(git rev-parse --verify refs/stash 2>/dev/null || true)
-        report_git_sync_phase "stash" "Preserving local software changes" "running"
-        stash_status=0
-        git stash push --quiet --include-untracked -m "MDS software update to $TARGET_COMMIT" || stash_status=$?
-        stash=$(git rev-parse --verify refs/stash 2>/dev/null || true)
-        if [[ -n "$stash" && "$stash" != "$previous_stash" ]]; then
-            GIT_SYNC_RECOVERY_ACTION="stashed_local_changes"
-            GIT_SYNC_RECOVERY_BACKUP_PATH="git-stash:$stash"
-            report_git_sync_phase "stash" "Local changes saved" "running"
-        fi
-        # Git may save a stash before an interrupted worktree cleanup fails.
-        [[ "$stash_status" == 0 && -n "$stash" && "$stash" != "$previous_stash" ]] || return 1
-        report_git_sync_phase "checkout" "Local changes saved; applying approved software" "running"
+print(saved)
+raise SystemExit(status)
+' "$MDS_REPO_ROOT" "$REPO_DIR" "$TARGET_COMMIT" "$REPAIR_TIMEOUT" "${protected_paths[@]}") || stash_status=$?
+    if [[ -n "$stash" ]]; then
+        GIT_SYNC_RECOVERY_ACTION="stashed_local_changes"
+        GIT_SYNC_RECOVERY_BACKUP_PATH="git-stash:$stash"
+        report_git_sync_phase "stash" "Local changes saved" "running"
     fi
+    [[ "$stash_status" == 0 ]] || return 1
+    report_git_sync_phase "checkout" "Applying approved software" "running"
     git checkout --no-overwrite-ignore -B "$BRANCH_NAME" "$TARGET_COMMIT" &&
         [[ "$(git rev-parse --verify HEAD)" == "$TARGET_COMMIT" ]]
 }

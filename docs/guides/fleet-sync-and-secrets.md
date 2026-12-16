@@ -329,6 +329,9 @@ their external command storage and regenerates the service.
 Exact updates preserve local tracked edits and untracked software artifacts in
 a Git stash after the target is fetched and verified. They then apply the
 approved commit without reapplying those edits. The existing progress details
+also cover ignored generated files that collide with newly tracked paths. Git
+receives a literal, NUL-delimited list of only changed files and those collisions;
+other ignored files and protected runtime directories are not swept. The details
 record `stashed_local_changes` and a `git-stash:FULL_SHA` recovery reference,
 including across updater re-entry. This is local recovery material, separate
 from the portable project backup. For inspection, use

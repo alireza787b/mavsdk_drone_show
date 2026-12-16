@@ -27,7 +27,7 @@ def validate_update_target(code_root, commit):
         raise ValueError("Approved software lacks a compatible updater declaration; keeping installed software") from exc
 
 
-def guard_local_change_preservation(code_root, environment_files=()):
+def guard_local_change_preservation(code_root, environment_files=(), *, collisions=()):
     """Never stash configured installation data along with disposable software."""
     code = Path(code_root).resolve()
 
@@ -55,10 +55,60 @@ def guard_local_change_preservation(code_root, environment_files=()):
             continue
         lexical = local_path(value)
         for path in {lexical, lexical.resolve()}:
+            if any(path == candidate or path.is_relative_to(candidate) or candidate.is_relative_to(path)
+                   for candidate in collisions):
+                raise ValueError(f"{name} overlaps incoming software; installed data retained")
             if path.is_relative_to(code):
                 relative = path.relative_to(code).as_posix()
                 if git_read(code, "status", "--porcelain", "--untracked-files=normal", "--", f":(literal){relative}"):
                     raise ValueError(f"{name} contains installation data inside the software changes; preserve it outside the checkout before updating")
+
+
+def _git_paths(code, *args):
+    raw = subprocess.check_output(['git', *args], cwd=code, stderr=subprocess.DEVNULL, timeout=4)
+    return [os.fsdecode(name) for name in raw.split(b'\0') if name]
+
+
+def preserve_update_changes(code_root, commit, protected_paths, timeout):
+    """Use Git's literal NUL pathspecs to preserve only changes and collisions."""
+    code = Path(code_root).resolve()
+    validate_update_target(code, commit)
+    paths = set(_git_paths(code, 'diff', '--name-only', '--no-renames', '-z', 'HEAD'))
+    paths.update(_git_paths(code, 'ls-files', '--others', '--exclude-standard', '-z'))
+    collisions = set()
+    for name in _git_paths(code, 'diff', '--name-only', '--no-renames', '--diff-filter=A', '-z', 'HEAD', commit):
+        leaf = code / name
+        for candidate in (leaf, *leaf.parents):
+            if candidate == code:
+                break
+            if os.path.lexists(candidate) and (candidate == leaf or not candidate.is_dir() or candidate.is_symlink()):
+                relative = candidate.relative_to(code).as_posix()
+                result = subprocess.run(['git', 'check-ignore', '-q', '--', relative], cwd=code, timeout=4)
+                if result.returncode not in (0, 1):
+                    raise ValueError('Could not inspect ignored software paths')
+                if result.returncode == 0:
+                    paths.add(relative)
+                    collisions.add(candidate)
+                break
+    guard_local_change_preservation(code, protected_paths, collisions=collisions)
+    if not paths:
+        return 0, ''
+    previous = subprocess.run(['git', 'rev-parse', '--verify', 'refs/stash'], cwd=code,
+                              capture_output=True, text=True, timeout=4).stdout.strip()
+    try:
+        result = subprocess.run(['git', '--literal-pathspecs', 'stash', 'push', '--quiet', '--all',
+            '--pathspec-from-file=-', '--pathspec-file-nul', '-m', f'MDS software update to {commit}'],
+            cwd=code, input=b''.join(os.fsencode(name) + b'\0' for name in sorted(paths)),
+            capture_output=True, timeout=timeout)
+        sys.stderr.buffer.write(result.stderr)
+        status = result.returncode
+    except subprocess.TimeoutExpired:
+        status = 124
+    saved = subprocess.run(['git', 'rev-parse', '--verify', 'refs/stash'], cwd=code,
+                           capture_output=True, text=True, timeout=4).stdout.strip()
+    if status == 0 and git_read(code, 'status', '--porcelain', '--untracked-files=normal'):
+        status = 1
+    return status, saved if saved and saved != previous else ''
 
 
 def fetch_station_approval(client):
