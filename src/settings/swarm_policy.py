@@ -46,4 +46,10 @@ def resolve_swarm_settings(overrides, registry=None, *, fallback=False, warn=Non
     require_order(('STREAM_BACKOFF_INITIAL_SEC', 'STREAM_BACKOFF_MAX_SEC'),
                   lambda initial, maximum: initial <= maximum,
                   'Initial reconnect delay must not exceed the maximum reconnect delay')
+    require_order(('CAPTURE_HORIZONTAL_M', 'TRACKING_HORIZONTAL_M'),
+                  lambda capture, tracking: capture <= tracking,
+                  'Tracking horizontal tolerance must be at least capture horizontal tolerance')
+    require_order(('CAPTURE_VERTICAL_M', 'TRACKING_VERTICAL_M'),
+                  lambda capture, tracking: capture <= tracking,
+                  'Tracking vertical tolerance must be at least capture vertical tolerance')
     return values

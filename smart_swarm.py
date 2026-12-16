@@ -133,8 +133,6 @@ REFERENCE_POS = None  # Reference position (latitude, longitude, altitude)
 DRONE_INSTANCE = None  # MAVSDK drone instance
 FOLLOWER_TASKS = {}  # Dictionary to hold tasks for follower mode (leader update, state update, control loop)
 
-leader_unreachable_count = 0  # Initialize the counter for failed leader fetch attempts
-max_unreachable_attempts = Params.SMART_SWARM_MAX_LEADER_UNREACHABLE_ATTEMPTS
 LEADER_FAILOVER_IN_PROGRESS = False  # Prevent duplicate failover runs while leader health is degraded
 LAST_LEADER_SAMPLE_REJECTION_CODE = None
 
@@ -184,12 +182,11 @@ def get_drone_config_for_hw_id(hw_id):
 
 def reset_leader_tracking():
     """Drop leader-estimation state when the follow target changes."""
-    global LEADER_STATE, leader_unreachable_count, LEADER_FAILOVER_IN_PROGRESS
+    global LEADER_STATE, LEADER_FAILOVER_IN_PROGRESS
     global LAST_LEADER_SAMPLE_REJECTION_CODE
     LEADER_STATE.clear()
     if LINK_EVIDENCE is not None:
         LINK_EVIDENCE.reset_target()
-    leader_unreachable_count = 0
     LEADER_FAILOVER_IN_PROGRESS = False
     LAST_LEADER_SAMPLE_REJECTION_CODE = None
 
@@ -345,7 +342,7 @@ def build_leader_measurement_from_sample(sample: dict):
 def apply_leader_state_sample(sample: dict, source: str) -> bool:
     """Apply one leader sample from WebSocket or HTTP fallback."""
     logger = logging.getLogger(__name__)
-    global LEADER_STATE, leader_unreachable_count, LAST_LEADER_SAMPLE_REJECTION_CODE
+    global LEADER_STATE, LAST_LEADER_SAMPLE_REJECTION_CODE
 
     received_monotonic = time.monotonic()
     received_at_ms = int(time.time() * 1000)
@@ -462,7 +459,6 @@ def apply_leader_state_sample(sample: dict, source: str) -> bool:
         'transport': source,
     })
 
-    leader_unreachable_count = 0
     if LINK_EVIDENCE is not None:
         LINK_EVIDENCE.sample_accepted(received_monotonic)
     logger.debug(
@@ -1306,7 +1302,6 @@ async def elect_new_leader():
     """
     global last_election_time
     global SWARM_CONFIG, LEADER_HW_ID, LEADER_IP
-    global leader_unreachable_count
     global IS_LEADER, FOLLOWER_TASKS, DRONE_INSTANCE
 
     now = time.time()

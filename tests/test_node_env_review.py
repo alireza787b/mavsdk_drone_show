@@ -126,6 +126,33 @@ def test_typed_swarm_policy_saved_file_is_read_by_a_fresh_companion(companion):
     assert json.loads(result.stdout) == [5, False, 'hold']
 
 
+def test_shaping_profile_native_save_and_fresh_process_readback(companion):
+    client, path, _, running = companion
+    proposed = {'LEADER_VELOCITY_FEEDFORWARD': 0, 'MAX_YAW_RATE_DEG_S': 20,
+        'CAPTURE_HORIZONTAL_M': 3, 'CAPTURE_VERTICAL_M': 2, 'CAPTURE_STABLE_SEC': 2,
+        'TRACKING_HORIZONTAL_M': 8, 'TRACKING_VERTICAL_M': 4,
+        'POSITION_DEADBAND_M': 0, 'VERTICAL_DEADBAND_M': 0,
+        'POSITION_FILTER_TIME_CONSTANT_SEC': 0.5, 'POSITION_SOFTENING_M': 5,
+        'VERTICAL_SOFTENING_M': 3, 'LEADER_ELECTION_COOLDOWN_SEC': 0}
+    running['params'] = SimpleNamespace(SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD=1.0)
+    updates = {'MDS_SMART_SWARM_' + key: value for key, value in proposed.items()}
+    assert client.patch(DRONE_ENV_ROUTE, json=dict(review(client, **updates), dry_run=True)).status_code == 200
+    assert not path.exists()
+    assert client.patch(DRONE_ENV_ROUTE, json=review(client, **updates)).status_code == 200
+    entries = {item['name']: item for item in client.get(DRONE_ENV_ROUTE).json()['values']}
+    assert entries['MDS_SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD']['value'] == '0.0'
+    assert entries['MDS_SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD']['effective_value'] == '1.0'
+    before = path.read_bytes()
+    invalid = review(client, MDS_SMART_SWARM_TRACKING_HORIZONTAL_M=2)
+    assert client.patch(DRONE_ENV_ROUTE, json=invalid).status_code == 422
+    assert path.read_bytes() == before
+    env = {key: value for key, value in os.environ.items() if not key.startswith('MDS_')}
+    env.update(MDS_LOCAL_ENV_FILE=str(path), MDS_MODE='sitl', MDS_LOG_DIR=str(path.parent / 'logs'))
+    script = 'import json; from src.params import Params; names = ' + repr(list(proposed)) + '; print(json.dumps({key: getattr(Params, "SMART_SWARM_" + key) for key in names}))'
+    result = subprocess.run([sys.executable, '-c', script], env=env, capture_output=True, text=True, check=True, timeout=20)
+    assert json.loads(result.stdout) == proposed
+
+
 @pytest.fixture
 def companion(tmp_path, monkeypatch):
     reset_preloaded_local_env_state()

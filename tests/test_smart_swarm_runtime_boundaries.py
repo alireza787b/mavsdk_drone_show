@@ -99,6 +99,36 @@ async def test_subscription_preserves_local_recovery_override(swarm_runtime, mon
     assert runtime.SWARM_CONFIG['2']['follow'] == 0
 
 
+def test_portable_shaping_values_reach_the_actual_follower_factory(swarm_runtime, monkeypatch):
+    runtime = swarm_runtime
+    from src.settings.swarm_policy import resolve_swarm_settings
+    from src.settings.env_registry import load_env_registry
+    proposed = {'LEADER_VELOCITY_FEEDFORWARD': 0, 'MAX_YAW_RATE_DEG_S': 20,
+        'CAPTURE_HORIZONTAL_M': 3, 'CAPTURE_VERTICAL_M': 2, 'CAPTURE_STABLE_SEC': 2,
+        'TRACKING_HORIZONTAL_M': 8, 'TRACKING_VERTICAL_M': 4,
+        'POSITION_DEADBAND_M': 0, 'VERTICAL_DEADBAND_M': 0,
+        'POSITION_FILTER_TIME_CONSTANT_SEC': 0.5, 'POSITION_SOFTENING_M': 5,
+        'VERTICAL_SOFTENING_M': 3}
+    values = resolve_swarm_settings({'MDS_SMART_SWARM_' + key: value for key, value in proposed.items()})
+    registry = load_env_registry()
+    for suffix in proposed:
+        key = 'MDS_SMART_SWARM_' + suffix
+        monkeypatch.setattr(runtime.Params, registry.require(key).params_attribute, float(values[key]))
+    controller = runtime._build_follower_motion_controller(0)
+    assert controller.leader_velocity_feedforward == 0
+    assert controller.max_yaw_rate_deg_s == 20
+    assert controller.position_deadband_m == controller.vertical_deadband_m == 0
+    assert controller.position_filter_time_constant_s == 0.5
+    assert controller.position_softening_m == 5
+    assert controller.vertical_softening_m == 3
+    guard = controller.formation_guard
+    assert (guard.capture_horizontal_m, guard.capture_vertical_m, guard.capture_stable_sec) == (3, 2, 2)
+    assert (guard.tracking_horizontal_m, guard.tracking_vertical_m) == (8, 4)
+    assert guard.evaluate((3, 0, 0), (0, 0, 0), now_s=0).status == 'settling'
+    assert guard.evaluate((3, 0, 0), (0, 0, 0), now_s=2).status == 'tracking'
+    assert guard.evaluate((7, 0, 0), (0, 0, 0), now_s=3).status == 'tracking'
+
+
 @pytest.fixture(scope="module")
 def swarm_runtime():
     """Import the runtime with light doubles for optional node dependencies."""
@@ -142,7 +172,6 @@ def reset_swarm_runtime_state(swarm_runtime, monkeypatch):
         "longitude": 8.545594,
         "altitude": 488.0,
     }
-    swarm_runtime.leader_unreachable_count = 3
     swarm_runtime.LAST_LEADER_SAMPLE_REJECTION_CODE = None
     swarm_runtime.IS_LEADER = False
     swarm_runtime.OWN_STATE.clear()
@@ -370,7 +399,6 @@ def test_apply_leader_state_sample_accepts_fresh_authoritative_global_motion(
     assert swarm_runtime.LEADER_STATE["received_monotonic"] == pytest.approx(42.0)
     assert swarm_runtime.LEADER_STATE["stream_seq"] == 7
     assert swarm_runtime.LEADER_STATE["source_age_sec"] == pytest.approx(0.1)
-    assert swarm_runtime.leader_unreachable_count == 0
 
 
 def test_apply_leader_state_sample_rejects_frozen_motion_timestamp_on_fresh_packet(

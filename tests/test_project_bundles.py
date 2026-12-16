@@ -63,6 +63,9 @@ def _seed(service):
      'MDS_SMART_SWARM_MAX_ACCELERATION_M_S2': 0.8, 'MDS_SMART_SWARM_MAX_JERK_M_S3': 1.5},
     {'MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC': 15, 'MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC': 12,
      'MDS_SMART_SWARM_USE_REALTIME_STREAM': False, 'MDS_SMART_SWARM_STATE_STREAM_RATE_HZ': 5},
+    {'MDS_SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD': 0, 'MDS_SMART_SWARM_MAX_YAW_RATE_DEG_S': 20,
+     'MDS_SMART_SWARM_CAPTURE_HORIZONTAL_M': 3, 'MDS_SMART_SWARM_TRACKING_HORIZONTAL_M': 8,
+     'MDS_SMART_SWARM_POSITION_DEADBAND_M': 0, 'MDS_SMART_SWARM_LEADER_ELECTION_COOLDOWN_SEC': 0},
 ])
 def test_follower_gain_preset_transfers_without_materializing_inherited_values(tmp_path, service_factory, entries):
     from src.project_data.settings_preset import empty_settings_preset, preset_settings

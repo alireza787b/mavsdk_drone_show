@@ -41,6 +41,22 @@ an intended motion profile together; saving does not change the active controlle
 until companion restart. Existing environment keys and Python attribute names
 remain supported. Registry defaults preserve the shipped behavior.
 
+The same advanced group includes feedforward, yaw rate, capture/tracking
+tolerances, deadbands, smoothing, softening and the optional election cooldown.
+Feedforward, deadbands and cooldown allow zero; their other scalar limits are
+strictly positive. Defaults remain the existing controller values. The shared
+validator requires each outer tracking tolerance to be at least its inner
+capture tolerance: the actual guard otherwise alternates between settling and
+tracking at a fixed error between those values. These tolerances describe
+progress; they do not prevent movement toward a valid target.
+
+The former `SMART_SWARM_MAX_LEADER_UNREACHABLE_ATTEMPTS` declaration and unused
+counter were removed. The active runtime uses accepted sample age and its
+recovery window, not a failed-fetch count. The numerical integration step
+(`SMART_SWARM_MAX_COMMAND_DT_SEC`) remains a code-owned bound. The local-NED
+frame switch remains with the separately qualified altitude/frame policy; it
+is not an independent editable tuning control.
+
 Transport, sample-age and recovery settings use the same portable preset and
 native review/restart path. Their release defaults are unchanged:
 
@@ -68,8 +84,8 @@ inherit release defaults. Invalid startup input logs a warning and restores
 only the invalid setting or related policy group, preserving unrelated tuning.
 
 See the [generated settings reference](../reference/mds-environment-registry.generated.md)
-for exact keys, types, units and restart requirements. Frame selection and
-remaining controller implementation constants retain their existing owners.
+for exact keys, types, units and restart requirements. Numerical integration
+and coordinate-frame implementation constants retain their existing code owners.
 
 ### Formation workflow
 
@@ -80,10 +96,11 @@ reset it. **Revert** is a separate history action. Neither workflow selects a li
 flight mode, pulls a repository, applies changes or launches aircraft. Apply and Start remain explicit.
 Optional browser recovery lives under **Unsaved draft**, not a blocking banner.
 
-Smart Swarm is the live, cooperative formation mode in MDS. Each drone uses a saved swarm assignment file:
-
-- real hardware: `swarm.json`
-- SITL: `swarm_sitl.json`
+Smart Swarm is the live, cooperative formation mode in MDS. Managed companions
+use their selected native formation snapshot from the external project-data
+owner. Dashboard Save stores formation edits in that owner; it does not commit
+them to Git. Standalone compatibility inputs still accept `swarm.json` for real
+hardware or `swarm_sitl.json` for SITL.
 
 - `hw_id` identifies the physical drone
 - `follow` identifies the drone it should follow by **hardware ID**
@@ -121,7 +138,7 @@ For a clean first Smart Swarm demo in SITL:
    bash app/linux_dashboard_start.sh --sitl
    ```
 3. open `Overview` to inspect aircraft identity, live telemetry and any conditions needing attention
-4. open `Smart Swarm` → `Design Swarm` and verify the saved SITL assignments from `swarm_sitl.json`
+4. open `Smart Swarm` → `Design Swarm` and verify the saved SITL assignments in the active project
 5. use Top, Side, 3D and Links views to preview the intended cluster
 6. open `Operate`, select the saved cluster and review its aircraft; use **Takeoff** if needed, then wait for the aircraft to be airborne and settled
 7. choose **Start Swarm**, review the exact formation scope and native readiness, then confirm; **Managed Return** uses the same **To** selection when needed
@@ -674,43 +691,14 @@ Follower freshness is no longer keyed off a coarse second-resolution
 `update_time`. Runtime freshness now depends on the dedicated stream contract,
 with HTTP fallback only when the realtime stream is unavailable.
 
-The current transport timing knobs are centralized in [params.py](../../src/params.py), including:
-
-- `SMART_SWARM_CONTROL_RATE_HZ`
-- `SMART_SWARM_HTTP_FALLBACK_RATE_HZ`
-- `SMART_SWARM_CONFIG_REFRESH_INTERVAL_SEC`
-- `SMART_SWARM_SOURCE_MAX_AGE_SEC`
-- `SMART_SWARM_OWN_STATE_MAX_AGE_SEC`
-- `SMART_SWARM_HARD_STALE_TIMEOUT_SEC`
-- `SMART_SWARM_LEADER_STATE_TIMEOUT_SEC`
-- `SMART_SWARM_GCS_CONFIG_TIMEOUT_SEC`
-- `SMART_SWARM_GCS_NOTIFY_TIMEOUT_SEC`
-- `SMART_SWARM_USE_REALTIME_STREAM`
-- `SMART_SWARM_ENABLE_HTTP_FALLBACK`
-- `SMART_SWARM_STATE_STREAM_RATE_HZ`
-- `SMART_SWARM_STREAM_CONNECT_TIMEOUT_SEC`
-- `SMART_SWARM_STREAM_BACKOFF_INITIAL_SEC`
-- `SMART_SWARM_STREAM_BACKOFF_MAX_SEC`
-- `SMART_SWARM_STREAM_PREDICT_GRACE_SEC`
-- `SMART_SWARM_USE_LOCAL_NED_WHEN_VALID`
-- `SMART_SWARM_POSITION_GAIN`
-- `SMART_SWARM_KV`
-- `SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD`
-- `SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S`
-- `SMART_SWARM_MAX_VERTICAL_SPEED_M_S`
-- `SMART_SWARM_MAX_ACCELERATION_M_S2`
-- `SMART_SWARM_MAX_JERK_M_S3`
-- `SMART_SWARM_MAX_COMMAND_DT_SEC`
-- `SMART_SWARM_MAX_YAW_RATE_DEG_S`
-- `SMART_SWARM_CAPTURE_*`
-- `SMART_SWARM_TRACKING_*`
-- `SMART_SWARM_MAX_LEADER_UNREACHABLE_ATTEMPTS`
-- `SMART_SWARM_LEADER_ELECTION_COOLDOWN_SEC`
-- `SMART_SWARM_LEADER_LOSS_STRATEGY`
-
-That keeps Smart Swarm motion, freshness, and failover policy in one place
-instead of scattering literals across runtime tasks. The former generic PD and
-low-pass-filter settings are not a second configuration path.
+Runtime tuning metadata and release defaults are centralized in the
+[settings registry](../reference/mds-environment-registry.generated.md).
+`Params` retains the Python attribute names as a compatibility reader for
+existing consumers. The dedicated Settings editor owns operator changes,
+review and portable profiles; editing `params.py` is not the normal tuning
+workflow. Numerical integration and coordinate-frame implementation constants
+retain their code owners. Former generic PD/low-pass declarations and the
+unused failed-fetch counter are not a second configuration path.
 
 ### Tracking proof workflow
 

@@ -160,9 +160,8 @@ class Params:
     sim_mode = runtime_mode_info.sim_mode
 
     # Optional online configuration endpoints.
-    # Production hardware now defaults to local file mode via /etc/mds/local.env
-    # and explicit repo sync. Leave these unset unless you are deliberately
-    # using an external configuration publisher.
+    # Managed companions use selected external project data. These URLs are
+    # optional inputs for standalone deployments with an external publisher.
     config_url = os.environ.get('MDS_CONFIG_URL', '')
     swarm_url = os.environ.get('MDS_SWARM_URL', '')
 
@@ -260,29 +259,26 @@ class Params:
     SMART_SWARM_USE_LOCAL_NED_WHEN_VALID = False
     SMART_SWARM_POSITION_GAIN = float(_swarm_settings['MDS_SMART_SWARM_POSITION_GAIN'])
     SMART_SWARM_KV = float(_swarm_settings['MDS_SMART_SWARM_VELOCITY_GAIN'])
-    SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD = 1.0
+    SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD = float(_swarm_settings['MDS_SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD'])
     SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S = float(_swarm_settings['MDS_SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S'])
     SMART_SWARM_MAX_VERTICAL_SPEED_M_S = float(_swarm_settings['MDS_SMART_SWARM_MAX_VERTICAL_SPEED_M_S'])
     SMART_SWARM_MAX_ACCELERATION_M_S2 = float(_swarm_settings['MDS_SMART_SWARM_MAX_ACCELERATION_M_S2'])
     SMART_SWARM_MAX_JERK_M_S3 = float(_swarm_settings['MDS_SMART_SWARM_MAX_JERK_M_S3'])
     SMART_SWARM_MAX_COMMAND_DT_SEC = 0.1
-    SMART_SWARM_MAX_YAW_RATE_DEG_S = 30.0
-    SMART_SWARM_CAPTURE_HORIZONTAL_M = 2.0
-    SMART_SWARM_CAPTURE_VERTICAL_M = 1.5
-    SMART_SWARM_CAPTURE_STABLE_SEC = 1.0
-    SMART_SWARM_TRACKING_HORIZONTAL_M = 6.0
-    SMART_SWARM_TRACKING_VERTICAL_M = 3.0
-    SMART_SWARM_POSITION_DEADBAND_M = 0.12
-    SMART_SWARM_VERTICAL_DEADBAND_M = 0.10
-    SMART_SWARM_POSITION_FILTER_TIME_CONSTANT_SEC = 0.35
-    SMART_SWARM_POSITION_SOFTENING_M = 4.0
-    SMART_SWARM_VERTICAL_SOFTENING_M = 2.0
+    SMART_SWARM_MAX_YAW_RATE_DEG_S = float(_swarm_settings['MDS_SMART_SWARM_MAX_YAW_RATE_DEG_S'])
+    SMART_SWARM_CAPTURE_HORIZONTAL_M = float(_swarm_settings['MDS_SMART_SWARM_CAPTURE_HORIZONTAL_M'])
+    SMART_SWARM_CAPTURE_VERTICAL_M = float(_swarm_settings['MDS_SMART_SWARM_CAPTURE_VERTICAL_M'])
+    SMART_SWARM_CAPTURE_STABLE_SEC = float(_swarm_settings['MDS_SMART_SWARM_CAPTURE_STABLE_SEC'])
+    SMART_SWARM_TRACKING_HORIZONTAL_M = float(_swarm_settings['MDS_SMART_SWARM_TRACKING_HORIZONTAL_M'])
+    SMART_SWARM_TRACKING_VERTICAL_M = float(_swarm_settings['MDS_SMART_SWARM_TRACKING_VERTICAL_M'])
+    SMART_SWARM_POSITION_DEADBAND_M = float(_swarm_settings['MDS_SMART_SWARM_POSITION_DEADBAND_M'])
+    SMART_SWARM_VERTICAL_DEADBAND_M = float(_swarm_settings['MDS_SMART_SWARM_VERTICAL_DEADBAND_M'])
+    SMART_SWARM_POSITION_FILTER_TIME_CONSTANT_SEC = float(_swarm_settings['MDS_SMART_SWARM_POSITION_FILTER_TIME_CONSTANT_SEC'])
+    SMART_SWARM_POSITION_SOFTENING_M = float(_swarm_settings['MDS_SMART_SWARM_POSITION_SOFTENING_M'])
+    SMART_SWARM_VERTICAL_SOFTENING_M = float(_swarm_settings['MDS_SMART_SWARM_VERTICAL_SOFTENING_M'])
     
-    # how many failed polls before we elect
-    SMART_SWARM_MAX_LEADER_UNREACHABLE_ATTEMPTS = 15
-
     # minimum seconds between successive elections
-    SMART_SWARM_LEADER_ELECTION_COOLDOWN_SEC = 30.0
+    SMART_SWARM_LEADER_ELECTION_COOLDOWN_SEC = float(_swarm_settings['MDS_SMART_SWARM_LEADER_ELECTION_COOLDOWN_SEC'])
     # Retain the assigned leader in Hold until stable data permits same-session
     # rejoin. The wait setting bounds opt-in election, not default rejoining.
     SMART_SWARM_LEADER_LOSS_STRATEGY = _swarm_settings['MDS_SMART_SWARM_LEADER_LOSS_STRATEGY']
