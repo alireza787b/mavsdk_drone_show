@@ -84,12 +84,19 @@ def render_unit(template, *, unit_user, home, code, environment_file, installed_
     converted = _converted_marker(environment_file, home=home, code=code)
     if installed_unit is not None and Path(installed_unit).exists():
         current = Path(installed_unit).read_text()
-        if 'tools/run_companion.py' in current and converted is None:
+        if ('tools/run_companion.py' in current or '--station-approved' in current) and converted is None:
             raise ValueError('installed converted service has no valid command binding')
     text = Path(template).read_text()
     text = text.replace('__MDS_USER__', str(unit_user)).replace('__MDS_HOME__', str(home)).replace('__MDS_INSTALL_DIR__', str(code))
     if converted is None:
         return text
+    if Path(template).name == 'git_sync_mds.service':
+        text = text.replace('EnvironmentFile=-/etc/mds/local.env',
+                            f'EnvironmentFile=-{environment_file}')
+        text = text.replace('[Service]\n',
+                            f'[Service]\nEnvironment="MDS_LOCAL_ENV_FILE={environment_file}"\n')
+        return text.replace(f'ExecStart={code}/tools/update_repo_ssh.sh',
+                            f'ExecStart={code}/tools/update_repo_ssh.sh --station-approved')
     text = text.replace(f'{code}/coordinator.py', f'{code}/tools/run_companion.py')
     text = text.replace('Environment="PYTHONUNBUFFERED=1"',
                         'Environment="PYTHONUNBUFFERED=1"\n' + f'Environment="MDS_LOCAL_ENV_FILE={environment_file}"')

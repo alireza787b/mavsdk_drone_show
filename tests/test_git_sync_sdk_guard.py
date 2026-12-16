@@ -23,6 +23,18 @@ def run_shell(repo, body, **extra):
     return result
 
 
+def test_process_manual_policy_wins_over_saved_automatic_default(tmp_path):
+    local_env = tmp_path / 'local.env'
+    local_env.write_text('MDS_SOFTWARE_UPDATE_POLICY=automatic\n')
+    result = run_shell(tmp_path, '''
+        LOG_FILE=/dev/null
+        load_runtime_env_files
+        [[ "$MDS_SOFTWARE_UPDATE_POLICY" == manual ]]
+    ''', MDS_SOFTWARE_UPDATE_POLICY='manual', MDS_LOCAL_ENV_FILE=str(local_env),
+        MDS_GCS_ENV_FILE=str(tmp_path / 'missing-gcs'), MDS_USER_ENV_FILE=str(tmp_path / 'missing-user'))
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.fixture
 def deployment(tmp_path):
     repo = tmp_path / 'deployment'
@@ -249,3 +261,33 @@ def test_exact_sync_checks_the_installed_source_without_disclosing_credentials(d
         f"check_approved_repository {shlex.quote(remote)} github.com/team/mds")
     assert result.returncode == expected, result.stderr
     assert "credential" not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("outcome", ["approved", "manual", "pending", "unreachable"])
+def test_managed_startup_keeps_the_station_pin_across_updater_reentry(deployment, outcome):
+    executable = deployment / "read-station"
+    output = ("approved\nstation\n" + "b" * 40 + "\nrefs/heads/release\ngithub.com/team/mds"
+              if outcome == "approved" else outcome)
+    executable.write_text("#!/bin/sh\nprintf '%s\\n' " + shlex.quote(output) +
+                          ("\nexit 1\n" if outcome == "unreachable" else "\n"))
+    executable.chmod(0o755)
+    result = run_shell(deployment, f'''
+        LOG_FILE=/dev/null
+        load_runtime_env_files() {{ :; }}; refresh_derived_runtime_paths() {{ :; }}
+        configure_git_ssh_auth() {{ exit 92; }}; acquire_lock() {{ :; }}
+        resolve_sdk_sync_python() {{ printf '%s' {shlex.quote(str(executable))}; }}
+        report_git_sync_phase() {{ printf '%s\\n' "$1"; }}
+        set_led_status() {{ printf '%s\\n' "${{ORIGINAL_ARGV[@]}}" > "$REPO_DIR/pinned-arguments"; exit 0; }}
+        cleanup_on_exit() {{ :; }}
+        main --station-approved
+    ''')
+    assert result.returncode == 0, result.stderr
+    saved = deployment / "pinned-arguments"
+    if outcome == "approved":
+        args = saved.read_text().splitlines()
+        assert args == ["--branch", "station", "--commit", "b" * 40, "--source-ref",
+                        "refs/heads/release", "--expected-repository", "github.com/team/mds",
+                        "--repo-dir", str(deployment)]
+    else:
+        assert not saved.exists()
+        assert ("manual" if outcome == "manual" else "station_pending") in result.stdout

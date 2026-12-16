@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from src.software_source import repository_identity
 
@@ -15,6 +15,13 @@ class SoftwareApproval(BaseModel):
     source_ref: str = Field(pattern=r"^refs/heads/\S+$")
     branch: str = Field(pattern=r"^\S+$")
     commit: str = Field(pattern=r"^([0-9a-f]{40}|[0-9a-f]{64})$")
+
+    @field_validator("repository", "source_ref", "branch", "commit")
+    @classmethod
+    def canonical_value(cls, value: str) -> str:
+        if any(char.isspace() or ord(char) < 32 for char in value):
+            raise ValueError("Software approval values must be canonical")
+        return value
 
     @field_serializer("approval_id")
     def serialize_approval_id(self, value: UUID) -> str:

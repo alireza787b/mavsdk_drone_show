@@ -313,7 +313,7 @@ load_runtime_env_files() {
     local loaded_files=()
     local -A station_overrides=()
 
-    for key in MDS_GCS_API_BASE_URL MDS_GCS_IP GCS_IP MDS_GCS_API_PORT MDS_GCS_API_TOKEN_FILE; do
+    for key in MDS_GCS_API_BASE_URL MDS_GCS_IP GCS_IP MDS_GCS_API_PORT MDS_GCS_API_TOKEN_FILE MDS_SOFTWARE_UPDATE_POLICY; do
         station_overrides[$key]="${!key:-}"
     done
 
@@ -328,7 +328,7 @@ load_runtime_env_files() {
         fi
     done
 
-    # Station API settings use the same process-over-file precedence as announce.
+    # Station API and startup policy preserve explicit process overrides.
     for key in "${!station_overrides[@]}"; do
         if [[ -n "${station_overrides[$key]}" ]]; then
             export "$key=${station_overrides[$key]}"
@@ -510,7 +510,7 @@ render_service_template_for_validation() {
     local mds_home="${MDS_HOME:-$RESOLVED_HOME}"
     local mds_install_dir="${MDS_INSTALL_DIR:-$REPO_DIR}"
 
-    if [[ "${repo_relative_path}" == "tools/coordinator.service" \
+    if [[ ( "${repo_relative_path}" == "tools/coordinator.service" || "${repo_relative_path}" == "tools/git_sync_mds/git_sync_mds.service" ) \
           && -f "${REPO_DIR}/src/project_data/coordinator_service.py" ]]; then
         local python_cmd="${REPO_DIR}/venv/bin/python"
         [[ -x "$python_cmd" ]] || python_cmd="$(command -v python3)"
@@ -518,7 +518,7 @@ render_service_template_for_validation() {
             --template "${REPO_DIR}/${repo_relative_path}" --output "${output_path}" \
             --user "$mds_user" --home "$mds_home" --code "$mds_install_dir" \
             --environment-file "${LOCAL_ENV_FILE:-/etc/mds/local.env}" \
-            --installed-unit "${SYSTEMD_DIR}/coordinator.service"
+            --installed-unit "${SYSTEMD_DIR}/${repo_relative_path##*/}"
     else
         sed \
             -e "s|__MDS_USER__|${mds_user}|g" \
@@ -1971,7 +1971,7 @@ parse_arguments() {
     
     local parsed_options
     TARGET_COMMIT=""
-    if ! parsed_options=$(getopt -n "$0" -o b:hvd --long branch:,commit:,source-ref:,expected-repository:,sitl,real,repo-url:,repo-dir:,help,version,debug -- "$@"); then
+    if ! parsed_options=$(getopt -n "$0" -o b:hvd --long branch:,commit:,source-ref:,expected-repository:,station-approved,sitl,real,repo-url:,repo-dir:,help,version,debug -- "$@"); then
         echo "Error parsing options." >&2
         exit 1
     fi
@@ -1990,6 +1990,10 @@ parse_arguments() {
                     exit 1
                 fi
                 shift 2
+                ;;
+            --station-approved)
+                STATION_APPROVED=true
+                shift
                 ;;
             --source-ref)
                 SOURCE_REF="$2"
@@ -2040,6 +2044,10 @@ parse_arguments() {
     
     # Set values with precedence: CLI args > canonical env vars > defaults
     BRANCH_NAME="${branch_name:-${MDS_BRANCH:-$DEFAULT_BRANCH}}"
+    if [[ "${STATION_APPROVED:-false}" == "true" && -n "$branch_name$repo_url$TARGET_COMMIT$SOURCE_REF$EXPECTED_REPOSITORY" ]]; then
+        echo "Station startup approval cannot be combined with a source override." >&2
+        exit 1
+    fi
     if [[ -n "$TARGET_COMMIT" ]]; then
         SOURCE_REF="${SOURCE_REF:-refs/heads/$BRANCH_NAME}"
         if [[ "$BRANCH_NAME" == -* || "$SOURCE_REF" != refs/heads/* ]] ||
@@ -2068,6 +2076,7 @@ OPTIONS:
     --commit COMMIT         Apply a full commit from the installed origin and selected branch
     --source-ref REF        Use a specific origin refs/heads ref for an exact update
     --expected-repository  Verify the installed origin identity for an exact update
+    --station-approved     Read the confirmed station target for managed startup
     --sitl                  Use SITL branch ($SITL_BRANCH)
     --real                  Use production branch ($REAL_BRANCH)
     --repo-url URL          Override repository URL
@@ -2106,6 +2115,7 @@ main() {
     local TARGET_COMMIT=""
     local SOURCE_REF=""
     local EXPECTED_REPOSITORY=""
+    local STATION_APPROVED=false
     
     # Initialize logging
     mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
@@ -2131,7 +2141,7 @@ main() {
     log_info "CONFIG" "Directory: $REPO_DIR"
     log_info "CONFIG" "Recovery Strategy: $RECOVERY_STRATEGY"
     log_info "CONFIG" "Environment: $ENVIRONMENT"
-    if [[ -z "$TARGET_COMMIT" ]]; then
+    if [[ -z "$TARGET_COMMIT" && "$STATION_APPROVED" != true ]]; then
         configure_git_ssh_auth "$REPO_URL"
     fi
     report_git_sync_phase "starting" "Git sync service started for ${BRANCH_NAME}" "running"
@@ -2139,6 +2149,33 @@ main() {
     # Acquire exclusive lock
     acquire_lock 60
     report_git_sync_phase "locked" "Git sync lock acquired" "running"
+
+    if [[ "$STATION_APPROVED" == true ]]; then
+        local python target
+        local -a approval
+        report_git_sync_phase "station_approval" "Reading station software version" "running"
+        if ! python=$(resolve_sdk_sync_python) ||
+            ! target=$(cd "$REPO_DIR" && timeout 10 "$python" -m src.companion_software); then
+            report_git_sync_phase "station_pending" "Station version unavailable; keeping installed software" "warning"
+            return 0
+        fi
+        mapfile -t approval <<<"$target"
+        if [[ "${approval[0]}" == manual ]]; then
+            report_git_sync_phase "manual" "Automatic software updates disabled" "skipped"
+            return 0
+        fi
+        if [[ "${#approval[@]}" != 5 || "${approval[0]}" != approved ]]; then
+            report_git_sync_phase "station_pending" "Station version unconfirmed; keeping installed software" "warning"
+            return 0
+        fi
+        BRANCH_NAME="${approval[1]}"
+        TARGET_COMMIT="${approval[2]}"
+        SOURCE_REF="${approval[3]}"
+        EXPECTED_REPOSITORY="${approval[4]}"
+        # The next updater invocation keeps this approval even if the station advances.
+        ORIGINAL_ARGV=(--branch "$BRANCH_NAME" --commit "$TARGET_COMMIT"
+            --source-ref "$SOURCE_REF" --expected-repository "$EXPECTED_REPOSITORY" --repo-dir "$REPO_DIR")
+    fi
     
     # Set initial status - GIT_SYNCING (cyan)
     set_led_status "GIT_SYNCING"

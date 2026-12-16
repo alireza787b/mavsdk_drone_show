@@ -5017,6 +5017,34 @@
       ],
       "notes": "Maximum assistant transcript records retained in the bounded runtime history file.",
       "owner": "simurgh"
+    },
+    {
+      "name": "MDS_SOFTWARE_UPDATE_POLICY",
+      "title": "Software updates at startup",
+      "scope": "node",
+      "domain": "git",
+      "source_of_truth": "/etc/mds/local.env or process environment",
+      "value_type": "string",
+      "default": "automatic",
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "node_service",
+      "apply_action": "manual",
+      "allowed_values": [
+        "automatic",
+        "manual"
+      ],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/fleet-sync-and-secrets.md",
+      "consumers": [
+        "src/companion_software.py"
+      ],
+      "notes": "Managed startup aligns to the confirmed station commit. Manual policy retains explicit Fleet Ops updates.",
+      "owner": "platform",
+      "project_portable": false
     }
   ]
 }

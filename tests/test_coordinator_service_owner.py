@@ -57,6 +57,17 @@ def test_legacy_manifest_alone_preserves_old_entry(service, monkeypatch):
     assert not service.data.exists()
 
 
+@pytest.mark.parametrize("converted", [False, True])
+def test_sync_service_selects_station_approval_only_for_converted_companion(service, converted):
+    if converted:
+        prepare_marker(service)
+    template = CODE / "tools/git_sync_mds/git_sync_mds.service"
+    unit = owner.render_unit(template, unit_user="mds", home=service.home, code=service.code,
+                             environment_file=service.local_env)
+    assert ("--station-approved" in unit) is converted
+    assert f"ExecStart={service.code}/tools/update_repo_ssh.sh" in unit
+
+
 @pytest.mark.parametrize('provider', ['dmi-product-uuid', 'rpi-machine-id', None])
 def test_converted_renderer_uses_canonical_fixed_entry_and_eligible_dmi(service, monkeypatch, provider):
     prepare_marker(service)

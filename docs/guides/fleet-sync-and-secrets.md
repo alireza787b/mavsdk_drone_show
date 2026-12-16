@@ -300,8 +300,25 @@ For maintenance scripts, the existing worker accepts `--branch LOCAL_BRANCH
 --commit FULL_SHA --source-ref refs/heads/SOURCE_BRANCH
 --expected-repository HOST/OWNER/REPOSITORY`. It reads the installed origin and
 verifies its credential-free identity. These options require a full commit.
-Companion boot adoption and automatic local-change repair have separate release
-acceptance checks.
+
+For a prepared database-managed companion, the installed Git sync service uses
+`--station-approved`. At startup it reads the approval from its configured GCS
+management endpoint with the existing machine credential. The station request
+has a ten-second total limit. An unavailable or unconfirmed station version
+keeps the installed software and records a pending status. An updater re-entry
+retains the original approved target even if the station advances meanwhile.
+
+The node-local setting `MDS_SOFTWARE_UPDATE_POLICY` defaults to `automatic`.
+Set it to `manual` in `/etc/mds/local.env` to skip automatic software updates on
+the next boot. Explicit Fleet Ops software updates remain available. Change it
+back to `automatic` to resume startup alignment. This software policy does not
+disable the separate delivery of fleet configuration and mission assets.
+Legacy services retain their existing startup behavior until migration prepares
+their external command storage and regenerates the service.
+
+Local startup policy and service-rendering checks are recorded for this
+candidate. Native boot/relaunch and automatic local-change repair retain their
+separate release acceptance checks.
 
 ## 7. Current Support Versus Planned Support
 
