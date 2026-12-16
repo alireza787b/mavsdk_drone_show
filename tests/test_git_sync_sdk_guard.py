@@ -13,6 +13,7 @@ SCRIPT = ROOT / 'tools/update_repo_ssh.sh'
 
 def run_shell(repo, body, **extra):
     env = {key: value for key, value in os.environ.items() if not key.startswith('MDS_')}
+    env['MDS_GIT_SYNC_STATE_DIR'] = str(repo.parent / 'sync-state')
     env.update(extra)
     result = subprocess.run(['bash', '-c', f'''
         source {shlex.quote(str(SCRIPT))}
@@ -196,7 +197,8 @@ def test_real_source_sync_rolls_back_before_sdk_or_service_writes(deployment):
     assert all(line.endswith(' python-check') for line in python.with_name('calls').read_text().splitlines())
 
 
-@pytest.mark.parametrize("case", ["approved", "unavailable", "offline", "local-edit", "different-source-ref"])
+@pytest.mark.parametrize("case", ["approved", "unavailable", "offline", "local-edit", "different-source-ref",
+    "untracked", "protected-override", "stash-failed", "stash-cleanup-failed", "ignored-clobber", "dirty-unavailable", "dirty-offline"])
 def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployment, case):
     def git(*args):
         return subprocess.check_output(["git", "-C", str(deployment), *args], text=True, stderr=subprocess.PIPE).strip()
@@ -204,10 +206,14 @@ def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployme
     git("init", "-b", "main")
     git("config", "user.name", "MDS fixture")
     git("config", "user.email", "fixture@example.invalid")
+    (deployment / '.gitignore').write_text('venv/\nstate-home/\nmavsdk_server\nlogs/\n')
     revision = deployment / "revision.txt"
 
     def write_commit(value):
         revision.write_text(value)
+        if value == 'B' and case == 'ignored-clobber':
+            (deployment / 'mavsdk_server').write_bytes(b'target-server')
+            git('add', '--force', 'mavsdk_server')
         git("add", ".")
         git("commit", "-m", value)
         return git("rev-parse", "HEAD")
@@ -223,11 +229,32 @@ def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployme
         git("--git-dir=" + str(remote), "branch", "release", tip)
         options = "--branch station --source-ref refs/heads/release"
     git("reset", "--hard", before)
-    if case == "local-edit":
+    preserved = {
+        deployment / 'mavsdk_server': b'installed-server',
+        deployment / 'venv/marker': b'installed-environment',
+        deployment.parent / 'instance/assets/show.csv': b'instance-asset',
+        deployment.parent / 'instance/node_identity.json': b'instance-identity',
+    }
+    for path, content in preserved.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    dirty_cases = {'local-edit', 'protected-override', 'stash-failed', 'stash-cleanup-failed', 'dirty-unavailable', 'dirty-offline'}
+    if case in dirty_cases:
         revision.write_text("operator edit")
-    elif case == "offline":
+    if case == 'untracked':
+        (deployment / 'temporary.txt').write_text('local artifact')
+    if case == 'protected-override':
+        credential = deployment / 'node-key'
+        credential.write_text('fixture credential')
+    if case in {"offline", 'dirty-offline'}:
         remote.rename(remote.with_suffix(".offline"))
-    requested = "d" * 40 if case == "unavailable" else approved
+    requested = "d" * 40 if case in {"unavailable", 'dirty-unavailable'} else approved
+    fault = "git() { if [[ $1 == stash ]]; then return 73; fi; command git \"$@\"; }" if case == 'stash-failed' else ''
+    if case == 'stash-cleanup-failed':
+        fault = 'git() { if [[ $1 == stash ]]; then command git "$@"; return 73; fi; command git "$@"; }'
+    env = {'MDS_PYTHON_BIN': sys.executable}
+    if case == 'protected-override':
+        env['MDS_GIT_AUTH_TOKEN_FILE'] = str(credential)
     result = run_shell(deployment, f'''
         LOG_FILE=/dev/null
         cd "$REPO_DIR"
@@ -235,20 +262,59 @@ def test_exact_sync_fetches_origin_and_applies_only_the_reviewed_commit(deployme
         retry_with_backoff() {{ shift 2; "$@"; }}
         check_git_integrity() {{ exit 93; }}
         clean_reclone_repository() {{ exit 94; }}
+        {fault}
         if ! perform_git_fetch {shlex.quote(str(remote))}; then exit 78; fi
         checkout_approved_commit
-    ''')
-    if case in ("approved", "different-source-ref"):
+    ''', **env)
+    assert all(path.read_bytes() == value for path, value in preserved.items())
+    if case in ("approved", "different-source-ref", "local-edit", 'untracked'):
         assert result.returncode == 0, result.stderr
         assert git("rev-parse", "HEAD") == approved
         source = "release" if case == "different-source-ref" else "main"
         assert git("rev-parse", f"refs/remotes/origin/{source}") == tip
         assert git("branch", "--show-current") == ("station" if case == "different-source-ref" else "main")
         assert revision.read_text() == "B"
+        if case == "local-edit":
+            assert git('show', 'refs/stash:revision.txt') == 'operator edit'
+        if case == 'untracked':
+            assert git('show', 'refs/stash^3:temporary.txt') == 'local artifact'
+            assert not (deployment / 'temporary.txt').exists()
     else:
-        assert result.returncode == (78 if case == "offline" else 1), result.stderr
+        assert result.returncode != 0, result.stderr
+        if case in {'offline', 'dirty-offline'}:
+            assert result.returncode == 78
         assert git("rev-parse", "HEAD") == before
-        assert revision.read_text() == ("operator edit" if case == "local-edit" else "A")
+        if case == 'stash-cleanup-failed':
+            assert revision.read_text() == 'A'
+            assert git('show', 'refs/stash:revision.txt') == 'operator edit'
+            states = list((deployment.parent / 'sync-state').glob('*'))
+            assert any('git-stash:' + git('rev-parse', 'refs/stash') in path.read_text() for path in states if path.is_file())
+        else:
+            assert revision.read_text() == ("operator edit" if case in dirty_cases else "A")
+            assert not git('stash', 'list')
+
+
+@pytest.mark.parametrize('location', ['external', 'inside', 'symlink', 'relative'])
+def test_local_change_guard_preserves_configured_instance_paths(deployment, monkeypatch, location):
+    from src.companion_software import guard_local_change_preservation
+
+    subprocess.run(['git', 'init', '-b', 'main', str(deployment)], check=True, capture_output=True)
+    credential = deployment.parent / 'node-key'
+    credential.write_text('fixture credential')
+    if location in {'inside', 'relative'}:
+        credential = deployment / 'node-key'
+        credential.write_text('fixture credential')
+    elif location == 'symlink':
+        link = deployment / 'node-key'
+        link.symlink_to(credential)
+        credential = link
+    monkeypatch.setenv('MDS_GIT_AUTH_TOKEN_FILE', credential.name if location == 'relative' else str(credential))
+    if location == 'external':
+        guard_local_change_preservation(deployment)
+    else:
+        with pytest.raises(ValueError, match='MDS_GIT_AUTH_TOKEN_FILE'):
+            guard_local_change_preservation(deployment)
+    assert credential.read_text() == 'fixture credential'
 
 
 @pytest.mark.parametrize(("remote", "expected"), [
@@ -313,7 +379,9 @@ def test_native_updater_reexec_retains_all_exact_source_arguments(deployment):
 exec "$MDS_TEST_PYTHON" -c '
 import json, os, sys
 print(json.dumps(dict(arguments=sys.argv[1:], count=os.environ["MDS_GIT_SYNC_REEXEC_COUNT"],
-                      previous=os.environ["MDS_GIT_SYNC_PREVIOUS_HEAD"])))
+                      previous=os.environ["MDS_GIT_SYNC_PREVIOUS_HEAD"],
+                      recovery=os.environ["MDS_GIT_SYNC_RECOVERY_ACTION"],
+                      backup=os.environ["MDS_GIT_SYNC_RECOVERY_BACKUP_PATH"])))
 ' "$@"
 ''')
     git('add', '.')
@@ -329,12 +397,17 @@ print(json.dumps(dict(arguments=sys.argv[1:], count=os.environ["MDS_GIT_SYNC_REE
         configure_git_ssh_auth() {{ exit 92; }}; acquire_lock() {{ :; }}
         resolve_sdk_sync_python() {{ printf '%s' {shlex.quote(str(reader))}; }}
         report_git_sync_phase() {{ :; }}
-        set_led_status() {{ maybe_reexec_updated_sync_script {previous} {target}; exit 91; }}
+        set_led_status() {{
+            GIT_SYNC_RECOVERY_ACTION=stashed_local_changes
+            GIT_SYNC_RECOVERY_BACKUP_PATH=git-stash:{previous}
+            maybe_reexec_updated_sync_script {previous} {target}; exit 91
+        }}
         cleanup_on_exit() {{ :; }}
         main --station-approved
     ''', MDS_TEST_PYTHON=sys.executable)
     assert result.returncode == 0, result.stderr
     record = json.loads(result.stdout)
-    assert record == dict(count='1', previous=previous, arguments=[
+    assert record == dict(count='1', previous=previous, recovery='stashed_local_changes',
+        backup='git-stash:' + previous, arguments=[
         '--branch', 'station', '--commit', target, '--source-ref', 'refs/heads/release',
         '--expected-repository', 'github.com/team/mds', '--repo-dir', str(deployment)])

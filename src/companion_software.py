@@ -1,6 +1,7 @@
-"""Read the station's startup target for the existing companion updater."""
+"""Station target and instance-path checks for the existing companion updater."""
 import json
 import os
+from pathlib import Path
 import sys
 
 import httpx
@@ -9,6 +10,41 @@ from src.gcs_auth_client import gcs_api_url, gcs_auth_headers
 from src.settings.env_registry import DEFAULT_ENV_REGISTRY_PATH, coerce_value, load_env_registry
 from src.settings.runtime import preload_local_env
 from src.software_approval import SoftwareApproval
+from src.software_source import git_read
+
+
+def guard_local_change_preservation(code_root, environment_files=()):
+    """Never stash configured installation data along with disposable software."""
+    code = Path(code_root).resolve()
+
+    def local_path(value):
+        path = Path(value).expanduser()
+        return Path(os.path.abspath(path if path.is_absolute() else code / path))
+
+    candidates = [("installed environment", value) for value in environment_files]
+    registry = load_env_registry(DEFAULT_ENV_REGISTRY_PATH)
+    for entry in registry.list_entries(include_hidden=True, include_deprecated=True):
+        value = os.environ.get(entry.name)
+        if entry.value_type != "path" or not value or entry.name == "MDS_INSTALL_DIR":
+            continue
+        path = local_path(value)
+        # Shipped relative defaults are software inputs, not installation overrides.
+        if isinstance(entry.default, str) and entry.default and not Path(entry.default).is_absolute():
+            if path == (code / entry.default).resolve():
+                continue
+        candidates.append((entry.name, value))
+    for key in ("MDS_PYTHON_BIN", "MDS_SWARM_RUNTIME_ASSIGNMENT_PATH"):
+        if os.environ.get(key):
+            candidates.append((key, os.environ[key]))
+    for name, value in candidates:
+        if not value:
+            continue
+        lexical = local_path(value)
+        for path in {lexical, lexical.resolve()}:
+            if path.is_relative_to(code):
+                relative = path.relative_to(code).as_posix()
+                if git_read(code, "status", "--porcelain", "--untracked-files=normal", "--", f":(literal){relative}"):
+                    raise ValueError(f"{name} contains installation data inside the software changes; preserve it outside the checkout before updating")
 
 
 def fetch_station_approval(client):

@@ -103,8 +103,8 @@ MAVLINK_RUNTIME_RECONCILE_STATUS="not_required"
 MAVSDK_RUNTIME_STATUS="not_checked"
 REQUIREMENTS_UPDATE_STATUS="unchanged"
 GIT_SYNC_LOCK_MODE="none"
-GIT_SYNC_RECOVERY_ACTION="none"
-GIT_SYNC_RECOVERY_BACKUP_PATH=""
+GIT_SYNC_RECOVERY_ACTION="${MDS_GIT_SYNC_RECOVERY_ACTION:-none}"
+GIT_SYNC_RECOVERY_BACKUP_PATH="${MDS_GIT_SYNC_RECOVERY_BACKUP_PATH:-}"
 GIT_LOCKS_PRESENT=false
 GIT_SYNC_PHASE="unknown"
 GIT_SYNC_PHASE_MESSAGE=""
@@ -837,6 +837,8 @@ maybe_reexec_updated_sync_script() {
     exec env \
         MDS_GIT_SYNC_REEXEC_COUNT="${next_count}" \
         MDS_GIT_SYNC_PREVIOUS_HEAD="${old_head}" \
+        MDS_GIT_SYNC_RECOVERY_ACTION="${GIT_SYNC_RECOVERY_ACTION}" \
+        MDS_GIT_SYNC_RECOVERY_BACKUP_PATH="${GIT_SYNC_RECOVERY_BACKUP_PATH}" \
         bash "${sync_script}" "${ORIGINAL_ARGV[@]}"
 }
 
@@ -1947,15 +1949,36 @@ sys.exit(0 if identity is not None and identity == sys.argv[2] else 1)
 
 checkout_approved_commit() {
     local ref="refs/remotes/origin/${SOURCE_REF#refs/heads/}"
-    local status
-    status=$(git status --porcelain --untracked-files=normal) || return 1
-    if [[ -n "$status" ]]; then
-        log_error "GIT-EXACT" "Working tree changed. Review the local changes before applying the approved commit."
-        return 1
-    fi
+    local status python stash previous_stash stash_status
     if ! git merge-base --is-ancestor "$TARGET_COMMIT" "$ref"; then
         log_error "GIT-EXACT" "Approved commit is outside the fetched source branch."
         return 1
+    fi
+    status=$(git status --porcelain --untracked-files=normal) || return 1
+    if [[ -n "$status" ]]; then
+        python=$(resolve_sdk_sync_python) || return 1
+        "$python" -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from src.companion_software import guard_local_change_preservation
+try:
+    guard_local_change_preservation(sys.argv[2], sys.argv[3:])
+except (OSError, ValueError) as exc:
+    raise SystemExit(str(exc))
+' "$MDS_REPO_ROOT" "$REPO_DIR" "$GCS_ENV_FILE" "$LOCAL_ENV_FILE" "$USER_ENV_FILE" || return 1
+        previous_stash=$(git rev-parse --verify refs/stash 2>/dev/null || true)
+        report_git_sync_phase "stash" "Preserving local software changes" "running"
+        stash_status=0
+        git stash push --quiet --include-untracked -m "MDS software update to $TARGET_COMMIT" || stash_status=$?
+        stash=$(git rev-parse --verify refs/stash 2>/dev/null || true)
+        if [[ -n "$stash" && "$stash" != "$previous_stash" ]]; then
+            GIT_SYNC_RECOVERY_ACTION="stashed_local_changes"
+            GIT_SYNC_RECOVERY_BACKUP_PATH="git-stash:$stash"
+            report_git_sync_phase "stash" "Local changes saved" "running"
+        fi
+        # Git may save a stash before an interrupted worktree cleanup fails.
+        [[ "$stash_status" == 0 && -n "$stash" && "$stash" != "$previous_stash" ]] || return 1
+        report_git_sync_phase "checkout" "Local changes saved; applying approved software" "running"
     fi
     git checkout --no-overwrite-ignore -B "$BRANCH_NAME" "$TARGET_COMMIT" &&
         [[ "$(git rev-parse --verify HEAD)" == "$TARGET_COMMIT" ]]

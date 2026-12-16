@@ -321,9 +321,26 @@ disable the separate delivery of fleet configuration and mission assets.
 Legacy services retain their existing startup behavior until migration prepares
 their external command storage and regenerates the service.
 
-Local startup policy and service-rendering checks are recorded for this
-candidate. Native boot/relaunch and automatic local-change repair retain their
-separate release acceptance checks.
+Exact updates preserve local tracked edits and untracked software artifacts in
+a Git stash after the target is fetched and verified. They then apply the
+approved commit without reapplying those edits. The existing progress details
+record `stashed_local_changes` and a `git-stash:FULL_SHA` recovery reference,
+including across updater re-entry. This is local recovery material, separate
+from the portable project backup. For inspection, use
+`git stash show --stat FULL_SHA` in the installed checkout.
+
+Ignored environments, native server binaries and external project data are
+preserved. Configured installation paths come from the settings registry and
+the installed environment files. If one overlaps software changes, preservation
+stops before moving it. Repair that external-storage binding through the setup
+or restore workflow rather than committing credentials or instance data.
+Missing/offline targets are rejected before preservation; a failed preservation
+does not advance the checkout. If Git saved recovery material before a cleanup
+failure, its reference remains in the progress details.
+
+Local startup policy, service rendering and preservation checks are recorded
+for this candidate. Complete native updater/service activation retains its
+separate release acceptance check.
 
 ## 7. Current Support Versus Planned Support
 
