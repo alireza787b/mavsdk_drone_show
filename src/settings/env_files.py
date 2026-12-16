@@ -14,7 +14,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 
 @dataclass(frozen=True)
@@ -188,9 +188,12 @@ def publish_env_text(path: Path, target: Path, original: str | None, text: str, 
             temporary.unlink(missing_ok=True)
 
 
-def persist_env_updates(path: str | Path, updates: dict[str, Any], *, file_mode: int = 0o600) -> EnvFileUpdateResult:
+def persist_env_updates(path: str | Path, updates: dict[str, Any], *, file_mode: int = 0o600,
+                        validate_candidate: Callable[[dict, dict], None] | None = None) -> EnvFileUpdateResult:
     with locked_env_target(Path(path)) as target:
         original = read_env_text(target)
+        if validate_candidate is not None:
+            validate_candidate(env_assignments(original), updates)
         updated, changed = render_env_updates(original, updates)
         if changed:
             publish_env_text(Path(path), target, original, updated, file_mode=file_mode)

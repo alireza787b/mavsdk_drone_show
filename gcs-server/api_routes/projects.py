@@ -25,6 +25,7 @@ from src.project_data.workspace import selection_generation
 from src.project_data.contracts import RevisionConflict, identifier
 from src.project_data.resources import ExtensionReviewRequired, configuration_envelope
 from src.project_data.library_review import list_saved_projects
+from src.settings.swarm_policy import SwarmPolicyError
 
 
 _ADMIN_DETAIL = "Admin role required for project maintenance."
@@ -78,8 +79,12 @@ def _actor(request: Request) -> str:
 def _invalid(exc: ValueError | None = None) -> HTTPException:
     detail = {"message": "Invalid project configuration."}
     if isinstance(exc, ValidationError):
-        # Neither input values, validator context/messages nor arbitrary extra
-        # field names may expose credentials from an invalid request.
+        # Only the policy's fixed relationship messages may cross this boundary;
+        # input values, other validator context and arbitrary field names may not.
+        policy_errors = [error.get("ctx", {}).get("error") for error in exc.errors(include_input=False, include_url=False)]
+        messages = [str(error) for error in policy_errors if isinstance(error, SwarmPolicyError)]
+        if messages:
+            detail["settings_errors"] = messages
         detail["errors"] = [
             {"loc": [part if isinstance(part, int) or part in _SAFE_LOCATIONS else "field"
                      for part in error["loc"]], "type": error["type"]}

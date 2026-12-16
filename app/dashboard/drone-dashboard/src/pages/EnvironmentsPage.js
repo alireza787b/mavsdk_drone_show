@@ -39,7 +39,7 @@ import ReceiverSettingsPreset from '../components/settings/ReceiverSettingsPrese
 import { listFleetCandidates } from '../services/fleetEnrollmentApiService';
 import SettingsReview, { RunningSetting } from '../components/settings/SettingsReview';
 import SettingField from '../components/settings/SettingField';
-import { groupLabel, groupSettings, isUnsafeSettingInteger, normalizeSettingValue, settingValue } from '../utilities/environmentSettings';
+import { filterSettings, settingDisplayValue as displayValue, groupLabel, groupSettings, isUnsafeSettingInteger, normalizeSettingValue, settingValue } from '../utilities/environmentSettings';
 import { downloadJson, parseEnvProfile } from '../utilities/environmentProfile';
 import { useObservationResource } from '../contexts/ObservationContext';
 import { getDroneOperatorAlias } from '../utilities/dronePresentation';
@@ -51,32 +51,6 @@ function compactHash(value) {
   return text.length > 12 ? text.slice(0, 12) : text || 'none';
 }
 
-function displayValue(entry) {
-  if (entry.secret) {
-    return entry.secret_configured ? 'Configured' : 'Unset';
-  }
-  if (!entry.value_present || entry.value === null || entry.value === undefined || entry.value === '') {
-    return entry.default === null || entry.default === undefined || entry.default === '' ? 'Unset' : `Default: ${settingValue(entry.default, entry)}`;
-  }
-  return settingValue(entry.value, entry);
-}
-
-function filterSettings(entries, query, showAdvanced, domain = 'all') {
-  const text = query.trim().toLowerCase();
-  const qualified = text.startsWith('params.');
-  const attribute = text.slice('params.'.length);
-  return entries.filter((entry) => {
-    if (domain !== 'all' && entry.domain !== domain) return false;
-    const searchableKey = !entry.secret && !entry.deprecated && ['operator', 'advanced'].includes(entry.ui_visibility);
-    if (qualified) return searchableKey && Boolean(attribute) && entry.params_attribute?.toLowerCase() === attribute;
-    const name = entry.name.toLowerCase();
-    if (searchableKey && text && (text === name || `mds_${text}` === name || entry.title?.toLowerCase().includes(text))) return true;
-    if (!showAdvanced && ['advanced', 'diagnostic', 'hidden'].includes(entry.ui_visibility)) return false;
-    if (!text) return true;
-    return [entry.name, entry.title, entry.domain, entry.value_type, entry.notes, entry.docs, displayValue(entry)]
-      .join(' ').toLowerCase().includes(text);
-  });
-}
 
 function valueTone(entry) {
   if (entry.deprecated) {

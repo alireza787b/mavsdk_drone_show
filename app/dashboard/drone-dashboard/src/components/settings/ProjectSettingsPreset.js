@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FaDownload, FaSyncAlt, FaUpload } from 'react-icons/fa';
+import { FaDownload, FaSearch, FaSyncAlt, FaUpload } from 'react-icons/fa';
 import { getProjectSettingsPreset, saveProjectSettingsPreset } from '../../services/gcsApiService';
 import { downloadJson, readEnvProfileEntries } from '../../utilities/environmentProfile';
-import { ActionIconButton, OperatorNotice } from '../ui';
-import { groupLabel, groupSettings, normalizeSettingValue, settingValue } from '../../utilities/environmentSettings';
+import { ActionIconButton, EmptyState, OperatorNotice } from '../ui';
+import { filterSettings, groupLabel, groupSettings, normalizeSettingValue, settingValue } from '../../utilities/environmentSettings';
 import SettingField from './SettingField';
 import SettingsReview from './SettingsReview';
 
@@ -91,6 +91,9 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
   const [review, setReview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [query, setQuery] = useState('');
+  const [domain, setDomain] = useState('all');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const active = useRef(null);
   const importInput = useRef(null);
 
@@ -210,7 +213,13 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
       setNotice({ tone: 'success', title: 'Project preset saved', detail: saved.project_name || saved.project_id });
     } catch (error) {
       if (signal.aborted) return;
-      if (error?.response?.status === 409) {
+      if (error?.response?.status === 422) {
+        setReview(null);
+        const errors = error.response.data?.detail?.settings_errors;
+        setNotice({ tone: 'danger', title: 'Check the proposed values',
+          detail: Array.isArray(errors) && errors.every(item => typeof item === 'string')
+            ? errors.join(' ') : 'Review the settings and try again.' });
+      } else if (error?.response?.status === 409) {
         await reload({ tone: 'warning', title: 'Project or preset changed', detail: 'Review the current preset before saving again.' }, { baseline, updates });
       } else {
         await reload({ tone: 'warning', title: 'Preset save unconfirmed', detail: 'Check the reloaded project before trying again.' });
@@ -252,11 +261,28 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
       {snapshot && !snapshot.project_id && <p>Set up or restore this station in <Link to="/mission-config">Mission Config</Link> to save a preset.</p>}
       {snapshot?.project_id && (
         <form onSubmit={event => { event.preventDefault(); if (!busy && dirty) startReview(changes); }}>
-          {Object.entries(groupSettings(snapshot.settings)).map(([domain, entries]) => (
+          <section className="environments-page__toolbar" aria-label="Project settings filters">
+            <label className="environments-page__search">
+              <FaSearch aria-hidden="true" />
+              <input aria-label="Search project settings" placeholder="Find a setting" value={query}
+                disabled={busy} onChange={event => setQuery(event.target.value)} />
+            </label>
+            <select aria-label="Project settings group" value={domain} disabled={busy} onChange={event => setDomain(event.target.value)}>
+              <option value="all">All groups</option>
+              {Object.entries(groupSettings(snapshot.settings)).map(([key, entries]) => (
+                <option key={key} value={key}>{groupLabel(entries[0])}</option>
+              ))}
+            </select>
+            <button type="button" className="operator-button operator-button--ghost" aria-pressed={showAdvanced}
+              disabled={busy} onClick={() => setShowAdvanced(current => !current)}>Advanced</button>
+          </section>
+          {!filterSettings(snapshot.settings, query, showAdvanced, domain).length &&
+            <EmptyState icon={<FaSearch />} title="No matching settings" detail="Try another group, search or Advanced." />}
+          {Object.entries(groupSettings(filterSettings(snapshot.settings, query, showAdvanced, domain))).map(([domain, entries]) => (
             <section key={domain} aria-label={groupLabel(entries[0])} className="environments-page__preset-group">
               <h3>{groupLabel(entries[0])}</h3>
               {entries.map(entry => (
-                <React.Fragment key={entry.name}>
+                <div className="environments-page__preset-field" key={entry.name}>
                   <SettingField entry={entry} value={draft[entry.name] ?? null} inherit disabled={busy}
                     onChange={value => {
                       setDraft(previous => {
@@ -268,11 +294,11 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
                       setNotice(null);
                     }} />
                   {scope === 'gcs' && <small>{runningLabel(snapshot, entry)}</small>}
-                </React.Fragment>
+                </div>
               ))}
             </section>
           ))}
-          {dirty && <div className="environments-page__actions">
+          {dirty && <div className="environments-page__actions environments-page__preset-edit-actions">
             <button type="button" className="operator-button operator-button--ghost" disabled={busy} onClick={() => setDraft(snapshot.profile.entries)}>Discard edits</button>
             <button type="submit" className="operator-button operator-button--primary" disabled={busy}>Review changes</button>
           </div>}

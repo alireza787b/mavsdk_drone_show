@@ -6,7 +6,8 @@ from pathlib import Path
 
 from mds_logging import get_logger
 from src.settings.deployment_profile import load_deployment_profile
-from src.settings.env_registry import coerce_value, shipped_setting
+from src.settings.env_registry import shipped_setting
+from src.settings.swarm_policy import resolve_swarm_settings
 from src.settings.runtime import preload_local_env, resolve_runtime_mode
 from src.mission_timing import resolve_show_preparation_seconds
 from src.drone_api_routes import (
@@ -58,15 +59,6 @@ def _safe_float(value: str, default: float) -> float:
 def _registered_env_number(name, parse):
     default = shipped_setting(name).default
     return parse(os.environ.get(name, default), default)
-
-
-def _registered_env_value(name):
-    entry = shipped_setting(name)
-    try:
-        return coerce_value(entry, os.environ.get(name, entry.default))
-    except ValueError:
-        logger.warning("Invalid setting %s; using the release default", name)
-        return coerce_value(entry, entry.default)
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -139,6 +131,9 @@ def resolve_gcs_git_sync_verify_timeout_sec(value=None) -> float:
         return DEFAULT_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC
 
     return timeout_sec
+
+
+_swarm_settings = resolve_swarm_settings(os.environ, fallback=True, warn=logger.warning)
 
 
 class Params:
@@ -242,39 +237,34 @@ class Params:
     online_sync_time = True           # Sync time from Internet Time Servers
     # Smart Swarm runtime policy. These are the single source of truth for
     # transport freshness, formation admission, and follower motion shaping.
-    SMART_SWARM_CONTROL_RATE_HZ = 15.0
-    SMART_SWARM_HTTP_FALLBACK_RATE_HZ = 3.0
-    SMART_SWARM_CONFIG_REFRESH_INTERVAL_SEC = 2.0
-    SMART_SWARM_CONFIG_RECONCILE_INTERVAL_SEC = 30.0
-    SMART_SWARM_CONFIG_BACKOFF_MAX_SEC = 15.0
-    SMART_SWARM_SOURCE_MAX_AGE_SEC = 1.5
-    SMART_SWARM_OWN_STATE_MAX_AGE_SEC = 0.75
-    SMART_SWARM_MOTION_CONFIDENCE_FULL_SEC = 2.5
-    SMART_SWARM_OWN_STATE_HARD_STALE_TIMEOUT_SEC = 2.5
-    SMART_SWARM_HARD_STALE_TIMEOUT_SEC = _positive_env_float(
-        'MDS_SMART_SWARM_HARD_STALE_TIMEOUT_SEC', 5.0)
-    if (SMART_SWARM_HARD_STALE_TIMEOUT_SEC <= SMART_SWARM_SOURCE_MAX_AGE_SEC
-            or SMART_SWARM_HARD_STALE_TIMEOUT_SEC <= SMART_SWARM_MOTION_CONFIDENCE_FULL_SEC):
-        logger.warning('Leader hard-stale timeout must exceed source freshness and full-confidence age; using 5 seconds')
-        SMART_SWARM_HARD_STALE_TIMEOUT_SEC = 5.0
-    SMART_SWARM_LEADER_STATE_TIMEOUT_SEC = 1.0   # Per-request timeout for follower -> leader state fetches
-    SMART_SWARM_GCS_CONFIG_TIMEOUT_SEC = 2.0     # Per-request timeout for follower -> GCS swarm config refresh
-    SMART_SWARM_GCS_NOTIFY_TIMEOUT_SEC = 2.0     # Per-request timeout for follower -> GCS leader-change notify
-    SMART_SWARM_USE_REALTIME_STREAM = True
-    SMART_SWARM_ENABLE_HTTP_FALLBACK = True
-    SMART_SWARM_STATE_STREAM_RATE_HZ = 15
-    SMART_SWARM_STREAM_CONNECT_TIMEOUT_SEC = 3.0
-    SMART_SWARM_STREAM_BACKOFF_INITIAL_SEC = 0.25
-    SMART_SWARM_STREAM_BACKOFF_MAX_SEC = 2.0
-    SMART_SWARM_STREAM_PREDICT_GRACE_SEC = 2.5
+    SMART_SWARM_CONTROL_RATE_HZ = float(_swarm_settings['MDS_SMART_SWARM_CONTROL_RATE_HZ'])
+    SMART_SWARM_HTTP_FALLBACK_RATE_HZ = float(_swarm_settings['MDS_SMART_SWARM_HTTP_FALLBACK_RATE_HZ'])
+    SMART_SWARM_CONFIG_REFRESH_INTERVAL_SEC = float(_swarm_settings['MDS_SMART_SWARM_CONFIG_REFRESH_INTERVAL_SEC'])
+    SMART_SWARM_CONFIG_RECONCILE_INTERVAL_SEC = float(_swarm_settings['MDS_SMART_SWARM_CONFIG_RECONCILE_INTERVAL_SEC'])
+    SMART_SWARM_CONFIG_BACKOFF_MAX_SEC = float(_swarm_settings['MDS_SMART_SWARM_CONFIG_BACKOFF_MAX_SEC'])
+    SMART_SWARM_SOURCE_MAX_AGE_SEC = float(_swarm_settings['MDS_SMART_SWARM_SOURCE_MAX_AGE_SEC'])
+    SMART_SWARM_OWN_STATE_MAX_AGE_SEC = float(_swarm_settings['MDS_SMART_SWARM_OWN_STATE_MAX_AGE_SEC'])
+    SMART_SWARM_MOTION_CONFIDENCE_FULL_SEC = float(_swarm_settings['MDS_SMART_SWARM_MOTION_CONFIDENCE_FULL_SEC'])
+    SMART_SWARM_OWN_STATE_HARD_STALE_TIMEOUT_SEC = float(_swarm_settings['MDS_SMART_SWARM_OWN_STATE_HARD_STALE_TIMEOUT_SEC'])
+    SMART_SWARM_HARD_STALE_TIMEOUT_SEC = float(_swarm_settings['MDS_SMART_SWARM_HARD_STALE_TIMEOUT_SEC'])
+    SMART_SWARM_LEADER_STATE_TIMEOUT_SEC = float(_swarm_settings['MDS_SMART_SWARM_LEADER_STATE_TIMEOUT_SEC'])
+    SMART_SWARM_GCS_CONFIG_TIMEOUT_SEC = float(_swarm_settings['MDS_SMART_SWARM_GCS_CONFIG_TIMEOUT_SEC'])
+    SMART_SWARM_GCS_NOTIFY_TIMEOUT_SEC = float(_swarm_settings['MDS_SMART_SWARM_GCS_NOTIFY_TIMEOUT_SEC'])
+    SMART_SWARM_USE_REALTIME_STREAM = _swarm_settings['MDS_SMART_SWARM_USE_REALTIME_STREAM'] == 'true'
+    SMART_SWARM_ENABLE_HTTP_FALLBACK = _swarm_settings['MDS_SMART_SWARM_ENABLE_HTTP_FALLBACK'] == 'true'
+    SMART_SWARM_STATE_STREAM_RATE_HZ = int(_swarm_settings['MDS_SMART_SWARM_STATE_STREAM_RATE_HZ'])
+    SMART_SWARM_STREAM_CONNECT_TIMEOUT_SEC = float(_swarm_settings['MDS_SMART_SWARM_STREAM_CONNECT_TIMEOUT_SEC'])
+    SMART_SWARM_STREAM_BACKOFF_INITIAL_SEC = float(_swarm_settings['MDS_SMART_SWARM_STREAM_BACKOFF_INITIAL_SEC'])
+    SMART_SWARM_STREAM_BACKOFF_MAX_SEC = float(_swarm_settings['MDS_SMART_SWARM_STREAM_BACKOFF_MAX_SEC'])
+    SMART_SWARM_STREAM_PREDICT_GRACE_SEC = float(_swarm_settings['MDS_SMART_SWARM_STREAM_PREDICT_GRACE_SEC'])
     SMART_SWARM_USE_LOCAL_NED_WHEN_VALID = False
-    SMART_SWARM_POSITION_GAIN = float(_registered_env_value('MDS_SMART_SWARM_POSITION_GAIN'))
-    SMART_SWARM_KV = float(_registered_env_value('MDS_SMART_SWARM_VELOCITY_GAIN'))
+    SMART_SWARM_POSITION_GAIN = float(_swarm_settings['MDS_SMART_SWARM_POSITION_GAIN'])
+    SMART_SWARM_KV = float(_swarm_settings['MDS_SMART_SWARM_VELOCITY_GAIN'])
     SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD = 1.0
-    SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S = float(_registered_env_value('MDS_SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S'))
-    SMART_SWARM_MAX_VERTICAL_SPEED_M_S = float(_registered_env_value('MDS_SMART_SWARM_MAX_VERTICAL_SPEED_M_S'))
-    SMART_SWARM_MAX_ACCELERATION_M_S2 = float(_registered_env_value('MDS_SMART_SWARM_MAX_ACCELERATION_M_S2'))
-    SMART_SWARM_MAX_JERK_M_S3 = float(_registered_env_value('MDS_SMART_SWARM_MAX_JERK_M_S3'))
+    SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S = float(_swarm_settings['MDS_SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S'])
+    SMART_SWARM_MAX_VERTICAL_SPEED_M_S = float(_swarm_settings['MDS_SMART_SWARM_MAX_VERTICAL_SPEED_M_S'])
+    SMART_SWARM_MAX_ACCELERATION_M_S2 = float(_swarm_settings['MDS_SMART_SWARM_MAX_ACCELERATION_M_S2'])
+    SMART_SWARM_MAX_JERK_M_S3 = float(_swarm_settings['MDS_SMART_SWARM_MAX_JERK_M_S3'])
     SMART_SWARM_MAX_COMMAND_DT_SEC = 0.1
     SMART_SWARM_MAX_YAW_RATE_DEG_S = 30.0
     SMART_SWARM_CAPTURE_HORIZONTAL_M = 2.0
@@ -295,31 +285,10 @@ class Params:
     SMART_SWARM_LEADER_ELECTION_COOLDOWN_SEC = 30.0
     # Retain the assigned leader in Hold until stable data permits same-session
     # rejoin. The wait setting bounds opt-in election, not default rejoining.
-    SMART_SWARM_LEADER_LOSS_STRATEGY = os.getenv(
-        "MDS_SMART_SWARM_LEADER_LOSS_STRATEGY", "hold_recover"
-    ).strip().lower()
-    if SMART_SWARM_LEADER_LOSS_STRATEGY not in {
-        "hold_recover", "upstream_or_hold", "next_hw_id", "hold"
-    }:
-        SMART_SWARM_LEADER_LOSS_STRATEGY = "hold_recover"
-    SMART_SWARM_LEADER_RECOVERY_WAIT_SEC = _safe_float(
-        os.getenv("MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC", "10"), 10.0
-    )
-    SMART_SWARM_LEADER_RECOVERY_STABLE_SEC = _safe_float(
-        os.getenv("MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC", "1"), 1.0
-    )
-    if not (
-        math.isfinite(SMART_SWARM_LEADER_RECOVERY_WAIT_SEC)
-        and math.isfinite(SMART_SWARM_LEADER_RECOVERY_STABLE_SEC)
-        and 0 < SMART_SWARM_LEADER_RECOVERY_STABLE_SEC < SMART_SWARM_LEADER_RECOVERY_WAIT_SEC
-    ):
-        # Reject malformed configuration at startup rather than throwing from
-        # LeaderRecoveryWindow before a protective Hold can be requested.
-        logger.warning('Invalid leader recovery timing; using wait=10s and stable=1s')
-        SMART_SWARM_LEADER_RECOVERY_WAIT_SEC = 10.0
-        SMART_SWARM_LEADER_RECOVERY_STABLE_SEC = 1.0
+    SMART_SWARM_LEADER_LOSS_STRATEGY = _swarm_settings['MDS_SMART_SWARM_LEADER_LOSS_STRATEGY']
+    SMART_SWARM_LEADER_RECOVERY_WAIT_SEC = float(_swarm_settings['MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC'])
+    SMART_SWARM_LEADER_RECOVERY_STABLE_SEC = float(_swarm_settings['MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC'])
 
-    
     csv_dt = 0.05                     # default step time of the processed CSV file to generate (s)
 
 

@@ -1358,6 +1358,25 @@ def test_project_settings_preset_category_is_admin_only_and_idempotent(storage, 
     assert get_log_level() == "INFO"
 
 
+def test_related_swarm_preset_error_is_actionable_without_echoing_supplied_values(storage):
+    client = storage.client
+    project = _create(storage).json()['project']['project_id']
+    _select_project(client, project)
+    view = client.get(_PRESET).json()
+    field = next(row for row in view['settings'] if row['name'] == 'MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC')
+    assert field['ui_visibility'] == 'advanced'
+    entries = {'MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC': 12}
+    result = client.put(_PRESET, json=_preset_edit(view, entries))
+    assert result.status_code == 422
+    assert result.json()['detail']['settings_errors'] == ['Stable recovery time must be shorter than the election wait']
+    assert '12' not in result.text
+    assert client.get(_PRESET).json() == view
+    entries['MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC'] = 15
+    saved = client.put(_PRESET, json=_preset_edit(view, entries))
+    assert saved.status_code == 200
+    assert saved.json()['profile']['entries']['MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC'] == '15.0'
+
+
 def test_project_settings_rejects_unsafe_or_unreviewed_fields_without_echo(storage):
     client = storage.client
     project = _create(storage).json()["project"]["project_id"]

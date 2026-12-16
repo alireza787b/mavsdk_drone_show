@@ -82,6 +82,50 @@ def test_follower_motion_envelope_is_portable_validated_and_restart_bound(compan
         assert path.read_bytes() == before
 
 
+@pytest.mark.parametrize('method', ['PATCH', 'PUT'])
+def test_related_swarm_edits_validate_the_saved_baseline_and_keep_failed_writes_atomic(companion, method):
+    client, path, _, _ = companion
+    stable = 'MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC'
+    wait = 'MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC'
+    def send(updates, dry_run=False):
+        payload = review(client, **updates) if method == 'PATCH' else {'updates': updates}
+        return client.request(method, DRONE_ENV_ROUTE, json=dict(payload, dry_run=dry_run))
+    assert send({stable: 3, wait: 12}).status_code == 200
+    before = path.read_bytes()
+    for dry in (False, True):
+        response = send({wait: 2}, dry)
+        assert response.status_code == 422
+        assert 'Stable recovery' in response.json()['detail']
+        assert path.read_bytes() == before
+    assert send({stable: 1, wait: 2}, True).status_code == 200
+    assert path.read_bytes() == before
+    assert send({stable: 1, wait: 2}).status_code == 200
+    assert 'MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC=2.0' in path.read_text()
+
+
+def test_unrelated_native_edit_can_repair_a_file_containing_old_invalid_swarm_settings(companion):
+    client, path, _, _ = companion
+    path.write_text('MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC=0\n')
+    assert client.patch(DRONE_ENV_ROUTE, json=review(client, MDS_LOG_LEVEL='DEBUG')).status_code == 200
+
+
+def test_typed_swarm_policy_saved_file_is_read_by_a_fresh_companion(companion):
+    client, path, _, running = companion
+    running['params'] = SimpleNamespace(SMART_SWARM_STATE_STREAM_RATE_HZ=15, SMART_SWARM_USE_REALTIME_STREAM=True)
+    updates = {'MDS_SMART_SWARM_STATE_STREAM_RATE_HZ': 5, 'MDS_SMART_SWARM_USE_REALTIME_STREAM': False,
+               'MDS_SMART_SWARM_LEADER_LOSS_STRATEGY': 'HOLD'}
+    assert client.patch(DRONE_ENV_ROUTE, json=review(client, **updates)).status_code == 200
+    entries = {item['name']: item for item in client.get(DRONE_ENV_ROUTE).json()['values']}
+    assert entries['MDS_SMART_SWARM_USE_REALTIME_STREAM']['effective_value'] == 'true'
+    assert entries['MDS_SMART_SWARM_USE_REALTIME_STREAM']['value'] == 'false'
+    env = {key: value for key, value in os.environ.items() if not key.startswith('MDS_')}
+    env.update(MDS_LOCAL_ENV_FILE=str(path), MDS_MODE='sitl', MDS_LOG_DIR=str(path.parent / 'logs'))
+    result = subprocess.run([sys.executable, '-c',
+        'import json; from src.params import Params; print(json.dumps([Params.SMART_SWARM_STATE_STREAM_RATE_HZ, Params.SMART_SWARM_USE_REALTIME_STREAM, Params.SMART_SWARM_LEADER_LOSS_STRATEGY]))'],
+        env=env, capture_output=True, text=True, check=True, timeout=20)
+    assert json.loads(result.stdout) == [5, False, 'hold']
+
+
 @pytest.fixture
 def companion(tmp_path, monkeypatch):
     reset_preloaded_local_env_state()

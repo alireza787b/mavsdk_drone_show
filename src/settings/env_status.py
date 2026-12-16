@@ -232,6 +232,15 @@ def validate_node_env_updates(updates: dict[str, Any], registry=None) -> tuple[d
     return validated, warnings, sorted(action for action in apply_actions if action != "none"), restart_required
 
 
+def validate_node_env_candidate(current, updates, registry=None):
+    """Check related settings against the final saved baseline, under its write lock."""
+    from src.settings.swarm_policy import resolve_swarm_settings
+
+    registry = registry or load_env_registry()
+    if any(registry.require(key).domain == 'smart_swarm' for key in updates):
+        resolve_swarm_settings({**current, **updates}, registry)
+
+
 def build_node_env_summary_safe() -> dict[str, Any]:
     """Best-effort wrapper used by node APIs so env diagnostics never break git status."""
     try:

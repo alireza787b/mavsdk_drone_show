@@ -648,6 +648,41 @@ describe('EnvironmentsPage', () => {
       });
     }
 
+    test('finds advanced preset fields by alias and retains hidden edits across filters', async () => {
+      const name = 'MDS_SMART_SWARM_SOURCE_MAX_AGE_SEC';
+      mockGetProjectSettingsPreset.mockResolvedValue({ data: { ...baseline, settings: [...baseline.settings,
+        { name, title: 'Leader freshness age (s)', domain: 'smart_swarm', group_label: 'Smart Swarm',
+          params_attribute: 'SMART_SWARM_SOURCE_MAX_AGE_SEC', ui_visibility: 'advanced',
+          value_type: 'float', default: '1.5', exclusive_minimum: 0, allowed_values: [] }] } });
+      await openPreset();
+      await screen.findByRole('combobox', { name: 'Log level' });
+      expect(screen.queryByRole('spinbutton', { name: 'Leader freshness age (s)' })).not.toBeInTheDocument();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Search project settings' }),
+        { target: { value: 'Params.SMART_SWARM_SOURCE_MAX_AGE_SEC' } });
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Inherit Leader freshness age (s)' }));
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'Leader freshness age (s)' }), { target: { value: '1.8' } });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Search project settings' }), { target: { value: 'no matches' } });
+      expect(await screen.findByText('No matching settings')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Review project preset' }));
+      expect(dialog.getByText('Leader freshness age (s)')).toBeVisible();
+      expect(dialog.getByText('1.8')).toBeVisible();
+    });
+
+    test('rejected related values preserve the draft and show the correction without an uncertain save', async () => {
+      mockSaveProjectSettingsPreset.mockRejectedValue({ response: { status: 422,
+        data: { detail: { settings_errors: ['Stable recovery time must be shorter than the election wait'] } } } });
+      await openPreset();
+      fireEvent.change(await screen.findByRole('combobox', { name: 'Log level' }), { target: { value: 'DEBUG' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Save preset' }));
+      expect(await screen.findByText('Stable recovery time must be shorter than the election wait')).toBeVisible();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Log level' })).toHaveValue('DEBUG');
+      expect(screen.queryByText('Preset save unconfirmed')).not.toBeInTheDocument();
+      expect(mockGetProjectSettingsPreset).toHaveBeenCalledTimes(1);
+    });
+
     test('reviews an inherited value, saves an explicit default, and clears back to inherited', async () => {
       await openPreset();
       const level = await screen.findByRole('combobox', { name: 'Log level' });

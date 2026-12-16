@@ -45,6 +45,21 @@ Leave `project_portable` unset for installation values. Set it to `true` for a v
 
 Keep the storage key stable when changing its label or group. New optional settings inherit their default on older backups. Before a breaking rename, type change, removal or narrowing of accepted values, supply a versioned migration and exercise an old JSON profile and full backup. Check that unchecked and omitted values survive a merge, an explicit value equal to the old default stays explicit, and the native process reads the intended setting after any required restart.
 
+Smart Swarm transport, freshness and recovery fields use one policy validator
+in `src/settings/swarm_policy.py`. Native edits validate the final candidate
+against the saved baseline under the existing file lock; project presets and
+bundle restore validate the same relationships against release defaults. Params
+is a compatibility reader for those registry definitions. Startup fallback
+preserves unrelated valid settings. A rejected project save returns HTTP 422
+with fixed, input-free relationship messages; it neither writes nor discards
+the operator's draft. Unknown outcomes still use the existing readback path.
+
+Preset search and group filters reuse the native settings filter. Advanced
+controls are hidden from the default view, but label/key/`Params.*` searches can
+find them directly. Filtering does not discard edits or change the reviewed
+scope. Project metadata carries `ui_visibility` alongside type/choice/bound
+information; older responses without it keep their prior operator visibility.
+
 ## Generated Reference
 
 The key table is generated from `resources/config/mds_env_registry.json`:

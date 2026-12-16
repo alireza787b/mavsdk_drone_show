@@ -20,6 +20,7 @@ class PortableSettingInfo(BaseModel):
     title: str
     domain: str
     group_label: str | None = None
+    ui_visibility: Literal["operator", "advanced", "diagnostic", "hidden"] = "operator"
     default: str
     value_type: str
     allowed_values: list[str]

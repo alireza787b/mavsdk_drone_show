@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from src.settings.env_registry import DEFAULT_ENV_REGISTRY_PATH, coerce_value, load_env_registry
+from src.settings.swarm_policy import resolve_swarm_settings
 
 
 SETTINGS_PRESET_DOMAIN = "settings-preset"
@@ -20,7 +21,7 @@ def preset_settings(scope="node"):
     registry = _registry()
     return [
         {"name": entry.name, "title": entry.title, "domain": entry.domain, "value_type": entry.value_type,
-         "group_label": registry.group_label(entry.domain), "default": coerce_value(entry, entry.default, canonical_choices=True),
+         "group_label": registry.group_label(entry.domain), "ui_visibility": entry.ui_visibility, "default": coerce_value(entry, entry.default, canonical_choices=True),
          "allowed_values": [coerce_value(entry, choice, canonical_choices=True) for choice in entry.allowed_values],
          "minimum": entry.minimum, "exclusive_minimum": entry.exclusive_minimum, "maximum": entry.maximum, "params_attribute": entry.params_attribute}
         for entry in registry.list_entries(scope=scope) if entry.project_portable
@@ -58,6 +59,7 @@ class PortableSettingsProfile(BaseModel):
             if value is None:
                 raise ValueError("Portable settings require an explicit scalar value")
             values[key] = coerce_value(entry, value, canonical_choices=True)
+        resolve_swarm_settings(values, registry)
         return values
 
 

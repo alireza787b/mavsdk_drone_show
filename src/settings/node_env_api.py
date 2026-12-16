@@ -12,7 +12,7 @@ from src.settings.env_files import (
     read_env_text, render_env_updates, resolve_env_target,
 )
 from src.settings.env_registry import EnvRegistryError, load_env_registry
-from src.settings.env_status import build_node_env_response, node_env_binding, validate_node_env_updates
+from src.settings.env_status import build_node_env_response, node_env_binding, validate_node_env_candidate, validate_node_env_updates
 from src.settings.runtime import get_local_env_path
 
 
@@ -147,9 +147,17 @@ def create_node_env_router(running_hw_id: Callable[[], int | str | None], *, run
     def update_node_env(payload: DroneEnvUpdateRequest):
         """Legacy direct update of registry-approved node-local env keys."""
         try:
-            validated, warnings, actions, restart = validate_node_env_updates(payload.updates)
+            registry = load_env_registry()
+            validated, warnings, actions, restart = validate_node_env_updates(payload.updates, registry)
             path = get_local_env_path()
-            keys = [] if payload.dry_run or not validated else list(persist_env_updates(path, validated).changed_keys)
+
+            def validate_candidate(current, updates):
+                validate_node_env_candidate(current, updates, registry)
+
+            if payload.dry_run:
+                validate_candidate(env_assignments(read_env_text(resolve_env_target(path))), validated)
+            keys = [] if payload.dry_run or not validated else list(
+                persist_env_updates(path, validated, validate_candidate=validate_candidate).changed_keys)
             return DroneEnvUpdateResponse(
                 success=True, dry_run=payload.dry_run, config_path=str(path), updated_keys=list(validated),
                 changed_keys=keys, restart_required=bool(restart and (payload.dry_run or keys)),
@@ -187,6 +195,7 @@ def create_node_env_router(running_hw_id: Callable[[], int | str | None], *, run
                 original = read_env_text(target)
                 values = env_assignments(original)
                 binding = check_binding(target, original, values)
+                validate_node_env_candidate(values, validated, registry)
                 revision = payload.expected_revision
                 updated, keys = render_env_updates(original, validated)
                 changes = [DroneEnvChange(name=key, before=values.get(key), before_present=key in values,

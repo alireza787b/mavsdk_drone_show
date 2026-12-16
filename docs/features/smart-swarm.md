@@ -9,11 +9,11 @@ in-flight request boundary, see [Pilot authority and recovery verification](../g
 
 ## Overview
 
-### Follower gain settings
+### Follower settings
 
 **Settings → Project preset → Aircraft preferences** includes a **Smart Swarm**
-group. Position
-correction gain (`MDS_SMART_SWARM_POSITION_GAIN`, default 0.5 1/s) controls the
+group. Use **Advanced** to browse the tuning controls, or search a label,
+`MDS_*` key or `Params.*` name directly. Position correction gain (`MDS_SMART_SWARM_POSITION_GAIN`, default 0.5 1/s) controls the
 softened position-error correction. Velocity correction gain
 (`MDS_SMART_SWARM_VELOCITY_GAIN`, default 0.35) weights leader-minus-follower
 velocity error; leader feedforward is separate. Both accept finite non-negative
@@ -40,6 +40,36 @@ These four values must be finite and strictly positive. Review and transfer
 an intended motion profile together; saving does not change the active controller
 until companion restart. Existing environment keys and Python attribute names
 remain supported. Registry defaults preserve the shipped behavior.
+
+Transport, sample-age and recovery settings use the same portable preset and
+native review/restart path. Their release defaults are unchanged:
+
+| Policy | Release default |
+| --- | --- |
+| Follower control / published leader state / HTTP fallback | 15 / 15 / 3 Hz |
+| Leader fresh-data age / follower own-state age | 1.5 / 0.75 s |
+| Full motion confidence / leader hard-stale Hold | 2.5 / 5 s |
+| Motion extrapolation horizon | 2.5 s |
+| Own-state hard-stale Hold | 2.5 s |
+| Stable recovery / optional election wait | 1 / 10 s |
+
+The prediction horizon and freshness threshold do not extend the hard-stale
+age. With `hold_recover`, election wait does not expire same-leader recovery;
+existing session and pilot-override rules still govern rejoin. This settings
+migration does not change the controller, estimator or those authority rules.
+
+The shared validator checks related values when loading a preset or saving
+node settings: leader hard-stale age must exceed freshness and full-confidence
+ages; own-state hard-stale age must be at least own-state freshness; stable
+recovery must be shorter than election wait; initial stream backoff must not
+exceed its maximum. Save related changes together. A rejected edit leaves the
+saved configuration and draft intact. Older backups that omit these fields
+inherit release defaults. Invalid startup input logs a warning and restores
+only the invalid setting or related policy group, preserving unrelated tuning.
+
+See the [generated settings reference](../reference/mds-environment-registry.generated.md)
+for exact keys, types, units and restart requirements. Frame selection and
+remaining controller implementation constants retain their existing owners.
 
 ### Formation workflow
 

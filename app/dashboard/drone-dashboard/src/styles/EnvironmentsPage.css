@@ -591,3 +591,30 @@
   accent-color: var(--color-primary);
   margin: 0;
 }
+
+
+.environments-page__preset-group {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  column-gap: var(--spacing-lg);
+  row-gap: var(--spacing-lg);
+}
+
+.environments-page__preset-group h3 {
+  grid-column: 1 / -1;
+}
+
+.environments-page__preset-field {
+  align-content: start;
+  display: grid;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.environments-page__preset-edit-actions {
+  background: var(--color-bg-primary);
+  border-top: 1px solid var(--color-border-primary);
+  bottom: 0;
+  padding: var(--spacing-sm) 0;
+  position: sticky;
+  z-index: 1;
+}

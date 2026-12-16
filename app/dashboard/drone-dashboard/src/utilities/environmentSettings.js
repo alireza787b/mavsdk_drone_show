@@ -20,6 +20,34 @@ export function groupSettings(entries) {
   return groups;
 }
 
+export function settingDisplayValue(entry) {
+  if (entry.secret) {
+    return entry.secret_configured ? 'Configured' : 'Unset';
+  }
+  if (!entry.value_present || entry.value === null || entry.value === undefined || entry.value === '') {
+    return entry.default === null || entry.default === undefined || entry.default === '' ? 'Unset' : `Default: ${settingValue(entry.default, entry)}`;
+  }
+  return settingValue(entry.value, entry);
+}
+
+export function filterSettings(entries, query, showAdvanced, domain = 'all') {
+  const text = query.trim().toLowerCase();
+  const qualified = text.startsWith('params.');
+  const attribute = text.slice('params.'.length);
+  return entries.filter((entry) => {
+    if (domain !== 'all' && entry.domain !== domain) return false;
+    const searchableKey = !entry.secret && !entry.deprecated && ['operator', 'advanced'].includes(entry.ui_visibility || 'operator');
+    if (qualified) return searchableKey && Boolean(attribute) && entry.params_attribute?.toLowerCase() === attribute;
+    const name = entry.name.toLowerCase();
+    if (searchableKey && text && (text === name || `mds_${text}` === name || entry.title?.toLowerCase().includes(text))) return true;
+    if (!showAdvanced && ['advanced', 'diagnostic', 'hidden'].includes(entry.ui_visibility)) return false;
+    if (!text) return true;
+    return [entry.name, entry.title, entry.domain, entry.value_type, entry.notes, entry.docs, settingDisplayValue(entry)]
+      .join(' ').toLowerCase().includes(text);
+  });
+}
+
+
 export const isNumericSetting = entry => ['integer', 'duration_hours', 'float'].includes(entry.value_type);
 
 export function isUnsafeSettingInteger(entry, value) {
