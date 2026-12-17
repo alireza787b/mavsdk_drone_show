@@ -53,7 +53,7 @@ export default function FleetMoveControl({ targetId, targetLabel, runtimeMode, o
           onClick={() => hold({ mission_type: DRONE_ACTION_TYPES.HOLD, trigger_time: 0,
             uiMeta: { operatorLabel: 'Hold' } }, { closeOnSuccess: false })}>Hold now</button></>}
     </div>} />;
-  return <PrecisionMoveDialog isOpen targetLabel={scope.label} targetDescriptor={`Aircraft H${scope.id}`}
-    targetCount={1} scopeLocked liveMonitor={liveMonitor} submitting={dispatch.busy} onClose={close}
+  return <PrecisionMoveDialog isOpen targetHwId={scope.id} targetLabel={scope.label} targetDescriptor={`Aircraft H${scope.id}`}
+    targetCount={1} scopeLocked liveMonitor={liveMonitor} submitting={dispatch.busy} onClose={close} onEditTargetScope={() => {}}
     onSubmit={(command, options) => submit('move', command, options)} onSubmitHold={hold} />;
 }

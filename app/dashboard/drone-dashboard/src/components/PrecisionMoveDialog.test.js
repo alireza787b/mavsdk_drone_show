@@ -2,11 +2,12 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import PrecisionMoveDialog from './PrecisionMoveDialog';
-import { getPrecisionMovePolicyResponse } from '../services/gcsApiService';
+import { getFleetNodeEnvResponse, getPrecisionMovePolicyResponse } from '../services/gcsApiService';
 
 jest.mock('../services/gcsApiService', () => ({
   ...jest.requireActual('../services/gcsApiService'),
   getPrecisionMovePolicyResponse: jest.fn(),
+  getFleetNodeEnvResponse: jest.fn(),
 }));
 
 describe('PrecisionMoveDialog', () => {
@@ -40,6 +41,7 @@ describe('PrecisionMoveDialog', () => {
         },
       },
     });
+    getFleetNodeEnvResponse.mockResolvedValue({ data: { values: [] } });
   });
 
   function renderDialog(overrides = {}) {
@@ -87,6 +89,37 @@ describe('PrecisionMoveDialog', () => {
     fireEvent.click(screen.getByText(/manual values/i));
 
     expect(screen.getByLabelText(/forward \(\+\) \/ back \(-\)/i)).toBeInTheDocument();
+  });
+
+  it('uses verified aircraft policy values when the selected node reports them', async () => {
+    getFleetNodeEnvResponse.mockResolvedValue({ data: { values: [
+      ...Object.entries({
+        MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS: '1.5',
+        MDS_PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M: '0.2',
+        MDS_PRECISION_MOVE_DEFAULT_YAW_TOLERANCE_DEG: '6',
+        MDS_PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC: '1.2',
+        MDS_PRECISION_MOVE_DEFAULT_TIMEOUT_SEC: '40',
+        MDS_PRECISION_MOVE_MAX_TRANSLATION_M: '120',
+        MDS_PRECISION_MOVE_MAX_SPEED_MPS: '6',
+        MDS_PRECISION_MOVE_MAX_VERTICAL_SPEED_MPS: '1.5',
+        MDS_PRECISION_MOVE_MAX_ACCELERATION_MPS2: '2',
+        MDS_PRECISION_MOVE_MAX_JERK_MPS3: '4',
+        MDS_PRECISION_MOVE_SETTLE_SPEED_MPS: '0.1',
+        MDS_PRECISION_MOVE_POSITION_GAIN: '0.5',
+        MDS_PRECISION_MOVE_VELOCITY_DAMPING_GAIN: '0.35',
+        MDS_PRECISION_MOVE_MIN_POSITION_TOLERANCE_M: '0.05',
+        MDS_PRECISION_MOVE_MAX_TIMEOUT_SEC: '180',
+        MDS_PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M: '0.4',
+        MDS_PRECISION_MOVE_CONTROL_RATE_HZ: '10',
+      }).map(([name, value]) => ({ name, effective_value: value })),
+    ] } });
+    await act(async () => { renderDialog({ targetHwId: '7' }); });
+    await waitFor(() => expect(getFleetNodeEnvResponse).toHaveBeenCalledWith('7'));
+    fireEvent.click(screen.getByText('Tuning'));
+    expect(await screen.findByText('Default speed')).toBeVisible();
+    expect(screen.getByText('1.5 m/s')).toBeVisible();
+    expect(screen.getByText('120 m')).toBeVisible();
+    expect(screen.getByText('Aircraft policy verified')).toBeVisible();
   });
 
   it('uses the displayed frame and steps while keeping staged and immediate movements separate', async () => {

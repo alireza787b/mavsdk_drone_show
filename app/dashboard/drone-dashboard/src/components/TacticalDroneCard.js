@@ -326,6 +326,7 @@ const TacticalDroneSummary = ({ drone, onClose, className = '' }) => {
 
       <PrecisionMoveDialog
         isOpen={precisionMoveOpen}
+        targetHwId={hwId}
         targetLabel={actionTargetLabel}
         targetDescriptor={actionTargetDescriptor}
         targetCount={1}
