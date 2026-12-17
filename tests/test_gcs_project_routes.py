@@ -1818,3 +1818,24 @@ def test_enrolled_receiver_staging_and_reviewed_dispatch(storage, monkeypatch, t
     _select_project(client, project)
     assert client.patch(proxy, json=body).status_code == 409
     assert len(calls) == 4
+
+
+def test_px4_access_preferences_survive_full_project_transfer(storage):
+    from tests.test_px4_access_settings import FIELDS
+    client = storage.client
+    project = _create(storage).json()['project']['project_id']
+    _select_project(client, project)
+    view = client.get(_PRESET).json()
+    values = {'MDS_PX4_PARAMETER_' + suffix: proposed for suffix, (_, proposed) in FIELDS.items()}
+    saved = client.put(_PRESET, json=_preset_edit(view, values))
+    assert saved.status_code == 200, saved.text
+    bad = client.put(_PRESET, json=_preset_edit(saved.json(), {**values, 'MDS_PX4_PARAMETER_METADATA_FETCH_TIMEOUT_SEC': 0.49}))
+    assert bad.status_code == 422
+    assert client.get(_PRESET).json() == saved.json()
+    backup = client.get(f'{_BASE}/{project}/bundle').content
+    details = client.post(_BASE + '/import-preview', headers=_ZIP, content=backup).json()
+    clone = client.post(_BASE + '/imports/' + str(uuid4()), content=backup,
+                        headers={**_ZIP, 'If-Match': f'"bundle:{details["source_snapshot_digest"]}"'})
+    assert clone.status_code == 201, clone.text
+    _select_project(client, clone.json()['project']['project_id'], candidate_etag=details['candidate_etag'])
+    assert client.get(_PRESET).json()['profile'] == saved.json()['profile']

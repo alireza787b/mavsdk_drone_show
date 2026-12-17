@@ -21,6 +21,29 @@ Design rules:
 - all reusable baselines use the same typed profile contract; there is no
   parallel CSV/action mutation path
 
+## Parameter-access preferences
+
+Use **Settings → Project preset → Aircraft preferences → PX4** to transfer the
+parameter-access policy with the project. These are MDS read/metadata timings,
+not PX4 flight-controller parameters. The shared editor uses seconds and keeps
+these controls in Advanced. Existing defaults are unchanged:
+
+| Preference | Default | Native consumer |
+|---|---:|---|
+| Snapshot review age | 60 s | Age attached to a parameter snapshot |
+| Parameter heartbeat timeout | 5 s | Local MAVLink fallback heartbeat wait |
+| Parameter read timeout | 45 s | Local fallback snapshot collection deadline |
+| Parameter receive wait | 1.5 s | Local fallback message/quiet-period wait |
+| Description fetch timeout | 2.5 s | Optional online parameter descriptions |
+
+All values must be finite and positive; description fetching has its existing
+0.5 s minimum. Fleet Nodes reports saved and running values separately. Restart
+the companion service to activate saved preferences. Native edits and portable
+imports validate the same metadata; malformed startup overrides use the shipped
+default with a diagnostic. Inherited values are omitted from the portable file.
+Identity, access credentials, mutation/disarm policy and exact binary32 readback
+comparison retain their existing owners and do not change with these timings.
+
 ## Operator Workspace
 
 See the [illustrated operator workflow](guides/px4-parameter-operator.md) for the

@@ -182,3 +182,14 @@ def test_reference_numeric_metadata_never_contains_nonfinite_or_truncated_intege
         assert _coerce_int(value) is None
     assert _coerce_int("1.5") is None
     assert _coerce_int(1.5) is None
+
+
+def test_description_fetch_uses_serving_timeout(monkeypatch, tmp_path):
+    entries = {'EXAMPLE': Px4ParamCatalogEntry(name='EXAMPLE', short_description='Example')}
+    fetch = Mock(return_value=entries)
+    monkeypatch.setattr('src.px4_params.catalog._fetch_and_parse_docs_reference', fetch)
+    monkeypatch.setattr('src.px4_params.catalog._online_fetch_backoff_active', lambda: False)
+    params = SimpleNamespace(PX4_PARAMETER_METADATA_CACHE_DIR=str(tmp_path),
+                             PX4_PARAMETER_METADATA_FETCH_TIMEOUT_SEC=3.5)
+    assert load_px4_docs_reference_catalog_index(params) == entries
+    assert fetch.call_args.kwargs['timeout_sec'] == 3.5

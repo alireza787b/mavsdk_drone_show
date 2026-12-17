@@ -618,3 +618,40 @@ async def test_tiny_float_expected_value_drift_blocks_write():
     assert response.applied_count == 0
     assert response.results[0].error_phase == "precondition"
     assert drone.param.float_values["MPC_XY_CRUISE"] == 0.0
+
+
+async def test_parameter_snapshot_age_uses_the_serving_preference(tmp_path):
+    service = _build_service(state_dir=str(tmp_path / 'operations'))
+    service.params.PX4_PARAMETER_SNAPSHOT_MAX_AGE_SEC = 120.5
+    snapshot = await service.build_snapshot(_build_drone())
+    assert snapshot.snapshot.stale_after_ms == 120500
+
+
+def test_parameter_fallback_uses_heartbeat_snapshot_and_idle_preferences(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    service = _build_service(state_dir=str(tmp_path / 'operations'))
+    service.params.PX4_PARAMETER_MAVLINK_HEARTBEAT_TIMEOUT_SEC = 7
+    service.params.PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC = 70
+    service.params.PX4_PARAMETER_MAVLINK_IDLE_TIMEOUT_SEC = 2
+    connection = Mock(target_system=1, target_component=1)
+    connection.wait_heartbeat.return_value = SimpleNamespace(srcSystem=7, srcComponent=1)
+    message = SimpleNamespace(param_id='MPC_XY_CRUISE', param_type=mavutil.mavlink.MAV_PARAM_TYPE_REAL32,
+                              param_value=1.5, param_count=1)
+    connection.recv_match.side_effect = [message, None]
+    monkeypatch.setattr('src.px4_params.service.mavutil.mavlink_connection', lambda *args, **kwargs: connection)
+    rows = service._collect_mavlink_param_entries_blocking(1)
+    connection.wait_heartbeat.assert_called_once_with(timeout=7)
+    assert connection.recv_match.call_args_list[0].kwargs['timeout'] == 2
+    assert rows[0]['name'] == 'MPC_XY_CRUISE' and rows[0]['value'] == 1.5
+    connection.close.assert_called_once()
+
+    connection.reset_mock()
+    connection.recv_match.side_effect = None
+    connection.recv_match.return_value = None
+    # A read at t=69 is within the configured 70 s deadline, beyond the release 45 s default.
+    clock = iter([0, 69, 71])
+    monkeypatch.setattr('src.px4_params.service.time.time', lambda: next(clock))
+    with pytest.raises(RuntimeError, match='did not receive'):
+        service._collect_mavlink_param_entries_blocking(1)
+    connection.recv_match.assert_called_once_with(type='PARAM_VALUE', blocking=True, timeout=2)
+    connection.close.assert_called_once()

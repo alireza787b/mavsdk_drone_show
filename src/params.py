@@ -6,7 +6,7 @@ from pathlib import Path
 
 from mds_logging import get_logger
 from src.settings.deployment_profile import load_deployment_profile
-from src.settings.env_registry import shipped_setting
+from src.settings.env_registry import EnvRegistryError, coerce_value, shipped_setting
 from src.settings.swarm_policy import resolve_swarm_settings
 from src.settings.precision_move_policy import resolve_precision_move_settings
 from src.settings.runtime import preload_local_env, resolve_runtime_mode
@@ -58,8 +58,13 @@ def _safe_float(value: str, default: float) -> float:
 
 
 def _registered_env_number(name, parse):
-    default = shipped_setting(name).default
-    return parse(os.environ.get(name, default), default)
+    definition = shipped_setting(name)
+    try:
+        value = coerce_value(definition, os.environ.get(name, definition.default), canonical_choices=True)
+    except EnvRegistryError:
+        logger.warning("Invalid setting %s; using the release default", name)
+        value = definition.default
+    return parse(value, definition.default)
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -405,19 +410,19 @@ class Params:
     PX4_PARAMETER_DOCS_VERSION = "main"
     PX4_PARAMETER_DOCS_BASE_TEMPLATE = "https://docs.px4.io/{version}/en/advanced_config/parameter_reference.html"
     PX4_PARAMETER_DEFAULT_COMPONENT_ID = 1
-    PX4_PARAMETER_SNAPSHOT_MAX_AGE_SEC = 60.0
+    PX4_PARAMETER_SNAPSHOT_MAX_AGE_SEC = _registered_env_number("MDS_PX4_PARAMETER_SNAPSHOT_MAX_AGE_SEC", _safe_float)
     PX4_PARAMETER_MUTATION_REQUIRE_DISARMED = True
     # Deprecated compatibility attribute; verification now requires equal
     # binary32 transport values. This cannot widen readback/precondition checks.
     PX4_PARAMETER_FLOAT_VERIFY_TOLERANCE = 1e-6
-    PX4_PARAMETER_MAVLINK_HEARTBEAT_TIMEOUT_SEC = 5.0
-    PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC = 45.0
-    PX4_PARAMETER_MAVLINK_IDLE_TIMEOUT_SEC = 1.5
+    PX4_PARAMETER_MAVLINK_HEARTBEAT_TIMEOUT_SEC = _registered_env_number("MDS_PX4_PARAMETER_MAVLINK_HEARTBEAT_TIMEOUT_SEC", _safe_float)
+    PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC = _registered_env_number("MDS_PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC", _safe_float)
+    PX4_PARAMETER_MAVLINK_IDLE_TIMEOUT_SEC = _registered_env_number("MDS_PX4_PARAMETER_MAVLINK_IDLE_TIMEOUT_SEC", _safe_float)
     PX4_PARAMETER_METADATA_CATALOG_PATHS = os.environ.get("MDS_PX4_PARAMETER_METADATA_CATALOG_PATHS", "")
     PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED = _env_flag("MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED", True)
     PX4_PARAMETER_METADATA_CACHE_DIR = os.environ.get("MDS_PX4_PARAMETER_METADATA_CACHE_DIR", "~/.cache/mds/px4-param-docs")
     PX4_PARAMETER_METADATA_CACHE_TTL_DAYS = _registered_env_number("MDS_PX4_PARAMETER_METADATA_CACHE_TTL_DAYS", _safe_float)
-    PX4_PARAMETER_METADATA_FETCH_TIMEOUT_SEC = _safe_float(os.environ.get("MDS_PX4_PARAMETER_METADATA_FETCH_TIMEOUT_SEC", "2.5"), 2.5)
+    PX4_PARAMETER_METADATA_FETCH_TIMEOUT_SEC = _registered_env_number("MDS_PX4_PARAMETER_METADATA_FETCH_TIMEOUT_SEC", _safe_float)
     PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES = _registered_env_number("MDS_PX4_PARAMETER_METADATA_CACHE_MAX_ENTRIES", _safe_int)
     PX4_PARAMETER_PROFILE_DIR = os.environ.get("MDS_PX4_PARAMETER_PROFILE_DIR", "resources/px4_param_profiles")
     PX4_PARAMETER_STATE_MAX_BYTES = _safe_int(os.environ.get("MDS_PX4_PARAMETER_STATE_MAX_BYTES", "67108864"), 67108864)

@@ -492,3 +492,20 @@ def test_staged_receiver_checks_manifest_identity_and_mode_even_for_current_base
     result = client.patch(DRONE_ENV_ROUTE, json=dict(body, expected_identity=identity))
     assert result.status_code == 200
     assert {key: result.json()[key] for key in identity} == identity
+
+
+def test_px4_access_saved_values_remain_distinct_from_serving_policy(companion):
+    from tests.test_px4_access_settings import FIELDS
+    client, path, _, running = companion
+    running['params'] = SimpleNamespace(**{'PX4_PARAMETER_' + key: values[0] for key, values in FIELDS.items()})
+    updates = {'MDS_PX4_PARAMETER_' + key: values[1] for key, values in FIELDS.items()}
+    assert client.patch(DRONE_ENV_ROUTE, json=review(client, **updates)).status_code == 200
+    before = path.read_bytes()
+    invalid = review(client, MDS_PX4_PARAMETER_METADATA_FETCH_TIMEOUT_SEC=0.49)
+    assert client.patch(DRONE_ENV_ROUTE, json=invalid).status_code == 422
+    assert path.read_bytes() == before
+    rows = {row['name']: row for row in client.get(DRONE_ENV_ROUTE).json()['values']}
+    for suffix, (default, proposed) in FIELDS.items():
+        entry = rows['MDS_PX4_PARAMETER_' + suffix]
+        assert float(entry['value']) == proposed and float(entry['effective_value']) == default
+        assert entry['effective_source'] == 'running_companion'
