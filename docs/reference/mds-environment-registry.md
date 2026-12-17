@@ -60,6 +60,13 @@ find them directly. Filtering does not discard edits or change the reviewed
 scope. Project metadata carries `ui_visibility` alongside type/choice/bound
 information; older responses without it keep their prior operator visibility.
 
+Ground station transport preferences use the registry's `params_attribute`
+binding and one startup snapshot in `src/settings/gcs_preferences.py`.
+Project metadata includes the installation's `inherited_value`; `default` stays
+the release default. Readback comes from the same snapshot used to construct the
+workers. The restart endpoint compares the whole saved snapshot, rather than
+one interval. [Ownership and restart workflow](../guides/runtime-config-sources.md#ground-station-transport-preferences)
+
 ## Generated Reference
 
 The key table is generated from `resources/config/mds_env_registry.json`:

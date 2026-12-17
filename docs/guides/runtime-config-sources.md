@@ -99,7 +99,7 @@ On a clean first install, the GCS installer prepares `<MDS_DATA_ROOT>/fleet-side
 | Skybrush and Custom Show in Design / Setup | The saved sources, measurements and preview assets, including processed trajectories for the Skybrush show. The Operate tab reads the locally installed package. |
 | Named routes saved in the planner | The project backup carries the saved routes. Unsaved browser drafts stay in the originating browser. |
 | Swarm Trajectory inputs and generated outputs | The backup includes saved waypoints and saved original files. Keep generated CSVs, plots and sessions in station recovery. |
-| Project settings preset | The project ZIP carries explicit choices for GCS software-status refresh, aircraft console logging, and online parameter descriptions including cache age and file count. An explicit choice can equal the shipped default. **Settings → Project preset** exports each scope separately as JSON. Restart the destination GCS to load its saved interval. Review aircraft preferences on the receiving companion and restart its service to load its saved settings. [Preset workflow](../reference/mds-environment-registry.md#transfer-a-project-settings-preset) |
+| Project settings preset | The project ZIP carries explicit GCS transport preferences, aircraft console logging, parameter documentation/cache preferences and Smart Swarm tuning. An explicit choice can equal the shipped default. **Settings → Project preset** exports each scope separately as JSON. Restart the destination GCS to load its saved station preferences. Review aircraft preferences on the receiving companion and restart its service to load its saved settings. [Preset workflow](../reference/mds-environment-registry.md#transfer-a-project-settings-preset) |
 | Installed parameters, Environment, Wi-Fi and MAVLink | Save host-specific configuration with the installation. Use the owning editor's export for supported settings and profiles. |
 | Physical enrollment, host identity, credentials, histories and ULogs | These belong to the installation. Keep their recovery copies with the station owner. |
 
@@ -414,3 +414,33 @@ For Smart Wi-Fi Manager specifically:
 
 For the fleet-scale propagation model and operator rules, see
 [Fleet Sync And Secrets](fleet-sync-and-secrets.md).
+
+### Ground station transport preferences
+
+Use **Settings → Project preset → Ground station preferences**. The **Station
+links** group contains software-status refresh plus Advanced telemetry timeouts,
+HTTP fallback refresh, routine/recovery request limits, command-preparation
+capacity and fleet deadlines. Searching by label, environment key or `Params.*`
+finds an Advanced row directly. Existing rates, capacities and deadlines are
+unchanged until an explicit edit is saved and the GCS restarted.
+
+The project database owns explicit choices; JSON profiles and project ZIPs
+carry them. The serving GCS resolves one snapshot before constructing its
+telemetry observer, request pools and command-submission lanes. Save does not
+reconfigure an active worker. Running readback remains at its actual value
+until **Restart GCS** loads the saved preferences. The restart check covers all
+station preferences, including clearing an override.
+
+With **Inherited** selected, an existing deployment environment value is used,
+then the release registry default. The editor shows that station's inherited
+value separately from the release default. Old deployment values remain startup
+fallbacks; use the project preset for new edits, rather than a second editable
+copy in Ground station installation settings. Inherited installation values
+are not exported as project overrides: to carry one to a new station, uncheck
+Inherited and explicitly save it. Invalid inherited values log a key-only
+warning and use the release default. Invalid project values are rejected.
+
+Telemetry refresh controls the sequential HTTP fallback, not the native node's
+WebSocket emission rate. Stream silence resumes HTTP acquisition; it does not
+change Smart Swarm motion freshness or PX4 policy. Routine and recovery pools
+stay separate. Commands retain their existing delivery/replay rules.

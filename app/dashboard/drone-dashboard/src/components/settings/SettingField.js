@@ -44,6 +44,7 @@ export default function SettingField({ entry, label = entry.title, value, onChan
   }
   const numeric = isNumericSetting(entry);
   const inherited = inherit && value == null;
+  const inheritedValue = entry.inherited_value ?? entry.default;
   const range = [
     entry.minimum != null && `At least ${boundLabel(entry.minimum)}`,
     entry.exclusive_minimum != null && `Greater than ${boundLabel(entry.exclusive_minimum)}`,
@@ -54,11 +55,11 @@ export default function SettingField({ entry, label = entry.title, value, onChan
       <label htmlFor={id}>{label}</label>
       {inherit && <label className="environments-page__inherit">
         <input type="checkbox" checked={inherited} disabled={disabled} aria-label={`Inherit ${label}`}
-          onChange={event => onChange(event.target.checked ? null : String(entry.default ?? ''))} />
+          onChange={event => onChange(event.target.checked ? null : String(inheritedValue ?? ''))} />
         {inheritedLabel(entry)}
       </label>}
       <input id={id} type={numeric ? 'number' : 'text'} step={numeric ? (entry.value_type === 'float' ? 'any' : '1') : undefined}
-        value={inherited ? entry.default ?? '' : value ?? ''} disabled={disabled || inherited}
+        value={inherited ? inheritedValue ?? '' : value ?? ''} disabled={disabled || inherited}
         required={inherit && numeric && !inherited} autoFocus={autoFocus}
         min={numeric ? entry.minimum ?? undefined : undefined}
         max={numeric ? entry.maximum ?? undefined : undefined}

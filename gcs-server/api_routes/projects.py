@@ -157,6 +157,7 @@ def create_project_router(deps) -> APIRouter:
     add_settings_preset_routes(
         router, actor=_actor, service=lambda: _service(deps), read_body=_body,
         gcs_settings=lambda: getattr(getattr(deps, "background_services", None), "gcs_settings", {}),
+        gcs_inherited=lambda: getattr(getattr(deps, "background_services", None), "gcs_inherited_settings", {}),
     )
     add_bundle_transfer_routes(router, actor=_actor, service=lambda **kwargs: _service(deps, **kwargs))
     add_library_review_routes(router, actor=_actor, required_service=lambda: _required_service(deps), read_body=_body)

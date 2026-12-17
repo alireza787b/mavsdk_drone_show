@@ -9,6 +9,9 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Keep GCS transport preferences in the portable project preset. Resolve the
+  worker pools, telemetry and request deadlines together at startup, show
+  inherited and running values separately, and detect every pending restart.
 - Keep converted companions' reviewed Wi-Fi and MAVLink profiles during
   software sync. Managed fleet applies use the native profile API and show the
   saved result separately from connection status. Changed or unreachable

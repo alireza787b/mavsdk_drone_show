@@ -1571,8 +1571,10 @@ def test_gcs_preset_scope_save_restore_and_startup_read(storage):
     node = client.get(_PRESET).json()
     initial = client.get(url).json()
     assert initial["profile"] == {"kind": "mds-env-profile", "version": 2, "scope": "gcs", "entries": {}}
-    assert [row["name"] for row in initial["settings"]] == [key]
-    assert initial["settings"][0]["maximum"] == 86400
+    setting_names = [row["name"] for row in initial["settings"]]
+    assert key in setting_names
+    interval_setting = next(row for row in initial["settings"] if row["name"] == key)
+    assert interval_setting["maximum"] == 86400
     assert initial["running_entries"] == running
     assert current_gcs_overrides(storage.service) == {}
     saved_node = client.put(_PRESET, json=_preset_edit(node, {"MDS_LOG_LEVEL": "WARNING"})).json()
@@ -1601,11 +1603,53 @@ def test_gcs_preset_scope_save_restore_and_startup_read(storage):
     assert client.get(_PRESET).json()["profile"] == saved_node["profile"]
     assert client.put(url, json=_preset_edit(saved.json(), {})).status_code == 409
     restored = client.get(url).json()
-    default = restored["settings"][0]["default"]
+    default = next(row["default"] for row in restored["settings"] if row["name"] == key)
     explicit = client.put(url, json=_preset_edit(restored, {key: default})).json()
     assert current_gcs_overrides(storage.service) == {key: default}
     assert client.put(url, json=_preset_edit(explicit, {})).status_code == 200
     assert current_gcs_overrides(storage.service) == {}
+
+
+def test_all_gcs_transport_preferences_keep_inherited_readback_and_round_trip_in_bundle(storage):
+    from src.settings.gcs_preferences import resolve_gcs_settings
+
+    key = "MDS_GCS_FLEET_RPC_CONCURRENCY"
+    running = resolve_gcs_settings(SimpleNamespace(GCS_FLEET_RPC_CONCURRENCY=12), {})
+    storage.deps.background_services = SimpleNamespace(
+        gcs_settings=running.values, gcs_inherited_settings=running.inherited,
+    )
+    client = storage.client
+    project = _create(storage).json()["project"]["project_id"]
+    _select_project(client, project)
+    url = _PRESET + "?scope=gcs"
+    view = client.get(url).json()
+    field = next(row for row in view["settings"] if row["name"] == key)
+    assert (field["default"], field["inherited_value"], view["running_entries"][key]) == ("48", "12", "12")
+    values = {row["name"]: row["default"] for row in view["settings"]}
+    values.update({key: "3", "MDS_GCS_TELEMETRY_POLL_INTERVAL_SEC": "0.25",
+                   "MDS_GCS_COMMAND_SUBMISSION_SHUTDOWN_GRACE_SEC": "0"})
+    saved = client.put(url, json=_preset_edit(view, values))
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["running_entries"] == running.values
+    assert saved.json()["profile"]["entries"][key] == "3"
+    # The same release validator forbids a value the worker would clamp.
+    bad = client.put(url, json=_preset_edit(saved.json(), {**values, "MDS_GCS_TELEMETRY_POLL_INTERVAL_SEC": "0.001"}))
+    assert bad.status_code == 422
+    assert client.get(url).json() == saved.json()
+
+    archive = client.get(f"{_BASE}/{project}/bundle").content
+    preview = client.post(_BASE + "/import-preview", headers=_ZIP, content=archive)
+    assert preview.status_code == 200, preview.text
+    details = preview.json()
+    assert details["settings_preset"]["gcs_override_count"] == len(values)
+    staged = client.post(_BASE + "/imports/" + str(uuid4()), content=archive,
+                         headers={**_ZIP, "If-Match": f'"bundle:{details["source_snapshot_digest"]}"'})
+    assert staged.status_code == 201, staged.text
+    _select_project(client, staged.json()["project"]["project_id"], candidate_etag=details["candidate_etag"])
+    restored = client.get(url).json()
+    assert restored["profile"] == saved.json()["profile"]
+    assert restored["running_entries"] == running.values
+    assert resolve_gcs_settings(SimpleNamespace(), restored["profile"]["entries"]).params.GCS_FLEET_RPC_CONCURRENCY == 3
 
 
 def test_enrolled_receiver_staging_and_reviewed_dispatch(storage, monkeypatch, tmp_path):

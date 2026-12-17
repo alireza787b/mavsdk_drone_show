@@ -12,7 +12,8 @@
     "runtime": "Runtime",
     "smart_swarm": "Smart Swarm",
     "sitl": "SITL",
-    "system": "System"
+    "system": "System",
+    "gcs_transport": "Station links"
   },
   "entries": [
     {
@@ -97,12 +98,18 @@
       "ui_visibility": "advanced",
       "restart_required": "manual",
       "apply_action": "manual",
-      "allowed_values": ["files", "sqlite"],
+      "allowed_values": [
+        "files",
+        "sqlite"
+      ],
       "aliases": [],
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["gcs-server/config.py", "app/linux_dashboard_start.sh"],
+      "consumers": [
+        "gcs-server/config.py",
+        "app/linux_dashboard_start.sh"
+      ],
       "notes": "Selects the GCS active fleet and applied formation owner at startup. Prepare the mode-specific external station database before selecting sqlite.",
       "owner": "platform"
     },
@@ -149,7 +156,11 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["src/project_data/runtime_paths.py", "gcs-server/fleet_candidates.py", "gcs-server/agent_runtime/action_runs.py"],
+      "consumers": [
+        "src/project_data/runtime_paths.py",
+        "gcs-server/fleet_candidates.py",
+        "gcs-server/agent_runtime/action_runs.py"
+      ],
       "notes": "Fresh installs prepare runtime under MDS_DATA_ROOT. This station-owned directory is shared across mode switches and excluded from project backups. Existing installations without the key use their original runtime_data directory. MDS_AGENT_ACTION_RUN_DB can select a separate action database.",
       "owner": "platform"
     },
@@ -171,7 +182,10 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["src/fleet_sidecar_store.py", "app/linux_dashboard_start.sh"],
+      "consumers": [
+        "src/fleet_sidecar_store.py",
+        "app/linux_dashboard_start.sh"
+      ],
       "notes": "Fresh installations bind the private fleet-sidecars directory under MDS_DATA_ROOT. Existing stations keep their checkout paths until the stopped Fleet Ops migration is verified and this binding is set. Both modes share these installation records.",
       "owner": "platform"
     },
@@ -193,7 +207,13 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/features/drone-show.md",
-      "consumers": ["src/params.py", "src/mission_timing.py", "src/drone_setup.py", "src/drone_api_server.py", "gcs-server/command_execution_policy.py"],
+      "consumers": [
+        "src/params.py",
+        "src/mission_timing.py",
+        "src/drone_setup.py",
+        "src/drone_api_server.py",
+        "gcs-server/command_execution_policy.py"
+      ],
       "notes": "Finite positive preparation budget for Drone Show, Custom CSV and Hover Test only. Match GCS and all participating nodes, then restart while grounded. Configure through the existing env files or process environment; single-host UI Apply is intentionally unavailable for this coordinated setting. Does not advance arming, change the exact trigger or late-start tolerance, or alter other actions.",
       "owner": "flight-runtime"
     },
@@ -1332,8 +1352,8 @@
       "name": "MDS_GCS_FLEET_RPC_CONCURRENCY",
       "title": "Routine fleet RPC concurrency",
       "scope": "gcs",
-      "domain": "runtime",
-      "source_of_truth": "/etc/mds/gcs.env",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
       "value_type": "integer",
       "default": 48,
       "secret": false,
@@ -1346,16 +1366,22 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["src/params.py", "gcs-server/fleet_rpc.py"],
-      "notes": "Bounded concurrent routine GCS-to-node RPC attempts. This is capacity, not a guarantee that one GCS can coordinate an arbitrarily large degraded fleet.",
-      "owner": "platform"
+      "consumers": [
+        "src/params.py",
+        "gcs-server/fleet_rpc.py"
+      ],
+      "notes": "Bounded concurrent routine GCS-to-node RPC attempts. This is capacity, not a guarantee that one GCS can coordinate an arbitrarily large degraded fleet. The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "project_portable": true,
+      "params_attribute": "GCS_FLEET_RPC_CONCURRENCY",
+      "minimum": 1
     },
     {
       "name": "MDS_GCS_FLEET_RECOVERY_CONCURRENCY",
       "title": "Reserved recovery RPC concurrency",
       "scope": "gcs",
-      "domain": "runtime",
-      "source_of_truth": "/etc/mds/gcs.env",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
       "value_type": "integer",
       "default": 16,
       "secret": false,
@@ -1368,16 +1394,22 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["src/params.py", "gcs-server/fleet_rpc.py"],
-      "notes": "Capacity reserved for LAND, RTL, HOLD, and terminate delivery so routine fan-out cannot consume every slot.",
-      "owner": "platform"
+      "consumers": [
+        "src/params.py",
+        "gcs-server/fleet_rpc.py"
+      ],
+      "notes": "Capacity reserved for LAND, RTL, HOLD, and terminate delivery so routine fan-out cannot consume every slot. The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "project_portable": true,
+      "params_attribute": "GCS_FLEET_RECOVERY_CONCURRENCY",
+      "minimum": 1
     },
     {
       "name": "MDS_GCS_FLEET_PREPARE_DEADLINE_SEC",
       "title": "Fleet launch preparation deadline",
       "scope": "gcs",
-      "domain": "runtime",
-      "source_of_truth": "/etc/mds/gcs.env",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
       "value_type": "float",
       "default": 30,
       "secret": false,
@@ -1390,16 +1422,22 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["src/params.py", "gcs-server/fleet_rpc.py"],
-      "notes": "Absolute bounded fan-out deadline for current launch-readiness evidence. All launch targets must complete before dispatch.",
-      "owner": "platform"
+      "consumers": [
+        "src/params.py",
+        "gcs-server/fleet_rpc.py"
+      ],
+      "notes": "Absolute bounded fan-out deadline for current launch-readiness evidence. All launch targets must complete before dispatch. The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "project_portable": true,
+      "params_attribute": "GCS_FLEET_PREPARE_DEADLINE_SEC",
+      "exclusive_minimum": 0
     },
     {
       "name": "MDS_GCS_FLEET_DISPATCH_DEADLINE_SEC",
       "title": "Routine fleet dispatch deadline",
       "scope": "gcs",
-      "domain": "runtime",
-      "source_of_truth": "/etc/mds/gcs.env",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
       "value_type": "float",
       "default": 15,
       "secret": false,
@@ -1412,16 +1450,22 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["src/params.py", "gcs-server/fleet_rpc.py"],
-      "notes": "Absolute routine fan-out deadline including shared-capacity wait. Targets still queued at expiry are not dispatched.",
-      "owner": "platform"
+      "consumers": [
+        "src/params.py",
+        "gcs-server/fleet_rpc.py"
+      ],
+      "notes": "Absolute routine fan-out deadline including shared-capacity wait. Targets still queued at expiry are not dispatched. The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "project_portable": true,
+      "params_attribute": "GCS_FLEET_DISPATCH_DEADLINE_SEC",
+      "exclusive_minimum": 0
     },
     {
       "name": "MDS_GCS_FLEET_RECOVERY_DEADLINE_SEC",
       "title": "Fleet recovery dispatch deadline",
       "scope": "gcs",
-      "domain": "runtime",
-      "source_of_truth": "/etc/mds/gcs.env",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
       "value_type": "float",
       "default": 20,
       "secret": false,
@@ -1434,16 +1478,22 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["src/params.py", "gcs-server/fleet_rpc.py"],
-      "notes": "Absolute deadline for best-effort recovery fan-out. Large fleets require validated hierarchical capacity; queued expiry remains operator-visible.",
-      "owner": "platform"
+      "consumers": [
+        "src/params.py",
+        "gcs-server/fleet_rpc.py"
+      ],
+      "notes": "Absolute deadline for best-effort recovery fan-out. Large fleets require validated hierarchical capacity; queued expiry remains operator-visible. The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "project_portable": true,
+      "params_attribute": "GCS_FLEET_RECOVERY_DEADLINE_SEC",
+      "exclusive_minimum": 0
     },
     {
       "name": "MDS_GCS_COMMAND_HTTP_TIMEOUT_SEC",
       "title": "Per-node command HTTP timeout",
       "scope": "gcs",
-      "domain": "runtime",
-      "source_of_truth": "/etc/mds/gcs.env",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
       "value_type": "float",
       "default": 5,
       "secret": false,
@@ -1456,16 +1506,22 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["src/params.py", "gcs-server/fleet_rpc.py"],
-      "notes": "Per-node request bound. Response/write loss after dispatch begins is reported as delivery unknown and must be reconciled with the same command ID.",
-      "owner": "platform"
+      "consumers": [
+        "src/params.py",
+        "gcs-server/fleet_rpc.py"
+      ],
+      "notes": "Per-node request bound. Response/write loss after dispatch begins is reported as delivery unknown and must be reconciled with the same command ID. The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "project_portable": true,
+      "params_attribute": "GCS_COMMAND_HTTP_TIMEOUT_SEC",
+      "exclusive_minimum": 0
     },
     {
       "name": "MDS_GCS_GIT_STATUS_POLL_INTERVAL_SEC",
       "title": "Software status refresh (s)",
       "scope": "gcs",
-      "domain": "git",
-      "source_of_truth": "Current project settings preset",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
       "value_type": "integer",
       "default": 10,
       "exclusive_minimum": 0,
@@ -1477,9 +1533,13 @@
       "restart_required": "gcs",
       "apply_action": "restart_gcs",
       "docs": "docs/reference/mds-environment-registry.md",
-      "consumers": ["gcs-server/app_fastapi.py", "gcs-server/api_routes/git_status.py"],
-      "notes": "Seconds between completed software-status polling rounds. The GCS reads the current project's preference at startup.",
-      "owner": "platform"
+      "consumers": [
+        "gcs-server/app_fastapi.py",
+        "gcs-server/api_routes/git_status.py"
+      ],
+      "notes": "Seconds between completed software-status polling rounds. The GCS reads the current project's preference at startup. The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "params_attribute": "GCS_GIT_STATUS_POLL_INTERVAL_SEC"
     },
     {
       "name": "MDS_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC",
@@ -1511,8 +1571,8 @@
       "name": "MDS_GCS_COMMAND_SUBMISSION_CONCURRENCY",
       "title": "Routine command submission concurrency",
       "scope": "gcs",
-      "domain": "runtime",
-      "source_of_truth": "/etc/mds/gcs.env",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
       "value_type": "integer",
       "default": 32,
       "secret": false,
@@ -1525,16 +1585,22 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["src/params.py", "gcs-server/command_submission_coordinator.py"],
-      "notes": "Bounded count of routine tracked command preparation tasks. This limits commands, not drone targets; FleetRPC owns per-target fan-out capacity.",
-      "owner": "platform"
+      "consumers": [
+        "src/params.py",
+        "gcs-server/command_submission_coordinator.py"
+      ],
+      "notes": "Bounded count of routine tracked command preparation tasks. This limits commands, not drone targets; FleetRPC owns per-target fan-out capacity. The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "project_portable": true,
+      "params_attribute": "GCS_COMMAND_SUBMISSION_CONCURRENCY",
+      "minimum": 1
     },
     {
       "name": "MDS_GCS_COMMAND_RECOVERY_SUBMISSION_CONCURRENCY",
       "title": "Recovery command submission concurrency",
       "scope": "gcs",
-      "domain": "runtime",
-      "source_of_truth": "/etc/mds/gcs.env",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
       "value_type": "integer",
       "default": 8,
       "secret": false,
@@ -1547,16 +1613,22 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["src/params.py", "gcs-server/command_submission_coordinator.py"],
-      "notes": "Independent LAND/RTL/HOLD/KILL preparation capacity so routine command bursts cannot consume the recovery admission lane.",
-      "owner": "platform"
+      "consumers": [
+        "src/params.py",
+        "gcs-server/command_submission_coordinator.py"
+      ],
+      "notes": "Independent LAND/RTL/HOLD/KILL preparation capacity so routine command bursts cannot consume the recovery admission lane. The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "project_portable": true,
+      "params_attribute": "GCS_COMMAND_RECOVERY_SUBMISSION_CONCURRENCY",
+      "minimum": 1
     },
     {
       "name": "MDS_GCS_COMMAND_SUBMISSION_SHUTDOWN_GRACE_SEC",
       "title": "Command submission shutdown grace",
       "scope": "gcs",
-      "domain": "runtime",
-      "source_of_truth": "/etc/mds/gcs.env",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
       "value_type": "float",
       "default": 5,
       "secret": false,
@@ -1569,9 +1641,16 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["src/params.py", "gcs-server/command_submission_coordinator.py"],
-      "notes": "Bounded GCS shutdown drain for in-process preparation tasks before cancellation and tracker terminalization/uncertainty recording.",
-      "owner": "platform"
+      "consumers": [
+        "src/params.py",
+        "gcs-server/command_submission_coordinator.py"
+      ],
+      "notes": "Bounded GCS shutdown drain for in-process preparation tasks before cancellation and tracker terminalization/uncertainty recording. The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "project_portable": true,
+      "params_attribute": "GCS_COMMAND_SUBMISSION_SHUTDOWN_GRACE_SEC",
+      "minimum": 0,
+      "maximum": 30
     },
     {
       "name": "MDS_GCS_COMMAND_PREPARATION_PROVISIONAL_TIMEOUT_MS",
@@ -1591,7 +1670,10 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/runtime-config-sources.md",
-      "consumers": ["src/params.py", "gcs-server/command_submission.py"],
+      "consumers": [
+        "src/params.py",
+        "gcs-server/command_submission.py"
+      ],
       "notes": "Creation-anchored tracker budget used only while local asset estimation/readiness is pending; replaced by the mission-aware timeout before dispatch.",
       "owner": "platform"
     },
@@ -1667,7 +1749,11 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/guides/gcs-setup.md",
-      "consumers": ["tools/spa_static_server.py", "app/linux_dashboard_start.sh", "tools/run_gcs_dashboard_service.sh"],
+      "consumers": [
+        "tools/spa_static_server.py",
+        "app/linux_dashboard_start.sh",
+        "tools/run_gcs_dashboard_service.sh"
+      ],
       "notes": "The installer binds dashboard.env beside gcs.env. It contains public browser connection and map settings for this station. Blank ports inherit service port settings at startup.",
       "owner": "frontend"
     },
@@ -6072,6 +6158,146 @@
       "notes": "Minimum interval between optional leader elections. Zero disables the cooldown; unused by default hold_recover.",
       "owner": "flight-runtime",
       "minimum": 0
+    },
+    {
+      "name": "MDS_GCS_TELEMETRY_POLL_INTERVAL_SEC",
+      "title": "Telemetry refresh interval (s)",
+      "scope": "gcs",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
+      "value_type": "float",
+      "default": 1,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "gcs",
+      "apply_action": "restart_gcs",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": [
+        "src/params.py",
+        "gcs-server/fleet_telemetry.py"
+      ],
+      "notes": "The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "params_attribute": "telem_poll_interval",
+      "project_portable": true,
+      "minimum": 0.01
+    },
+    {
+      "name": "MDS_GCS_TELEMETRY_REQUEST_TIMEOUT_SEC",
+      "title": "Telemetry request timeout (s)",
+      "scope": "gcs",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
+      "value_type": "float",
+      "default": 2,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "gcs",
+      "apply_action": "restart_gcs",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": [
+        "src/params.py",
+        "gcs-server/fleet_telemetry.py"
+      ],
+      "notes": "The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "params_attribute": "GCS_TELEMETRY_REQUEST_TIMEOUT_SEC",
+      "project_portable": true,
+      "exclusive_minimum": 0
+    },
+    {
+      "name": "MDS_GCS_TELEMETRY_WS_CONNECT_TIMEOUT_SEC",
+      "title": "Telemetry stream connect timeout (s)",
+      "scope": "gcs",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
+      "value_type": "float",
+      "default": 2,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "gcs",
+      "apply_action": "restart_gcs",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": [
+        "src/params.py",
+        "gcs-server/fleet_telemetry.py"
+      ],
+      "notes": "The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "params_attribute": "GCS_TELEMETRY_WS_CONNECT_TIMEOUT_SEC",
+      "project_portable": true,
+      "minimum": 0.01
+    },
+    {
+      "name": "MDS_GCS_TELEMETRY_WS_IDLE_TIMEOUT_SEC",
+      "title": "Telemetry stream idle timeout (s)",
+      "scope": "gcs",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
+      "value_type": "float",
+      "default": 3,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "gcs",
+      "apply_action": "restart_gcs",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": [
+        "src/params.py",
+        "gcs-server/fleet_telemetry.py"
+      ],
+      "notes": "The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "params_attribute": "GCS_TELEMETRY_WS_IDLE_TIMEOUT_SEC",
+      "project_portable": true,
+      "minimum": 0.01
+    },
+    {
+      "name": "MDS_GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC",
+      "title": "Software status request timeout (s)",
+      "scope": "gcs",
+      "domain": "gcs_transport",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
+      "value_type": "float",
+      "default": 5,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "gcs",
+      "apply_action": "restart_gcs",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": [
+        "src/params.py",
+        "gcs-server/app_fastapi.py"
+      ],
+      "notes": "The project value is authoritative for this station; the deployment value is used only when the project has no override.",
+      "owner": "platform",
+      "params_attribute": "GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC",
+      "project_portable": true,
+      "exclusive_minimum": 0
     }
   ]
 }

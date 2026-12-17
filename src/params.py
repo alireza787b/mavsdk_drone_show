@@ -295,9 +295,12 @@ class Params:
         _deployment_profile.drone_api_port,
     )
     polling_interval = 1                    # Default companion telemetry subscription interval in seconds
-    telem_poll_interval = 1                 # GCS telemetry polling interval in seconds
-    GCS_TELEMETRY_REQUEST_TIMEOUT_SEC = 2.0 # Per-request timeout for GCS -> drone telemetry pulls
-    GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC = 5.0  # Per-request timeout for GCS -> drone git-status pulls
+    telem_poll_interval = _registered_env_number("MDS_GCS_TELEMETRY_POLL_INTERVAL_SEC", _safe_float)
+    GCS_TELEMETRY_REQUEST_TIMEOUT_SEC = _registered_env_number("MDS_GCS_TELEMETRY_REQUEST_TIMEOUT_SEC", _safe_float)
+    GCS_TELEMETRY_WS_CONNECT_TIMEOUT_SEC = _registered_env_number("MDS_GCS_TELEMETRY_WS_CONNECT_TIMEOUT_SEC", _safe_float)
+    GCS_TELEMETRY_WS_IDLE_TIMEOUT_SEC = _registered_env_number("MDS_GCS_TELEMETRY_WS_IDLE_TIMEOUT_SEC", _safe_float)
+    GCS_GIT_STATUS_POLL_INTERVAL_SEC = _registered_env_number("MDS_GCS_GIT_STATUS_POLL_INTERVAL_SEC", _safe_int)
+    GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC = _registered_env_number("MDS_GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC", _safe_float)
     get_drone_state_URI = DRONE_STATE_ROUTE.lstrip('/')  # Canonical drone state route
     send_drone_command_URI = DRONE_COMMANDS_ROUTE.lstrip('/')  # Canonical drone command route
 
@@ -454,28 +457,19 @@ class Params:
     # remain separate so a slow launch/polling fan-out cannot starve LAND/RTL/
     # HOLD/KILL delivery. Fleet-level deadlines bound degraded 1,000-node
     # operations instead of accumulating unbounded tasks or threads.
-    GCS_FLEET_RPC_CONCURRENCY = _safe_int(os.environ.get("MDS_GCS_FLEET_RPC_CONCURRENCY", "48"), 48)
-    GCS_FLEET_RECOVERY_CONCURRENCY = _safe_int(os.environ.get("MDS_GCS_FLEET_RECOVERY_CONCURRENCY", "16"), 16)
-    GCS_FLEET_PREPARE_DEADLINE_SEC = _safe_float(os.environ.get("MDS_GCS_FLEET_PREPARE_DEADLINE_SEC", "30"), 30.0)
-    GCS_FLEET_DISPATCH_DEADLINE_SEC = _safe_float(os.environ.get("MDS_GCS_FLEET_DISPATCH_DEADLINE_SEC", "15"), 15.0)
-    GCS_FLEET_RECOVERY_DEADLINE_SEC = _safe_float(os.environ.get("MDS_GCS_FLEET_RECOVERY_DEADLINE_SEC", "20"), 20.0)
-    GCS_COMMAND_HTTP_TIMEOUT_SEC = _safe_float(os.environ.get("MDS_GCS_COMMAND_HTTP_TIMEOUT_SEC", "5"), 5.0)
+    GCS_FLEET_RPC_CONCURRENCY = _registered_env_number("MDS_GCS_FLEET_RPC_CONCURRENCY", _safe_int)
+    GCS_FLEET_RECOVERY_CONCURRENCY = _registered_env_number("MDS_GCS_FLEET_RECOVERY_CONCURRENCY", _safe_int)
+    GCS_FLEET_PREPARE_DEADLINE_SEC = _registered_env_number("MDS_GCS_FLEET_PREPARE_DEADLINE_SEC", _safe_float)
+    GCS_FLEET_DISPATCH_DEADLINE_SEC = _registered_env_number("MDS_GCS_FLEET_DISPATCH_DEADLINE_SEC", _safe_float)
+    GCS_FLEET_RECOVERY_DEADLINE_SEC = _registered_env_number("MDS_GCS_FLEET_RECOVERY_DEADLINE_SEC", _safe_float)
+    GCS_COMMAND_HTTP_TIMEOUT_SEC = _registered_env_number("MDS_GCS_COMMAND_HTTP_TIMEOUT_SEC", _safe_float)
     GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC = resolve_gcs_git_sync_verify_timeout_sec()
     # Bounded lifespan-owned submission lanes return a tracker ID before slow
     # readiness/dispatch I/O. Recovery work has independent admission so a
     # burst of routine submissions cannot starve LAND/RTL/HOLD/KILL.
-    GCS_COMMAND_SUBMISSION_CONCURRENCY = _safe_int(
-        os.environ.get("MDS_GCS_COMMAND_SUBMISSION_CONCURRENCY", "32"),
-        32,
-    )
-    GCS_COMMAND_RECOVERY_SUBMISSION_CONCURRENCY = _safe_int(
-        os.environ.get("MDS_GCS_COMMAND_RECOVERY_SUBMISSION_CONCURRENCY", "8"),
-        8,
-    )
-    GCS_COMMAND_SUBMISSION_SHUTDOWN_GRACE_SEC = _safe_float(
-        os.environ.get("MDS_GCS_COMMAND_SUBMISSION_SHUTDOWN_GRACE_SEC", "5"),
-        5.0,
-    )
+    GCS_COMMAND_SUBMISSION_CONCURRENCY = _registered_env_number("MDS_GCS_COMMAND_SUBMISSION_CONCURRENCY", _safe_int)
+    GCS_COMMAND_RECOVERY_SUBMISSION_CONCURRENCY = _registered_env_number("MDS_GCS_COMMAND_RECOVERY_SUBMISSION_CONCURRENCY", _safe_int)
+    GCS_COMMAND_SUBMISSION_SHUTDOWN_GRACE_SEC = _registered_env_number("MDS_GCS_COMMAND_SUBMISSION_SHUTDOWN_GRACE_SEC", _safe_float)
     GCS_COMMAND_PREPARATION_PROVISIONAL_TIMEOUT_MS = _safe_int(
         os.environ.get("MDS_GCS_COMMAND_PREPARATION_PROVISIONAL_TIMEOUT_MS", "300000"),
         300000,

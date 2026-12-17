@@ -816,6 +816,47 @@ describe('EnvironmentsPage', () => {
       expect(screen.queryByText('Restart GCS')).not.toBeInTheDocument();
     });
 
+    test('GCS inherited values show the installation baseline and do not request a false restart', async () => {
+      const key = 'MDS_GCS_FLEET_RPC_CONCURRENCY';
+      const title = 'Routine fleet RPC concurrency';
+      const gcsProfile = entries => ({ version: 2, kind: 'mds-env-profile', scope: 'gcs', entries });
+      let ground = { ...baseline, profile: gcsProfile({}), running_entries: { [key]: '12' },
+        settings: [{ name: key, title, domain: 'gcs_transport', group_label: 'Station links',
+          value_type: 'integer', default: '48', inherited_value: '12', minimum: 1, allowed_values: [] }] };
+      mockGetProjectSettingsPreset.mockImplementation(async (_signal, scope) => ({
+        data: scope === 'gcs' ? ground : baseline,
+      }));
+      mockSaveProjectSettingsPreset.mockImplementation(async ({ profile, expected_revision }) => {
+        ground = { ...ground, revision: expected_revision + 1, profile };
+        return { data: ground };
+      });
+      await openPreset();
+      await screen.findByRole('combobox', { name: 'Log level' });
+      fireEvent.click(screen.getByRole('button', { name: 'Ground station preferences' }));
+      const capacity = await screen.findByRole('spinbutton', { name: title });
+      expect(capacity).toHaveValue(12);
+      expect(screen.queryByText('Restart GCS')).not.toBeInTheDocument();
+      expect(screen.getByText('Inherited (12)')).toBeVisible();
+      fireEvent.click(screen.getByRole('checkbox', { name: `Inherit ${title}` }));
+      expect(capacity).toHaveValue(12);
+      fireEvent.change(capacity, { target: { value: '6' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      const review = within(await screen.findByRole('dialog', { name: 'Review project preset' }));
+      expect(review.getByText('Inherited (12)')).toBeVisible();
+      expect(review.getByText('Requires a ground station restart')).toBeVisible();
+      fireEvent.click(review.getByRole('button', { name: 'Save preset' }));
+      expect(await screen.findByText('Restart GCS')).toBeVisible();
+      fireEvent.click(screen.getByRole('checkbox', { name: `Inherit ${title}` }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+      const restore = within(await screen.findByRole('dialog', { name: 'Review project preset' }));
+      expect(restore.queryByText('Requires a ground station restart')).not.toBeInTheDocument();
+      fireEvent.click(restore.getByRole('button', { name: 'Save preset' }));
+      await screen.findByText('Project preset saved');
+      expect(screen.queryByText('Restart GCS')).not.toBeInTheDocument();
+      expect(capacity).toHaveValue(12);
+      expect(mockSaveProjectSettingsPreset.mock.calls[1][0].profile.entries).toEqual({});
+    });
+
     test('imports checked fields and preserves unchecked or omitted values across groups', async () => {
       mockGetProjectSettingsPreset.mockResolvedValueOnce({ data: {
         ...baseline, revision: 1, profile: envelope({ MDS_LOG_LEVEL: 'WARNING' }),

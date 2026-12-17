@@ -24,7 +24,8 @@ export function validateSnapshot(data, scope) {
       !profile.entries || typeof profile.entries !== 'object' || Array.isArray(profile.entries) ||
       !data.settings.every(entry => typeof entry?.name === 'string' && typeof entry.title === 'string' &&
         typeof entry.value_type === 'string' && Array.isArray(entry.allowed_values) &&
-        entry.allowed_values.every(value => typeof value === 'string')) ||
+        entry.allowed_values.every(value => typeof value === 'string') &&
+        (entry.inherited_value == null || normalizeSettingValue(entry, entry.inherited_value) !== null)) ||
       !Object.entries(profile.entries).every(([key, value]) => data.settings.some(entry =>
         entry.name === key && typeof value === 'string' && normalizeSettingValue(entry, value) !== null))) {
     throw new Error('Invalid project preset response');
@@ -43,7 +44,7 @@ function runningLabel(snapshot, entry) {
 
 function restartPending(snapshot, entry, savedValue) {
   const running = runningValue(snapshot, entry);
-  const saved = normalizeSettingValue(entry, savedValue ?? entry.default);
+  const saved = normalizeSettingValue(entry, savedValue ?? entry.inherited_value ?? entry.default);
   return running !== null && saved !== null && running !== saved;
 }
 

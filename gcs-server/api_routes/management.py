@@ -66,7 +66,6 @@ from src.sitl_control_service import SitlControlService
 from src.ulog_proxy_policy import drone_ulog_proxy_timeout_readback
 from src.project_data.settings_preset import current_gcs_overrides
 from src.security.auth import BROWSER_AUTH_FLAG_DEFAULTS, browser_auth_flag_readback, session_ttl_readback
-from fleet_git_poll import git_status_poll_interval
 from station_software_update import StationSoftwareUpdates, StationUpdatePending, read_station_software_approval
 from src.gcs_api_routes import GCS_SOFTWARE_APPROVAL_ROUTE
 
@@ -1189,7 +1188,7 @@ def create_management_router(deps: Any) -> APIRouter:
             restart_required = _gcs_env_restart_required(config_values)
             if not restart_required:
                 overrides = current_gcs_overrides(deps.get_project_service(create=False))
-                restart_required = deps.background_services.git_poll_interval != git_status_poll_interval(overrides)
+                restart_required = deps.background_services.settings_restart_required(overrides)
             if not restart_required:
                 return GCSRuntimeEnvApplyResponse(
                     success=True,

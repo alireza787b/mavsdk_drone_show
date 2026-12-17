@@ -808,8 +808,13 @@ def test_management_router_gcs_env_update_validates_and_persists(monkeypatch, tm
     (10, "20", True), (20, None, True), (20, "20", False), (10, None, False),
 ])
 def test_env_apply_uses_running_and_saved_project_settings(monkeypatch, tmp_path, running, saved, pending):
+    from src.settings.gcs_preferences import resolve_gcs_settings
+
     deps = _make_deps()
-    deps.background_services = SimpleNamespace(git_poll_interval=running)
+    baseline = SimpleNamespace()
+    current = resolve_gcs_settings(baseline, {"MDS_GCS_GIT_STATUS_POLL_INTERVAL_SEC": running})
+    deps.background_services = SimpleNamespace(settings_restart_required=lambda overrides:
+        current.values != resolve_gcs_settings(baseline, overrides).values)
     deps.get_project_service = Mock(return_value=None)
     key = "MDS_GCS_GIT_STATUS_POLL_INTERVAL_SEC"
     monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(tmp_path / "gcs.env"))
@@ -826,6 +831,34 @@ def test_env_apply_uses_running_and_saved_project_settings(monkeypatch, tmp_path
     assert schedule.call_count == int(pending)
     deps.get_project_service.assert_called_once_with(create=False)
     assert host_write.status_code == 422
+    assert not (tmp_path / "gcs.env").exists()
+
+
+def test_restart_checks_transport_capacity_and_rejects_a_second_installation_editor(monkeypatch, tmp_path):
+    from app_fastapi import BackgroundServices
+    from src.settings.gcs_preferences import resolve_gcs_settings
+
+    key = "MDS_GCS_FLEET_RPC_CONCURRENCY"
+    saved = {key: "6"}
+    deps = _make_deps()
+    deps.background_services = BackgroundServices()
+    deps.background_services.configure_runtime(resolve_gcs_settings(SimpleNamespace(), {key: "3"}))
+    deps.get_project_service = Mock(return_value=None)
+    monkeypatch.setattr(management_module, "current_gcs_overrides", lambda _: saved)
+    monkeypatch.setenv("MDS_GCS_SYSTEM_CONFIG", str(tmp_path / "gcs.env"))
+    schedule = Mock(return_value=True)
+    monkeypatch.setattr(management_module, "_schedule_gcs_restart", schedule)
+    app = FastAPI()
+    app.include_router(create_management_router(deps))
+    with TestClient(app) as client:
+        changed = client.post("/api/v1/system/env/gcs/apply")
+        assert changed.status_code == 200 and changed.json()["scheduled"] is True
+        saved[key] = "3"
+        same = client.post("/api/v1/system/env/gcs/apply")
+        assert same.status_code == 200 and same.json()["status"] == "no_restart_required"
+        installation_write = client.put("/api/v1/system/env/gcs", json={"updates": {key: 6}})
+        assert installation_write.status_code == 422
+    assert schedule.call_count == 1
     assert not (tmp_path / "gcs.env").exists()
 
 

@@ -30,7 +30,7 @@ import sqlite3
 import httpx
 from swarm_height_advisory import update_observed_rtk_fix
 from telemetry_observation_order import preserve_observation_order
-from fleet_git_poll import GIT_STATUS_POLL_INTERVAL_KEY, git_status_poll_interval, poll_git_reports
+from fleet_git_poll import poll_git_reports
 from fleet_telemetry import FleetTelemetryPoller
 from typing import Optional, List, Dict, Any
 from contextlib import asynccontextmanager
@@ -85,6 +85,7 @@ from params import (
 from drone_api_routes import DRONE_STATE_ROUTE
 from src.enums import Mission
 from src.project_data.settings_preset import current_gcs_overrides
+from src.settings.gcs_preferences import resolve_gcs_settings
 from get_elevation import get_elevation
 from origin import (
     build_desired_launch_positions_report,
@@ -108,6 +109,9 @@ from command_submission_coordinator import CommandSubmissionCoordinator
 from src import __version__ as MDS_VERSION
 from src.telemetry_display import build_altitude_report, retain_future_altitude_timing
 
+
+# Preserve deployment defaults when another lifespan clears a project override.
+_installation_params = Params
 
 # One lifespan-owned async transport keeps fleet fan-out off the ASGI event
 # loop and enforces shared routine/recovery concurrency budgets.
@@ -236,15 +240,28 @@ class BackgroundServices:
         self.command_timeout_task: Optional[asyncio.Task] = None
         self.running = False
         self.drones = []
-        self.git_poll_interval = git_status_poll_interval({})
+        self.configure_runtime(resolve_gcs_settings(_installation_params, {}))
+
+    def configure_runtime(self, snapshot) -> None:
+        """Apply one project-resolved snapshot before workers are started."""
+        self.gcs_runtime_settings = snapshot
+        self.params = snapshot.params
+        self.git_poll_interval = snapshot.params.GCS_GIT_STATUS_POLL_INTERVAL_SEC
+
+    def settings_restart_required(self, overrides) -> bool:
+        return resolve_gcs_settings(_installation_params, overrides).values != self.gcs_runtime_settings.values
 
     @property
     def git_report_max_age(self) -> float:
-        return 2 * self.git_poll_interval + Params.GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC
+        return 2 * self.git_poll_interval + self.params.GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC
 
     @property
     def gcs_settings(self) -> dict[str, str]:
-        return {GIT_STATUS_POLL_INTERVAL_KEY: str(self.git_poll_interval)}
+        return dict(self.gcs_runtime_settings.values)
+
+    @property
+    def gcs_inherited_settings(self) -> dict[str, str]:
+        return dict(self.gcs_runtime_settings.inherited)
 
     def _normalize_drones(self, drones: List[Dict]) -> List[Dict[str, Any]]:
         """Normalize managed drone targets into a stable internal representation."""
@@ -421,7 +438,7 @@ class BackgroundServices:
                     _ensure_altitude_policy_fields(record, now_ms, existing if previous_endpoint == ip else None)
                 update_observed_rtk_fix(telemetry_data_all_drones[hw_id], existing, now_ms)
         while self.running:
-            poller = FleetTelemetryPoller(Params, lambda: list(self.drones), publish)
+            poller = FleetTelemetryPoller(self.params, lambda: list(self.drones), publish)
             try:
                 await poller.run()
             except asyncio.CancelledError:
@@ -432,7 +449,7 @@ class BackgroundServices:
 
     async def _poll_git_status(self):
         """Poll on a dedicated maintenance pool, separate from telemetry and command traffic."""
-        concurrency = min(8, max(1, Params.GCS_FLEET_RPC_CONCURRENCY))
+        concurrency = min(8, max(1, self.params.GCS_FLEET_RPC_CONCURRENCY))
         async with httpx.AsyncClient(limits=httpx.Limits(max_connections=concurrency), trust_env=False) as client:
             while self.running:
                 targets = self.drones
@@ -446,8 +463,8 @@ class BackgroundServices:
                             git_status_data_all_drones[hw_id] = report
 
                 try:
-                    await poll_git_reports(client, targets, port=Params.drone_api_port,
-                                           timeout=Params.GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC,
+                    await poll_git_reports(client, targets, port=self.params.drone_api_port,
+                                           timeout=self.params.GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC,
                                            concurrency=concurrency, publish=publish)
                 except Exception as exc:
                     log_system_error(f"Git status polling error: {exc}", "git")
@@ -877,6 +894,7 @@ configuration_publication = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifespan context manager for startup/shutdown"""
+    global fleet_rpc_service, command_submission_coordinator, Params
     # Initialize unified logging (session file, console, SSE watcher handlers)
     init_server_logging()
     register_component("gcs", "gcs", "GCS FastAPI server")
@@ -891,15 +909,31 @@ async def lifespan(app: FastAPI):
         if project_service is None and active_station_store() is not None:
             if _project_service_provider.paths.catalog.parent.is_dir():
                 raise ValueError("Project catalog is missing. Recover the existing station data.")
-            log_system_warning("No project catalog on this station. Using the shipped software-status interval.", "startup")
+            log_system_warning("No project catalog on this station. Using inherited GCS preferences.", "startup")
         overrides = current_gcs_overrides(project_service)
     except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
         if active_station_store() is not None:
             raise
         # A legacy file-backed GCS can run without a project library.
-        log_system_error(f"Project settings unavailable. Using the shipped software-status interval: {exc}", "startup")
+        log_system_error(f"Project settings unavailable. Using inherited GCS preferences: {exc}", "startup")
         overrides = {}
-    background_services.git_poll_interval = git_status_poll_interval(overrides)
+
+    # Resolve project-owned GCS transport preferences once, before any worker
+    # or client is constructed.  Invalid inherited deployment values use the
+    # shipped defaults; invalid saved project values remain an actionable
+    # startup error rather than silently changing the flight-control policy.
+    gcs_runtime_settings = resolve_gcs_settings(
+        _installation_params, overrides,
+        warn=lambda message: log_system_warning(message, "startup"),
+    )
+    Params = gcs_runtime_settings.params
+    background_services.configure_runtime(gcs_runtime_settings)
+
+    # Services are lifespan-owned.  Reconstructing them here is what makes a
+    # project override reach every transport consumer instead of only the
+    # software-status poller.
+    fleet_rpc_service = FleetRPCService(Params)
+    command_submission_coordinator = CommandSubmissionCoordinator(Params)
 
     # Load drones
     drones = load_config()

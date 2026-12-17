@@ -28,6 +28,7 @@ class PortableSettingInfo(BaseModel):
     exclusive_minimum: float | None = None
     maximum: float | None = None
     params_attribute: str | None = None
+    inherited_value: str | None = None
 
 
 class ProjectSettingsPresetResponse(BaseModel):
@@ -53,8 +54,11 @@ _UPDATE_SCHEMA = ProjectSettingsPresetUpdate.model_json_schema()
 _UPDATE_SCHEMA["properties"]["profile"] = _UPDATE_SCHEMA.pop("$defs")["PortableSettingsProfile"]
 
 
-def _current(service, scope, running_entries):
+def _current(service, scope, running_entries, inherited_entries):
     settings = preset_settings(scope)
+    if scope == "gcs":
+        settings = [{**entry, "inherited_value": inherited_entries.get(entry["name"], entry["default"])}
+                    for entry in settings]
     view = {"project_id": None, "project_name": None, "workspace_generation": 0, "revision": 0,
             "profile": empty_settings_preset(scope), "settings": settings,
             "running_entries": {field["name"]: running_entries[field["name"]] for field in settings
@@ -73,8 +77,8 @@ def _current(service, scope, running_entries):
     return view
 
 
-def _save(service, data, actor, scope, running_entries):
-    view = _current(service, scope, running_entries)
+def _save(service, data, actor, scope, running_entries, inherited_entries):
+    view = _current(service, scope, running_entries, inherited_entries)
     if (view["project_id"] != data.project_id or view["workspace_generation"] != data.expected_generation
             or view["revision"] != data.expected_revision):
         raise RevisionConflict("Project settings changed since review")
@@ -89,13 +93,13 @@ def _save(service, data, actor, scope, running_entries):
     return {**view, "revision": saved["revision"], "profile": saved["payload"]["data"]}
 
 
-def add_settings_preset_routes(router, *, actor, service, read_body, gcs_settings):
+def add_settings_preset_routes(router, *, actor, service, read_body, gcs_settings, gcs_inherited):
     @router.get("/current/settings-preset", response_model=ProjectSettingsPresetResponse)
     def current_settings_preset(request: Request, response: Response, scope: Literal["node", "gcs"] = "node"):
         actor(request)
         response.headers["Cache-Control"] = "no-store"
         try:
-            return _current(service(), scope, gcs_settings())
+            return _current(service(), scope, gcs_settings(), gcs_inherited())
         except (OSError, RuntimeError, LookupError, ValueError, sqlite3.Error):
             raise HTTPException(503, "Project settings preset could not be read.") from None
 
@@ -110,7 +114,7 @@ def add_settings_preset_routes(router, *, actor, service, read_body, gcs_setting
             raise HTTPException(422, "Profile scope differs from the selected settings scope.")
         store = await run_in_threadpool(service)
         try:
-            return await run_in_threadpool(_save, store, data, user, scope, gcs_settings())
+            return await run_in_threadpool(_save, store, data, user, scope, gcs_settings(), gcs_inherited())
         except RevisionConflict:
             raise HTTPException(409, "Project or preset changed. Reload and review the current preset.") from None
         except BundleError:

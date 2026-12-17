@@ -71,7 +71,8 @@ export function settingValue(value, entry) {
 }
 
 export function inheritedLabel(entry) {
-  return entry.default == null ? 'Inherited' : `Inherited (${settingValue(entry.default, entry)})`;
+  const value = entry.inherited_value ?? entry.default;
+  return value == null ? 'Inherited' : `Inherited (${settingValue(value, entry)})`;
 }
 
 // Return a native profile string. A missing or invalid scalar has no canonical value.
