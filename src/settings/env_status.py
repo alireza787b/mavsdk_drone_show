@@ -239,6 +239,31 @@ def validate_node_env_candidate(current, updates, registry=None):
     registry = registry or load_env_registry()
     if any(registry.require(key).domain == 'smart_swarm' for key in updates):
         resolve_swarm_settings({**current, **updates}, registry)
+    precision_keys = {
+        entry.name for entry in registry.list_entries(scope='node', domain='precision_move')
+    }
+    if precision_keys.intersection(updates):
+        final = {}
+        for key in precision_keys:
+            entry = registry.require(key)
+            raw = updates.get(key, current.get(key, entry.default))
+            final[key] = float(coerce_value(entry, raw))
+
+        def relation(left, right, message, *, at_least=False):
+            if left not in final or right not in final:
+                return
+            valid = final[left] >= final[right] if at_least else final[left] <= final[right]
+            if not valid:
+                raise EnvRegistryError(message)
+
+        relation('MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS', 'MDS_PRECISION_MOVE_MAX_SPEED_MPS',
+                 'Precision Move default speed must not exceed its maximum speed')
+        relation('MDS_PRECISION_MOVE_MAX_VERTICAL_SPEED_MPS', 'MDS_PRECISION_MOVE_MAX_SPEED_MPS',
+                 'Precision Move vertical speed must not exceed its maximum speed')
+        relation('MDS_PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M', 'MDS_PRECISION_MOVE_MIN_POSITION_TOLERANCE_M',
+                 'Precision Move default position tolerance must be at least its minimum', at_least=True)
+        relation('MDS_PRECISION_MOVE_DEFAULT_TIMEOUT_SEC', 'MDS_PRECISION_MOVE_MAX_TIMEOUT_SEC',
+                 'Precision Move default timeout must not exceed its maximum timeout')
 
 
 def build_node_env_summary_safe() -> dict[str, Any]:

@@ -36,6 +36,7 @@ handled separately from normal desired state, see
 | Installed dashboard | `MDS_DASHBOARD_ENV_FILE` in the GCS host environment | Station-owned API host, API ports, public Mapbox token and provider. Restart the dashboard and reload the browser after editing. [GCS setup](gcs-setup.md#application-configuration) |
 | Standalone React development | `app/dashboard/drone-dashboard/.env` | Build-time defaults for a developer running npm directly. |
 | Node runtime overrides | `/etc/mds/local.env` | `MDS_HW_ID`, `MDS_MODE`, GCS routing, repo/branch/auth/connectivity overrides for that node |
+| Precision Move aircraft policy | `/etc/mds/local.env` through Fleet Nodes / project aircraft preferences | Speed, limits, gains, tolerances, timeout and airborne threshold for the selected companion; running readback comes from its serving `Params`, while GCS policy is only the station default |
 | Node identity metadata | `/etc/mds/node_identity.json` | Canonical structured node identity/reporting metadata |
 | Fallback runtime policy | `src/params.py` | Runtime policy and final code defaults only |
 
@@ -454,3 +455,23 @@ profile uses version 2. For a mixed older file, import the same file under
 project preferences and directs you to their owning preset. The two reviews
 save independently, and neither changes the other owner's data. The original
 file stays intact. Unsupported future profile versions remain rejected.
+
+### Precision Move aircraft policy
+
+Precision Move values are aircraft settings. Open **Settings → Fleet nodes** or
+apply the selected project's **Aircraft preferences** preset. The shared
+editor shows the saved local value and the verified serving value separately;
+changes require the companion service restart already reported by the native
+settings workflow. The station's Precision Move policy endpoint remains a
+useful default for a jog dialog when no aircraft is selected, but it does not
+certify a particular aircraft's running policy. When a target is selected,
+Fleet Nodes readback is authoritative and identity-bound.
+
+The native candidate validator keeps related values coherent: default speed
+cannot exceed maximum speed, vertical speed cannot exceed maximum speed, the
+default position tolerance cannot be below its minimum, and the default timeout
+cannot exceed its maximum. Invalid grouped edits are rejected before the local
+settings file changes. The companion runner reads these same registered
+`MDS_PRECISION_MOVE_*` keys at startup. The 0.3 m default airborne threshold is
+relative to the reported home/local telemetry; this setting does not require a
+rangefinder.
