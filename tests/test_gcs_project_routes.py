@@ -1652,6 +1652,33 @@ def test_all_gcs_transport_preferences_keep_inherited_readback_and_round_trip_in
     assert resolve_gcs_settings(SimpleNamespace(), restored["profile"]["entries"]).params.GCS_FLEET_RPC_CONCURRENCY == 3
 
 
+def test_all_precision_preferences_round_trip_in_bundle_and_invalid_relationship_keeps_revision(storage):
+    client = storage.client
+    project = _create(storage).json()['project']['project_id']
+    _select_project(client, project)
+    view = client.get(_PRESET).json()
+    values = {row['name']: row['default'] for row in view['settings'] if row['domain'] == 'precision_move'}
+    assert len(values) == 17
+    values.update(MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS='1.8', MDS_PRECISION_MOVE_MAX_SPEED_MPS='6',
+                  MDS_PRECISION_MOVE_DEFAULT_TIMEOUT_SEC='40', MDS_PRECISION_MOVE_VELOCITY_DAMPING_GAIN='0')
+    saved = client.put(_PRESET, json=_preset_edit(view, values))
+    assert saved.status_code == 200, saved.text
+    bad = client.put(_PRESET, json=_preset_edit(saved.json(), {**values, 'MDS_PRECISION_MOVE_MAX_SPEED_MPS': '1'}))
+    assert bad.status_code == 422 and 'default speed' in str(bad.json()['detail']['settings_errors'])
+    assert client.get(_PRESET).json() == saved.json()
+    archive = client.get(f'{_BASE}/{project}/bundle').content
+    preview = client.post(_BASE + '/import-preview', headers=_ZIP, content=archive)
+    assert preview.status_code == 200, preview.text
+    details = preview.json()
+    staged = client.post(_BASE + '/imports/' + str(uuid4()), content=archive,
+                         headers={**_ZIP, 'If-Match': f'"bundle:{details["source_snapshot_digest"]}"'})
+    assert staged.status_code == 201, staged.text
+    _select_project(client, staged.json()['project']['project_id'], candidate_etag=details['candidate_etag'])
+    restored = client.get(_PRESET).json()
+    assert restored['profile'] == saved.json()['profile']
+    assert restored['profile']['entries']['MDS_PRECISION_MOVE_VELOCITY_DAMPING_GAIN'] == '0.0'
+
+
 def test_enrolled_receiver_staging_and_reviewed_dispatch(storage, monkeypatch, tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     import httpx

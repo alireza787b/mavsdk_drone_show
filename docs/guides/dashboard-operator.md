@@ -200,6 +200,8 @@ paths. PX4 still controls each return and its configured return height.
 
 For **Precision Move**, review the selected aircraft and choose a reference frame and step. In **Planned** mode, the arrows stage a move and **Send move** submits it. **Live Jog** sends one step on each click or tap. Height and turn controls are beside the direction pad. **Hold** is in the dialog header for immediate access. Open **Manual values** or **Tuning** for exact inputs.
 
+**Tuning** identifies verified aircraft defaults or unavailable aircraft readback. Verified defaults are included in the move request; explicit inputs take precedence. Unavailable readback keeps station defaults labelled as such and does not replay a command or disable Hold. Change the portable baseline under **Settings → Project preset → Aircraft preferences → Advanced → Precision Move**. Fleet Nodes shows the selected aircraft’s saved and running values separately; restart its service to activate saved changes.
+
 Open **Activity** to see recent commands, affected aircraft, execution progress
 and rejection reasons. Activity remains available when you change pages and
 rehydrates from GCS command history after a refresh.

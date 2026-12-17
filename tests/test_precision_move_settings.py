@@ -95,3 +95,38 @@ def test_precision_move_related_limits_validate_as_one_native_candidate():
         key("DEFAULT_TIMEOUT_SEC"): "30",
         key("MAX_TIMEOUT_SEC"): "180",
     })
+
+
+@pytest.mark.parametrize('entries', [
+    {key('DEFAULT_SPEED_MPS'): 6},
+    {key('DEFAULT_TIMEOUT_SEC'): 181},
+    {key('DEFAULT_POSITION_TOLERANCE_M'): 0.04},
+])
+def test_precision_profile_rejects_the_same_relationships_as_native_save(entries):
+    from src.project_data.settings_preset import validate_settings_preset, empty_settings_preset
+    with pytest.raises(ValueError):
+        validate_settings_preset({**empty_settings_preset(), 'entries': entries})
+
+
+def test_precision_damping_accepts_zero_and_vertical_ceiling_is_independent_of_total_speed():
+    assert coerce_value(load_env_registry().require(key('VELOCITY_DAMPING_GAIN')), 0) == '0.0'
+    # The runner takes min(requested speed, vertical ceiling); this is not an inconsistent configuration.
+    validate_node_env_candidate({}, {key('DEFAULT_SPEED_MPS'): 0.8, key('MAX_SPEED_MPS'): 1.0})
+
+
+def test_precision_fresh_process_validates_saved_policy_and_keeps_other_valid_preferences(tmp_path):
+    import json, os, subprocess, sys
+    path = tmp_path / 'local.env'
+    path.write_text('MDS_PRECISION_MOVE_POSITION_GAIN=0.8\n'
+                    'MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS=6\n'
+                    'MDS_PRECISION_MOVE_MAX_SPEED_MPS=5\n'
+                    'MDS_PRECISION_MOVE_VELOCITY_DAMPING_GAIN=0\n'
+                    'MDS_PRECISION_MOVE_CONTROL_RATE_HZ=1\n')
+    env = {k: v for k, v in os.environ.items() if not k.startswith('MDS_')}
+    env.update(MDS_LOCAL_ENV_FILE=str(path), MDS_MODE='sitl', MDS_LOG_DIR=str(tmp_path / 'logs'))
+    result = subprocess.run([sys.executable, '-c',
+        'import json;from src.params import Params; print(json.dumps([Params.PRECISION_MOVE_POSITION_GAIN,'
+        'Params.PRECISION_MOVE_DEFAULT_SPEED_MPS,Params.PRECISION_MOVE_MAX_SPEED_MPS,'
+        'Params.PRECISION_MOVE_VELOCITY_DAMPING_GAIN,Params.PRECISION_MOVE_CONTROL_RATE_HZ]))'],
+        env=env, capture_output=True, text=True, timeout=20, check=True)
+    assert json.loads(result.stdout) == [0.8, 1, 5, 0, 10]

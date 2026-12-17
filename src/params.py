@@ -8,6 +8,7 @@ from mds_logging import get_logger
 from src.settings.deployment_profile import load_deployment_profile
 from src.settings.env_registry import shipped_setting
 from src.settings.swarm_policy import resolve_swarm_settings
+from src.settings.precision_move_policy import resolve_precision_move_settings
 from src.settings.runtime import preload_local_env, resolve_runtime_mode
 from src.mission_timing import resolve_show_preparation_seconds
 from src.drone_api_routes import (
@@ -134,6 +135,7 @@ def resolve_gcs_git_sync_verify_timeout_sec(value=None) -> float:
 
 
 _swarm_settings = resolve_swarm_settings(os.environ, fallback=True, warn=logger.warning)
+_precision_move_settings = resolve_precision_move_settings(os.environ, fallback=True, warn=logger.warning)
 
 
 class Params:
@@ -383,23 +385,23 @@ class Params:
 
     max_takeoff_alt = 100          # Maximum allowable takeoff altitude
     default_takeoff_alt = 10       # Default takeoff altitude
-    PRECISION_MOVE_DEFAULT_SPEED_MPS = _registered_env_number("MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS", _safe_float)
-    PRECISION_MOVE_MAX_SPEED_MPS = _registered_env_number("MDS_PRECISION_MOVE_MAX_SPEED_MPS", _safe_float)
-    PRECISION_MOVE_MAX_VERTICAL_SPEED_MPS = _registered_env_number("MDS_PRECISION_MOVE_MAX_VERTICAL_SPEED_MPS", _safe_float)
-    PRECISION_MOVE_MAX_ACCELERATION_MPS2 = _registered_env_number("MDS_PRECISION_MOVE_MAX_ACCELERATION_MPS2", _safe_float)
-    PRECISION_MOVE_MAX_JERK_MPS3 = _registered_env_number("MDS_PRECISION_MOVE_MAX_JERK_MPS3", _safe_float)
-    PRECISION_MOVE_SETTLE_SPEED_MPS = _registered_env_number("MDS_PRECISION_MOVE_SETTLE_SPEED_MPS", _safe_float)
-    PRECISION_MOVE_POSITION_GAIN = _registered_env_number("MDS_PRECISION_MOVE_POSITION_GAIN", _safe_float)
-    PRECISION_MOVE_VELOCITY_DAMPING_GAIN = _registered_env_number("MDS_PRECISION_MOVE_VELOCITY_DAMPING_GAIN", _safe_float)
-    PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M = _registered_env_number("MDS_PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M", _safe_float)
-    PRECISION_MOVE_MIN_POSITION_TOLERANCE_M = _registered_env_number("MDS_PRECISION_MOVE_MIN_POSITION_TOLERANCE_M", _safe_float)
-    PRECISION_MOVE_DEFAULT_YAW_TOLERANCE_DEG = _registered_env_number("MDS_PRECISION_MOVE_DEFAULT_YAW_TOLERANCE_DEG", _safe_float)
-    PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC = _registered_env_number("MDS_PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC", _safe_float)
-    PRECISION_MOVE_DEFAULT_TIMEOUT_SEC = _registered_env_number("MDS_PRECISION_MOVE_DEFAULT_TIMEOUT_SEC", _safe_float)
-    PRECISION_MOVE_MAX_TIMEOUT_SEC = _registered_env_number("MDS_PRECISION_MOVE_MAX_TIMEOUT_SEC", _safe_float)
-    PRECISION_MOVE_CONTROL_RATE_HZ = _registered_env_number("MDS_PRECISION_MOVE_CONTROL_RATE_HZ", _safe_float)
-    PRECISION_MOVE_MAX_TRANSLATION_M = _registered_env_number("MDS_PRECISION_MOVE_MAX_TRANSLATION_M", _safe_float)
-    PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M = _registered_env_number("MDS_PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M", _safe_float)
+    PRECISION_MOVE_DEFAULT_SPEED_MPS = float(_precision_move_settings["MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS"])
+    PRECISION_MOVE_MAX_SPEED_MPS = float(_precision_move_settings["MDS_PRECISION_MOVE_MAX_SPEED_MPS"])
+    PRECISION_MOVE_MAX_VERTICAL_SPEED_MPS = float(_precision_move_settings["MDS_PRECISION_MOVE_MAX_VERTICAL_SPEED_MPS"])
+    PRECISION_MOVE_MAX_ACCELERATION_MPS2 = float(_precision_move_settings["MDS_PRECISION_MOVE_MAX_ACCELERATION_MPS2"])
+    PRECISION_MOVE_MAX_JERK_MPS3 = float(_precision_move_settings["MDS_PRECISION_MOVE_MAX_JERK_MPS3"])
+    PRECISION_MOVE_SETTLE_SPEED_MPS = float(_precision_move_settings["MDS_PRECISION_MOVE_SETTLE_SPEED_MPS"])
+    PRECISION_MOVE_POSITION_GAIN = float(_precision_move_settings["MDS_PRECISION_MOVE_POSITION_GAIN"])
+    PRECISION_MOVE_VELOCITY_DAMPING_GAIN = float(_precision_move_settings["MDS_PRECISION_MOVE_VELOCITY_DAMPING_GAIN"])
+    PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M = float(_precision_move_settings["MDS_PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M"])
+    PRECISION_MOVE_MIN_POSITION_TOLERANCE_M = float(_precision_move_settings["MDS_PRECISION_MOVE_MIN_POSITION_TOLERANCE_M"])
+    PRECISION_MOVE_DEFAULT_YAW_TOLERANCE_DEG = float(_precision_move_settings["MDS_PRECISION_MOVE_DEFAULT_YAW_TOLERANCE_DEG"])
+    PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC = float(_precision_move_settings["MDS_PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC"])
+    PRECISION_MOVE_DEFAULT_TIMEOUT_SEC = float(_precision_move_settings["MDS_PRECISION_MOVE_DEFAULT_TIMEOUT_SEC"])
+    PRECISION_MOVE_MAX_TIMEOUT_SEC = float(_precision_move_settings["MDS_PRECISION_MOVE_MAX_TIMEOUT_SEC"])
+    PRECISION_MOVE_CONTROL_RATE_HZ = float(_precision_move_settings["MDS_PRECISION_MOVE_CONTROL_RATE_HZ"])
+    PRECISION_MOVE_MAX_TRANSLATION_M = float(_precision_move_settings["MDS_PRECISION_MOVE_MAX_TRANSLATION_M"])
+    PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M = float(_precision_move_settings["MDS_PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M"])
     PX4_PARAMETER_DOCS_VERSION = "main"
     PX4_PARAMETER_DOCS_BASE_TEMPLATE = "https://docs.px4.io/{version}/en/advanced_config/parameter_reference.html"
     PX4_PARAMETER_DEFAULT_COMPONENT_ID = 1

@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 
 from src.settings.env_registry import DEFAULT_ENV_REGISTRY_PATH, coerce_value, load_env_registry
 from src.settings.swarm_policy import resolve_swarm_settings
+from src.settings.precision_move_policy import resolve_precision_move_settings
 
 
 SETTINGS_PRESET_DOMAIN = "settings-preset"
@@ -60,6 +61,7 @@ class PortableSettingsProfile(BaseModel):
                 raise ValueError("Portable settings require an explicit scalar value")
             values[key] = coerce_value(entry, value, canonical_choices=True)
         resolve_swarm_settings(values, registry)
+        resolve_precision_move_settings(values, registry)
         return values
 
 

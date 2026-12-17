@@ -103,6 +103,30 @@ def test_related_swarm_edits_validate_the_saved_baseline_and_keep_failed_writes_
     assert 'MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC=2.0' in path.read_text()
 
 
+@pytest.mark.parametrize('method', ['PATCH', 'PUT'])
+def test_precision_policy_review_uses_saved_baseline_and_rejects_bad_write_atomically(companion, method):
+    client, path, _, running = companion
+    running['params'] = SimpleNamespace(PRECISION_MOVE_DEFAULT_SPEED_MPS=1.5)
+    speed, maximum = 'MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS', 'MDS_PRECISION_MOVE_MAX_SPEED_MPS'
+    def send(updates, dry_run=False):
+        payload = review(client, **updates) if method == 'PATCH' else {'updates': updates}
+        return client.request(method, DRONE_ENV_ROUTE, json=dict(payload, dry_run=dry_run))
+    assert send({speed: 3, maximum: 6}).status_code == 200
+    before = path.read_bytes()
+    for dry in (False, True):
+        response = send({maximum: 2}, dry)
+        assert response.status_code == 422 and 'default speed' in response.json()['detail']
+        assert path.read_bytes() == before
+    entries = {item['name']: item for item in client.get(DRONE_ENV_ROUTE).json()['values']}
+    assert entries[speed]['value'] == '3.0' and entries[speed]['effective_value'] == '1.5'
+    env = {key: value for key, value in os.environ.items() if not key.startswith('MDS_')}
+    env.update(MDS_LOCAL_ENV_FILE=str(path), MDS_MODE='sitl', MDS_LOG_DIR=str(path.parent / 'logs'))
+    result = subprocess.run([sys.executable, '-c',
+        'import json; from src.params import Params; print(json.dumps([Params.PRECISION_MOVE_DEFAULT_SPEED_MPS, Params.PRECISION_MOVE_MAX_SPEED_MPS]))'],
+        env=env, capture_output=True, text=True, check=True, timeout=20)
+    assert json.loads(result.stdout) == [3, 6]
+
+
 def test_unrelated_native_edit_can_repair_a_file_containing_old_invalid_swarm_settings(companion):
     client, path, _, _ = companion
     path.write_text('MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC=0\n')

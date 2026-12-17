@@ -16,6 +16,7 @@ import { ConfirmDialog } from './ui';
 import { DRONE_ACTION_NAMES, DRONE_ACTION_TYPES } from '../constants/droneConstants';
 import { getFleetNodeEnvResponse, getPrecisionMovePolicyResponse } from '../services/gcsApiService';
 import { getActionExecutionPolicy } from '../utilities/commandExecutionPolicy';
+import { normalizeSettingValue } from '../utilities/environmentSettings';
 
 const MOVE_STEP_OPTIONS = [0.25, 0.5, 1, 2, 5];
 const YAW_STEP_OPTIONS = [15, 30, 45, 90];
@@ -79,15 +80,22 @@ const NATIVE_POLICY_FIELDS = {
   MDS_PRECISION_MOVE_CONTROL_RATE_HZ: ['limits', 'control_rate_hz'],
 };
 
-function applyNativePolicy(policy, values) {
-  const entries = new Map((values || []).map((entry) => [entry.name, entry]));
+function applyNativePolicy(policy, receipt, targetHwId) {
+  if (String(receipt?.hw_id) !== String(targetHwId) || typeof receipt?.revision !== 'string'
+    || !receipt.revision.trim() || !Array.isArray(receipt.values)) return { policy, verified: false };
+  const entries = new Map(receipt.values.map((entry) => [entry.name, entry]));
   const native = {};
   for (const [name, path] of Object.entries(NATIVE_POLICY_FIELDS)) {
-    const raw = entries.get(name)?.effective_value;
-    const value = Number(raw);
-    if (!Number.isFinite(value)) return { policy, verified: false };
+    const entry = entries.get(name);
+    const normalized = entry?.value_type === 'float' && entry?.effective_source === 'running_companion'
+      ? normalizeSettingValue(entry, entry.effective_value) : null;
+    if (normalized === null) return { policy, verified: false };
+    const value = Number(normalized);
     native[path[0]] = { ...(native[path[0]] || {}), [path[1]]: value };
   }
+  if (native.defaults.speed_m_s > native.limits.max_speed_m_s
+    || native.defaults.position_tolerance_m < native.limits.min_position_tolerance_m
+    || native.defaults.timeout_sec > native.limits.max_timeout_sec) return { policy, verified: false };
   return { policy: { ...policy, defaults: native.defaults, limits: native.limits, source: 'aircraft' }, verified: true };
 }
 
@@ -290,7 +298,8 @@ const PrecisionMoveDialog = ({
   const [interactionMode, setInteractionMode] = useState('planned');
   const [moveStep, setMoveStep] = useState(INITIAL_MOVE_STEP);
   const [yawStep, setYawStep] = useState(INITIAL_YAW_STEP);
-  const [policy, setPolicy] = useState(null);
+  const [policySnapshot, setPolicySnapshot] = useState(null);
+  const policy = policySnapshot?.targetHwId === targetHwId ? policySnapshot.policy : null;
   const [policyLoading, setPolicyLoading] = useState(false);
   const [policyError, setPolicyError] = useState('');
   const modeName = useId();
@@ -304,7 +313,7 @@ const PrecisionMoveDialog = ({
       setMoveStep(INITIAL_MOVE_STEP);
       setYawStep(INITIAL_YAW_STEP);
     }
-  }, [isOpen]);
+  }, [isOpen, targetHwId]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -312,12 +321,14 @@ const PrecisionMoveDialog = ({
     }
 
     let cancelled = false;
+    const controller = new AbortController();
+    setPolicySnapshot(null);
     setPolicyLoading(true);
     setPolicyError('');
 
     Promise.allSettled([
-      getPrecisionMovePolicyResponse(),
-      targetHwId ? getFleetNodeEnvResponse(targetHwId) : Promise.resolve(null),
+      getPrecisionMovePolicyResponse({ signal: controller.signal }),
+      targetHwId ? getFleetNodeEnvResponse(targetHwId, { signal: controller.signal }) : Promise.resolve(null),
     ])
       .then(([policyResult, nodeResult]) => {
         if (cancelled) {
@@ -328,16 +339,16 @@ const PrecisionMoveDialog = ({
           ? (policyResult.value?.data?.policy || policyResult.value?.data || null)
           : null;
         if (!payload) {
-          setPolicy(null);
+          setPolicySnapshot(null);
           setPolicyError('Runtime defaults unavailable. Dispatch still uses backend policy.');
           return;
         }
         if (targetHwId && nodeResult.status === 'fulfilled') {
-          const native = applyNativePolicy(payload, nodeResult.value?.data?.values);
-          setPolicy(native.policy);
+          const native = applyNativePolicy(payload, nodeResult.value?.data, targetHwId);
+          setPolicySnapshot({ targetHwId, policy: native.policy });
           setPolicyError(native.verified ? '' : 'Aircraft policy is unavailable; showing station defaults.');
         } else {
-          setPolicy(payload);
+          setPolicySnapshot({ targetHwId, policy: payload });
           setPolicyError(targetHwId ? 'Aircraft policy is unavailable; showing station defaults.' : '');
         }
       })
@@ -349,8 +360,9 @@ const PrecisionMoveDialog = ({
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [isOpen]);
+  }, [isOpen, targetHwId]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -501,7 +513,7 @@ const PrecisionMoveDialog = ({
   const dispatchPrecisionMove = async (payload, detailPayload, options = {}) => onSubmit({
     mission_type: DRONE_ACTION_TYPES.PRECISION_MOVE,
     trigger_time: 0,
-    precision_move: payload,
+    precision_move: policy?.source === 'aircraft' ? { ...policy.defaults, ...payload } : payload,
     uiMeta: {
       operatorLabel: DRONE_ACTION_NAMES[DRONE_ACTION_TYPES.PRECISION_MOVE],
       confirmationMessage: `Precision Move → ${targetLabel}. Dispatch now?`,

@@ -139,7 +139,33 @@ def test_management_preserves_settings_readback_only_for_verified_native_target(
         assert values[4]["effective_source"] is None
 
 
+def test_management_retains_all_registry_bound_native_running_preferences(monkeypatch):
+    from src.settings.env_registry import load_env_registry, coerce_value
+    from src.settings.env_status import build_env_value_payload
+    registry = load_env_registry()
+    definitions = [entry for entry in registry.list_entries(scope='node')
+                   if entry.params_attribute and not entry.secret and not entry.deprecated]
+    entries = [dict(build_env_value_payload(entry, {}),
+                    effective_value=coerce_value(entry, entry.default, canonical_choices=True),
+                    effective_source='running_companion') for entry in definitions]
+    assert sum(entry.domain == "precision_move" for entry in definitions) == 17
+    async def proxy(*args, **kwargs):
+        return 'http://127.0.0.2:7070/api/v1/system/env', {'hw_id': '2', 'revision': 'native-r1', 'values': entries}
+    monkeypatch.setattr(management_module, '_proxy_node_env_request', proxy)
+    app = FastAPI(); app.include_router(create_management_router(_make_deps()))
+    with TestClient(app) as client:
+        result = client.get('/api/v1/system/env/fleet/nodes/2')
+    assert result.status_code == 200
+    rows = result.json()['values']
+    assert {row['name']: row['effective_value'] for row in rows} == {
+        entry.name: coerce_value(entry, entry.default, canonical_choices=True) for entry in definitions}
+    assert all(row['effective_source'] == 'running_companion' for row in rows)
+
+
 @pytest.mark.parametrize("key, overrides", [
+    ("MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS", {"effective_value": "0", "exclusive_minimum": -1}),
+    ("MDS_PRECISION_MOVE_CONTROL_RATE_HZ", {"effective_value": "1", "minimum": 0}),
+    ("MDS_SMART_SWARM_POSITION_GAIN", {"effective_value": "nan"}),
     ("MDS_LOG_LEVEL", {"effective_source": "registry"}),
     ("MDS_LOG_LEVEL", {"effective_source": {"bad": "source"}}),
     ("MDS_LOG_LEVEL", {"effective_value": None}),

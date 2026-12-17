@@ -6530,7 +6530,7 @@
       "notes": "Native Precision Move policy for this aircraft. The GCS policy is a station default; Fleet Nodes readback is authoritative for the selected aircraft.",
       "owner": "flight-runtime",
       "project_portable": true,
-      "exclusive_minimum": 0
+      "minimum": 0
     },
     {
       "name": "MDS_PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M",

@@ -26,6 +26,7 @@ from src.project_data.contracts import RevisionConflict, identifier
 from src.project_data.resources import ExtensionReviewRequired, configuration_envelope
 from src.project_data.library_review import list_saved_projects
 from src.settings.swarm_policy import SwarmPolicyError
+from src.settings.precision_move_policy import PrecisionMovePolicyError
 
 
 _ADMIN_DETAIL = "Admin role required for project maintenance."
@@ -82,7 +83,7 @@ def _invalid(exc: ValueError | None = None) -> HTTPException:
         # Only the policy's fixed relationship messages may cross this boundary;
         # input values, other validator context and arbitrary field names may not.
         policy_errors = [error.get("ctx", {}).get("error") for error in exc.errors(include_input=False, include_url=False)]
-        messages = [str(error) for error in policy_errors if isinstance(error, SwarmPolicyError)]
+        messages = [str(error) for error in policy_errors if isinstance(error, (SwarmPolicyError, PrecisionMovePolicyError))]
         if messages:
             detail["settings_errors"] = messages
         detail["errors"] = [

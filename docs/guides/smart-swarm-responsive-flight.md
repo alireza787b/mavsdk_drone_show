@@ -72,8 +72,15 @@ vertical ceiling, independently of the follower profile.
 Its native airborne check uses `PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M`, the
 same parameter advertised by the GCS policy (default 0.3 m above the reported
 home). It does not derive height from a rangefinder or change the follower's
-altitude reference. Station and companion settings still need matching
-deployment; the GCS policy response alone is not aircraft readback.
+altitude reference. The GCS policy response alone is not aircraft readback. The jog dialog reads
+the selected aircraft’s effective settings through Fleet Nodes and includes its
+verified defaults in the command. Native execution retains its own limits.
+The 17 controls share the portable **Precision Move** settings group; startup,
+profile transfer and native edits use the same scalar/relationship validator.
+Saving does not alter a running controller: inspect saved versus running values
+and restart the companion service to activate the change. Damping may be zero;
+the vertical ceiling remains independent and is capped by the requested total
+speed during execution. Unavailable/older native readback stays explicit.
 The outer approach uses position gain 0.5 and measured-velocity damping 0.35,
 so it begins braking before arrival rather than merely capping cruise speed.
 The rehearsal waits

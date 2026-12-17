@@ -283,9 +283,14 @@ def _validate_fleet_env_plan_updates(updates: dict[str, Any]) -> tuple[dict[str,
 
 def _valid_node_effective_value(entry: dict[str, Any]) -> bool:
     name = entry.get("name")
-    if name not in ("MDS_LOG_LEVEL", DOCS_ONLINE_KEY, DOCS_CACHE_AGE_KEY, DOCS_CACHE_CAPACITY_KEY):
+    if not isinstance(name, str):
         return False
-    definition = shipped_setting(name)
+    try:
+        definition = shipped_setting(name)
+    except KeyError:
+        return False
+    if not definition.params_attribute and name not in ("MDS_LOG_LEVEL", DOCS_ONLINE_KEY, DOCS_CACHE_AGE_KEY, DOCS_CACHE_CAPACITY_KEY):
+        return False
     value = entry.get("effective_value")
     if (definition.scope != "node" or definition.secret or definition.deprecated
             or entry.get("scope") != definition.scope or entry.get("secret") is not False
