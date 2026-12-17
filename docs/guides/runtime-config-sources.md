@@ -444,3 +444,13 @@ Telemetry refresh controls the sequential HTTP fallback, not the native node's
 WebSocket emission rate. Stream silence resumes HTTP acquisition; it does not
 change Smart Swarm motion freshness or PX4 policy. Routine and recovery pools
 stay separate. Commands retain their existing delivery/replay rules.
+
+Older GCS environment JSON exports (version 1) can be imported into **Project
+preset → Ground station preferences**. The review offers only the portable
+preferences supported by this release and counts other fields as skipped; no
+credentials, addresses or host paths are copied into a project. The saved
+profile uses version 2. For a mixed older file, import the same file under
+**Ground station** for its installation settings; that review counts the moved
+project preferences and directs you to their owning preset. The two reviews
+save independently, and neither changes the other owner's data. The original
+file stays intact. Unsupported future profile versions remain rejected.

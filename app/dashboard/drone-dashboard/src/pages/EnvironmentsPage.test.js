@@ -816,6 +816,35 @@ describe('EnvironmentsPage', () => {
       expect(screen.queryByText('Restart GCS')).not.toBeInTheDocument();
     });
 
+    test('reviews an older GCS export as portable preferences without copying installation keys', async () => {
+      const key = 'MDS_GCS_FLEET_RPC_CONCURRENCY';
+      const profile = { version: 2, kind: 'mds-env-profile', scope: 'gcs', entries: {} };
+      const ground = { ...baseline, profile, running_entries: { [key]: '48' },
+        settings: [{ name: key, title: 'Routine fleet RPC concurrency', value_type: 'integer',
+          domain: 'gcs_transport', minimum: 1, default: '48', allowed_values: [] }] };
+      mockGetProjectSettingsPreset.mockImplementation(async (_signal, scope) => ({
+        data: scope === 'gcs' ? ground : baseline,
+      }));
+      mockSaveProjectSettingsPreset.mockImplementation(async ({ profile: saved, expected_revision }) => ({
+        data: { ...ground, revision: expected_revision + 1, profile: saved },
+      }));
+      await openPreset();
+      await screen.findByRole('combobox', { name: 'Log level' });
+      fireEvent.click(screen.getByRole('button', { name: 'Ground station preferences' }));
+      await screen.findByRole('spinbutton', { name: 'Routine fleet RPC concurrency' });
+      importPreset({ version: 1, kind: 'mds-env-profile', scope: 'gcs', entries: {
+        [key]: 6, MDS_AUTH_ENABLED: false, MDS_AUTH_USERS_FILE: 'private-test-path',
+      } });
+      const review = within(await screen.findByRole('dialog', { name: 'Review project preset' }));
+      expect(review.getByText('2 unsupported settings skipped.')).toBeVisible();
+      expect(review.queryByText(/private-test-path|MDS_AUTH_ENABLED|MDS_AUTH_USERS_FILE/)).not.toBeInTheDocument();
+      expect(mockSaveProjectSettingsPreset).not.toHaveBeenCalled();
+      fireEvent.click(review.getByRole('button', { name: 'Save preset' }));
+      await screen.findByText('Project preset saved');
+      expect(mockSaveProjectSettingsPreset.mock.calls[0][0].profile).toEqual({ ...profile, entries: { [key]: '6' } });
+      expect(mockUpdateGcsEnvResponse).not.toHaveBeenCalled();
+    });
+
     test('GCS inherited values show the installation baseline and do not request a false restart', async () => {
       const key = 'MDS_GCS_FLEET_RPC_CONCURRENCY';
       const title = 'Routine fleet RPC concurrency';
@@ -1269,6 +1298,26 @@ describe('EnvironmentsPage', () => {
       expect(within(manual).getByRole('checkbox', { name: `Include ${name}` })).toBeChecked();
       expect(within(manual).queryByText(/Credential paths ·/)).not.toBeInTheDocument();
     });
+  });
+
+  test('old mixed station profiles preserve the separate project preference owner', async () => {
+    const key = 'MDS_GCS_FLEET_RPC_CONCURRENCY';
+    mockGetEnvRegistryResponse.mockResolvedValue({ data: { ...registryPayload, entries: [
+      { name: key, scope: 'gcs', project_portable: true },
+    ] } });
+    renderPage();
+    await importProfile({ MDS_AUTH_ENABLED: true, [key]: 6 });
+    const review = within(await screen.findByRole('dialog', { name: 'Review ground station settings' }));
+    expect(review.getByText('1 preference belongs to Project preset.')).toBeVisible();
+    expect(review.getByText('Import the same file there under Ground station preferences.')).toBeVisible();
+    expect(mockUpdateGcsEnvResponse).toHaveBeenLastCalledWith({
+      updates: { MDS_AUTH_ENABLED: true }, expected_revision: envPayload.revision, dry_run: true,
+    });
+    fireEvent.click(review.getByRole('button', { name: 'Save selected changes' }));
+    await waitFor(() => expect(mockUpdateGcsEnvResponse).toHaveBeenLastCalledWith({
+      updates: { MDS_AUTH_ENABLED: 'true' }, expected_revision: envPayload.revision,
+    }));
+    expect(mockSaveProjectSettingsPreset).not.toHaveBeenCalled();
   });
 
   test('reviews an older GCS profile without sending its retired publication option', async () => {

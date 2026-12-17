@@ -69,6 +69,10 @@ export default function SettingsReview({ plan, busy, onConfirm, onClose }) {
           </>}
           {plan.skipped > 0 && <p>{plan.skipped} unsupported {plan.skipped === 1 ? 'setting' : 'settings'} skipped.</p>}
           {plan.retiredKeys?.length > 0 && <p>{plan.retiredKeys.length} retired {plan.retiredKeys.length === 1 ? 'setting' : 'settings'} skipped.</p>}
+          {plan.projectPreferenceKeys?.length > 0 && <div role="status">
+            <p>{plan.projectPreferenceKeys.length} {plan.projectPreferenceKeys.length === 1 ? 'preference belongs' : 'preferences belong'} to Project preset.</p>
+            <p>Import the same file there under Ground station preferences.</p>
+          </div>}
           {ordinaryChanges.map(renderChange)}
           {credentialChanges.length > 0 && (
             <details>

@@ -160,7 +160,9 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
     reader.onload = () => {
       if (signal.aborted) return;
       try {
-        const entries = readEnvProfileEntries(String(reader.result || ''), scope, profileVersion[scope]);
+        // Older GCS exports use v1; review only keys this portable scope owns,
+        // then save the normal v2 envelope. Installation settings stay separate.
+        const entries = readEnvProfileEntries(String(reader.result || ''), scope, scope === 'gcs' ? [2, 1] : 1);
         const proposed = { ...snapshot.profile.entries };
         let skipped = 0;
         for (const [name, raw] of Object.entries(entries)) {

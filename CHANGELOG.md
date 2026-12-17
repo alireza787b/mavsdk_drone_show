@@ -9,6 +9,10 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Review older GCS environment exports through their current owners: portable
+  station preferences in Project preset, installation settings on the station.
+  Show fields belonging elsewhere without silently applying or discarding them.
+
 - Use Precision Move's configured airborne threshold in the native runner,
   matching its advertised policy; retain the 0.3 m default.
 - Keep GCS transport preferences in the portable project preset. Resolve the

@@ -748,6 +748,7 @@ export default function EnvironmentsPage() {
     } else {
       setNotice({ tone: 'info', title: 'No changes to save', detail: target.aircraftLabel
         ? `The proposed values already match the saved settings for ${target.aircraftLabel}.`
+        : target.projectPreferenceKeys?.length ? 'Import the same file in Project preset → Ground station preferences.'
         : target.retiredKeys?.length ? 'Current settings already match. Retired entries were skipped.'
           : 'The proposed values already match the saved settings.' });
     }
@@ -908,6 +909,16 @@ export default function EnvironmentsPage() {
             return;
           }
           target.retiredKeys = retired.map(entry => entry.name);
+          const preferences = (registry.entries || []).filter(entry =>
+            entry.scope === 'gcs' && entry.project_portable === true &&
+            Object.prototype.hasOwnProperty.call(updates, entry.name));
+          for (const entry of preferences) delete updates[entry.name];
+          target.projectPreferenceKeys = preferences.map(entry => entry.name);
+          if (preferences.length && !Object.keys(updates).length) {
+            setNotice({ tone: 'info', title: 'Use Project preset',
+              detail: 'Import this file there under Ground station preferences.' });
+            return;
+          }
         }
         if (target.stationProfile) {
           // An identical stored value may use a legacy spelling the writer no longer accepts.

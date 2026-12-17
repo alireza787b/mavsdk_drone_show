@@ -20,8 +20,9 @@ export function readEnvProfileEntries(rawText, expectedScope, expectedVersion = 
   if (!payload || payload.kind !== 'mds-env-profile') {
     throw new Error('Profile kind must be mds-env-profile.');
   }
-  if (payload.version !== expectedVersion) {
-    throw new Error(`Unsupported profile version. Import a version ${expectedVersion} environment profile.`);
+  const versions = Array.isArray(expectedVersion) ? expectedVersion : [expectedVersion];
+  if (!versions.includes(payload.version)) {
+    throw new Error(`Unsupported profile version. Import a version ${versions.join(' or ')} environment profile.`);
   }
   if (payload.scope !== expectedScope) {
     throw new Error(`Only ${expectedScope.toUpperCase()} env profiles can be imported here.`);
