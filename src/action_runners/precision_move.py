@@ -28,7 +28,6 @@ from smart_swarm_src.velocity_command_shaper import NedVelocityCommandShaper
 
 
 LOCAL_API_TIMEOUT_SEC = 1.0
-AIRBORNE_MIN_RELATIVE_ALTITUDE_M = 0.3
 
 
 @dataclass(frozen=True)
@@ -267,7 +266,7 @@ async def precision_move(context: ActionExecutionContext, invocation: ActionInvo
         raise ValueError("precision_move requires the drone to be armed and airborne")
 
     relative_altitude_m = await asyncio.to_thread(_read_local_relative_altitude)
-    if relative_altitude_m is not None and relative_altitude_m <= AIRBORNE_MIN_RELATIVE_ALTITUDE_M:
+    if relative_altitude_m is not None and relative_altitude_m <= Params.PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M:
         raise ValueError(
             f"precision_move requires the drone to be airborne (relative altitude={relative_altitude_m:.2f}m)"
         )

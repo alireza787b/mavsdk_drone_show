@@ -69,6 +69,11 @@ requested speed bounds the full 3D command magnitude, with a separate vertical
 cap. Arrival requires low commanded and measured speed as well as position/yaw
 tolerance. Precision Move uses 2 m/s² acceleration, 4 m/s³ jerk and 1.25 m/s
 vertical ceiling, independently of the follower profile.
+Its native airborne check uses `PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M`, the
+same parameter advertised by the GCS policy (default 0.3 m above the reported
+home). It does not derive height from a rangefinder or change the follower's
+altitude reference. Station and companion settings still need matching
+deployment; the GCS policy response alone is not aircraft readback.
 The outer approach uses position gain 0.5 and measured-velocity damping 0.35,
 so it begins braking before arrival rather than merely capping cruise speed.
 The rehearsal waits

@@ -274,6 +274,7 @@ def test_command_router_precision_move_policy_uses_runtime_params():
     assert body["defaults"]["speed_m_s"] == 1.25
     assert body["defaults"]["position_tolerance_m"] == 0.2
     assert body["limits"]["max_translation_m"] == 120.0
+    assert body["limits"]["min_airborne_altitude_m"] == 0.4
     assert body["execution"]["immediate_only"] is True
     assert body["execution"]["supported_frames"] == ["body", "ned"]
 

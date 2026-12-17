@@ -214,3 +214,37 @@ async def test_precision_move_cancellation_stops_offboard(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await precision_move(ActionExecutionContext(drone=drone, hw_id="1", logger=MagicMock()), invocation)
     assert drone.offboard.stopped
+
+
+@pytest.mark.parametrize('threshold,observed,blocked', [
+    (0.8, 0.5, True), (0.2, 0.25, False), (0.3, 0.3, True), (0.3, 0.31, False),
+])
+@pytest.mark.asyncio
+async def test_native_airborne_check_uses_the_threshold_advertised_by_gcs(monkeypatch, threshold, observed, blocked):
+    from unittest.mock import AsyncMock
+    import importlib
+    runner = importlib.import_module('src.action_runners.precision_move')
+    from api_routes.commands import _build_precision_move_policy_payload
+
+    monkeypatch.setattr(runner.Params, 'PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M', threshold)
+    policy = _build_precision_move_policy_payload(runner.Params)
+    assert policy['limits']['min_airborne_altitude_m'] == threshold
+    monkeypatch.setattr(runner, '_read_local_move_snapshot',
+                        lambda: LocalMoveSnapshot(0, 0, -observed, 0, True, True, 'HOLD'))
+    monkeypatch.setattr(runner, '_read_local_relative_altitude', lambda: observed)
+    reached_offboard = AsyncMock(side_effect=RuntimeError('test stopped before Offboard'))
+    monkeypatch.setattr(runner, '_start_offboard_with_retry', reached_offboard)
+    drone = _DummyDrone()
+    invocation = ActionInvocation(action='precision_move', request_payload={
+        'frame': 'ned', 'translation_m': {'north': 1},
+    })
+    context = ActionExecutionContext(drone=drone, hw_id='1', logger=MagicMock())
+    if blocked:
+        with pytest.raises(ValueError, match='requires the drone to be airborne'):
+            await precision_move(context, invocation)
+        reached_offboard.assert_not_called()
+    else:
+        with pytest.raises(RuntimeError, match='test stopped before Offboard'):
+            await precision_move(context, invocation)
+        reached_offboard.assert_awaited_once()
+    assert not drone.offboard.started and not drone.offboard.commands

@@ -9,6 +9,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Use Precision Move's configured airborne threshold in the native runner,
+  matching its advertised policy; retain the 0.3 m default.
 - Keep GCS transport preferences in the portable project preset. Resolve the
   worker pools, telemetry and request deadlines together at startup, show
   inherited and running values separately, and detect every pending restart.
