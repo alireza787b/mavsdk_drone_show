@@ -100,6 +100,7 @@ async def test_hung_helper_is_killed_and_reaped_before_retry(station, monkeypatc
 
 async def test_existing_runtime_poll_owns_announcement_and_withdraws_only_after_worker_finishes(tmp_path, monkeypatch):
     from src.project_data.companion_runtime import CompanionRuntime
+    from src.project_data.native_admission import NativeWorkAdmission
     from unittest.mock import AsyncMock, Mock
     identity = {'runtime_mode': 'sitl'}
     announcement = companion_announce.ManagedSITLAnnounce()
@@ -110,7 +111,8 @@ async def test_existing_runtime_poll_owns_announcement_and_withdraws_only_after_
     monkeypatch.setattr(companion_announce.ManagedSITLAnnounce, 'from_environment', lambda _: announcement)
     runtime = CompanionRuntime(None, identity=identity, process_boot_id=str(uuid4()))
     runtime._entered = True
-    runtime._pull = Mock(aclose=AsyncMock())
+    # Keep the pull-owner contract: shutdown clears its real admission lock.
+    runtime._pull = Mock(aclose=AsyncMock(), admission=NativeWorkAdmission(str(uuid4())))
     runtime.heartbeat = Mock()
     runtime.refresh = AsyncMock()
     polling = asyncio.create_task(runtime.poll(asyncio.Event(), interval=.1))
