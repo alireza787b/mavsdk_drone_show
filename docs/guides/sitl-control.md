@@ -14,6 +14,13 @@ then stays in this page.
 6. After landing and disarming any simulated aircraft, check the simulator rows to manage, or check **All visible**. **Stop** halts the selected containers, **Restart** starts them again and **Remove** preserves their saved aircraft definitions. Searching does not clear your selection. Review the selected names before confirming.
 7. To return to hardware mode, open **Diagnose → Runtime**, choose **REAL** and select **Save + restart**. In REAL, SITL Control can still remove leftover containers.
 
+The first SITL project includes five saved aircraft definitions. If a new
+simulator waits for configuration, open **Enrollment**. When its hardware ID
+already belongs to a saved definition, review that exact aircraft and choose
+**Recover aircraft** to pair it with the simulator. Return to SITL Control and
+wait for **Live telemetry**. Do not add a duplicate definition or create the
+simulator again.
+
 A new simulator starts at its saved station origin and assigned show position.
 An unassigned aircraft starts with standard spacing. Restart keeps that
 container’s initial placement, including when the station is offline. To use a
