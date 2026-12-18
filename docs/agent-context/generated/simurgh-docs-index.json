@@ -2620,7 +2620,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "7c242ad34cc6577a420ab647269f3923cc33074d9c64e50a7d64990927abf1fd",
+      "content_hash": "4718bdd9887b408a8dd2866ebb75b4cc4cd8b8e2b7101204dfcabff473fdcefd",
       "heading": "Commission a new board without changing a working fleet",
       "id": "mds.init_setup:007-01-commission-a-new-board-without-changing-a-working-fleet",
       "links": [],
@@ -2634,7 +2634,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "### Commission a new board without changing a working fleet\n\nThe GCS installer creates the station databases. Each companion bootstrap creates its own identity and announces it to the GCS. A project restored on another station can already contain this board’s planned hardware ID. Open **Enrollment** to match the physical board to that definition. Automatic project delivery to returning devices is a separate migration milestone. [First station project](gcs-setup.md#first-station-project)\n\nUse this order for a first board or an additional aircraft:",
+      "text": "### Commission a new board without changing a working fleet\n\nThe GCS installer creates the station databases. Each companion bootstrap creates its own identity and announces it to the GCS. A project restored on another station can already contain this board’s planned hardware ID. Open **Enrollment** to match the physical board to that definition. Accepted managed companions retrieve their selected configuration and referenced assets from the station and retain a verified cache outside the checkout. [First station project](gcs-setup.md#first-station-project)\n\nUse this order for a first board or an additional aircraft:",
       "title": "MDS init setup"
     },
     {
@@ -9774,7 +9774,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "3afbb82a67c8d64430512a127a03532cdfec59fd1ab83b509ebac8d59dc06d0c",
+      "content_hash": "87f09fef344b368453b78a9c8031b3a1bd472655e29750881a0eb85ed0078046",
       "heading": "`POST /api/v1/commands`",
       "id": "mds.gcs_api:104-03-post-api-v1-commands",
       "links": [],
@@ -9787,13 +9787,13 @@
         "api",
         "gcs"
       ],
-      "text": "at timeout.\n- tracker timeout budgets are mission-aware instead of one flat timeout: short actions use action-specific budgets, while Drone Show, Custom CSV, and Swarm Trajectory derive longer tracking windows from the active mission assets plus cleanup buffers.\n- if `trigger_time` schedules the command in the future, that waiting period is reflected in authoritative `timeout_at`; delayed-command clients continue monitoring that resource instead of imposing a shorter local timeout.\n- For Drone Show, Custom CSV and Hover Test, GCS dispatch deadlines, node commit\n admission and executor scheduling share a 10-second Python/MAVSDK preparation\n lead (`MDS_SYNCHRONIZED_SHOW_PREPARATION_SEC`, finite positive override matched\n on GCS and nodes). This starts setup earlier, not arming: the original trigger,\n one-second late-start abort and live native checks are unchanged. Other mission\n and recovery scheduling keeps its existing lead.\n- For strict synchronized missions, `trigger_time=0` means as soon as safely\n synchronized: GCS selects one future trigger after the readiness barrier.\n An explicit timestamp is preserved only if the bounded dispatch/preparation\n window still fits after that barrier; otherwise it is rejected, not silently\n moved. Preparation timeouts are maximum budgets, not a fixed operator delay.\n- duplicate delivery of the same `command_id` to a drone is treated as idempotent while that command is still queued or executing; the drone returns an accepted ACK rather than re-installing the mission.\n- `mission_type=0` is the dedicated cancel/clear path for shared command control. It clears queued or active mission state without launching a normal mission subprocess.\n- there is currently no separate command-specific cancel resource. Live cancellation goes through `POST /api/v1/commands` with `mission_type=0` so the cancel action is actually dispatched to drones.\n- a GCS restart never automatically replays a command fan-out. If durable state proves dispatch had not begun, the command becomes a terminal interrupted failure. If dispatch may have begun, targets without persisted evidence become `delivery_unknown`; retry the original request with the same",
+      "text": "at timeout.\n- tracker timeout budgets are mission-aware instead of one flat timeout: short actions use action-specific budgets, while Drone Show, Custom CSV, and Swarm Trajectory derive longer tracking windows from the active mission assets plus cleanup buffers.\n- Standard Show duration uses the selected aircraft's assigned position slots in the installed show. Hardware IDs remain the command recipients; a hardware/slot swap does not shorten tracking or include an unselected slot's longer trajectory.\n- if `trigger_time` schedules the command in the future, that waiting period is reflected in authoritative `timeout_at`; delayed-command clients continue monitoring that resource instead of imposing a shorter local timeout.\n- For Drone Show, Custom CSV and Hover Test, GCS dispatch deadlines, node commit\n admission and executor scheduling share a 10-second Python/MAVSDK preparation\n lead (`MDS_SYNCHRONIZED_SHOW_PREPARATION_SEC`, finite positive override matched\n on GCS and nodes). This starts setup earlier, not arming: the original trigger,\n one-second late-start abort and live native checks are unchanged. Other mission\n and recovery scheduling keeps its existing lead.\n- For strict synchronized missions, `trigger_time=0` means as soon as safely\n synchronized: GCS selects one future trigger after the readiness barrier.\n An explicit timestamp is preserved only if the bounded dispatch/preparation\n window still fits after that barrier; otherwise it is rejected, not silently\n moved. Preparation timeouts are maximum budgets, not a fixed operator delay.\n- duplicate delivery of the same `command_id` to a drone is treated as idempotent while that command is still queued or executing; the drone returns an accepted ACK rather than re-installing the mission.\n- `mission_type=0` is the dedicated cancel/clear path for shared command control. It clears queued or active mission state without launching a normal mission subprocess.\n- there is currently no separate command-specific cancel resource. Live cancellation goes through `POST /api/v1/commands` with `mission_type=0` so the cancel action is actually dispatched to drones.\n- a GCS restart never automatically replays a command",
       "title": "GCS API server guide"
     },
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "4dd9cf7fb1cfa91c49ec7c2e5324f802fb8fae4e48d85cda4f6bc415bb3bfefb",
+      "content_hash": "00b567f7fcc96c5124947c7c98829a9528abc5c565151226354b3c786d1af027",
       "heading": "`POST /api/v1/commands`",
       "id": "mds.gcs_api:104-04-post-api-v1-commands",
       "links": [],
@@ -9806,7 +9806,7 @@
         "api",
         "gcs"
       ],
-      "text": "fan-out. If durable state proves dispatch had not begun, the command becomes a terminal interrupted failure. If dispatch may have begun, targets without persisted evidence become `delivery_unknown`; retry the original request with the same `idempotency_key` to recover its original `command_id`, not to create a replacement.",
+      "text": "urrently no separate command-specific cancel resource. Live cancellation goes through `POST /api/v1/commands` with `mission_type=0` so the cancel action is actually dispatched to drones.\n- a GCS restart never automatically replays a command fan-out. If durable state proves dispatch had not begun, the command becomes a terminal interrupted failure. If dispatch may have begun, targets without persisted evidence become `delivery_unknown`; retry the original request with the same `idempotency_key` to recover its original `command_id`, not to create a replacement.",
       "title": "GCS API server guide"
     },
     {
@@ -20224,7 +20224,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 48,
-      "content_hash": "bfc7c9389fa2c3c23d669f62f85526cb96ec4b23b95d98196ecc30dc29459851",
+      "content_hash": "0180063e3451be8dcf8290d009cdb261c383032d40c005465564edc29758745e",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -20355,7 +20355,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 178,
-      "content_hash": "cafbecac033be8ce745b65287db251fe41c6361f9310c4136889b2e18a69d336",
+      "content_hash": "d81700fd9a5cc7c3d32655bf1d7088f9aba4ee31784c4c44ceb7a69ebc1c822e",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",

@@ -289,6 +289,8 @@ async def run_tracked_submission(work: TrackedSubmissionWork) -> None:
         work.resolved_mission,
         command_data=work.command_data,
         target_drone_ids=work.target_hw_ids,
+        target_position_ids=([target["pos_id"] for target in work.actual_targets]
+                             if work.resolved_mission == deps.Mission.DRONE_SHOW_FROM_CSV else None),
         max_relative_altitude_m=work.tracking_max_relative_altitude_m,
         skybrush_dir=work.tracking_skybrush_dir,
         processed_dir=work.tracking_processed_dir,

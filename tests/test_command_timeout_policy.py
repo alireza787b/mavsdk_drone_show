@@ -140,6 +140,16 @@ def test_estimate_command_tracking_timeout_for_drone_show_uses_show_duration(tmp
     assert timeout_ms == 125_000 + (120 * 1000)
 
 
+def test_show_duration_selects_position_slots_instead_of_hardware_ids(tmp_path):
+    for slot, duration in ((1, 125_000), (2, 172_750), (3, 900_000)):
+        (tmp_path / f"Drone {slot}.csv").write_text(f"t,x,y,z\n0,0,0,0\n{duration},0,0,0\n")
+    timeout = estimate_command_tracking_timeout_ms(
+        Mission.DRONE_SHOW_FROM_CSV, skybrush_dir=tmp_path,
+        target_drone_ids=["91", "92"], target_position_ids=[2, 1], params=_MockParams,
+    )
+    assert timeout == 172_750 + 120_000
+
+
 def test_estimate_command_tracking_timeout_for_swarm_trajectory_adds_end_behavior_budget(tmp_path):
     processed_dir = tmp_path / "processed"
     processed_dir.mkdir()

@@ -1928,6 +1928,7 @@ Important semantics:
 - Long-running actions such as `TAKE_OFF`, `LAND`, `DRONE_SHOW_FROM_CSV`, `SMART_SWARM`, and `QUICKSCOUT` should be tracked via `GET /api/v1/commands/{command_id}` rather than treated as finished at submission time.
 - `timeout_at` in the tracking resource is authoritative and already includes any future trigger delay plus the expected execution/cleanup window; clients must not guess a separate flat timeout.
 - tracker timeout budgets are mission-aware instead of one flat timeout: short actions use action-specific budgets, while Drone Show, Custom CSV, and Swarm Trajectory derive longer tracking windows from the active mission assets plus cleanup buffers.
+- Standard Show duration uses the selected aircraft's assigned position slots in the installed show. Hardware IDs remain the command recipients; a hardware/slot swap does not shorten tracking or include an unselected slot's longer trajectory.
 - if `trigger_time` schedules the command in the future, that waiting period is reflected in authoritative `timeout_at`; delayed-command clients continue monitoring that resource instead of imposing a shorter local timeout.
 - For Drone Show, Custom CSV and Hover Test, GCS dispatch deadlines, node commit
   admission and executor scheduling share a 10-second Python/MAVSDK preparation

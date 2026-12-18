@@ -214,6 +214,33 @@ async def _wait_for_phase(tracker, command_id, phase, timeout=1.0):
 
 
 @pytest.mark.asyncio
+async def test_show_deadline_uses_selected_slots_without_retargeting_aircraft(tmp_path, monkeypatch):
+    from command_timeout_policy import estimate_command_tracking_timeout_ms
+
+    for slot, duration in ((1, 125_000), (2, 172_750), (3, 900_000)):
+        (tmp_path / f"Drone {slot}.csv").write_text(f"t,x,y,z\n0,0,0,0\n{duration},0,0,0\n")
+    monkeypatch.setattr("command_submission.selected_skybrush", lambda _: SimpleNamespace(raw=tmp_path))
+    deps, tracker, coordinator = _submission_deps(
+        estimate=estimate_command_tracking_timeout_ms,
+        fleet_config=[dict(hw_id="91", pos_id=2, ip="127.0.0.1"),
+                      dict(hw_id="92", pos_id=1, ip="127.0.0.2"),
+                      dict(hw_id="93", pos_id=3, ip="127.0.0.3")],
+    )
+    await coordinator.start()
+    try:
+        receipt = await submit_tracked_command(deps, SubmitCommandRequest(
+            mission_type=Mission.DRONE_SHOW_FROM_CSV.value, target_drone_ids=["91", "92"],
+        ))
+        status = await _wait_for_phase(tracker, receipt.command_id, CommandPhase.PENDING_EXECUTION.value)
+        assert 292_750 <= status["timeout_at"] - status["created_at"] < 900_000
+        assert status["target_drones"] == ["91", "92"]
+        dispatched = deps.get_fleet_rpc_service().dispatch_calls[0]["drones"]
+        assert [row["hw_id"] for row in dispatched] == ["91", "92"]
+    finally:
+        await coordinator.stop()
+
+
+@pytest.mark.asyncio
 async def test_submit_returns_tracker_id_before_slow_dispatch_completes():
     async def slow_dispatch(*_args, **_kwargs):
         await asyncio.sleep(0.25)

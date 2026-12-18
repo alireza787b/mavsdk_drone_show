@@ -155,6 +155,7 @@ def estimate_command_tracking_timeout_ms(
     *,
     command_data: Optional[Dict[str, Any]] = None,
     target_drone_ids: Optional[Iterable[Any]] = None,
+    target_position_ids: Optional[Iterable[Any]] = None,
     max_relative_altitude_m: Optional[float] = None,
     skybrush_dir: Optional[str | Path] = None,
     processed_dir: Optional[str | Path] = None,
@@ -252,8 +253,12 @@ def estimate_command_tracking_timeout_ms(
         return max(default_ms, trigger_delay_ms + (smart_swarm_timeout_sec * 1000))
 
     if mission_enum == Mission.DRONE_SHOW_FROM_CSV:
+        # Standard Show files follow assigned slots; commands address hardware.
         show_duration_ms = (
-            _read_show_duration_ms(Path(skybrush_dir), target_drone_ids=target_drone_ids)
+            _read_show_duration_ms(
+                Path(skybrush_dir),
+                target_drone_ids=target_position_ids if target_position_ids is not None else target_drone_ids,
+            )
             if skybrush_dir
             else None
         )
