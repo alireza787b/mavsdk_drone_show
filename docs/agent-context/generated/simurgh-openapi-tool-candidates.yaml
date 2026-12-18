@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 279
+candidate_count: 283
 candidates:
 - callable: false
   classification:
@@ -2750,6 +2750,48 @@ candidates:
     operation_id: get_sidecar_baseline_api_v1_fleet_sidecars__sidecar__baseline_get
     path: /api/v1/fleet/sidecars/{sidecar}/baseline
     summary: Get Sidecar Baseline
+    tags:
+    - Fleet Ops Sidecars
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - keyword:export
+    - stream/download/binary artifact route
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.sidecars.by.sidecar.baseline.export
+  parameters:
+  - description: ''
+    in: path
+    name: sidecar
+    required: true
+    schema:
+      title: Sidecar
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    title: Response Export Baseline Api V1 Fleet Sidecars  Sidecar  Baseline Export Get
+    type: object
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: export_baseline_api_v1_fleet_sidecars__sidecar__baseline_export_get
+    path: /api/v1/fleet/sidecars/{sidecar}/baseline/export
+    summary: Export Baseline
     tags:
     - Fleet Ops Sidecars
 - callable: false
@@ -6867,6 +6909,41 @@ candidates:
 - callable: false
   classification:
     default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - companion startup approval contract; use reviewed runtime evidence tools
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.software.approval
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    anyOf:
+    - $ref: '#/components/schemas/SoftwareApproval-Output'
+    - type: 'null'
+    title: Response Get Software Approval Api V1 System Software Approval Get
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: get_software_approval_api_v1_system_software_approval_get
+    path: /api/v1/system/software-approval
+    summary: Get Software Approval
+    tags:
+    - GCS Management
+- callable: false
+  classification:
+    default_registry_exposure: exclude
     eligible_read_only_mcp_candidate: true
     inferred_risk_class: observe
     inferred_sensitivity: []
@@ -8889,6 +8966,90 @@ candidates:
     summary: Post Node Boot Status
     tags:
     - Fleet
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.post.api.v1.fleet.sidecars.by.sidecar.baseline.review
+  parameters:
+  - description: ''
+    in: path
+    name: sidecar
+    required: true
+    schema:
+      title: Sidecar
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    title: Response Review Baseline Api V1 Fleet Sidecars  Sidecar  Baseline Review Post
+    type: object
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: review_baseline_api_v1_fleet_sidecars__sidecar__baseline_review_post
+    path: /api/v1/fleet/sidecars/{sidecar}/baseline/review
+    summary: Review Baseline
+    tags:
+    - Fleet Ops Sidecars
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.post.api.v1.fleet.sidecars.by.sidecar.baseline.save
+  parameters:
+  - description: ''
+    in: path
+    name: sidecar
+    required: true
+    schema:
+      title: Sidecar
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    title: Response Save Baseline Api V1 Fleet Sidecars  Sidecar  Baseline Save Post
+    type: object
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: save_baseline_api_v1_fleet_sidecars__sidecar__baseline_save_post
+    path: /api/v1/fleet/sidecars/{sidecar}/baseline/save
+    summary: Save Baseline
+    tags:
+    - Fleet Ops Sidecars
 - callable: false
   classification:
     default_registry_exposure: exclude
@@ -11347,7 +11508,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 806174f393d1481eb518b85d28f65f4d8f5b6ed08060b9eef78285aae7c7affb
+  openapi_sha256: b48fd7f9d70dbe1d4ef4c7cc88df4d0bf50b7ba3c8c551700877aae353332592
   title: GCS Server API
   version: '5.5'
 summary:

@@ -60,6 +60,9 @@ def canonicalize_openapi_schema(value: Any) -> Any:
         return int(value)
     return value
 MANUAL_UNSAFE_ROUTE_REASONS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("GET", "/api/v1/system/software-approval"): (
+        "companion startup approval contract; use reviewed runtime evidence tools",
+    ),
     ("GET", "/api/logs/ulog/copies"): (
         "operator account's retained raw ULog copies are dashboard-only",
     ),

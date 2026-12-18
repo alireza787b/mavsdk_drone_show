@@ -255,6 +255,17 @@ def test_openapi_schema_canonicalization_removes_representation_only_drift():
     }
 
 
+def test_native_software_approval_remains_a_companion_contract():
+    generator = _load_generator()
+    candidate = generator.build_candidate("GET", "/api/v1/system/software-approval", {
+        "operationId": "get_software_approval", "tags": ["GCS Management"],
+        "responses": {"200": {"content": {"application/json": {"schema": {"type": "object"}}}}},
+    })
+    assert candidate["classification"]["eligible_read_only_mcp_candidate"] is False
+    assert candidate["registry_candidate"]["default_exposure"] == "exclude"
+    assert candidate["callable"] is False
+
+
 def test_generated_candidate_artifact_is_review_only_and_current():
     generator = _load_generator()
     artifact_path = REPO_ROOT / "docs" / "agent-context" / "generated" / "simurgh-openapi-tool-candidates.yaml"
