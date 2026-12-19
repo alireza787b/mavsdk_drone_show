@@ -22,14 +22,14 @@ If the icon is disabled or the URL does not open, check that the node reports
 device can reach the node over the local network or VPN.
 
 For direct field/VPN browser use, provision the sidecar's browser login once.
-MDS pins Smart Wi-Fi Manager **v2.3.0**, which supports browser login and the
+MDS pins Smart Wi-Fi Manager **v2.4.0**, which supports browser login and the
 bundled CSRF header. Port/firewall access alone does not authorize Save or Remove.
 
 On the grounded node, from its configured Smart Wi-Fi installation directory:
 
 ```bash
 sudo ./install.sh --dashboard-listen 0.0.0.0:9080 \
-  --dashboard-version v2.3.0 \
+  --dashboard-version v2.4.0 \
   --dashboard-auth-user field-operator --dashboard-auth-prompt
 ```
 
@@ -43,7 +43,7 @@ a duplicate MDS password store or security-mode switch.
 Reload the node dashboard, sign in and use its normal profile controls. Use an
 encrypted VPN such as NetBird or HTTPS: HTTP Basic login does not itself encrypt
 the transport. Keep known-good network profiles and another recovery path.
-See the [upstream board setup](https://github.com/alireza787b/smart-wifi-manager/blob/v2.3.0/docs/BOARD_SETUP.md).
+See the [upstream board setup](https://github.com/alireza787b/smart-wifi-manager/blob/v2.4.0/docs/BOARD_SETUP.md).
 
 An older dashboard or an unprovisioned remote login can still return:
 
@@ -98,6 +98,25 @@ The dashboard separates scanned networks from known profiles:
 
 This keeps Wi-Fi changes auditable and prevents one-off manual connections that
 do not survive reboot or fleet sync.
+
+## Choose A Wi-Fi Adapter
+
+Installation uses **Auto**; there is no extra adapter question. On a board with
+more than one radio, open **Advanced → Manager settings → Preferred adapter**
+to choose the USB card. The choice follows that card's hardware identity through
+interface renames. **Auto** clears the preference.
+
+If the preferred card is missing or cannot connect, Manage can use another
+eligible radio with a known network. This runs on the normal scan cadence;
+existing sessions may need to reconnect. The local preference survives shared
+SSID imports and fleet sync. Names entered by older installations remain fixed
+until changed to Auto or a detected adapter.
+
+Live Status shows the **managed adapter** and **IPv4 default** separately.
+A healthy existing connection keeps its routes until reactivation, so choosing
+USB does not prove traffic moved to it. Verify the station/leader path on the
+grounded board when first fitting a dongle. See the
+[upstream adapter guide](https://github.com/alireza787b/smart-wifi-manager/blob/v2.4.0/docs/BOARD_SETUP.md#multiple-wi-fi-adapters).
 
 ## Manual Profile Details
 
@@ -166,9 +185,9 @@ For many drones, prefer the MDS fleet profile workflow:
 5. Confirm Fleet Ops profile hashes match.
 
 Do not store real customer SSIDs or passwords in public repositories.
-An imported bundle is a full configuration baseline. Merge keeps local extra
-networks, but can also change interface and switching settings. Review those
-candidate settings before Apply. For a single added network, use the local
+An imported bundle contains shared networks and switching settings. Merge keeps
+local extra networks; both merge and strict keep each board's adapter preference.
+Review the switching settings before Apply. For a single added network, use the local
 dashboard's Add Profile flow, which retains the current configuration.
 Fleet Ops defaults to merge-style Smart Wi-Fi rollout. The GCS supplies the
 fleet baseline and preserves node-local field networks.

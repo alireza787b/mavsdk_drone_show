@@ -197,7 +197,7 @@ resolve_smart_wifi_repo_url() {
 }
 
 resolve_smart_wifi_ref() {
-    printf '%s\n' "${MDS_SMART_WIFI_MANAGER_REF:-${MDS_DEFAULT_SMART_WIFI_MANAGER_REF:-v2.3.0}}"
+    printf '%s\n' "${MDS_SMART_WIFI_MANAGER_REF:-${MDS_DEFAULT_SMART_WIFI_MANAGER_REF:-v2.4.0}}"
 }
 
 smart_wifi_git() {
@@ -320,13 +320,15 @@ smart_wifi_hash_input() {
 
 smart_wifi_service_profile_path() {
     local profile_path="$1"
+    local config_path="$2"
+    local policy="$3"
     local temp_path
     if [[ -z "${profile_path}" || ! -f "${profile_path}" ]]; then
         printf '\n'
         return 0
     fi
     temp_path="$(mktemp "${TMPDIR:-/tmp}/mds-smart-wifi-profile.XXXXXX.json")" || return 1
-    if ! python3 - "${profile_path}" "${temp_path}" <<'PY'
+    if ! python3 - "${profile_path}" "${temp_path}" "${config_path}" "${policy}" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -335,6 +337,13 @@ source = Path(sys.argv[1])
 target = Path(sys.argv[2])
 payload = json.loads(source.read_text(encoding="utf-8"))
 if isinstance(payload, dict):
+    if sys.argv[4] in {"fleet-merge", "fleet-strict"}:
+        # The same adapter must survive both native merge and full replace imports.
+        try:
+            local_config = json.loads(Path(sys.argv[3]).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            local_config = {}
+        payload["interface"] = local_config.get("interface", "")
     mode = str(payload.get("mode") or "").strip().lower()
     if mode in {"local", "fleet-merge", "fleet-strict", "manage", "managed"}:
         payload["mode"] = "manage"
@@ -504,7 +513,7 @@ apply_smart_wifi_manager() {
                 log ERROR "Configured Smart Wi-Fi Manager profile not found: ${profile_path}"
                 return 1
             fi
-            import_profile_path="$(smart_wifi_service_profile_path "${profile_path}")" || return 1
+            import_profile_path="$(smart_wifi_service_profile_path "${profile_path}" "${config_path}" "${mode}")" || return 1
             cmd+=(--import "${import_profile_path}" --import-mode "${import_mode}")
         fi
 

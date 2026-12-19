@@ -40,6 +40,7 @@ publishing a final release.
 Go to **Actions → Automated Release → Run workflow**:
 - Enter custom version: `3.9`
 - Or select bump type: `major` / `minor`
+- For a stable version already committed and qualified with its image, enter its exact `version` and full `prepared_commit` SHA on `main`. Leave `bump_type` at `auto` and `prerelease_tag` empty.
 - Or set only `prerelease_tag` for an immutable beta tag
 
 ---
@@ -382,12 +383,13 @@ git push origin main
 
 #### Phase 4: Create GitHub Release
 
-1. Go to GitHub → Releases → "Draft a new release"
-2. Create a new tag: `v3.7`
-3. Target: `main` branch
-4. Release title: `Version 3.7`
-5. Description: Copy from CHANGELOG.md
-6. Publish release
+Run **Actions → Automated Release** from official `main`. For the version prepared
+above, supply the existing two-part product version and its full Git commit in
+`prepared_commit`. The workflow checks both inputs, runs the quality gates,
+and publishes the dashboard built from that commit with the corresponding tag.
+If a merge creates a different commit, qualify its source and matching image
+before dispatch. The ordinary version-bump path remains available for releases
+prepared by the workflow itself.
 
 ### Beta / Prerelease Tags
 

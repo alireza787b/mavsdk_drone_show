@@ -198,3 +198,159 @@ def test_worker_captures_the_tracking_repository_and_public_health_keeps_it_priv
     response = TestClient(app).get("/api/v1/system/health")
     assert response.json()["running_software"]["commit"] == running.commit
     assert "private-demo" not in response.text and "refs/heads/release" not in response.text
+
+
+def _installed_station(tmp_path, monkeypatch):
+    monkeypatch.delenv("MDS_GCS_RUNTIME_DIR", raising=False)
+    root = tmp_path / "station"
+    root.mkdir()
+    runtime = tmp_path / "runtime"
+    runtime.mkdir(mode=0o700)
+    env = tmp_path / "gcs.env"
+    branch = "feat/release"
+    env.write_text(f"MDS_ACTIVE_CONFIG_BACKEND=sqlite\nMDS_GCS_RUNTIME_DIR={runtime}\n"
+                   f"MDS_REPO_URL=https://github.com/team/mds.git\nMDS_BRANCH={branch}\n")
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(root), *args], text=True, stderr=subprocess.PIPE).strip()
+
+    git("init", "--initial-branch=main")
+    git("config", "user.name", "MDS fixture")
+    git("config", "user.email", "mds@localhost")
+    git("remote", "add", "origin", "http://127.0.0.1:19461/mirror/mds.git")
+    git("commit", "--allow-empty", "-m", "mirror")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("branch", "--set-upstream-to=origin/main")
+    store = StationSoftwareUpdates(runtime, root)
+    before = capture_running_software(root)
+    store.observe_startup(before)
+    git("remote", "set-url", "origin", "https://github.com/team/mds.git")
+    git("checkout", "-b", branch)
+    (root / "app.txt").write_text("candidate")
+    git("add", "app.txt")
+    git("commit", "-m", "official")
+    git("update-ref", f"refs/remotes/origin/{branch}", "HEAD")
+    git("branch", "--set-upstream-to=origin/" + branch)
+    target = capture_running_software(root)
+    return store, env, before, target, git
+
+
+def test_installer_review_requires_matching_new_worker_before_replacing_mirror_approval(tmp_path, monkeypatch):
+    store, env, before, target, git = _installed_station(tmp_path, monkeypatch)
+    initial = store.read()
+    assert store.observe_startup(target) == initial  # A manual checkout alone grants nothing.
+    store.review_install(env, target.commit)
+    pending = store.read()
+    assert pending.phase == "pending" and pending.previous == before
+    assert store.approval().commit == before.commit
+    assert store.observe_startup(before) == pending
+    store.review_install(env, target.commit)
+    assert store.read() == pending
+    after = capture_running_software(store.code_root)
+    verified = StationSoftwareUpdates(store.path.parent, store.code_root).observe_startup(after)
+    assert verified.phase == "verified" and verified.last_verified == after and verified.previous == before
+    assert store.approval().repository == "github.com/team/mds"
+    assert store.approval().source_ref == "refs/heads/feat/release" and store.approval().commit == target.commit
+    assert store.approval().approval_id == after.launch_id
+    store.review_install(env, target.commit)
+    assert store.read() == verified
+
+
+@pytest.mark.parametrize("change", ["dirty", "ref", "repository", "local_commit", "sha", "branch"])
+def test_installer_review_declines_source_drift(tmp_path, monkeypatch, change):
+    store, env, before, target, git = _installed_station(tmp_path, monkeypatch)
+    if change == "dirty":
+        (store.code_root / "app.txt").write_text("edited")
+    elif change == "ref":
+        git("branch", "--set-upstream-to=origin/main")
+    elif change == "repository":
+        git("remote", "set-url", "origin", "https://github.com/other/mds.git")
+    elif change == "local_commit":
+        git("commit", "--allow-empty", "-m", "unpublished")
+        target = capture_running_software(store.code_root)
+    elif change == "branch":
+        env.write_text(env.read_text().replace("feat/release", "other"))
+    with pytest.raises(ValueError):
+        store.review_install(env, before.commit if change == "sha" else target.commit)
+    assert store.read().phase == "verified" and store.approval().commit == before.commit
+
+
+@pytest.mark.parametrize("change", [
+    {"repository": "github.com/other/mds"}, {"source_ref": "refs/heads/another"}, {"branch": "main"},
+    {"commit": "f" * 40}, {"tracked_changes": True},
+])
+def test_mismatched_installer_startup_preserves_prior_approval(tmp_path, monkeypatch, change):
+    store, env, before, target, git = _installed_station(tmp_path, monkeypatch)
+    store.review_install(env, target.commit)
+    failed = store.observe_startup(target.model_copy(update=change))
+    assert failed.phase == "unconfirmed" and failed.last_verified == before
+    assert store.approval().commit == before.commit
+
+
+@pytest.mark.parametrize("restoring", [False, True])
+def test_installer_cannot_replace_pending_runtime_operation(tmp_path, monkeypatch, restoring):
+    store, env, before, target, git = _installed_station(tmp_path, monkeypatch)
+    pending = store.begin(before, "b" * 40)
+    if restoring:
+        with store._write() as db:
+            pending = store._save(db, pending.model_copy(update={"phase": "restore_pending"}))
+    with pytest.raises(StationUpdatePending):
+        store.review_install(env, target.commit)
+    assert store.read() == pending
+
+
+def test_installer_hook_reviews_only_completed_station_verification(tmp_path, monkeypatch):
+    import json
+    import sys
+
+    store, env, before, target, _ = _installed_station(tmp_path, monkeypatch)
+    root = store.code_root
+    for name in ("fleet_candidates.json", "fleet_candidate_events.jsonl"):
+        (store.path.parent / name).touch(mode=0o600)
+    for directory in ("src", "mds_logging", "functions", "resources", "config", "deployment"):
+        (root / directory).symlink_to(SCRIPT.parents[1] / directory, target_is_directory=True)
+    (root / "venv").symlink_to(Path(sys.executable).parent.parent, target_is_directory=True)
+    server = root / "gcs-server"
+    server.mkdir()
+    for path in (SCRIPT.parents[1] / "gcs-server").iterdir():
+        if path.name == "station_software_update.py":
+            shutil.copyfile(path, server / path.name)
+        else:
+            (server / path.name).symlink_to(path, target_is_directory=path.is_dir())
+    checkpoint = tmp_path / "installer.json"
+    script = """
+        set -eu
+        for part in common services nodejs_env python_env env_config verify; do
+            source "$TOOLS/mds_gcs_init_lib/gcs_$part.sh"
+        done
+        review_installed_gcs_source
+    """
+    for verified, skip, dry in [("false", "false", "false"), ("partial", "false", "false"),
+                                ("true", "true", "false"), ("true", "false", "true"),
+                                ("true", "false", "false")]:
+        checkpoint.write_text(json.dumps({"values": {"verified": verified, "repo_full_commit": target.commit}}))
+        subprocess.run(["bash", "-c", script], check=True, env={
+            **os.environ, "TOOLS": str(SCRIPT.parent), "GCS_CONFIG_FILE": str(env),
+            "GCS_INSTALL_DIR": str(root), "GCS_STATE_FILE": str(checkpoint),
+            "SKIP_REPO": skip, "DRY_RUN": dry,
+        })
+        expected = "pending" if verified == "true" and skip == dry == "false" else "verified"
+        assert store.read().phase == expected and store.approval().commit == before.commit
+    assert store.observe_startup(capture_running_software(root)).last_verified.commit == target.commit
+
+
+def test_cross_source_restore_requires_explicit_prior_install_and_matching_worker(tmp_path, monkeypatch):
+    store, env, before, target, git = _installed_station(tmp_path, monkeypatch)
+    store.review_install(env, target.commit)
+    with pytest.raises(ValueError, match="installer changed the software source"):
+        store.restore_previous_checkout()
+    assert git("rev-parse", "HEAD") == target.commit
+    git("checkout", "main")
+    git("remote", "set-url", "origin", "http://127.0.0.1:19461/mirror/mds.git")
+    env.write_text(env.read_text().replace("https://github.com/team/mds.git",
+                                           "http://127.0.0.1:19461/mirror/mds.git").replace("feat/release", "main"))
+    store.review_install(env, before.commit)
+    assert store.read().phase == "restore_pending" and store.read().last_verified == before
+    restarted = capture_running_software(store.code_root)
+    assert store.observe_startup(restarted).phase == "restored"
+    assert store.approval().approval_id == restarted.launch_id

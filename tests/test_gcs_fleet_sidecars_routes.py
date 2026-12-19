@@ -289,7 +289,7 @@ def test_reconcile_dry_run_rejects_caller_supplied_baseline(monkeypatch, tmp_pat
 def test_reconcile_dry_run_uses_node_api_sidecar_proxy(monkeypatch, tmp_path):
     baseline = tmp_path / "config/fleet-profiles/smart-wifi-manager/config.json"
     baseline.parent.mkdir(parents=True)
-    baseline.write_text('{"mode":"fleet-merge","profiles":[{"id":"field","ssid":"DemoField"}]}', encoding="utf-8")
+    baseline.write_text('{"mode":"fleet-merge","interface":"wlan-fleet","profiles":[{"id":"field","ssid":"DemoField"}]}', encoding="utf-8")
     client = _client(_make_deps(tmp_path), monkeypatch)
     captured = {}
 
@@ -318,6 +318,7 @@ def test_reconcile_dry_run_uses_node_api_sidecar_proxy(monkeypatch, tmp_path):
     assert response.json()["mode"] == "fleet-merge"
     assert captured["json"]["mode"] == "fleet-merge"
     assert captured["json"]["baseline"]["mode"] == "manage"
+    assert "interface" not in captured["json"]["baseline"]
     assert captured["json"]["dry_run"] is True
     assert captured["timeout"] == 10
     assert response.json()["results"]["1"]["ok"] is True
@@ -668,3 +669,14 @@ def test_managed_reconcile_uses_one_native_path(tmp_path, monkeypatch, outcome):
         if outcome == 'old-companion':
             assert 'Update the companion' in result['error']
     assert len(calls) == (2 if outcome in {'saved', 'rolled-back', 'native-unknown', 'timeout'} else 1)
+
+
+def test_shared_wifi_edits_remove_previous_and_imported_adapter_settings():
+    previous = {"mode": "fleet-merge", "interface": "wlan-previous", "profiles": []}
+    imported = {"interface": "wlan-source", "profiles": [{"id": "field", "ssid": "Field"}]}
+    copied = fleet_sidecars._portable_baseline("smart-wifi-manager", imported, previous)
+    edited = fleet_sidecars._edit_wifi_network(previous, fleet_sidecars.WifiNetworkEdit(ssid="Field", priority=100))
+    for result in (copied, edited):
+        assert "interface" not in result
+        assert result["profiles"][0]["ssid"] == "Field"
+    assert previous["interface"] == "wlan-previous"

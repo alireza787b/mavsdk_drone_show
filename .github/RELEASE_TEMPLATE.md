@@ -58,15 +58,18 @@ workflow in the official repository, dispatched from `main`.
    version input empty, and provide an immutable tag such as
    `vX.Y.N-simurgh-operator-beta`.
 4. For a stable release, leave the prerelease tag empty and select an explicit
-   version or reviewed bump type.
+   version or reviewed bump type. For a stable version already qualified with
+   its image, supply its exact `version` and full `prepared_commit` SHA at
+   the tip of official `main`, keeping the default bump type.
 5. Review the completed quality gates and generated release before announcing
    it.
 
-For stable releases, the workflow synchronizes package metadata and the npm
+For workflow-generated version bumps, the workflow synchronizes package metadata and the npm
 lockfile, creates the version commit locally, retests that exact commit, and
-only then pushes, tags, and publishes it. For beta releases, it tags the already
+only then pushes, tags, and publishes it. A prepared stable release tags the
+qualified commit and publishes its quality-gate dashboard artifact. For beta releases, it tags the already
 validated `main` commit without changing the stable `X.Y` product version.
-Stable branch and tag refs are pushed atomically. Release publication is
+Workflow-generated version commits and tags are pushed atomically. Release publication is
 blocked in downstream/client forks.
 
 Do not manually create or move a release tag. If the workflow fails before

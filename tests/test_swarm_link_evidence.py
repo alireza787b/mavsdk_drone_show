@@ -100,7 +100,8 @@ def test_network_receipt_uses_existing_measurement_with_no_ssid(monkeypatch, wif
     sink = Mock()
     monkeypatch.setattr(heartbeat_sender, "swarm_link_logger", sink)
     heartbeat_sender.HeartbeatSender._log_swarm_network(
-        "2", {"session_id": "run"}, {"timestamp": 1000, "wifi": wifi, "active_links": active})
+        "2", {"session_id": "run"}, {"timestamp": 1000,
+        "primary_link": {"type": "wifi", **wifi} if wifi.get("interface") else None, "active_links": active})
     row = sink.info.call_args.kwargs["extra"]["mds_extra"]
     assert row["event"] == "network_observation" and row["session_id"] == "run"
     assert row["wifi_status"] == status and row.get("wifi_signal_percent") == percent
@@ -158,3 +159,27 @@ def test_writer_recovery_marks_unwritten_records():
     observer.emit("mode_result", {"hw_id": "3"})
     observer.close()
     assert len(accepted) == 1 and accepted[0]["dropped_before"] == 1
+
+
+@pytest.mark.parametrize('primary,status', [("wlan1", "reported"), ("eth0", "unavailable"),
+                                            ("wt0", "unavailable"), (None, "ambiguous")])
+def test_network_receipt_uses_observed_primary_radio(monkeypatch, primary, status):
+    from src import heartbeat_sender
+
+    sink = Mock()
+    monkeypatch.setattr(heartbeat_sender, "swarm_link_logger", sink)
+    links = {
+        'wlan0': {'type': 'wifi', 'interface': 'wlan0', 'signal_strength_percent': 82, 'ssid': 'private'},
+        'wlan1': {'type': 'wifi', 'interface': 'wlan1', 'signal_strength_percent': 46},
+        'eth0': {'type': 'ethernet', 'interface': 'eth0'},
+        'wt0': {'type': 'vpn', 'interface': 'wt0'},
+    }
+    heartbeat_sender.HeartbeatSender._log_swarm_network(
+        '2', {'session_id': 'run'}, {'timestamp': 1000, 'wifi': links['wlan0'],
+        'primary_link': links.get(primary), 'active_links': list(links.values())},
+    )
+    evidence = sink.info.call_args.kwargs['extra']['mds_extra']
+    assert evidence['wifi_status'] == status
+    assert evidence.get('wifi_interface') == ('wlan1' if status == 'reported' else None)
+    assert evidence.get('wifi_signal_percent') == (46 if status == 'reported' else None)
+    assert 'private' not in repr(evidence)

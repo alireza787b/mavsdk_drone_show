@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import csv
 import os
 import socket
 import subprocess
 import time
-from dataclasses import dataclass
 from typing import Any
 
 
@@ -41,9 +41,7 @@ def _env_int(name: str, default: int, minimum: int | None = None) -> int:
 
 
 def _split_nmcli_line(line: str) -> list[str]:
-    placeholder = "\0COLON\0"
-    escaped = line.replace(r"\:", placeholder)
-    return [part.replace(placeholder, ":").replace(r"\\", "\\") for part in escaped.split(":")]
+    return next(csv.reader([line], delimiter=":", escapechar="\\", quoting=csv.QUOTE_NONE))
 
 
 def _run_text(command: list[str], timeout: float = 2.0) -> str:
@@ -103,32 +101,41 @@ def _link_label(link_type: str) -> str:
     }.get(link_type, "Network")
 
 
-@dataclass(frozen=True)
-class _WifiReport:
-    ssid: str
-    signal: int | str
-    device: str
+def _active_wifi(interfaces: list[str]) -> dict[str, dict[str, Any]]:
+    if not interfaces:
+        return {}
+    command = ["nmcli", "-t", "-f"]
+    try:
+        scans = [(None, _run_text([*command, "ACTIVE,SSID,SIGNAL,DEVICE", "dev", "wifi"]))]
+    except subprocess.CalledProcessError:
+        # Older nmcli versions omit DEVICE. A device-scoped list still establishes identity.
+        scans = []
+        for interface in interfaces:
+            try:
+                scans.append((interface, _run_text([
+                    *command, "ACTIVE,SSID,SIGNAL", "dev", "wifi", "list", "ifname", interface, "--rescan", "no",
+                ])))
+            except (subprocess.SubprocessError, OSError):
+                continue
+    except (subprocess.SubprocessError, OSError):
+        return {}
 
-
-def _active_wifi() -> _WifiReport | None:
-    commands = [
-        ["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL,DEVICE", "dev", "wifi"],
-        ["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL", "dev", "wifi"],
-    ]
-    for command in commands:
-        try:
-            output = _run_text(command, timeout=2.0)
-        except (subprocess.SubprocessError, FileNotFoundError, OSError):
-            continue
+    reports = {}
+    for scope, output in scans:
         for line in output.splitlines():
             parts = _split_nmcli_line(line)
-            if len(parts) >= 3 and parts[0].lower() == "yes":
-                signal: int | str = int(parts[2]) if parts[2].isdigit() else "Unknown"
-                return _WifiReport(ssid=parts[1], signal=signal, device=parts[3] if len(parts) >= 4 else "")
-    return None
+            if len(parts) < 3 or parts[0].lower() != "yes":
+                continue
+            device = scope or (parts[3].strip() if len(parts) >= 4 else "")
+            if device in interfaces:
+                reports[device] = {
+                    "ssid": parts[1],
+                    "signal_strength_percent": int(parts[2]) if parts[2].isdigit() else "Unknown",
+                }
+    return reports
 
 
-def _active_links(wifi: _WifiReport | None) -> list[dict[str, Any]]:
+def _active_links() -> list[dict[str, Any]]:
     try:
         output = _run_text(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"], timeout=2.0)
     except (subprocess.SubprocessError, FileNotFoundError, OSError):
@@ -149,9 +156,6 @@ def _active_links(wifi: _WifiReport | None) -> list[dict[str, Any]]:
             "interface": device,
             "connection_name": connection,
         }
-        if link_type == "wifi" and wifi:
-            link["ssid"] = wifi.ssid
-            link["signal_strength_percent"] = wifi.signal
         links.append(link)
     return links
 
@@ -219,27 +223,23 @@ def _internet_status() -> dict[str, Any]:
 def build_network_info() -> dict[str, Any]:
     """Return compact, backward-compatible node network metadata."""
     timestamp = _now_ms()
-    wifi = _active_wifi()
-    active_links = _active_links(wifi)
+    active_links = _active_links()
+    wifi_links = [link for link in active_links if link["type"] == "wifi"]
+    wifi_reports = _active_wifi([link["interface"] for link in wifi_links])
+    for link in wifi_links:
+        link.update(wifi_reports.get(link["interface"], {}))
     default_interface = _default_route_interface()
     internet = _internet_status()
-
-    wifi_payload = None
-    if wifi:
-        wifi_payload = {
-            "ssid": wifi.ssid,
-            "signal_strength_percent": wifi.signal,
-        }
-        if wifi.device:
-            wifi_payload["interface"] = wifi.device
 
     ethernet_link = next((link for link in active_links if link.get("type") == "ethernet"), None)
     usb_modem_link = next((link for link in active_links if link.get("type") == "usb_modem"), None)
     cellular_link = next((link for link in active_links if link.get("type") == "cellular"), None)
 
     default_link = next((link for link in active_links if link.get("interface") == default_interface), None)
-    if not default_link:
-        default_link = next((link for link in active_links if link.get("type") in {"wifi", "usb_modem", "cellular", "ethernet"}), None)
+    if not default_interface:
+        candidates = [link for link in active_links if link["type"] in {"wifi", "usb_modem", "cellular", "ethernet"}]
+        if len(candidates) == 1:
+            default_link = candidates[0]
 
     primary_link = None
     if default_link:
@@ -248,6 +248,12 @@ def build_network_info() -> dict[str, Any]:
             "is_default_route": default_link.get("interface") == default_interface,
             "internet_reachable": internet.get("reachable"),
         }
+
+    wifi_link = default_link if default_link and default_link["type"] == "wifi" else None
+    if wifi_link is None and len(wifi_links) == 1:
+        wifi_link = wifi_links[0]
+    wifi_device = wifi_link["interface"] if wifi_link else ""
+    wifi_payload = {"interface": wifi_device, **wifi_reports[wifi_device]} if wifi_device in wifi_reports else None
 
     return {
         "wifi": wifi_payload,

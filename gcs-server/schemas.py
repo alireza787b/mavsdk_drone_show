@@ -2253,12 +2253,21 @@ class GCSRunningSoftware(BaseModel):
     source_ref: Optional[str] = None
 
 
+class GCSInstallerSource(BaseModel):
+    """Tracked source selected by the installer for the next worker."""
+
+    repository: str
+    branch: str
+    source_ref: str
+
+
 class GCSUpdateReceipt(BaseModel):
     operation_id: UUID
     phase: Literal["pending", "verified", "unconfirmed", "restore_pending", "restored"]
     previous: GCSRunningSoftware
     target_commit: str
     last_verified: GCSRunningSoftware
+    installer_source: Optional[GCSInstallerSource] = None
 
 
 class RuntimeStatusResponse(BaseModel):

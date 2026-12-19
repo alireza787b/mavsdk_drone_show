@@ -4,7 +4,7 @@ Version synchronization script for MDS - Mission-Directed Swarm
 
 This script reads the VERSION file and synchronizes the version number across:
 - Python source code (src/__init__.py)
-- Frontend package.json
+- Frontend package.json and package-lock.json
 - Frontend version.js (with git commit hash)
 
 Usage:
@@ -28,6 +28,7 @@ VERSION_FILE = PROJECT_ROOT / "VERSION"
 # Target files
 PYTHON_INIT = PROJECT_ROOT / "src" / "__init__.py"
 FRONTEND_PACKAGE_JSON = PROJECT_ROOT / "app" / "dashboard" / "drone-dashboard" / "package.json"
+FRONTEND_PACKAGE_LOCK = FRONTEND_PACKAGE_JSON.with_name("package-lock.json")
 FRONTEND_VERSION_JS = PROJECT_ROOT / "app" / "dashboard" / "drone-dashboard" / "src" / "version.js"
 
 
@@ -174,7 +175,13 @@ def update_package_json(version):
         json.dump(package_data, f, indent=2)
         f.write('\n')  # Add trailing newline
 
-    print(f"   ✅ Updated to version {version}")
+    # The private dashboard uses the product's two-part version. npm version
+    # requires three-part SemVer and cannot synchronize this pair of fields.
+    package_lock = json.loads(FRONTEND_PACKAGE_LOCK.read_text())
+    package_lock["version"] = version
+    package_lock["packages"][""]["version"] = version
+    FRONTEND_PACKAGE_LOCK.write_text(json.dumps(package_lock, indent=2, ensure_ascii=False) + "\n")
+    print(f"   ✅ Updated package and lockfile to version {version}")
 
 
 def generate_version_js(version):
@@ -236,6 +243,7 @@ def validate_only(version):
     print(f"\nWould update:")
     print(f"  - {PYTHON_INIT.relative_to(PROJECT_ROOT)}")
     print(f"  - {FRONTEND_PACKAGE_JSON.relative_to(PROJECT_ROOT)}")
+    print(f"  - {FRONTEND_PACKAGE_LOCK.relative_to(PROJECT_ROOT)}")
     print(f"  - {FRONTEND_VERSION_JS.relative_to(PROJECT_ROOT)}")
     print(f"\nRun without --validate-only to apply changes")
 

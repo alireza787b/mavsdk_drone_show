@@ -320,6 +320,22 @@ print_next_steps() {
 # MAIN PHASE RUNNER
 # =============================================================================
 
+review_installed_gcs_source() {
+    # Never authorize an arbitrary manual checkout or a partially verified run.
+    if is_dry_run || [[ "${SKIP_REPO:-false}" == true || "${SKIP_ENV_CONFIG:-false}" == true ||
+            "${GCS_FIRST_INSTALL:-false}" == true || "$(gcs_state_get_value verified false)" != true ||
+            "$(get_existing_gcs_env_value MDS_ACTIVE_CONFIG_BACKEND || true)" != sqlite ]]; then
+        return 0
+    fi
+    local expected
+    expected=$(gcs_state_get_value repo_full_commit) || return 1
+    # An older completed installation may have only a short SHA on --resume.
+    [[ -n "$expected" ]] || return 0
+    run_as_gcs_dashboard_user env -u MDS_GCS_RUNTIME_DIR PYTHONPATH="$GCS_INSTALL_DIR" \
+        "$(get_venv_path)/bin/python" -B "$GCS_INSTALL_DIR/gcs-server/station_software_update.py" \
+        --verified-install "$GCS_CONFIG_FILE" "$expected"
+}
+
 run_verify_phase() {
     print_gcs_phase_header "10" "Verification"
 

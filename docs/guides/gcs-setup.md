@@ -151,6 +151,35 @@ For a private GitHub repo over HTTPS, use `--git-auth-token-file /path/to/read_o
 
 ---
 
+## Update a station from a chosen software source
+
+Use the installer when changing the repository or branch, or when an update
+includes dashboard, launcher, installer or dependency changes. Finish flights,
+stop simulators and back up station data first. Use the existing installation
+directory and service account. Check that the checkout has no local edits.
+For the standard systemd installation, replace `main` with the branch you
+reviewed. Use the same repository and branch for the bootstrap and checkout.
+
+```bash
+branch=main
+set -o pipefail
+sudo systemctl stop mds-gcs.service
+curl -fsSL "https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/$branch/tools/install_gcs.sh" | \
+  sudo bash -s -- --repo-url https://github.com/alireza787b/mavsdk_drone_show.git --branch "$branch" --https --force --yes
+```
+
+Wait for **All verifications passed**. If setup stops, use the
+[resume instructions](#resume-a-failed-installation). After verification run
+`sudo systemctl start mds-gcs.service`. Open **GCS Runtime** and compare the
+running revision and software source with your selection. On database-managed
+stations, Fleet Ops retains the prior approval until a new worker confirms the
+clean checkout, repository, branch, tracking ref and full revision. Restarting
+an arbitrary checkout cannot replace an existing approval.
+
+If a source change fails, use the installer with the previous repository and
+branch at the previously approved revision. The checkout restore command below
+is for updates within the same source.
+
 ## Manual Setup
 
 ### Prerequisites

@@ -880,6 +880,66 @@ def test_release_workflow_retains_exact_dashboard_build_artifact():
     )
 
 
+def test_version_bump_synchronizes_two_part_lockfile_without_dependency_changes(tmp_path):
+    app = Path("app/dashboard/drone-dashboard")
+    for path in (Path("tools/bump_version.py"), Path("tools/version_sync.py"), Path("VERSION"),
+                 Path("CHANGELOG.md"), Path("src/__init__.py"), app / "package.json",
+                 app / "package-lock.json", app / "src/version.js"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO_ROOT / path, tmp_path / path)
+    (tmp_path / "VERSION").write_text("5.5\n")
+    lockfile = tmp_path / app / "package-lock.json"
+    expected = json.loads(lockfile.read_text())
+    expected["version"] = expected["packages"][""]["version"] = "6.0"
+    subprocess.run([sys.executable, "tools/bump_version.py", "--manual", "6.0"],
+                   cwd=tmp_path, check=True, capture_output=True)
+    assert (tmp_path / "VERSION").read_text().strip() == "6.0"
+    assert json.loads((tmp_path / app / "package.json").read_text())["version"] == "6.0"
+    assert json.loads(lockfile.read_text()) == expected
+
+
+@pytest.mark.parametrize(("commit", "version", "beta", "bump", "result"), [
+    ("HEAD", "6.0", "", "auto", ("true", "false", "v6.0")),
+    ("a" * 40, "6.0", "", "auto", None),
+    ("HEAD", "6.1", "", "auto", None),
+    ("HEAD", "6.0", "v6.0.1-beta", "auto", None),
+    ("HEAD", "6.0", "", "major", None),
+    ("", "6.0", "", "auto", ("false", "false", "v6.0")),
+    ("", "", "v6.0.1-beta", "auto", ("true", "true", "v6.0.1-beta")),
+])
+def test_prepared_release_requires_exact_version_and_commit(tmp_path, commit, version, beta, bump, result):
+    import yaml
+
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/release.yml").read_text())
+    steps = {step["id"]: step["run"] for step in workflow["jobs"]["release"]["steps"] if "id" in step}
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "VERSION").write_text("6.0\n")
+    # The normal same-version dispatch exercises the existing bumper's no-op.
+    (tmp_path / "tools").mkdir()
+    shutil.copyfile(REPO_ROOT / "tools/bump_version.py", tmp_path / "tools/bump_version.py")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                    "commit", "-qm", "prepared"], cwd=tmp_path, check=True)
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_path, text=True).strip()
+    output = tmp_path / ".git/output"
+    env = {**os.environ, "GITHUB_OUTPUT": str(output), "VERSION_INPUT": version, "BUMP_TYPE_INPUT": bump,
+           "PRERELEASE_TAG_INPUT": beta, "PREPARED_COMMIT": head if commit == "HEAD" else commit}
+    decision = subprocess.run(["bash", "-eu", "-c", steps["bump_version"]],
+                              cwd=tmp_path, env=env, capture_output=True)
+    if result is None:
+        assert decision.returncode != 0
+        assert not output.exists()
+    else:
+        assert decision.returncode == 0, decision.stderr
+        assert output.read_text() == "version=6.0\n"
+        subprocess.run(["bash", "-eu", "-c", steps["version_check"]], cwd=tmp_path,
+                       env={**env, "OLD_VERSION": "6.0", "NEW_VERSION": "6.0"}, check=True)
+        changed, prerelease, tag = result
+        assert output.read_text().splitlines()[1:] == [
+            f"changed={changed}", f"prerelease={prerelease}", f"tag={tag}"]
+    assert subprocess.check_output(["git", "status", "--porcelain"], cwd=tmp_path) == b""
+
+
 def test_dashboard_build_artifact_packager_binds_complete_tree(tmp_path):
     build_dir = tmp_path / "dashboard" / "build"
     static_dir = build_dir / "static" / "js"
@@ -2708,9 +2768,11 @@ def test_setup_local_env_writes_clean_override_lines():
     assert result.returncode == 0, result.stderr
 
 
-def test_reconcile_connectivity_uses_repo_profile_when_backend_is_smart_wifi_manager():
+@pytest.mark.parametrize("policy,import_mode", [("fleet-merge", "merge"), ("fleet-strict", "replace")])
+def test_reconcile_connectivity_keeps_node_wifi_interface_when_importing_repo_profile(policy, import_mode):
     result = run_bash(
         f"""
+        set -e
         tmpdir="$(mktemp -d)"
         repo_dir="$tmpdir/repo"
         mkdir -p "$repo_dir/deployment/connectivity/smart-wifi-manager"
@@ -2722,14 +2784,17 @@ MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_URL_HTTPS=https://github.com/demo/smart-wifi
 MDS_DEFAULT_SMART_WIFI_MANAGER_REF=v9.9.9
 EOF
         cat > "$repo_dir/deployment/connectivity/smart-wifi-manager/profile.json" <<'EOF'
-{{"mode":"fleet-merge","profiles":[]}}
+{{"mode":"{policy}","interface":"wlan-fleet","profiles":[]}}
 EOF
         config_dir="$tmpdir/etc-mds"
         mkdir -p "$config_dir"
+        printf '%s\n' '{{"interface":"wlan-local"}}' > "$config_dir/wifi.json"
         cat > "$config_dir/local.env" <<'EOF'
 MDS_CONNECTIVITY_BACKEND=smart-wifi-manager
 MDS_SMART_WIFI_MANAGER_INSTALL_DIR=TMPDIR_REPLACE/swm
-MDS_SMART_WIFI_MANAGER_MODE=fleet-merge
+MDS_SMART_WIFI_MANAGER_CONFIG_FILE=TMPDIR_REPLACE/etc-mds/wifi.json
+MDS_SMART_WIFI_MANAGER_MODE={policy}
+MDS_SMART_WIFI_MANAGER_IMPORT_MODE={import_mode}
 MDS_SMART_WIFI_MANAGER_DASHBOARD_LISTEN=0.0.0.0:9080
 EOF
         sed -i "s|TMPDIR_REPLACE|$tmpdir|g" "$config_dir/local.env"
@@ -2770,9 +2835,10 @@ EOF
         TMPDIR="$tmpdir" PATH="$fakebin:$PATH" MDS_CONNECTIVITY_STATE_DIR="$tmpdir/state" MDS_LOCAL_ENV_FILE="$config_dir/local.env" bash "$repo_dir/tools/reconcile_connectivity.sh" apply --force
         grep -q -- 'clone --depth 1 --branch v9.9.9 https://github.com/demo/smart-wifi-manager.git' "$tmpdir/git_args.txt"
         grep -q -- '--dashboard-version v9.9.9' "$tmpdir/install_args.txt"
-        ! grep -q -- '--import '"$repo_dir"'/deployment/connectivity/smart-wifi-manager/profile.json' "$tmpdir/configure_args.txt"
+        if grep -q -- '--import '"$repo_dir"'/deployment/connectivity/smart-wifi-manager/profile.json' "$tmpdir/configure_args.txt"; then exit 1; fi
         grep -q '"mode":"manage"' "$tmpdir/import_payload.json"
-        grep -q -- '--import-mode merge' "$tmpdir/configure_args.txt"
+        grep -q '"interface":"wlan-local"' "$tmpdir/import_payload.json"
+        grep -q -- '--import-mode {import_mode}' "$tmpdir/configure_args.txt"
         grep -q -- '--mode manage' "$tmpdir/configure_args.txt"
         """
     )

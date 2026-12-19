@@ -22,6 +22,10 @@ on:
           - auto
           - minor
           - major
+      prepared_commit:
+        description: 'Optional full SHA of the qualified main commit already carrying the requested stable version'
+        required: false
+        default: ''
       prerelease_tag:
         description: 'Optional immutable beta tag from current main (for example vX.Y.N-simurgh-operator-beta)'
         required: false
@@ -32,6 +36,7 @@ on:
 # browser auto-detection, no embedded map token, and no source maps; custom API
 # ports must be changed here and on the target runtime as one reviewed unit.
 env:
+  DASHBOARD_DISPLAY_REF: ${{ github.event.inputs.prerelease_tag || (github.event.inputs.prepared_commit && format('v{0}', github.event.inputs.version)) || github.ref_name }}
   DASHBOARD_BUILD_GCS_PORT: '5030'
   DASHBOARD_BUILD_DRONE_PORT: '7070'
   DASHBOARD_BUILD_SERVER_URL: ''
@@ -66,7 +71,7 @@ jobs:
         uses: ./.github/actions/quality-gates
         env:
           REACT_APP_GIT_COMMIT: ${{ github.sha }}
-          REACT_APP_GIT_BRANCH: ${{ github.event.inputs.prerelease_tag || github.ref_name }}
+          REACT_APP_GIT_BRANCH: ${{ env.DASHBOARD_DISPLAY_REF }}
           REACT_APP_GIT_REPO: ${{ github.repository }}
           REACT_APP_GCS_PORT: ${{ env.DASHBOARD_BUILD_GCS_PORT }}
           REACT_APP_DRONE_PORT: ${{ env.DASHBOARD_BUILD_DRONE_PORT }}
@@ -82,7 +87,7 @@ jobs:
           MDS_ARTIFACT_COMMIT: ${{ github.sha }}
           MDS_ARTIFACT_REF: ${{ github.ref }}
           MDS_ARTIFACT_REF_NAME: ${{ github.ref_name }}
-          MDS_ARTIFACT_DISPLAY_REF: ${{ github.event.inputs.prerelease_tag || github.ref_name }}
+          MDS_ARTIFACT_DISPLAY_REF: ${{ env.DASHBOARD_DISPLAY_REF }}
           MDS_ARTIFACT_RUN_ID: ${{ github.run_id }}
           MDS_ARTIFACT_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
@@ -167,9 +172,16 @@ jobs:
         env:
           PRERELEASE_TAG_INPUT: ${{ github.event.inputs.prerelease_tag }}
           VERSION_INPUT: ${{ github.event.inputs.version }}
+          PREPARED_COMMIT: ${{ github.event.inputs.prepared_commit }}
           BUMP_TYPE_INPUT: ${{ github.event.inputs.bump_type }}
         run: |
-          if [ -n "$PRERELEASE_TAG_INPUT" ]; then
+          if [ -n "$PREPARED_COMMIT" ]; then
+            if [[ "$PREPARED_COMMIT" != "$(git rev-parse HEAD)" || ! "$VERSION_INPUT" =~ ^[0-9]+\.[0-9]+$ ||
+                  "$VERSION_INPUT" != "$(cat VERSION)" || -n "$PRERELEASE_TAG_INPUT" || "$BUMP_TYPE_INPUT" != "auto" ]]; then
+              echo "Prepared publication requires the exact checked-out SHA and product version, without a prerelease or bump."
+              exit 1
+            fi
+          elif [ -n "$PRERELEASE_TAG_INPUT" ]; then
             echo "🧪 Publishing a prerelease without changing the X.Y product version"
           elif [ -n "$VERSION_INPUT" ]; then
             echo "🎯 Using manual version: $VERSION_INPUT"
@@ -186,10 +198,11 @@ jobs:
       - name: Check if version changed
         id: version_check
         env:
+          OLD_VERSION: ${{ steps.current_version.outputs.version }}
+          NEW_VERSION: ${{ steps.bump_version.outputs.version }}
+          PREPARED_COMMIT: ${{ github.event.inputs.prepared_commit }}
           PRERELEASE_TAG_INPUT: ${{ github.event.inputs.prerelease_tag }}
         run: |
-          OLD_VERSION="${{ steps.current_version.outputs.version }}"
-          NEW_VERSION="${{ steps.bump_version.outputs.version }}"
           PRERELEASE_TAG="$PRERELEASE_TAG_INPUT"
 
           if [ -n "$PRERELEASE_TAG" ]; then
@@ -208,7 +221,7 @@ jobs:
               echo "tag=$PRERELEASE_TAG"
             } >> "$GITHUB_OUTPUT"
             echo "🧪 Prerelease tag: $PRERELEASE_TAG"
-          elif [ "$OLD_VERSION" == "$NEW_VERSION" ]; then
+          elif [[ "$OLD_VERSION" == "$NEW_VERSION" && -z "$PREPARED_COMMIT" ]]; then
             {
               echo "changed=false"
               echo "prerelease=false"
@@ -221,7 +234,7 @@ jobs:
               echo "prerelease=false"
               echo "tag=v$NEW_VERSION"
             } >> "$GITHUB_OUTPUT"
-            echo "🎉 Version changed: $OLD_VERSION → $NEW_VERSION"
+            echo "Stable release: v$NEW_VERSION"
           fi
 
       - name: Require curated stable changelog entry
@@ -229,24 +242,13 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.bump_version.outputs.version }}
         run: |
-          if ! git show HEAD:CHANGELOG.md | grep -Fq "## [$RELEASE_VERSION]"; then
+          if ! git grep -Fq "## [$RELEASE_VERSION]" HEAD -- CHANGELOG.md; then
             echo "❌ Commit the curated CHANGELOG.md section for $RELEASE_VERSION before releasing"
             exit 1
           fi
 
-      - name: Synchronize stable frontend lockfile
-        if: steps.version_check.outputs.changed == 'true' && steps.version_check.outputs.prerelease != 'true'
-        working-directory: app/dashboard/drone-dashboard
-        env:
-          RELEASE_VERSION: ${{ steps.bump_version.outputs.version }}
-        run: |
-          npm version "$RELEASE_VERSION" \
-            --no-git-tag-version \
-            --allow-same-version \
-            --ignore-scripts
-
       - name: Commit stable version mutation locally
-        if: steps.version_check.outputs.changed == 'true' && steps.version_check.outputs.prerelease != 'true'
+        if: steps.current_version.outputs.version != steps.bump_version.outputs.version
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -304,7 +306,8 @@ jobs:
           observed = {
               "VERSION": version,
               "package.json": package.get("version"),
-              "package-lock.json": package_lock.get("packages", {}).get("", {}).get("version"),
+              "package-lock.json": package_lock.get("version"),
+              "package-lock.json root package": package_lock.get("packages", {}).get("", {}).get("version"),
               "src/__init__.py": python_match.group(1) if python_match else None,
               "src/version.js": frontend_match.group(1) if frontend_match else None,
           }
@@ -327,7 +330,7 @@ jobs:
           fi
 
       - name: Retest dashboard after stable version mutation
-        if: steps.version_check.outputs.changed == 'true' && steps.version_check.outputs.prerelease != 'true'
+        if: steps.current_version.outputs.version != steps.bump_version.outputs.version
         working-directory: app/dashboard/drone-dashboard
         env:
           REACT_APP_GIT_COMMIT: ${{ steps.release_commit.outputs.sha }}
@@ -347,7 +350,7 @@ jobs:
           git diff --exit-code
 
       - name: Package stable dashboard deployment artifact
-        if: steps.version_check.outputs.changed == 'true' && steps.version_check.outputs.prerelease != 'true'
+        if: steps.current_version.outputs.version != steps.bump_version.outputs.version
         env:
           MDS_ARTIFACT_REPOSITORY: ${{ github.repository }}
           MDS_ARTIFACT_COMMIT: ${{ steps.release_commit.outputs.sha }}
@@ -383,7 +386,7 @@ jobs:
             --drone-port "$DASHBOARD_BUILD_DRONE_PORT"
 
       - name: Upload stable dashboard deployment artifact
-        if: steps.version_check.outputs.changed == 'true' && steps.version_check.outputs.prerelease != 'true'
+        if: steps.current_version.outputs.version != steps.bump_version.outputs.version
         uses: actions/upload-artifact@v7
         with:
           name: dashboard-build-${{ steps.release_commit.outputs.sha }}
@@ -393,15 +396,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Stage prerelease dashboard release assets
-        if: steps.version_check.outputs.changed == 'true' && steps.version_check.outputs.prerelease == 'true'
+      - name: Stage dashboard built from the unmodified release commit
+        if: steps.version_check.outputs.changed == 'true' && steps.current_version.outputs.version == steps.bump_version.outputs.version
         uses: actions/download-artifact@v8
         with:
           name: dashboard-build-${{ steps.release_commit.outputs.sha }}
           path: ${{ runner.temp }}/mds-dashboard-release-assets
 
       - name: Stage stable dashboard release assets
-        if: steps.version_check.outputs.changed == 'true' && steps.version_check.outputs.prerelease != 'true'
+        if: steps.current_version.outputs.version != steps.bump_version.outputs.version
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/mds-dashboard-release-assets"
@@ -435,10 +438,17 @@ jobs:
       - name: Push immutable release refs
         if: steps.version_check.outputs.changed == 'true'
         env:
+          PREPARED_COMMIT: ${{ github.event.inputs.prepared_commit }}
           PRERELEASE: ${{ steps.version_check.outputs.prerelease }}
           RELEASE_TAG: ${{ steps.version_check.outputs.tag }}
         run: |
-          if [ "$PRERELEASE" = "true" ]; then
+          if [ -n "$PREPARED_COMMIT" ]; then
+            if [[ "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" != "$PREPARED_COMMIT" ]]; then
+              echo "Official main changed during release qualification."
+              exit 1
+            fi
+            git push origin "refs/tags/$RELEASE_TAG"
+          elif [ "$PRERELEASE" = "true" ]; then
             git push origin "refs/tags/$RELEASE_TAG"
           else
             git push --atomic origin HEAD:main "refs/tags/$RELEASE_TAG"

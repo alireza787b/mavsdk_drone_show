@@ -800,6 +800,7 @@ main() {
     # Run all phases
     if run_all_phases; then
         configure_gcs_autostart || exit 1
+        review_installed_gcs_source || exit 1
         if [[ "${GCS_FIRST_INSTALL:-false}" == true ]]; then
             rm -f -- "${GCS_STATE_FILE}.first-install"
         fi

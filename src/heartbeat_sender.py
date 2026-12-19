@@ -334,16 +334,14 @@ class HeartbeatSender:
         fields = {"schema_version": 1, "event": "network_observation", "hw_id": hw_id,
                   "session_id": assignment["session_id"], "observed_at_ms": observed,
                   "wifi_observed_at_ms": observed, "wifi_status": "unavailable"}
-        wifi = network_info.get("wifi") or {}
-        signal = wifi.get("signal_strength_percent")
-        wifi_links = [link for link in (network_info.get("active_links") or [])
-                      if link.get("type") == "wifi"]
-        if len(wifi_links) > 1 and not wifi.get("interface"):
+        primary = network_info.get("primary_link") or {}
+        wifi_links = [link for link in (network_info.get("active_links") or []) if link.get("type") == "wifi"]
+        if not primary and len(wifi_links) > 1:
             fields["wifi_status"] = "ambiguous"
-        elif type(signal) is int and 0 <= signal <= 100:
-            fields.update(wifi_status="reported", wifi_signal_percent=signal)
-            if wifi.get("interface"):
-                fields["wifi_interface"] = wifi["interface"]
+        # This is local primary-link evidence, independent of the station's socket path.
+        signal = primary.get("signal_strength_percent")
+        if primary.get("type") == "wifi" and primary.get("interface") and type(signal) is int and 0 <= signal <= 100:
+            fields.update(wifi_status="reported", wifi_signal_percent=signal, wifi_interface=primary["interface"])
         swarm_link_logger.info("Smart Swarm network observation",
                                extra={"mds_drone_id": hw_id, "mds_extra": fields})
 

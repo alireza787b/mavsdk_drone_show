@@ -125,7 +125,7 @@ reporting `127.0.0.1:9080`; use SSH tunneling or change the listen address
 through the node-local env workflow.
 
 Remote Smart Wi-Fi dashboard mutation is intentionally authenticated. The pinned
-v2.3.0 supports normal browser login plus its bundled CSRF header; machine
+v2.4.0 supports normal browser login plus its bundled CSRF header; machine
 clients may use `SMART_WIFI_MANAGER_API_TOKEN`. MDS's node-local proxy uses
 loopback. Provision the sidecar browser login once using its own installer;
 MDS updates preserve that root-local authentication. Port access is not edit
@@ -134,11 +134,17 @@ the [dashboard setup](smart-wifi-manager-dashboard.md), or use Fleet Ops Wi-Fi /
 an SSH tunnel. Do not disable the guard or store credentials in fleet profiles.
 
 Fleet Wi-Fi profile changes use the manager/dashboard pair from the same
-release. v2.3.0 binds a review to the current saved configuration and runs the
+release. v2.4.0 binds a review to the current saved configuration and runs the
 connection trial in the manager. A failed trial restores the previous
 NetworkManager connection; Fleet Ops distinguishes a verified apply, a confirmed
 rollback and an unconfirmed outcome. Read back an unconfirmed result before
-reviewing another change. [Native release](https://github.com/alireza787b/smart-wifi-manager/releases/tag/v2.3.0).
+reviewing another change. [Native release](https://github.com/alireza787b/smart-wifi-manager/releases/tag/v2.4.0).
+
+Adapter selection defaults to Auto. An optional per-board preferred adapter
+uses permanent hardware identity and can fall back to another eligible radio
+with a known network. Fleet networks never replace that local choice. Normal
+SSID editing and guarded single-radio apply remain available. See
+[adapter selection](smart-wifi-manager-dashboard.md#choose-a-wi-fi-adapter).
 
 ## Transport And Internet Reporting
 
@@ -150,7 +156,11 @@ Heartbeat network metadata distinguishes:
 - cellular/GSM (`wwan*`, `ppp*`, NetworkManager GSM)
 - VPN/NetBird (`wt*`, `tun*`)
 
-The dashboard uses the default route to label the primary link. Huawei E3372
+Each connected Wi-Fi radio reports its own SSID and signal. The dashboard uses
+the observed default route to label the primary link. With multiple radios and
+no established primary, signal attribution remains unknown rather than borrowing
+another radio's reading. The Wi-Fi manager's selected adapter is a separate
+observation; a default route does not establish a particular GCS socket's path. Huawei E3372
 HiLink-style dongles normally appear to Linux as USB Ethernet (`usb0` or
 `enx...`) and should be reported as `4G USB`, not as the wired airframe Ethernet
 port. The dashboard drone card renders this primary link as an icon-only header

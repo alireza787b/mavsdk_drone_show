@@ -555,6 +555,11 @@ clone_or_update_repo() {
         fi
     fi
 
+    # Preserve the fetched full revision through dependency setup and --resume.
+    local installed_commit
+    installed_commit=$(git rev-parse --verify HEAD) || return 1
+    gcs_state_set_value "repo_full_commit" "$installed_commit" || return 1
+
     # Store repo info in state
     gcs_state_set_value "repo_url" "$repo_url"
     gcs_state_set_value "repo_branch" "$branch"

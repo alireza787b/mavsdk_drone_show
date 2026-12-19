@@ -10,7 +10,10 @@ import sqlite3
 import subprocess
 from uuid import uuid4
 
-from schemas import GCSApprovedSoftware, GCSRunningSoftware, GCSUpdateReceipt
+from running_software import capture_running_software
+from schemas import GCSApprovedSoftware, GCSInstallerSource, GCSRunningSoftware, GCSUpdateReceipt
+from src.settings.env_files import read_env_assignments
+from src.software_source import git_read, repository_identity
 from src.project_data.runtime_paths import resolve_gcs_runtime_dir
 
 
@@ -85,6 +88,44 @@ class StationSoftwareUpdates:
                 last_verified=previous.last_verified if previous else before,
             ))
 
+    def review_install(self, env_path, expected_commit):
+        """Keep the prior approval until a new worker starts from this verified installation."""
+        if not self.path.exists():
+            return  # First startup already records its clean running source.
+        config = read_env_assignments(env_path)
+        target = capture_running_software(self.code_root)
+        if (self._approval(target) is None or target.commit != expected_commit
+                or target.repository != repository_identity(config.get("MDS_REPO_URL", ""))
+                or target.branch != config.get("MDS_BRANCH")
+                or target.source_ref != f"refs/heads/{target.branch}"
+                or git_read(self.code_root, "rev-parse", "--verify", "@{upstream}") != target.commit):
+            raise ValueError("The installed source differs from the verified repository or revision.")
+        source = GCSInstallerSource.model_validate(target, from_attributes=True)
+        with self._write() as db:
+            prior = self._read(db)
+            if prior is None:
+                return
+            before = prior.last_verified
+            same_approval = (before.commit == expected_commit and before.repository == source.repository
+                             and before.branch == source.branch and before.source_ref == source.source_ref)
+            if (prior.installer_source and same_approval
+                    and prior.phase in {"pending", "unconfirmed", "restore_pending"}):
+                # Reinstalling the exact prior source is the cross-repository
+                # equivalent of restoring the previous checkout.
+                self._save(db, prior.model_copy(update={"phase": "restore_pending"}))
+                return
+            if prior.phase in {"pending", "restore_pending"}:
+                if (prior.phase == "pending" and prior.installer_source == source
+                        and prior.target_commit == expected_commit):
+                    return
+                raise StationUpdatePending("Another station software change is pending.")
+            if same_approval:
+                return
+            self._save(db, GCSUpdateReceipt(
+                operation_id=uuid4(), phase="pending", previous=before, target_commit=expected_commit,
+                last_verified=before, installer_source=source,
+            ))
+
     def observe_startup(self, running: GCSRunningSoftware):
         current = self.read()
         if current is None:
@@ -108,11 +149,12 @@ class StationSoftwareUpdates:
                 return latest
             restoring = current.phase == "restore_pending"
             expected = current.previous.commit if restoring else current.target_commit
+            source = current.previous if restoring else current.installer_source or current.previous
             matches = (
                 running.commit is not None and running.commit == expected
-                and running.branch == current.previous.branch
-                and running.repository == current.previous.repository
-                and running.source_ref == current.previous.source_ref
+                and running.branch == source.branch
+                and running.repository == source.repository
+                and running.source_ref == source.source_ref
                 and running.tracked_changes is False
             )
             updated = current.model_copy(update={
@@ -142,6 +184,9 @@ class StationSoftwareUpdates:
                 if not receipt or receipt.phase not in {"pending", "unconfirmed", "restore_pending"}:
                     raise ValueError("There is no interrupted station software update to restore.")
                 prior = receipt.previous
+                if receipt.installer_source and receipt.installer_source != GCSInstallerSource.model_validate(
+                        prior, from_attributes=True):
+                    raise ValueError("The installer changed the software source. Restore the prior source with the installer.")
                 head = git("rev-parse", "--verify", "HEAD")
                 branch = git("symbolic-ref", "--quiet", "--short", "HEAD")
                 if (prior.branch != branch or prior.tracked_changes is not False
@@ -157,6 +202,24 @@ class StationSoftwareUpdates:
 
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--verified-install", nargs=2, metavar=("GCS_ENV", "COMMIT"))
+    args = parser.parse_args()
+    if args.verified_install:
+        env_path, commit = args.verified_install
+        root = Path(__file__).resolve().parents[1]
+        try:
+            settings = read_env_assignments(env_path)
+            if "MDS_GCS_RUNTIME_DIR" not in settings:
+                raise ValueError("Missing GCS runtime directory.")
+            runtime = resolve_gcs_runtime_dir(code_root=root, environ=settings)
+            StationSoftwareUpdates(runtime, root).review_install(env_path, commit)
+        except (OSError, sqlite3.Error, ValueError, StationUpdatePending, subprocess.SubprocessError) as exc:
+            raise SystemExit(f"Could not review installed station software. {exc}") from exc
+        raise SystemExit(0)
+
     from src.params import Params
 
     try:

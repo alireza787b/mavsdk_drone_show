@@ -78,6 +78,10 @@ runs:
           tests/test_drone_config_components.py \
           tests/test_gcs_fleet_candidates_routes.py \
           tests/test_heartbeat_sender.py \
+          tests/test_network_status.py \
+          tests/test_swarm_link_evidence.py \
+          tests/test_gcs_fleet_sidecars_routes.py \
+          tests/test_gcs_fast_forward_update.py \
           tests/test_drone_api_http.py \
           tests/test_env_registry.py \
           tests/test_gcs_core_routes.py \

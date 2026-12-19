@@ -160,3 +160,80 @@ def test_build_network_info_handles_missing_nmcli(monkeypatch):
     assert payload["ethernet"] is None
     assert payload["primary_link"] is None
     assert payload["internet"]["reachable"] is False
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize('default', ['wlan1', 'eth0', 'missing', ''])
+def test_dual_radio_network_report_keeps_observations_by_device(monkeypatch, reverse, default):
+    wifi_rows = ['yes:Onboard:82:wlan0', r'yes:Field\\\:USB\\:46:wlan1', 'yes:Gone:99:wlan9']
+    links = ['wlan0:wifi:connected:Onboard', r'wlan1:wifi:connected:Field\\\:USB\\',
+             'wlan9:wifi:disconnected:--', 'eth0:ethernet:connected:Wired']
+    if reverse:
+        wifi_rows.reverse()
+        links.reverse()
+    outputs = {
+        ('nmcli', '-t', '-f', 'ACTIVE,SSID,SIGNAL,DEVICE', 'dev', 'wifi'): '\n'.join(wifi_rows),
+        ('nmcli', '-t', '-f', 'DEVICE,TYPE,STATE,CONNECTION', 'device', 'status'): '\n'.join(links),
+        ('ip', '-4', 'route', 'show', 'default'): f'default dev {default}' if default else '',
+    }
+    monkeypatch.setattr(network_status, '_run_text', lambda command, **_: outputs[tuple(command)])
+    monkeypatch.setattr(network_status, '_internet_status', lambda: {'reachable': None})
+
+    report = network_status.build_network_info()
+    active = {link['interface']: link for link in report['active_links']}
+    assert set(active) == {'wlan0', 'wlan1', 'eth0'}
+    assert (active['wlan0']['ssid'], active['wlan0']['signal_strength_percent']) == ('Onboard', 82)
+    assert (active['wlan1']['ssid'], active['wlan1']['signal_strength_percent']) == ('Field\\:USB\\', 46)
+    assert active['wlan1']['connection_name'] == 'Field\\:USB\\'
+    assert 'ssid' not in active['eth0']
+    assert report['default_route_interface'] == default
+    if default == 'wlan1':
+        assert report['primary_link']['is_default_route'] is True
+        assert report['primary_link']['ssid'] == 'Field\\:USB\\'
+        assert report['wifi'] == {'interface': 'wlan1', 'ssid': 'Field\\:USB\\', 'signal_strength_percent': 46}
+    else:
+        assert report['wifi'] is None
+        if default == 'eth0':
+            assert report['primary_link']['type'] == 'ethernet'
+        else:
+            assert report['primary_link'] is None
+
+
+def test_missing_primary_radio_sample_does_not_borrow_other_radio(monkeypatch):
+    outputs = {
+        ('nmcli', '-t', '-f', 'ACTIVE,SSID,SIGNAL,DEVICE', 'dev', 'wifi'): 'yes:Onboard:82:wlan0',
+        ('nmcli', '-t', '-f', 'DEVICE,TYPE,STATE,CONNECTION', 'device', 'status'):
+            'wlan0:wifi:connected:Onboard\nwlan1:wifi:connected:USB',
+        ('ip', '-4', 'route', 'show', 'default'): 'default dev wlan1',
+    }
+    monkeypatch.setattr(network_status, '_run_text', lambda command, **_: outputs[tuple(command)])
+    monkeypatch.setattr(network_status, '_internet_status', lambda: {'reachable': None})
+    report = network_status.build_network_info()
+    assert report['primary_link']['interface'] == 'wlan1'
+    assert 'signal_strength_percent' not in report['primary_link']
+    assert report['wifi'] is None
+
+
+def test_older_nmcli_reads_each_connected_wifi_device_separately(monkeypatch):
+    outputs = {
+        ('nmcli', '-t', '-f', 'DEVICE,TYPE,STATE,CONNECTION', 'device', 'status'):
+            'wlan0:wifi:connected:Onboard\nwlan1:wifi:connected:USB',
+        ('nmcli', '-t', '-f', 'ACTIVE,SSID,SIGNAL', 'dev', 'wifi', 'list', 'ifname', 'wlan0', '--rescan', 'no'):
+            'yes:Onboard:82',
+        ('nmcli', '-t', '-f', 'ACTIVE,SSID,SIGNAL', 'dev', 'wifi', 'list', 'ifname', 'wlan1', '--rescan', 'no'):
+            'yes:USB:46',
+        ('ip', '-4', 'route', 'show', 'default'): 'default dev wlan1',
+    }
+
+    def run(command, **_):
+        if 'ACTIVE,SSID,SIGNAL,DEVICE' in command:
+            raise subprocess.CalledProcessError(2, command)
+        return outputs[tuple(command)]
+
+    monkeypatch.setattr(network_status, '_run_text', run)
+    monkeypatch.setattr(network_status, '_internet_status', lambda: {'reachable': None})
+    report = network_status.build_network_info()
+    assert [(link['interface'], link['ssid']) for link in report['active_links']] == [
+        ('wlan0', 'Onboard'), ('wlan1', 'USB'),
+    ]
+    assert report['primary_link']['signal_strength_percent'] == 46

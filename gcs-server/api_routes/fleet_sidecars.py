@@ -783,7 +783,7 @@ def _portable_baseline(sidecar: str, payload: dict, current: dict) -> dict:
         rows = payload.get("profiles")
         if payload.get("version", 1) != 1 or not isinstance(rows, list):
             raise ValueError("Expected Wi-Fi networks")
-        candidate = {key: current[key] for key in ("interface", "mode") if key in current}
+        candidate = {"mode": current["mode"]} if "mode" in current else {}
         candidate.update(version=1, profiles=[])
         for key, minimum in (("scan_interval_sec", 2), ("connect_timeout_sec", 3),
                              ("signal_switch_threshold", 0), ("cooldown_sec", 0)):
@@ -849,6 +849,7 @@ def _portable_baseline(sidecar: str, payload: dict, current: dict) -> dict:
 
 def _edit_wifi_network(current: dict | None, edit: WifiNetworkEdit) -> dict:
     candidate = deepcopy(current) if current else {"version": 1, "profiles": []}
+    candidate.pop("interface", None)
     profiles = candidate["profiles"]
     existing = next((row for row in profiles if (row.get("id") or row["ssid"]) == edit.network_id), None)
     if edit.network_id is not None and existing is None:
@@ -1048,8 +1049,10 @@ def _sidecar_api_payload(sidecar: str, payload: dict[str, Any]) -> dict[str, Any
         }.get(mode, mode)
 
     baseline = translated.get("baseline")
-    if isinstance(baseline, dict) and "mode" in baseline:
-        baseline["mode"] = service_mode(baseline.get("mode"))
+    if isinstance(baseline, dict):
+        baseline.pop("interface", None)
+        if "mode" in baseline:
+            baseline["mode"] = service_mode(baseline.get("mode"))
     return translated
 
 
