@@ -15,7 +15,7 @@ import DronePositionMap from '../components/DronePositionMap';
 import useGcsResourcePolling from '../hooks/useGcsResourcePolling';
 import useShowAircraftSelection from '../hooks/useShowAircraftSelection';
 import useCommandDispatch from '../hooks/useCommandDispatch';
-import useShowOperation from '../hooks/useShowOperation';
+import useShowOperation, { useShowObservationPresentation } from '../hooks/useShowOperation';
 import ShowReceiptRecovery from '../components/ShowReceiptRecovery';
 import { GCS_ROUTE_KEYS } from '../services/gcsApiService';
 import { getCommandName } from '../constants/droneConstants';
@@ -25,11 +25,12 @@ import '../styles/DroneShowWorkspace.css';
 
 const ACTIONS = { launch: 'Launch show', hold: 'Hold', land: 'Land here', rtl: 'Immediate RTL', cancel: 'Cancel show' };
 
-function ReadinessRow({ label, ready, detail, caution = false, action = null, status = null }) {
-  const tone = ready && !caution ? 'success' : 'warning';
+function ReadinessRow({ label, ready, detail, caution = false, action = null, status = null, lastKnown = false }) {
+  const tone = lastKnown ? 'muted' : ready && !caution ? 'success' : 'warning';
   return <div className="drone-show-workspace__readiness-row">
     <span className={`drone-show-workspace__signal drone-show-workspace__signal--${tone}`} aria-hidden="true" />
-    <span>{label}</span><StatusBadge tone={tone}>{status || (ready ? (caution ? 'Review' : 'Ready') : 'Check')}</StatusBadge>
+    <span>{label}</span><StatusBadge tone={tone} title={lastKnown ? 'Last reported' : undefined}
+      aria-label={lastKnown ? 'Ready · last reported' : undefined}>{status || (ready ? (caution ? 'Review' : 'Ready') : 'Check')}</StatusBadge>
     {detail && <small>{detail}</small>}
     {action}
   </div>;
@@ -88,6 +89,9 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
   const recoveryDisabled = action => !recoverable || busy || !dispatch.enabled || !recoveryIds.length || Boolean(dispatch.pending[action]);
   const referenceNowMs = Number(operation?.timestamp) + now - operationState.receivedAt;
   const operationFresh = !operationState.error && now - operationState.receivedAt < 5000;
+  const display = useShowObservationPresentation(operation, operationFresh, runtimeMode, operationState.error);
+  const aircraftLastKnown = display.retained ? readiness.fleetReady : operationFresh && unreadyFleet.length > 0
+    && unreadyFleet.every(d => !d.telemetry_fresh && display.aircraft.get(String(d.hw_id))?.value?.armed === false);
   const fresh = operationFresh
     && !workspaceState.error && now - workspaceState.receivedAt < 20000
     && (mode !== 'global-auto' || (!originState.error && now - originState.receivedAt < 20000
@@ -124,7 +128,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
         className={tab === key ? 'is-active' : ''} onClick={() => setParams({ tab: key })}>
         {key === 'operate' ? 'Operate' : 'Design / Setup'}</button>)}
     </div>
-    {tab === 'operate' && (workspaceState.error || operationState.error) && <OperatorNotice tone="warning" title="Connection unavailable">Launch disabled. Last flight outcome may be unconfirmed.</OperatorNotice>}
+    {tab === 'operate' && (workspaceState.error || (operationState.error && !display.retained)) && <OperatorNotice tone="warning" title="Connection unavailable">Launch disabled. Last flight outcome may be unconfirmed.</OperatorNotice>}
     {error && <OperatorNotice tone="warning" title="Check command status">{error}</OperatorNotice>}
     <ShowReceiptRecovery dispatch={dispatch} />
     {tab === 'operate' && <div className="drone-show-workspace__summary">
@@ -137,7 +141,8 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
     <section id={`show-panel-${tab}`} role="tabpanel" aria-labelledby={`show-tab-${tab}`}>
       {tab === 'operate' ? <div className="drone-show-workspace__operate">
         <div className="drone-show-workspace__operation-rail" role="status">
-          <div className="drone-show-workspace__operation-title"><span className="drone-show-workspace__eyebrow">Operation</span><strong>{operationFresh ? PHASES[phase] || phase : 'Outcome unconfirmed'}</strong><small>{operation?.mission_type != null ? getCommandName(operation.mission_type) : 'No show dispatched'}</small>{startStatus && <small>{startStatus}</small>}</div>
+          <div className="drone-show-workspace__operation-title"><span className="drone-show-workspace__eyebrow">Operation</span><strong
+            title={display.retained ? 'Last reported' : undefined}>{operationFresh || display.retained ? PHASES[phase] || phase : 'Outcome unconfirmed'}</strong><small>{operation?.mission_type != null ? getCommandName(operation.mission_type) : 'No show dispatched'}</small>{startStatus && <small>{startStatus}</small>}</div>
           <div className="drone-show-workspace__operation-progress" aria-label="Mission progress"><span style={{ width: `${operation?.progress_percent || 0}%` }} /></div>
           <div className="drone-show-workspace__operation-stats"><span><b>{operationFresh ? fleet.filter((d) => d.telemetry_fresh).length : 0}/{fleet.length}</b> live</span><span><b>{operation?.command?.executions?.succeeded || 0}</b> complete{!operationFresh ? ' · last known' : ''}</span></div>
         </div>
@@ -161,7 +166,10 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
           <OperatorCard className="drone-show-workspace__readiness">
             <h2>Show setup</h2>
             <ReadinessRow label="Package & aircraft slots" ready={readiness.packageReady && readiness.mappingReady} detail={!readiness.mappingReady ? 'Review package and hardware assignments.' : null} action={!readiness.mappingReady ? <Link to="/mission-config?station=1">Open Mission Config</Link> : null} />
-            <ReadinessRow label="Aircraft observations" ready={readiness.fleetReady} detail={!readiness.fleetReady ? `${unreadyFleet.slice(0, 3).map(d => `${d.name}: ${!d.telemetry_fresh ? 'No live telemetry' : d.armed === true ? 'Armed' : 'Armed state unavailable'}`).join(' · ')}${unreadyFleet.length > 3 ? ` · +${unreadyFleet.length - 3} more; see aircraft list` : ''}` : 'Aircraft connected and disarmed'} />
+            <ReadinessRow label="Aircraft observations" ready={(operationFresh && readiness.fleetReady) || aircraftLastKnown}
+              lastKnown={aircraftLastKnown} detail={aircraftLastKnown ? null : !operationFresh ? 'No live telemetry'
+                : !readiness.fleetReady ? `${unreadyFleet.slice(0, 3).map(d => `${d.name}: ${!d.telemetry_fresh ? 'No live telemetry' : d.armed === true ? 'Armed' : 'Armed state unavailable'}`).join(' · ')}${unreadyFleet.length > 3 ? ` · +${unreadyFleet.length - 3} more; see aircraft list` : ''}`
+                  : 'Aircraft connected and disarmed'} />
             <ReadinessRow label="Home / origin" ready={readiness.originReady} detail={readiness.originReady ? 'Shared launch reference set.' : 'Set the shared origin before global auto-correction.'} action={!readiness.originReady ? <Link to="/mission-config?station=1">Set origin</Link> : null} />
             <ReadinessRow label="Launch geometry" ready={readiness.geometryReady} caution={readiness.geometryState === 'review' || mode !== 'global-auto'} detail={mode !== 'global-auto' ? 'Manual placement mode.' : readiness.geometrySummary.worst_deviation != null ? `Worst ${Number(readiness.geometrySummary.worst_deviation).toFixed(1)} m · ${readiness.geometrySummary.warnings || 0} warning(s)` : 'Live positions are being checked.'} action={<a href="#launch-geometry" onClick={e => revealEvidence(e, 'launch-geometry')}>Review layout</a>} />
             <ReadinessRow label="Trajectory analysis" ready={readiness.analysisReady} caution={readiness.analysisStatus === 'WARNING'} status={readiness.analysisStatus === 'FAIL' ? 'Blocked' : readiness.analysisStatus === 'WARNING' ? 'Review' : null} detail={readiness.analysisStatus === 'UNKNOWN' ? 'Analysis not available.' : workspace?.validation?.findings?.[0]?.title || workspace?.validation?.issues?.[0]} action={<a href="#trajectory-analysis" onClick={e => revealEvidence(e, 'trajectory-analysis')}>View findings</a>} />
@@ -202,9 +210,17 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
           </div>
           <label className="drone-show-workspace__field">Find aircraft<input type="search" value={aircraftFilter} onChange={e => setAircraftFilter(e.target.value)} placeholder="Callsign, hardware or position" /></label>
           <div className="drone-show-workspace__table-wrap"><table className="drone-show-workspace__table"><thead><tr><th>Aircraft</th><th>Mode</th><th>Flight state</th><th>Battery</th><th>Link</th></tr></thead><tbody>
-            {visibleFleet.map((d) => <tr key={d.hw_id}><th data-label="Aircraft"><label><input type="checkbox" aria-label={`Select ${d.name} H${d.hw_id}`}
+            {visibleFleet.map((d) => {
+              const shown = display.aircraft.get(String(d.hw_id));
+              const aircraft = shown?.value;
+              return <tr key={d.hw_id}><th data-label="Aircraft"><label><input type="checkbox" aria-label={`Select ${d.name} H${d.hw_id}`}
               checked={targetIds.includes(String(d.hw_id))} onChange={() => setTargetIds(previous => previous.includes(String(d.hw_id))
-                ? previous.filter(id => id !== String(d.hw_id)) : [...previous, String(d.hw_id)])} />{d.name}</label></th><td data-label="Mode">{fresh && d.telemetry_fresh ? d.state : 'Unknown'}</td><td data-label="Flight state">{!fresh || !d.telemetry_fresh ? 'Unknown' : d.armed === true ? 'Armed' : d.armed === false ? 'Disarmed' : 'Unknown'}</td><td data-label="Battery">{!fresh || !d.telemetry_fresh || d.battery_percent == null ? '—' : `${Math.round(d.battery_percent)}%`}</td><td data-label="Link">{fresh && d.telemetry_fresh ? 'Live' : 'Unavailable'}</td></tr>)}
+                ? previous.filter(id => id !== String(d.hw_id)) : [...previous, String(d.hw_id)])} />{d.name}</label></th>
+              <td data-label="Mode">{aircraft?.state || 'Unknown'}</td>
+              <td data-label="Flight state">{aircraft?.armed === true ? 'Armed' : aircraft?.armed === false ? 'Disarmed' : 'Unknown'}</td>
+              <td data-label="Battery">{aircraft?.battery_percent == null ? '—' : `${Math.round(aircraft.battery_percent)}%`}</td>
+              <td data-label="Link">{aircraft ? shown.retained ? 'Last known' : 'Live' : 'Unavailable'}</td></tr>;
+            })}
           </tbody></table></div>
         </OperatorCard>
       </div> : <div className="drone-show-workspace__setup">

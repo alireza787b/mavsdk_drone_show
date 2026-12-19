@@ -141,7 +141,7 @@ For a clean first Smart Swarm demo in SITL:
 4. open `Smart Swarm` → `Design Swarm` and verify the saved SITL assignments in the active project
 5. use Top, Side, 3D and Links views to preview the intended cluster
 6. open `Operate`, select the saved cluster and review its aircraft; use **Takeoff** if needed, then wait for the aircraft to be airborne and settled
-7. choose **Start Swarm**, review the exact formation scope and native readiness, then confirm. **Swarm Return** and **Sequential RTL** use the same **To** selection.
+7. choose **Start Swarm**, review the exact formation scope and native readiness, then confirm. **Swarm Return** is the main return action; **Other actions** contains Sequential RTL and Immediate RTL. Each uses the explicit **To** selection.
 8. if you want the full branch acceptance run from the command line, use:
    ```bash
    python3 tools/validate_smart_swarm_runtime.py
@@ -288,8 +288,14 @@ aircraft with direct followers and verified, separate launch spots. The review
 shows missing launch records and known layout conflicts. Hold all and native
 recovery actions remain available.
 
-The formation first confirms Hold and ends live following. The aircraft move
-together in the reviewed formation, with measured position and settling checks.
+The formation first confirms Hold and ends live following. For an owned
+Smart Swarm controller, the planned first Hold requests cooperative release
+through the existing supervised process channel. Scheduler checks yield while
+waiting, so a newer recovery command can take precedence. A missing release
+report remains unconfirmed; only observed Hold and settled positions permit
+movement. Direct recovery and emergency stop retain their shorter deadlines.
+The aircraft move together in the reviewed formation, with measured position
+and settling checks.
 Aircraft that need to move to their own launch spots transfer one at a time.
 MDS tries a direct approach first. When a rotated formation would take a
 follower too close to a waiting aircraft, MDS can use short straight legs
@@ -300,7 +306,9 @@ other obstacles. A blocked route or a move that would exceed the available
 time stops the approach. Once each aircraft is settled above its own spot,
 PX4 Land descends at that spot.
 The progress strip shows **Returning → Approaching → Landing** and counts
-verified ground and disarm reports at the original spots.
+verified ground and disarm reports at the original spots. Returning shows the
+current issued leg and total from the operation receipt, not an estimated
+percentage or time remaining.
 
 The advanced GCS setting **Maximum Swarm Return duration (s)** defaults to
 600 seconds, from the first Hold through landing and disarm confirmation.
@@ -475,7 +483,7 @@ Use **Smart Swarm → Operate** for live Smart Swarm control:
 - **Start Swarm** for the reviewed saved cluster
 - **Hold all** for the displayed cluster
 - **Swarm Return** for the complete selected formation and its original launch spots
-- **Sequential RTL** for sequential RTL to **To**
+- **Other actions → Sequential RTL** for staggered native returns to **To**
 - **Other actions → Stop following / Land here / Immediate RTL** for explicit recovery
 
 The Operate cluster selection is independent of formation inspection and
@@ -561,8 +569,15 @@ Mixed-mission leader rule:
 ### Formation preview and live readiness
 
 The dedicated **Smart Swarm → Operate** tab owns the saved-cluster control panel:
-**Takeoff**, **Start Swarm**, **Swarm Return** and **Sequential RTL** are separate
-confirmed actions. The first saved cluster is the initial default. The runtime
+**Start Swarm**, **Hold all** and **Swarm Return** stay on the main toolbar.
+**Other actions** contains Sequential RTL and Immediate RTL. Takeoff and the
+preflight height strip appear when the exact **To** selection includes grounded
+or unconfirmed aircraft. Once all selected aircraft are verified airborne, the
+strip moves into aircraft inspection and Takeoff leaves the toolbar. Brief data
+gaps use the shared presentation grace; switching **To** or cluster recalculates
+the layout without changing the targets. Active or unconfirmed Sequential RTL
+progress stays visible when Other actions is closed.
+The first saved cluster is the initial default. The runtime
 selection is retained for this GCS/mode browser session and is independent of
 drone inspection, formation plots and general dashboard dispatch selection.
 If the selected cluster disappears, select again; MDS never substitutes another.

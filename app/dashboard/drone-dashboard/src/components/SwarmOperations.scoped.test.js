@@ -16,7 +16,9 @@ jest.mock('../contexts/AuthContext',()=>({useAuth:()=>({loading:false,user:{user
 jest.mock('../utilities/commandLifecycleFeedback',()=>({submitCommandWithLifecycleFeedback:jest.fn(),trackCommandReceipt:jest.fn()}));
 const mockMonitors=[];
 jest.mock('../contexts/CommandActivityContext',()=>({useCommandActivity:()=>({commandMonitors:mockMonitors,commandLifecycleCallbacks:{}})}));
-jest.mock('./SequentialReturnControl',()=>({targetIds,buttonLabel,disabled})=><button disabled={disabled} data-targets={targetIds.join(',')}>{buttonLabel}</button>);
+jest.mock('./SequentialReturnControl', () => ({ targetIds, buttonLabel, disabled, toolbarTarget }) => toolbarTarget
+  ? require('react-dom').createPortal(<button disabled={disabled} data-targets={targetIds.join(',')}>{buttonLabel}</button>, toolbarTarget)
+  : null);
 const members=['1','2','3'].map(hw_id=>({hw_id,follow:hw_id==='1'?'0':'1',available:true,armed:true,landed_state:2,frame:'body'}));
 const ready=id=>({hw_id:id,status:'ready',valid_for_ms:10000,scoped_start_supported:true});
 let referenceBlocked;
@@ -108,6 +110,8 @@ test('empty To stays explicit for Return too; Hold all keeps its named full-clus
   await mount();choose([]);
   expect(screen.getByRole('button',{name:'Start Swarm'})).toBeDisabled();
   expect(screen.getByRole('button',{name:'Takeoff'})).toBeDisabled();
+  expect(screen.queryByRole('button',{name:'Sequential RTL'})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
   expect(screen.getByRole('button',{name:'Sequential RTL'})).toHaveAttribute('data-targets','');
   expect(screen.getByRole('button',{name:'Sequential RTL'})).toBeDisabled();
   expect(screen.getByRole('button',{name:'Swarm Return'})).toBeDisabled();
@@ -127,13 +131,18 @@ test('Swarm Return previews exact To and leaves ordinary recovery available if u
   expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toBeDisabled();
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close', exact: true }));
   expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toBeEnabled();
-  expect(screen.getByRole('button', { name: 'Sequential RTL' })).toHaveAttribute('data-targets', '2');
+  expect(screen.queryByRole('button', { name: 'Sequential RTL' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
+  expect(screen.getByRole('button', { name: 'Sequential RTL' })).toHaveAttribute('data-targets', '2');
   fireEvent.click(screen.getByRole('button', { name: 'Immediate RTL' }));
   expect(within(screen.getByRole('dialog')).getByText('PX4 return destinations')).toBeVisible();
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm Immediate RTL' }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({
+    mission_type: 104, target_drone_ids: ['2'],
+  }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   fireEvent.click(screen.getByRole('button', { name: 'Hold all' }));
-  await waitFor(() => expect(submitCommandWithLifecycleFeedback.mock.calls[0][0].target_drone_ids).toEqual(['1', '2', '3']));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback.mock.calls[1][0].target_drone_ids).toEqual(['1', '2', '3']));
 });
 
 test.each([1,100])('%i aircraft default to the whole formation with controls before the roster',async count=>{

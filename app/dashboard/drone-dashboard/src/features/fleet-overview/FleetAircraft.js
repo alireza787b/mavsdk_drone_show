@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { FaExclamationTriangle, FaExclamationCircle, FaHourglassHalf, FaRegClock, FaUnlink, FaInfoCircle, FaTimes, FaBatteryHalf, FaArrowsAltV, FaSatellite, FaBroadcastTower, FaRoute, FaQuestionCircle, FaWifi, FaEthernet, FaUsb } from 'react-icons/fa';
 import { DRONE_MISSION_TYPES } from '../../constants/droneConstants';
 import { normalizeRuntimeIp } from '../../utilities/missionIdentityUtils';
-import { Px4ArmingDetails, useCurrentPx4Verdict } from '../../components/ui/Px4ArmingStatus';
+import { Px4ArmingDetails, usePx4Presentation } from '../../components/ui/Px4ArmingStatus';
 import { BatteryGauge, WifiStrength } from './FleetStatusInstruments';
 
 export function AircraftSymbol({ item }) {
@@ -99,8 +99,8 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
   const observation = item;
   item = item.presentation || item;
   const hintId = useId();
-  const verdict = useCurrentPx4Verdict(item.preflight);
-  const armingLabel = verdict ? `${verdict.label} · ${verdict.mode}` : 'PX4 report unavailable';
+  const { verdict, retained } = usePx4Presentation(item.preflight, item.raw || null, item.id);
+  const armingLabel = verdict ? `${retained ? 'Last reported · ' : ''}${verdict.label} · ${verdict.mode}` : 'PX4 report unavailable';
   const issue = item.issues[0];
   const networkDetails = item.network.current ? ` · ${item.network.label}${item.network.percent !== null ? ` ${Math.round(item.network.percent)}%` : item.network.type === 'wifi' ? ' · signal unavailable' : ''}` : '';
   const linkText = `${heartbeatText(item.availability)}${networkDetails}`;
@@ -110,7 +110,7 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
     : 'Battery unavailable';
   return <article className={`fleet-aircraft ${list ? 'fleet-aircraft--row' : ''} ${selected ? 'is-selected' : ''} ${inspected ? 'is-inspected' : ''} ${item.availability.stale || item.availability.label === 'Offline' ? 'is-stale' : ''}`}
     data-aircraft-id={item.id} data-current={observation.current} data-observed-availability={observation.availability.label.toLowerCase()} data-flight-state={item.flightState.toLowerCase()} data-readiness={item.readiness.status} data-availability={item.availability.label.toLowerCase()} data-link-attention={item.linkAttention}
-    data-px4-arming={verdict ? (verdict.can_arm ? 'allowed' : 'denied') : 'unconfirmed'}>
+    data-px4-arming={retained ? 'last-reported' : verdict ? (verdict.can_arm ? 'allowed' : 'denied') : 'unconfirmed'}>
     <label className="fleet-aircraft__recipient" title={`${selected ? 'Remove from' : 'Add to'} command recipients`}>
       <input type="checkbox" checked={selected} disabled={selectionDisabled}
         aria-label={`Include ${item.label} (H${item.id})`} onChange={() => onToggle(item.id)} />
@@ -182,7 +182,7 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore, ref
       {!!detailedIssues.length && <section aria-label="Aircraft alerts"><h3 className="fleet-inspector__alert-title">Aircraft alerts <small>{detailedIssues.length}</small></h3>
         <ul className="fleet-inspector__issues">{detailedIssues.map((issue) => <li className={`tone-${issue.tone}`} key={issue.key}><FaExclamationTriangle aria-hidden="true" />{issue.label}</li>)}</ul></section>}
       <section className="fleet-inspector__px4" aria-label="PX4 arming report">
-        <Px4ArmingDetails hwId={item.id} verdict={item.preflight} refresh={refreshTelemetry} />
+        <Px4ArmingDetails hwId={item.id} verdict={item.preflight} observation={item.raw || null} refresh={refreshTelemetry} />
       </section>
       <dl className="fleet-inspector__facts">
         <dt>Configured IP</dt><dd><code>{normalizeRuntimeIp(item.raw.ip) || 'Unknown'}</code></dd>

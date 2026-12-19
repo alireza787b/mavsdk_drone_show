@@ -101,6 +101,8 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
   const landedAtLaunch = landed.filter(id => fallbackResults[id] !== 'landed');
   const completed = job.state === 'completed' && landedAtLaunch.length === ids.length;
   const step = completed || active ? job.state : null;
+  const leg = job.state === 'returning' && !stale && Number.isInteger(job.leg_index) && Number.isInteger(job.leg_count)
+    && job.leg_index > 0 && job.leg_index <= job.leg_count ? `Leg ${job.leg_index}/${job.leg_count}` : null;
   const exceptions = ids.filter(id => ['takeover', 'unconfirmed'].includes(job.aircraft_states?.[id])
     || ['rejected', 'unconfirmed'].includes(fallbackResults[id]));
   const terminalLabel = !active && !completed && ({
@@ -111,13 +113,15 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
     <ol className="swarm-return-progress__steps" aria-label="Return phases">
       {STEPS.map(([state, label, Icon]) => <li key={state} aria-current={!stale && step === state ? 'step' : undefined}>
         <Icon aria-hidden="true" />
-        <span>{label}{state === 'completed' && <strong> {landedAtLaunch.length}/{ids.length}</strong>}</span>
+        <span>{label}{state === 'returning' && leg && <strong className="swarm-return-progress__leg">{leg}</strong>}
+          {state === 'completed' && <strong> {landedAtLaunch.length}/{ids.length}</strong>}</span>
       </li>)}
     </ol>
     <div className="swarm-return-progress__summary">
       <span role="status" data-attention={Boolean(fallback || terminalLabel || stale) || undefined}
         className={fallback || terminalLabel || stale || !inScope ? '' : 'swarm-visually-hidden'}>
         {stale ? 'Return updates delayed' : fallback ? 'PX4 Return' : terminalLabel || STEPS.find(([state]) => state === step)?.[1]}
+        {leg && ` · ${leg}`}
         {fallback && !stale && ` · ${fallbackConfirmed}/${ids.length} confirmed`}
         {fallback && ['cancelled', 'interrupted'].includes(job.state) && ` · ${terminalLabel}`}
         {!fallback && step && !stale && inScope && ` · ${landedAtLaunch.length}/${ids.length} landed`}

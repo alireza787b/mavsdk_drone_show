@@ -36,7 +36,8 @@ sys.modules["mavsdk_grpc.action"] = action_stub
 import smart_swarm  # noqa: E402  (dependency stubs must be installed first)
 
 
-async def run(marker_dir: Path) -> None:
+async def run(marker_dir: Path, heartbeat_period: float = 0.01) -> None:
+    smart_swarm.HW_ID = 1
     events: list[str] = []
     control_started = asyncio.Event()
 
@@ -72,7 +73,7 @@ async def run(marker_dir: Path) -> None:
         async def heartbeat():
             while True:
                 authority.update_mode("OFFBOARD", leader=False)
-                await asyncio.sleep(0.01)
+                await asyncio.sleep(heartbeat_period)
         lifecycle.authority_task = asyncio.create_task(heartbeat())
         lifecycle.drone = SimpleNamespace(offboard=_Offboard(), action=_Action())
         task = asyncio.create_task(control_task())
@@ -96,4 +97,4 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     destination = Path(sys.argv[1])
     destination.mkdir(parents=True, exist_ok=True)
-    asyncio.run(run(destination))
+    asyncio.run(run(destination, *map(float, sys.argv[2:])))

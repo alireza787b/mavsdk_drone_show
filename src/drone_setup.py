@@ -100,6 +100,7 @@ class RunningMissionProcess:
     control_release_deadline_monotonic: Optional[float] = None
     control_release_error: Optional[str] = None
     control_release_unconfirmed: bool = False
+    planned_hold_command_id: Optional[str] = None
     teardown_forced: bool = False
 
 
@@ -530,6 +531,8 @@ class DroneSetup:
                 raise ValueError("control release arrived after stop deadline")
             record.control_release = result
             record.control_release_received_monotonic = received
+            if record.planned_hold_command_id:
+                record.control_release_unconfirmed = not result.released
         except BlockingIOError:
             return
         except (OSError, ValueError) as exc:
@@ -580,7 +583,13 @@ class DroneSetup:
                 unresolved_before = summary.unresolved
                 summary.attempted += 1
                 grace_seconds = self._process_stop_grace_seconds(mode, record)
-                record.control_release_deadline_monotonic = time.monotonic() + grace_seconds
+                now = time.monotonic()
+                deadline = now + grace_seconds
+                if isinstance(record, RunningMissionProcess) and record.planned_hold_command_id:
+                    # An urgent override can shorten the planned wait, never renew it.
+                    deadline = min(deadline, record.control_release_deadline_monotonic)
+                    grace_seconds = max(0.0, deadline - now)
+                record.control_release_deadline_monotonic = deadline
                 if process.returncode is None:
                     stopped = False
                     if grace_seconds > 0:
@@ -2507,6 +2516,8 @@ class DroneSetup:
             return (False, f"Conditions not met for {mission_name}.")
 
         if interrupt_mode is not None and self.running_processes:
+            if self._waiting_for_planned_swarm_release():
+                return False, "Waiting for Smart Swarm control release."
             logger.info(
                 "%s requested while another mission is running; applying %s preemption.",
                 mission_name,
@@ -2995,6 +3006,52 @@ class DroneSetup:
             earlier_trigger_time,
             interrupt_mode=ProcessStopMode.EMERGENCY,
         )
+
+    def _waiting_for_planned_swarm_release(self) -> bool:
+        """Yield this scheduler tick so a fresh PX4 mode can authorize the handoff.
+
+        The shared command transaction ends with the tick. A newer recovery
+        command can preempt immediately, without waiting behind a normal stop.
+        """
+        step = getattr(self.drone_config, "swarm_return_step", None)
+        if not isinstance(step, dict) or len(self.running_processes) != 1:
+            return False
+        claim = self._claim_for_current_work()
+        if claim.mission_type != Mission.HOLD.value:
+            return False
+        guard = step["guard"]
+        record = next(iter(self.running_processes.values()))
+        if (guard.get("initial_hold") is not True
+                or not claim.command_id or claim.command_id != step["command_id"]
+                or not self._claim_still_current(claim)
+                or not isinstance(record, RunningMissionProcess)
+                or record.mission_type != Mission.SMART_SWARM.value
+                or record.command_id != guard["expected_control_command_id"]
+                or record.process.returncode is not None):
+            return False
+        # A timely release permits immediate helper cleanup. A closed pipe
+        # without that proof leaves the failed handoff visible to the monitor.
+        if self._control_release_confirmed(record) or record.control_release_read_fd is None:
+            return False
+        if record.planned_hold_command_id:
+            return (record.planned_hold_command_id == claim.command_id
+                    and time.monotonic() < record.control_release_deadline_monotonic)
+
+        # Only the exact supervised controller receives SIGINT. Ordinary
+        # recovery still sends SIGTERM and owns its shorter stop deadline.
+        try:
+            record.process.send_signal(signal.SIGINT)
+        except OSError:
+            return False
+        record.planned_hold_command_id = claim.command_id
+        record.superseded = True
+        # A monitor can retire the controller before the next scheduler tick.
+        # Only a timely matching receipt may clear this pessimistic result.
+        record.control_release_unconfirmed = True
+        record.control_release_deadline_monotonic = (
+            time.monotonic() + self._process_stop_grace_seconds(ProcessStopMode.NORMAL, record)
+        )
+        return True
 
     async def _execute_hold(self, current_time: int = None, earlier_trigger_time: int = None) -> tuple:
         """Handler for Mission.HOLD."""

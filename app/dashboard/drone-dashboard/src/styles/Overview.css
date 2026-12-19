@@ -138,6 +138,7 @@
 .fleet-aircraft__issue { width:100%; margin-top:auto; }
 .fleet-aircraft[data-px4-arming=allowed] { box-shadow:inset 3px 0 var(--color-success),inset -1px -1px var(--color-border-primary); }
 .fleet-aircraft[data-px4-arming=denied] { box-shadow:inset 3px 0 var(--color-danger),inset -1px -1px var(--color-border-primary); }
+.fleet-aircraft[data-px4-arming=last-reported] { box-shadow:inset 3px 0 var(--color-text-secondary),inset -1px -1px var(--color-border-primary); }
 .fleet-aircraft[data-availability=stale] { background:var(--color-bg-tertiary); }
 .fleet-aircraft[data-availability=stale] .fleet-aircraft__metrics,.fleet-aircraft[data-availability=offline] .fleet-aircraft__metrics { color:var(--color-text-secondary); }
 .fleet-aircraft[data-availability=offline],.fleet-aircraft[data-availability=unknown] { background:var(--color-bg-canvas); }

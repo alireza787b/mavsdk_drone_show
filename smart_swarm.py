@@ -82,8 +82,9 @@ from smart_swarm_src.runtime_shutdown import (
     SmartSwarmRuntimeLifecycle,
     VehicleHandoffResult,
     install_shutdown_signal_handlers,
+    resolve_shutdown_budget_sec,
 )
-from src.control_release_protocol import emit_control_release
+from src.control_release_protocol import CONTROL_RELEASE_FD_ENV, emit_control_release
 from smart_swarm_src.velocity_command_shaper import (
     NedVelocityCommandShaper,
     VelocityCommandShapeError,
@@ -2286,6 +2287,11 @@ async def run_smart_swarm_process(logger) -> bool:
             raise
     finally:
         reason = signal_state.received_signal or "runtime exit"
+        # A supervised initial Return Hold requests cooperative release with
+        # SIGINT. Give the authority watcher time for a post-decision mode.
+        # SIGTERM from direct recovery retains the short release deadline.
+        if reason == "SIGINT" and CONTROL_RELEASE_FD_ENV in os.environ:
+            lifecycle.shutdown_budget_sec = resolve_shutdown_budget_sec(Params.MISSION_PROCESS_STOP_GRACE_SEC)
         shutdown_completed = await lifecycle.shutdown(reason)
         if CONTROL_AUTHORITY is not None and CONTROL_AUTHORITY.takeover_reason:
             RUNTIME_PHASE = "failed" if CONTROL_AUTHORITY.handoff_unconfirmed else "takeover"

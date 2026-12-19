@@ -135,12 +135,19 @@ test('progress follows the observed journey and only counts measured landings', 
   jest.useFakeTimers();
   try {
     fetchGcsResource.mockResolvedValueOnce({ data: operation })
+      .mockResolvedValueOnce({ data: { ...operation, leg_index: 1, leg_count: 17 } })
+      .mockResolvedValueOnce({ data: { ...operation, leg_index: 2, leg_count: 17 } })
       .mockResolvedValueOnce({ data: { ...operation, state: 'approaching' } })
       .mockResolvedValueOnce({ data: { ...operation, state: 'landing', landed_hw_ids: ['1'] } })
       .mockResolvedValueOnce({ data: { ...operation, state: 'completed', landed_hw_ids: ids } });
     render(<SwarmReturnControl {...props} />);
     const phases = within(await screen.findByRole('list', { name: 'Return phases' }));
     expect(phases.getByRole('listitem', { current: 'step' })).toHaveTextContent('Returning');
+    expect(phases.queryByText(/^Leg /)).not.toBeInTheDocument();
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(phases.getByText('Leg 1/17')).toBeVisible();
+    await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(phases.getByText('Leg 2/17')).toBeVisible();
     await act(async () => { jest.advanceTimersByTime(1500); });
     expect(phases.getByRole('listitem', { current: 'step' })).toHaveTextContent('Approaching');
     await act(async () => { jest.advanceTimersByTime(1500); });

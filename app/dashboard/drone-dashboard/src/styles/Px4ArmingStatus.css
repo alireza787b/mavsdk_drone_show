@@ -2,6 +2,7 @@
 .px4-arming-badge { display: inline-flex; font-size: 1rem; }
 .px4-arming-badge.is-allowed { color: var(--color-success-text); }
 .px4-arming-badge.is-blocked { color: var(--color-danger-text); }
+.px4-arming-badge.is-last-reported { color: var(--color-text-secondary); }
 
 .px4-arming-details {
   min-width: 0;

@@ -131,6 +131,7 @@ runs:
           tests/test_smart_swarm_velocity_command_shaper.py \
           tests/test_launch_reference.py \
           tests/test_swarm_return_contract.py \
+          tests/test_planned_swarm_handoff.py \
           tests/test_swarm_return_service.py \
           tests/test_swarm_return_settings.py \
           tests/test_validate_swarm_return_runtime.py \

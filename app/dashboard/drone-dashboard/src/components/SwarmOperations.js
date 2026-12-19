@@ -1,4 +1,4 @@
-import useBriefLossGrace from '../hooks/useBriefLossGrace';
+import useBriefLossGrace, { useBriefLossGraceByKey } from '../hooks/useBriefLossGrace';
 import SwarmHeightAdvisory from './SwarmHeightAdvisory';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FaArrowUp, FaPlay, FaPause, FaEllipsisH, FaLayerGroup, FaLink, FaChevronRight, FaClipboardList, FaRulerCombined, FaCheckCircle, FaRegClock, FaStopCircle } from 'react-icons/fa';
@@ -16,7 +16,7 @@ import SwarmClusterDiagram from './SwarmClusterDiagram';
 import { LeaderLinkDetails, readLeaderLink } from './SwarmLinkObservation';
 import useObservationClock from '../hooks/useObservationClock';
 import SwarmFormationSource from './SwarmFormationSource';
-import TakeoffDialog from './TakeoffDialog';
+import TakeoffDialog, { GROUND_OBSERVATION_MAX_AGE_MS } from './TakeoffDialog';
 import { Px4ArmingDisclosure, Px4MissionIndicators, usePx4Fleet } from './ui/Px4ArmingStatus';
 import { px4ArmingVerdict } from '../utilities/px4Arming';
 import CommandAircraftControl from '../features/fleet-overview/CommandAircraftControl';
@@ -27,6 +27,7 @@ import { getFlightModeName } from '../constants/px4FlightModes';
 import { swarmNodeStatus } from '../utilities/swarmDiagramModel';
 import { swarmStartReadiness, swarmStartValidUntil } from '../utilities/swarmStartReadiness';
 import { formationReferenceLabel } from '../utilities/swarmDesignPresentation';
+import { px4LandedState } from '../utilities/px4LandedState';
 import '../styles/SwarmOperations.css';
 
 const REVIEW_TIMEOUT_MS = 5000;
@@ -59,6 +60,7 @@ export default function SwarmOperations() {
   const [holdBusy, setHoldBusy] = useState(false);
   const [holdReceipt, setHoldReceipt] = useState(null);
   const [advanced, setAdvanced] = useState(false);
+  const [sequentialToolbar, setSequentialToolbar] = useState(null);
   const [choosingRecipients, setChoosingRecipients] = useState(false);
   const [inspectedId, setInspectedId] = useState(null);
   const [acceptStartAdvisories, setAcceptStartAdvisories] = useState(false);
@@ -199,6 +201,18 @@ export default function SwarmOperations() {
     : RUNTIME_LABELS[runtime.state]) : null;
   const evidenceNow = (preview?.observed_at_ms || Date.now()) + Math.max(0, Date.now() - (preview?.receivedAtMs || Date.now()));
   const now = useObservationClock();
+  const groundControls = useBriefLossGraceByKey(commandScope.ids.map(id => {
+    const member = members.find(item => item.hw_id === id);
+    const state = px4LandedState(member?.landed_state);
+    const age = member?.landed_state_age_ms;
+    const available = member?.available && !previewError;
+    const observed = available && Number.isFinite(age) && age >= 0
+      && age + Math.max(0, now - preview.receivedAtMs) < GROUND_OBSERVATION_MAX_AGE_MS;
+    const onGround = available && (member.armed === false || (observed && state === 'ON_GROUND'));
+    return { key: id, value: Boolean(observed && member.armed === true && ['IN_AIR', 'LANDING'].includes(state)),
+      missing: !onGround && (!observed || state === 'UNDEFINED' || typeof member?.armed !== 'boolean') };
+  }), JSON.stringify([returnStorageKey, cluster?.cluster_id, commandScope.ids]));
+  const airborneTargets = canCommand && commandScope.ids.every(id => groundControls.get(id).value);
   const linkNow = Number.isFinite(preview?.observed_at_ms)
     ? preview.observed_at_ms + Math.max(0, now - preview.requestedAtMs) : null;
   const links = Object.fromEntries(members.map(member => [member.hw_id, readLeaderLink(
@@ -419,6 +433,8 @@ export default function SwarmOperations() {
   });
   const canOfferStartOverride = confirmation?.action === 'start' && referencesReady && !hasStartConflict;
   const canAcceptStartAdvisories = canOfferStartOverride && acceptStartAdvisories;
+  const heightAdvisory = <SwarmHeightAdvisory warning={cluster?.altitude_warning} targetIds={commandScope.ids}
+    aircraft={members} receivedAtMs={preview?.receivedAtMs} />;
 
   return (
     <section className="swarm-ops operator-console" aria-label="Swarm operations">
@@ -441,16 +457,17 @@ export default function SwarmOperations() {
           disabled={!commandScope.initialized || Boolean(confirmation) || returnReviewOpen || busy}
           onOpen={() => setChoosingRecipients(true)} />
       </div>
-      <SwarmHeightAdvisory warning={cluster?.altitude_warning} targetIds={commandScope.ids} aircraft={members} receivedAtMs={preview?.receivedAtMs} />
+      {!airborneTargets && heightAdvisory}
       <div className="swarm-ops__actions">
-        <button type="button" className="operator-button operator-button--ghost"
-          disabled={busy || !canCommand} onClick={() => review('takeoff')}><FaArrowUp aria-hidden="true" /> Takeoff</button>
+        {!airborneTargets && <button type="button" className="operator-button operator-button--ghost"
+          disabled={busy || !canCommand} onClick={() => review('takeoff')}><FaArrowUp aria-hidden="true" /> Takeoff</button>}
         <button type="button" className="operator-button operator-button--ghost"
           disabled={busy || (!canCommand && !pendingStart)} onClick={() => review('start')}><FaPlay aria-hidden="true" /> {pendingStart ? (pendingStart.needsReview ? 'Review Start' : 'Check Start command') : 'Start Swarm'}</button>
         <button type="button" className="operator-button operator-button--ghost" disabled={holdBusy || !cluster}
           title="Hold the entire displayed cluster, regardless of To" onClick={holdSwarm}><FaPause aria-hidden="true" /> {holdBusy ? 'Sending Hold…' : 'Hold all'}</button>
         <SequentialReturnControl targetIds={commandScope.ids} targetNames={commandScope.ids.map(id => memberLabel(members.find(m => m.hw_id === id) || { hw_id: id }))}
           compact contextKey={contextKey} buttonLabel="Sequential RTL" disabled={!canCommand}
+          toolbarTarget={advanced ? sequentialToolbar : null}
           onReviewImmediateReturn={() => review('rtl')}
           validateReview={async () => {
             const epoch = intentEpoch.current;
@@ -478,8 +495,10 @@ export default function SwarmOperations() {
         <p>{preview?.runtime_nodes?.[inspectedId]?.report?.detail || 'Following reason unknown'}</p>
         <LeaderLinkDetails follow={inspected.follow} observation={links[inspectedId]}
           holding={inspected.available === true ? inspected.armed === true && Number(inspected.flight_mode) === 0x03040000 : null} />
-        <Px4ArmingDisclosure hwId={inspectedId} verdict={inspectedVerdict} refresh={px4.refresh} />
+        <Px4ArmingDisclosure hwId={inspectedId} verdict={inspectedVerdict} observation={px4.rows[inspectedId] || null}
+          refresh={px4.refresh} />
         {inspected.available && inspected.readiness_summary && <details><summary>MDS observation</summary><span>{inspected.readiness_summary}</span></details>}
+        {airborneTargets && heightAdvisory}
         <button type="button" className="operator-button operator-button--ghost" onClick={() => setInspectedId(null)}>Close details</button>
       </div>}
       <SwarmFormationSource
@@ -490,6 +509,7 @@ export default function SwarmOperations() {
       {advanced && <div className="swarm-ops__advanced">
         <a href="/globe-view">Globe</a>
         {['hold', 'land', 'rtl'].map((action) => <button className="operator-button operator-button--ghost" type="button" key={action} disabled={busy || !canCommand} onClick={() => review(action)}>{LABELS[action]}</button>)}
+        <div ref={setSequentialToolbar} />
       </div>}
       {!cluster && preview && <p role="status">{clusters.length ? 'Select a saved formation.' : <a href="/swarm-design?tab=formation">Create a formation</a>}</p>}
       {error && <p role="alert">{error}</p>}

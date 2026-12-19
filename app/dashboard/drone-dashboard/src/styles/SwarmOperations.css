@@ -45,6 +45,7 @@
 .swarm-ops__advanced { border-top: 1px solid var(--color-border-primary); padding-top: var(--spacing-sm); }
 .swarm-ops__inspection { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm) var(--spacing-lg); padding: var(--spacing-md); border-block: 1px solid var(--color-border-primary); }
 .swarm-ops__inspection span { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.swarm-ops__inspection > .swarm-height-advisory { flex-basis: 100%; }
 .swarm-ops__attention { margin: 0; padding: var(--spacing-sm) var(--spacing-md); color: var(--color-warning); border-left: 3px solid var(--color-warning); background: var(--color-bg-primary); }
 .swarm-ops__actions > button, .swarm-ops__actions > .swarm-sequential-return { flex: 1; }
 .swarm-ops .swarm-sequential-return__toolbar > button { width: 100%; }
@@ -206,6 +207,7 @@
   font-weight: 700;
 }
 .swarm-return-progress__steps strong { font-variant-numeric: tabular-nums; }
+.swarm-return-progress__leg { display: block; }
 .swarm-return-progress__summary { border-block-start: 1px solid var(--color-border-secondary); }
 .swarm-return-progress__summary > span:not(.swarm-visually-hidden) {
   display: block;

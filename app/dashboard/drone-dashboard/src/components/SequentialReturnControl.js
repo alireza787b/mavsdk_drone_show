@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { FaArrowRight, FaHome, FaPause } from 'react-icons/fa';
 import { ConfirmDialog, StatusBadge } from './ui/OperatorPrimitives';
@@ -51,7 +52,8 @@ const LABELS = {
 const RTL_LABELS = { landed: 'Landed', completed: 'Return complete', in_progress: 'Return in progress', sent: 'Return sent', unconfirmed: 'Check aircraft' };
 
 export default function SequentialReturnControl({ targetIds, targetNames, compact = false,
-  contextKey = '', validateReview = null, buttonLabel = 'Sequential RTL', disabled = false, onReviewImmediateReturn = null }) {
+  contextKey = '', validateReview = null, buttonLabel = 'Sequential RTL', disabled = false, onReviewImmediateReturn = null,
+  toolbarTarget }) {
   const [delay, setDelay] = useState(10);
   const [confirmation, setConfirmation] = useState(null);
   const [job, setJob] = useState(null);
@@ -214,25 +216,26 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
     }
   };
 
+  const toolbar = <div className="swarm-sequential-return__toolbar">
+    {!compact && <label>
+      RTL interval
+      <span>
+        <input type="number" aria-label="Seconds between RTL commands" min="1" max="300"
+          step="1" value={delay} disabled={active || busy}
+          onChange={(event) => setDelay(event.target.value)} /> s
+      </span>
+    </label>}
+    <button type="button" className={compact ? 'operator-button operator-button--ghost' : 'swarm-runtime-action warning'}
+      disabled={busy || (!unconfirmed && (disabled || active || targetIds.length === 0 || !validDelay))}
+      onClick={() => unconfirmed ? recover() : setConfirmation({ targetIds: [...targetIds], targetNames: [...targetNames], delay: Number(delay), contextKey })}>
+      <FaHome aria-hidden="true" />
+      {unconfirmed ? 'Check return' : compact ? buttonLabel : <span className="swarm-runtime-action__copy"><strong>Sequential RTL</strong>
+        <small>RTL in the displayed order, {delay || '—'} s apart</small></span>}
+    </button>
+  </div>;
   return (
     <div className="swarm-sequential-return operator-console">
-      <div className="swarm-sequential-return__toolbar">
-        {!compact && <label>
-          RTL interval
-          <span>
-            <input type="number" aria-label="Seconds between RTL commands" min="1" max="300"
-              step="1" value={delay} disabled={active || busy}
-              onChange={(event) => setDelay(event.target.value)} /> s
-          </span>
-        </label>}
-        <button type="button" className={compact ? 'operator-button operator-button--ghost' : 'swarm-runtime-action warning'}
-          disabled={busy || (!unconfirmed && (disabled || active || targetIds.length === 0 || !validDelay))}
-          onClick={() => unconfirmed ? recover() : setConfirmation({ targetIds: [...targetIds], targetNames: [...targetNames], delay: Number(delay), contextKey })}>
-          <FaHome aria-hidden="true" />
-          {unconfirmed ? 'Check return' : compact ? buttonLabel : <span className="swarm-runtime-action__copy"><strong>Sequential RTL</strong>
-            <small>RTL in the displayed order, {delay || '—'} s apart</small></span>}
-        </button>
-      </div>
+      {toolbarTarget ? createPortal(toolbar, toolbarTarget) : (toolbarTarget === undefined || unconfirmed) && toolbar}
       {busy && <p role="status">{unconfirmed ? 'Checking receipt…' : 'Sending…'}</p>}
       {unconfirmed && !busy && <p role="status">Unconfirmed · saved Return receipt</p>}
       {visible && !inScope && !showOtherQueue && <button type="button" className="operator-button operator-button--ghost"
@@ -318,4 +321,5 @@ SequentialReturnControl.propTypes = {
   contextKey: PropTypes.string,
   validateReview: PropTypes.func,
   onReviewImmediateReturn: PropTypes.func,
+  toolbarTarget: PropTypes.object,
 };

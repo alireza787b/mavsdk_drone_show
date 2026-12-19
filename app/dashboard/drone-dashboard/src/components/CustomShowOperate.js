@@ -6,7 +6,7 @@ import SequentialReturnControl from './SequentialReturnControl';
 import ShowScheduleFields from './ShowScheduleFields';
 import ShowReceiptRecovery from './ShowReceiptRecovery';
 import ShowMetrics from './ShowMetrics';
-import useShowOperation from '../hooks/useShowOperation';
+import useShowOperation, { useShowObservationPresentation } from '../hooks/useShowOperation';
 import useShowAircraftSelection from '../hooks/useShowAircraftSelection';
 import useCommandDispatch from '../hooks/useCommandDispatch';
 import { buildShowCommand, formatShowOperationStart, formatShowStart, SHOW_OPERATION_PHASES } from '../utilities/droneShowWorkspace';
@@ -34,6 +34,7 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
   const referenceNowMs = Number(operationState.data?.timestamp) + now - operationState.receivedAt;
   const fresh = !operationState.error && Number.isFinite(referenceNowMs) && now - operationState.receivedAt < 5000;
   const metadataFresh = !infoState.error && now - infoState.receivedAt < 20000;
+  const display = useShowObservationPresentation(operation, fresh, runtimeMode, operationState.error);
   const ready = ['real', 'sitl'].includes(runtimeMode) && fresh && metadataFresh && infoState.data?.exists && infoState.data?.sha256
     && !active && !dispatch.pending.launch && ids.length > 0
     && currentAircraft.length === ids.length;
@@ -57,12 +58,13 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
     if (await dispatch.submit(review.action, review.command)) setReview(null);
   };
   const recoveryDisabled = action => dispatch.busy || Boolean(dispatch.pending[action]) || !recoveryIds.length || !['real', 'sitl'].includes(runtimeMode);
-  const progress = <><strong>{fresh ? SHOW_OPERATION_PHASES[operation?.phase] || 'Active' : 'Outcome unconfirmed'}</strong>
+  const progress = <><strong title={display.retained ? 'Last reported' : undefined}>
+    {fresh || display.retained ? SHOW_OPERATION_PHASES[operation?.phase] || 'Active' : 'Outcome unconfirmed'}</strong>
     <span>{operation?.command?.executions?.succeeded || 0}/{operation?.command?.target_drones?.length || 0} complete</span>{startStatus && <span>{startStatus}</span>}</>;
   return <section className="custom-show-operate" aria-label="Custom CSV operations">
     {infoState.data?.exists && <ShowMetrics custom={infoState.data} selectedCount={fresh ? ids.length : null} />}
     {active && <section className="custom-show-operate__progress" aria-label="Custom CSV progress">{progress}</section>}
-    {(!fresh || (!metadataFresh && infoState.data?.exists)) && <OperatorNotice tone="warning" title="Live review unavailable">Launch waits for current aircraft and CSV information.</OperatorNotice>}
+    {((!fresh && !display.retained) || (!metadataFresh && infoState.data?.exists)) && <OperatorNotice tone="warning" title="Live review unavailable">Launch waits for current aircraft and CSV information.</OperatorNotice>}
     <ShowReceiptRecovery dispatch={dispatch} />
     {reviewError && <OperatorNotice tone="warning" title="Review timing">{reviewError}</OperatorNotice>}
     {(infoState.data?.exists === false || infoState.error?.response?.status === 404) && <div className="custom-show-operate__empty"><strong>No CSV installed on this station</strong>{onSetup && <button type="button" className="operator-button operator-button--primary" onClick={onSetup}>Design / Setup →</button>}</div>}
@@ -82,7 +84,10 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
       </OperatorCard>
       <OperatorCard className="drone-show-workspace__readiness"><h2>Show setup</h2>
         <div className="custom-show-operate__check"><span>Station CSV</span><StatusBadge tone={metadataFresh && identity ? 'success' : 'warning'}>{metadataFresh && identity ? 'Loaded' : 'Check'}</StatusBadge></div>
-        <div className="custom-show-operate__check"><span>MDS aircraft state</span><StatusBadge tone={fresh && ids.length > 0 && currentAircraft.length === ids.length ? 'success' : 'warning'}>{fresh ? currentAircraft.length : 0}/{ids.length} current</StatusBadge></div>
+        <div className="custom-show-operate__check"><span>MDS aircraft state</span><StatusBadge
+          tone={fresh && ids.length > 0 && currentAircraft.length === ids.length ? 'success' : display.retained ? 'muted' : 'warning'}>
+          {fresh || display.retained ? currentAircraft.length : 0}/{ids.length} {display.retained ? 'last known' : 'current'}
+        </StatusBadge></div>
         <p className="custom-show-page__frame-note">Same path from each aircraft’s launch point.</p>
         <details><summary>CSV identity</summary><code>{identity || 'Unavailable'}</code><p>GCS fingerprint, not proof of the file installed on each aircraft.</p></details>
       </OperatorCard>
@@ -95,12 +100,20 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
       <label><span className="operator-sr-only">Find aircraft</span><input type="search" placeholder="Find aircraft" value={query} onChange={e => setQuery(e.target.value)} /></label>
     </div>
     <div className="custom-show-operate__aircraft">
-      {visible.map(d => <label key={d.hw_id}><input type="checkbox" checked={ids.includes(String(d.hw_id))}
-        onChange={() => setIds(previous => previous.includes(String(d.hw_id))
-          ? previous.filter(id => id !== String(d.hw_id)) : [...previous, String(d.hw_id)])} />
-        <span><strong>{d.name || `Aircraft ${d.hw_id}`}</strong><small>H{d.hw_id} · P{d.pos_id ?? '—'}</small></span><StatusBadge tone={fresh && d.telemetry_fresh && typeof d.armed === 'boolean' ? 'success' : 'muted'}>{fresh && d.telemetry_fresh
-          ? d.armed === true ? 'Armed' : d.armed === false ? 'Disarmed' : 'State unavailable' : 'Unavailable'}</StatusBadge>
-      </label>)}
+      {visible.map(d => {
+        const shown = display.aircraft.get(String(d.hw_id));
+        const aircraft = shown?.value;
+        const label = aircraft ? aircraft.armed === true ? 'Armed' : aircraft.armed === false ? 'Disarmed' : 'State unavailable'
+          : 'Unavailable';
+        const hint = shown?.retained && aircraft ? `${label} · last known` : undefined;
+        return <label key={d.hw_id}><input type="checkbox" checked={ids.includes(String(d.hw_id))}
+          onChange={() => setIds(previous => previous.includes(String(d.hw_id))
+            ? previous.filter(id => id !== String(d.hw_id)) : [...previous, String(d.hw_id)])} />
+          <span><strong>{d.name || `Aircraft ${d.hw_id}`}</strong><small>H{d.hw_id} · P{d.pos_id ?? '—'}</small></span>
+          <StatusBadge tone={hint || typeof aircraft?.armed !== 'boolean' ? 'muted' : 'success'}
+            title={hint} aria-label={hint}>{label}</StatusBadge>
+        </label>;
+      })}
     </div>
     </section>
     {!active && operation?.command_id && <details className="custom-show-operate__history"><summary>Last run · {SHOW_OPERATION_PHASES[operation.phase] || 'Recorded'}</summary>{progress}</details>}

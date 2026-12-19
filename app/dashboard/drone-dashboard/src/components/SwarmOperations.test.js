@@ -16,7 +16,8 @@ jest.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ loading: false, 
 jest.mock('../utilities/commandLifecycleFeedback', () => ({ submitCommandWithLifecycleFeedback: jest.fn(), trackCommandReceipt: jest.fn() }));
 const mockMonitors = [];
 jest.mock('../contexts/CommandActivityContext', () => ({ useCommandActivity: () => ({ commandLifecycleCallbacks: {}, commandMonitors: mockMonitors }) }));
-jest.mock('./SequentialReturnControl', () => ({ targetIds, compact }) => <button>Return {compact ? targetIds.join(',') : 'legacy'}</button>);
+jest.mock('./SequentialReturnControl', () => ({ targetIds, toolbarTarget }) => toolbarTarget
+  ? require('react-dom').createPortal(<button>Return {targetIds.join(',')}</button>, toolbarTarget) : null);
 const decisions = Object.fromEntries(['1', '2'].map((id) => [id, { hw_id: id, status: 'ready', message: 'Ready', valid_for_ms: 10000 }]));
 const takeoffReadiness = { valid_for_ms: 10000, targets: ['1', '2'].map((hw_id) => ({ hw_id, status: 'ready', coordinated_takeoff_supported: true })) };
 const chooseRecipients = ids => {
@@ -47,6 +48,9 @@ async function mounted(count = 2) {
 test('default actions use the whole cluster and Start sends only after confirmation', async () => {
   await mounted();
   expect(screen.queryByRole('combobox', { name: 'Swarm formation' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Return 1,2' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
   expect(screen.getByRole('button', { name: 'Return 1,2' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
   const dialog = screen.getByRole('dialog');
@@ -56,6 +60,60 @@ test('default actions use the whole cluster and Start sends only after confirmat
   fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm Start Swarm' }));
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledWith(
     expect.objectContaining({ target_drone_ids: ['1', '2'], smart_swarm_start: expect.objectContaining({ cluster_id: '1', revision: 'revision' }) }), expect.anything()));
+});
+
+test('Takeoff and the height strip follow exact To when the cluster has mixed or unknown flight state', async () => {
+  const cluster = { ...preview.clusters[0], altitude_warning: { samples: [] } };
+  const [first, second] = cluster.members;
+  fetchGcsResource.mockResolvedValue({ data: { ...preview, clusters: [{ ...cluster, members: [
+    { ...first, armed: true, landed_state: 2, landed_state_age_ms: 0 },
+    { ...second, armed: false, landed_state: 1, landed_state_age_ms: 0 },
+  ] }, { cluster_id: '3', members: [{ hw_id: '3', follow: '0', available: true }] }] } });
+  await mounted();
+  expect(screen.getByRole('button', { name: 'Takeoff' })).toBeVisible();
+  expect(screen.getByText('HEIGHT', { exact: true })).toBeVisible();
+  chooseRecipients(['1']);
+  expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
+  expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeVisible();
+  chooseRecipients(['2']);
+  expect(screen.getByRole('button', { name: 'Takeoff' })).toBeVisible();
+  chooseRecipients(['1']);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Swarm formation' }), { target: { value: '3' } });
+  expect(screen.getByRole('button', { name: 'Takeoff' })).toBeVisible();
+});
+
+test('verified airborne aircraft keep controls stable through a short observation gap and expose heights on inspection', async () => {
+  jest.useFakeTimers();
+  try {
+    const cluster = { ...preview.clusters[0], altitude_warning: { samples: [] } };
+    const airborne = cluster.members.map(member => ({ ...member, armed: true, landed_state: 2, landed_state_age_ms: 0 }));
+    const update = members => fetchGcsResource.mockResolvedValue({ data: { ...preview, clusters: [{ ...cluster, members }] } });
+    update(airborne);
+    await mounted();
+    expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
+    expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Drone 1' }));
+    expect(within(screen.getByLabelText('Aircraft details')).getByText('HEIGHT', { exact: true })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+
+    update([{ ...airborne[0], available: false }, airborne[1]]);
+    await act(async () => { jest.advanceTimersByTime(2000); });
+    expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
+    update(airborne);
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
+
+    fetchGcsResource.mockRejectedValue(new Error('Preview unavailable'));
+    await act(async () => { jest.advanceTimersByTime(2000); });
+    expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
+    await act(async () => { jest.advanceTimersByTime(3100); });
+    expect(screen.getByRole('button', { name: 'Takeoff' })).toBeVisible();
+    expect(screen.getByText('HEIGHT', { exact: true })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count', '2');
+  } finally { jest.useRealTimers(); }
 });
 
 test('takeoff is separate, default 10 m and cancelled confirmation sends nothing', async () => {

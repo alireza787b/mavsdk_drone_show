@@ -2,7 +2,7 @@ import { Px4MissionIndicators } from './ui/Px4ArmingStatus';
 import React, { useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 
-import useBriefLossGrace from '../hooks/useBriefLossGrace';
+import { useBriefLossGraceByKey } from '../hooks/useBriefLossGrace';
 import useNormalizedTelemetry from '../hooks/useNormalizedTelemetry';
 import { GCS_ROUTE_KEYS } from '../services/gcsApiService';
 import { getDroneRuntimeStatus } from '../utilities/droneRuntimeStatus';
@@ -30,7 +30,7 @@ const CommandPreflightSummary = ({
   const [activeExceptionGroup, setActiveExceptionGroup] = useState(null);
   const [exceptionsExpanded, setExceptionsExpanded] = useState(false);
 
-  const rawSummary = useMemo(() => {
+  const summary = useMemo(() => {
     const roster = new Map();
     drones.forEach((drone) => {
       const hwId = normalizeId(drone?.[FIELD_NAMES.HW_ID]);
@@ -57,6 +57,7 @@ const CommandPreflightSummary = ({
     let gitUnknown = 0;
     let gitMismatch = 0;
     const exceptions = [];
+    const observations = [];
 
     scopeIds.forEach((hwId) => {
       const drone = roster.get(hwId);
@@ -67,6 +68,7 @@ const CommandPreflightSummary = ({
       const liveTelemetry = runtimeStatus.level === 'online'
         && drone?.[FIELD_NAMES.TELEMETRY_AVAILABLE] !== false;
       const ready = liveTelemetry && readiness.isReady;
+      observations.push({ key: hwId, missing: !liveTelemetry });
 
       if (liveTelemetry) counts.online += 1;
       else if (runtimeStatus.level === 'degraded') counts.degraded += 1;
@@ -84,6 +86,8 @@ const CommandPreflightSummary = ({
         exceptions.push({
           key: `runtime-${hwId}`,
           group: 'link',
+          missingAircraft: hwId,
+          unavailable: runtimeStatus.level !== 'degraded',
           label: identity.primary,
           detail: !drone ? 'Selected aircraft unavailable' : runtimeStatus.level === 'online'
             ? 'Telemetry unavailable' : runtimeStatus.label,
@@ -95,6 +99,7 @@ const CommandPreflightSummary = ({
         exceptions.push({
           key: `readiness-${hwId}`,
           group: 'readiness',
+          missingAircraft: !liveTelemetry ? hwId : null,
           label: identity.primary,
           detail: readiness.summary,
           state: 'warning',
@@ -135,20 +140,23 @@ const CommandPreflightSummary = ({
         mismatch: gitMismatch,
       },
       exceptions,
+      observations,
       gcsBranch: gcsGitStatus?.branch || gcsGitStatus?.current_branch || '',
     };
   }, [drones, gitStatusResponse, referenceNowMs, targetDroneIds, targetMode]);
 
-  const { value: summary } = useBriefLossGrace(rawSummary,
-    rawSummary.counts.unavailable > 0 || rawSummary.counts.degraded > 0,
-    JSON.stringify([targetMode, targetDroneIds, drones.map(row => row?.[FIELD_NAMES.HW_ID])]));
+  const aircraftDisplay = useBriefLossGraceByKey(summary.observations,
+    JSON.stringify([targetMode, summary.observations.map(row => row.key).sort()]));
+  const exceptions = summary.exceptions.filter(row => !aircraftDisplay.get(row.missingAircraft)?.retained);
+  const linkExceptions = exceptions.filter(row => row.group === 'link');
+  const readinessExceptions = exceptions.some(row => row.group === 'readiness');
 
   const gitReadyCount = summary.counts.configured - summary.git.unknown;
-  const metricExceptionCounts = useMemo(() => summary.exceptions.reduce((accumulator, exception) => {
+  const metricExceptionCounts = exceptions.reduce((accumulator, exception) => {
     const key = exception.group || 'other';
     accumulator[key] = (accumulator[key] || 0) + 1;
     return accumulator;
-  }, {}), [summary.exceptions]);
+  }, {});
   const gitStatusLabel = !gitStatusResponse
     ? (gitLoading ? 'Checking git state' : 'Git status unavailable')
     : gitReadyCount <= 0
@@ -161,7 +169,8 @@ const CommandPreflightSummary = ({
       label: 'Live Link',
       value: `${summary.counts.online}/${summary.counts.configured}`,
       detail: `${summary.counts.degraded} delayed · ${summary.counts.unavailable} unavailable`,
-      state: !summary.counts.configured ? 'neutral' : summary.counts.unavailable > 0 ? 'danger' : summary.counts.degraded > 0 ? 'warning' : 'good',
+      state: linkExceptions.some(row => row.unavailable) ? 'danger' : linkExceptions.length ? 'warning'
+        : summary.counts.configured > 0 && summary.counts.online === summary.counts.configured ? 'good' : 'neutral',
       tooltip: `${summary.counts.online} targets have observed telemetry, ${summary.counts.degraded} are delayed, and ${summary.counts.unavailable} are currently unavailable.`,
       exceptionCount: metricExceptionCounts.link || 0,
     },
@@ -170,7 +179,7 @@ const CommandPreflightSummary = ({
       label: 'MDS observations',
       value: `${summary.counts.ready}/${summary.counts.configured}`,
       detail: `${summary.counts.review} review · ${summary.counts.unverified} unverified`,
-      state: !summary.counts.configured ? 'neutral' : summary.counts.review || summary.counts.unverified ? 'warning' : 'good',
+      state: readinessExceptions ? 'warning' : summary.counts.configured > 0 && summary.counts.ready === summary.counts.configured ? 'good' : 'neutral',
       tooltip: `${summary.counts.ready} targets have no telemetry flags, ${summary.counts.review} have advisory observations, and ${summary.counts.unverified} lack current observations.`,
       exceptionCount: metricExceptionCounts.readiness || 0,
     },
@@ -196,12 +205,12 @@ const CommandPreflightSummary = ({
     },
   ];
   const matchingExceptions = activeExceptionGroup
-    ? summary.exceptions.filter((exception) => exception.group === activeExceptionGroup)
-    : summary.exceptions;
+    ? exceptions.filter((exception) => exception.group === activeExceptionGroup)
+    : exceptions;
   const displayedExceptions = matchingExceptions.slice(0, MAX_VISIBLE_EXCEPTIONS);
   const hasTargets = summary.counts.configured > 0;
   const hasObservations = summary.counts.ready < summary.counts.configured;
-  const overallState = !hasTargets ? 'neutral' : hasObservations ? 'warning' : 'good';
+  const overallState = !hasTargets ? 'neutral' : readinessExceptions ? 'warning' : hasObservations ? 'neutral' : 'good';
   const overallLabel = !hasTargets ? 'NO TARGETS' : hasObservations ? 'CHECK TELEMETRY' : 'TELEMETRY CLEAR';
 
   const handleMetricClick = (metric) => {
@@ -252,7 +261,7 @@ const CommandPreflightSummary = ({
         ))}
       </div>
 
-      {summary.exceptions.length > 0 && (
+      {exceptions.length > 0 && (
         <div className="command-preflight__exceptions">
           <button
             type="button"

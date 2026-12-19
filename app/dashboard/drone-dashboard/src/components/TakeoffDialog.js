@@ -15,7 +15,7 @@ import { createCommandIdempotencyKey, isAmbiguousSubmissionTransportFailure } fr
 import { submitCommandWithLifecycleFeedback, trackCommandReceipt } from '../utilities/commandLifecycleFeedback';
 
 const INITIAL_GROUND_WAIT_MS = 2000;
-const GROUND_OBSERVATION_MAX_AGE_MS = 5000;
+export const GROUND_OBSERVATION_MAX_AGE_MS = 5000;
 const GROUND_STATUS = {
   ready: ['Ground confirmed', FaCheck],
   blocked: ['Blocked', FaStopCircle],
@@ -282,11 +282,13 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
               <b>{row.selected && !inProgress && <GroundIcon aria-hidden="true" />} {label}</b>
               {reason && <small>{reason}</small>}
             </div>
-            {row.selected && !inProgress && <Px4ArmingReportButton name={row.name} verdict={row.px4Report}
+            {row.selected && !inProgress && <Px4ArmingReportButton hwId={row.id} name={row.name} verdict={row.px4Report}
+              observation={fleet.rows[row.id] || null} takeoff
               expanded={reportOpen} controls={reportPanelId}
               onClick={() => setReportAircraft(reportOpen ? null : row.id)} />}
             {reportOpen && <section id={reportPanelId} aria-label={`PX4 report for ${row.name}`} className="takeoff-review__report">
-              <Px4ArmingDetails hwId={row.id} verdict={row.px4Report} refresh={fleet.refresh} />
+              <Px4ArmingDetails hwId={row.id} verdict={row.px4Report} observation={fleet.rows[row.id] || null}
+                takeoff refresh={fleet.refresh} />
             </section>}
           </li>;
         })}

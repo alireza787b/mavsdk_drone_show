@@ -13,6 +13,16 @@ const waiting = {
   delay_sec: 10, next_hw_id: '2', commands: [{ hw_id: '1', command_id: 'rtl-1' }],
 };
 
+function ReturnWithOtherActions() {
+  const [open, setOpen] = React.useState(true);
+  const [toolbarTarget, setToolbarTarget] = React.useState(null);
+  return <>
+    <button type="button" onClick={() => setOpen(!open)}>Other actions</button>
+    {open && <div ref={setToolbarTarget} />}
+    <SequentialReturnControl {...props} toolbarTarget={toolbarTarget} />
+  </>;
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   sessionStorage.clear();
@@ -58,14 +68,18 @@ test('refresh recovers the running queue and cancellation targets its identity',
   ));
 });
 
-test('tracked RTL is displayed as zero dispatches until the existing poll confirms dispatch', async () => {
+test('tracked RTL keeps its dispatch count and one poll after Other actions closes', async () => {
   jest.useFakeTimers();
   try {
     fetchGcsResource.mockResolvedValueOnce({ data: { ...waiting, rtl_dispatched_count: 0 } })
       .mockResolvedValueOnce({ data: { ...waiting, rtl_dispatched_count: 1 } });
-    render(<SequentialReturnControl {...props} />);
+    render(<ReturnWithOtherActions />);
     await act(async () => {});
+    expect(screen.getByRole('button', { name: /sequential rtl/i })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
+    expect(screen.queryByRole('button', { name: /sequential rtl/i })).not.toBeInTheDocument();
     expect(screen.getByText('0/2 RTL dispatches started')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel remaining' })).toBeVisible();
     await act(async () => { jest.advanceTimersByTime(1500); });
     expect(screen.getByText('1/2 RTL dispatches started')).toBeInTheDocument();
     expect(fetchGcsResource).toHaveBeenCalledTimes(2);
@@ -73,10 +87,10 @@ test('tracked RTL is displayed as zero dispatches until the existing poll confir
   } finally { jest.useRealTimers(); }
 });
 
-test('a lost response recovers read-only across double tap, unmount and reconnect', async () => {
+test('a lost response stays visible after Other actions closes and recovers read-only after reconnect', async () => {
   let reject;
   postGcsResource.mockReturnValue(new Promise((_, no) => { reject = no; }));
-  const first = render(<SequentialReturnControl {...props} />);
+  const first = render(<ReturnWithOtherActions />);
   fireEvent.click(screen.getByRole('button', { name: /sequential rtl/i }));
   const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Start return' });
   fireEvent.click(confirm); fireEvent.click(confirm);
@@ -84,7 +98,10 @@ test('a lost response recovers read-only across double tap, unmount and reconnec
   const request = postGcsResource.mock.calls[0][1];
   expect(screen.getByRole('status')).toHaveTextContent('Sending');
   await act(async () => reject(new Error('network error')));
+  fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
   expect(screen.getByRole('status')).toHaveTextContent('Unconfirmed');
+  expect(screen.getByRole('button', { name: 'Check return' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /sequential rtl/i })).not.toBeInTheDocument();
   first.unmount();
   fetchGcsResource.mockResolvedValue({ data: { ...waiting, idempotency_key: request.idempotency_key } });
   render(<SequentialReturnControl {...props} />);
