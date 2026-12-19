@@ -322,6 +322,12 @@ never resume pending dispatches. See [operator semantics](../features/smart-swar
 - `GET /api/v1/swarm/runtime/swarm-return` returns the latest operation or `null`. Use `?idempotency_key=…` for a specific receipt or append `/{return_id}` for status by operation ID. A missing requested receipt returns 404.
 - `POST /api/v1/swarm/runtime/swarm-return/{return_id}/cancel` cancels remaining steps. Issued commands continue.
 
+Preview and operation receipts include `max_duration_sec`. The advanced GCS
+setting `MDS_SWARM_RETURN_MAX_DURATION_SEC` defaults to 600 seconds. The
+deadline covers initial Hold through landing confirmation. The GCS reserves
+time for descent before authorizing another move. Review expiry, command
+timeouts and the bounded fallback retain their separate limits.
+
 States are `returning`, `approaching`, `landing`, `fallback`, `completed`, `stopped`,
 `cancelled` and `interrupted`. `leg_count` covers the group translation.
 `transfer_order` lists each aircraft that needs an individual approach once.

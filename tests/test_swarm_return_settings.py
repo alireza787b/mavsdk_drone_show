@@ -13,10 +13,11 @@ PREFIX = "MDS_SWARM_RETURN_"
 
 
 def test_return_policy_is_portable_and_running_snapshot_uses_reviewed_values():
-    overrides = {PREFIX + "SPEED_M_S": 0.6, PREFIX + "PAD_RADIUS_M": 0.5,
+    overrides = {PREFIX + "MAX_DURATION_SEC": 525, PREFIX + "SPEED_M_S": 0.6, PREFIX + "PAD_RADIUS_M": 0.5,
                  PREFIX + "MIN_HORIZONTAL_CLEARANCE_M": 3.5}
     preset = validate_settings_preset({**empty_settings_preset("gcs"), "entries": overrides})
     snapshot = resolve_gcs_settings(SimpleNamespace(), preset["entries"])
+    assert snapshot.params.SWARM_RETURN_MAX_DURATION_SEC == 525
     assert snapshot.params.SWARM_RETURN_SPEED_M_S == 0.6
     assert snapshot.params.SWARM_RETURN_PAD_RADIUS_M == 0.5
     for key in overrides:
@@ -25,6 +26,9 @@ def test_return_policy_is_portable_and_running_snapshot_uses_reviewed_values():
 
 
 @pytest.mark.parametrize("overrides", [
+    {PREFIX + "MAX_DURATION_SEC": 0},
+    {PREFIX + "MAX_DURATION_SEC": 3601},
+    {PREFIX + "MAX_DURATION_SEC": 1.5},
     {PREFIX + "SPEED_M_S": 0},
     {PREFIX + "PAD_RADIUS_M": float("nan")},
     {PREFIX + "PAD_RADIUS_M": 1.5},
@@ -41,6 +45,7 @@ def test_invalid_legacy_installation_group_falls_back_without_hiding_project_err
     warnings = []
     base = SimpleNamespace(SWARM_RETURN_PAD_RADIUS_M=2, SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M=3)
     snapshot = resolve_gcs_settings(base, {}, warn=warnings.append)
+    assert snapshot.params.SWARM_RETURN_MAX_DURATION_SEC == 600
     assert snapshot.params.SWARM_RETURN_PAD_RADIUS_M == 0.8
     assert snapshot.params.SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M == 3
     assert len(warnings) == 1

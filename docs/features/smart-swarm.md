@@ -302,6 +302,18 @@ PX4 Land descends at that spot.
 The progress strip shows **Returning → Approaching → Landing** and counts
 verified ground and disarm reports at the original spots.
 
+The advanced GCS setting **Maximum Swarm Return duration (s)** defaults to
+600 seconds, from the first Hold through landing and disarm confirmation.
+MDS budgets time for each move, its setup and settling, and the final descent.
+Several short moves can take longer than a single move over the same distance.
+Check remaining flight time and leave room for recovery. The deadline does
+not measure battery endurance or change individual aircraft timeouts.
+
+During a brief gap in station telemetry, MDS waits for fresh positions before
+advancing. Issued commands continue. The wait ends at the existing hard-stale
+limit (five seconds by default) or an earlier command or return deadline.
+A confirmed pilot takeover or newer command takes priority immediately.
+
 If a return step fails, MDS makes one bounded PX4 Return request for each
 eligible aircraft whose control it can verify. PX4 can choose home, rally or
 mission landing. Pilot, failsafe and newer flight commands keep control.
@@ -620,10 +632,10 @@ A command can remain undelivered when the aircraft is offline.
 
 See [Leader-loss handling](#leader-loss-handling) for the recovery timeline.
 
-Automatic promotion is disabled by default. Advanced deployment settings in
-`/etc/mds/local.env` are `MDS_SMART_SWARM_LEADER_LOSS_STRATEGY=hold_recover`,
-`MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC=10`, and
-`MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC=1`. These are not dashboard switches.
+Automatic promotion is disabled by default. The [advanced aircraft preferences](#follower-settings)
+default to `MDS_SMART_SWARM_LEADER_LOSS_STRATEGY=hold_recover`,
+`MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC=10` and
+`MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC=1`.
 
 `MDS_SMART_SWARM_HARD_STALE_TIMEOUT_SEC=5.0` controls when stale leader data
 initiates protective Hold. It is available in advanced node configuration and
@@ -970,17 +982,21 @@ Leader-loss handling now treats both cases as degraded leader health:
 - leader transport that still responds while the authoritative motion-source
   timestamp stops advancing
 
-Available policy values in [params.py](../../src/params.py):
+Open **Settings → Project preset → Aircraft preferences → Smart Swarm**.
+Under **Advanced**, choose **Leader-loss response**. Save the preset,
+review and apply it to the intended aircraft, then restart each companion
+while grounded. The available policies are
 
 - `hold_recover` - default, stable-data rejoin in the same session without a time cutoff or promotion
 - `upstream_or_hold` - opt-in ancestor recovery with composed NED offsets;
   if no usable upstream leader exists, self-promote locally and Hold
-- `hold` - legacy self-promotion and Hold, not automatic rejoin
-- `next_hw_id` - legacy deterministic behavior, kept only for controlled compatibility
+- `hold` - advanced compatibility mode that self-promotes and holds without automatic rejoin
+- `next_hw_id` - advanced compatibility mode for deterministic legacy election
 
-These optional role changes are session-scoped, not saved-plan edits. Set
-`MDS_SMART_SWARM_LEADER_LOSS_STRATEGY` in the existing runtime environment;
-there is no additional dashboard safety-mode switch.
+Optional role changes last only for the current session. For deployments
+without the Settings editor, use `MDS_SMART_SWARM_LEADER_LOSS_STRATEGY`
+in `/etc/mds/local.env`. The [Python alias](../../src/params.py)
+`Params.SMART_SWARM_LEADER_LOSS_STRATEGY` reads the configured value.
 
 Cycle protection is enforced in two places:
 

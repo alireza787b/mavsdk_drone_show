@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.params import Params
 from src.swarm_return_guard import horizontal_offset
 from tools.runtime_validation_support import (
     ValidationApiClient, fetch_and_require_sitl_runtime, parse_csv_drone_ids,
@@ -24,7 +25,7 @@ FIELDS = ("time_ms", "phase", "hw_id", "latitude", "longitude", "altitude_msl_m"
           "flight_mode", "is_armed", "landed_state", "source_timestamp_ms")
 
 
-def monitor_return(client, ids, output, *, timeout=360):
+def monitor_return(client, ids, output, *, timeout=None):
     """One actuation request; missing receipts recover only by identity lookup."""
     fetch_and_require_sitl_runtime(client.base_url, client=client)
     output = Path(output)
@@ -32,6 +33,10 @@ def monitor_return(client, ids, output, *, timeout=360):
     preview = client.post_json(ROUTE + "/preview", {"target_drone_ids": ids})
     if preview.get("target_drone_ids") != ids or preview.get("destination") != "original_launch_spots":
         raise RuntimeError("Return preview changed the reviewed aircraft or destination")
+    if timeout is None:
+        # Observe the operation, its separate fallback and a final receipt poll.
+        timeout = (preview["max_duration_sec"] + Params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC
+                   + Params.COMMAND_TRACKING_ACTION_BUFFER_SEC)
     request = {"target_drone_ids": ids, "plan_id": preview["plan_id"],
                "idempotency_key": "swarm-return-validation-" + str(uuid.uuid4())}
     (output / "review.json").write_text(json.dumps({"preview": preview, "request": request}, indent=2) + "\n")
@@ -97,9 +102,9 @@ def main():
     parser.add_argument("--drone-ids", required=True, help="Exact airborne cluster hardware IDs, comma separated")
     parser.add_argument("--api-token-file", type=Path)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--timeout", type=float, default=360)
+    parser.add_argument("--timeout", type=float, help="Override the reviewed duration plus fallback observation time")
     args = parser.parse_args()
-    if not 0 < args.timeout < float("inf"):
+    if args.timeout is not None and not 0 < args.timeout < float("inf"):
         parser.error("--timeout must be positive")
     client = ValidationApiClient(args.gcs_url, bearer_token_file=args.api_token_file)
     ids = list(map(str, parse_csv_drone_ids(args.drone_ids)))

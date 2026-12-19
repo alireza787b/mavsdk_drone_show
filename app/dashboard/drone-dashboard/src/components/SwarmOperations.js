@@ -38,6 +38,13 @@ const TYPES = { takeoff: 10, start: 2, hold: 102, land: 101, rtl: 104 };
 const RUNTIME_LABELS = { starting: 'Starting', active: 'Following', acquiring: 'Joining formation', settling: 'Settling',
   holding: 'Holding', partial: 'Partial', tracking_degraded: 'Link delayed', degraded: 'Degraded',
   pilot_takeover: 'Pilot takeover', stopped: 'Stopped', unconfirmed: 'Unconfirmed' };
+const RETURN_NODE_LABELS = {
+  holding: 'Holding', returning: 'Returning', approaching: 'Approaching', landing: 'Landing',
+  takeover: 'Control changed', unconfirmed: 'Return unconfirmed',
+  rtl_requested: 'PX4 Return requested', rtl_confirmed: 'In PX4 Return',
+  rtl_unconfirmed: 'PX4 Return unconfirmed', rtl_rejected: 'PX4 Return rejected',
+};
+const RETURN_ATTENTION = new Set(['takeover', 'unconfirmed', 'rtl_unconfirmed', 'rtl_rejected']);
 
 export default function SwarmOperations() {
   const [preview, setPreview] = useState(null);
@@ -46,6 +53,7 @@ export default function SwarmOperations() {
   const [selection, setSelection] = useState({ key: null, id: null });
   const [confirmation, setConfirmation] = useState(null);
   const [returnReviewOpen, setReturnReviewOpen] = useState(false);
+  const [returnObservation, setReturnObservation] = useState(null);
   const height = 10;
   const [busy, setBusy] = useState(false);
   const [holdBusy, setHoldBusy] = useState(false);
@@ -166,6 +174,10 @@ export default function SwarmOperations() {
     ? (cluster?.members || EMPTY_MEMBERS).map((member) => ({ ...member, available: false }))
     : cluster?.members || EMPTY_MEMBERS, [cluster, previewError]);
   const ids = members.map((m) => m.hw_id);
+  const returnJob = returnObservation?.storageKey === returnStorageKey ? returnObservation.job : null;
+  const activeReturn = returnJob && returnJob.cluster_id === cluster?.cluster_id && returnJob.revision === preview?.revision
+    && returnJob.target_drone_ids.length === ids.length && ids.every(id => returnJob.target_drone_ids.includes(id))
+    ? returnJob : null;
   const commandScope = useSwarmCommandScope(cluster && !auth.loading
     ? JSON.stringify([storageKey, cluster.cluster_id, operatorId]) : null, ids);
   const canCommand = commandScope.initialized && commandScope.ids.length > 0 && !commandScope.missing.length;
@@ -194,8 +206,14 @@ export default function SwarmOperations() {
   )]));
   const nodeStatuses = Object.fromEntries(members.map((member) => {
     const flight = states[member.hw_id];
-    if (['Returning', 'Landing', 'Grounded', 'Disarmed'].includes(flight)) {
+    if (['Returning', 'Landing', 'Grounded', 'Disarmed'].includes(flight) || (activeReturn && flight === 'Taking off')) {
       return [member.hw_id, { tone: 'neutral', symbol: '—', label: flight }];
+    }
+    const returnState = activeReturn?.aircraft_states?.[member.hw_id];
+    if (member.available && !['Unknown', 'Armed'].includes(flight) && RETURN_NODE_LABELS[returnState]) {
+      const attention = RETURN_ATTENTION.has(returnState);
+      return [member.hw_id, { tone: attention ? 'warning' : 'neutral', symbol: attention ? '?' : '—',
+        label: RETURN_NODE_LABELS[returnState], returnOwned: true }];
     }
     const evidence = preview?.runtime_nodes?.[member.hw_id];
     return [member.hw_id, evidence ? swarmNodeStatus(member, evidence.report, {
@@ -211,17 +229,17 @@ export default function SwarmOperations() {
     && m.missionType !== 102 && !holdReceipt.knownCommandIds.includes(m.commandId)
     && m.updatedAtMs > holdReceipt.sentAtMs
     && m.targetDrones?.some((id) => ids.includes(id)));
-  const heldScope = Boolean(holdReceipt && holdReceipt.clusterId === cluster?.cluster_id && !newerMission
+  const heldScope = Boolean(!activeReturn && holdReceipt && holdReceipt.clusterId === cluster?.cluster_id && !newerMission
     && !members.some((m) => ['Returning', 'Landing', 'Taking off'].includes(states[m.hw_id])));
   const holdMonitor = heldScope
     ? commandMonitors.find((m) => m.commandId === holdReceipt.commandId) : null;
   const holdStatuses = Object.fromEntries(members.map((member) => [member.hw_id,
     holdNodeStatus({ ...member, available: member.available && !previewError }, holdMonitor?.executionDetails?.[member.hw_id])]));
   const holdConfirmed = Object.values(holdStatuses).filter((node) => node.label !== 'Hold unconfirmed').length;
-  const status = previewError ? 'Telemetry delayed' : heldScope
-    ? `Hold · ${holdConfirmed}/${members.length} confirmed` : runtimeLabel
+  const status = previewError ? 'Telemetry delayed' : activeReturn ? 'Swarm Return'
+    : heldScope ? `Hold · ${holdConfirmed}/${members.length} confirmed` : runtimeLabel
       || (members.length ? `${airborne}/${members.length} airborne` : preview ? 'Select formation' : 'Loading…');
-  const { value: displayStatus } = useBriefLossGrace({ status, warning: previewError || (runtimeLabel && runtimeAttention) },
+  const { value: displayStatus } = useBriefLossGrace({ status, warning: previewError || ((activeReturn || runtimeLabel) && runtimeAttention) },
     previewError || members.some(member => member.available === false), String(cluster?.cluster_id || ''));
   const displayNodes = { members, nodeStatuses };
   useEffect(() => {
@@ -443,14 +461,16 @@ export default function SwarmOperations() {
         <SwarmReturnControl key={returnStorageKey} storageKey={returnStorageKey} targetIds={commandScope.ids}
           members={members} clusterId={cluster?.cluster_id} revision={preview?.revision}
           recoveryRevision={intentEpoch.current} disabled={!canCommand}
-          onReviewChange={setReturnReviewOpen} />
+          onReviewChange={setReturnReviewOpen} onActiveReturnChange={setReturnObservation} />
       </div>
       <SwarmClusterDiagram members={displayNodes.members} links={links} selectedId={inspectedId} onSelect={setInspectedId}
         heightWarning={cluster?.altitude_warning} heightIds={commandScope.ids} heightReceivedAtMs={preview?.receivedAtMs}
         statuses={Object.fromEntries(displayNodes.members.map((m) => {
           const node = heldScope ? holdStatuses[m.hw_id] : displayNodes.nodeStatuses[m.hw_id];
+          const label = node.returnOwned ? node.label
+            : `${heldScope ? '' : `${states[m.hw_id]}${node.tone === 'neutral' ? '' : ' · '}`}${node.tone === 'neutral' ? '' : node.label}`;
           return [m.hw_id, { ...node,
-            label: `${heldScope ? '' : `${memberFlightState(m)}${node.tone === 'neutral' ? '' : ' · '}`}${node.tone === 'neutral' ? '' : node.label}${m.available && Number.isFinite(m.battery_remaining) ? ` · ${Math.round(m.battery_remaining)}%` : ''}` }];
+            label: `${label}${m.available && Number.isFinite(m.battery_remaining) ? ` · ${Math.round(m.battery_remaining)}%` : ''}` }];
         }))} />
       {inspected && <div className="swarm-ops__inspection" aria-label="Aircraft details">
         <strong>{memberLabel(inspected)}</strong><span>{movementSummary(inspected)}</span>

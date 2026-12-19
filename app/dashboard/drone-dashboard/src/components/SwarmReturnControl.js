@@ -148,7 +148,7 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
 }
 
 export default function SwarmReturnControl({
-  targetIds, members, clusterId, revision, recoveryRevision, storageKey, disabled, onReviewChange,
+  targetIds, members, clusterId, revision, recoveryRevision, storageKey, disabled, onReviewChange, onActiveReturnChange,
 }) {
   const [receipt, setReceipt] = useState(() => storedReceipt(storageKey));
   const receiptRef = useRef(receipt);
@@ -171,6 +171,9 @@ export default function SwarmReturnControl({
     onReviewChange(reviewOpen);
     return () => onReviewChange(false);
   }, [onReviewChange, reviewOpen]);
+  useEffect(() => {
+    onActiveReturnChange?.(active && !stale ? { storageKey, job } : null);
+  }, [active, job, onActiveReturnChange, stale, storageKey]);
   useEffect(() => () => previewRequest.current?.abort(), []);
 
   const remember = (next, required = false) => {
@@ -383,4 +386,5 @@ SwarmReturnControl.propTypes = {
   storageKey: PropTypes.string,
   disabled: PropTypes.bool.isRequired,
   onReviewChange: PropTypes.func.isRequired,
+  onActiveReturnChange: PropTypes.func,
 };

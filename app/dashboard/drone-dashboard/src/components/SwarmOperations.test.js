@@ -376,3 +376,66 @@ test.each([
   expect(row).toHaveAccessibleDescription(expect.stringContaining(label));
   expect(screen.getByText(count)).toBeVisible();
 });
+
+test('active Swarm Return replaces old following warnings until native Land and clears at terminal', async () => {
+  jest.useFakeTimers();
+  try {
+    const cluster = preview.clusters[0];
+    const inHold = cluster.members.map(member => ({ ...member, armed: true, landed_state: 2, flight_mode: 0x03040000 }));
+    let flight = { ...preview, clusters: [{ ...cluster, members: inHold }],
+      runtime_nodes: { '1': { has_session: true, stale: true }, '2': { has_session: true, stale: true } } };
+    let job = { return_id: 'p10', cluster_id: '1', revision: 'revision',
+      target_drone_ids: ['1', '2'], state: 'landing', aircraft_states: { '1': 'holding', '2': 'holding' } };
+    fetchGcsResource.mockImplementation(path => Promise.resolve({ data:
+      path.startsWith('/api/v1/swarm/runtime/swarm-return') ? job : flight }));
+    await mounted();
+
+    const drone = id => screen.getByRole('button', { name: `Drone ${id}` });
+    await waitFor(() => expect(drone('1')).toHaveAccessibleDescription(expect.stringContaining('Holding')));
+    expect(screen.getByText('Swarm Return', { selector: '.operator-status-badge__label' })).toBeVisible();
+    expect(screen.queryByText('0/2 engaged')).not.toBeInTheDocument();
+    chooseRecipients(['1']);
+    expect(drone('2')).toHaveAccessibleDescription(expect.stringContaining('Holding'));
+
+    flight = { ...flight, clusters: [{ ...cluster, members: [
+      { ...inHold[0], flight_mode: 0x06040000 }, inHold[1],
+    ] }] };
+    job = { ...job, aircraft_states: { '1': 'holding', '2': 'takeover' } };
+    await act(async () => { jest.advanceTimersByTime(2000); });
+    expect(drone('1')).toHaveAccessibleDescription(expect.stringContaining('Landing'));
+    expect(drone('1')).not.toHaveTextContent('Holding');
+    expect(drone('2')).toHaveAccessibleDescription(expect.stringContaining('Control changed'));
+
+    job = { ...job, state: 'stopped', aircraft_states: { '1': 'holding', '2': 'holding' } };
+    flight = { ...flight, clusters: [{ ...cluster, members: inHold }], runtime_nodes: {} };
+    await act(async () => { jest.advanceTimersByTime(2000); });
+    expect(drone('1')).toHaveAccessibleDescription(expect.stringContaining('Airborne'));
+    expect(drone('1')).not.toHaveTextContent('Holding');
+    expect(screen.getByText('2/2 airborne')).toBeVisible();
+  } finally { jest.useRealTimers(); }
+});
+
+test('an active return does not replace stale telemetry or another cluster’s status', async () => {
+  const cluster = preview.clusters[0];
+  const flight = { ...preview, clusters: [
+    { ...cluster, members: [
+      { ...cluster.members[0], armed: true, landed_state: 2 },
+      { ...cluster.members[1], available: false, armed: true, landed_state: 2 },
+    ] },
+    { cluster_id: '3', members: [{ hw_id: '3', follow: '0', available: true, armed: true, landed_state: 2 }] },
+  ] };
+  const job = { return_id: 'p10', cluster_id: '1', revision: 'revision',
+    target_drone_ids: ['1', '2'], state: 'landing', aircraft_states: { '1': 'holding', '2': 'holding' } };
+  fetchGcsResource.mockImplementation(path => Promise.resolve({ data:
+    path.startsWith('/api/v1/swarm/runtime/swarm-return') ? job : flight }));
+  await mounted();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Drone 1' }))
+    .toHaveAccessibleDescription(expect.stringContaining('Holding')));
+  expect(screen.getByRole('button', { name: 'Drone 2' }))
+    .toHaveAccessibleDescription(expect.stringContaining('Telemetry delayed'));
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Swarm formation' }), { target: { value: '3' } });
+  expect(screen.getByRole('button', { name: 'Drone 3' })).toHaveAccessibleDescription(expect.stringContaining('Airborne'));
+  expect(screen.getByText('1/1 airborne')).toBeVisible();
+  expect(screen.queryByText('Swarm Return', { selector: '.operator-status-badge__label' })).not.toBeInTheDocument();
+});

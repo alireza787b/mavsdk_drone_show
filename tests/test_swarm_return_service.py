@@ -31,6 +31,9 @@ def make_service(tmp_path, monkeypatch, *, transfer=False):
         SWARM_RETURN_PAD_RADIUS_M=0.8,
         SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M=3.0,
         SWARM_RETURN_SPEED_M_S=1.0,
+        SWARM_RETURN_MAX_DURATION_SEC=600,
+        ACTION_MAVSDK_SERVER_START_TIMEOUT_SEC=10,
+        LAND_ACTION_ASSUMED_DESCENT_RATE_MPS=1.5,
         SMART_SWARM_SOURCE_MAX_AGE_SEC=1.5,
         SMART_SWARM_HARD_STALE_TIMEOUT_SEC=5.0,
         SMART_SWARM_MAX_ACCELERATION_M_S2=1.0,
@@ -228,7 +231,7 @@ async def test_exact_pads_and_receipts(tmp_path, monkeypatch, transfer):
 async def test_no_motion_for_invalid_evidence(tmp_path, monkeypatch, change):
     service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
     req = await request(service, ids)
-    rows["2"].update(change)
+    rows["1" if "attitude_timestamp_ms" in change else "2"].update(change)
     with pytest.raises(HTTPException) as exc:
         await service.start(req)
     assert exc.value.status_code == 409 and calls == []
@@ -682,7 +685,7 @@ async def test_rotated_pair_rechecks_each_segment(tmp_path, monkeypatch, event):
 @pytest.mark.asyncio
 async def test_rotated_pair_budget_rejected_before_motion(tmp_path, monkeypatch):
     service, calls, _, _, _ = make_service(tmp_path, monkeypatch)
-    service.params.PRECISION_MOVE_MAX_TIMEOUT_SEC = 12.0
+    service.params.SWARM_RETURN_MAX_DURATION_SEC = 12
     with pytest.raises(HTTPException, match="budget|motion limit"):
         await service.preview(rotated_pair(service))
     assert not calls
@@ -732,3 +735,271 @@ def test_body_rotation_checks_each_occupied_hold(tmp_path, monkeypatch, angle, o
             assert math.hypot(*target) <= math.hypot(*pads[hw]) + 1e-8
             points[hw] = target
     assert points == pads
+
+
+@pytest.mark.asyncio
+async def test_duration_is_reviewed_independently_of_move_and_token_watchdogs(tmp_path, monkeypatch):
+    service, calls, _, _, _ = make_service(tmp_path, monkeypatch)
+    service.params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC = 1.0
+    ids = scout(service, distance=20.0)
+    before = time.monotonic()
+    preview = await service.preview(ids)
+    assert preview["max_duration_sec"] == 600
+    assert 180 <= service.reviews[preview["plan_id"]][0] - before < 181
+    # 20 short moves fit the operation, not a single action lifecycle.
+    service.params.SWARM_RETURN_MAX_DURATION_SEC = 180
+    with pytest.raises(HTTPException, match="budget"):
+        await service.preview(ids)
+    assert not calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("moving", [False, True])
+async def test_reserve_hold_and_altitude_aware_landing_even_before_stop(tmp_path, monkeypatch, moving):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    service.params.SWARM_RETURN_MAX_DURATION_SEC = 210
+    if moving:
+        rows["1"]["velocity_north"] = 1.0
+    assert (await service.preview(ids))["max_duration_sec"] == 210
+    for row in rows.values():
+        row["position_alt"] += 90
+    with pytest.raises(HTTPException, match="budget"):
+        await service.preview(ids)
+    assert not calls
+
+
+@pytest.mark.asyncio
+async def test_slow_phase_cannot_start_another_move_on_landing_reserve(tmp_path, monkeypatch):
+    service, calls, _, _, freshen = make_service(tmp_path, monkeypatch)
+    ids = scout(service)
+    req = await request(service, ids)
+    elapsed = 0.0
+    remaining = service._remaining
+    monkeypatch.setattr(service, "_remaining", lambda plan: remaining(plan) - elapsed)
+    original = module.submit_tracked_command
+
+    async def dispatch(deps, command):
+        nonlocal elapsed
+        result = await original(deps, command)
+        if command.mission_type == 112:
+            elapsed = 482.0
+        return result
+
+    monkeypatch.setattr(module, "submit_tracked_command", dispatch)
+    await service.start(req)
+    while not service.task.done():
+        freshen()
+        await asyncio.sleep(0.002)
+    await service.task
+    final = service.latest()
+    assert final["state"] == "stopped" and "budget" in final["message"]
+    assert [c.mission_type for c in calls] == [102, 112, 104]
+    assert 30 < calls[1].precision_move.timeout_sec < 32
+
+
+@pytest.mark.asyncio
+async def test_twenty_metre_rotated_scout_counts_all_legs_and_landing(tmp_path, monkeypatch):
+    service, calls, rows, _, _ = make_service(tmp_path, monkeypatch)
+    ids = scout(service, distance=20.0)
+    service.params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC = 1.0
+    yaw = 116.52
+    projection = Geod(ellps="WGS84")
+    for member in service.deps.load_swarm():
+        x, y = 20 + member["offset_x"], member["offset_y"]
+        lon, lat, _ = projection.fwd(8.0, 47.0, yaw + math.degrees(math.atan2(y, x)), math.hypot(x, y))
+        rows[member["hw_id"]].update(position_lat=lat, position_long=lon, yaw=yaw)
+    preview = await service.preview(ids)
+    assert preview["leg_count"] == 20
+    assert set(preview["transfer_order"]) == {"1", "2", "3"}
+    # Travel, SDK launch, both dwells, Hold and descent together exceed 580s.
+    service.params.SWARM_RETURN_MAX_DURATION_SEC = 580
+    with pytest.raises(HTTPException, match="budget"):
+        await service.preview(ids)
+    assert not calls
+
+
+@pytest.mark.asyncio
+async def test_measured_approach_reserves_entire_transfer_before_its_first_leg(tmp_path, monkeypatch):
+    service, calls, _, _, freshen = make_service(tmp_path, monkeypatch)
+    ids = rotated_pair(service)
+    req = await request(service, ids)
+    original_remaining = service._remaining
+
+    def remaining(plan):
+        # The three planned chords no longer fit, although the first one does.
+        if plan.get("leg_start", {}).get("1") == (0.0, 0.0):
+            return 140.0
+        return original_remaining(plan)
+
+    monkeypatch.setattr(service, "_remaining", remaining)
+    await service.start(req)
+    while not service.task.done():
+        freshen()
+        await asyncio.sleep(0.002)
+    await service.task
+    final = service.latest()
+    assert final["state"] == "stopped" and "budget" in final["message"]
+    assert [c.mission_type for c in calls] == [102, 112, 112, 112, 104]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("gap", ["position", "attitude", "lost_poll", "missing"])
+async def test_preview_waits_for_current_observations(tmp_path, monkeypatch, gap):
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    hw = "1" if gap == "attitude" else "2"
+    saved = rows[hw].copy()
+    if gap == "missing":
+        rows.pop(hw)
+    elif gap == "lost_poll":
+        rows[hw] = {
+            "telemetry_available": False,
+            "global_position_timestamp_ms": saved["global_position_timestamp_ms"],
+        }
+    else:
+        field = "global_position_timestamp_ms" if gap == "position" else "attitude_timestamp_ms"
+        rows[hw][field] -= 2000
+    pending = asyncio.create_task(service.preview(ids))
+    await asyncio.sleep(0.02)
+    waiting = not pending.done()
+    rows[hw] = saved
+    freshen()
+    preview = await asyncio.wait_for(pending, 0.3)
+    assert waiting and preview["pads"][1]["flight_id"] == "flight2" and not calls
+
+
+@pytest.mark.asyncio
+async def test_two_second_poll_gap_and_delayed_fix_do_not_advance_or_fallback(tmp_path, monkeypatch):
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    req = await request(service, ids)
+    original = module.submit_tracked_command
+    saved = {}
+
+    async def dispatch(deps, command):
+        result = await original(deps, command)
+        if command.mission_type == 102:
+            saved.update(rows["2"])
+            # The poller's unavailable placeholder drops launch and command identity.
+            rows["2"] = {
+                "telemetry_available": False,
+                "global_position_timestamp_ms": saved["global_position_timestamp_ms"],
+            }
+        return result
+
+    monkeypatch.setattr(module, "submit_tracked_command", dispatch)
+    await service.start(req)
+    start = time.monotonic()
+    while time.monotonic() - start < 2 and not service.task.done():
+        await asyncio.sleep(0.02)
+        freshen()
+        rows["2"]["global_position_timestamp_ms"] = saved["global_position_timestamp_ms"]
+    rows["2"] = saved  # Delayed but still too old to act on.
+    await asyncio.sleep(0.03)
+    assert service.latest()["state"] == "returning" and [c.mission_type for c in calls] == [102]
+    while not service.task.done():
+        freshen()
+        await asyncio.sleep(0.002)
+    await service.task
+    assert service.latest()["state"] == "completed"
+    assert [c.mission_type for c in calls] == [102, 112, 101]
+
+
+@pytest.mark.asyncio
+async def test_stale_wait_is_bounded_by_last_fix_not_first_failed_poll(tmp_path, monkeypatch):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    req = await request(service, ids)
+    original = module.submit_tracked_command
+
+    async def dispatch(deps, command):
+        result = await original(deps, command)
+        if command.mission_type == 102:
+            rows["2"]["global_position_timestamp_ms"] -= 4880
+        return result
+
+    monkeypatch.setattr(module, "submit_tracked_command", dispatch)
+    start = time.monotonic()
+    await service.start(req)
+    await asyncio.wait_for(service.task, 0.6)
+    assert 0.09 <= time.monotonic() - start < 0.6
+    assert service.latest()["state"] == "stopped"
+    assert [(c.mission_type, c.target_drone_ids) for c in calls] == [(102, ids), (104, ["1", "3"])]
+
+
+@pytest.mark.asyncio
+async def test_new_command_invalidates_pending_start_during_gap(tmp_path, monkeypatch):
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    req = await request(service, ids)
+    rows["1"]["global_position_timestamp_ms"] -= 2000
+    start = asyncio.create_task(service.start(req))
+    await asyncio.sleep(0.02)
+    waiting = not start.done()
+    await asyncio.wait_for(service.supersede(["3"]), 0.1)
+    freshen()
+    with pytest.raises(HTTPException, match="review"):
+        await asyncio.wait_for(start, 0.2)
+    assert waiting and not calls and not service.jobs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["pilot", "newer", "flight", "spacing"])
+async def test_confirmed_hazard_on_another_member_beats_gap(tmp_path, monkeypatch, change):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    req = await request(service, ids)
+    original = module.submit_tracked_command
+    monkeypatch.setattr(service, "_fallback", AsyncMock())
+
+    async def dispatch(deps, command):
+        result = await original(deps, command)
+        rows["1"]["global_position_timestamp_ms"] -= 2000
+        if change == "pilot":
+            rows["3"]["flight_mode"] = "RETURN"
+        elif change == "newer":
+            rows["3"]["last_control_command_id"] = "replacement"
+        elif change == "flight":
+            rows["3"]["launch_reference"]["flight_id"] = "new-flight"
+        else:
+            rows["3"]["position_long"] = rows["2"]["position_long"]
+        return result
+
+    monkeypatch.setattr(module, "submit_tracked_command", dispatch)
+    await service.start(req)
+    await asyncio.wait_for(service.task, 0.2)
+    final = service.latest()
+    assert final["state"] == "stopped" and "H3" in final["message"]
+    assert [c.mission_type for c in calls] == [102]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("frame", ["body", "ned"])
+async def test_only_body_leader_needs_attitude(tmp_path, monkeypatch, frame):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    assignments = service.deps.load_swarm()
+    for member in assignments[1:]:
+        member["frame"] = frame
+    reports = service.deps.get_command_tracker().get_active_commands.return_value[0]["swarm_runtime"]["nodes"]
+    for report in reports.values():
+        report["revision"] = topology_revision(assignments)
+    for hw, row in rows.items():
+        if hw != "1" or frame == "ned":
+            row.pop("attitude_timestamp_ms")
+            row.pop("yaw")
+    plan = await service._plan(ids)
+    assert plan["leg_count"] == 1 and not calls
+
+
+@pytest.mark.asyncio
+async def test_gap_resets_settle_dwell(tmp_path, monkeypatch):
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    plan = await service._plan(ids)
+    for row in rows.values():
+        row["smart_swarm_active"] = False
+    service.params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC = 0.035
+    task = asyncio.create_task(service._settle({"state": "returning"}, plan))
+    await asyncio.sleep(0.01)
+    rows["2"]["global_position_timestamp_ms"] -= 2000
+    await asyncio.sleep(0.04)
+    freshen()
+    await asyncio.sleep(0.05)
+    waiting = not task.done()
+    freshen()
+    await asyncio.wait_for(task, 0.2)
+    assert waiting and not calls

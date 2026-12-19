@@ -20,13 +20,18 @@ from pydantic import BaseModel, ConfigDict, Field
 from schemas import SubmitCommandRequest
 from sequential_return_service import command_failure_reason
 from swarm_return_plan import (
+    ObservationGap,
     build_plan,
     clear_leg,
     distance_to_leg,
     fleet_snapshot,
+    leg_overhead,
+    motion_budget,
+    observation_gaps,
     other_aircraft,
     plan_route,
     position,
+    require_observations,
     require_spacing,
     transfer_paths,
     translated,
@@ -57,6 +62,17 @@ def now_ms():
     return int(time.time() * 1000)
 
 
+async def wait_for_observation(gap, deadline):
+    """Delayed packets cannot extend this wait or an enclosing watchdog."""
+    deadline = min(deadline, gap.deadline)
+    remaining = deadline - time.monotonic()
+    if remaining > 0:
+        await asyncio.sleep(min(POLL_SEC, remaining))
+    if time.monotonic() >= deadline:
+        raise ValueError(str(gap))
+    return deadline
+
+
 def public_plan(plan):
     return {
         key: plan[key]
@@ -75,6 +91,7 @@ def public_plan(plan):
             "clearance_m",
             "transit_radius_m",
             "leg_count",
+            "max_duration_sec",
         )
     }
 
@@ -151,12 +168,19 @@ class SwarmReturnService:
                     job["aircraft_states"][hw] = "landing"
         return job
 
-    async def _plan(self, ids):
+    async def _plan(self, ids, *, review_id=None):
         try:
             normalize_explicit_target_hw_ids(ids)
             if any(not hw.isdecimal() or str(int(hw)) != hw or int(hw) < 1 for hw in ids):
                 raise ValueError("Choose valid aircraft in To")
-            return await build_plan(self.deps, ids)
+            deadline = math.inf
+            while True:
+                if review_id is not None and review_id not in self.reviews:
+                    raise ValueError("Return review expired. Review the current aircraft again.")
+                try:
+                    return await build_plan(self.deps, ids)
+                except ObservationGap as gap:
+                    deadline = await wait_for_observation(gap, deadline)
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
             raise HTTPException(409, str(exc)) from exc
 
@@ -171,22 +195,31 @@ class SwarmReturnService:
         self.reviews[key] = (now + self.params.PRECISION_MOVE_MAX_TIMEOUT_SEC, plan)
         return review
 
+    def _prior_job(self, request):
+        for job in self.jobs.values():
+            if job["idempotency_key"] == request.idempotency_key:
+                if job["plan_id"] != request.plan_id or job["target_drone_ids"] != request.target_drone_ids:
+                    raise HTTPException(409, "Return request already belongs to a different plan")
+                return copy.deepcopy(job)
+        if any(job["state"] in ACTIVE for job in self.jobs.values()):
+            raise HTTPException(409, "Swarm Return is already running")
+        expires, _ = self.reviews.get(request.plan_id, (0, None))
+        if expires <= time.monotonic():
+            raise HTTPException(409, "Return review expired. Review the current aircraft again.")
+        return None
+
     async def start(self, request):
+        prior = self._prior_job(request)
+        if prior:
+            return prior
+        # A concurrent pilot command must be able to invalidate this review
+        # while telemetry is unavailable. Recheck idempotency under the lock.
+        plan = await self._plan(request.target_drone_ids, review_id=request.plan_id)
         async with self.lock:
-            for job in self.jobs.values():
-                if job["idempotency_key"] == request.idempotency_key:
-                    if (
-                        job["plan_id"] != request.plan_id
-                        or job["target_drone_ids"] != request.target_drone_ids
-                    ):
-                        raise HTTPException(409, "Return request already belongs to a different plan")
-                    return copy.deepcopy(job)
-            if any(job["state"] in ACTIVE for job in self.jobs.values()):
-                raise HTTPException(409, "Swarm Return is already running")
-            expires, reviewed = self.reviews.get(request.plan_id, (0, None))
-            if expires <= time.monotonic():
-                raise HTTPException(409, "Return review expired. Review the current aircraft again.")
-            plan = await self._plan(request.target_drone_ids)
+            prior = self._prior_job(request)
+            if prior:
+                return prior
+            _, reviewed = self.reviews[request.plan_id]
             if reviewed["plan_id"] != plan["plan_id"]:
                 raise HTTPException(409, "Aircraft or approach changed. Review Swarm Return again.")
             plan["plan_id"] = request.plan_id
@@ -230,6 +263,9 @@ class SwarmReturnService:
 
     async def supersede(self, targets):
         async with self.lock:
+            for key, (_, reviewed) in list(self.reviews.items()):
+                if set(targets).intersection(reviewed["target_drone_ids"]):
+                    del self.reviews[key]
             for job in self.jobs.values():
                 if job["state"] in ACTIVE and set(targets).intersection(job["target_drone_ids"]):
                     self._stop(job, "cancelled", "New command received. Check aircraft control.")
@@ -243,22 +279,24 @@ class SwarmReturnService:
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
 
-    def _read(self, job, plan, *, command=None):
+    def _read(self, job, plan, *, command=None, points=None, attitude_hw=None):
         rows = fleet_snapshot(self.deps)
         ids = plan["target_drone_ids"]
-        outside = other_aircraft(rows, ids, plan["origin"], self.params)
-        if outside.keys() != plan["outside"].keys() or any(
+        gaps = observation_gaps(rows, ids, self.params, attitude_hw=attitude_hw)
+        outside = other_aircraft(rows, ids, plan["origin"], self.params, gaps)
+        if rows.keys() - set(ids) != plan["outside"].keys() or any(
             math.dist(point, plan["outside"][hw]) > plan["radius_m"] for hw, point in outside.items()
         ):
             raise ValueError("Nearby aircraft changed. Check the return area.")
-        points = outside.copy()
+        live = outside.copy()
         for pad in plan["pads"]:
             hw = pad["hw_id"]
             row = rows.get(hw, {})
-            ref = check_airborne(row, hw, pad["flight_id"], self.params)
-            if any(ref.get(k) != v for k, v in pad.items() if k != "hw_id"):
+            if not row or row.get("telemetry_available") is False:
+                continue
+            ref = row.get("launch_reference") or {}
+            if str(ref.get("hw_id")) != hw or any(ref.get(k) != v for k, v in pad.items() if k != "hw_id"):
                 raise ValueError(f"H{hw} · launch record changed")
-            points[hw] = position(row, plan["origin"])
             owners, modes = {plan["owners"][hw]}, {plan["modes"][hw]}
             if command and hw in command["target_drone_ids"]:
                 owners.add(command["command_id"])
@@ -269,19 +307,53 @@ class SwarmReturnService:
                 job["aircraft_states"][hw] = "takeover"
                 raise ValueError(f"H{hw} · flight control changed")
             if (
+                hw in gaps
+                and row.get("is_armed") is True
+                and row.get("landed_state") == 2
+                and row.get("system_status") == 4
+            ):
+                continue
+            check_airborne(row, hw, pad["flight_id"], self.params)
+            live[hw] = position(row, plan["origin"])
+            if command and command["mission_type"] == Mission.PRECISION_MOVE.value:
+                transit = job["state"] == "returning"
+                target = plan["leg_end"].get(hw, points[hw])
+                start = plan["leg_start"][hw] if transit else points[hw]
+                allowance = plan["transit_radius_m"] if transit else plan["radius_m"]
+                if distance_to_leg(live[hw], start, target) > allowance:
+                    raise ValueError(f"H{hw} · left the reviewed approach")
+            if (
                 not row["position_alt"]
                 > pad["altitude_msl_m"] + self.params.PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M
             ):
                 raise ValueError(f"H{hw} · approach height unconfirmed")
-        require_spacing(points, plan["clearance_m"])
-        return rows, points
+        require_spacing(live, plan["clearance_m"])
+        require_observations(gaps)
+        return rows, live
+
+    async def _ready(self, job, plan):
+        deadline = math.inf
+        while True:
+            try:
+                return self._read(job, plan)
+            except ObservationGap as gap:
+                deadline = await wait_for_observation(gap, deadline)
 
     async def _settle(self, job, plan, expected=None):
         anchor = expected
         start = None
         deadline = time.monotonic() + self.params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC
+        gap_deadline = math.inf
         while time.monotonic() < deadline:
-            rows, points = self._read(job, plan)
+            try:
+                rows, points = self._read(
+                    job, plan, attitude_hw=plan["attitude_hw"] if expected is None else None
+                )
+            except ObservationGap as gap:
+                start, anchor = None, expected
+                gap_deadline = await wait_for_observation(gap, min(deadline, gap_deadline))
+                continue
+            gap_deadline = math.inf
             tolerance = plan["transit_radius_m"] if job["state"] == "returning" else plan["radius_m"]
             if anchor is None:
                 anchor = {hw: points[hw] for hw in plan["target_drone_ids"]}
@@ -335,7 +407,8 @@ class SwarmReturnService:
         for hw, spot in plan["locations"].items():
             row = rows.get(hw, {})
             if (
-                row.get("global_position_valid") is not True
+                row.get("telemetry_available") is False
+                or row.get("global_position_valid") is not True
                 or row.get("last_control_command_id") != command["command_id"]
                 or row.get("is_armed") is not False
                 or row.get("landed_state") != 1
@@ -360,6 +433,7 @@ class SwarmReturnService:
         mission, ids = command["mission_type"], command["target_drone_ids"]
         deadline = time.monotonic() + self.params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC
         timeout = None
+        gap_deadline = math.inf
         while time.monotonic() < deadline:
             status, _ = await tracker.get_recovery_progress(command["command_id"])
             if not status:
@@ -391,15 +465,12 @@ class SwarmReturnService:
                     if self._confirm_pads(plan, command, status["submitted_at"]):
                         return
             else:
-                rows, live = self._read(job, plan, command=command)
-                if mission == Mission.PRECISION_MOVE.value:
-                    for hw in plan["target_drone_ids"]:
-                        transit = job["state"] == "returning"
-                        target = plan["leg_end"].get(hw, points[hw])
-                        start = plan["leg_start"][hw] if transit else points[hw]
-                        allowance = plan["transit_radius_m"] if transit else plan["radius_m"]
-                        if distance_to_leg(live[hw], start, target) > allowance:
-                            raise ValueError(f"H{hw} · left the reviewed approach")
+                try:
+                    rows, _ = self._read(job, plan, command=command, points=points)
+                except ObservationGap as gap:
+                    gap_deadline = await wait_for_observation(gap, min(deadline, gap_deadline))
+                    continue
+                gap_deadline = math.inf
                 if done and all(
                     rows[hw].get("last_control_command_id") == command["command_id"]
                     and mode_name(rows[hw]) == "HOLD"
@@ -413,18 +484,26 @@ class SwarmReturnService:
             await asyncio.sleep(POLL_SEC)
         raise ValueError("Command confirmation timed out")
 
+    @staticmethod
+    def _remaining(plan):
+        return plan["deadline"] - asyncio.get_running_loop().time()
+
     async def _issue(self, job, plan, mission, ids):
-        remaining = plan["deadline"] - time.monotonic()
+        rows, points = await self._ready(job, plan)
+        remaining = self._remaining(plan)
         if remaining <= 0:
             raise TimeoutError("Return time budget exhausted")
         if topology_revision(self.deps.load_swarm() or []) != plan["revision"]:
             raise ValueError("Formation revision changed")
-        rows, points = self._read(job, plan)
         moving = mission == Mission.PRECISION_MOVE
         landing = mission == Mission.LAND
         params = self.params
         extra = {}
         if moving:
+            travel = max(math.dist(points[hw], plan["leg_end"][hw]) for hw in ids) / plan["speed_m_s"]
+            available = motion_budget(plan, rows, params, remaining)
+            if available < travel + leg_overhead(params) + params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC:
+                raise TimeoutError("Return time budget insufficient for another leg and landing")
             hw = ids[0]
             target = plan["leg_end"][hw]
             if job["state"] == "approaching" and not clear_leg(
@@ -490,7 +569,7 @@ class SwarmReturnService:
         await self._issue(job, plan, Mission.HOLD, ids)
         self._update(job, aircraft_states=dict.fromkeys(ids, "holding"))
         rows = await self._settle(job, plan)
-        plan_route(plan, rows, self.params, plan["deadline"] - time.monotonic())
+        plan_route(plan, rows, self.params, motion_budget(plan, rows, self.params, self._remaining(plan)))
         self._update(job, leg_count=len(plan["legs"]), transfer_order=plan["transfer_order"])
         plan["leg_start"] = translated(plan["arrival"], plan["start"][leader])
         for index, offset in enumerate(plan["legs"], 1):
@@ -506,10 +585,9 @@ class SwarmReturnService:
             plan["leg_start"] = plan["leg_end"]
         # A nominally aligned pad can still be outside tolerance after Hold.
         # Recheck the complete transfer against actual waiting positions.
-        _, points = self._read(job, plan)
-        routes, _ = transfer_paths(
-            points, plan["locations"], self.params, plan["deadline"] - time.monotonic()
-        )
+        rows, points = await self._ready(job, plan)
+        available = motion_budget(plan, rows, self.params, self._remaining(plan))
+        routes, _ = transfer_paths(points, plan["locations"], self.params, available)
         plan["transfer_order"] = list(routes)
         self._update(
             job,
@@ -542,8 +620,8 @@ class SwarmReturnService:
 
     async def _run(self, job, plan):
         try:
-            plan["deadline"] = time.monotonic() + self.params.PRECISION_MOVE_MAX_TIMEOUT_SEC
-            async with asyncio.timeout(self.params.PRECISION_MOVE_MAX_TIMEOUT_SEC):
+            async with asyncio.timeout(plan["max_duration_sec"]) as operation:
+                plan["deadline"] = operation.when()
                 await self._execute(job, plan)
         except Exception as exc:
             logger.exception("Swarm Return step unconfirmed")

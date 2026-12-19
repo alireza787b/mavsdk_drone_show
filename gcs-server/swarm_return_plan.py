@@ -8,6 +8,7 @@ import json
 import math
 import time
 
+from command_timeout_policy import estimate_command_tracking_timeout_ms
 from swarm_return_scope import omitted_followers
 
 from src.enums import Mission
@@ -49,9 +50,31 @@ def pick_order(points, pads, clearance, radius):
     raise ValueError("Approach blocked by a waiting aircraft. Review the formation.")
 
 
+def motion_budget(plan, rows, params, remaining, *, before_hold=False):
+    """Keep the tracker allowance for descent and disarm out of the route budget."""
+    height = 0.0
+    for pad in plan["pads"]:
+        row = rows[pad["hw_id"]]
+        height = max(
+            height, row["position_alt"] - pad["altitude_msl_m"], row.get("relative_altitude_m") or 0.0
+        )
+    remaining -= (
+        estimate_command_tracking_timeout_ms(Mission.LAND, max_relative_altitude_m=height, params=params)
+        / 1000
+    )
+    if before_hold:
+        remaining -= estimate_command_tracking_timeout_ms(Mission.HOLD, params=params) / 1000
+        remaining -= params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC
+    if remaining <= 0:
+        raise ValueError("Return time budget cannot cover Hold and landing")
+    return remaining
+
+
 def leg_overhead(params):
-    """Estimate acceleration, braking, native settlement and observed Hold."""
-    return 2 * (
+    """Estimate each new action process, acceleration, braking and both dwells."""
+    # Each leg starts a separate native action. One SDK startup allowance
+    # covers the observed extra lifecycle cost without changing child timeouts.
+    return params.ACTION_MAVSDK_SERVER_START_TIMEOUT_SEC + 2 * (
         params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC
         + params.SWARM_RETURN_SPEED_M_S / params.PRECISION_MOVE_MAX_ACCELERATION_MPS2
         + params.PRECISION_MOVE_MAX_ACCELERATION_MPS2 / params.PRECISION_MOVE_MAX_JERK_MPS3
@@ -153,17 +176,43 @@ def fleet_snapshot(deps):
         return {str(k): dict(v) for k, v in deps.telemetry_data_all_drones.items()}
 
 
-def other_aircraft(rows, ids, origin, params):
+class ObservationGap(ValueError):
+    """Only a station observation gap can defer a decision. Never use stale positions."""
+
+    def __init__(self, hw, remaining):
+        super().__init__(f"H{hw} · flight data stale")
+        self.deadline = time.monotonic() + remaining
+
+
+def observation_gaps(rows, ids, params, *, attitude_hw=None):
+    """Age from the source clock, including the poller's unavailable placeholder."""
+    now = time.time() * 1000
+    gaps = {}
+    for hw in set(rows).union(ids):
+        row = rows.get(hw, {})
+        unavailable = not row or row.get("telemetry_available") is False
+        fields = ["global_position_timestamp_ms"]
+        if hw == attitude_hw and not unavailable:
+            fields.append("attitude_timestamp_ms")
+        ages = [(now - (row.get(field) or (now if unavailable else 0))) / 1000 for field in fields]
+        if not all(0 <= age < params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC for age in ages):
+            raise ValueError(f"H{hw} · flight data stale")
+        if unavailable or max(ages) > params.SMART_SWARM_SOURCE_MAX_AGE_SEC:
+            gaps[hw] = ObservationGap(hw, params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC - max(ages))
+    return gaps
+
+
+def require_observations(gaps):
+    if gaps:
+        raise min(gaps.values(), key=lambda gap: gap.deadline)
+
+
+def other_aircraft(rows, ids, origin, params, gaps):
     obstacles = {}
     for hw, row in rows.items():
-        if hw in ids:
+        if hw in ids or hw in gaps:
             continue
-        if (
-            row.get("global_position_valid") is not True
-            or not 0
-            <= time.time() * 1000 - (row.get("global_position_timestamp_ms") or 0)
-            <= params.SMART_SWARM_SOURCE_MAX_AGE_SEC * 1000
-        ):
+        if row.get("global_position_valid") is not True:
             raise ValueError(f"H{hw} · outside aircraft position unknown")
         if not speed(row) <= params.PRECISION_MOVE_SETTLE_SPEED_MPS:
             raise ValueError(f"H{hw} · outside aircraft moving")
@@ -293,7 +342,8 @@ async def build_plan(deps, ids):
         raise ValueError("Choose a level formation with one leader and a single offset frame")
     commands = await deps.get_command_tracker().get_active_commands()
     rows = fleet_snapshot(deps)
-    sessions = session_evidence(commands, ids, revision, members, rows)
+    attitude_hw = leader if followers[0]["frame"] == "body" else None
+    gaps = observation_gaps(rows, ids, params, attitude_hw=attitude_hw)
     moving_leader = any(
         c["mission_type"] == Mission.PRECISION_MOVE.value and leader in c["target_drones"] for c in commands
     )
@@ -311,6 +361,18 @@ async def build_plan(deps, ids):
     pads, owners, modes = {}, {}, {}
     for hw in ids:
         row = rows.get(hw, {})
+        if not row or row.get("telemetry_available") is False:
+            continue
+        if (
+            row.get("smart_swarm_active") is not True
+            or str(row.get("follow_mode")) != members[hw]["follow"]
+            or not row.get("last_control_command_id")
+            or mode_name(row)
+            not in ({"HOLD", "POSITION"} if hw == leader and not moving_leader else {"OFFBOARD"})
+        ):
+            raise ValueError(f"H{hw} · wait for stable formation flight and fresh control")
+        if hw in gaps:
+            continue
         ref = check_airborne(row, hw, (row.get("launch_reference") or {}).get("flight_id"), params)
         if (
             ref.get("source") != "GLOBAL_POSITION_INT"
@@ -324,20 +386,10 @@ async def build_plan(deps, ids):
             raise ValueError(f"H{hw} · launch record incomplete")
         if not (
             row["position_alt"] - ref["altitude_msl_m"] > params.PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M
-            and abs(row["position_alt"] - rows[leader]["position_alt"]) <= radius
+            and (leader in gaps or abs(row["position_alt"] - rows[leader]["position_alt"]) <= radius)
         ):
             raise ValueError(f"H{hw} · approach height not level or too low")
-        if (
-            row.get("smart_swarm_active") is not True
-            or str(row.get("follow_mode")) != members[hw]["follow"]
-            or not row.get("last_control_command_id")
-            or mode_name(row)
-            not in ({"HOLD", "POSITION"} if hw == leader and not moving_leader else {"OFFBOARD"})
-            or not math.isfinite(speed(row))
-            or not 0
-            <= time.time() * 1000 - (row.get("attitude_timestamp_ms") or 0)
-            <= params.SMART_SWARM_SOURCE_MAX_AGE_SEC * 1000
-        ):
+        if not math.isfinite(speed(row)):
             raise ValueError(f"H{hw} · wait for stable formation flight and fresh control")
         pads[hw] = {
             key: ref[key]
@@ -354,9 +406,11 @@ async def build_plan(deps, ids):
         pads[hw]["hw_id"] = hw
         owners[hw] = row["last_control_command_id"]
         modes[hw] = mode_name(row)
+    require_observations(gaps)
+    sessions = session_evidence(commands, ids, revision, members, rows)
     origin = (pads[leader]["latitude"], pads[leader]["longitude"])
     here = {hw: position(rows[hw], origin) for hw in ids}
-    outside = other_aircraft(rows, ids, origin, params)
+    outside = other_aircraft(rows, ids, origin, params, gaps)
     locations = {hw: horizontal_offset(p["latitude"], p["longitude"], *origin) for hw, p in pads.items()}
     require_spacing({**here, **outside}, clearance)
     require_spacing({**locations, **outside}, margin)
@@ -375,6 +429,7 @@ async def build_plan(deps, ids):
         clearance_m=clearance,
         speed_m_s=velocity,
         transit_radius_m=envelope,
+        max_duration_sec=params.SWARM_RETURN_MAX_DURATION_SEC,
     )
     # Review freezes intent, custody and exact destinations. GPS drift and the
     # distance needed to stop must never act as an implicit destination change.
@@ -385,11 +440,13 @@ async def build_plan(deps, ids):
         locations=locations,
         outside=outside,
         followers=followers,
+        attitude_hw=attitude_hw,
         leg_count=0,
         transfer_order=[],
     )
+    budget = motion_budget(plan, rows, params, plan["max_duration_sec"], before_hold=True)
     if all(speed(rows[hw]) <= params.PRECISION_MOVE_SETTLE_SPEED_MPS for hw in ids):
-        plan_route(plan, rows, params, params.PRECISION_MOVE_MAX_TIMEOUT_SEC)
+        plan_route(plan, rows, params, budget)
     return plan
 
 
@@ -399,13 +456,8 @@ def plan_route(plan, rows, params, budget):
     radius, envelope = plan["radius_m"], plan["transit_radius_m"]
     here = {hw: position(rows[hw], plan["origin"]) for hw in ids}
     for hw in ids:
-        if (
-            not abs(rows[hw]["position_alt"] - rows[leader]["position_alt"]) <= radius
-            or not 0
-            <= time.time() * 1000 - (rows[hw].get("attitude_timestamp_ms") or 0)
-            <= params.SMART_SWARM_SOURCE_MAX_AGE_SEC * 1000
-        ):
-            raise ValueError(f"H{hw} · approach height or attitude unconfirmed")
+        if not abs(rows[hw]["position_alt"] - rows[leader]["position_alt"]) <= radius:
+            raise ValueError(f"H{hw} · approach height unconfirmed")
     arrival = {leader: (0.0, 0.0)}
     for member in followers:
         hw = member["hw_id"]

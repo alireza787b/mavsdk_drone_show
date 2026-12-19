@@ -6996,6 +6996,37 @@
       "owner": "flight-runtime",
       "project_portable": true,
       "exclusive_minimum": 0
+    },
+    {
+      "name": "MDS_SWARM_RETURN_MAX_DURATION_SEC",
+      "params_attribute": "SWARM_RETURN_MAX_DURATION_SEC",
+      "title": "Maximum Swarm Return duration (s)",
+      "scope": "gcs",
+      "domain": "swarm_return",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
+      "value_type": "integer",
+      "default": 600,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "gcs",
+      "apply_action": "restart_gcs",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/features/smart-swarm.md",
+      "consumers": [
+        "src/params.py",
+        "gcs-server/swarm_return_service.py",
+        "gcs-server/swarm_return_plan.py",
+        "tools/validate_swarm_return_runtime.py"
+      ],
+      "notes": "Overall Hold, approach and native landing deadline for one coordinated return. Plan for available aircraft endurance. Individual command timeouts and the bounded fallback are separate.",
+      "owner": "flight-runtime",
+      "project_portable": true,
+      "exclusive_minimum": 0,
+      "maximum": 3600
     }
   ]
 }

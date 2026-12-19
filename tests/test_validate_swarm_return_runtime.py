@@ -14,7 +14,7 @@ class Client:
         self.posts.append((path, payload))
         if path.endswith("/preview"):
             return {"target_drone_ids": ["1", "2"], "destination": "original_launch_spots",
-                    "plan_id": "plan", "radius_m": 0.8,
+                    "plan_id": "plan", "radius_m": 0.8, "max_duration_sec": 600,
                     "pads": [{"hw_id": hw, "latitude": 47., "longitude": 8.} for hw in ["1", "2"]]}
         self.key = payload["idempotency_key"]
         if self.lost:
@@ -52,3 +52,13 @@ def test_real_runtime_is_refused_before_any_actuation(tmp_path):
     with pytest.raises(RuntimeError, match="Refusing SITL"):
         monitor_return(client, ["1", "2"], tmp_path)
     assert client.posts == []
+
+def test_default_observation_window_follows_reviewed_operation(monkeypatch, tmp_path):
+    import tools.validate_swarm_return_runtime as validator
+    from types import SimpleNamespace
+    ticks=iter([0., 605.])
+    monkeypatch.setattr(validator,"time",SimpleNamespace(monotonic=lambda:next(ticks),time=lambda:0.))
+    assert monitor_return(Client(),["1","2"],tmp_path)["passed"]
+    ticks=iter([0., 605.])
+    with pytest.raises(RuntimeError,match="deadline"):
+        monitor_return(Client(),["1","2"],tmp_path,timeout=360)
