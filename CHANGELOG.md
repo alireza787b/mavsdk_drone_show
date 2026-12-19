@@ -9,6 +9,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Pin Smart Wi-Fi Manager v2.3.0 for managed connectivity, including reviewed
+  configuration binding, NetworkManager connection rollback and the corrected
+  dashboard-only/source-build installation paths. Keep installed profiles and
+  explicit per-node version choices.
+
 - Review older GCS environment exports through their current owners: portable
   station preferences in Project preset, installation settings on the station.
   Show fields belonging elsewhere without silently applying or discarding them.
