@@ -82,7 +82,7 @@ telemetry, heartbeats, command tracking, and other in-memory operational state
 stay coherent during live SITL runs. Backend auto-reload is only for backend
 code editing; the SITL guide covers that advanced mode.
 
-For the stock official SITL package, Mission Config starts from the tracked Azadi Stadium demo origin in `data/origin.sitl.default.json`. If you later set a different origin in the dashboard or via the API, MDS writes a local runtime override to `data/origin.json` on that server. Remove that local file when you want the stock Azadi default to apply again.
+Fresh managed SITL starts with the packaged Azadi Stadium demo origin. Mission Config saves the project origin in its external project database; the active station origin is saved separately in the mode-specific station database. Change either through its Mission Config editor. Project backups carry the project origin, while a private station backup also preserves the station override. See the **[Origin guide](docs/features/origin-system.md)** for these workflows and older file-backed installations.
 
 Dashboard project saves use station storage. Software acquisition uses read access to the selected repository. The former automatic Git publication option is retired.
 

@@ -99,21 +99,21 @@ The importer accepts a Skybrush ZIP with one `Drone <slot>.csv` per position, in
 
 ## Origin Behavior in Stock SITL
 
-The official stock SITL package ships with one tracked demo default origin:
+Fresh managed SITL uses the packaged **Azadi Stadium** demo baseline, so the
+first show has a launch reference without a manual API request.
 
-- `data/origin.sitl.default.json`
-- current location: **Azadi Stadium**
+Mission Config keeps two deliberate save targets:
 
-Fresh SITL uses that file only as a fallback seed so first-time testers get a consistent launch-reference baseline without a manual `PUT /api/v1/origin`.
+- **Project origin** travels with the project and its backup ZIP.
+- **Active station origin** belongs to this installation and runtime mode. The
+  station origin API saves its override in the external active SQLite database.
+  A private station backup preserves that override too.
 
-Important distinction:
-
-- `data/origin.sitl.default.json` is the tracked stock demo default
-- `data/origin.json` is the local runtime override created after an operator changes origin from the dashboard or API
-- the runtime override is intentionally untracked and takes precedence over the packaged SITL default on that machine
-- if you want to return that server to the stock Azadi baseline, remove the local `data/origin.json` runtime override
-
-So the stock demo comes up consistent out of the box, but operators can still change origin later without editing the repository.
+Use the corresponding Mission Config editor to review and save a new origin.
+The packaged `data/origin.sitl.default.json` supplies the SITL fallback when the
+station has no explicit override. Older file-backed installations use
+`data/origin.json` for that override; deleting it is a legacy-file operation,
+not a reset of a managed database. See [Origin workflows and storage](origin-system.md).
 
 ## Control Modes
 
