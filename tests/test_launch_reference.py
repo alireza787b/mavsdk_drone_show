@@ -218,6 +218,89 @@ def test_uninterrupted_launch_supported_without_optional_flight_information(flig
     assert flight.reference() is None
 
 
+@pytest.mark.parametrize('early_lift', [0, 101000000])
+def test_incomplete_takeoff_event_preserves_observed_transition(flight, early_lift):
+    flight.ground()
+    flight.liftoff(state=3)
+    flight.proof(takeoff=early_lift)
+    assert flight.reference() is None
+    flight.clock[0] += 400
+    flight.position(vz=-80)
+    flight.send('EXTENDED_SYS_STATE', landed_state=2)
+    assert flight.fc.launch_observer.write is not None
+    flight.fc.launch_observer.write.result(timeout=2)
+    original = flight.reference()
+    assert original['source_time_boot_ms'] == 101200
+    flight.proof(takeoff=early_lift)
+    assert flight.reference() == original
+    request = flight.fc.mav.mav.command_long_send
+    request.assert_called_once_with(17, 1, 512, 0, 264, 0, 0, 0, 0, 0, 0)
+    flight.clock[0] += 600
+    flight.position(vz=-80)
+    flight.send('EXTENDED_SYS_STATE', landed_state=2)
+    assert request.call_count == 2
+    request.assert_called_with(17, 1, 512, 0, 264, 0, 0, 0, 0, 0, 0)
+    assert flight.reference() == original
+    flight.proof(takeoff=101750000)
+    for _ in range(2):
+        flight.clock[0] += 500
+        flight.heartbeat(armed=True)
+        flight.position(vz=-80)
+    assert request.call_count == 2
+    assert flight.reference() == original
+    flight.clock[0] += 6000
+    restarted = Flight(flight.clock)
+    restarted.liftoff()
+    restarted.proof(takeoff=101750000)
+    assert restarted.reference() == original
+    restarted.proof(takeoff=0)
+    assert restarted.reference() is None
+
+
+@pytest.mark.parametrize('captured', [False, True])
+@pytest.mark.parametrize('lift', [0, 101550000])
+def test_changed_arm_cannot_complete_a_local_launch(flight, captured, lift):
+    flight.ground()
+    flight.liftoff(state=3)
+    flight.proof(takeoff=0)
+    flight.clock[0] += 400
+    flight.position(vz=-80)
+    if captured:
+        flight.send('EXTENDED_SYS_STATE', landed_state=2)
+    flight.proof(arm=101400000, takeoff=lift)
+    assert flight.reference() is None
+    flight.send('EXTENDED_SYS_STATE', landed_state=2)
+    flight.proof()
+    assert flight.reference() is None
+
+
+@pytest.mark.parametrize('arm', [101100000, 101300000, 101900000])
+def test_first_delayed_incomplete_reply_must_match_observed_arm_interval(flight, arm):
+    flight.ground()
+    flight.heartbeat(armed=False)
+    flight.liftoff(state=3)
+    flight.clock[0] += 400
+    flight.position(vz=-80)
+    flight.send('EXTENDED_SYS_STATE', landed_state=2)
+    flight.fc.launch_observer.write.result(timeout=2)
+    original = flight.reference()
+    assert original
+    flight.proof(arm=arm, takeoff=0)
+    assert flight.reference() == (original if arm == 101300000 else None)
+
+
+def test_incomplete_event_from_before_transition_cannot_preserve_candidate(flight):
+    flight.ground()
+    flight.liftoff(state=3)
+    flight.send('FLIGHT_INFORMATION', time_boot_ms=101450, arming_time_utc=101300000,
+                takeoff_time_utc=0, flight_uuid=0)
+    flight.clock[0] += 400
+    flight.position(vz=-80)
+    flight.send('EXTENDED_SYS_STATE', landed_state=2)
+    flight.proof()
+    assert flight.reference() is None
+
+
 def test_bad_fix_just_before_liftoff_invalidates_previous_stable_candidate(flight):
     flight.ground()
     flight.send('GPS_RAW_INT', fix_type=2, eph=40, epv=50)

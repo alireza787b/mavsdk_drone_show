@@ -16,6 +16,9 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
   control; preserve pilot overrides, uncertain delivery and restart interruption.
   Rename the existing staggered action Sequential RTL without changing its API.
   Store advanced return speed, clearance and pad radius in the project preset.
+  Keep a fresh locally observed launch through an early incomplete PX4 flight
+  information reply; continue bounded-rate proof requests while retaining strict
+  arming, source and restart-continuity checks.
   Check bounded clockwise/counterclockwise own-pad approaches when a rotated
   formation's direct path crosses a waiting aircraft. Keep the same clearance.
 - Allocate simulator addresses within their selected Docker network; unrelated

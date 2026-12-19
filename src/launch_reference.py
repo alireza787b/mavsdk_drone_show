@@ -113,6 +113,8 @@ class LaunchObserver:
         self.verified = False
         self.heartbeat = self.landed = self.position = self.gps = self.home_at = -math.inf
         self.armed = self.state = self.home = self.anchor = None
+        self.last_disarmed_boot_ms = 0
+        self.first_armed_boot_ms = self.pending_arm = None
         self.ground = deque()
         self.next_request = 0
 
@@ -126,6 +128,7 @@ class LaunchObserver:
 
     def _expire(self):
         self.published = self.saved = self.write = self.transition = None
+        self.pending_arm = None
         self.verified = False
         self.next_request = 0
 
@@ -144,6 +147,8 @@ class LaunchObserver:
                 self.anchor = None
             self.heartbeat, self.armed = now, config.is_armed
             if not self.armed:
+                self.last_disarmed_boot_ms = self.boot_ms or 0
+                self.first_armed_boot_ms = None
                 self._expire()
         elif kind == 'EXTENDED_SYS_STATE':
             if self.state == 1 and config.landed_state in (2, 3) and self.ground:
@@ -181,14 +186,14 @@ class LaunchObserver:
             return
         if kind == 'FLIGHT_INFORMATION':
             self._confirm(msg, source, now)
-        elif (kind == 'EXTENDED_SYS_STATE' and self.state in (2, 3) and self.transition
+        elif (kind == 'EXTENDED_SYS_STATE' and self.state in (2, 3) and self.transition and not self.verified
               and self.boot_ms > self.transition[0]):
             # Two native airborne reports across advancing FC samples can attest
             # uninterrupted liftoff, never a recovered flight without its native ID.
             self._capture(self.ground[-1], source, now, self.boot_ms, event=None)
         if self.verified:
             self.published = self.saved['reference'], deadline, self.write
-        elif now >= self.next_request and (self.transition or self.saved):
+        if now >= self.next_request and (self.transition or (self.saved and not self.verified)):
             self.next_request = now + Params.SMART_SWARM_CAPTURE_STABLE_SEC
             try:
                 mav.mav.command_long_send(*source, mavutil.mavlink.MAV_CMD_REQUEST_MESSAGE, 0,
@@ -209,6 +214,8 @@ class LaunchObserver:
         if boot == self.boot_ms:
             return
         self.boot_ms = boot
+        if self.armed and self.first_armed_boot_ms is None:
+            self.first_armed_boot_ms = boot
         fix = _coordinate(msg.lat, msg.lon, msg.alt, config.global_position_timestamp_ms)
         if not fix:
             self.disconnect()
@@ -254,8 +261,22 @@ class LaunchObserver:
         boot, arm, lift, counter = (getattr(msg, key, None) for key in
             ('time_boot_ms', 'arming_time_utc', 'takeoff_time_utc', 'flight_uuid'))
         if (not all(type(v) is int for v in (boot, arm, lift, counter))
-                or not 0 < arm <= lift < (boot + 1) * 1000 or counter < 0
+                or not 0 < arm < (boot + 1) * 1000 or not 0 <= lift < (boot + 1) * 1000 or counter < 0
                 or abs(boot - self.boot_ms) > POSITION_AGE * 1000):
+            self._expire()
+            return
+        if self.transition:
+            # Bracket arming with FC position clocks on either side of the heartbeat change.
+            if (boot < self.transition[0]
+                    or not self.last_disarmed_boot_ms * 1000 <= arm < ((self.first_armed_boot_ms or boot) + 1) * 1000
+                    or self.pending_arm not in (None, arm)):
+                self._expire()
+                return
+            # TAKEOFF can precede the current arm's takeoff timestamp in vehicle_status.
+            if lift < arm:
+                self.pending_arm = arm
+                return
+        elif lift < arm:
             self._expire()
             return
         event = dict(system_id=source[0], component_id=source[1], arm=arm, lift=lift, counter=counter)
@@ -264,6 +285,7 @@ class LaunchObserver:
                 # A late native confirmation can strengthen only the same ground fix.
                 if 0 < lift / 1000 - self.saved['reference']['source_time_boot_ms'] <= MAX_GAP * 1000:
                     self.saved = dict(self.saved, event=event)
+                    self.transition = None
                     self.write = self.writer.submit(_save, self.directory, self.path, self.saved)
                     return
             if (self.saved['event'] != event or boot < self.saved['boot_ms']
@@ -288,5 +310,7 @@ class LaunchObserver:
         self.saved = dict(owner=self.owner, event=event, monotonic=now, boot_ms=boot, reference=reference)
         self.write = self.writer.submit(_save, self.directory, self.path, self.saved)
         self.ground.clear()
-        self.anchor = self.transition = None
+        self.anchor = None
+        if event is not None:
+            self.transition = None
         self.verified = True
