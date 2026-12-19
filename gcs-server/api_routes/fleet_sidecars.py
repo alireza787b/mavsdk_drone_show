@@ -974,7 +974,7 @@ def _smart_wifi_canonical_payload(config: dict[str, Any]) -> dict[str, Any]:
     return {
         "version": int(config.get("version") or 1),
         "mode": _normalize_sidecar_mode(config.get("mode"), default="fleet-merge", sidecar="smart-wifi-manager"),
-        "interface": str(config.get("interface") or ""),
+        "interface": "",  # Native portable hashes exclude the board-local adapter.
         "scan_interval_sec": int(config.get("scan_interval_sec") or 0),
         "signal_switch_threshold": int(config.get("signal_switch_threshold") or 0),
         "connect_timeout_sec": int(config.get("connect_timeout_sec") or 0),

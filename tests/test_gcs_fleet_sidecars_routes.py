@@ -680,3 +680,16 @@ def test_shared_wifi_edits_remove_previous_and_imported_adapter_settings():
         assert "interface" not in result
         assert result["profiles"][0]["ssid"] == "Field"
     assert previous["interface"] == "wlan-previous"
+
+
+@pytest.mark.parametrize("adapter", ["", "wlan0", "mac:00:11:22:33:44:55"])
+def test_legacy_wifi_baseline_hash_excludes_board_adapter_but_keeps_networks(adapter):
+    baseline = {"mode": "fleet-merge", "profiles": [{"id": "field", "ssid": "Field"}]}
+    legacy = {**baseline, "interface": adapter}
+    assert fleet_sidecars._sanitized_hash("smart-wifi-manager", legacy) == (
+        fleet_sidecars._sanitized_hash("smart-wifi-manager", baseline)
+    )
+    changed = {**legacy, "profiles": [{"id": "field", "ssid": "Other"}]}
+    assert fleet_sidecars._sanitized_hash("smart-wifi-manager", changed) != (
+        fleet_sidecars._sanitized_hash("smart-wifi-manager", baseline)
+    )
