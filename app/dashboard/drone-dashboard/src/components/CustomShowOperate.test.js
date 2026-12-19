@@ -5,7 +5,7 @@ import useGcsResourcePolling from '../hooks/useGcsResourcePolling';
 import { sendDroneCommand } from '../services/droneApiService';
 
 jest.mock('../hooks/useGcsResourcePolling');
-jest.mock('./SequentialReturnControl', () => props => <div data-testid="managed-return" data-targets={props.targetIds.join(',')} data-names={JSON.stringify(props.targetNames)}>Managed Return</div>);
+jest.mock('./SequentialReturnControl', () => props => <div data-testid="managed-return" data-targets={props.targetIds.join(',')} data-names={JSON.stringify(props.targetNames)}>Sequential RTL</div>);
 jest.mock('../contexts/CommandActivityContext', () => ({ useCommandActivity: () => ({ commandLifecycleCallbacks: {} }) }));
 jest.mock('../services/droneApiService', () => ({ ...jest.requireActual('../services/droneApiService'), sendDroneCommand: jest.fn() }));
 jest.mock('../utilities/commandLifecycleFeedback', () => ({ trackCommandReceipt: jest.fn() }));

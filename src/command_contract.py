@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.enums import Mission, resolve_executable_mission
+from src.swarm_return_guard import ReturnGuard
 from src.smart_swarm_contract import SmartSwarmSession
 from src.software_approval import SoftwareApproval
 from src.swarm_trajectory_contract import SwarmTrajectoryPackage
@@ -119,6 +120,7 @@ class GroundTestSafetyAcknowledgement(BaseModel):
 class PrecisionMoveFrame(str, Enum):
     BODY = "body"
     NED = "ned"
+    LAUNCH = "launch"
 
 
 class PrecisionMoveYawMode(str, Enum):
@@ -160,7 +162,7 @@ class PrecisionMoveYaw(BaseModel):
 
 
 class PrecisionMoveRequest(BaseModel):
-    """Relative local move request executed from the drone's current local state."""
+    """Relative local move or guarded launch approach resolved on the aircraft."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -213,7 +215,7 @@ class PrecisionMoveRequest(BaseModel):
     @field_validator("translation_m", mode="before")
     @classmethod
     def _validate_translation_payload(cls, value: Any) -> Dict[str, float]:
-        if not isinstance(value, dict) or not value:
+        if not isinstance(value, dict):
             raise ValueError("translation_m must be a non-empty object")
 
         normalized: Dict[str, float] = {}
@@ -230,6 +232,12 @@ class PrecisionMoveRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_shape(self) -> "PrecisionMoveRequest":
+        if self.frame == PrecisionMoveFrame.LAUNCH:
+            if self.translation_m or self.yaw.mode != PrecisionMoveYawMode.HOLD_CURRENT:
+                raise ValueError("Launch approach uses the reviewed aircraft target and fixed yaw")
+            return self
+        if not self.translation_m:
+            raise ValueError("translation_m must be a non-empty object")
         allowed_keys = (
             {"forward", "right", "up"}
             if self.frame == PrecisionMoveFrame.BODY
@@ -312,6 +320,7 @@ class CommandPayloadRequest(BaseModel):
         None,
         description="Standalone Takeoff coordination; GCS defaults groups to coordinated execution",
     )
+    swarm_return_guards: Optional[Dict[str, ReturnGuard]] = Field(None, min_length=1, max_length=4)
     expected_control_command_id: Optional[str] = Field(
         None, min_length=1, max_length=200,
         description="Conditional HOLD recovery: reject if this operation no longer owns native takeoff",
@@ -368,6 +377,18 @@ class CommandPayloadRequest(BaseModel):
             raise ValueError("accept_swarm_readiness_advisories is only valid for SMART_SWARM")
         if self.takeoff_mode is not None and self.mission_type != Mission.TAKE_OFF.value:
             raise ValueError("takeoff_mode is only valid for TAKE_OFF")
+        launch = self.precision_move is not None and self.precision_move.frame == PrecisionMoveFrame.LAUNCH
+        if launch and self.swarm_return_guards is None:
+            raise ValueError("Launch approach requires reviewed flight and command identity")
+        if self.swarm_return_guards is not None and (
+            self.trigger_time or self.expected_control_command_id is not None
+            or (not launch and self.mission_type not in {Mission.HOLD.value, Mission.LAND.value, Mission.RETURN_RTL.value})
+            or any((g.initial_hold and self.mission_type != Mission.HOLD.value)
+                   or g.fallback != (self.mission_type == Mission.RETURN_RTL.value)
+                   or (not launch and (g.launch_north_m or g.launch_east_m))
+                   for g in self.swarm_return_guards.values())
+        ):
+            raise ValueError("Invalid guarded Swarm Return action")
         if self.expected_control_command_id is not None:
             if self.mission_type != Mission.HOLD.value:
                 raise ValueError("expected_control_command_id is only valid for HOLD")
@@ -454,6 +475,10 @@ class DroneCommandRequest(CommandPayloadRequest):
         the command must also carry the exact command and target identities
         that scope it; partial v2 envelopes fail closed.
         """
+        if self.swarm_return_guards is not None and (
+            self.target_hw_id not in self.swarm_return_guards or not self.command_id
+        ):
+            raise ValueError("Missing aircraft or command identity for Swarm Return")
         if self.command_report_capability is None:
             return self
         if self.command_id is None or not str(self.command_id).strip():
@@ -560,6 +585,8 @@ class SubmitCommandRequest(CommandPayloadRequest):
 
     @model_validator(mode="after")
     def _validate_target_selection(self) -> "SubmitCommandRequest":
+        if self.swarm_return_guards is not None and set(self.target_drone_ids or []) != set(self.swarm_return_guards):
+            raise ValueError("Swarm Return guards must match exact recipients")
         if self.target_drone_ids is not None and self.target_scope is not None:
             raise ValueError("Use target_drone_ids or target_scope, not both")
         if self.target_drone_ids is None and self.target_scope != "all":

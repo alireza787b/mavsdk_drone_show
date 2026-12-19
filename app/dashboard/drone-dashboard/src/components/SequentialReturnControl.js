@@ -51,7 +51,7 @@ const LABELS = {
 const RTL_LABELS = { landed: 'Landed', completed: 'Return complete', in_progress: 'Return in progress', sent: 'Return sent', unconfirmed: 'Check aircraft' };
 
 export default function SequentialReturnControl({ targetIds, targetNames, compact = false,
-  contextKey = '', validateReview = null, buttonLabel = 'Managed Return', disabled = false, onReviewImmediateReturn = null }) {
+  contextKey = '', validateReview = null, buttonLabel = 'Sequential RTL', disabled = false, onReviewImmediateReturn = null }) {
   const [delay, setDelay] = useState(10);
   const [confirmation, setConfirmation] = useState(null);
   const [job, setJob] = useState(null);
@@ -229,7 +229,7 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
           disabled={busy || (!unconfirmed && (disabled || active || targetIds.length === 0 || !validDelay))}
           onClick={() => unconfirmed ? recover() : setConfirmation({ targetIds: [...targetIds], targetNames: [...targetNames], delay: Number(delay), contextKey })}>
           <FaHome aria-hidden="true" />
-          {unconfirmed ? 'Check return' : compact ? buttonLabel : <span className="swarm-runtime-action__copy"><strong>Managed Return</strong>
+          {unconfirmed ? 'Check return' : compact ? buttonLabel : <span className="swarm-runtime-action__copy"><strong>Sequential RTL</strong>
             <small>RTL in the displayed order, {delay || '—'} s apart</small></span>}
         </button>
       </div>
@@ -282,7 +282,7 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
       )}
       {pollError && <p role="alert">Return status unavailable. Pending commands may continue on the GCS.</p>}
       {error && <p role="alert">{error}</p>}
-      <ConfirmDialog appearance="console" open={Boolean(confirmation)} title="Managed Return" confirmLabel="Start return"
+      <ConfirmDialog appearance="console" open={Boolean(confirmation)} title="Sequential RTL" confirmLabel="Start return"
         confirmDisabled={!confirmation || !Number.isFinite(confirmation.delay) || confirmation.delay < 1 || confirmation.delay > 300}
         onCancel={() => setConfirmation(null)} onConfirm={start} busy={busy}
         message={confirmation ? (
@@ -300,7 +300,8 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
               const timing = index === 0 ? 'first' : `+${index * confirmation.delay} s`;
               return <li key={confirmation.targetIds[index]}><span>{name} · {timing}</span></li>;
             })}</ol>
-            <p className="swarm-return-note" title="Each aircraft uses its own PX4 home and return-height settings. The interval separates RTL starts, not completed landings; this is not collision avoidance.">PX4 home/height · timed starts, not landing order</p>
+            <p className="swarm-return-note"><strong>PX4 return destinations</strong> · Home, rally or mission landing</p>
+            <p className="swarm-return-note">Staggered individual returns. Paths may cross.</p>
             {(!Number.isFinite(confirmation.delay) || confirmation.delay < 1 || confirmation.delay > 300) && <p role="alert">Use an interval from 1 to 300 s.</p>}
           </div>
         ) : ''} />

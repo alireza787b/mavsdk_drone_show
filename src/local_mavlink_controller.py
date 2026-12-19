@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from pymavlink import mavutil
 
+from src.launch_reference import LaunchObserver, gps_accuracy_m
 from src.px4_arming_report import Px4ArmingObserver
 from src.attitude_math import body_rates_to_heading_rate_deg_s
 from src.px4_flight_modes import (
@@ -48,6 +49,7 @@ class LocalMavlinkController:
         self.debug_enabled = debug_enabled
         self.drone_config = drone_config
         self._initialize_source_binding()
+        self.launch_observer = drone_config.launch_observer = LaunchObserver.installed(drone_config)
         self.arming_observer = Px4ArmingObserver(drone_config.hw_id, on_disconnect=self._clear_navigation_origin)
         drone_config.px4_arming_observer = self.arming_observer
         self.home_position_logged = False
@@ -57,7 +59,7 @@ class LocalMavlinkController:
         self.message_filter = [
             'GLOBAL_POSITION_INT', 'HOME_POSITION', 'BATTERY_STATUS', 'GPS_GLOBAL_ORIGIN',
             'ATTITUDE', 'HEARTBEAT', 'GPS_RAW_INT', 'SYS_STATUS', 'LOCAL_POSITION_NED',
-            'STATUSTEXT', 'EXTENDED_SYS_STATE', 'FILE_TRANSFER_PROTOCOL',
+            'STATUSTEXT', 'EXTENDED_SYS_STATE', 'FLIGHT_INFORMATION', 'FILE_TRANSFER_PROTOCOL',
             'UNKNOWN_397', 'UNKNOWN_410', 'UNKNOWN_411', 'UNKNOWN_413',
             'COMPONENT_METADATA', 'EVENT', 'CURRENT_EVENT_SEQUENCE', 'RESPONSE_EVENT_ERROR'
         ]
@@ -191,6 +193,8 @@ class LocalMavlinkController:
 
     def _clear_navigation_origin(self):
         self.drone_config.gps_global_origin = None
+        if self.launch_observer is not None:
+            self.launch_observer.disconnect()
 
     def log_debug(self, message):
         """Logs a debug message if debugging is enabled."""
@@ -262,6 +266,7 @@ class LocalMavlinkController:
         Process incoming Mavlink messages based on their type and update the drone_config object.
         """
         msg_type = msg.get_type()
+        launch = getattr(self, 'launch_observer', None)
 
         # A routed MAVLink network can carry HEARTBEATs from QGC, companion
         # computers, and other components. Only a flight-controller heartbeat
@@ -272,6 +277,8 @@ class LocalMavlinkController:
                 observer = getattr(self, 'arming_observer', None)
                 if observer is not None:
                     observer.heartbeat(self.drone_config.custom_mode, self.drone_config.is_armed)
+                if launch is not None:
+                    launch.observe(msg, self.drone_config, self._autopilot_source, self.mav)
                 return True
             return False
 
@@ -317,9 +324,11 @@ class LocalMavlinkController:
             self.process_extended_sys_state(msg)
             if observer is not None:
                 observer.landed(self.drone_config.landed_state == 1)
-        else:
+        elif msg_type != 'FLIGHT_INFORMATION':
             self.log_debug(f"Received unhandled message type: {msg.get_type()}")
             return False
+        if launch is not None:
+            launch.observe(msg, self.drone_config, self._autopilot_source, self.mav)
         return True
 
     @staticmethod
@@ -776,6 +785,8 @@ class LocalMavlinkController:
         raw_altitude_mm = getattr(msg, 'alt', None)
         if raw_altitude_mm is not None and raw_altitude_mm not in (2147483647, -2147483648):
             self.drone_config.gps_raw_altitude_m = raw_altitude_mm / 1E3
+        self.drone_config.horizontal_accuracy_m = gps_accuracy_m(msg, 'h_acc')
+        self.drone_config.vertical_accuracy_m = gps_accuracy_m(msg, 'v_acc')
         self.drone_config.gps_raw_timestamp_ms = self._now_ms()
 
         self.log_debug(f"Updated GPS - HDOP: {self.drone_config.hdop}, VDOP: {self.drone_config.vdop}, Fix: {self.drone_config.gps_fix_type}, Sats: {self.drone_config.satellites_visible}, Raw Alt MSL: {getattr(self.drone_config, 'gps_raw_altitude_m', None)}")
@@ -999,6 +1010,9 @@ class LocalMavlinkController:
             thread = getattr(self, 'telemetry_thread', None)
             if thread is not None and thread.ident is not None and thread is not threading.current_thread():
                 thread.join()
+            launch = getattr(self, 'launch_observer', None)
+            if launch is not None:
+                launch.writer.shutdown()
             connection = getattr(self, 'mav', None)
             if connection is not None:
                 connection.close()

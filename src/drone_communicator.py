@@ -956,7 +956,13 @@ class DroneCommunicator:
             vdop=getattr(self.drone_config, "vdop", None),
         )
 
+        launch = getattr(self.drone_config, "launch_observer", None)
         self.drone_state = {
+            "launch_reference": launch.snapshot() if launch is not None else None,
+            "last_control_command_id": getattr(self.drone_config, "last_control_command_id", None),
+            "attitude_timestamp_ms": safe_int(getattr(self.drone_config, "attitude_timestamp_ms", 0)),
+            "horizontal_accuracy_m": getattr(self.drone_config, "horizontal_accuracy_m", None),
+            "vertical_accuracy_m": getattr(self.drone_config, "vertical_accuracy_m", None),
             "hw_id": safe_int(self.drone_config.hw_id),  # Hardware ID of the drone
             "pos_id": safe_int(self.drone_config.pos_id),  # Position ID
             "detected_pos_id": safe_int(self.drone_config.detected_pos_id),  # Auto Detected Position ID

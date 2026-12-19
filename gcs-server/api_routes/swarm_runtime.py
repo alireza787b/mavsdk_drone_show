@@ -8,6 +8,7 @@ from smart_swarm_service import build_preview, start_cluster, resolve_start_scop
 from swarm_height_advisory import apply_formation_evidence
 from swarm_recovery_service import apply_session_recovery
 from sequential_return_service import SequentialReturnRequest
+from swarm_return_service import SwarmReturnPreview, SwarmReturnRequest
 from swarm_start_readiness import read_start_admissions, read_reference_admissions
 
 
@@ -47,6 +48,28 @@ def create_swarm_runtime_router(deps):
     @router.post("/api/v1/swarm/runtime/start", status_code=202)
     async def start(request: SwarmStartRequest):
         return await start_cluster(deps, request)
+
+    @router.post("/api/v1/swarm/runtime/swarm-return/preview")
+    async def preview_swarm_return(request: SwarmReturnPreview):
+        return await deps.swarm_return_service.preview(request.target_drone_ids)
+
+    @router.post("/api/v1/swarm/runtime/swarm-return", status_code=202)
+    async def start_swarm_return(request: SwarmReturnRequest):
+        return await deps.swarm_return_service.start(request)
+
+    @router.get("/api/v1/swarm/runtime/swarm-return")
+    async def latest_swarm_return(idempotency_key: str | None = Query(default=None, min_length=1, max_length=200)):
+        service = deps.swarm_return_service
+        return await service.observe(service.lookup(idempotency_key) if idempotency_key else service.latest())
+
+    @router.get("/api/v1/swarm/runtime/swarm-return/{return_id}")
+    async def swarm_return_status(return_id: str):
+        service = deps.swarm_return_service
+        return await service.observe(service.get(return_id))
+
+    @router.post("/api/v1/swarm/runtime/swarm-return/{return_id}/cancel")
+    async def cancel_swarm_return(return_id: str):
+        return await deps.swarm_return_service.cancel(return_id)
 
     @router.get("/api/v1/swarm/runtime/sequential-return")
     async def latest_return(idempotency_key: str | None = Query(default=None, min_length=1, max_length=200)):

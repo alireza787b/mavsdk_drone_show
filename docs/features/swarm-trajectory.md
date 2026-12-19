@@ -127,12 +127,12 @@ telemetry polling or legend changes do not steal the current view.
 |---------|--------|
 | **Hold** | Ends the current route and requests Hold. Resume is not enabled yet. |
 | **Immediate Return** | Hands control to each aircraft's native PX4 RTL. |
-| **Other actions → Managed Return** | Confirms Hold, then dispatches RTL sequentially; default interval 10 seconds. |
+| **Other actions → Sequential RTL** | Confirms Hold, then dispatches RTL sequentially; default interval 10 seconds. |
 
-Managed Return is a timed dispatch sequence, not collision avoidance. RTL paths
+Sequential RTL is a timed dispatch sequence, not collision avoidance. RTL paths
 may overlap; a delay is not a guarantee that the previous aircraft has landed.
 Overview's general **Return** is immediate native PX4 RTL for Overview's selected
-aircraft, not this mission's Managed Return queue.
+aircraft, not this mission's Sequential RTL queue.
 
 ![Immediate Return confirmation](../assets/swarm-trajectory/07-return-review.png)
 

@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 283
+candidate_count: 288
 candidates:
 - callable: false
   classification:
@@ -5296,6 +5296,88 @@ candidates:
     - mission_state
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
+    - coordinated return operation is dashboard-scoped until a reviewed read contract exists
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.swarm.runtime.swarm.return
+  parameters:
+  - description: ''
+    in: query
+    name: idempotency_key
+    required: false
+    schema:
+      anyOf:
+      - maxLength: 200
+        minLength: 1
+        type: string
+      - type: 'null'
+      title: Idempotency Key
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: latest_swarm_return_api_v1_swarm_runtime_swarm_return_get
+    path: /api/v1/swarm/runtime/swarm-return
+    summary: Latest Swarm Return
+    tags:
+    - Smart Swarm
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - mission_state
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - coordinated return operation is dashboard-scoped until a reviewed read contract exists
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.swarm.runtime.swarm.return.by.return.id
+  parameters:
+  - description: ''
+    in: path
+    name: return_id
+    required: true
+    schema:
+      title: Return Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: swarm_return_status_api_v1_swarm_runtime_swarm_return__return_id__get
+    path: /api/v1/swarm/runtime/swarm-return/{return_id}
+    summary: Swarm Return Status
+    tags:
+    - Smart Swarm
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - mission_state
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
     - keyword:download
     - stream/download/binary artifact route
   has_request_body: false
@@ -10025,6 +10107,111 @@ candidates:
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
     - non_get_method
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.post.api.v1.swarm.runtime.swarm.return
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: start_swarm_return_api_v1_swarm_runtime_swarm_return_post
+    path: /api/v1/swarm/runtime/swarm-return
+    summary: Start Swarm Return
+    tags:
+    - Smart Swarm
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - mission_state
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.swarm.runtime.swarm.return.by.return.id.cancel
+  parameters:
+  - description: ''
+    in: path
+    name: return_id
+    required: true
+    schema:
+      title: Return Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: cancel_swarm_return_api_v1_swarm_runtime_swarm_return__return_id__cancel_post
+    path: /api/v1/swarm/runtime/swarm-return/{return_id}/cancel
+    summary: Cancel Swarm Return
+    tags:
+    - Smart Swarm
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - mission_state
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.post.api.v1.swarm.runtime.swarm.return.preview
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: preview_swarm_return_api_v1_swarm_runtime_swarm_return_preview_post
+    path: /api/v1/swarm/runtime/swarm-return/preview
+    summary: Preview Swarm Return
+    tags:
+    - Smart Swarm
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - mission_state
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
   has_request_body: false
   id: candidate.gcs.post.api.v1.swarm.trajectories.clear
   parameters: []
@@ -11508,7 +11695,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: b48fd7f9d70dbe1d4ef4c7cc88df4d0bf50b7ba3c8c551700877aae353332592
+  openapi_sha256: bee7da5bcb22831fac4471bd732d4a08ab935b709a5c55a9668d8eefc3a68ebd
   title: GCS Server API
   version: '5.5'
 summary:

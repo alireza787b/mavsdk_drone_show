@@ -64,15 +64,15 @@ an offline aircraft. Late results remain attached to the original command and
 cannot reactivate a superseded receipt. Shared startup barriers may abort a
 required-role launch; they do not broaden a later command's reviewed targets.
 
-## Managed Return evidence
+## Sequential RTL evidence
 
-Managed Return keeps its preparatory Hold and each subsequent RTL distinct.
+Sequential RTL keeps its preparatory Hold and each subsequent RTL distinct.
 If the Hold cannot reach a required aircraft and no RTL was sent, report that
 explicitly. `hold_confirmation.delivery_at_stop` preserves delivery evidence
 when the sequence stopped; later Hold receipts update current evidence without
 rewriting that historical outcome. Direct Return remains a separate action.
 
-A pending Managed Return retains its idempotency key through navigation and
+A pending Sequential RTL retains its idempotency key through navigation and
 reload. Recovery uses the read-only
 `GET /api/v1/swarm/runtime/sequential-return?idempotency_key=...` lookup. Missing
 or ambiguous receipts remain unconfirmed; refreshing does not create another

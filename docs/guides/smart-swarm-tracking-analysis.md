@@ -34,7 +34,7 @@ Add `--verify-hold-rejoin` to verify the old swarm ends as `superseded`, every
 Hold result retains its terminal state, the follower remains stationary during
 a leader-only move, assignments stay unchanged, and following resumes only
 after a new explicit Start. Combine all three options for the complete
-Takeoff/Start/Hold/rejoin/Managed Return regression.
+Takeoff/Start/Hold/rejoin/Sequential RTL regression.
 Failure cleanup also accounts for a submitted Take Off that has not yet armed;
 an old disarmed telemetry sample cannot establish that pending work is finished.
 

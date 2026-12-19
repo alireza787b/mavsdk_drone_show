@@ -11,6 +11,7 @@ import { submitCommandWithLifecycleFeedback, trackCommandReceipt } from '../util
 import { holdNodeStatus, memberFlightState, memberLabel, movementSummary } from '../utilities/swarmOperationModel';
 import { ConfirmDialog, StatusBadge } from './ui/OperatorPrimitives';
 import SequentialReturnControl from './SequentialReturnControl';
+import SwarmReturnControl from './SwarmReturnControl';
 import SwarmClusterDiagram from './SwarmClusterDiagram';
 import { LeaderLinkDetails, readLeaderLink } from './SwarmLinkObservation';
 import useObservationClock from '../hooks/useObservationClock';
@@ -44,6 +45,7 @@ export default function SwarmOperations() {
   const [previewError, setPreviewError] = useState(false);
   const [selection, setSelection] = useState({ key: null, id: null });
   const [confirmation, setConfirmation] = useState(null);
+  const [returnReviewOpen, setReturnReviewOpen] = useState(false);
   const height = 10;
   const [busy, setBusy] = useState(false);
   const [holdBusy, setHoldBusy] = useState(false);
@@ -83,6 +85,8 @@ export default function SwarmOperations() {
 
   const storageKey = preview ? `mds-swarm:${getBackendURL()}:${preview.runtime_mode || 'unknown'}` : null;
   const pendingKey = storageKey ? `${storageKey}:pending-start` : null;
+  const operatorId = auth.user?.username || auth.user?.id || 'trusted-session';
+  const returnStorageKey = storageKey && !auth.loading ? JSON.stringify([storageKey, operatorId, 'swarm-return']) : null;
   useEffect(() => {
     if (!pendingKey) return;
     scope.current = pendingKey;
@@ -163,7 +167,7 @@ export default function SwarmOperations() {
     : cluster?.members || EMPTY_MEMBERS, [cluster, previewError]);
   const ids = members.map((m) => m.hw_id);
   const commandScope = useSwarmCommandScope(cluster && !auth.loading
-    ? JSON.stringify([storageKey, cluster.cluster_id, auth.user?.username || auth.user?.id || 'trusted-session']) : null, ids);
+    ? JSON.stringify([storageKey, cluster.cluster_id, operatorId]) : null, ids);
   const canCommand = commandScope.initialized && commandScope.ids.length > 0 && !commandScope.missing.length;
   const pickerAircraft = members.map(member => ({ id: member.hw_id, label: member.callsign || `Drone ${member.hw_id}`,
     raw: member, identity: { posId: member.pos_id }, availability: { available: member.available, label: member.available ? 'Available' : 'Telemetry delayed' } }));
@@ -402,7 +406,7 @@ export default function SwarmOperations() {
     <section className="swarm-ops operator-console" aria-label="Swarm operations">
       <header className="swarm-ops__header">
         <div><h3>Swarm</h3>{clusters.length === 1 && cluster && <small>Cluster {cluster.cluster_id} · {members.length} aircraft</small>}{(clusters.length > 1 || !cluster) && <label>
-          <select aria-label="Swarm formation" value={cluster?.cluster_id || ''} disabled={busy}
+          <select aria-label="Swarm formation" value={cluster?.cluster_id || ''} disabled={busy || returnReviewOpen}
             onChange={(e) => chooseCluster(e.target.value)}>
             {!cluster && <option value="">Select formation</option>}
             {clusters.map((c) => <option key={c.cluster_id} value={c.cluster_id}>Cluster {c.cluster_id} · {c.members.length} drones</option>)}
@@ -416,7 +420,7 @@ export default function SwarmOperations() {
       <div className="swarm-ops__targets">
         <CommandAircraftControl ids={commandScope.ids} aircraft={pickerAircraft} totalCount={ids.length}
           review={{ unresolvedIds: commandScope.missing, hiddenIds: [] }}
-          disabled={!commandScope.initialized || Boolean(confirmation) || busy}
+          disabled={!commandScope.initialized || Boolean(confirmation) || returnReviewOpen || busy}
           onOpen={() => setChoosingRecipients(true)} />
       </div>
       <SwarmHeightAdvisory warning={cluster?.altitude_warning} targetIds={commandScope.ids} aircraft={members} receivedAtMs={preview?.receivedAtMs} />
@@ -428,7 +432,7 @@ export default function SwarmOperations() {
         <button type="button" className="operator-button operator-button--ghost" disabled={holdBusy || !cluster}
           title="Hold the entire displayed cluster, regardless of To" onClick={holdSwarm}><FaPause aria-hidden="true" /> {holdBusy ? 'Sending Hold…' : 'Hold all'}</button>
         <SequentialReturnControl targetIds={commandScope.ids} targetNames={commandScope.ids.map(id => memberLabel(members.find(m => m.hw_id === id) || { hw_id: id }))}
-          compact contextKey={contextKey} buttonLabel="Managed Return" disabled={!canCommand}
+          compact contextKey={contextKey} buttonLabel="Sequential RTL" disabled={!canCommand}
           onReviewImmediateReturn={() => review('rtl')}
           validateReview={async () => {
             const epoch = intentEpoch.current;
@@ -436,6 +440,10 @@ export default function SwarmOperations() {
             if (epoch !== intentEpoch.current) throw new Error('Newer recovery requested. Review Return again.');
             setHoldReceipt(null);
           }} />
+        <SwarmReturnControl key={returnStorageKey} storageKey={returnStorageKey} targetIds={commandScope.ids}
+          members={members} clusterId={cluster?.cluster_id} revision={preview?.revision}
+          recoveryRevision={intentEpoch.current} disabled={!canCommand}
+          onReviewChange={setReturnReviewOpen} />
       </div>
       <SwarmClusterDiagram members={displayNodes.members} links={links} selectedId={inspectedId} onSelect={setInspectedId}
         heightWarning={cluster?.altitude_warning} heightIds={commandScope.ids} heightReceivedAtMs={preview?.receivedAtMs}
@@ -467,7 +475,7 @@ export default function SwarmOperations() {
       {error && <p role="alert">{error}</p>}
       {choosingRecipients && <CommandAircraftPicker selectedIds={commandScope.ids} configuredIds={ids} aircraft={pickerAircraft}
         preset={{ label: 'Cluster', ariaLabel: 'Use entire cluster', ids, Icon: FaLayerGroup, title: 'Use the entire displayed formation' }}
-        showAllConfigured={false} help="To applies to Takeoff, Start and Managed Return. Hold all stops the whole formation. Saved roles stay unchanged."
+        showAllConfigured={false} help="To applies to Takeoff, Start, Swarm Return, Sequential RTL and individual actions. Hold all stops the whole formation."
         onClose={() => setChoosingRecipients(false)} onApply={next => { commandScope.choose(next); setChoosingRecipients(false); }} />}
       <TakeoffDialog open={confirmation?.action === 'takeoff'}
         command={confirmation ? { mission_type: 10, trigger_time: 0, target_drone_ids: confirmation.targets,
@@ -520,7 +528,7 @@ export default function SwarmOperations() {
               </summary><ul>{members.filter((m) => confirmation.targets.includes(m.hw_id)).map((m) => <li key={m.hw_id}>Drone {m.hw_id}: {movementSummary(m)} · {formationReferenceLabel(m.frame)}</li>)}</ul></details></>}
           {confirmation.action === 'hold' && <p>Stop following and command Hold.</p>}
           {confirmation.action === 'land' && <p>Land at current positions.</p>}
-          {confirmation.action === 'rtl' && <p>Immediate PX4 RTL · paths may overlap. Return heights: unavailable here; each aircraft uses its configured settings.</p>}
+          {confirmation.action === 'rtl' && <p><strong>PX4 return destinations</strong> · Home, rally or mission landing. Paths may cross.</p>}
           {busy && <small>Closing does not cancel the command.</small>}
           {error && <p role="alert">{error}</p>}
         </div> : ''} />

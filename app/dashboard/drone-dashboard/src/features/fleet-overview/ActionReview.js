@@ -192,7 +192,7 @@ export default function ActionReview({ intent, storageKey, aircraft = [], runtim
         {typeof onRemoveUnavailable === 'function' && <button type="button" disabled={busy || uncertain || attempted.current || !contextMatches || !modeKnown || unavailableIds.length === command.target_drone_ids.length}
           onClick={removeUnavailable}>Remove unavailable</button>}
       </section>}
-      {command.mission_type === DRONE_ACTION_TYPES.RETURN_RTL && <p>Immediate PX4 return. No sequencing or route separation.</p>}
+      {command.mission_type === DRONE_ACTION_TYPES.RETURN_RTL && <p><strong>PX4 return destination</strong> · Home, rally or mission landing. Paths may cross.</p>}
       {command.mission_type === DRONE_ACTION_TYPES.HOLD && <p>Hold position. Replaces the current flight command.</p>}
       {command.mission_type === DRONE_MISSION_TYPES.NONE && <p>Cancel the current mission on these aircraft. Cancellation alone is not verified Hold or landing.</p>}
       {command.mission_type === DRONE_ACTION_TYPES.LAND && <p>Land at each aircraft’s current position.</p>}

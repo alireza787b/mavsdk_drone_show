@@ -286,6 +286,37 @@ def _probe_credentials(scratch, *, include_companion=False):
                    "MDS_AUTH_SESSION_SECRET_FILE": scratch / "session"}
 
 
+def _prepare_selected_project(paths):
+    """The cutover fixture needs the project owner required by fleet Save."""
+    from contextlib import closing
+    from src.project_data.active_station import ActiveStationStore
+    from src.project_data.assets import AssetStore
+    from src.project_data.catalog import ProjectCatalog
+    from src.project_data.service import ProjectService
+    from src.project_data.resources import configuration_schema_version
+    from src.project_data.station_sources import ActiveStationInputs, inspect_station
+    from src.project_data.workspace import choose_workspace, read_workspace
+
+    paths.initialize()
+    station = ActiveStationStore(paths.active_station, paths.mode, read_only=True)
+    with station.snapshot():
+        fleet, swarm = station.read_pair()
+        origin = station.read_origin()
+    reviewed = inspect_station(REPO, paths.mode, include_custom_fields=True,
+                               active_inputs=ActiveStationInputs(fleet, swarm, origin))
+    fleet, swarm, origin = (reviewed[key].data for key in ("fleet", "swarm", "origin"))
+    version = configuration_schema_version(fleet, origin)
+    with closing(ProjectCatalog(paths.catalog)) as catalog:
+        service = ProjectService(catalog, AssetStore(paths.assets))
+        saved = service.import_snapshot("Native cutover rehearsal", [{
+            "domain": "fleet-plan", "payload": {"schema_version": version,
+                "data": {"fleet": fleet, "swarm": swarm, "origin": origin}}, "assets": [],
+        }], actor="rehearsal")
+        choose_workspace(service, saved["project"]["project_id"],
+                         expected_tag=read_workspace(catalog)["etag"], candidate_etag=None,
+                         actor="rehearsal")
+
+
 def test_native_launcher_active_station_sqlite_cutover_and_legacy_export(tmp_path, bwrap, previous_source):
     from src.project_data.paths import ProjectPaths
     from tools.mds_station_data import export_station, prepare_station
@@ -297,6 +328,7 @@ def test_native_launcher_active_station_sqlite_cutover_and_legacy_export(tmp_pat
     scratch.mkdir()
     paths = ProjectPaths(scratch / "data", "real")
     prepare_station(previous, paths)
+    _prepare_selected_project(paths)
     credentials = _probe_credentials(scratch)
     selection = {**credentials, "MDS_DATA_ROOT": paths.root, "MDS_ACTIVE_CONFIG_BACKEND": "sqlite"}
     names = ["config.json", "swarm.json"]
@@ -349,6 +381,7 @@ def test_returning_companion_metadata_and_address_readback(tmp_path, bwrap, mode
     original_bytes = roster.read_bytes()
     paths = ProjectPaths(scratch / "data", mode)
     prepare_station(software, paths)
+    _prepare_selected_project(paths)
     backing = software / "runtime_data"
     _start_registry(bwrap, software, backing, "seed", selected, mode=mode)
     env = {**_probe_credentials(scratch, include_companion=True),

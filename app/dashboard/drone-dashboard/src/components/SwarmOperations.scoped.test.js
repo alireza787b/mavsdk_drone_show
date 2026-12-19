@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import SwarmOperations from './SwarmOperations';
-import { fetchGcsResource } from '../services/gcsApiService';
+import { fetchGcsResource, postGcsResource } from '../services/gcsApiService';
 import { submitCommandWithLifecycleFeedback } from '../utilities/commandLifecycleFeedback';
 let mockAirspace = {};
 jest.mock('./ui/Px4ArmingStatus', () => ({
@@ -11,7 +11,7 @@ jest.mock('./ui/Px4ArmingStatus', () => ({
     ...mockAirspace[id],
   }])), now: Date.now(), refresh: () => {} }),
 }));
-jest.mock('../services/gcsApiService',()=>({fetchGcsResource:jest.fn()}));
+jest.mock('../services/gcsApiService',()=>({fetchGcsResource:jest.fn(),postGcsResource:jest.fn()}));
 jest.mock('../contexts/AuthContext',()=>({useAuth:()=>({loading:false,user:{username:'operator'}})}));
 jest.mock('../utilities/commandLifecycleFeedback',()=>({submitCommandWithLifecycleFeedback:jest.fn(),trackCommandReceipt:jest.fn()}));
 const mockMonitors=[];
@@ -39,7 +39,7 @@ beforeEach(()=>{
 });
 
 test('an accepted reduced Takeoff becomes the same To for the subsequent Start and survives remount',async()=>{
-  const first=render(<SwarmOperations/>);
+  const { unmount } = render(<SwarmOperations/>);
   await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','3'), { timeout: 3000 });
   fireEvent.click(screen.getByRole('button',{name:'Takeoff'}));
   fireEvent.click(within(screen.getByRole('dialog',{name:'Takeoff'})).getByRole('checkbox',{name:/Include .*3.*H3/}));
@@ -47,7 +47,7 @@ test('an accepted reduced Takeoff becomes the same To for the subsequent Start a
   fireEvent.click(screen.getByRole('button',{name:/^Arm & take off/}));
   await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','2'));
   expect(submitCommandWithLifecycleFeedback.mock.calls[0][0].target_drone_ids).toEqual(['1','2']);
-  first.unmount();render(<SwarmOperations/>);
+  unmount();render(<SwarmOperations/>);
   await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','2'));
   fireEvent.click(screen.getByRole('button',{name:'Start Swarm'}));
   expect(screen.getByText('2/3 aircraft')).toBeInTheDocument();
@@ -108,11 +108,32 @@ test('empty To stays explicit for Return too; Hold all keeps its named full-clus
   await mount();choose([]);
   expect(screen.getByRole('button',{name:'Start Swarm'})).toBeDisabled();
   expect(screen.getByRole('button',{name:'Takeoff'})).toBeDisabled();
-  expect(screen.getByRole('button',{name:'Managed Return'})).toHaveAttribute('data-targets','');
-  expect(screen.getByRole('button',{name:'Managed Return'})).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Sequential RTL'})).toHaveAttribute('data-targets','');
+  expect(screen.getByRole('button',{name:'Sequential RTL'})).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Swarm Return'})).toBeDisabled();
   fireEvent.click(screen.getByRole('button',{name:'Hold all'}));
   await waitFor(()=>expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
   expect(submitCommandWithLifecycleFeedback.mock.calls[0][0].target_drone_ids).toEqual(['1','2','3']);
+});
+
+test('Swarm Return previews exact To and leaves ordinary recovery available if unsupported', async () => {
+  postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'Select the complete formation.' } } });
+  await mount();
+  choose(['2']);
+  fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Select the complete formation.');
+  expect(postGcsResource).toHaveBeenCalledWith('/api/v1/swarm/runtime/swarm-return/preview',
+    { target_drone_ids: ['2'] }, expect.anything());
+  expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toBeDisabled();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close', exact: true }));
+  expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Sequential RTL' })).toHaveAttribute('data-targets', '2');
+  fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Immediate RTL' }));
+  expect(within(screen.getByRole('dialog')).getByText('PX4 return destinations')).toBeVisible();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Hold all' }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback.mock.calls[0][0].target_drone_ids).toEqual(['1', '2', '3']));
 });
 
 test.each([1,100])('%i aircraft default to the whole formation with controls before the roster',async count=>{

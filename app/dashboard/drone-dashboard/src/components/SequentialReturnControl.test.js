@@ -23,7 +23,7 @@ beforeEach(() => {
 test('defaults to 10 seconds, opening sends nothing, confirmation names order', async () => {
   render(<SequentialReturnControl {...props} />);
   expect(screen.getByLabelText('Seconds between RTL commands')).toHaveValue(10);
-  fireEvent.click(screen.getByRole('button', { name: /managed return/i }));
+  fireEvent.click(screen.getByRole('button', { name: /sequential rtl/i }));
   const dialog = screen.getByRole('dialog');
   expect(within(dialog).getByText('Leader · first')).toBeInTheDocument();
   expect(within(dialog).getByText('Follower · +10 s')).toBeInTheDocument();
@@ -39,7 +39,7 @@ test('defaults to 10 seconds, opening sends nothing, confirmation names order', 
 test('editable interval and changed targets require a fresh review', async () => {
   const { rerender } = render(<SequentialReturnControl {...props} />);
   fireEvent.change(screen.getByLabelText('Seconds between RTL commands'), { target: { value: '20' } });
-  fireEvent.click(screen.getByRole('button', { name: /managed return/i }));
+  fireEvent.click(screen.getByRole('button', { name: /sequential rtl/i }));
   expect(within(screen.getByRole('dialog')).getByText('Follower · +20 s')).toBeInTheDocument();
   rerender(<SequentialReturnControl targetIds={['2']} targetNames={['Follower']} />);
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Start return' }));
@@ -51,7 +51,7 @@ test('refresh recovers the running queue and cancellation targets its identity',
   fetchGcsResource.mockResolvedValue({ data: waiting });
   render(<SequentialReturnControl {...props} />);
   const cancel = await screen.findByRole('button', { name: 'Cancel remaining' });
-  expect(screen.getByRole('button', { name: /managed return/i })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /sequential rtl/i })).toBeDisabled();
   fireEvent.click(cancel);
   await waitFor(() => expect(postGcsResource).toHaveBeenCalledWith(
     '/api/v1/swarm/runtime/sequential-return/return-1/cancel',
@@ -77,7 +77,7 @@ test('a lost response recovers read-only across double tap, unmount and reconnec
   let reject;
   postGcsResource.mockReturnValue(new Promise((_, no) => { reject = no; }));
   const first = render(<SequentialReturnControl {...props} />);
-  fireEvent.click(screen.getByRole('button', { name: /managed return/i }));
+  fireEvent.click(screen.getByRole('button', { name: /sequential rtl/i }));
   const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Start return' });
   fireEvent.click(confirm); fireEvent.click(confirm);
   await waitFor(() => expect(postGcsResource).toHaveBeenCalledTimes(1));
@@ -99,13 +99,13 @@ test('a lost response recovers read-only across double tap, unmount and reconnec
 test('invalid interval cannot dispatch', async () => {
   render(<SequentialReturnControl {...props} />);
   fireEvent.change(screen.getByLabelText('Seconds between RTL commands'), { target: { value: '0' } });
-  expect(screen.getByRole('button', { name: /managed return/i })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /sequential rtl/i })).toBeDisabled();
   await waitFor(() => expect(fetchGcsResource).toHaveBeenCalled());
 });
 
 test('compact Return reviews interval and rejects a changed formation', async () => {
   const { rerender } = render(<SequentialReturnControl {...props} compact contextKey="old" />);
-  fireEvent.click(screen.getByRole('button', { name: 'Managed Return' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sequential RTL' }));
   expect(screen.getByRole('spinbutton', { name: 'Return interval' })).toHaveValue(10);
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Return interval' }), { target: { value: '0' } });
   fireEvent.click(screen.getByRole('button', { name: 'Start return' }));
@@ -122,7 +122,7 @@ test('historical terminal return is not shown on initial poll', async () => {
   render(<SequentialReturnControl {...props} compact />);
   await waitFor(() => expect(fetchGcsResource).toHaveBeenCalled());
   expect(screen.queryByText('RTL commands started')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Managed Return' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Sequential RTL' })).toBeEnabled();
 });
 
 test.each([null, {}])('empty queue response %p does not render a queue or crash', async (data) => {
@@ -130,7 +130,7 @@ test.each([null, {}])('empty queue response %p does not render a queue or crash'
   render(<SequentialReturnControl {...props} compact />);
   await waitFor(() => expect(fetchGcsResource).toHaveBeenCalled());
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  if (data === null) expect(screen.getByRole('button', { name: 'Managed Return' })).toBeEnabled();
+  if (data === null) expect(screen.getByRole('button', { name: 'Sequential RTL' })).toBeEnabled();
   else expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
@@ -241,10 +241,10 @@ test('status loss retains presentation through grace and leaves the action avail
     await act(async () => {});
     await act(async () => { jest.advanceTimersByTime(1500); });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Managed Return' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Sequential RTL' })).toBeEnabled();
     await act(async () => { jest.advanceTimersByTime(1500); });
     expect(screen.getByRole('alert')).toHaveTextContent('Return status unavailable');
-    expect(screen.getByRole('button', { name: 'Managed Return' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Sequential RTL' })).toBeEnabled();
     expect(postGcsResource).not.toHaveBeenCalled();
   } finally { jest.useRealTimers(); }
 });
@@ -301,7 +301,7 @@ test('a discarded older submission response preserves its pending recovery ident
     return_id: 'older-reply', created_at_ms: 100, idempotency_key: request.idempotency_key } }));
   render(<SequentialReturnControl {...props} compact />);
   await screen.findByText('Return queue stopped');
-  fireEvent.click(screen.getByRole('button', { name: 'Managed Return' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sequential RTL' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Start return' }));
   await screen.findByText('Unconfirmed · saved Return receipt');
   expect(JSON.parse(sessionStorage.getItem('mds:managed-return:pending')).idempotency_key)

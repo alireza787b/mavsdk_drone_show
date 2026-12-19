@@ -285,7 +285,7 @@ explicitly regenerate cached metrics with the normal processing workflow;
 do not add a UI suppression rule for old cached `CAUTION` values. Fleet summaries
 remain compact; the aircraft list is searchable and scrolls independently.
 
-Flight control keeps **Immediate RTL** visible at all times. **Managed Return**
+Flight control keeps **Immediate RTL** visible at all times. **Sequential RTL**
 is under **Other actions** because it requires review of aircraft order and
 interval before dispatch.
 
@@ -350,7 +350,7 @@ Changing that identity invalidates an open launch review. Observe the existing
 repository/package delivery workflow before executing the file on aircraft.
 
 Operate puts Launch, Hold and Immediate RTL first. **Other actions** contains
-Managed Return (the shared sequential RTL queue), Land here and Cancel mission. Recovery
+Sequential RTL (the shared sequential RTL queue), Land here and Cancel mission. Recovery
 uses the recorded Custom CSV mission targets, independently of the next launch
 selection. Hold ends execution rather than pausing it; cancel alone does not
 prove Hold or landing; simultaneous native RTL paths may overlap. Custom CSV and

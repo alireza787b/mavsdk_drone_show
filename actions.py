@@ -1262,14 +1262,23 @@ async def _run_takeoff(context: ActionExecutionContext, invocation: ActionInvoca
 
 
 async def _run_land(context: ActionExecutionContext, invocation: ActionInvocation) -> bool:
+    step = (invocation.request_payload or {}).get("swarm_return_step")
+    if step:
+        return await safe_action(land, context.drone, return_step=step)
     return await safe_action(land, context.drone)
 
 
 async def _run_return_rtl(context: ActionExecutionContext, invocation: ActionInvocation) -> bool:
+    step = (invocation.request_payload or {}).get("swarm_return_step")
+    if step:
+        return await safe_action(return_rtl, context.drone, return_step=step)
     return await safe_action(return_rtl, context.drone)
 
 
 async def _run_hold(context: ActionExecutionContext, invocation: ActionInvocation) -> bool:
+    step = (invocation.request_payload or {}).get("swarm_return_step")
+    if step:
+        return await safe_action(hold, context.drone, return_step=step)
     return await safe_action(hold, context.drone)
 
 
@@ -1672,7 +1681,7 @@ async def takeoff(drone, altitude, *, coordinator=None, independent=False):
             logger.warning("Coordinated takeoff completed; airborne callback was not acknowledged.")
     logger.info("Takeoff successful.")
 
-async def land(drone):
+async def land(drone, *, return_step=None):
     """
     Commands the drone to land safely.
     """
@@ -1681,6 +1690,9 @@ async def land(drone):
         # LAND is itself the recovery command.  A preliminary HOLD can be
         # rejected while LAND remains available, so it must never gate or
         # delay the primary recovery action.
+        if return_step:
+            from src.action_runners.precision_move import verify_return_step
+            await verify_return_step(return_step, releasing=False)
         await drone.action.land()
         led_controller = _optional_led_controller()
         _safe_led_call(led_controller, "set_color", 255, 255, 0)
@@ -1738,7 +1750,7 @@ async def land(drone):
     finally:
         _safe_led_call(led_controller, "turn_off")
 
-async def return_rtl(drone):
+async def return_rtl(drone, *, return_step=None):
     """
     Commands the drone to return to launch (home) position.
     """
@@ -1747,6 +1759,9 @@ async def return_rtl(drone):
         # RTL is the primary recovery action and must be attempted directly.
         # Requiring HOLD first suppresses RTL on vehicles that reject HOLD but
         # can still accept return-to-launch.
+        if return_step:
+            from src.action_runners.precision_move import verify_return_step
+            await verify_return_step(return_step)
         await drone.action.return_to_launch()
         led_controller = _optional_led_controller()
         _safe_led_call(led_controller, "set_color", 255, 0, 255)
@@ -1817,7 +1832,7 @@ async def kill_terminate(drone):
         logger.exception("Unexpected error during kill terminate")
         raise
 
-async def hold(drone):
+async def hold(drone, *, return_step=None):
     """
     Request native Hold without arming; a disarmed aircraft is an idempotent no-op.
     """
@@ -1855,6 +1870,9 @@ async def hold(drone):
             logger.info("Hold not needed: Disarmed (ground state not inferred).")
             return
 
+        if return_step:
+            from src.action_runners.precision_move import verify_return_step
+            await verify_return_step(return_step, releasing=True)
         await drone.action.hold()
         led_controller = _optional_led_controller()
         _safe_led_call(led_controller, "set_color", 0, 0, 255)

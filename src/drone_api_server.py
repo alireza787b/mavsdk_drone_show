@@ -261,10 +261,15 @@ class DroneStateResponse(BaseModel):
     telemetry_stale_threshold_ms: Optional[int] = None
     pos_id: Any
     current_command_id: Optional[str] = None
+    last_control_command_id: Optional[str] = None
     smart_swarm_start_admission: Optional[SmartSwarmStartAdmission] = None
     smart_swarm_reference_admission: Optional[SmartSwarmStartAdmission] = None
     smart_swarm_active: Optional[bool] = None
     link_observation: OptionalSwarmLinkObservation = None
+    launch_reference: Optional[Dict[str, Any]] = None
+    attitude_timestamp_ms: int = 0
+    horizontal_accuracy_m: Optional[float] = None
+    vertical_accuracy_m: Optional[float] = None
     trajectory_execution: Optional[TrajectoryRuntimeState] = None
     detected_pos_id: Any
     state: int
@@ -2889,6 +2894,21 @@ class DroneAPIServer:
                     )
 
                 previous_command_id = state_snapshot.command_id
+                return_guard = (command.swarm_return_guards or {}).get(str(hw_id))
+                if command.swarm_return_guards:
+                    from src.swarm_return_guard import require_control
+                    try:
+                        if return_guard is None:
+                            raise ValueError("Swarm Return aircraft identity changed")
+                        require_control(self.drone_communicator.get_drone_state(), str(hw_id), return_guard)
+                    except (ValueError, KeyError, TypeError) as exc:
+                        response = CommandAckResponse(status="rejected", command_id=command_id,
+                            hw_id=hw_id, pos_id=pos_id, current_state=current_state,
+                            mission_type=mission_type, trigger_time=trigger_time,
+                            message=f"Swarm Return stopped: {exc}",
+                            error_code=CommandErrorCode.INVALID_FORMAT.value, timestamp=timestamp)
+                        return self._finalize_command_idempotency(idempotency_record, response,
+                            phase="rejected", outcome="rejected")
                 expected_control = command_data.get("expected_control_command_id")
                 if expected_control is not None and not self._conditional_takeoff_hold_ready(expected_control):
                     response = CommandAckResponse(status="rejected", command_id=command_id,
@@ -2946,6 +2966,8 @@ class DroneAPIServer:
 
                     mutation_started = True
                     self.drone_config.current_command_id = command_id
+                    self.drone_config.last_control_command_id = command_id
+                    self.drone_config.swarm_return_step = None
                     self._register_command_report_capability(
                         command_id=command_id,
                         capability=command_report_capability,
@@ -3020,6 +3042,12 @@ class DroneAPIServer:
                     )
 
                 command_committed = True
+                if mission_type not in {Mission.TEST_LED.value, Mission.UPDATE_CODE.value}:
+                    self.drone_config.last_control_command_id = command_id
+                    self.drone_config.swarm_return_step = ({
+                        "command_id": command_id, "hw_id": str(hw_id),
+                        "guard": return_guard.model_dump(),
+                    } if return_guard else None)
                 if mission_type in {
                     Mission.NONE.value, Mission.HOLD.value, Mission.LAND.value,
                     Mission.RETURN_RTL.value, Mission.KILL_TERMINATE.value,

@@ -390,6 +390,9 @@ class Params:
 
     max_takeoff_alt = 100          # Maximum allowable takeoff altitude
     default_takeoff_alt = 10       # Default takeoff altitude
+    SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M = _registered_env_number("MDS_SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M", _safe_float)
+    SWARM_RETURN_PAD_RADIUS_M = _registered_env_number("MDS_SWARM_RETURN_PAD_RADIUS_M", _safe_float)
+    SWARM_RETURN_SPEED_M_S = _registered_env_number("MDS_SWARM_RETURN_SPEED_M_S", _safe_float)
     PRECISION_MOVE_DEFAULT_SPEED_MPS = float(_precision_move_settings["MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS"])
     PRECISION_MOVE_MAX_SPEED_MPS = float(_precision_move_settings["MDS_PRECISION_MOVE_MAX_SPEED_MPS"])
     PRECISION_MOVE_MAX_VERTICAL_SPEED_MPS = float(_precision_move_settings["MDS_PRECISION_MOVE_MAX_VERTICAL_SPEED_MPS"])

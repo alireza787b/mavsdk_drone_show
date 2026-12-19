@@ -9,6 +9,14 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+- Add reviewed Swarm Return for level 2–4 aircraft clusters: record original
+  launch spots, release following through verified Hold, translate the formation
+  through guarded position legs and hand off to native PX4 Land at each own pad.
+  On failure, request native RTL only for aircraft still under confirmed operation
+  control; preserve pilot overrides, uncertain delivery and restart interruption.
+  Rename the existing staggered action Sequential RTL without changing its API.
+  Store advanced return speed, clearance and pad radius in the project preset.
+
 - Pin Smart Wi-Fi Manager v2.3.0 for managed connectivity, including reviewed
   configuration binding, NetworkManager connection rollback and the corrected
   dashboard-only/source-build installation paths. Keep installed profiles and

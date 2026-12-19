@@ -70,8 +70,8 @@ local spacing.
 Overview owns fleet awareness and general aircraft commands. Drone Show,
 Custom Show, Smart Swarm, and Swarm Trajectory own their mission execution in
 their dedicated workspaces; do not recreate mission launchers in Overview.
-Managed Return belongs to the relevant mission workspace. Overview Return is
-the immediate native return request, not that ordered workflow.
+Sequential RTL belongs to the relevant mission workspace. Smart Swarm also
+owns Swarm Return. Overview Return sends the immediate native return request.
 
 Overview Board, List, and Map are deliberate views of the same fleet resource
 model, not simultaneous independently polling surfaces. Keep aircraft identity
@@ -87,7 +87,7 @@ Card bodies/markers inspect only; a distinct blue card checkbox edits the same
 recipient state as **To**, never the green readiness indicator. Lock recipient
 edits while a frozen action review is open. Smart Swarm reuses this chooser with
 a full-cluster preset; it does not subscribe targets to live availability.
-Its **To** choice covers Takeoff, Start and Managed Return; **Hold all** alone
+Its **To** choice covers Takeoff, Start, Swarm Return and Sequential RTL. **Hold all** alone
 is explicitly whole-cluster. Persist exact choices in their browser-session,
 operator, runtime and cluster context. Carry forward only the accepted Takeoff
 payload, never cancelled edits or the pre-review roster. Show the selected/total

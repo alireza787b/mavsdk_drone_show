@@ -157,6 +157,10 @@ async def submit_tracked_command(
     per_target_payloads: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> CommandSubmissionReceipt:
     """Submit a tracked command using the canonical GCS lifecycle."""
+    if getattr(command, "swarm_return_guards", None):
+        service = getattr(deps, "swarm_return_service", None)
+        if service is None or not service.owns_current_task():
+            raise HTTPException(409, "Submit Swarm Return through its reviewed operation")
     mission_type = command.mission_type
     resolved_mission = deps.resolve_mission_type(mission_type)
     if resolved_mission is None or resolved_mission == deps.Mission.UNKNOWN:
@@ -585,11 +589,11 @@ async def submit_tracked_command(
         if recovery and callable(fence):
             await fence(command_id, target_hw_ids)
 
-        return_service = getattr(deps, "sequential_return_service", None)
-        if (return_service is not None
-                and resolved_mission not in {deps.Mission.TEST_LED, deps.Mission.UPDATE_CODE}
-                and not return_service.owns_current_task()):
-            await return_service.supersede(target_hw_ids)
+        if resolved_mission not in {deps.Mission.TEST_LED, deps.Mission.UPDATE_CODE}:
+            for name in ("sequential_return_service", "swarm_return_service"):
+                return_service = getattr(deps, name, None)
+                if return_service is not None and not return_service.owns_current_task():
+                    await return_service.supersede(target_hw_ids)
 
         dispatch_payload["command_id"] = command_id
         work = TrackedSubmissionWork(

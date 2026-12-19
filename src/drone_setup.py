@@ -2950,12 +2950,24 @@ class DroneSetup:
         logger.debug("Conditions NOT met for Takeoff.")
         return (False, "Conditions not met for Takeoff.")
 
+    def _conditional_return_args(self, action, request_file=None):
+        step = getattr(self.drone_config, "swarm_return_step", None)
+        if not isinstance(step, dict):
+            return f"--action={action}" + (f" --request-file={request_file}" if request_file else "")
+        if step.get("command_id") != self.drone_config.current_command_id:
+            raise ValueError("Swarm Return command ownership changed")
+        payload = {"swarm_return_step": step}
+        if request_file:
+            with open(request_file, encoding="utf-8") as handle:
+                payload["precision_move"] = json.load(handle)
+        return [f"--action={action}", "--request-json", json.dumps(payload)]
+
     async def _execute_land(self, current_time: int = None, earlier_trigger_time: int = None) -> tuple:
         """Handler for Mission.LAND."""
         return await self._execute_immediate_script_mission(
             "Land Mission",
             "actions.py",
-            "--action=land",
+            self._conditional_return_args("land"),
             current_time,
             earlier_trigger_time,
             interrupt_mode=ProcessStopMode.RECOVERY,
@@ -2966,7 +2978,7 @@ class DroneSetup:
         return await self._execute_immediate_script_mission(
             "Return RTL Mission",
             "actions.py",
-            "--action=return_rtl",
+            self._conditional_return_args("return_rtl"),
             current_time,
             earlier_trigger_time,
             interrupt_mode=ProcessStopMode.RECOVERY,
@@ -2989,7 +3001,7 @@ class DroneSetup:
         return await self._execute_immediate_script_mission(
             "Hold Position Mission",
             "actions.py",
-            "--action=hold",
+            self._conditional_return_args("hold"),
             current_time,
             earlier_trigger_time,
             interrupt_mode=ProcessStopMode.RECOVERY,
@@ -3077,7 +3089,7 @@ class DroneSetup:
             logger.error("Precision Move request payload file not found.")
             return await self._fail_pending_command("Precision Move payload file not found.")
 
-        action_args = f"--action=precision_move --request-file={request_file}"
+        action_args = self._conditional_return_args("precision_move", request_file)
         return await self._execute_immediate_script_mission(
             "Precision Move Mission",
             "actions.py",

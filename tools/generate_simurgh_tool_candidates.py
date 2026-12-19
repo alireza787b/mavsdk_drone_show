@@ -105,6 +105,12 @@ MANUAL_UNSAFE_ROUTE_REASONS: dict[tuple[str, str], tuple[str, ...]] = {
     ("GET", "/api/v1/swarm/runtime/sequential-return/{return_id}"): (
         "recovery queue status is dashboard-scoped until a reviewed read contract exists",
     ),
+    ("GET", "/api/v1/swarm/runtime/swarm-return"): (
+        "coordinated return operation is dashboard-scoped until a reviewed read contract exists",
+    ),
+    ("GET", "/api/v1/swarm/runtime/swarm-return/{return_id}"): (
+        "coordinated return operation is dashboard-scoped until a reviewed read contract exists",
+    ),
     ("GET", "/api/v1/shows/skybrush/metrics"): (
         "read-through cache refresh can write state",
     ),

@@ -18,6 +18,7 @@ from src.settings.env_registry import (
     coerce_value,
     load_env_registry,
 )
+from src.settings.swarm_return_policy import resolve_swarm_return_settings
 
 
 def _native(entry, value: str):
@@ -71,11 +72,16 @@ def resolve_gcs_settings(
     inherited: dict[str, str] = {}
     values: dict[str, str] = {}
     native: dict[str, Any] = {}
+    return_baseline = resolve_swarm_return_settings({
+        entry.name: getattr(base_params, entry.params_attribute, entry.default)
+        for entry in registry.list_entries(scope="gcs", domain="swarm_return")
+        if entry.params_attribute
+    }, registry, fallback=True, warn=warn)
     for entry in registry.list_entries(scope="gcs"):
         if not entry.project_portable or not entry.params_attribute:
             continue
         key, attribute = entry.name, entry.params_attribute
-        baseline = getattr(base_params, attribute, entry.default)
+        baseline = return_baseline.get(key, getattr(base_params, attribute, entry.default))
         try:
             inherited_value = coerce_value(entry, baseline, canonical_choices=True)
         except EnvRegistryError:
@@ -91,4 +97,5 @@ def resolve_gcs_settings(
         )
         values[key] = resolved_value
         native[attribute] = _native(entry, resolved_value)
+    resolve_swarm_return_settings(values, registry)
     return GCSSettingsSnapshot(values=values, inherited=inherited, params=RuntimeParamsView(base_params, MappingProxyType(native)))

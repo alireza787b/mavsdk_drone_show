@@ -2353,6 +2353,7 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                 'submitted_at': command.submitted_at,
                 'completed_at': command.completed_at,
                 'execution_started_at': command.execution_started_at,
+                'execution_starts': dict(command.execution_starts),
                 'acks': {
                     'details': {key: {'category': ack.category, 'message': ack.message}
                                 for key, ack in command.acks.items()},

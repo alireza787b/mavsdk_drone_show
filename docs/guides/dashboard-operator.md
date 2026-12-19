@@ -190,9 +190,9 @@ The motor-arm test is a physical test, not just a connectivity check. On real
 aircraft, confirmation requires propellers removed, airframes secured and the
 test area clear. PX4 and native action checks still apply.
 
-**Return** on Overview is different from **Managed Return** on mission pages.
-Managed Return can stagger RTL commands; it does not guarantee separated flight
-paths. PX4 still controls each return and its configured return height.
+**Return** on Overview immediately requests native PX4 return for the reviewed
+aircraft. **Sequential RTL** on mission pages spaces those requests in time.
+PX4 can choose home, rally or mission landing. Paths may cross.
 
 ![Immediate Return review states its actual behavior](../assets/operator-overview/return-review-dark.png)
 
@@ -254,7 +254,7 @@ keyboard as well as hover.
 
 | Mission | Next step |
 | --- | --- |
-| [Smart Swarm](../features/smart-swarm.md) | Review or capture the formation; use Operate for Takeoff, Start Swarm, Pause and Managed Return. |
+| [Smart Swarm](../features/smart-swarm.md) | Review or capture the formation. Use Operate for Takeoff, Start Swarm, Hold all, Swarm Return and Sequential RTL. |
 | [Drone Show](../features/drone-show.md) | Import/review the package, check origin and launch slots, select targets/timing, then launch from Operate. |
 | [Custom CSV Show](../features/drone-show.md#custom-csv-mode) | Review the shared local-frame CSV, select aircraft/timing and launch from its Operate tab. |
 | [Swarm Trajectory](../features/swarm-trajectory.md) | Plan, generate and review the package, then Start from Operate. |

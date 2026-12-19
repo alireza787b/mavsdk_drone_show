@@ -182,7 +182,7 @@ there is no automatic inclusion or force bypass. Reference-based Start requires
 updated companion software. The same Start receipt is looked up if its result
 is uncertain; changing To does not replace that pending command.
 
-**To** controls Takeoff, Start, Managed Return and individual **Other actions**.
+**To** controls Takeoff, Start, Swarm Return, Sequential RTL and individual **Other actions**.
 Deselecting an aircraft does not stop existing following or edit its role.
 **Hold all** alone recovers the entire displayed cluster, regardless of To.
 An accepted reduced Takeoff becomes the To choice for the next Start and Return;
@@ -203,7 +203,7 @@ flight controller if the ground station reports an unconfirmed handoff.
 [MAVSDK Offboard behavior](https://mavsdk.mavlink.io/main/en/cpp/guide/offboard.html)
 and [PX4 Offboard-loss behavior](https://docs.px4.io/main/en/flight_modes/offboard.html#offboard-parameters).
 
-Takeoff/Start/Hold all/Managed Return stay above the bounded status roster, even for
+Takeoff, Start, Hold all and both return actions stay above the bounded status roster, even for
 large clusters. A single cluster has no formation selector; multiple clusters
 show one selector. Large recipient summaries collapse to a count, while To and
 the aircraft details retain exact identities. Scrolling the roster selects no
@@ -316,8 +316,20 @@ Selecting a row only opens its details. The target selection stays in **To**.
 
 ## Return and land
 
+For the formation to return together, select the complete formation in **To**
+and choose **Swarm Return**. Confirm the aircraft and their **Original launch
+spots**. The review explains when a layout or launch record is unavailable.
+The aircraft confirm Hold first, then travel together and move as needed to
+their own spots for PX4 Land. Follow **Returning → Approaching → Landing** and
+the **Landed** count. If a step fails, aircraft still under confirmed MDS control
+can receive PX4 Return, which can choose home, rally or mission landing. Check
+the **PX4 Return** count and **Aircraft details** for each outcome. **Cancel
+remaining** stops later steps without triggering fallback. Previously issued
+commands continue. If the receipt is unconfirmed after a disconnect or
+refresh, choose **Check return receipt**.
+
 For independent aircraft, check **To** on **Smart Swarm -> Operate**, then open
-**Managed Return** for those aircraft.
+**Sequential RTL** for those aircraft.
 Review aircraft order and the interval, then confirm. It requests Hold and submits
 native RTL commands one by one. The default interval is **10 seconds between
 submissions**, not between landings. Watch each aircraft's result.
@@ -337,14 +349,15 @@ the normal Immediate RTL review for the currently selected aircraft. Opening the
 review sends nothing; verify the listed targets before confirming.
 
 Overview **Return** submits an immediate native return request to its reviewed
-targets; it does not run the mission workspace's Managed Return sequence.
+targets.
 
-![Managed Return review shows aircraft order and command interval](../assets/smart-swarm/capture-05-return.png)
+![Return review showing aircraft order and command interval](../assets/smart-swarm/capture-05-return.png)
 
-Immediate RTL uses each aircraft's own PX4 return behavior. Neither immediate
-RTL nor Managed Return guarantees nonintersecting paths; PX4 home and return
-altitude still determine the flight. See [PX4 Return mode](https://docs.px4.io/main/en/flight_modes/return) for native behavior. A physically attached net needs a separate
-loaded-flight and recovery procedure before use.
+Immediate RTL and Sequential RTL use each aircraft's PX4 return settings.
+PX4 can choose home, a rally point or a mission landing. Paths may cross.
+See [PX4 Return mode](https://docs.px4.io/main/en/flight_modes/return) for native
+behavior. A physically attached net needs a separate loaded-flight and recovery
+procedure before use.
 
 For **Immediate RTL** or **Land here**, first check **To**, then open
 **Other actions**. These commands address To, not unselected aircraft.

@@ -141,7 +141,7 @@ For a clean first Smart Swarm demo in SITL:
 4. open `Smart Swarm` → `Design Swarm` and verify the saved SITL assignments in the active project
 5. use Top, Side, 3D and Links views to preview the intended cluster
 6. open `Operate`, select the saved cluster and review its aircraft; use **Takeoff** if needed, then wait for the aircraft to be airborne and settled
-7. choose **Start Swarm**, review the exact formation scope and native readiness, then confirm; **Managed Return** uses the same **To** selection when needed
+7. choose **Start Swarm**, review the exact formation scope and native readiness, then confirm. **Swarm Return** and **Sequential RTL** use the same **To** selection.
 8. if you want the full branch acceptance run from the command line, use:
    ```bash
    python3 tools/validate_smart_swarm_runtime.py
@@ -175,7 +175,7 @@ return, use the [Smart Swarm operator workflow](../guides/smart-swarm-field-work
 ![NED and Body spacing, and staggered native RTL](../assets/smart-swarm/frames-and-return.svg)
 
 The diagram is conceptual, not live telemetry. NED horizontal spacing stays
-earth-fixed; Body spacing follows the parent's heading. Managed Return staggers
+earth-fixed; Body spacing follows the parent's heading. Sequential RTL staggers
 native RTL submissions; it does not separate return paths. Changing leaders is
 not a continuous motion handover: review roles while stopped for the normal
 operator workflow. Continuous moving handover remains outside the accepted scope.
@@ -272,12 +272,40 @@ change first and others may adopt the plan on reconnect. This is not simultaneou
 dispatch or collision avoidance. The readback strip separates **Applied** (effective
 controller configuration), **Pending**, **Unreachable**, and **Next start** (no active
 swarm). Applied does not mean the aircraft has arrived at its new formation position.
-Hold, pilot takeover and Managed Return are never implicitly resumed by editing.
+Editing never resumes a Hold, pilot takeover, Swarm Return or Sequential RTL.
 An unresolved active update must be resolved or the swarm stopped before another
 update. Revision conflicts preserve the local draft for review rather than overwriting
 a newer GCS plan.
 
-### Managed Return
+### Swarm Return
+
+On **Smart Swarm → Operate**, select the complete formation in **To** and open
+**Swarm Return**. Review the aircraft and their **Original launch spots**. MDS
+checks the requested maneuver before offering **Start Swarm Return**. For the
+initial evaluation, use one level leader-relative formation of three or four
+aircraft with direct followers and verified, separate launch spots. Unsupported layouts and
+missing launch records appear in the review. Hold all and native recovery
+actions remain available.
+
+The formation first confirms Hold and ends live following. The aircraft move
+together in the reviewed formation, with measured position and settling checks.
+Aircraft that need to move to their own launch spots transfer one at a time.
+Once each aircraft is settled above its spot, PX4 Land descends at that spot.
+The progress strip shows **Returning → Approaching → Landing** and counts
+verified ground and disarm reports at the original spots.
+
+If a return step fails, MDS makes one bounded PX4 Return request for each
+eligible aircraft whose control it can verify. PX4 can choose home, rally or
+mission landing. Pilot, failsafe and newer flight commands keep control.
+Aircraft already landing or landed are excluded. **PX4 Return** counts verified
+native returns. Open **Aircraft details** to see unconfirmed, rejected and
+skipped aircraft. **Cancel remaining** stops the sequence without triggering
+fallback. Issued commands continue. After a lost response, **Check return
+receipt** looks up the saved request.
+
+This maneuver requires a clear return and landing area.
+
+### Sequential RTL
 
 The status shows the next aircraft while the queue is running. Once Return has
 been sent, open **Return details** for each aircraft’s result. **Landed** requires
@@ -289,15 +317,15 @@ engages. It pauses while aircraft are joining and accounts for planned vertical
 spacing when the reviewed followers report tracking. Mixed flight phases pause the
 comparison.
 
-**Managed Return** is the operator-facing sequential RTL action. It first
+**Sequential RTL** is the operator-facing sequential RTL action. It first
 requests Hold, then sends native PX4 RTL commands in the displayed order at the
 configured interval (10 seconds by default). The interval is between command
-issuance, not between landings. Return paths may overlap and each aircraft uses
-its configured PX4 return height and home position; the dialog does not invent
-or override those values. Globe remains the geographic view; the Swarm page
+issuance, not between landings. Paths may cross. Each aircraft uses its PX4
+return settings and destination, which can be home, rally or mission landing.
+Globe remains the geographic view; the Swarm page
 uses a compact relationship/status diagram instead.
 
-Takeoff, Start Swarm and Managed Return share the exact **To** choice. Accepted
+Takeoff, Start Swarm, Swarm Return and Sequential RTL share the exact **To** choice. Accepted
 reduced Takeoff targets carry forward; cancelled edits do not. Choices survive
 navigation in the same browser session/operator/runtime/cluster. A new cluster
 defaults to its full roster; reconnects never add targets. **Hold all** is the
@@ -311,7 +339,7 @@ Measured SITL example: the dashed lines mark RTL submissions, not landing
 clearance. Height is relative to each aircraft's own home. This run illustrates
 the queue; it does not prove separation for other homes, heights or return paths.
 The rehearsal selected two flying aircraft with a third configured but offline:
-Takeoff, following, Stop/Start and selected Managed Return completed without
+Takeoff, following, Stop/Start and selected Sequential RTL completed without
 changing the saved formation. Returning only the leader while its follower was
 active was rejected before Hold. To repeat this in an isolated SITL deployment:
 
@@ -416,7 +444,7 @@ releases. They receive no Start and introduce no ongoing GCS flight dependency.
 An unavailable/returning source blocks Start rather than orphaning its followers.
 Full-cluster starts retain the existing older-companion wire contract.
 
-Recipient edits affect future Takeoff/Start/Managed Return/individual recovery.
+Recipient edits affect future Takeoff, Start, Swarm Return, Sequential RTL and individual recovery.
 They do not stop an existing follower. **Hold all** explicitly retains full
 displayed-cluster recovery. The
 runtime preview reports latest ownership per aircraft, not just the newest
@@ -428,12 +456,13 @@ Use **Smart Swarm → Operate** for live Smart Swarm control:
 
 - **Start Swarm** for the reviewed saved cluster
 - **Hold all** for the displayed cluster
-- **Managed Return** for sequential RTL to **To**
+- **Swarm Return** for the complete selected formation and its original launch spots
+- **Sequential RTL** for sequential RTL to **To**
 - **Other actions → Stop following / Land here / Immediate RTL** for explicit recovery
 
 The Operate cluster selection is independent of formation inspection and
 Overview's general aircraft selection. **To** selects the aircraft for Takeoff,
-Start, Managed Return and Other actions; inspect the exact target list before
+Start, Swarm Return, Sequential RTL and Other actions; inspect the exact target list before
 confirming. Hold all retains the entire displayed cluster. An ambiguous or non-executable
 cluster blocks cluster commands instead of silently choosing another cluster.
 Runtime preview and targets use the saved assignment; unsaved formation edits
@@ -454,7 +483,7 @@ This keeps swarm intent explicit instead of overloading the generic command send
 
 ### Sequential Return
 
-On **Smart Swarm → Operate**, check **To** and choose **Managed Return** for
+On **Smart Swarm → Operate**, check **To** and choose **Sequential RTL** for
 those aircraft.
 Review the **Return interval** (default **10 seconds**, range 1–300 seconds).
 The confirmation lists the exact aircraft order and relative dispatch times.
@@ -463,7 +492,7 @@ each aircraft's normal PX4 RTL in that order. The interval is a minimum between
 RTL submissions; delayed confirmation can extend it. It does **not** wait for
 each landing. Return paths can overlap: this mode spaces commands and does not
 plan collision-free trajectories or assign altitude layers. Each aircraft keeps
-its own PX4 return altitude, home/rally destination, descent and failsafes.
+its own PX4 return altitude, home/rally/mission landing destination, descent and failsafes.
 
 The GCS owns the queue, so navigating away or refreshing the browser does not
 stop it. The panel recovers its status after refresh. **Cancel remaining** stops
@@ -486,8 +515,8 @@ selection and recovery controls; it does not use a generic mission scheduling
 form. Start requires a complete saved follow chain. Individual recovery remains
 an explicit **Other actions** choice, not a change to Start's cluster scope.
 
-Overview's general **Return** means immediate native PX4 RTL for its selected
-aircraft. It is not Managed Return and does not create a sequential return queue.
+Overview's general **Return** immediately requests native PX4 RTL for its selected
+aircraft.
 See the [Dashboard Operator Guide](../guides/dashboard-operator.md) for general actions.
 
 These runtime commands publish into the same shared command activity as
@@ -514,16 +543,15 @@ Mixed-mission leader rule:
 ### Formation preview and live readiness
 
 The dedicated **Smart Swarm → Operate** tab owns the saved-cluster control panel:
-**Takeoff → Start Swarm → Managed Return** are separate confirmed actions, never a combined
-automatic mission. The first saved cluster is the initial default. The runtime
+**Takeoff**, **Start Swarm**, **Swarm Return** and **Sequential RTL** are separate
+confirmed actions. The first saved cluster is the initial default. The runtime
 selection is retained for this GCS/mode browser session and is independent of
 drone inspection, formation plots and general dashboard dispatch selection.
 If the selected cluster disappears, select again; MDS never substitutes another.
 The **Design Swarm** tab holds editing, graphs, imports, exports and project saves.
 
-Managed Return defaults to **Sequential RTL · 10 s** with the order and interval in its
-confirmation. This is timed dispatch, not collision avoidance or waiting for
-each aircraft to land. Paths may overlap. Immediate RTL, Land here and explicit
+**Sequential RTL** defaults to **10 s** between dispatches. Review the order and
+interval before confirming. Paths may cross. Immediate RTL, Land here and explicit
 individual-aircraft recovery are in **Other actions**. **Stop following** commands
 Hold and requires an explicit start to resume. Aircraft already in RTL continue
 when **Cancel remaining** cancels pending work.

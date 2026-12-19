@@ -12,7 +12,7 @@ jest.mock('../services/droneApiService', () => ({ sendDroneCommand: jest.fn(), c
 jest.mock('./SwarmTrajectory', () => () => <div>Route editor</div>);
 jest.mock('../components/trajectory/TrajectoryRouteReview', () => (props) => <div data-testid="mission-map"
   data-prefer-3d={String(props.prefer3D)} data-route-count={props.preview.drones.length} />);
-jest.mock('../components/SequentialReturnControl', () => () => <div>Managed Return</div>);
+jest.mock('../components/SequentialReturnControl', () => () => <div>Sequential RTL</div>);
 let workspace, operation;
 function mount(path='/swarm-trajectory') {
   return render(<MemoryRouter initialEntries={[path]}><Workspace /></MemoryRouter>);

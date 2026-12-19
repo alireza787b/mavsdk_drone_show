@@ -7,7 +7,8 @@ _GROUPS = {
     'local_position_timestamp_ms': ('local_position_north', 'local_position_east', 'local_position_down',
         'local_position_time_boot_ms', 'local_position_ok'),
     'baro_timestamp_ms': ('baro_altitude_m',),
-    'gps_raw_timestamp_ms': ('gps_fix_type', 'gps_raw_valid', 'gps_raw_altitude_m', 'satellites_visible', 'hdop', 'vdop'),
+    'gps_raw_timestamp_ms': ('gps_fix_type', 'gps_raw_valid', 'gps_raw_altitude_m', 'satellites_visible', 'hdop', 'vdop',
+        'horizontal_accuracy_m', 'vertical_accuracy_m'),
 }
 
 _ALTITUDE_SOURCES = {

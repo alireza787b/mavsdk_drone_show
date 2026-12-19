@@ -14,7 +14,7 @@ jest.mock('../components/DronePositionMap', () => () => <div>Map evidence</div>)
 jest.mock('../components/VisualizationSection', () => () => <div>Trajectory previews</div>);
 jest.mock('../components/ImportSection', () => () => <div>Import</div>);
 jest.mock('../components/ExportSection', () => () => <div>Export</div>);
-jest.mock('../components/SequentialReturnControl', () => () => <div>Managed Return</div>);
+jest.mock('../components/SequentialReturnControl', () => () => <div>Sequential RTL</div>);
 jest.mock('../components/ShowPlotImage', () => () => <div>Paths</div>);
 jest.mock('../hooks/useGcsResourcePolling', () => ({ __esModule: true, default: (key) => {
   const fleet = Array.from({ length: mockCount }, (_, index) => ({ hw_id: String(index + 1), pos_id: String(index + 1), name: `Aircraft ${index + 1}`, state: 'Hold', telemetry_fresh: true, ready_to_arm: false, armed: false }));

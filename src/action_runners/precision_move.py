@@ -24,6 +24,7 @@ from src.command_contract import (
 )
 from src.drone_api_routes import DRONE_LOCAL_POSITION_ROUTE, DRONE_NAVIGATION_HOME_ROUTE, DRONE_STATE_ROUTE
 from src.params import Params
+from src.swarm_return_guard import ReturnGuard, check_airborne, horizontal_offset, mode_name, require_control
 from smart_swarm_src.velocity_command_shaper import NedVelocityCommandShaper
 
 
@@ -251,6 +252,56 @@ async def _safe_stop_offboard(drone: Any, logger: Any) -> None:
         logger.warning("Offboard stop after precision move did not succeed cleanly: %s", exc)
 
 
+async def verify_return_step(step, *, releasing=False):
+    """Recheck the installed command after process startup and follower shutdown."""
+    guard = ReturnGuard.model_validate(step["guard"])
+    state = await asyncio.to_thread(_local_get_json, DRONE_STATE_ROUTE)
+    modes = {guard.expected_mode, "HOLD"} if releasing else None
+    require_control(state, step["hw_id"], guard, command_id=step["command_id"], modes=modes)
+    return state
+
+
+def _launch_snapshot(state, step):
+    ref = check_airborne(state, step["hw_id"], step["guard"]["flight_id"], Params)
+    if state.get("last_control_command_id") != step["command_id"] or state.get("smart_swarm_active") is not False:
+        raise ValueError("Swarm Return command superseded")
+    for field in ("local_position_timestamp_ms", "attitude_timestamp_ms"):
+        if not 0 <= time.time()*1000 - (state.get(field) or 0) <= Params.SMART_SWARM_SOURCE_MAX_AGE_SEC*1000:
+            raise ValueError("Swarm Return local position or heading stale")
+    snapshot = LocalMoveSnapshot(
+        *(float(state["local_position_" + key]) for key in ("north", "east", "down")),
+        float(state["yaw"]), True, True, mode_name(state),
+        *(float(state["velocity_" + key]) for key in ("north", "east", "down")))
+    if not all(math.isfinite(v) for v in (snapshot.north_m, snapshot.east_m, snapshot.down_m,
+                                         snapshot.yaw_deg, snapshot.north_velocity_m_s,
+                                         snapshot.east_velocity_m_s, snapshot.down_velocity_m_s)):
+        raise ValueError("Swarm Return requires finite local motion")
+    delta = horizontal_offset(ref["latitude"], ref["longitude"], state["position_lat"], state["position_long"])
+    return snapshot, (delta[0]+step["guard"]["launch_north_m"], delta[1]+step["guard"]["launch_east_m"])
+
+
+async def _observed_mode(drone):
+    async with managed_async_stream(drone.telemetry.flight_mode) as stream:
+        mode = await next_stream_sample(stream, deadline=monotonic_deadline(3),
+                                        description="Swarm Return control authority")
+    return str(getattr(mode, "name", mode)).upper()
+
+
+async def _release_launch_move(drone, step, velocity_cls, yaw):
+    # A mode-changing Offboard.stop after pilot takeover would take control back.
+    if await _observed_mode(drone) != "OFFBOARD":
+        raise ValueError("Swarm Return left Offboard")
+    state = await asyncio.to_thread(_local_get_json, DRONE_STATE_ROUTE)
+    if (state.get("last_control_command_id") != step["command_id"] or mode_name(state) != "OFFBOARD"
+            or state.get("system_status") != 4 or state.get("is_armed") is not True or state.get("landed_state") != 2
+            or not 0 <= time.time()*1000 - (state.get("heartbeat_timestamp_ms") or 0)
+                   <= Params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC*1000):
+        raise ValueError("Swarm Return control changed before Hold")
+    await drone.offboard.set_velocity_ned(velocity_cls(0., 0., 0., yaw))
+    await drone.offboard.stop()
+    await _wait_until_hold_mode(drone)
+
+
 async def precision_move(context: ActionExecutionContext, invocation: ActionInvocation) -> None:
     """Execute a local relative move and then hand control to PX4 Hold."""
     request = _resolve_request(invocation)
@@ -259,21 +310,28 @@ async def precision_move(context: ActionExecutionContext, invocation: ActionInvo
     if drone is None:
         raise ValueError("precision_move requires an active MAVSDK drone connection")
 
-    start_snapshot = await asyncio.to_thread(_read_local_move_snapshot)
+    step = (invocation.request_payload or {}).get("swarm_return_step")
+    if request.frame == PrecisionMoveFrame.LAUNCH:
+        if not step or step["hw_id"] != str(context.hw_id):
+            raise ValueError("Missing aircraft-specific launch approach")
+        start_snapshot, displacement = _launch_snapshot(await verify_return_step(step), step)
+    else:
+        if step:
+            raise ValueError("Swarm Return cannot run a relative move")
+        start_snapshot = await asyncio.to_thread(_read_local_move_snapshot)
     if not start_snapshot.telemetry_available:
         raise ValueError("precision_move requires fresh local telemetry")
     if not start_snapshot.is_armed:
         raise ValueError("precision_move requires the drone to be armed and airborne")
 
-    relative_altitude_m = await asyncio.to_thread(_read_local_relative_altitude)
+    relative_altitude_m = None if step else await asyncio.to_thread(_read_local_relative_altitude)
     if relative_altitude_m is not None and relative_altitude_m <= Params.PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M:
         raise ValueError(
             f"precision_move requires the drone to be airborne (relative altitude={relative_altitude_m:.2f}m)"
         )
 
-    translation_north_m, translation_east_m, translation_up_m = _resolve_target_translation(
-        request,
-        start_snapshot.yaw_deg,
+    translation_north_m, translation_east_m, translation_up_m = (
+        (*displacement, 0.) if step else _resolve_target_translation(request, start_snapshot.yaw_deg)
     )
     total_translation_m = math.sqrt(
         (translation_north_m ** 2) + (translation_east_m ** 2) + (translation_up_m ** 2)
@@ -284,12 +342,11 @@ async def precision_move(context: ActionExecutionContext, invocation: ActionInvo
             f"precision_move translation {total_translation_m:.2f}m exceeds configured max {max_translation_m:.2f}m"
         )
 
-    target = _build_target(
-        request,
-        current_north_m=start_snapshot.north_m,
-        current_east_m=start_snapshot.east_m,
-        current_down_m=start_snapshot.down_m,
-        current_yaw_deg=start_snapshot.yaw_deg,
+    target = PrecisionMoveTarget(
+        start_snapshot.north_m + translation_north_m,
+        start_snapshot.east_m + translation_east_m,
+        start_snapshot.down_m - translation_up_m,
+        _resolve_target_yaw_deg(request, start_snapshot.yaw_deg),
     )
 
     max_speed_m_s = min(
@@ -335,23 +392,43 @@ async def precision_move(context: ActionExecutionContext, invocation: ActionInvo
     previous_control_time = time.monotonic()
 
     try:
-        await _start_offboard_with_retry(
-            drone,
-            north_m=start_snapshot.north_m,
-            east_m=start_snapshot.east_m,
-            down_m=start_snapshot.down_m,
-            yaw_deg=start_snapshot.yaw_deg,
-            logger=logger,
-        )
+        _, position_cls, velocity_cls = _load_offboard_types()
+        if step:
+            # Prime a stationary setpoint once. Never retry a rejected, uncertain or superseded entry.
+            await drone.offboard.set_position_velocity_ned(
+                position_cls(start_snapshot.north_m, start_snapshot.east_m, start_snapshot.down_m, target.yaw_deg),
+                velocity_cls(0., 0., 0., target.yaw_deg))
+            await verify_return_step(step)
+            await drone.offboard.start()
+        else:
+            await _start_offboard_with_retry(
+                drone, north_m=start_snapshot.north_m, east_m=start_snapshot.east_m,
+                down_m=start_snapshot.down_m, yaw_deg=start_snapshot.yaw_deg, logger=logger,
+            )
         offboard_started = True
 
-        _, _, velocity_cls = _load_offboard_types()
+        entered = False
         while time.monotonic() < deadline:
-            snapshot = await asyncio.to_thread(_read_local_move_snapshot)
+            if step:
+                state = await asyncio.to_thread(_local_get_json, DRONE_STATE_ROUTE)
+                snapshot, displacement = _launch_snapshot(state, step)
+                if snapshot.flight_mode != "OFFBOARD":
+                    if (not entered and snapshot.flight_mode == step["guard"]["expected_mode"]
+                            and time.monotonic() - previous_control_time < 3):
+                        await asyncio.sleep(control_period_sec)
+                        continue
+                    raise ValueError("Swarm Return lost Offboard authority")
+                entered = True
+                if math.hypot(*displacement) > max_translation_m:
+                    raise ValueError("Swarm Return launch target outside motion limit")
+            else:
+                snapshot = await asyncio.to_thread(_read_local_move_snapshot)
             if not snapshot.telemetry_available or not snapshot.is_armed:
                 raise ValueError("precision_move lost armed, live local telemetry")
             north_error_m = target.north_m - snapshot.north_m
             east_error_m = target.east_m - snapshot.east_m
+            if step:
+                north_error_m, east_error_m = displacement
             down_error_m = target.down_m - snapshot.down_m
             position_error_m = math.sqrt(
                 (north_error_m ** 2) + (east_error_m ** 2) + (down_error_m ** 2)
@@ -394,9 +471,12 @@ async def precision_move(context: ActionExecutionContext, invocation: ActionInvo
         await asyncio.sleep(min(0.25, control_period_sec))
 
         if request.hold_mode == PrecisionMoveHoldMode.PX4_HOLD:
-            await _safe_stop_offboard(drone, logger)
             offboard_started = False
-            await _wait_until_hold_mode(drone)
+            if step:
+                await _release_launch_move(drone, step, velocity_cls, target.yaw_deg)
+            else:
+                await _safe_stop_offboard(drone, logger)
+                await _wait_until_hold_mode(drone)
 
         logger.info(
             "Precision move completed: target=(N %.2f, E %.2f, D %.2f) yaw=%.1f",
@@ -407,6 +487,11 @@ async def precision_move(context: ActionExecutionContext, invocation: ActionInvo
         )
         return
     except BaseException:
-        if offboard_started:
+        if offboard_started and step:
+            try:
+                await _release_launch_move(drone, step, velocity_cls, target.yaw_deg)
+            except Exception:
+                logger.warning("Swarm Return cleanup unconfirmed or control changed", exc_info=True)
+        elif offboard_started:
             await _safe_stop_offboard(drone, logger)
         raise

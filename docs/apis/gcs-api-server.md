@@ -315,6 +315,23 @@ are returned in `hold_command_id` and `commands`. Queue states are `holding`,
 `dispatched` means RTL commands started, not landings completed. GCS restarts
 never resume pending dispatches. See [operator semantics](../features/smart-swarm.md#sequential-return).
 
+### Swarm Return
+
+- `POST /api/v1/swarm/runtime/swarm-return/preview` reviews exact `target_drone_ids` for one complete formation. The response includes `plan_id`, formation revision and leader, original launch `pads` by aircraft and flight ID, and planned transfer order. An unavailable maneuver returns 409 with a reason.
+- `POST /api/v1/swarm/runtime/swarm-return` starts the reviewed plan (202). Send the same ordered `target_drone_ids`, `plan_id` and an `idempotency_key`. The GCS checks the plan again before starting.
+- `GET /api/v1/swarm/runtime/swarm-return` returns the latest operation or `null`. Use `?idempotency_key=…` for a specific receipt or append `/{return_id}` for status by operation ID. A missing requested receipt returns 404.
+- `POST /api/v1/swarm/runtime/swarm-return/{return_id}/cancel` cancels remaining steps. Issued commands continue.
+
+States are `returning`, `approaching`, `landing`, `fallback`, `completed`, `stopped`,
+`cancelled` and `interrupted`. `commands` records tracked submissions.
+`landed_hw_ids` carries confirmed native ground and disarm evidence.
+`fallback_results` records `requested`, `confirmed`, `unconfirmed`, `rejected`,
+`skipped` or `landed` by aircraft after a failed step. A confirmed fallback
+requires observed native PX4 Return. A verified fallback landing is also in
+`landed_hw_ids` and keeps its fallback identity. Use `aircraft_states` and
+`message` for individual outcomes or interruptions.
+Readback never dispatches or resumes the operation. [Operator workflow](../features/smart-swarm.md#swarm-return)
+
 ### PX4 Parameters
 
 The PX4 parameter subsystem is a dedicated GCS-orchestrated workflow. The dashboard should talk only to GCS, and GCS fans out to drone-local MAVSDK param access when a fresh snapshot is needed.
@@ -3106,7 +3123,7 @@ publishes the same review threshold and sample age. A reported
 series of fresh fixed samples. The first sample, a source gap or a fix change
 leaves duration unknown until a second advancing sample.
 
-Managed Return’s latest and per-job GETs expose `hold_confirmation` with
+Sequential RTL’s latest and per-job GETs expose `hold_confirmation` with
 `deadline_at_ms`, `stopped_at_ms`, `confirmed_at_stop`, `pending_at_stop`,
 `confirmed_now` and `pending_now` when known. Use the saved stop evidence for
 the queue outcome and current receipts for subsequent arrivals. An uncertain
@@ -3115,7 +3132,7 @@ in-flight submission can identify its target in `uncertain_dispatch_hw_id`.
 committed. Aircraft acceptance and PX4 mode confirmation are recorded separately
 in the command lifecycle. A null count means dispatch coverage is unknown.
 The `commands` array carries tracked submissions, including those still
-preparing for dispatch. Managed Return uses the native flight controller's
+preparing for dispatch. Sequential RTL uses the native flight controller's
 `heartbeat_timestamp_ms` for armed and mode checks, with a five-second freshness
 window. Hold requires a heartbeat at or after its submission. Companion
 presence and other telemetry samples have separate clocks.

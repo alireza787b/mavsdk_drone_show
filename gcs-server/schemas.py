@@ -563,6 +563,12 @@ class DroneTelemetry(BaseModel):
     battery_age_ms: Optional[int] = Field(None, ge=0, description="Battery sample age at the drone API")
     follow_mode: Any = Field(..., description="Current follow mode value")
     link_observation: OptionalSwarmLinkObservation = None
+    smart_swarm_active: Optional[bool] = None
+    launch_reference: Optional[Dict[str, Any]] = None
+    attitude_timestamp_ms: int = 0
+    horizontal_accuracy_m: Optional[float] = None
+    vertical_accuracy_m: Optional[float] = None
+    last_control_command_id: Optional[str] = None
 
     update_time: Any = Field(..., description="Legacy update time field from the drone API")
     timestamp: int = Field(..., description="Telemetry timestamp (Unix ms)")

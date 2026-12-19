@@ -614,7 +614,7 @@ Smart Swarm is the live leader-follower mission mode in MDS. For the current ope
 Current behavior summary:
 
 - single-drone commands remain scoped to the addressed drone
-- use `Smart Swarm -> Operate` for cluster Takeoff, Start Swarm, and Managed Return; `Design Swarm` owns formation setup
+- use `Smart Swarm -> Operate` for cluster Takeoff, Start Swarm, and Sequential RTL; `Design Swarm` owns formation setup
 - use `Overview` for fleet awareness and general aircraft commands, not mission starts; confirm the complete intended cluster and fresh readiness in `Smart Swarm -> Operate` before starting
 - choose a specific formation in the Smart Swarm workspace; `All clusters` is a combined inspection view, not one fleet-wide runtime target, and Overview target selection does not retarget that formation
 - followers do not silently stop just because one unrelated drone receives an individual override

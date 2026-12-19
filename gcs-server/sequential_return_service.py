@@ -253,7 +253,7 @@ class SequentialReturnService:
         receipt = await submit_tracked_command(self.deps, SubmitCommandRequest(
             mission_type=mission.value, trigger_time=0, target_drone_ids=targets,
             idempotency_key=self._command_key(job, suffix),
-            operator_label="Sequential Return · Hold" if mission == Mission.HOLD else "Sequential Return · RTL",
+            operator_label="Sequential RTL · Hold" if mission == Mission.HOLD else "Sequential RTL · Return",
         ))
         return receipt.command_id
 

@@ -149,6 +149,7 @@ from api_routes.static_assets import create_static_assets_router
 from api_routes.swarm import create_swarm_router
 from api_routes.swarm_runtime import create_swarm_runtime_router
 from sequential_return_service import SequentialReturnService
+from swarm_return_service import SwarmReturnService
 from api_routes.swarm_trajectory import create_swarm_trajectory_router
 from show_management import (
     CUSTOM_SHOW_REQUIRED_COLUMNS,
@@ -962,7 +963,8 @@ async def lifespan(app: FastAPI):
 
     await fleet_rpc_service.start()
     await command_submission_coordinator.start()
-    global sequential_return_service
+    global sequential_return_service, swarm_return_service
+    swarm_return_service = SwarmReturnService(sys.modules[__name__])
     sequential_return_service = SequentialReturnService(sys.modules[__name__])
 
     # Start background services even with an empty manifest so runtime fleet
@@ -993,6 +995,7 @@ async def lifespan(app: FastAPI):
 
         log_system_event("GCS FastAPI server shutting down...", "INFO", "shutdown")
         # Draining requests may still read installed files through the project provider.
+        await swarm_return_service.close()
         await sequential_return_service.close()
         await command_submission_coordinator.stop()
         await background_puller.stop()
