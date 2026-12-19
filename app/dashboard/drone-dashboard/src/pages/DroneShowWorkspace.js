@@ -2,19 +2,20 @@ import { Px4MissionIndicators, usePx4Fleet } from '../components/ui/Px4ArmingSta
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { MdFlightTakeoff, MdHome, MdPauseCircleOutline, MdStop } from 'react-icons/md';
+import { ConfirmDialog, OperatorCard, OperatorNotice, PageShell, StatusBadge } from '../components/ui';
 import ShowMetrics from '../components/ShowMetrics';
+// Load operation styles before installation styles, as in CustomShowWorkspace.
+import ShowScheduleFields from '../components/ShowScheduleFields';
 import ShowDesignSetup from '../components/ShowDesignSetup';
 import ShowPlotImage from '../components/ShowPlotImage';
 import ShowAnalysisDetails from '../components/ShowAnalysisDetails';
 import SequentialReturnControl from '../components/SequentialReturnControl';
 import DeviationView from '../components/DeviationView';
 import DronePositionMap from '../components/DronePositionMap';
-import { ConfirmDialog, OperatorCard, OperatorNotice, PageShell, StatusBadge } from '../components/ui';
 import useGcsResourcePolling from '../hooks/useGcsResourcePolling';
 import useShowAircraftSelection from '../hooks/useShowAircraftSelection';
 import useCommandDispatch from '../hooks/useCommandDispatch';
 import useShowOperation from '../hooks/useShowOperation';
-import ShowScheduleFields from '../components/ShowScheduleFields';
 import ShowReceiptRecovery from '../components/ShowReceiptRecovery';
 import { GCS_ROUTE_KEYS } from '../services/gcsApiService';
 import { getCommandName } from '../constants/droneConstants';

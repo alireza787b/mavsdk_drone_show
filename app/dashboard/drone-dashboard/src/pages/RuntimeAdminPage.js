@@ -129,6 +129,7 @@ function buildNotice(payload, fallbackTone = 'neutral') {
 
 function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
   const runtimeState = useGcsRuntimeStatus() || {};
+  const { refresh: refreshRuntime } = runtimeState;
   const gitInfoState = useGcsGitInfo() || {};
   const runtime = runtimeOverride || runtimeState;
   const gitInfo = gitInfoOverride || gitInfoState;
@@ -302,7 +303,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             && software.launch_id !== restartWatch.previousLaunchId) {
             setRestartWatch(null);
             setNotice({ tone: 'success', message: `GCS updated to ${software.commit.slice(0, 8)}.`, warnings: [] });
-            runtimeState.refresh?.();
+            refreshRuntime?.();
             return;
           }
           const update = response.data.software_update;
@@ -325,7 +326,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
 
     timer = window.setTimeout(poll, restartWatch.firstCheckMs);
     return () => { stopped = true; window.clearTimeout(timer); };
-  }, [restartWatch, runtimeState.refresh]);
+  }, [restartWatch, refreshRuntime]);
 
   const handleSave = async () => {
     setSaving(true);

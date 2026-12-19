@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import useGcsResourcePolling from '../hooks/useGcsResourcePolling';
 import { GCS_ROUTE_KEYS } from '../services/gcsApiService';
-import CustomShowDesign from '../components/CustomShowDesign';
+// Load operation styles before installation styles, as in DroneShowWorkspace.
 import CustomShowOperate from '../components/CustomShowOperate';
+import CustomShowDesign from '../components/CustomShowDesign';
 import CustomShowPreview from '../components/CustomShowPreview';
 import { OperatorNotice, PageShell } from '../components/ui';
 import '../styles/DroneShowWorkspace.css';
