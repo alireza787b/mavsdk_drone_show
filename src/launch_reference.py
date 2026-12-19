@@ -187,9 +187,9 @@ class LaunchObserver:
         if kind == 'FLIGHT_INFORMATION':
             self._confirm(msg, source, now)
         elif (kind == 'EXTENDED_SYS_STATE' and self.state in (2, 3) and self.transition and not self.verified
-              and self.boot_ms > self.transition[0]):
-            # Two native airborne reports across advancing FC samples can attest
-            # uninterrupted liftoff, never a recovered flight without its native ID.
+              and self.pending_arm is None and self.boot_ms > self.transition[0]):
+            # With no reply, two airborne reports can attest uninterrupted liftoff.
+            # A pending native timestamp still needs the full pre-lift fix history.
             self._capture(self.ground[-1], source, now, self.boot_ms, event=None)
         if self.verified:
             self.published = self.saved['reference'], deadline, self.write
