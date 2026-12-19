@@ -145,7 +145,7 @@ describe('App', () => {
       mockMissionConfigLoad = undefined;
       finishLoading();
     });
-    expect(screen.getByTestId('mission-config')).toBeVisible();
+    expect(await screen.findByTestId('mission-config')).toBeVisible();
     expect(screen.queryByText('Opening workspace…')).not.toBeInTheDocument();
   });
 
