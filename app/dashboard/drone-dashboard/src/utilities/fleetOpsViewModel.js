@@ -368,7 +368,7 @@ export function classifyGitAuth(gitStatus) {
   return {
     state: rawStatus,
     label: rawStatus === 'not_required' ? 'Not required' : rawStatus.replace(/^./, (value) => value.toUpperCase()),
-    tone: classifyTone(rawStatus),
+    tone: rawStatus === 'not_required' ? 'muted' : classifyTone(rawStatus),
     detail: gitStatus.git_auth_health_summary || 'No auth summary reported.',
   };
 }

@@ -2,7 +2,7 @@
 
 **Open-source MAVLink fleet operations for PX4 drones, SITL, drone shows, SAR, and cooperative autonomy.**
 
-[![Version](https://img.shields.io/badge/version-5.5-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/github/v/release/alireza787b/mavsdk_drone_show?sort=semver)](https://github.com/alireza787b/mavsdk_drone_show/releases)
 [![License](https://img.shields.io/badge/license-PolyForm%20Dual-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](docs/guides/python-compatibility.md)
 [![PX4](https://img.shields.io/badge/PX4-MAVLink-005CAF.svg)](https://px4.io/)

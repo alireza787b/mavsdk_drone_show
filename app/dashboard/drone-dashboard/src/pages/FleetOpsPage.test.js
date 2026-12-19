@@ -289,3 +289,24 @@ test('partial verification shows each unconfirmed aircraft and re-previews just 
   expect(dryRunFleetGitSyncResponse).toHaveBeenLastCalledWith({hw_ids:['22']});
   expect(applyFleetGitSyncResponse).toHaveBeenCalledTimes(1);
 });
+
+test('two synced image-managed simulators need no Git authentication or attention', () => {
+  const ids = ['1', '2'];
+  const nodes = ids.map(hw_id => ({
+    hw_id, pos_id: Number(hw_id), branch: gcs.branch, commit: gcs.commit, status: 'synced',
+    in_sync_with_gcs: true, reviewable: true, maintenance_drift: false,
+    git_auth_health_status: 'not_required', git_auth_health_summary: 'Software comes from the simulator image.',
+    git_sync_runtime: { status: 'unknown' }, mavlink_runtime: { mode: 'local', config_hash_match: false },
+    connectivity_runtime: { backend: 'none', service_status: 'unknown', profile_present: false },
+  }));
+  view('/fleet-ops', {
+    ...props(),
+    gitStatusOverride: { gcs_status: gcs, git_status: Object.fromEntries(nodes.map(n => [n.hw_id, n])) },
+    heartbeatOverride: { heartbeats: ids.map(hw_id => ({
+      hw_id, online: true, runtime_mode: 'sitl', presence: { state: 'live' },
+    })) },
+  });
+  expect(screen.getByText('Synced online').parentElement).toHaveTextContent('2 / 2');
+  expect(screen.getByText('Need attention').parentElement).toHaveTextContent('Need attention0');
+  expect(screen.queryByLabelText('Needs attention')).not.toBeInTheDocument();
+});

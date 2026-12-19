@@ -270,3 +270,19 @@ test('hardware IDs stay separate from overlapping position IDs', () => {
   expect(fleet.rows.find(row => row.hwId === '1')).toMatchObject({ online: true, needsAttention: true, sync: { state: 'unknown' } });
   expect(fleet.rows.find(row => row.hwId === '2')).toMatchObject({ online: false, sync: { state: 'synced' } });
 });
+
+test.each([
+  ['not_required', 'muted', false],
+  ['unknown', 'warning', true],
+  ['warning', 'warning', true],
+  ['error', 'danger', true],
+])('synced simulator reports Git auth %s without masking other health signals', (status, tone, needsAttention) => {
+  const view = buildFleetOpsViewModel({
+    gcs_status: { commit: 'abcdef123456' },
+    git_status: {
+      1: { commit: 'abcdef123456', status: 'synced', in_sync_with_gcs: true, git_auth_health_status: status },
+    },
+  }, { heartbeats: [{ hw_id: '1', online: true, runtime_mode: 'sitl', presence: { state: 'live' } }] });
+  expect(view.rows[0]).toMatchObject({ auth: { tone }, needsAttention });
+  expect(view.summary.needsAttention).toBe(Number(needsAttention));
+});

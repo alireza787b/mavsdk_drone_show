@@ -28,7 +28,8 @@ Do not assume the environment. Detect it first.
   direct Return path independently of the optional Managed Return sequence.
 
 - Prefer the existing repo workflows and docs over inventing new ones mid-task.
-- Treat git as the source of truth. Do not normalize `docker commit` as a release workflow.
+- Treat Git as the software source of truth; managed storage owns instance data.
+  Do not normalize `docker commit` as a release workflow.
 - Keep a single source of truth for configuration and operator behavior.
 - Overview owns explicit general-command targets, never a subscription to
   visible/online aircraft. Filters, inspection, reconnects and disappearing
