@@ -21,7 +21,7 @@ jobs:
         uses: ./.github/actions/quality-gates
         env:
           REACT_APP_GIT_COMMIT: ${{ github.sha }}
-          REACT_APP_GIT_BRANCH: ${{ github.ref_name }}
+          REACT_APP_GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
           REACT_APP_GIT_REPO: ${{ github.repository }}
 
   validate:

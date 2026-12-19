@@ -19,7 +19,7 @@ const { getFleetConfigResponse, getCurrentProject, getSavedConfiguration, getSwa
   saveSwarmConfigResponse, getSwarmDesignStatusResponse, saveProjectConfiguration,
   previewSwarmCaptureResponse } = require('../services/gcsApiService');
 const { toast } = require('react-toastify');
-const { GIT_REPO } = require('../version');
+const { GIT_BRANCH, GIT_REPO } = require('../version');
 const initialAssignments = [
   { hw_id: 1, follow: 0, offset_x: 0, offset_y: 0, offset_z: 0, frame: 'ned' },
   { hw_id: 2, follow: 1, offset_x: 6, offset_y: 0, offset_z: 0, frame: 'ned' },
@@ -73,7 +73,9 @@ beforeEach(() => {
 test('renders real linked canvas and inspector with Operate separate', async () => {
   renderPage();
   expect((await screen.findAllByRole('button', { name: 'SCOUT, leader origin' }))[0]).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: /smart swarm guide/i })).toHaveAttribute('href', `https://github.com/${GIT_REPO}/blob/main/docs/features/smart-swarm.md`);
+  expect(screen.getByRole('link', { name: /smart swarm guide/i })).toHaveAttribute(
+    'href', `https://github.com/${GIT_REPO}/blob/${GIT_BRANCH}/docs/features/smart-swarm.md`,
+  );
   expect(screen.getByRole('group', { name: 'Editable swarm top view' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: 'Links' }));
   fireEvent.click(screen.getByText('Select follower in graph'));

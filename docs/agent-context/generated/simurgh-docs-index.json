@@ -8123,7 +8123,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "4d1ce42ba464948cc560d740e94ae6877de34b9ec4579e2cec3b8c7e189038b3",
+      "content_hash": "2f09fe59f2e20f62b1bee5839caf168a881801daaa6bd043b27395214b247ed5",
       "heading": "Swarm Return",
       "id": "mds.gcs_api:021-01-swarm-return",
       "links": [],
@@ -8136,7 +8136,7 @@
         "api",
         "gcs"
       ],
-      "text": "### Swarm Return\n\n- `POST /api/v1/swarm/runtime/swarm-return/preview` reviews exact `target_drone_ids` for one complete formation. The response includes `plan_id`, formation revision and leader, original launch `pads` by aircraft and flight ID, and planned transfer order. An unavailable maneuver returns 409 with a reason.\n- `POST /api/v1/swarm/runtime/swarm-return` starts the reviewed plan (202). Send the same ordered `target_drone_ids`, `plan_id` and an `idempotency_key`. The GCS checks the plan again before starting.\n- `GET /api/v1/swarm/runtime/swarm-return` returns the latest operation or `null`. Use `?idempotency_key=…` for a specific receipt or append `/{return_id}` for status by operation ID. A missing requested receipt returns 404.\n- `POST /api/v1/swarm/runtime/swarm-return/{return_id}/cancel` cancels remaining steps. Issued commands continue.\n\nStates are `returning`, `approaching`, `landing`, `fallback`, `completed`, `stopped`,\n`cancelled` and `interrupted`. `commands` records tracked submissions.\n`landed_hw_ids` carries confirmed native ground and disarm evidence.\n`fallback_results` records `requested`, `confirmed`, `unconfirmed`, `rejected`,\n`skipped` or `landed` by aircraft after a failed step. A confirmed fallback\nrequires observed native PX4 Return. A verified fallback landing is also in\n`landed_hw_ids` and keeps its fallback identity. Use `aircraft_states` and\n`message` for individual outcomes or interruptions.\nReadback never dispatches or resumes the operation. [Operator workflow](../features/smart-swarm.md#swarm-return)",
+      "text": "### Swarm Return\n\n- `POST /api/v1/swarm/runtime/swarm-return/preview` reviews exact `target_drone_ids` for one complete formation. The response includes `plan_id`, formation revision and leader, original launch `pads` by aircraft and flight ID, and planned transfer order. If aircraft are moving, the order and leg count are provisional until Hold is confirmed. An unavailable maneuver returns 409 with a reason.\n- `POST /api/v1/swarm/runtime/swarm-return` starts the reviewed plan (202). Send the same ordered `target_drone_ids`, `plan_id` and an `idempotency_key`. The GCS checks the plan again before starting.\n- `GET /api/v1/swarm/runtime/swarm-return` returns the latest operation or `null`. Use `?idempotency_key=…` for a specific receipt or append `/{return_id}` for status by operation ID. A missing requested receipt returns 404.\n- `POST /api/v1/swarm/runtime/swarm-return/{return_id}/cancel` cancels remaining steps. Issued commands continue.\n\nStates are `returning`, `approaching`, `landing`, `fallback`, `completed`, `stopped`,\n`cancelled` and `interrupted`. `leg_count` covers the group translation.\n`transfer_order` lists each aircraft that needs an individual approach once.\nThe GCS rechecks the order against measured Holds on arrival. A transfer may\nuse multiple straight Precision Move legs around the leader’s original launch\nspot when a direct route is blocked. Each leg checks the waiting aircraft and\nrequires a confirmed Hold before continuing. `commands` records every tracked\nsubmission. `landed_hw_ids` carries confirmed native ground and disarm evidence.\n`fallback_results` records `requested`, `confirmed`, `unconfirmed`, `rejected`,\n`skipped` or `landed` by aircraft after a failed step. A confirmed fallback\nrequires observed native PX4 Return. A verified fallback landing is also in\n`landed_hw_ids` and keeps its fallback identity. Use `aircraft_states` and\n`message` for individual outcomes or interruptions.\nReadback never dispatches or resumes the operation. [Operator workflow](../features/smart-swarm.md#swarm-return)",
       "title": "GCS API server guide"
     },
     {
@@ -20452,7 +20452,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 179,
-      "content_hash": "e4bf551442642d9bd9d4c3864315371a1fc02bdc5bdc076322701426a67ce0a3",
+      "content_hash": "a2ea71cb69267727212ebac480e44b930a53a95fb8c6145fc919f640a7e05ba2",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",

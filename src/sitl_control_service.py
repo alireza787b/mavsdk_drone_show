@@ -84,6 +84,10 @@ def _default_sitl_image() -> str:
         return "mavsdk-drone-show-sitl:latest"
 
 
+def _default_sitl_network() -> str:
+    return os.environ.get("MDS_SITL_DOCKER_NETWORK") or "drone-network"
+
+
 def _now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -154,7 +158,7 @@ class SitlControlService:
             ),
             defaults=SitlControlPolicyDefaults(
                 default_image=_default_sitl_image(),
-                default_network_name=os.environ.get("MDS_SITL_DOCKER_NETWORK", "drone-network"),
+                default_network_name=_default_sitl_network(),
                 default_git_sync=_env_flag(os.environ.get("MDS_SITL_GIT_SYNC"), False),
                 default_requirements_sync=_env_flag(os.environ.get("MDS_SITL_REQUIREMENTS_SYNC"), False),
                 default_use_host_startup_script=use_host_startup_script,
@@ -795,19 +799,19 @@ class SitlControlService:
         finally:
             self._close_client(client)
 
-    def _current_ip_octets(self) -> list[int]:
+    def _current_ip_octets(self, network_name: str) -> list[int]:
         client, _docker_state = self._get_client()
         if client is None:
             return []
         try:
             octets: list[int] = []
-            for container in self._list_relevant_containers(client):
-                summary = self._summarize_container(container)
-                for address in summary.ip_addresses.values():
-                    try:
-                        octets.append(int(str(address).split(".")[-1]))
-                    except Exception:
-                        continue
+            for container in client.containers.list(all=True):
+                settings = (container.attrs or {}).get("NetworkSettings") or {}
+                networks = settings.get("Networks") or {}
+                address = str((networks.get(network_name) or {}).get("IPAddress") or "")
+                octet = address.rsplit(".", 1)[-1]
+                if octet.isdecimal():
+                    octets.append(int(octet))
             return sorted(set(octets))
         finally:
             self._close_client(client)
@@ -824,7 +828,8 @@ class SitlControlService:
         return next_id
 
     def _resolve_create_instance_ip(self, request: SitlControlCreateInstanceRequest, instance_id: int) -> int:
-        current = self._current_ip_octets()
+        network_name = request.docker_network_name or _default_sitl_network()
+        current = self._current_ip_octets(network_name)
         next_octet = request.ip_last_octet or (max(current) + 1 if current else max(2, instance_id + 1))
         end = next_octet + request.count
         if end > 255:

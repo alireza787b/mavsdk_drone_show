@@ -14,29 +14,29 @@ import time
 import uuid
 from pathlib import Path
 
+from command_submission import submit_tracked_command
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-
-from command_submission import submit_tracked_command
-from mds_logging import get_logger
 from schemas import SubmitCommandRequest
 from sequential_return_service import command_failure_reason
-from src.command_contract import normalize_explicit_target_hw_ids
-from src.enums import Mission
-from src.smart_swarm_contract import topology_revision
-from src.swarm_return_guard import check_airborne, mode_name, speed
 from swarm_return_plan import (
     build_plan,
     clear_leg,
     distance_to_leg,
     fleet_snapshot,
     other_aircraft,
-    pick_order,
     plan_route,
     position,
     require_spacing,
+    transfer_paths,
     translated,
 )
+
+from mds_logging import get_logger
+from src.command_contract import normalize_explicit_target_hw_ids
+from src.enums import Mission
+from src.smart_swarm_contract import topology_revision
+from src.swarm_return_guard import check_airborne, mode_name, speed
 
 logger = get_logger("swarm_return")
 ACTIVE = {"returning", "approaching", "landing", "fallback"}
@@ -393,14 +393,9 @@ class SwarmReturnService:
             else:
                 rows, live = self._read(job, plan, command=command)
                 if mission == Mission.PRECISION_MOVE.value:
-                    mover = ids[0]
                     for hw in plan["target_drone_ids"]:
                         transit = job["state"] == "returning"
-                        target = (
-                            plan["leg_end"][hw]
-                            if transit
-                            else (plan["locations"][hw] if hw == mover else points[hw])
-                        )
+                        target = plan["leg_end"].get(hw, points[hw])
                         start = plan["leg_start"][hw] if transit else points[hw]
                         allowance = plan["transit_radius_m"] if transit else plan["radius_m"]
                         if distance_to_leg(live[hw], start, target) > allowance:
@@ -431,7 +426,7 @@ class SwarmReturnService:
         extra = {}
         if moving:
             hw = ids[0]
-            target = plan["leg_end"][hw] if job["state"] == "returning" else plan["locations"][hw]
+            target = plan["leg_end"][hw]
             if job["state"] == "approaching" and not clear_leg(
                 hw, points, target, plan["clearance_m"] + plan["radius_m"]
             ):
@@ -455,7 +450,7 @@ class SwarmReturnService:
             transit = moving and job["state"] == "returning"
             offset = (
                 tuple(a - b for a, b in zip(plan["leg_end"][hw], plan["locations"][hw]))
-                if transit
+                if moving
                 else (0.0, 0.0)
             )
             guards[hw] = dict(
@@ -510,11 +505,12 @@ class SwarmReturnService:
             await self._settle(job, plan, plan["leg_end"])
             plan["leg_start"] = plan["leg_end"]
         # A nominally aligned pad can still be outside tolerance after Hold.
-        # Recheck the same straight transfers against actual waiting positions.
+        # Recheck the complete transfer against actual waiting positions.
         _, points = self._read(job, plan)
-        plan["transfer_order"] = pick_order(
-            points, plan["locations"], plan["clearance_m"] + 2 * plan["radius_m"], plan["radius_m"]
+        routes, _ = transfer_paths(
+            points, plan["locations"], self.params, plan["deadline"] - time.monotonic()
         )
+        plan["transfer_order"] = list(routes)
         self._update(
             job,
             state="approaching",
@@ -524,13 +520,15 @@ class SwarmReturnService:
             aircraft_states=dict.fromkeys(ids, "holding"),
         )
         expected = {hw: points[hw] for hw in ids}
-        for hw in plan["transfer_order"]:
+        for hw, route in routes.items():
             job["aircraft_states"][hw] = "approaching"
             self._update(job, active_hw_id=hw, message=f"H{hw} approaching its original launch spot")
-            await self._issue(job, plan, Mission.PRECISION_MOVE, [hw])
-            expected[hw] = plan["locations"][hw]
+            for target in route:
+                plan["leg_end"] = {hw: target}
+                await self._issue(job, plan, Mission.PRECISION_MOVE, [hw])
+                expected[hw] = target
+                await self._settle(job, plan, expected)
             job["aircraft_states"][hw] = "holding"
-            await self._settle(job, plan, expected)
         await self._settle(job, plan, plan["locations"])
         self._update(
             job,

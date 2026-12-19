@@ -1,4 +1,4 @@
-"""Finite straight-line approach and own-pad transfer checks for one cluster."""
+"""Bounded formation translation and own-pad transfer checks for one cluster."""
 
 from __future__ import annotations
 
@@ -8,10 +8,11 @@ import json
 import math
 import time
 
+from swarm_return_scope import omitted_followers
+
 from src.enums import Mission
 from src.smart_swarm_contract import resolve_clusters, topology_revision
 from src.swarm_return_guard import check_airborne, horizontal_offset, mode_name, speed
-from swarm_return_scope import omitted_followers
 
 
 def position(row, origin):
@@ -46,6 +47,105 @@ def pick_order(points, pads, clearance, radius):
         else:
             return list(order)
     raise ValueError("Approach blocked by a waiting aircraft. Review the formation.")
+
+
+def leg_overhead(params):
+    """Estimate acceleration, braking, native settlement and observed Hold."""
+    return 2 * (
+        params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC
+        + params.SWARM_RETURN_SPEED_M_S / params.PRECISION_MOVE_MAX_ACCELERATION_MPS2
+        + params.PRECISION_MOVE_MAX_ACCELERATION_MPS2 / params.PRECISION_MOVE_MAX_JERK_MPS3
+    )
+
+
+def _arc_paths(start, end, limit):
+    """Chords about the leader pad (origin), shortest sweep first at each resolution.
+
+    Interpolate measured radii to accommodate pad offsets without adding an
+    outer staging ring. Always use the exact assigned pad as the final target.
+    """
+    r0, r1 = math.hypot(*start), math.hypot(*end)
+    if not min(r0, r1):
+        return
+    initial = math.atan2(start[1], start[0])
+    sweep = (math.atan2(end[1], end[0]) - initial) % math.tau
+    if not sweep:
+        return
+    directions = sorted((sweep, sweep - math.tau), key=abs)
+    for count in range(2, limit + 1):
+        for turn in directions:
+            path = []
+            for i in range(1, count):
+                angle = initial + turn * i / count
+                radius = r0 + (r1 - r0) * i / count
+                path.append((radius * math.cos(angle), radius * math.sin(angle)))
+            yield path + [end]
+
+
+def _transfer_path(hw, waiting, pad, margin, params, budget):
+    start = waiting[hw]
+    speed = params.SWARM_RETURN_SPEED_M_S
+    overhead = leg_overhead(params)
+    length = math.dist(start, pad)
+    if length > params.PRECISION_MOVE_MAX_TRANSLATION_M:
+        return None
+    if clear_leg(hw, waiting, pad, margin):
+        return [pad], length / speed + overhead
+    if any(other != hw and math.dist(spot, pad) < margin for other, spot in waiting.items()):
+        return None
+    # The direct distance is a lower bound for either sweep. Never search
+    # beyond the shared deadline or issue sub-resolution waypoint movements.
+    tolerance = params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M
+    limit = int((budget - length / speed) / overhead)
+    # A full sweep plus the radial change bounds the length of any
+    # discretization. More segments would be below the movement resolution.
+    r0, r1 = math.hypot(*start), math.hypot(*pad)
+    limit = min(limit, int((math.tau * max(r0, r1) + abs(r0 - r1)) / tolerance))
+    for path in _arc_paths(start, pad, limit):
+        occupied = waiting.copy()
+        cost = 0.0
+        for target in path:
+            distance = math.dist(occupied[hw], target)
+            cost += distance / speed + overhead
+            if (
+                cost > budget
+                or not tolerance < distance <= params.PRECISION_MOVE_MAX_TRANSLATION_M
+                or not clear_leg(hw, occupied, target, margin)
+            ):
+                break
+            occupied[hw] = target
+        else:
+            return path, cost
+    return None
+
+
+def transfer_paths(points, pads, params, budget):
+    """Prefer a completely straight order, then permit bounded follower arcs."""
+    radius = params.SWARM_RETURN_PAD_RADIUS_M
+    margin = params.SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M + 2 * radius
+    budget -= params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC
+    try:
+        orders = [pick_order(points, pads, margin, radius)]
+    except ValueError:
+        transfers = [hw for hw in pads if math.dist(points[hw], pads[hw]) > radius]
+        orders = itertools.permutations(transfers)
+    best = None
+    remaining = 0.0
+    for order in orders:
+        waiting, routes, available = points.copy(), {}, budget
+        for hw in order:
+            route = _transfer_path(hw, waiting, pads[hw], margin, params, available)
+            if route is None:
+                break
+            routes[hw], cost = route
+            available -= cost
+            waiting[hw] = pads[hw]
+        else:
+            if available > remaining:
+                best, remaining = routes, available
+    if best is None:
+        raise ValueError("Approach blocked by a waiting aircraft or exceeds the motion budget")
+    return best, remaining
 
 
 def fleet_snapshot(deps):
@@ -146,11 +246,7 @@ def transit_legs(params, arrival, start, outside, allowance, budget):
     # Each child has its own watchdog. Admission estimates travel, ramp and
     # both the native and station dwell. Execution uses one monotonic deadline.
     speed = params.SWARM_RETURN_SPEED_M_S
-    overhead = 2 * (
-        params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC
-        + speed / params.PRECISION_MOVE_MAX_ACCELERATION_MPS2
-        + params.PRECISION_MOVE_MAX_ACCELERATION_MPS2 / params.PRECISION_MOVE_MAX_JERK_MPS3
-    )
+    overhead = leg_overhead(params)
     leg_limit = min(
         math.ceil(distance / params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M),
         int((budget - distance / speed) / overhead),
@@ -300,8 +396,7 @@ async def build_plan(deps, ids):
 def plan_route(plan, rows, params, budget):
     leader, ids = plan["leader_hw_id"], plan["target_drone_ids"]
     outside, locations, followers = plan["outside"], plan["locations"], plan["followers"]
-    radius, velocity, envelope = plan["radius_m"], plan["speed_m_s"], plan["transit_radius_m"]
-    margin = plan["clearance_m"] + 2 * radius
+    radius, envelope = plan["radius_m"], plan["transit_radius_m"]
     here = {hw: position(rows[hw], plan["origin"]) for hw in ids}
     for hw in ids:
         if (
@@ -320,10 +415,6 @@ def plan_route(plan, rows, params, budget):
         target = tuple(a + b for a, b in zip(here[leader], arrival[hw]))
         if not math.dist(here[hw], target) <= envelope:
             raise ValueError(f"H{hw} · wait for formation alignment")
-    order = pick_order({**arrival, **outside}, locations, margin, radius)
-    transfers = [math.dist(arrival[hw], locations[hw]) for hw in order]
-    budget -= sum(transfers) / velocity + (2 * len(order) + 1) * params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC
-    if budget <= 0 or any(d > params.PRECISION_MOVE_MAX_TRANSLATION_M for d in transfers):
-        raise ValueError("Return leg exceeds the qualified motion limit")
+    routes, budget = transfer_paths({**arrival, **outside}, locations, params, budget)
     legs = transit_legs(params, arrival, here[leader], outside, envelope, budget)
-    plan.update(legs=legs, arrival=arrival, start=here, leg_count=len(legs), transfer_order=order)
+    plan.update(legs=legs, arrival=arrival, start=here, leg_count=len(legs), transfer_order=list(routes))

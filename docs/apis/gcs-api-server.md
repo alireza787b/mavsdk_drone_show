@@ -317,14 +317,19 @@ never resume pending dispatches. See [operator semantics](../features/smart-swar
 
 ### Swarm Return
 
-- `POST /api/v1/swarm/runtime/swarm-return/preview` reviews exact `target_drone_ids` for one complete formation. The response includes `plan_id`, formation revision and leader, original launch `pads` by aircraft and flight ID, and planned transfer order. An unavailable maneuver returns 409 with a reason.
+- `POST /api/v1/swarm/runtime/swarm-return/preview` reviews exact `target_drone_ids` for one complete formation. The response includes `plan_id`, formation revision and leader, original launch `pads` by aircraft and flight ID, and planned transfer order. If aircraft are moving, the order and leg count are provisional until Hold is confirmed. An unavailable maneuver returns 409 with a reason.
 - `POST /api/v1/swarm/runtime/swarm-return` starts the reviewed plan (202). Send the same ordered `target_drone_ids`, `plan_id` and an `idempotency_key`. The GCS checks the plan again before starting.
 - `GET /api/v1/swarm/runtime/swarm-return` returns the latest operation or `null`. Use `?idempotency_key=…` for a specific receipt or append `/{return_id}` for status by operation ID. A missing requested receipt returns 404.
 - `POST /api/v1/swarm/runtime/swarm-return/{return_id}/cancel` cancels remaining steps. Issued commands continue.
 
 States are `returning`, `approaching`, `landing`, `fallback`, `completed`, `stopped`,
-`cancelled` and `interrupted`. `commands` records tracked submissions.
-`landed_hw_ids` carries confirmed native ground and disarm evidence.
+`cancelled` and `interrupted`. `leg_count` covers the group translation.
+`transfer_order` lists each aircraft that needs an individual approach once.
+The GCS rechecks the order against measured Holds on arrival. A transfer may
+use multiple straight Precision Move legs around the leader’s original launch
+spot when a direct route is blocked. Each leg checks the waiting aircraft and
+requires a confirmed Hold before continuing. `commands` records every tracked
+submission. `landed_hw_ids` carries confirmed native ground and disarm evidence.
 `fallback_results` records `requested`, `confirmed`, `unconfirmed`, `rejected`,
 `skipped` or `landed` by aircraft after a failed step. A confirmed fallback
 requires observed native PX4 Return. A verified fallback landing is also in

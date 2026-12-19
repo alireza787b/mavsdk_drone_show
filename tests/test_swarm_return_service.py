@@ -1,18 +1,22 @@
 import asyncio
+import cmath
+import math
 import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import pytest
 import httpx
-from fastapi import FastAPI, HTTPException
-
+import pytest
 import swarm_return_service as module
 from api_routes.swarm_runtime import create_swarm_runtime_router
-from src.smart_swarm_contract import topology_revision
+from fastapi import FastAPI, HTTPException
+from pyproj import Geod
+from swarm_return_plan import clear_leg, distance_to_leg, pick_order, transfer_paths
 from swarm_return_service import SwarmReturnRequest, SwarmReturnService
-from swarm_return_plan import pick_order
+
+from src.smart_swarm_contract import topology_revision
+from src.swarm_return_guard import horizontal_offset
 
 
 def test_reorders_to_avoid_waiting_aircraft_and_rejects_swap():
@@ -55,6 +59,7 @@ def make_service(tmp_path, monkeypatch, *, transfer=False):
     rows = {}
     reports = {}
     calls, statuses = [], {}
+    earth = Geod(ellps="WGS84")
     for hw, east in zip(ids, [0, 5, -5]):
         ref = dict(
             hw_id=int(hw),
@@ -150,10 +155,13 @@ def make_service(tmp_path, monkeypatch, *, transfer=False):
                 assert command.precision_move.frame.value == "launch"
                 ref = state["launch_reference"]
                 guard = command.swarm_return_guards[hw]
-                state.update(
-                    position_lat=ref["latitude"] + guard.launch_north_m / 111170,
-                    position_long=ref["longitude"] + guard.launch_east_m / 76056,
+                lon, lat, _ = earth.fwd(
+                    ref["longitude"],
+                    ref["latitude"],
+                    math.degrees(math.atan2(guard.launch_east_m, guard.launch_north_m)),
+                    math.hypot(guard.launch_east_m, guard.launch_north_m),
                 )
+                state.update(position_lat=lat, position_long=lon)
             elif command.mission_type == 102:
                 state["smart_swarm_active"] = False
             elif command.mission_type == 101:
@@ -596,3 +604,131 @@ async def test_transfer_decision_uses_measured_arrival(tmp_path, monkeypatch):
         (112, ["2"]),
         (101, ids),
     ]
+
+
+def rotated_pair(service):
+    """Body offsets and WGS84 positions captured in the rejected P4 approach."""
+    deps = service.deps
+    rows = deps.telemetry_data_all_drones
+    del rows["3"]
+    ids = list(rows)
+    assignments = deps.load_swarm()
+    assignments[:] = [
+        {"hw_id": "1", "follow": "0"},
+        {"hw_id": "2", "follow": "1", "offset_x": -5, "frame": "body"},
+    ]
+    active = deps.get_command_tracker().get_active_commands.return_value[0]
+    active["target_drones"] = ids
+    for hw, lat, lon, pad_lat, pad_lon in [
+        ("1", 37.427599, -122.1696671, 37.4275997, -122.1696999),
+        ("2", 37.4276189, -122.1697166, 37.4275553, -122.1696996),
+    ]:
+        rows[hw].update(position_lat=lat, position_long=lon, yaw=116.52286331587744)
+        rows[hw]["launch_reference"].update(latitude=pad_lat, longitude=pad_lon)
+        active["swarm_runtime"]["nodes"][hw]["revision"] = topology_revision(assignments)
+    return ids
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("event", ["success", "drift", "pilot", "premature"])
+async def test_rotated_pair_rechecks_each_segment(tmp_path, monkeypatch, event):
+    service, calls, rows, _, freshen = make_service(tmp_path, monkeypatch)
+    ids = rotated_pair(service)
+    req = await request(service, ids)
+    original = module.submit_tracked_command
+    legs = []
+
+    def point(hw):
+        return horizontal_offset(
+            rows[hw]["position_lat"], rows[hw]["position_long"], 37.4275997, -122.1696999
+        )
+
+    async def dispatch(deps, command):
+        start = point("2")
+        result = await original(deps, command)
+        if command.mission_type == 112 and command.target_drone_ids == ["2"]:
+            legs.append((start, point("2")))
+            if event == "drift":
+                rows["1"]["position_long"] -= 1.0 / 88500
+            if event == "pilot":
+                rows["2"]["flight_mode"] = "POSITION"
+            if event == "premature":
+                rows["2"]["velocity_east"] = 1.0
+        return result
+
+    monkeypatch.setattr(module, "submit_tracked_command", dispatch)
+    monkeypatch.setattr(service, "_fallback", AsyncMock())
+    service.params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC = 0.25
+    await service.start(req)
+    while not service.task.done():
+        freshen()
+        await asyncio.sleep(0.002)
+    await service.task
+    final = service.latest()
+    if event == "success":
+        assert final["state"] == "completed", final
+        assert [(c.mission_type, c.target_drone_ids) for c in calls] == [(102, ids)] + [(112, ids)] * 3 + [
+            (112, ["2"])
+        ] * 3 + [(101, ids)]
+        assert final["transfer_order"] == ["2"]
+        assert min(distance_to_leg((0, 0), a, b) for a, b in legs) == pytest.approx(4.657, abs=0.01)
+        assert legs[-1][1] == pytest.approx((-4.928, 0.027), abs=0.01)
+    else:
+        assert final["state"] == "stopped"
+        assert len(legs) == 1 and not any(c.mission_type == 101 for c in calls)
+        service._fallback.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_rotated_pair_budget_rejected_before_motion(tmp_path, monkeypatch):
+    service, calls, _, _, _ = make_service(tmp_path, monkeypatch)
+    service.params.PRECISION_MOVE_MAX_TIMEOUT_SEC = 12.0
+    with pytest.raises(HTTPException, match="budget|motion limit"):
+        await service.preview(rotated_pair(service))
+    assert not calls
+
+
+def test_transfer_paths_preserve_clearance_and_reject_swaps(tmp_path, monkeypatch):
+    service, _, _, _, _ = make_service(tmp_path, monkeypatch)
+    params = service.params
+    pads = {"1": (0, 0), "2": (-5, 0)}
+    points = {"1": (0, 0), "2": (5, 0)}
+
+    def route(pts):
+        paths, _ = transfer_paths(pts, pads, params, 180.0)
+        return paths["2"]
+
+    first = route(points)
+    assert first == route(points)
+    assert len(first) == 4 and first[-1] == pads["2"]
+    # One side occupied forces the other direction. Both sides block the maneuver.
+    obstacle = (0.0, 5.0 if first[0][1] > 0 else -5.0)
+    opposite = route({**points, "8": obstacle})
+    assert opposite[0][1] * first[0][1] < 0
+    assert all(distance_to_leg(obstacle, a, b) >= 4.6 for a, b in zip([points["2"]] + opposite, opposite))
+    with pytest.raises(ValueError, match="blocked"):
+        route({**points, "8": obstacle, "9": (0.0, -obstacle[1])})
+    with pytest.raises(ValueError, match="blocked"):
+        transfer_paths({**points, "3": (-5, 0)}, {**pads, "3": (5, 0)}, params, 180.0)
+    assert route({"1": (0, 0), "2": (-5, -1)}) == [pads["2"]]
+    assert transfer_paths(pads, pads, params, 180.0)[0] == {}
+
+
+@pytest.mark.parametrize("angle", [116.52, -116.52])
+@pytest.mark.parametrize("offsets", [[0, -5 - 5j, -5 + 5j], [0, -5, -10 - 5j, -10 + 5j]])
+def test_body_rotation_checks_each_occupied_hold(tmp_path, monkeypatch, angle, offsets):
+    service, _, _, _, _ = make_service(tmp_path, monkeypatch)
+
+    def xy(z):
+        return z.real, z.imag
+
+    pads = {str(i): xy(z) for i, z in enumerate(offsets)}
+    points = {str(i): xy(z * cmath.exp(1j * math.radians(angle))) for i, z in enumerate(offsets)}
+    paths, remaining = transfer_paths(points, pads, service.params, 180.0)
+    assert 0 < remaining < 180
+    for hw, targets in paths.items():
+        for target in targets:
+            assert clear_leg(hw, points, target, 4.6)
+            assert math.hypot(*target) <= math.hypot(*pads[hw]) + 1e-8
+            points[hw] = target
+    assert points == pads

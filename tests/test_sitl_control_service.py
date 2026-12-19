@@ -711,9 +711,37 @@ def test_create_instance_rejects_existing_explicit_id_and_ip(tmp_path):
     service = _make_service(tmp_path, containers=[drone], images=[image])
 
     with pytest.raises(ValueError, match="drone-3 already exists"):
-        service._resolve_create_instance_id(SitlControlCreateInstanceRequest(instance_id=3))
+        service._resolve_create_instance_id(
+            SitlControlCreateInstanceRequest(instance_id=3, docker_network_name="another-network"),
+        )
     with pytest.raises(ValueError, match="last octet 4 is already in use"):
         service._resolve_create_instance_ip(SitlControlCreateInstanceRequest(ip_last_octet=4), 5)
+
+
+@pytest.mark.parametrize(("configured_network", "requested_network"), [
+    (None, None),
+    ("configured-network", None),
+    ("configured-network", "requested-network"),
+])
+def test_create_instance_ip_conflicts_only_on_selected_network(tmp_path, monkeypatch, configured_network, requested_network):
+    if configured_network is None:
+        monkeypatch.delenv("MDS_SITL_DOCKER_NETWORK", raising=False)
+    else:
+        monkeypatch.setenv("MDS_SITL_DOCKER_NETWORK", configured_network)
+    selected_network = requested_network or configured_network or "drone-network"
+    image = _FakeImage("sha256:sitl", ["mavsdk-drone-show-sitl:latest"], labels={"mds.sitl.image.repo": "sitl"})
+    other_network_container = _FakeContainer(name="other-sitl", image=image)
+    other_network_container.attrs["NetworkSettings"]["Networks"] = {"bridge": {"IPAddress": "172.17.0.3"}}
+    request = SitlControlCreateInstanceRequest(ip_last_octet=3, docker_network_name=requested_network)
+    service = _make_service(tmp_path, containers=[other_network_container])
+
+    assert service._resolve_create_instance_ip(request, 92) == 3
+
+    same_network_container = _FakeContainer(name="worker", image=_FakeImage("sha256:worker", ["worker:latest"]))
+    same_network_container.attrs["NetworkSettings"]["Networks"] = {selected_network: {"IPAddress": "198.18.98.3"}}
+    service = _make_service(tmp_path, containers=[other_network_container, same_network_container])
+    with pytest.raises(ValueError, match="last octet 3 is already in use"):
+        service._resolve_create_instance_ip(request, 92)
 
 
 def test_add_simulators_uses_an_add_only_range_after_existing_containers(tmp_path, monkeypatch):

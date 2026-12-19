@@ -281,16 +281,24 @@ a newer GCS plan.
 
 On **Smart Swarm → Operate**, select the complete formation in **To** and open
 **Swarm Return**. Review the aircraft and their **Original launch spots**. MDS
-checks the requested maneuver before offering **Start Swarm Return**. For the
-initial evaluation, use one level leader-relative formation of three or four
-aircraft with direct followers and verified, separate launch spots. Unsupported layouts and
-missing launch records appear in the review. Hold all and native recovery
-actions remain available.
+checks the selected formation and launch records. If the formation is moving,
+MDS checks the route once the aircraft have stopped in Hold. For the
+initial evaluation, use one level leader-relative formation of two to four
+aircraft with direct followers and verified, separate launch spots. The review
+shows missing launch records and known layout conflicts. Hold all and native
+recovery actions remain available.
 
 The formation first confirms Hold and ends live following. The aircraft move
 together in the reviewed formation, with measured position and settling checks.
 Aircraft that need to move to their own launch spots transfer one at a time.
-Once each aircraft is settled above its spot, PX4 Land descends at that spot.
+MDS tries a direct approach first. When a rotated formation would take a
+follower too close to a waiting aircraft, MDS can use short straight legs
+around the leader’s launch spot in either direction. Each leg ends in Hold.
+Keep the entire approach area clear, including the space around the leader.
+MDS checks reported aircraft positions. It cannot detect trees, terrain or
+other obstacles. A blocked route or a move that would exceed the available
+time stops the approach. Once each aircraft is settled above its own spot,
+PX4 Land descends at that spot.
 The progress strip shows **Returning → Approaching → Landing** and counts
 verified ground and disarm reports at the original spots.
 
@@ -302,8 +310,6 @@ native returns. Open **Aircraft details** to see unconfirmed, rejected and
 skipped aircraft. **Cancel remaining** stops the sequence without triggering
 fallback. Issued commands continue. After a lost response, **Check return
 receipt** looks up the saved request.
-
-This maneuver requires a clear return and landing area.
 
 ### Sequential RTL
 

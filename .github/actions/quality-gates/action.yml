@@ -129,6 +129,12 @@ runs:
           tests/test_smart_swarm_runtime_math.py \
           tests/test_smart_swarm_target_switch.py \
           tests/test_smart_swarm_velocity_command_shaper.py \
+          tests/test_launch_reference.py \
+          tests/test_swarm_return_contract.py \
+          tests/test_swarm_return_service.py \
+          tests/test_swarm_return_settings.py \
+          tests/test_validate_swarm_return_runtime.py \
+          tests/test_precision_move_runner.py \
           tests/test_swarm_trajectory_mission.py \
           tests/test_ulog_job_handles.py \
           tests/test_ulog_service.py

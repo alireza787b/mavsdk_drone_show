@@ -16,6 +16,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
   control; preserve pilot overrides, uncertain delivery and restart interruption.
   Rename the existing staggered action Sequential RTL without changing its API.
   Store advanced return speed, clearance and pad radius in the project preset.
+  Check bounded clockwise/counterclockwise own-pad approaches when a rotated
+  formation's direct path crosses a waiting aircraft. Keep the same clearance.
+- Allocate simulator addresses within their selected Docker network; unrelated
+  networks no longer reserve matching last-octet numbers. Preserve duplicate IDs
+  and same-network address conflicts. Use real PR head refs for dashboard docs
+  links and exercise the new return/launch contracts in CI.
 
 - Pin Smart Wi-Fi Manager v2.3.0 for managed connectivity, including reviewed
   configuration binding, NetworkManager connection rollback and the corrected
