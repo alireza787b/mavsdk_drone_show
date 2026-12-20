@@ -37,6 +37,7 @@ import './styles/TakeoffDialog.css';
 
 import SidebarMenu from './components/SidebarMenu';
 import RouteDocsShortcut from './components/RouteDocsShortcut';
+import { ShellGuideContext } from './components/ui/OperatorPrimitives';
 import SyncWarningBanner from './components/SyncWarningBanner';
 import CommandActivityPanel from './components/CommandActivityPanel';
 import { FleetAlertsProvider } from './features/fleet-overview/FleetAlertsContext';
@@ -129,6 +130,7 @@ const AppShell = () => {
   const [isMobile, setIsMobile] = useState(getIsMobileViewport);
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(getIsMobileViewport);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [pageGuide, setPageGuide] = useState(null);
   const runtimeStatus = useGcsRuntimeStatus();
   const auth = useAuth();
   const trustedDemo = auth.status?.dashboard_auth_enabled === false && auth.status?.api_auth_enabled === false;
@@ -220,7 +222,8 @@ const AppShell = () => {
                 <div className={contentClassName}>
                   <SyncWarningBanner />
                   <UlogTransferCenter userRole={logRole} />
-                  <div className="shell-operations-strip"><CommandActivityPanel /><FleetAlertsPanel /><RouteDocsShortcut /></div>
+                  <div className="shell-operations-strip"><CommandActivityPanel /><FleetAlertsPanel /><RouteDocsShortcut pageGuide={pageGuide} /></div>
+                  <ShellGuideContext.Provider value={setPageGuide}>
                   <Suspense fallback={<LoadingStatus label="Opening workspace…" />}>
                     <Routes>
                       {/* Main drone management routes */}
@@ -261,6 +264,7 @@ const AppShell = () => {
                       <Route path="/" element={<Overview runtimeMode={runtimeStatus.mode} operatorId={auth.user?.id || auth.user?.username || ''} />} />
                     </Routes>
                   </Suspense>
+                  </ShellGuideContext.Provider>
                 </div>
               </div>
               <ToastContainer

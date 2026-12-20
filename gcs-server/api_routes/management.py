@@ -80,7 +80,6 @@ _RESTART_DELAY_MS = 2000
 _UPDATE_SCHEDULE_LOCK = threading.Lock()
 _LAST_UPDATE_SCHEDULE_AT_MONOTONIC = 0.0
 _UPDATE_DEBOUNCE_SECONDS = 15.0
-_UPDATE_DELAY_MS = 2000
 _GCS_RUNTIME_UPDATE_SCRIPT = _REPO_ROOT / "tools" / "gcs_fast_forward_update.sh"
 _GCS_RUNTIME_UPDATE_BLOCKED_PREFIXES = (
     "app/",
@@ -686,7 +685,7 @@ def _list_sitl_instance_count(deps: Any) -> int | None:
         return None
 
 
-def _schedule_gcs_restart(*, target_mode: str) -> bool:
+def _schedule_gcs_restart(*, target_mode: str, log_path: Path | None = None) -> bool:
     global _LAST_RESTART_SCHEDULE_AT_MONOTONIC
 
     with _RESTART_SCHEDULE_LOCK:
@@ -698,7 +697,7 @@ def _schedule_gcs_restart(*, target_mode: str) -> bool:
         if not start_script.is_file():
             raise RuntimeError(f"GCS launcher not found at {start_script}")
 
-        restart_log_path = Path(os.environ.get("MDS_GCS_RESTART_LOG", "/tmp/mds_gcs_restart.log"))
+        restart_log_path = log_path or Path(os.environ.get("MDS_GCS_RESTART_LOG", "/tmp/mds_gcs_restart.log"))
         if os.environ.get("MDS_GCS_SYSTEMD_UNIT") == "mds-gcs.service":
             restart_command = "systemctl --no-block restart mds-gcs.service"
         else:
@@ -947,12 +946,11 @@ def _schedule_gcs_runtime_update(*, target_mode: str, current_commit: str, targe
         update_log_path = Path(os.environ.get("MDS_GCS_UPDATE_LOG", str(journal.path.with_suffix(".log"))))
         env = os.environ.copy()
         env["MDS_GCS_UPDATE_LOG"] = str(update_log_path)
-        env["MDS_GCS_UPDATE_RESTART_DELAY_SECONDS"] = str(max(1, int(_UPDATE_DELAY_MS / 1000)))
 
         try:
             with open(os.devnull, "rb") as devnull_in, open(os.devnull, "ab") as devnull_out:
                 worker = subprocess.Popen(
-                    [str(_GCS_RUNTIME_UPDATE_SCRIPT), current_commit, target_commit, branch, target_mode],
+                    [str(_GCS_RUNTIME_UPDATE_SCRIPT), current_commit, target_commit, branch, target_mode, "--apply-only"],
                     cwd=str(_REPO_ROOT), stdin=devnull_in, stdout=devnull_out, stderr=devnull_out,
                     start_new_session=True, close_fds=True, env=env,
                 )
@@ -963,6 +961,14 @@ def _schedule_gcs_runtime_update(*, target_mode: str, current_commit: str, targe
         def watch_worker():
             if worker.wait():
                 journal.mark_worker_failed(receipt.operation_id)
+                return
+            # The restart can terminate its own client with the old service.
+            # Only the Git worker's exit decides whether application failed.
+            if journal.read() == receipt:
+                try:
+                    _schedule_gcs_restart(target_mode=target_mode, log_path=update_log_path)
+                except (OSError, RuntimeError):
+                    journal.mark_worker_failed(receipt.operation_id)
 
         threading.Thread(target=watch_worker, name="gcs-update-receipt", daemon=True).start()
 
@@ -1519,7 +1525,7 @@ def create_management_router(deps: Any) -> APIRouter:
                     pending_paths_count=len(pending_paths),
                     blocked_paths=[],
                     scheduled=False,
-                    restart_delay_ms=_UPDATE_DELAY_MS,
+                    restart_delay_ms=_RESTART_DELAY_MS,
                     warnings=warnings,
                 )
 
@@ -1539,7 +1545,7 @@ def create_management_router(deps: Any) -> APIRouter:
                 pending_paths_count=len(pending_paths),
                 blocked_paths=[],
                 scheduled=True,
-                restart_delay_ms=_UPDATE_DELAY_MS,
+                restart_delay_ms=_RESTART_DELAY_MS,
                 warnings=warnings,
             )
         except HTTPException:

@@ -212,9 +212,11 @@ Top-level route docs are declared in:
 app/dashboard/drone-dashboard/src/config/routeDocs.js
 ```
 
-Every top-level page must either use `PageShell docsRoute` or another `DocsLink`
-that resolves to a real repository guide. Production links must not fall back to
-SPA-local `docs/...` URLs that can 404 behind the dashboard server.
+The application shell shows one 44 px guide beside Alerts. A page can supply
+its repository and branch through `PageShell docsRoute` and `docsOptions`.
+Standalone pages keep their own guide. Give a separate contextual document
+its own descriptive label. Production links must resolve to the repository
+even while station metadata is loading.
 
 ## Change Checklist
 

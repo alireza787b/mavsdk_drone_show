@@ -2154,7 +2154,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "57d51900e15cc61365930be42343e1e1ee31af1894232ec9cec63858375e4be7",
+      "content_hash": "c00742559d231ccb26350d585146d566c068256212bc51f1220ca9374b4bab8c",
       "heading": "Prepare a planned formation",
       "id": "mds.smart_swarm_operator_workflow:003-01-prepare-a-planned-formation",
       "links": [],
@@ -2169,7 +2169,7 @@
         "formation",
         "capture"
       ],
-      "text": "## Prepare a planned formation\n\n1. Open **Smart Swarm → Design** and select the intended cluster. The **Formation**\n strip provides **Plan formation** (layout symbol) and **Capture positions**\n (aircraft/crosshair symbol). Planning starts from the saved layout or your\n existing draft; it does not reset your work.\n2. Check the leader and each **Follows** relationship. Aircraft labels identify\n physical hardware; changing mission slots does not change these relationships.\n3. Select **Geographic** or **Leader-relative**, then edit spacing using the fields\n or drag the aircraft in the linked views. Leader-relative values are Forward,\n Right and Above.\n4. Review Top, Front, Side and 3D. **Links** shows relationships, not distances.\n Preview heading changes the drawing only; it does not command yaw.\n If the device cannot display 3D, use the linked 2D views and spacing fields.\n In editable 3D, select a follower and drag its Up arrow to edit Above; all\n directions are available by default. Move-plane restrictions are optional.\n5. Choose **Save to project** to store the formation with the project. Choose **Apply to station** when the station should use that formation. The page shows which aircraft report the applied revision.\n\nUse **Files → Open saved formation** to edit the project's saved membership,\nincluding aircraft that are offline or waiting for enrollment. Use **Open project\nformation** if no formation has been saved. **Undo** restores your previous draft.\nSaving keeps the applied station formation and Operate recipients intact. Match\nthe station fleet before using **Capture positions** or **Apply to station**.\n\n**Plan formation** opens the editable workspace. **Capture positions** previews\nmeasurements and adds them to that same draft only after **Use capture**. Switching\nsetup workflows does not discard edits. These are setup modes, not flight-control\nmodes; Takeoff and Start Swarm remain separate.",
+      "text": "## Prepare a planned formation\n\n1. Open **Smart Swarm → Design** and select the intended cluster. The **Formation**\n strip provides **Plan formation** (layout symbol) and **Capture positions**\n (aircraft/crosshair symbol). Planning starts from the saved layout or your\n existing draft; it does not reset your work.\n2. Check the leader and each **Follows** relationship. Aircraft labels identify\n physical hardware; changing mission slots does not change these relationships.\n3. Select **Geographic** or **Leader-relative**, then edit spacing using the fields\n or drag the aircraft in the linked views. Leader-relative values are Forward,\n Right and Above.\n4. Review Top, Front, Side and 3D. **Links** shows relationships, not distances.\n Preview heading changes the drawing only; it does not command yaw.\n If the device cannot display 3D, use the linked 2D views and spacing fields.\n In editable 3D, select a follower and drag its Up arrow to edit Above; all\n directions are available by default. Move-plane restrictions are optional.\n5. Choose **Save to project** to store the formation with the project. Choose **Apply to station** when the station should use that formation. Aircraft already tracking may move to their new offsets at different times. Check which aircraft report the applied revision.\n\nUse **Files → Open saved formation** to edit the project's saved membership,\nincluding aircraft that are offline or waiting for enrollment. Use **Open project\nformation** if no formation has been saved. **Undo** restores your previous draft.\nSaving keeps the applied station formation and Operate recipients intact. Match\nthe station fleet before using **Capture positions** or **Apply to station**.\n\n**Plan formation** opens the editable workspace. **Capture positions** previews\nmeasurements and adds them to that same draft only after **Use capture**. Switching\nsetup workflows does not discard edits. These are setup modes, not flight-control\nmodes; Takeoff and Start Swarm remain separate.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -7623,7 +7623,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "a89268ca61bddd25cd0487fa58780bd506433e381694c345167b82e669c326a5",
+      "content_hash": "8341d6c8cba41101d359e686b48ca726b5a536c6c1ae145ea6ce74972ba16c62",
       "heading": "Send a general command",
       "id": "mds.dashboard_operator:004-01-send-a-general-command",
       "links": [],
@@ -7637,13 +7637,13 @@
         "operations",
         "selection"
       ],
-      "text": "## Send a general command\n\n| Control | Result |\n| --- | --- |\n| **Takeoff** | Opens the shared aircraft/height/readiness review. Groups default to **All armed first** before release. |\n| **Hold** | Commands an airborne aircraft to hold its position; it does not take off. |\n| **Land** | Lands at the aircraft's current position. |\n| **Return** | Sends immediate PX4 RTL. No sequencing or route separation. |\n| **More** | Ground tests, less-used actions and service controls. Read the action review before confirming. |\n\nIf a brief telemetry gap coincides with your click, the Takeoff review shows **Checking connection** and refreshes the current selection. When the data returns, the normal action is available again. A longer interruption offers **Check again**. If the connection drops after submission, the dashboard checks the original receipt in the background. **Receipt unconfirmed** means its outcome still needs a check in command history.\n\n![Takeoff review keeps aircraft targets separate from the launch mode](../assets/operator-overview/takeoff-review-dark.png)\n\nFor an isolated intervention, inspect an aircraft and use its own controls.\nThese address that aircraft only, independently of the dashboard selection.\n**Move** is available for a currently observed airborne aircraft. Its **More**\npanel is scoped to that exact hardware ID, not the bulk selection. Opening a\npanel freezes its target set; subsequent filtering or reconnects cannot retarget it.\n\n![More actions uses the same scoped side-panel layout](../assets/operator-overview/more-actions-dark.png)\n\nIf a new general action includes unavailable aircraft, the review names them.\n**Remove unavailable** creates a reduced-target review without changing the main\nselection. Alternatively, **Attempt unavailable aircraft** acknowledges one\nbounded dispatch attempt to the exact targets. This is not deferred delivery or\nautomatic replay after reconnection. PX4/native checks still apply. Takeoff keeps\nits own live readiness and coordinated-launch checks; this acknowledgment cannot\nbypass them. An unconfirmed command can only be looked up, not edited or resent.",
+      "text": "## Send a general command\n\n| Control | Result |\n| --- | --- |\n| **Takeoff** | Opens the shared aircraft/height/readiness review. Groups default to **All armed first** before release. |\n| **Hold** | Commands an airborne aircraft to hold its position; it does not take off. |\n| **Land** | Lands at the aircraft's current position. |\n| **Return** | Sends immediate PX4 RTL. No sequencing or route separation. |\n| **More** | Ground tests, less-used actions and service controls. Read the action review before confirming. |\n\nIf a brief telemetry gap coincides with your click, the Takeoff review shows **Checking connection** and refreshes the current selection. When the data returns, the normal action is available again. A longer interruption offers **Check again**. If the connection drops after submission, the dashboard checks the original receipt in the background. When that check ends without a receipt, unresolved aircraft show **Unconfirmed**. Choose **Check command** to look up the original request without sending another Takeoff.\n\n![Takeoff review keeps aircraft targets separate from the launch mode](../assets/operator-overview/takeoff-review-dark.png)\n\nFor an isolated intervention, inspect an aircraft and use its own controls.\nThese address that aircraft only, independently of the dashboard selection.\n**Move** is available for a currently observed airborne aircraft. Its **More**\npanel is scoped to that exact hardware ID, not the bulk selection. Opening a\npanel freezes its target set; subsequent filtering or reconnects cannot retarget it.\n\n![More actions uses the same scoped side-panel layout](../assets/operator-overview/more-actions-dark.png)",
       "title": "Overview operator guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "091347bd885e144da1938ac92c9f59ef92514d9866bce6ad280a7c3f7e322e91",
+      "content_hash": "281753a63c3128b28e41b830145cb47da305c08902c5bdd487f12aa384e17c84",
       "heading": "Send a general command",
       "id": "mds.dashboard_operator:004-02-send-a-general-command",
       "links": [],
@@ -7657,7 +7657,7 @@
         "operations",
         "selection"
       ],
-      "text": "![Unavailable aircraft are named in the action review](../assets/operator-overview/unavailable-target-review-dark.png)\n\nThe motor-arm test is a physical test, not just a connectivity check. On real\naircraft, confirmation requires propellers removed, airframes secured and the\ntest area clear. PX4 and native action checks still apply.\n\n**Return** on Overview immediately requests native PX4 return for the reviewed\naircraft. **Sequential RTL** on mission pages spaces those requests in time.\nPX4 can choose home, rally or mission landing. Paths may cross.\n\n![Immediate Return review states its actual behavior](../assets/operator-overview/return-review-dark.png)",
+      "text": "If a new general action includes unavailable aircraft, the review names them.\n**Remove unavailable** creates a reduced-target review without changing the main\nselection. Alternatively, **Attempt unavailable aircraft** acknowledges one\nbounded dispatch attempt to the exact targets. This is not deferred delivery or\nautomatic replay after reconnection. PX4/native checks still apply. Takeoff keeps\nits own live readiness and coordinated-launch checks; this acknowledgment cannot\nbypass them. An unconfirmed command can only be looked up, not edited or resent.\n\n![Unavailable aircraft are named in the action review](../assets/operator-overview/unavailable-target-review-dark.png)\n\nThe motor-arm test is a physical test, not just a connectivity check. On real\naircraft, confirmation requires propellers removed, airframes secured and the\ntest area clear. PX4 and native action checks still apply.\n\n**Return** on Overview immediately requests native PX4 return for the reviewed\naircraft. **Sequential RTL** on mission pages spaces those requests in time.\nPX4 can choose home, rally or mission landing. Paths may cross.\n\n![Immediate Return review states its actual behavior](../assets/operator-overview/return-review-dark.png)",
       "title": "Overview operator guide"
     },
     {
@@ -20533,7 +20533,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "chunk_count": 19,
-      "content_hash": "434cf21c872a16e1ed8d26a2d88d3ba72c04c896168b8d25c60960c02229532a",
+      "content_hash": "ab4324127f2262e1d89a087b33ba05b33b58a8e8ecb7eccb35207d01911920dc",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -20665,7 +20665,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "chunk_count": 15,
-      "content_hash": "f3a52eca9e3cc1ebcd098c851188a53a977bfa34e26387e741160eb94ea9aa68",
+      "content_hash": "4aa90c4e3e260a1b7875d1f7dc371f8ac8409b2e183dc99b6142e4c630a908ed",
       "id": "mds.dashboard_operator",
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",

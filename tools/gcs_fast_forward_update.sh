@@ -62,7 +62,12 @@ git merge --ff-only "$REVIEWED_TARGET" >> "$UPDATE_LOG" 2>&1 || fail "Reviewed r
 
 updated_commit="$(git rev-parse --verify HEAD)" || fail "Could not read the applied revision"
 [[ "$updated_commit" == "$REVIEWED_TARGET" ]] || fail "Checkout does not match the reviewed revision"
-log "Fast-forward complete new_commit=${updated_commit}; relaunching through canonical launcher"
+log "Fast-forward complete new_commit=${updated_commit}"
+
+# Runtime schedules its own restart after it has reaped this Git worker.
+if [[ "${5:-}" == "--apply-only" ]]; then
+    exit 0
+fi
 
 sleep "$RESTART_DELAY_SECONDS"
 exec 9>&-

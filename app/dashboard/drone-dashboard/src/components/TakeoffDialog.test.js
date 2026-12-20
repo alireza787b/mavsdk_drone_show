@@ -296,13 +296,17 @@ test('uncertain receipt survives close/reopen and is recovered without resubmiss
   const first = await ready();
   fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
   await screen.findByRole('button', { name: 'Check command' });
+  expect(screen.getAllByText('Unconfirmed')).toHaveLength(2);
   const sent = submitCommandWithLifecycleFeedback.mock.calls[0][0];
   first.unmount();
   fetchGcsResource.mockResolvedValue({ data: { accepted_for_tracking: true, command_id: 'recovered-1' } });
   render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
   expect(screen.queryByRole('radio', { name: 'All armed first' })).not.toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: 'Include Scout (H1)' })).toBeDisabled();
+  expect(screen.getAllByText('Unconfirmed')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Check command' }));
+  expect(screen.queryByText('Unconfirmed')).not.toBeInTheDocument();
+  expect(screen.getByText('Checking receipt')).toBeVisible();
   await waitFor(() => expect(trackCommandReceipt).toHaveBeenCalledWith(expect.objectContaining({
     idempotency_key: sent.idempotency_key, takeoff_altitude: 10, takeoff_mode: 'coordinated',
   }), expect.anything(), expect.anything()));
@@ -371,6 +375,8 @@ test('uncertain subset survives close/reopen with exactly the reviewed payload a
   await waitFor(() => expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
   await screen.findByRole('button', { name: 'Check command' });
+  expect(screen.getByText('Unconfirmed')).toBeVisible();
+  expect(screen.getByText('Not included')).toBeVisible();
   const sent = submitCommandWithLifecycleFeedback.mock.calls[0][0];
   first.unmount();
   fetchGcsResource.mockResolvedValue({ data: { command_id: 'recovered-1', accepted_for_tracking: true } });

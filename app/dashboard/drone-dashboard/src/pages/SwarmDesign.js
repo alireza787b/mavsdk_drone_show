@@ -481,7 +481,7 @@ function SwarmDesign() {
       requireInactiveHwIds: draftCapture?.hwIds || [] };
     setConfirmDialog({
       title: 'Apply formation to station?', confirmLabel: 'Apply to station',
-      message: <p>Update the formation used on this station. Aircraft can pick it up through their existing sync.</p>,
+      message: <p>Aircraft already tracking may move to their new offsets as each receives the update.</p>,
       onConfirm: () => { setConfirmDialog(null); applyFormation(request); },
     });
   };

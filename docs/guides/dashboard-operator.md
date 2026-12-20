@@ -166,7 +166,7 @@ shortcut inside **To** separately changes the recipient draft.
 | **Return** | Sends immediate PX4 RTL. No sequencing or route separation. |
 | **More** | Ground tests, less-used actions and service controls. Read the action review before confirming. |
 
-If a brief telemetry gap coincides with your click, the Takeoff review shows **Checking connection** and refreshes the current selection. When the data returns, the normal action is available again. A longer interruption offers **Check again**. If the connection drops after submission, the dashboard checks the original receipt in the background. **Receipt unconfirmed** means its outcome still needs a check in command history.
+If a brief telemetry gap coincides with your click, the Takeoff review shows **Checking connection** and refreshes the current selection. When the data returns, the normal action is available again. A longer interruption offers **Check again**. If the connection drops after submission, the dashboard checks the original receipt in the background. When that check ends without a receipt, unresolved aircraft show **Unconfirmed**. Choose **Check command** to look up the original request without sending another Takeoff.
 
 ![Takeoff review keeps aircraft targets separate from the launch mode](../assets/operator-overview/takeoff-review-dark.png)
 

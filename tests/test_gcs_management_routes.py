@@ -596,7 +596,7 @@ def test_management_router_runtime_update_schedules_safe_fast_forward(monkeypatc
     assert data["previous_launch_id"] == str(deps.running_gcs_software.launch_id)
     assert data["pending_paths_count"] == 2
     assert data["blocked_paths"] == []
-    assert data["restart_delay_ms"] == management_module._UPDATE_DELAY_MS
+    assert data["restart_delay_ms"] == management_module._RESTART_DELAY_MS
 
     deps.running_gcs_software = deps.running_gcs_software.model_copy(update={"commit": "d" * 40})
     with TestClient(app) as client:

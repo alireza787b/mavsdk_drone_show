@@ -144,6 +144,7 @@ test('Apply waits for confirmation and carries the loaded revision', async () =>
   fireEvent.click(applyButton());
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
   const dialog = await screen.findByRole('dialog', { name: 'Apply formation to station?' });
+  expect(within(dialog).getByText(/aircraft already tracking may move to their new offsets/i)).toBeVisible();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Apply to station' }));
   await waitFor(() => expect(saveSwarmConfigResponse).toHaveBeenCalledTimes(1));
   expect(saveSwarmConfigResponse).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ hw_id: 2, follow: 1, offset_x: 8 })]),

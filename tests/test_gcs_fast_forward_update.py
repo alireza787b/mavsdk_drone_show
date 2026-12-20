@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from api_routes import management
 from api_routes.core import create_core_router
 from running_software import capture_running_software
 from schemas import GCSRunningSoftware
@@ -19,8 +20,7 @@ from station_software_update import StationSoftwareUpdates, StationUpdatePending
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "gcs_fast_forward_update.sh"
 
 
-@pytest.mark.parametrize("change", ["tracking-advanced", "dirty", "different-branch", "head-changed", "failed-start"])
-def test_worker_applies_only_the_reviewed_git_range(tmp_path, change):
+def _runtime_checkout(tmp_path):
     repo = tmp_path / "station"
     repo.mkdir()
 
@@ -51,6 +51,16 @@ def test_worker_applies_only_the_reviewed_git_range(tmp_path, change):
     later = commit("C")
     git("update-ref", "refs/remotes/origin/main", later)
     git("reset", "--hard", current)
+    git("remote", "add", "origin", "https://github.com/team/mds.git")
+    git("branch", "--set-upstream-to=origin/main")
+    return repo, git, current, reviewed, later
+
+
+@pytest.mark.parametrize("change", ["tracking-advanced", "dirty", "different-branch", "head-changed", "failed-start"])
+def test_worker_applies_only_the_reviewed_git_range(tmp_path, change):
+    repo, git, current, reviewed, later = _runtime_checkout(tmp_path)
+    worker = repo / "tools" / SCRIPT.name
+    data = repo / "runtime.txt"
     deps = SimpleNamespace(MDS_VERSION="fixture", running_gcs_software=capture_running_software(repo))
     app = FastAPI()
     app.include_router(create_core_router(deps))
@@ -84,7 +94,7 @@ def test_worker_applies_only_the_reviewed_git_range(tmp_path, change):
         assert git("rev-parse", "origin/main") == later
         assert client.get("/api/v1/system/health").json()["running_software"] == old
         if change == "failed-start":
-            before = GCSRunningSoftware.model_validate(old)
+            before = deps.running_gcs_software  # Public health omits repository identity.
             store.begin(before, reviewed)
             data.write_text("operator edit")
             with pytest.raises(ValueError, match="checkout changed"):
@@ -110,6 +120,107 @@ def test_worker_applies_only_the_reviewed_git_range(tmp_path, change):
         assert not receipt.exists()
         if change == "dirty":
             assert data.read_text() == "local edit"
+
+
+@pytest.mark.parametrize("case", ["self-stop", "manual", "dirty", "restart-spawn-failed", "superseded"])
+def test_runtime_scheduler_hands_off_only_a_successful_current_update(tmp_path, monkeypatch, case):
+    repo, git, current, reviewed, later = _runtime_checkout(tmp_path)
+    monkeypatch.delenv("MDS_GCS_RUNTIME_DIR", raising=False)
+    monkeypatch.delenv("MDS_GCS_UPDATE_LOG", raising=False)
+    monkeypatch.setattr(management, "_REPO_ROOT", repo)
+    monkeypatch.setattr(management, "_GCS_RUNTIME_UPDATE_SCRIPT", repo / "tools" / SCRIPT.name)
+    monkeypatch.setattr(management, "_LAST_UPDATE_SCHEDULE_AT_MONOTONIC", 0)
+    monkeypatch.setattr(management, "_LAST_RESTART_SCHEDULE_AT_MONOTONIC", 0)
+    monkeypatch.setenv("MDS_GCS_SYSTEMD_UNIT", "" if case == "manual" else "mds-gcs.service")
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    restart = tmp_path / "systemctl"
+    restart.write_text('#!/bin/sh\necho "$*" >> "$MDS_TEST_RESTART"\nkill -TERM "$$"\n')
+    restart.chmod(0o755)
+    restarted = tmp_path / "restart"
+    monkeypatch.setenv("MDS_TEST_RESTART", str(restarted))
+    monkeypatch.setenv("MDS_TEST_LAUNCH_RECEIPT", str(restarted))
+    before = capture_running_software(repo)
+    store = StationSoftwareUpdates(tmp_path, repo)
+    store.observe_startup(before)
+    if case == "dirty":
+        (repo / "runtime.txt").write_text("local edit")
+
+    # Run the real Git worker and control when its watcher sees completion.
+    watchers = []
+    monkeypatch.setattr(management, "threading", SimpleNamespace(
+        Thread=lambda **kwargs: SimpleNamespace(start=lambda: watchers.append(kwargs["target"])),
+    ))
+
+    launchers = []
+
+    def spawn(command, **kwargs):
+        if command[0] == str(repo / "tools" / SCRIPT.name):
+            return subprocess.Popen(command, **kwargs)
+        assert git("rev-parse", "HEAD") == reviewed
+        assert command[:2] == ["bash", "-lc"]
+        if case == "restart-spawn-failed":
+            raise OSError("Could not start launcher")
+        if case == "manual":
+            assert "linux_dashboard_start.sh --prod --sitl" in command[2]
+        else:
+            # Exercise the real restart scheduler with a terminating client, never host systemctl.
+            assert "systemctl --no-block restart mds-gcs.service" in command[2]
+            command[2] = command[2].replace("systemctl ", f'"{restart}" ')
+        launchers.append(subprocess.Popen(command, **kwargs))
+        return launchers[-1]
+
+    monkeypatch.setattr(management, "subprocess", SimpleNamespace(Popen=spawn))
+    assert management._schedule_gcs_runtime_update(
+        target_mode="sitl", current_commit=current, target_commit=reviewed, branch="main",
+        state_dir=tmp_path, running=before,
+    )
+    pending = store.read()
+    assert pending.phase == "pending" and store.approval().commit == current
+    if case == "superseded":
+        store.mark_worker_failed(pending.operation_id)
+        newer = store.begin(before, later)
+    watchers.pop()()
+    if case == "superseded":
+        assert not restarted.exists() and store.read() == newer
+        return
+    if case not in {"self-stop", "manual"}:
+        assert not restarted.exists()
+        assert git("rev-parse", "HEAD") == (current if case == "dirty" else reviewed)
+        assert store.read().phase == "unconfirmed" and store.approval().commit == current
+        return
+
+    assert len(launchers) == 1
+    code = launchers[0].wait(timeout=10)
+    if case == "manual":
+        assert code == 0 and restarted.read_text().strip() == reviewed
+    else:
+        assert code != 0 and restarted.read_text().splitlines() == ["--no-block restart mds-gcs.service"]
+    assert store.read() == pending and store.approval().commit == current
+    assert git("rev-parse", "origin/main") == later
+    assert store.observe_startup(before) == pending
+    after = capture_running_software(repo)
+    reopened = StationSoftwareUpdates(tmp_path, repo)
+    assert reopened.observe_startup(after).phase == "verified"
+    assert reopened.approval().commit == reviewed and reopened.approval().approval_id == after.launch_id
+
+
+@pytest.mark.parametrize("change", [
+    {"repository": "github.com/other/mds"}, {"source_ref": "refs/heads/another"}, {"branch": "other"},
+    {"commit": "f" * 40}, {"tracked_changes": True}, {"tracked_changes": None},
+])
+def test_failed_update_or_restore_never_promotes_a_later_manual_checkout(tmp_path, change):
+    repo, git, current, reviewed, _ = _runtime_checkout(tmp_path)
+    store = StationSoftwareUpdates(tmp_path, repo)
+    before = capture_running_software(repo)
+    store.begin(before, reviewed)
+    git("merge", "--ff-only", reviewed)
+    after = capture_running_software(repo)
+    failed = store.observe_startup(after.model_copy(update=change))
+    assert failed.phase == "unconfirmed" and store.observe_startup(after) == failed
+    assert store.restore_previous_checkout() == current
+    failed_restore = store.observe_startup(after)
+    assert failed_restore.phase == "unconfirmed" and store.observe_startup(after) == failed_restore
+    assert store.approval().commit == current
 
 
 def test_station_approval_survives_restart_and_requires_the_reviewed_worker(tmp_path):

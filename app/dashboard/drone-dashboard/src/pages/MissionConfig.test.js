@@ -195,9 +195,9 @@ describe('MissionConfig origin review surface', () => {
     renderMissionConfig();
 
     expect(screen.getByRole('heading', { level: 1, name: /station settings/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /mission config guide/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Station configuration format' })).toHaveAttribute(
       'href',
-      'docs/guides/config-json-format.md'
+      expect.stringMatching(/^https:\/\/github\.com\/.+\/blob\/.+\/docs\/guides\/config-json-format\.md$/)
     );
     expect(screen.queryByText(/origin needed/i)).not.toBeInTheDocument();
     expect(screen.getByText('Checking')).toBeInTheDocument();

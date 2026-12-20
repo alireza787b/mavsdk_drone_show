@@ -419,34 +419,54 @@ describe('RuntimeAdminPage', () => {
     }
   });
 
-  test('confirms the update only when a new worker serves the reviewed revision', async () => {
+  test.each(['verified', 'unconfirmed'])('reports the matching update receipt as %s', async (phase) => {
     jest.useFakeTimers();
     try {
       const current = 'a'.repeat(40);
       const target = 'b'.repeat(40);
-      const status = (commit, launch_id) => ({ data: {
-        mode: 'real', running_software: { commit, launch_id, tracked_changes: false },
+      const verified = {
+        target_commit: target, phase: 'verified', previous: { launch_id: 'old-worker' },
+        last_verified: { launch_id: 'new-worker', commit: target },
+      };
+      const status = (commit, launch_id, receipt) => ({ data: {
+        mode: 'real', running_software: { commit, launch_id, tracked_changes: false }, software_update: receipt,
       } });
       mockApplyRuntimeUpdateResponse.mockResolvedValue({ data: {
         status: 'scheduled', scheduled: true, target_commit: target, previous_launch_id: 'old-worker',
       } });
-      mockFetchGcsResource
-        .mockResolvedValueOnce(status(current, 'old-worker'))
-        .mockResolvedValueOnce(status('c'.repeat(40), 'other-worker'))
-        .mockResolvedValueOnce(status(target, 'old-worker'))
-        .mockResolvedValueOnce(status(target, 'new-worker'));
+      const waiting = [
+        status(current, 'old-worker'),
+        status('c'.repeat(40), 'other-worker'),
+        status(target, 'old-worker', verified),
+        status(target, 'new-worker'),
+        status(target, 'new-worker', { ...verified, previous: { launch_id: 'other' } }),
+        status(target, 'new-worker', { ...verified, last_verified: { launch_id: 'other' } }),
+        status(target, 'new-worker', { ...verified, phase: 'pending' }),
+      ];
+      waiting.forEach((result) => mockFetchGcsResource.mockResolvedValueOnce(result));
+      mockFetchGcsResource.mockResolvedValue(status(target, 'new-worker', phase === 'verified'
+        ? verified : { ...verified, phase, last_verified: { launch_id: 'old-worker', commit: current } }));
       render(
         <MemoryRouter future={routerFuture}>
           <RuntimeAdminPage runtimeOverride={baseRuntimeStatus} gitInfoOverride={baseGitInfo} />
         </MemoryRouter>
       );
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: /run controlled gcs update/i })); });
-      for (const delay of [4500, 2500, 2500]) {
-        await act(async () => { jest.advanceTimersByTime(delay); });
+      for (let i = 0; i < waiting.length; i += 1) {
+        await act(async () => { jest.advanceTimersByTime(i === 0 ? 4500 : 2500); });
         expect(screen.getByText('Waiting for the reviewed revision')).toBeVisible();
       }
       await act(async () => { jest.advanceTimersByTime(2500); });
-      expect(screen.getByText('GCS updated to bbbbbbbb.')).toBeVisible();
+      if (phase === 'verified') {
+        expect(screen.getByText('GCS updated to bbbbbbbb.')).toBeVisible();
+      } else {
+        expect(screen.getByText('Update unconfirmed')).toBeVisible();
+        fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+        await act(async () => { jest.advanceTimersByTime(0); });
+        expect(screen.getByText('Update unconfirmed')).toBeVisible();
+        expect(screen.queryByText(/GCS updated to/)).toBeNull();
+      }
+      expect(mockApplyRuntimeUpdateResponse).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('progressbar', { name: 'Station reconnecting' })).toBeNull();
     } finally {
       jest.useRealTimers();

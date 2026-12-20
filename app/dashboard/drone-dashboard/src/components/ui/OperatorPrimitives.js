@@ -157,6 +157,8 @@ MetricStrip.propTypes = {
   className: PropTypes.string,
 };
 
+export const ShellGuideContext = React.createContext(null);
+
 export function DocsLink({
   route,
   doc = null,
@@ -169,7 +171,16 @@ export function DocsLink({
   onClick = undefined,
 }) {
   const resolvedDoc = doc || getRouteDoc(route);
-  const href = buildDocsUrl(resolvedDoc, { repoUrl, repoWebUrl, branch });
+  const setShellGuide = React.useContext(ShellGuideContext);
+  // Keep explicit contextual documents inline, even when the route has its own guide.
+  const inShell = Boolean(setShellGuide && compact && !doc && resolvedDoc);
+  React.useLayoutEffect(() => {
+    if (!inShell || (repoUrl === GIT_REPO && !repoWebUrl && branch === GIT_BRANCH)) return undefined;
+    setShellGuide({ doc: resolvedDoc, repoUrl, repoWebUrl, branch });
+    return () => setShellGuide(null);
+  }, [inShell, setShellGuide, resolvedDoc, repoUrl, repoWebUrl, branch]);
+  if (inShell) return null;
+  const href = buildDocsUrl(resolvedDoc, { repoUrl: repoUrl || GIT_REPO, repoWebUrl, branch: branch || GIT_BRANCH });
 
   if (!resolvedDoc || !href) {
     return null;

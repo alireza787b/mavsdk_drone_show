@@ -33,6 +33,8 @@
   justify-content: flex-end;
 }
 
+.operator-page-shell__tools:empty { display: none; }
+
 .operator-page-shell__icon {
   display: inline-flex;
   align-items: center;

@@ -712,6 +712,10 @@ Current operator rules:
 - **Update GCS** checks the configured remote, then applies the reviewed revision to the checkout it inspected. It is also available when the last cached tracking reference matches the installed code; the server checks again before deciding whether an update is needed.
   If the local checkout changes before the update starts, review it again.
   Use the manual update path for launcher, frontend, tooling, or dependency changes.
+  The station keeps its previous software approval until a new GCS process
+  verifies the clean revision, repository, branch and tracking reference.
+  If you see **Update unconfirmed**, use **Check again** to read the result
+  without starting another update.
 
 If a reviewed update leaves the GCS unable to start, stop it and restore the
 previous software as the account that runs the station. For the standard

@@ -215,6 +215,7 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
     : terminal ? (snapshot?.outcome === 'completed' ? 'Airborne' : snapshot?.progress?.label || 'Check aircraft')
       : ['executing', 'finishing'].includes(snapshot?.progress?.stage) ? 'Taking off' : 'Checking');
   const progressCount = phase === 'arming' ? ` ${coordination.armed_count ?? 0}/${coordination.total ?? targets.length}` : '';
+  const unresolved = uncertain && !checkingReceipt ? 'unconfirmed' : 'checking';
   return <ConfirmDialog open appearance="console" title="Takeoff"
     confirmLabel={uncertain ? 'Check command' : !inProgress ? (checkLabel || `Arm & take off · ${targets.length} aircraft`) : terminal ? 'Done' : canCancel ? 'Cancel launch' : progress}
     confirmDisabled={(!inProgress && ((!ready && !canCheckConnection) || !validHeight)) || (inProgress && !uncertain && !terminal && !canCancel)} busy={busy} busyLabel={checkingReceipt ? 'Checking receipt…' : attemptStarted && !submitted ? 'Sending…' : undefined} allowDismissWhileBusy
@@ -269,9 +270,10 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
           const rejectionReason = ack?.error_code === 'E203' && ack.error_detail?.includes(updateMission)
             ? 'Software update still running' : ack?.message;
           const status = !row.selected ? 'excluded' : inProgress
-            ? (rejected ? 'rejected' : phase === 'aborted' ? recoveryState : execution?.state || 'checking') : row.status;
+            ? (rejected ? 'rejected' : phase === 'aborted' ? recoveryState : execution?.state || unresolved) : row.status;
           const [groundLabel, GroundIcon] = GROUND_STATUS[row.status];
-          const label = !row.selected ? 'Not included' : inProgress ? status.replaceAll('_', ' ') : groundLabel;
+          const label = !row.selected ? 'Not included' : status === 'unconfirmed' ? 'Unconfirmed'
+            : inProgress ? status.replaceAll('_', ' ') : groundLabel;
           const reason = row.selected && (inProgress ? (rejected ? rejectionReason : executionDetails[row.id]?.action_result?.operator_message || execution?.reason) : row.reason);
           const reportOpen = row.selected && !inProgress && reportAircraft === row.id;
           return <li key={row.id} className={`takeoff-review__aircraft--${status}`}>

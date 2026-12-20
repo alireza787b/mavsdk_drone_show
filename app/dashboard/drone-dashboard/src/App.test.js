@@ -10,7 +10,11 @@ jest.mock('./pages/MissionConfig', () => ({
   __esModule: true,
   default: () => {
     if (mockMissionConfigLoad) throw mockMissionConfigLoad;
-    return <div data-testid="mission-config" />;
+    const { PageShell } = jest.requireActual('./components/ui');
+    return <PageShell title="Station settings" docsRoute="/mission-config"
+      docsOptions={{ doc: { label: 'Station format', docPath: 'docs/guides/config-json-format.md' } }}>
+      <div data-testid="mission-config" />
+    </PageShell>;
   },
 }));
 jest.mock('./components/SidebarMenu', () => ({ collapsed, mobile, mobileOpen }) => (
@@ -42,7 +46,11 @@ jest.mock('./hooks/useGcsRuntimeStatus', () => ({
 }));
 
 // Mock lazy-loaded pages — must return { default: Component } for React.lazy
-jest.mock('./pages/SwarmDesign', () => ({ __esModule: true, default: () => <div data-testid="swarm-design" /> }));
+jest.mock('./pages/SwarmDesign', () => ({ __esModule: true, default: () => {
+  const { PageShell } = jest.requireActual('./components/ui');
+  return <PageShell title="Smart Swarm" docsRoute="/swarm-design"
+    docsOptions={{ repoUrl: 'git@github.com:demo/station.git', branch: 'release/v6' }} />;
+} }));
 jest.mock('./pages/DroneShowWorkspace', () => ({ __esModule: true, default: () => <div data-testid="drone-show-workspace" /> }));
 jest.mock('./pages/CustomShowWorkspace', () => ({ __esModule: true, default: () => <div data-testid="custom-show" /> }));
 jest.mock('./pages/GlobeView', () => ({ __esModule: true, default: () => <div data-testid="globe-view" /> }));
@@ -112,6 +120,15 @@ describe('App', () => {
     );
   });
 
+  test('one shell guide uses the page repository and branch without a second header action', async () => {
+    window.history.pushState({}, '', '/swarm-design?tab=design');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Smart Swarm' });
+    const guide = screen.getByRole('link', { name: 'Smart swarm guide' });
+    expect(guide.closest('.shell-operations-strip')).toBeInTheDocument();
+    expect(guide).toHaveAttribute('href', 'https://github.com/demo/station/blob/release/v6/docs/features/smart-swarm.md');
+  });
+
   test('retries a failed first access check before opening the dashboard', async () => {
     let failAccessCheck;
     getAuthStatusResponse.mockReturnValueOnce(new Promise((_, reject) => { failAccessCheck = reject; }));
@@ -146,6 +163,8 @@ describe('App', () => {
       finishLoading();
     });
     expect(await screen.findByTestId('mission-config')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Mission Config guide' })).toHaveAttribute('href', expect.stringContaining('/docs/guides/project-setup.md'));
+    expect(screen.getByRole('link', { name: 'Station format' })).toHaveAttribute('href', expect.stringContaining('/docs/guides/config-json-format.md'));
     expect(screen.queryByText('Opening workspace…')).not.toBeInTheDocument();
   });
 

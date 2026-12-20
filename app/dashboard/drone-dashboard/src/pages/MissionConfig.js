@@ -775,7 +775,7 @@ const StationConfig = ({ onProjects }) => {
       icon={<FaClipboardList />}
       docsRoute="/mission-config"
       docsOptions={{
-        doc: { label: 'Mission Config guide', docPath: 'docs/guides/config-json-format.md' },
+        doc: { label: 'Station configuration format', docPath: 'docs/guides/config-json-format.md' },
         repoUrl: gcsGitStatus?.remote_url || '',
         branch: gcsGitStatus?.branch || '',
       }}

@@ -302,16 +302,21 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             return;
           }
           const software = response.data.running_software;
-          if (restartWatch.previousLaunchId && software?.commit && software.commit === restartWatch.targetCommit
-            && software.tracked_changes === false && software.launch_id
+          const update = response.data.software_update;
+          const matchesReview = restartWatch.previousLaunchId && restartWatch.targetCommit
+            && update?.target_commit === restartWatch.targetCommit
+            && update?.previous?.launch_id === restartWatch.previousLaunchId;
+          if (matchesReview && update.phase === 'verified' && software?.commit === restartWatch.targetCommit
+            && software?.launch_id && update.last_verified?.launch_id === software.launch_id
+            && update.last_verified.commit === software.commit
+            && software.tracked_changes === false
             && software.launch_id !== restartWatch.previousLaunchId) {
             setRestartWatch(null);
             setNotice({ tone: 'success', message: `GCS updated to ${software.commit.slice(0, 8)}.`, warnings: [] });
             refreshRuntime?.();
             return;
           }
-          const update = response.data.software_update;
-          if (update?.target_commit === restartWatch.targetCommit && update.phase === 'unconfirmed') {
+          if (matchesReview && update.phase === 'unconfirmed') {
             setRestartWatch({ ...restartWatch, timedOut: true });
             return;
           }
