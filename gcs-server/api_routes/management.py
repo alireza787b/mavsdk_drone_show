@@ -65,6 +65,7 @@ from src.settings.deployment_profile import load_deployment_profile
 from src.settings.runtime import resolve_runtime_mode
 from src.sitl_control_service import SitlControlService
 from src.ulog_proxy_policy import drone_ulog_proxy_timeout_readback
+from src.project_data.station_recovery import bundle_leaves
 from src.project_data.settings_preset import current_gcs_overrides
 from src.security.auth import BROWSER_AUTH_FLAG_DEFAULTS, browser_auth_flag_readback, session_ttl_readback
 from station_software_update import StationSoftwareUpdates, StationUpdatePending, read_station_software_approval
@@ -913,12 +914,13 @@ def _resolve_target_commit(tracking_branch: str | None) -> str | None:
 
 
 def _blocked_gcs_update_paths(paths: list[str]) -> list[str]:
+    recovery_paths = set(bundle_leaves(_REPO_ROOT))
     blocked: list[str] = []
     for raw_path in paths:
         normalized = raw_path.removeprefix("./")
         if not normalized:
             continue
-        if any(normalized.startswith(prefix) for prefix in _GCS_RUNTIME_UPDATE_BLOCKED_PREFIXES):
+        if normalized in recovery_paths or any(normalized.startswith(prefix) for prefix in _GCS_RUNTIME_UPDATE_BLOCKED_PREFIXES):
             blocked.append(normalized)
             continue
         if Path(normalized).name in _GCS_RUNTIME_UPDATE_BLOCKED_BASENAMES:
@@ -1476,12 +1478,12 @@ def create_management_router(deps: Any) -> APIRouter:
             blocked_paths = _blocked_gcs_update_paths(pending_paths)
             if blocked_paths:
                 warnings.append(
-                    "Controlled GCS self-update only covers runtime-safe fast-forward changes. Frontend, launcher, tooling, and dependency changes still require a manual update path."
+                    "The full GCS installer applies dashboard, launcher, recovery worker, tooling, and dependency changes."
                 )
                 return GCSRuntimeUpdateResponse(
                     success=True,
                     status="manual_update_required",
-                    message="Incoming changes touch frontend, launcher, tooling, or dependency surfaces. Perform a manual GCS update instead of in-place self-update.",
+                    message="Incoming changes require the full GCS installer.",
                     update_readiness=refreshed_sync_status.update_readiness,
                     current_commit=refreshed_sync_status.commit,
                     target_commit=target_commit,

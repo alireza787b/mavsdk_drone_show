@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+from types import SimpleNamespace
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
@@ -13,6 +14,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from api_routes.station_recovery import create_station_recovery_router
+from api_routes import station_recovery as recovery_routes
 from src.project_data import station_recovery as recovery
 from src.project_data.station_recovery_inventory import installation_inventory
 from tools import mds_station_recovery as worker
@@ -457,3 +459,69 @@ def test_recovery_allows_a_mode_command_directory_inside_project_data(installed,
 
     assert locations["commands_real"] == {"root": "project_data", "relative": "runtime/real-commands"}
     assert locations["commands_sitl"] == {"root": "commands_sitl", "relative": "."}
+
+
+def test_snapshot_refresh_preserves_previous_owner_until_worker_and_queue_are_idle(installed, tmp_path, monkeypatch):
+    unit, _, _ = installed
+    system = tmp_path / "installed-helpers"
+    staged = system / ".station-recovery.replacement"
+    (staged / "tools").mkdir(parents=True)
+    (staged / recovery.BUNDLE_LEAVES).write_text("leaf.py\n")
+    (staged / "leaf.py").write_text("# reviewed recovery worker\n")
+    link = system / "station-recovery"
+    previous = system / ".station-recovery.former"
+    previous.mkdir()
+    link.symlink_to(previous.name)
+    monkeypatch.setattr(recovery, "INSTALLED_BUNDLE", link)
+    monkeypatch.setattr(recovery, "owner_spool_for", lambda config: unit.mailbox.owner_path)
+    monkeypatch.setattr(worker, "CODE", staged)
+    monkeypatch.setattr(worker, "BINDING", staged / "station.json")
+    monkeypatch.setattr(worker.pwd, "getpwnam", lambda name: SimpleNamespace(pw_uid=unit.uid, pw_gid=unit.gid))
+
+    with unit.mailbox.locked("worker"), pytest.raises(recovery.RecoveryError, match="already busy"):
+        worker.install_snapshot(unit.config, tmp_path / "source-code")
+    assert link.resolve() == previous
+
+    recovery.atomic_json(unit.mailbox.queue, {"action": "capture"})
+    with pytest.raises(recovery.RecoveryError, match="Finish the current station recovery"):
+        worker.install_snapshot(unit.config, tmp_path / "source-code")
+    assert link.resolve() == previous
+    unit.mailbox.queue.unlink()
+
+    worker.install_snapshot(unit.config, tmp_path / "source-code")
+
+    assert link.resolve() == staged and previous.is_dir()
+    assert recovery.read_json(staged / "station.json")["config"] == str(unit.config)
+    receipt = staged / recovery.BUNDLE_RECEIPT
+    assert receipt.read_text().strip() == recovery.bundle_fingerprint(staged)
+    assert receipt.stat().st_mode & 0o777 == 0o644
+
+
+def test_recovery_disables_new_operations_when_installed_bundle_differs(installed, tmp_path, monkeypatch):
+    unit, _, _ = installed
+    code = tmp_path / "source-code"
+    (code / "tools").mkdir()
+    (code / recovery.BUNDLE_LEAVES).write_text("leaf.py\n")
+    (code / "leaf.py").write_text("# current leaf\n")
+    expected = recovery.bundle_fingerprint(code)
+    assert expected != recovery.digest_file(code / "leaf.py")
+    installed_digest = "f" * 64
+    monkeypatch.setattr(recovery, "installed_bundle_matches", lambda digest: digest == installed_digest)
+    monkeypatch.setattr(recovery_routes, "_worker_ready", lambda: True)
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def signed_in_admin(request: Request, call_next):
+        request.state.mds_auth_context = {"kind": "session", "role": "admin"}
+        return await call_next(request)
+
+    app.include_router(create_station_recovery_router(code_root=code, config_path=unit.config))
+    with TestClient(app) as client:
+        unavailable = client.get(BASE).json()
+        assert not unavailable["available"] and "GCS installer" in unavailable["reason"]
+        assert client.post(BASE + "/backup", json={}).status_code == 409
+        assert not unit.mailbox.queue.exists()
+
+        installed_digest = expected
+        assert client.get(BASE).json()["available"]
+        assert client.post(BASE + "/backup", json={}).json()["phase"] == "queued"

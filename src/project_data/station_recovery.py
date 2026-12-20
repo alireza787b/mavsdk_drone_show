@@ -27,6 +27,9 @@ from .station_files import sync_directory
 MAX_ARCHIVE_BYTES = 64 * 1024**3
 MAX_MANIFEST_BYTES = 16 * 1024**2
 MANIFEST_VERSION = 2
+INSTALLED_BUNDLE = Path("/usr/local/lib/mds/station-recovery")
+BUNDLE_LEAVES = "tools/station_recovery_bundle.txt"
+BUNDLE_RECEIPT = "bundle.sha256"
 _RECEIPT_BYTES = 16 * 1024
 _RECIPIENT = re.compile(r"age1[0-9a-z]{58}")
 _IDENTITY = re.compile(r"AGE-SECRET-KEY-1[0-9A-Z]{58}")
@@ -36,6 +39,27 @@ _COMPONENT = re.compile(r"[a-z][a-z0-9_]{0,40}")
 
 class RecoveryError(ValueError):
     """An operator-visible validation failure, with no tool stderr or secret."""
+
+
+def bundle_leaves(code):
+    return (code / BUNDLE_LEAVES).read_text().splitlines()
+
+
+def bundle_fingerprint(code):
+    leaves = {name: digest_file(code / name) for name in bundle_leaves(code)}
+    return hashlib.sha256(json.dumps(leaves, sort_keys=True).encode()).hexdigest()
+
+
+def installed_bundle_matches(expected):
+    receipt = INSTALLED_BUNDLE / BUNDLE_RECEIPT
+    try:
+        info = receipt.lstat()
+        if info.st_uid != 0 or info.st_mode & 0o022 or not stat.S_ISREG(info.st_mode):
+            return False
+        with receipt.open("rb") as stream:
+            return stream.read(66) == (expected + "\n").encode("ascii")
+    except OSError:
+        return False
 
 
 def operation_id(value):

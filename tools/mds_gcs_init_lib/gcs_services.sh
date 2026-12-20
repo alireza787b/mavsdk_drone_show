@@ -119,6 +119,17 @@ gcs_managed_without_boot_sync() {
         [[ "$(systemctl show --property=LoadState --value git_sync_mds.service 2>/dev/null)" == "not-found" ]]
 }
 
+reconcile_gcs_recovery() {
+    local install_dir="${GCS_INSTALL_DIR:-$(pwd)}" unit_state
+    if is_dry_run || ! command -v age >/dev/null || ! command -v age-keygen >/dev/null; then
+        return 0
+    fi
+    unit_state=$(systemctl show --property=LoadState --value mds-gcs.service 2>/dev/null || true)
+    if [[ "$unit_state" == loaded ]]; then
+        MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" bash "$install_dir/tools/install_gcs_service.sh" --recovery-only
+    fi
+}
+
 run_services_phase() {
     print_gcs_phase_header "9" "Services"
 
@@ -126,6 +137,7 @@ run_services_phase() {
         log_info "Skipping services phase (--skip-services)"
         return 0
     fi
+    reconcile_gcs_recovery || return 1
     if gcs_managed_without_boot_sync; then
         log_info "Software updates are applied explicitly in GCS Runtime or through the installer"
         return 0

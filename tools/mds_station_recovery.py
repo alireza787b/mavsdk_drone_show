@@ -529,6 +529,33 @@ def run(installation):
                 sync_directory(box.path)
 
 
+def install_snapshot(config, checkout):
+    link = recovery.INSTALLED_BUNDLE
+    if CODE.parent != link.parent or not CODE.name.startswith(".station-recovery."):
+        raise recovery.RecoveryError("Run the GCS installer to publish the recovery worker.")
+    env = env_assignments(read_env_text(config))
+    account = pwd.getpwnam(env.get("MDS_GCS_RUNTIME_USER", "root"))
+    box = recovery.RecoveryMailbox(recovery.spool_for(config), uid=account.pw_uid, gid=account.pw_gid,
+                                   owner_path=recovery.owner_spool_for(config))
+    box.initialize()
+    with box.locked("worker"), box.locked():
+        if box.queue.exists() or box.transaction.exists():
+            raise recovery.RecoveryError("Finish the current station recovery before updating its worker.")
+        recovery.atomic_json(BINDING, {"config": str(config), "checkout": str(checkout.resolve(strict=True))})
+        receipt = CODE / recovery.BUNDLE_RECEIPT
+        recovery.atomic_bytes(receipt, (recovery.bundle_fingerprint(CODE) + "\n").encode("ascii"))
+        receipt.chmod(0o644)
+        CODE.chmod(0o755)
+        sync_directory(CODE)
+        pending = CODE.with_name(CODE.name + ".current")
+        try:
+            pending.symlink_to(CODE.name)
+            os.replace(pending, link)
+            sync_directory(link.parent)
+        finally:
+            pending.unlink(missing_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path)
@@ -545,11 +572,7 @@ def main():
             config = trusted_config(args.config or Path("/etc/mds/gcs.env"))
             if not args.checkout or not args.checkout.is_absolute():
                 raise recovery.RecoveryError("Supply the installed GCS checkout path.")
-            env = env_assignments(read_env_text(config))
-            account = pwd.getpwnam(env.get("MDS_GCS_RUNTIME_USER", "root"))
-            recovery.RecoveryMailbox(recovery.spool_for(config), uid=account.pw_uid, gid=account.pw_gid,
-                                     owner_path=recovery.owner_spool_for(config)).initialize()
-            recovery.atomic_json(BINDING, {"config": str(config), "checkout": str(args.checkout.resolve(strict=True))})
+            install_snapshot(config, args.checkout)
         else:
             config = Path(recovery.read_json(BINDING)["config"])
             if args.config is not None and args.config != config:

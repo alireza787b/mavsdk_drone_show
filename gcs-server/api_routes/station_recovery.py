@@ -63,9 +63,28 @@ def _worker_ready():
     return _systemd_active("mds-station-recovery.path")
 
 
-def create_station_recovery_router(*, code_root=None, config_path=None, worker_ready=_worker_ready):
+def create_station_recovery_router(*, code_root=None, config_path=None, worker_ready=None):
     router = APIRouter(prefix=GCS_STATION_RECOVERY_ROUTE, tags=["Station recovery"])
     code = Path(code_root or Path(__file__).resolve().parents[2]).resolve()
+    check_installed_bundle = worker_ready is None
+    installed_path_ready = worker_ready or _worker_ready
+    expected_bundle = None
+    if check_installed_bundle:
+        try:
+            expected_bundle = recovery.bundle_fingerprint(code)
+        except (OSError, ValueError):
+            pass
+
+    def worker_problem():
+        if check_installed_bundle and (expected_bundle is None or not recovery.installed_bundle_matches(expected_bundle)):
+            return "Run the GCS installer to update the protected station recovery worker."
+        if not installed_path_ready():
+            return "Enable the installed systemd station recovery path."
+        return None
+
+    def require_worker():
+        if problem := worker_problem():
+            raise recovery.RecoveryError(problem)
 
     def config():
         return Path(config_path or os.environ.get("MDS_GCS_SYSTEM_CONFIG", "/etc/mds/gcs.env")).resolve()
@@ -92,7 +111,13 @@ def create_station_recovery_router(*, code_root=None, config_path=None, worker_r
             _, items, external = setup()
             inventory = [item.view() for item in items] + external
             invalid = any(item["state"] in {"missing", "unsupported", "unavailable"} for item in inventory)
-            available = box.available and worker_ready()
+            problem = worker_problem()
+            mailbox_available = box.available
+            available = mailbox_available and problem is None
+            if not mailbox_available:
+                problem = problem or "The installed station recovery mailbox is unavailable."
+            if invalid:
+                problem = problem or "Check the listed inventory before capturing a backup."
             operation = box.state(request_id)
             if operation and operation["phase"] in {"preparing", "queued", "running", "uploading"}:
                 age = time.time_ns() // 1_000_000 - operation["updated_at"]
@@ -110,9 +135,7 @@ def create_station_recovery_router(*, code_root=None, config_path=None, worker_r
                                 operation = box.update("failed", detail="The station recovery request was interrupted.")
                     except recovery.RecoveryError:
                         pass
-            return {"available": available, "inventory": inventory, "operation": operation,
-                    "reason": ("Check the listed inventory before capturing a backup." if invalid else
-                               None if available else "Enable the installed systemd station recovery path.")}
+            return {"available": available, "inventory": inventory, "operation": operation, "reason": problem}
         except (OSError, ValueError) as exc:
             detail = str(exc) if isinstance(exc, recovery.RecoveryError) else "Read the installed station recovery settings."
             return {"available": False, "inventory": [], "operation": None, "reason": detail}
@@ -131,8 +154,7 @@ def create_station_recovery_router(*, code_root=None, config_path=None, worker_r
                 else:
                     current = None
                 _, items, _ = setup()
-                if not worker_ready():
-                    raise recovery.RecoveryError("The installed systemd station recovery path is inactive.")
+                require_worker()
                 recovery.inventory_roots(items, capture=True)
                 if data.recipient is not None:
                     recovery.recipient_key(data.recipient)
@@ -202,8 +224,7 @@ def create_station_recovery_router(*, code_root=None, config_path=None, worker_r
                     return current
                 if length and shutil.disk_usage(box.path).free < int(length):
                     raise HTTPException(507, "Insufficient space for the encrypted station archive.")
-                if not worker_ready():
-                    raise recovery.RecoveryError("The installed systemd station recovery path is inactive.")
+                require_worker()
                 state = box.new("restore", "uploading", ident)
                 fd, name = tempfile.mkstemp(prefix=f'.upload-{state["id"]}-', dir=box.path)
                 os.close(fd)
@@ -260,8 +281,7 @@ def create_station_recovery_router(*, code_root=None, config_path=None, worker_r
                 if (not state or box.state()["id"] != ident or state["kind"] != "restore"
                         or not (state["phase"] == "uploaded" or retry_verify)):
                     raise recovery.RecoveryError("Upload an encrypted station backup before verifying it.")
-                if not worker_ready():
-                    raise recovery.RecoveryError("The installed systemd station recovery path is inactive.")
+                require_worker()
                 digest = recovery.archive_digest(data.sha256)
                 stated = recovery.identity_digest(data.identity)
                 if stated is not None and stated != digest:
@@ -287,8 +307,7 @@ def create_station_recovery_router(*, code_root=None, config_path=None, worker_r
                     return state
                 if not data.confirmed or not state or box.state()["id"] != ident or state["phase"] != "verified":
                     raise recovery.RecoveryError("Verify the uploaded backup and confirm isolated station replacement.")
-                if not worker_ready():
-                    raise recovery.RecoveryError("The installed systemd station recovery path is inactive.")
+                require_worker()
                 return box.enqueue(ident, "apply")
         except (OSError, ValueError) as exc:
             raise _problem(exc) from None
@@ -307,8 +326,7 @@ def create_station_recovery_router(*, code_root=None, config_path=None, worker_r
                 if state["phase"] not in {"uploaded", "verified", "failed"} or box.queue.exists():
                     raise recovery.RecoveryError("Only a stopped, unapplied restore can be discarded.")
                 if state["phase"] != "uploaded":
-                    if not worker_ready():
-                        raise recovery.RecoveryError("The installed systemd station recovery path is inactive.")
+                    require_worker()
                     return box.enqueue(ident, "discard")
                 box.artifact(ident).unlink(missing_ok=True)
                 box.key(ident).unlink(missing_ok=True)

@@ -176,6 +176,8 @@ stations, Fleet Ops retains the prior approval until a new worker confirms the
 clean checkout, repository, branch, tracking ref and full revision. Restarting
 an arbitrary checkout cannot replace an existing approval.
 
+On an installed systemd station, this workflow refreshes the protected recovery worker and keeps the existing GCS boot setting. Use the full installer for releases that change the recovery worker or its bundled files.
+
 If a source change fails, use the installer with the previous repository and
 branch at the previously approved revision. The checkout restore command below
 is for updates within the same source.
@@ -745,6 +747,7 @@ When using the constrained GCS self-update path:
 - pending changes must stay off blocked surfaces such as:
   - `app/`
   - `tools/`
+  - files installed with the protected station recovery worker
   - dependency manifests like `package.json`, `requirements*.txt`,
     `pyproject.toml`
 - GCS Runtime will refuse those blocked updates and tell the operator to use

@@ -39,8 +39,15 @@ unit=$(mktemp /etc/systemd/system/mds-gcs.XXXXXX)
 recovery_unit=$(mktemp /etc/systemd/system/mds-station-recovery-service.XXXXXX)
 recovery_path_unit=$(mktemp /etc/systemd/system/mds-station-recovery-path.XXXXXX)
 guard_unit=$(mktemp /etc/systemd/system/mds-station-recovery-guard.XXXXXX)
+helper_link=/usr/local/lib/mds/station-recovery
 helper_stage=
-trap 'rm -f -- "$unit" "$recovery_unit" "$recovery_path_unit" "$guard_unit"; if [[ -n "$helper_stage" ]]; then rm -rf -- "$helper_stage"; fi' EXIT
+cleanup() {
+    rm -f -- "$unit" "$recovery_unit" "$recovery_path_unit" "$guard_unit"
+    if [[ -n "$helper_stage" && "$(readlink -- "$helper_link" || true)" != "${helper_stage##*/}" ]]; then
+        rm -rf -- "$helper_stage"
+    fi
+}
+trap cleanup EXIT
 cat > "$unit" <<EOF
 [Unit]
 Description=MDS Ground Control Station
@@ -70,23 +77,17 @@ if command -v age >/dev/null && command -v age-keygen >/dev/null &&
     # Keep the root worker independent of the runtime account's checkout and venv.
     # Install only stdlib recovery leaves and the trusted settings registry.
     helper_parent=/usr/local/lib/mds
+    path_state=$(systemctl show --property=LoadState --value mds-station-recovery.path 2>/dev/null || true)
     install -d -o root -g root -m 0755 "$helper_parent"
     helper_stage=$(mktemp -d "$helper_parent/.station-recovery.XXXXXX")
-    leaves=(
-        tools/mds_station_recovery.py
-        src/project_data/{contracts,paths,station_files,station_recovery,station_recovery_inventory}.py
-        src/security/auth.py
-        src/settings/{env_files,env_registry}.py
-        resources/config/mds_env_registry.json
-    )
-    for leaf in "${leaves[@]}"; do
+    bundle_leaves=tools/station_recovery_bundle.txt
+    mapfile -t leaves < "$install_dir/$bundle_leaves"
+    for leaf in "$bundle_leaves" "${leaves[@]}"; do
         install -D -o root -g root -m 0644 "$install_dir/$leaf" "$helper_stage/$leaf"
     done
     /usr/bin/python3 -IS "$helper_stage/tools/mds_station_recovery.py" --config "$config" --checkout "$install_dir" install
-    ln -s -- "$(basename -- "$helper_stage")" "$helper_stage.current"
-    mv -Tf -- "$helper_stage.current" "$helper_parent/station-recovery"
     helper_stage=
-    helper_tool=$helper_parent/station-recovery/tools/mds_station_recovery.py
+    helper_tool=$helper_link/tools/mds_station_recovery.py
     config_path=$(realpath -- "$config")
     spool=$(escape_unit_path "$(dirname -- "$config_path")/.station-recovery-$(basename -- "$config_path")")
     cat > "$recovery_unit" <<EOF
@@ -119,11 +120,17 @@ EOF
     install -d -m 0755 /etc/systemd/system/mds-gcs.service.d
     mv -f -- "$guard_unit" /etc/systemd/system/mds-gcs.service.d/70-station-recovery.conf
     mv -f -- "$recovery_unit" /etc/systemd/system/mds-station-recovery.service
-    mv -f -- "$recovery_path_unit" /etc/systemd/system/mds-station-recovery.path
+    if [[ "$path_state" != masked ]]; then
+        mv -f -- "$recovery_path_unit" /etc/systemd/system/mds-station-recovery.path
+    fi
     recovery_installed=true
 fi
 systemctl daemon-reload
 if [[ "$recovery_installed" == true ]]; then
-    systemctl enable --now mds-station-recovery.path
+    if [[ "$path_state" == loaded ]]; then
+        systemctl try-restart mds-station-recovery.path
+    elif [[ "$path_state" != masked ]]; then
+        systemctl enable --now mds-station-recovery.path
+    fi
 fi
 printf 'GCS systemd service installed.\n'

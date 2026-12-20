@@ -636,7 +636,9 @@ def test_management_router_runtime_update_blocks_manual_paths(monkeypatch):
             fast_forward_update_available=True,
         ),
     )
-    blocked = ["app/dashboard/drone-dashboard/src/App.js", ".github/workflows/test.yml"]
+    blocked = ["app/dashboard/drone-dashboard/src/App.js", ".github/workflows/test.yml",
+               "src/project_data/station_recovery.py", "src/settings/env_files.py",
+               "resources/config/mds_env_registry.json"]
     monkeypatch.setattr(management_module, "_list_pending_update_paths",
                         lambda current_commit, target_commit: [*blocked, "src/runtime.py"])
     monkeypatch.setattr(management_module, "_resolve_target_commit", lambda tracking_branch: "b" * 40)
@@ -648,9 +650,19 @@ def test_management_router_runtime_update_blocks_manual_paths(monkeypatch):
     data = response.json()
     assert data["status"] == "manual_update_required"
     assert data["scheduled"] is False
-    assert data["pending_paths_count"] == 3
+    assert data["pending_paths_count"] == len(blocked) + 1
     assert data["blocked_paths"] == blocked
     assert data["warnings"]
+
+
+def test_runtime_update_blocks_all_installed_recovery_bundle_leaves():
+    from src.project_data.station_recovery import bundle_leaves
+
+    leaves = bundle_leaves(management_module._REPO_ROOT)
+    assert leaves
+    assert management_module._blocked_gcs_update_paths([
+        *leaves, "src/fleet_telemetry_paths.py", "src/settings/runtime.py",
+    ]) == leaves
 
 
 def test_read_only_station_approval_retains_previous_source_until_matched_relaunch(tmp_path, monkeypatch):

@@ -3958,6 +3958,49 @@ def test_managed_gcs_bootstrap_leaves_absent_companion_sync_service_uninstalled(
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize("autostart", ["", "true", "false"])
+def test_loaded_gcs_installer_refreshes_recovery_independent_of_boot_choice(tmp_path, autostart):
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "install_gcs_service.sh").write_text(
+        'printf "%s\\n%s\\n" "$1" "$MDS_GCS_SYSTEM_CONFIG" >> "$RESULT"\n'
+    )
+    receipt = tmp_path / "recovery-refresh"
+    boot = tmp_path / "boot-policy"
+    result = run_bash(f'''
+        set -e
+        source tools/mds_gcs_init_lib/gcs_services.sh
+        export RESULT="{receipt}"
+        GCS_INSTALL_DIR="{tmp_path}"
+        GCS_CONFIG_FILE="{tmp_path / 'gcs.env'}"
+        GCS_AUTOSTART="{autostart}"
+        NON_INTERACTIVE=true
+        command() {{ return 0; }}
+        get_existing_gcs_env_value() {{ printf '%s\\n' sqlite; }}
+        systemctl() {{
+            case "$*" in
+                'show --property=LoadState --value git_sync_mds.service') printf '%s\\n' not-found ;;
+                'show --property=LoadState --value mds-gcs.service'|\
+                'show --property=LoadState --value mds-station-recovery.path') printf '%s\\n' loaded ;;
+                'enable mds-gcs.service'|'disable mds-gcs.service') printf '%s\\n' "$*" >> "{boot}" ;;
+                *) return 1 ;;
+            esac
+        }}
+        log_info() {{ :; }}
+        print_gcs_phase_header() {{ :; }}
+        is_dry_run() {{ return 1; }}
+        run_services_phase
+        configure_gcs_autostart
+    ''')
+    assert result.returncode == 0, result.stderr
+    assert receipt.read_text().splitlines() == ["--recovery-only", str(tmp_path / "gcs.env")]
+    if autostart:
+        action = "enable" if autostart == "true" else "disable"
+        assert boot.read_text().splitlines() == [f"{action} mds-gcs.service"]
+    else:
+        assert not boot.exists()
+
+
 def test_run_gcs_services_phase_installs_git_sync_service_with_runtime_paths():
     result = run_bash(
         f"""
