@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1042,
+  "chunk_count": 1043,
   "chunks": [
     {
       "audience": "developer",
@@ -3621,7 +3621,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "bff5874ad9668ad732f4a2609afa0a96b079686f8c158bd6d470f380c5dd39d7",
+      "content_hash": "f161b103c8bf88400681257f25e80013828aaeac79ebac40b6ab15a6ff670679",
       "heading": "Synced",
       "id": "mds.fleet_ops:005-01-synced",
       "links": [],
@@ -3634,7 +3634,7 @@
         "fleet",
         "operations"
       ],
-      "text": "### Synced\n\nThe node reports the same revision as the GCS, a clean worktree and zero commits ahead or behind. Aircraft presence and flight readiness have their own indicators.\n\nAfter a confirmed apply, Fleet Ops waits for the exact target branch and\ncommit, a clean worktree, and zero ahead/behind drift. The bounded verification\nwindow defaults to 150 seconds through\n`MDS_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC`. That budget covers the node's startup\njitter, fetch/reset, post-sync validation, runtime reconcile, deferred restart,\nand final status polling. Nodes are checked concurrently, so the deadline is\nnot multiplied by fleet size. Override it only for a measured deployment path;\naccepted values are 30 through 900 seconds, and invalid or out-of-range values\nfall back to 150 seconds. Changing it requires a GCS restart.\n\nFleet Ops also surfaces the latest node-local git-sync runtime summary. If\n`service_reload_status=warning` and a deferred action ends in\n`manual_unit_update_required`, the repository sync succeeded but the node could\nnot install an updated systemd unit file with its current controlled sudoers.\nRerun the node installer or refresh sudoers before expecting service unit\nchanges to apply automatically.\n\nFor SITL containers, `service_reload_status=skipped` is expected. SITL does not\nown real-node systemd units inside the git-sync path, so Fleet Ops treats that\nstate as healthy/not applicable rather than drift.\n\nThe **Review software** filter shows confirmed repository differences. The\n**Attention** filter includes unconfirmed revisions, node-local git-sync\nruntime warnings, and managed sidecar configuration issues.",
+      "text": "### Synced\n\nThe node reports the same revision as the GCS, a clean worktree and zero commits ahead or behind. Aircraft presence and flight readiness have their own indicators.\n\nAfter a confirmed apply, Fleet Ops waits for the exact target branch and\ncommit, a clean worktree, and zero ahead/behind drift. The bounded verification\nwindow defaults to 150 seconds through\n`MDS_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC`. That budget covers the node's startup\njitter, fetch/reset, post-sync validation, runtime reconcile, deferred restart,\nand final status polling. Nodes are checked concurrently, so the deadline is\nnot multiplied by fleet size. Override it only for a measured deployment path;\naccepted values are 30 through 900 seconds, and invalid or out-of-range values\nfall back to 150 seconds. Changing it requires a GCS restart.\n\nFleet Ops also surfaces the latest node-local git-sync runtime summary. If\n`service_reload_status=warning` and a deferred action ends in\n`manual_unit_update_required`, the repository sync succeeded but the node could\nnot install an updated systemd unit file with its current controlled sudoers.\nRerun the node installer or refresh sudoers before expecting service unit\nchanges to apply automatically.\n\nA successful `service_reload_status=updated` is a completed unit update, not\nan attention condition.\n\nFor SITL containers, `service_reload_status=skipped` is expected. SITL does not\nown real-node systemd units inside the git-sync path, so Fleet Ops treats that\nstate as healthy/not applicable rather than drift.\n\nThe **Review software** filter shows confirmed repository differences. The\n**Attention** filter includes unconfirmed revisions, node-local git-sync\nruntime warnings, and managed sidecar configuration issues.",
       "title": "Fleet Ops guide"
     },
     {
@@ -3678,9 +3678,28 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
+      "content_hash": "1e23ee20cad59262708e9c64ce95ad677f22268d552f1cd451d7b2b714478c3d",
+      "heading": "Wi-Fi",
+      "id": "mds.fleet_ops:008-01-wi-fi",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/fleet-ops.md",
+      "resource_id": "mds.fleet_ops",
+      "route_hint": "/fleet-ops",
+      "summary": "Fleet operations, status, sync, and sidecar workflows.",
+      "tags": [
+        "fleet",
+        "operations"
+      ],
+      "text": "### Wi-Fi\n\n**Active** means Smart Wi-Fi is running without a selected aircraft bootstrap\nprofile. Shared networks remain under **Maintenance → Wi-Fi**; an absent optional\nbootstrap file does not mean that the station baseline is missing. **Profile\nmissing** identifies a selected source that really is absent. **Not checked**\nmeans the source could not be verified. Service failures and a reported hash\nmismatch remain separate maintenance findings. **Locally managed** under MAVLink\nidentifies aircraft-owned routing, rather than a failed service.",
+      "title": "Fleet Ops guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "5d1be6e8bb076f2a07ecd26300e52adab75c36f9d95ac5a238eb3d45bce762fc",
       "heading": "Aircraft connections",
-      "id": "mds.fleet_ops:008-01-aircraft-connections",
+      "id": "mds.fleet_ops:009-01-aircraft-connections",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3699,7 +3718,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "89679ff1a4d64076e83c796953a5f6ade57049aebae8ed463980aba76e9f8535",
       "heading": "Aircraft connections",
-      "id": "mds.fleet_ops:008-02-aircraft-connections",
+      "id": "mds.fleet_ops:009-02-aircraft-connections",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3718,7 +3737,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "590c9476262d68826ca3a4ea53a96ff98d308c161f1e2f7e687191341bfd2f96",
       "heading": "Connectivity",
-      "id": "mds.fleet_ops:009-01-connectivity",
+      "id": "mds.fleet_ops:010-01-connectivity",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3737,7 +3756,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "5f0a5c2afb66b9377c37d68b7799c3bc6352e9edcebf465f3988fe594d356e11",
       "heading": "Connectivity",
-      "id": "mds.fleet_ops:009-02-connectivity",
+      "id": "mds.fleet_ops:010-02-connectivity",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3756,7 +3775,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "c74f266d19015bab53019c314b1a35db3e42737cb95de85392717a6359e044b6",
       "heading": "Connectivity",
-      "id": "mds.fleet_ops:009-03-connectivity",
+      "id": "mds.fleet_ops:010-03-connectivity",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3775,7 +3794,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "7dde82a07506bd9ea12fe9a8093e57766222905fa82119d25b7c5d0761125511",
       "heading": "Dashboard Links",
-      "id": "mds.fleet_ops:010-01-dashboard-links",
+      "id": "mds.fleet_ops:011-01-dashboard-links",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3794,7 +3813,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "50d003dc3ad3723eee6a9f47eed7fe213b5915e53b6e4d937f8b7cdc902b5eb3",
       "heading": "Related Guides",
-      "id": "mds.fleet_ops:011-01-related-guides",
+      "id": "mds.fleet_ops:012-01-related-guides",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -20569,8 +20588,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "chunk_count": 15,
-      "content_hash": "01759f7409b5f04040a50b61f8cb1634939e6a1d209214caa794a790800bcc71",
+      "chunk_count": 16,
+      "content_hash": "45229ede104d20da4e3bec56e7253b6b8534536341073a20b5ef1399ec9b9429",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",

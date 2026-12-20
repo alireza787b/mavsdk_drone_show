@@ -1,7 +1,8 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
-import { FiActivity } from 'react-icons/fi';
+import { FiActivity, FiChevronDown, FiX } from 'react-icons/fi';
 import useObservationClock from '../hooks/useObservationClock';
 
 import { useCommandActivity } from '../contexts/CommandActivityContext';
@@ -46,6 +47,17 @@ function monitorTone(monitor) {
   return Number(monitor.targetIssueCount || 0) > 0 || monitor.targetIssues?.length ? 'warning' : 'neutral';
 }
 
+function updatedLabel(timestamp, now) {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
+  const time = new Date(timestamp);
+  if (!Number.isFinite(time.getTime())) return null;
+  const today = time.toDateString() === new Date(now).toDateString();
+  return time.toLocaleString(undefined, {
+    ...(today ? {} : { day: 'numeric', month: 'short' }),
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  });
+}
+
 // Read-only projection: flight actions and receipt recovery belong to the
 // owning workspace. No second transaction manager, journal or fleet polling.
 export default function CommandActivityPanel({ className = '', open, onToggle }) {
@@ -60,6 +72,37 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
   const expanded = open ?? localOpen;
   const [history, setHistory] = useState(false);
   const [limit, setLimit] = useState(MAX_COMMANDS);
+  const [selectedId, setSelectedId] = useState(null);
+  const trigger = useRef(null);
+  const panel = useRef(null);
+  const currentButton = useRef(null);
+  useEffect(() => {
+    if (!expanded) return undefined;
+    const dialog = panel.current;
+    const opener = trigger.current;
+    if (dialog.showModal) dialog.showModal();
+    else dialog.setAttribute('open', '');
+    dialog.querySelector('button').focus({ preventScroll: true });
+    return () => {
+      dialog.close?.();
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [expanded]);
+  const switchList = next => {
+    setHistory(next);
+    setLimit(MAX_COMMANDS);
+    setSelectedId(null);
+  };
+  const toggle = () => {
+    if (!expanded) switchList(false);
+    if (onToggle) onToggle();
+    else setLocalOpen(!expanded);
+  };
+  const clear = rows => {
+    clearResults(rows);
+    setSelectedId(null);
+    currentButton.current?.focus({ preventScroll: true });
+  };
   const seen = new Set();
   const current = [...commandMonitors.filter(row => !row.isTerminal), ...newResults].filter(monitor => {
     if (!monitor?.commandId || seen.has(monitor.commandId)) return false;
@@ -80,21 +123,32 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
   return (
     <section className={`command-activity ${attentionCount ? 'command-activity--attention' : ''} ${className}`}
       aria-label="Command activity">
-      <button type="button" className="command-activity__toggle" aria-expanded={expanded}
-        aria-controls={panelId} aria-label={`Activity${status ? ' · ' + status : ''}${attentionCount ? ' · ' + attentionCount + ' need review' : ''}`} title={status || 'Command activity and history'}
-        onClick={() => { setLimit(MAX_COMMANDS); setHistory(false); if (onToggle) onToggle(); else setLocalOpen(!expanded); }}>
+      <button ref={trigger} type="button" className="command-activity__toggle" aria-haspopup="dialog" aria-expanded={expanded}
+        aria-controls={expanded ? panelId : undefined} aria-label={`Activity${status ? ' · ' + status : ''}${attentionCount ? ' · ' + attentionCount + ' need review' : ''}`} title={status || 'Command activity and history'}
+        onClick={toggle}>
         <FiActivity aria-hidden="true" /><strong className="strip-label">Activity</strong>
         {active.length > 1 && <span>{active.length} active</span>}
         {attentionCount > 0 && <span className="command-activity__counts">{attentionCount} need review</span>}
         {!!newResults.length && !attentionCount && <span className="command-activity__counts">{newResults.length} new</span>}
         <span className="command-activity__latest" aria-live="polite">{status}</span>
       </button>
-      <div id={panelId} className="command-activity__panel" hidden={!expanded}>
-        <div className="command-activity__row">
-          <button type="button" className="command-activity__action" aria-pressed={!history} onClick={() => setHistory(false)}>Current · {current.length}</button>
-          <button type="button" className="command-activity__action" aria-pressed={history} onClick={() => setHistory(true)}>History · {archived.length}</button>
-          {!history && newResults.length > 1 && <button type="button" className="command-activity__action" onClick={() => clearResults(newResults)}>Clear all results</button>}
+      {expanded && createPortal(<dialog id={panelId} ref={panel} className="command-activity__panel"
+        aria-labelledby={`${panelId}-title`}
+        onCancel={event => { event.preventDefault(); toggle(); }}
+        onClick={event => { if (event.target === event.currentTarget) toggle(); }}>
+        <header className="command-activity__header">
+          <h2 id={`${panelId}-title`}>Command activity</h2>
+          <button type="button" className="command-activity__action" onClick={toggle}>Close <FiX aria-hidden="true" /></button>
+        </header>
+        <div className="command-activity__tabs">
+          <button ref={currentButton} type="button" className="command-activity__action" aria-pressed={!history}
+            onClick={() => switchList(false)}>Current · {current.length}</button>
+          <button type="button" className="command-activity__action" aria-pressed={history}
+            onClick={() => switchList(true)}>History · {archived.length}</button>
+          {!history && newResults.length > 1 && <button type="button" className="command-activity__action"
+            aria-label="Clear all results" onClick={() => clear(newResults)}>Clear all</button>}
         </div>
+        <div key={history ? 'history' : 'current'} className="command-activity__scroll">
         {!monitors.length && <p className="command-activity__empty">{history ? 'No earlier commands.' : 'No current commands.'}</p>}
         {monitors.length > 0 && <ol className="command-activity__list" aria-label="Recent command activity">
           {monitors.map((monitor) => {
@@ -102,20 +156,19 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
             const issues = (monitor.targetIssues || []).slice(0, MAX_TARGET_ISSUES);
             const issueCount = Math.max(issues.length, Number(monitor.targetIssueCount || 0));
             const missionRoute = MISSION_ROUTES[monitor.missionType];
+            const selected = selectedId === monitor.commandId;
+            const updated = updatedLabel(monitor.updatedAtMs, now);
             return <li key={monitor.commandId} className={`command-activity__item command-activity__item--${monitorTone(monitor)}`}>
-              <div className="command-activity__row">
-                <h3>{monitor.commandLabel}</h3><span>{targetCountLabel(monitor)}</span>
-                <strong className="command-activity__stage">{displayStage(monitor)}</strong>
-                {monitor.isTerminal && !history && <button type="button" className="command-activity__action"
-                  aria-label={`Clear ${monitor.commandLabel}`} onClick={() => clearResults([monitor])}>Clear</button>}
-                <Link className="command-activity__action" to={missionRoute || '/'}
-                  aria-label={`${missionRoute ? 'Open mission workspace' : 'Open fleet controls'} for ${monitor.commandLabel}`}>
-                  {missionRoute ? 'Open mission workspace' : 'Open fleet controls'}
-                </Link>
-              </div>
+              <h3><button type="button" className="command-activity__summary" aria-expanded={selected}
+                onClick={() => setSelectedId(selected ? null : monitor.commandId)}>
+                <span className="command-activity__name">{monitor.commandLabel}</span>
+                <span className="command-activity__stage">{displayStage(monitor)}</span>
+                <FiChevronDown aria-hidden="true" />
+                <span className="command-activity__meta">{updated && <>{updated} · </>}{targetCountLabel(monitor)}
+                  {issueCount > 0 && ` · ${issueCount} affected`}</span>
+              </button></h3>
               {monitor.errorSummary && <p className="command-activity__reason">{monitor.errorSummary}</p>}
-              <details className="command-activity__details">
-                <summary>Aircraft & details{issueCount > 0 ? ` · ${issueCount} affected` : ''}</summary>
+              {selected && <div className="command-activity__details">
                 <p>Targets: {ids.length ? ids.join(', ') : 'Not reported'}</p>
                 <p>Command: <code>{monitor.commandId}</code></p>
                 {ids.filter(id => typeof monitor.supersededBy?.[id] === 'string').map(id => <p key={id}>
@@ -128,13 +181,22 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
                   {formatCommandTargetIssue(issue, { includeStage: true })}
                 </li>)}</ul>}
                 {issueCount > issues.length && <p>{issueCount - issues.length} additional affected aircraft.</p>}
-              </details>
+                <div className="command-activity__actions">
+                  <Link className="command-activity__action" to={missionRoute || '/'} onClick={toggle}
+                    aria-label={`${missionRoute ? 'Open mission workspace' : 'Open fleet controls'} for ${monitor.commandLabel}`}>
+                    {missionRoute ? 'Open mission workspace' : 'Open fleet controls'}
+                  </Link>
+                  {monitor.isTerminal && !history && <button type="button" className="command-activity__action"
+                    aria-label={`Clear ${monitor.commandLabel}`} onClick={() => clear([monitor])}>Clear</button>}
+                </div>
+              </div>}
             </li>;
           })}
         </ol>}
         {matching.length > limit && <button type="button" className="command-activity__action"
           onClick={() => setLimit(limit + MAX_COMMANDS)}>Show more commands</button>}
-      </div>
+        </div>
+      </dialog>, document.body)}
     </section>
   );
 }

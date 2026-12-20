@@ -92,6 +92,9 @@ not install an updated systemd unit file with its current controlled sudoers.
 Rerun the node installer or refresh sudoers before expecting service unit
 changes to apply automatically.
 
+A successful `service_reload_status=updated` is a completed unit update, not
+an attention condition.
+
 For SITL containers, `service_reload_status=skipped` is expected. SITL does not
 own real-node systemd units inside the git-sync path, so Fleet Ops treats that
 state as healthy/not applicable rather than drift.
@@ -128,6 +131,16 @@ In **Technical details**, **Requested version** shows the release the station as
 **Dashboard version** shows the last version reported by the running Wi-Fi or MAVLink
 dashboard. **Unconfirmed** means MDS has no such report. An interrupted update can
 leave the previous dashboard serving. Retry the update and check the reported version.
+
+### Wi-Fi
+
+**Active** means Smart Wi-Fi is running without a selected aircraft bootstrap
+profile. Shared networks remain under **Maintenance → Wi-Fi**; an absent optional
+bootstrap file does not mean that the station baseline is missing. **Profile
+missing** identifies a selected source that really is absent. **Not checked**
+means the source could not be verified. Service failures and a reported hash
+mismatch remain separate maintenance findings. **Locally managed** under MAVLink
+identifies aircraft-owned routing, rather than a failed service.
 
 ### Aircraft connections
 

@@ -35,6 +35,9 @@ const provide = (monitors) => useCommandActivity.mockReturnValue({
   commandMonitors: monitors, newResults: monitors.filter(row => row.isTerminal), clearResults: dismiss,
 });
 const openActivity = () => fireEvent.click(screen.getByRole('button', { name: /^Activity/ }));
+const commandRows = () => within(screen.getByRole('list', { name: 'Recent command activity' })).getAllByRole('heading', { level: 3 });
+const commandItem = index => within(screen.getByRole('list', { name: 'Recent command activity' })).getAllByRole('listitem')[index];
+const disclosure = (index = 0) => within(commandRows()[index]).getByRole('button');
 const renderPanel = () => render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
   <CommandActivityPanel />
 </MemoryRouter>);
@@ -48,16 +51,16 @@ test('an open receipt keeps its details and keyboard focus when its stage change
   provide([snapshot()]);
   const view = renderPanel();
   openActivity();
-  const summary = screen.getByText('Aircraft & details');
-  summary.closest('details').open = true;
+  const summary = disclosure();
+  fireEvent.click(summary);
   summary.focus();
 
   provide([snapshot({ phase: 'terminal', outcome: 'completed' })]);
   view.rerender(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
     <CommandActivityPanel />
   </MemoryRouter>);
-  expect(screen.getByText('Aircraft & details')).toBe(summary);
-  expect(summary.closest('details')).toHaveAttribute('open');
+  expect(disclosure()).toBe(summary);
+  expect(summary).toHaveAttribute('aria-expanded', 'true');
   expect(summary).toHaveFocus();
 });
 
@@ -79,9 +82,10 @@ test('renders actual recovered snapshot fields and only allows terminal dismissa
   renderPanel();
   openActivity();
 
-  expect(screen.getByRole('heading', { name: 'Drone Show', level: 3 })).toBeInTheDocument();
+  expect(disclosure()).toHaveTextContent('Drone Show');
   expect(screen.getByText('Running')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Clear Drone Show' })).not.toBeInTheDocument();
+  fireEvent.click(disclosure(1));
   fireEvent.click(screen.getByRole('button', { name: 'Clear Land' }));
   expect(dismiss).toHaveBeenCalledWith([expect.objectContaining({ commandId: 'finished' })]);
   expect(screen.queryByRole('button', { name: 'Cancel Land' })).not.toBeInTheDocument();
@@ -99,11 +103,12 @@ test('partial outcomes and bounded per-aircraft reasons remain visible', () => {
   expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('Partial result');
   expect(screen.getByText('1 need review')).toBeInTheDocument();
   openActivity();
-  expect(screen.getByText('Partial result').closest('li')).toHaveClass('command-activity__item--warning');
-  const details = screen.getByText('Aircraft & details · 1 affected').closest('details');
-  fireEvent.click(within(details).getByText('Aircraft & details · 1 affected'));
-  expect(within(details).getByText('Drone 2 · Execution: Flight controller rejected launch')).toBeVisible();
-  expect(within(details).getByText('Targets: 1, 2')).toBeVisible();
+  expect(commandItem(0)).toHaveTextContent('Partial result');
+  expect(commandItem(0)).toHaveClass('command-activity__item--warning');
+  expect(disclosure()).toHaveTextContent('1 affected');
+  fireEvent.click(disclosure());
+  expect(screen.getByText('Drone 2 · Execution: Flight controller rejected launch')).toBeVisible();
+  expect(screen.getByText('Targets: 1, 2')).toBeVisible();
 });
 
 test.each(['timeout', 'unavailable'])('tracking issue %s stays highlighted when collapsed', (trackingIssue) => {
@@ -122,8 +127,10 @@ test('terminal timeouts are uncertain, while supersession is informational', () 
   renderPanel();
   openActivity();
 
-  expect(screen.getByText('Outcome unconfirmed').closest('li')).toHaveClass('command-activity__item--warning');
-  expect(screen.getByText('Replaced').closest('li')).toHaveClass('command-activity__item--neutral');
+  expect(commandItem(0)).toHaveTextContent('Outcome unconfirmed');
+  expect(commandItem(0)).toHaveClass('command-activity__item--warning');
+  expect(commandItem(1)).toHaveTextContent('Replaced');
+  expect(commandItem(1)).toHaveClass('command-activity__item--neutral');
   expect(screen.getByText('1 need review')).toBeInTheDocument();
 });
 
@@ -142,7 +149,7 @@ test('unknown target counts remain unknown without exposing flight actions', () 
   renderPanel();
   openActivity();
 
-  expect(screen.getByText('Targets not reported')).toBeInTheDocument();
+  expect(disclosure()).toHaveTextContent('Targets not reported');
   expect(screen.queryByRole('button', { name: 'Cancel Drone Show' })).not.toBeInTheDocument();
 });
 
@@ -154,6 +161,7 @@ test.each([
   renderPanel();
   openActivity();
 
+  fireEvent.click(disclosure());
   const link = screen.getByRole('link', { name: /^Open mission workspace/ });
   expect(link).toHaveAttribute('href', route);
   fireEvent.click(link);
@@ -170,6 +178,7 @@ test.each([0, 10, 101, 102, 104, 105, 112, 999])(
     renderPanel();
     openActivity();
 
+    fireEvent.click(disclosure());
     expect(screen.getByRole('link', { name: /^Open fleet controls/ })).toHaveAttribute('href', '/');
     expect(screen.queryByRole('link', { name: /^Open mission workspace/ })).not.toBeInTheDocument();
     expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
@@ -181,6 +190,7 @@ test('mission links remain available for failed and uncertain terminal outcomes'
   renderPanel();
   openActivity();
 
+  fireEvent.click(disclosure());
   expect(screen.getByRole('link', { name: /^Open mission workspace/ })).toHaveAttribute('href', '/custom-show');
   expect(screen.getByRole('button', { name: 'Clear Drone Show' })).toBeInTheDocument();
 });
@@ -189,12 +199,12 @@ test('an inspected command keeps its disclosure and focus across progress update
   provide([snapshot()]);
   const view = renderPanel();
   openActivity();
-  const summary = screen.getByText('Aircraft & details');
-  summary.parentElement.open = true;
+  const summary = disclosure();
+  fireEvent.click(summary);
   summary.focus();
   provide([snapshot({ progress: { stage: 'executing', label: 'Updated', message: 'Progress updated' } })]);
   view.rerender(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><CommandActivityPanel /></MemoryRouter>);
-  expect(screen.getByText('Aircraft & details')).toBe(summary);
+  expect(disclosure()).toBe(summary);
   expect(summary).toHaveFocus();
   expect(screen.getByText('command-1')).toBeVisible();
   expect(screen.getByText('Progress updated')).toBeVisible();
@@ -204,8 +214,8 @@ test('an inspected command keeps its disclosure and focus across progress update
 test('newer request attribution names only its exact target without implying delivery', () => {
   provide([snapshot({ target_drones: ['1', '3'], superseded_by: { '3': 'new-land-intent', '4': 'unrelated-intent' } })]);
   renderPanel(); openActivity();
-  expect(screen.getByText('new-land-intent').closest('p')).toHaveTextContent('H3 · Newer request');
-  expect(screen.getByText('new-land-intent').closest('p')).toHaveTextContent('delivery unconfirmed by this record');
+  fireEvent.click(disclosure());
+  expect(screen.getByText(/^H3 · Newer request/)).toHaveTextContent('new-land-intent · delivery unconfirmed by this record');
   expect(screen.queryByText('unrelated-intent')).not.toBeInTheDocument();
   expect(sendDroneCommand).not.toHaveBeenCalled();
 });
@@ -228,5 +238,36 @@ test('active progress leads over a new partial result, stale readback is explici
   expect(screen.queryByText('Failed')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'History · 1' }));
   expect(screen.getByText('Failed')).toBeVisible();
+  expect(sendDroneCommand).not.toHaveBeenCalled();
+});
+
+test('activity keeps one receipt open and restores focus without acknowledging on Close, Escape or backdrop', () => {
+  provide([snapshot(), snapshot({ command_id: 'other', mission_name: 'Land', mission_type: 101, phase: 'terminal', outcome: 'failed',
+    error_summary: 'Request rejected' })]);
+  renderPanel();
+  const opener = screen.getByRole('button', { name: /^Activity/ });
+  opener.focus();
+  openActivity();
+  expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+  expect(screen.getByText('Request rejected')).toBeVisible();
+  expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  fireEvent.click(disclosure());
+  expect(screen.getByText('command-1')).toBeVisible();
+  fireEvent.click(disclosure(1));
+  expect(disclosure()).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('command-1')).not.toBeInTheDocument();
+  expect(screen.getByText('other')).toBeVisible();
+  expect(screen.getAllByRole('link')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(opener).toHaveFocus();
+  openActivity();
+  expect(disclosure(1)).toHaveAttribute('aria-expanded', 'false');
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { bubbles: true, cancelable: true }));
+  expect(opener).toHaveFocus();
+  openActivity();
+  fireEvent.click(screen.getByRole('dialog'));
+  expect(opener).toHaveFocus();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(dismiss).not.toHaveBeenCalled();
   expect(sendDroneCommand).not.toHaveBeenCalled();
 });
