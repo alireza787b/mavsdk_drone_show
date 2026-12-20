@@ -136,7 +136,7 @@ def _build_git_status_response(deps: Any) -> GitStatusResponse:
                 install_dir_present=bool(raw_connectivity_runtime.get("install_dir_present", False)),
                 mode=raw_connectivity_runtime.get("mode", "unknown"),
                 import_mode=raw_connectivity_runtime.get("import_mode", "unknown"),
-                profile_present=bool(raw_connectivity_runtime.get("profile_present", False)),
+                profile_present=raw_connectivity_runtime.get("profile_present"),
                 profile_hash=raw_connectivity_runtime.get("profile_hash"),
                 dashboard_listen=raw_connectivity_runtime.get("dashboard_listen", ""),
                 service_status=raw_connectivity_runtime.get("service_status", "unknown"),

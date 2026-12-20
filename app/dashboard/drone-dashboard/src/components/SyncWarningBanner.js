@@ -10,7 +10,7 @@ import { useObservationResource } from '../contexts/ObservationContext';
  * Source-revision attention, not a flight-health or update-authority claim.
  * Inspecting never dispatches sync. Refresh failures retain the last evidence.
  */
-const SyncWarningBanner = () => {
+export function useSoftwareNotice() {
   const snapshot = useObservationResource('git');
   const syncData = snapshot.response?.data;
   const [dismissedSignature, setDismissedSignature] = useState(null);
@@ -31,10 +31,12 @@ const SyncWarningBanner = () => {
       .filter(([, row]) => row && row.reviewable !== false && (!row.in_sync_with_gcs || row.maintenance_drift))
       .map(([id, row]) => [id, row.commit, row.status, row.maintenance_drift])
       .sort((a, b) => a[0].localeCompare(b[0]))]);
+  useEffect(() => {
+    if (syncData && !count) setDismissedSignature(null);
+  }, [count, syncData]);
   if (!count || dismissedSignature === signature) return null;
   const stale = nowMs - snapshot.receivedAtMs >= 30000;
   const unavailable = stale || (!driftCount && !maintenance);
-  const Icon = unavailable ? FaQuestionCircle : FaCodeBranch;
   let label = 'Review software';
   if (stale) label = 'Software status unavailable';
   else if (unavailable) label = 'Version unavailable';
@@ -45,6 +47,13 @@ const SyncWarningBanner = () => {
   const reviewFilter = softwareOnly ? 'drift' : 'attention';
   const reviewLabel = softwareOnly ? 'Review aircraft software' : 'Review aircraft status';
 
+  return { unavailable, label, count, detail, reviewFilter, reviewLabel, clear: () => setDismissedSignature(signature) };
+}
+
+function SyncWarningBanner({ notice }) {
+  if (!notice) return null;
+  const { unavailable, label, count, detail, reviewFilter, reviewLabel, clear } = notice;
+  const Icon = unavailable ? FaQuestionCircle : FaCodeBranch;
   return (
     <div className={`sync-warning-banner${unavailable ? ' is-unconfirmed' : ''}`} role="status" aria-live="polite">
       <div className="sync-warning-content">
@@ -58,7 +67,7 @@ const SyncWarningBanner = () => {
         <button
           className="sync-warning-dismiss"
           type="button"
-          onClick={() => setDismissedSignature(signature)}
+          onClick={clear}
           aria-label="Dismiss software notice"
         >
           <FaTimes aria-hidden="true" />

@@ -460,7 +460,13 @@ def build_connectivity_runtime_summary(repo_root: Path) -> Dict[str, Any]:
         except (OSError, RuntimeError):
             profile_path = str(candidate)
     profile_presence = _path_kind_present(Path(profile_path), stat.S_ISREG)
-    profile_present = profile_presence is True
+    profile_present = profile_presence
+    # The helper emits an empty path when it selected no bootstrap file. Its
+    # configuration hash cannot establish whether the station baseline matches.
+    no_node_profile = (
+        status.get("status_source") == "script" and status.get("profile_path") == ""
+        and profile_presence is False
+    )
     desired_hash = status.get("desired_config_hash") or None
     applied_hash = status.get("applied_config_hash") or None
     profile_payload_hash = smart_wifi_profile_payload_hash(profile_path)
@@ -484,9 +490,11 @@ def build_connectivity_runtime_summary(repo_root: Path) -> Dict[str, Any]:
         missing_baseline=(
             str(status.get("backend") or deployment_profile.connectivity_backend) == "smart-wifi-manager"
             and str(mode).lower() in {"fleet-merge", "fleet-strict"}
-            and profile_presence is False
+            and profile_presence is False and not no_node_profile
         ),
     )
+    if no_node_profile and drift_state in {"in_sync", "missing_fleet_baseline"}:
+        drift_state = "outdated" if hash_match is False else "unmanaged"
 
     return {
         "tool": "smart-wifi-manager",
@@ -504,7 +512,10 @@ def build_connectivity_runtime_summary(repo_root: Path) -> Dict[str, Any]:
         "import_mode": deployment_profile.smart_wifi_manager_import_mode,
         "profile_path": profile_path,
         "profile_present": profile_present,
-        "profile_source": None if profile_presence is None else "fleet-profile" if profile_present else "missing",
+        "profile_source": (
+            None if profile_presence is None else "fleet-profile" if profile_present
+            else "no-node-profile" if no_node_profile else "missing"
+        ),
         "profile_hash": local_hash,
         "desired_hash": local_hash if profile_present else None,
         "applied_hash": local_hash if hash_match is True else None,

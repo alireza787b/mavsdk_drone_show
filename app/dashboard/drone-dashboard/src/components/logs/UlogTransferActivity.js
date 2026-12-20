@@ -5,7 +5,7 @@ import { ActionIconButton, ConfirmDialog } from '../ui';
 import { transferPending, transferStatus } from '../../features/log-workspace/useUlogTransfers';
 import { formatBytes } from '../../utilities/logViewerUtils';
 
-export function transferLabel(record, now) {
+export function transferLabel(record, now, changedAt) {
   if (record.creationStatus === 'rejected') return 'Could not start';
   const status = transferStatus(record, now);
   if (record.error && (!record.job || transferPending(record))) return 'Reconnecting';
@@ -13,12 +13,14 @@ export function transferLabel(record, now) {
   if (status === 'failed') return 'Transfer failed';
   if (status === 'expired') return 'Expired';
   if (status === 'deleted') return 'Copy removed';
-  return {
+  const stage = {
     waiting: record.job?.error ? 'Queue full' : 'Queued',
     aircraft: 'Reading from aircraft',
     copy: 'Copying to GCS',
     verify: 'Checking file',
   }[record.job?.phase] || (record.job ? 'Reading from aircraft' : 'Starting transfer');
+  const idleSeconds = Math.floor((now - changedAt) / 1000);
+  return idleSeconds >= 15 ? `${stage} · unchanged ${idleSeconds}s` : stage;
 }
 
 function timeLeft(expiresAt, now) {
@@ -45,27 +47,36 @@ export default function UlogTransferActivity({ transfers, userRole, now }) {
   const [removing, setRemoving] = useState(null);
   const allowed = ['operator', 'admin'].includes(userRole);
   const { records, selected } = transfers;
+  const [showHistory, setShowHistory] = useState(false);
   const ordered = records.filter(record => transferStatus(record, now) !== 'deleted')
     .sort((a, b) => Number(b.requestId === selected) - Number(a.requestId === selected));
+  const current = ordered.filter(row => transferPending(row) || transfers.notices?.some(notice => notice.requestId === row.requestId));
+  const split = current.length > 0 && ordered.length > current.length;
+  const visible = split ? (showHistory ? ordered.filter(row => !current.includes(row)) : current) : ordered;
   return (
     <div className="ulog-center__activity">
       {transfers.error && <p role="alert">{transfers.error}</p>}
       {!ordered.length && !transfers.summary && <p>No transfers.</p>}
-      {ordered.map(record => {
+      {split && <button className="operator-button operator-button--ghost" type="button"
+        aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>{showHistory ? 'Current only' : `Show history · ${ordered.length - current.length}`}</button>}
+      {visible.map(record => {
         const status = transferStatus(record, now);
         const active = transferPending(record);
         const bytes = record.job?.bytes_received;
         const total = record.job?.size_bytes || record.expectedSize;
-        const progress = record.job?.progress > 0 ? record.job.progress : undefined;
+        const progress = Number.isFinite(record.job?.progress) ? record.job.progress : undefined;
+        const newNotice = transfers.notices?.some(row => row.requestId === record.requestId);
         const expiresAt = record.job?.expires_at;
         return (
           <section key={record.requestId} className="ulog-center__row">
             <div className="ulog-center__heading">
               <strong>{record.aircraftLabel} · Log {record.logId}</strong>
-              <span className="ulog-center__status">{status === 'ready' && <FiCheckCircle aria-hidden="true" />}{transferLabel(record, now)}</span>
+              <span className="ulog-center__status">{status === 'ready' && <FiCheckCircle aria-hidden="true" />}{transferLabel(record, now, transfers.progress?.get(record.requestId)?.at)}</span>
+              {newNotice && <button type="button" className="operator-button operator-button--ghost"
+                aria-label={`Clear ${record.aircraftLabel} log ${record.logId} notice`} onClick={() => transfers.dismissNotices(record)}>Clear</button>}
             </div>
             {active && <>
-              <progress value={progress} max="1" aria-label={`${record.aircraftLabel} log ${record.logId} transfer progress`} />
+              {progress != null && <progress value={progress} max="1" aria-label={`${record.aircraftLabel} log ${record.logId} transfer progress`} />}
               <div className="ulog-center__meta">
                 <span>{bytes != null ? `${formatBytes(bytes)} / ${formatBytes(total)}` : total ? formatBytes(total) : ''}</span>
                 <span>{progress != null && `${Math.floor(progress * 100)}%`}</span>

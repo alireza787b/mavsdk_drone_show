@@ -125,7 +125,7 @@ test('Remove GCS copy waits for confirmation before deleting', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });
 
-test('dismissed retained notices stay hidden after remount and copies remain available through Flight Logs', async () => {
+test('restored files stay out of current notices and remain available through Flight Logs', async () => {
   const copy = id => ({
     request_id: `receipt-${id}`,
     job: { job_id: `copy-${id}`, hw_id: '1', log_id: id, status: 'ready', expires_at: Date.now() + 60000 },
@@ -134,14 +134,16 @@ test('dismissed retained notices stay hidden after remount and copies remain ava
   service.listVerifiedUlogCopies.mockResolvedValue(copies);
   const props = { droneId: null, sourceLabel: 'GCS', userRole: 'operator' };
   const { unmount } = renderWithTransfers(props);
-  fireEvent.click(await screen.findByRole('button', { name: 'ULog transfers' }));
+  await waitFor(() => expect(service.listVerifiedUlogCopies).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('button', { name: 'ULog transfers' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Log transfers' }));
   const save = screen.getAllByRole('link', { name: 'Save file' })[0];
   save.addEventListener('click', event => event.preventDefault(), { once: true });
   fireEvent.click(save);
-  expect(screen.getByRole('button', { name: 'ULog transfers' })).toHaveTextContent('Save started');
+  expect(screen.getByText('Save started')).toBeInTheDocument();
   const recovery = localStorage.getItem(STORAGE_KEY);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss transfer notice' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Log transfers' }));
   expect(screen.queryByRole('button', { name: 'ULog transfers' })).not.toBeInTheDocument();
   expect(localStorage.getItem(STORAGE_KEY)).toBe(recovery);
   expect(service.deleteDroneUlogDownloadJob).not.toHaveBeenCalled();
@@ -158,7 +160,9 @@ test('dismissed retained notices stay hidden after remount and copies remain ava
 
   service.listVerifiedUlogCopies.mockResolvedValue([copy(9), ...copies]);
   fireEvent(window, new Event('focus'));
-  expect(await screen.findByRole('button', { name: 'ULog transfers' })).toHaveTextContent('Ready to save');
+  fireEvent.click(open);
+  expect(await screen.findByRole('link', { name: 'Save again' })).toBeVisible();
+  await waitFor(() => expect(screen.getAllByRole('link', { name: 'Save file' })).toHaveLength(2));
   expect(service.createDroneUlogDownloadJob).not.toHaveBeenCalled();
 });
 
@@ -176,7 +180,7 @@ test('dismiss hides settled notices while unconfirmed receipts and newly observe
   });
   renderWithTransfers({ droneId: null, sourceLabel: 'GCS', userRole: 'operator' });
 
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss transfer notice' }));
+  expect(screen.queryByRole('button', { name: 'Dismiss transfer notice' })).not.toBeInTheDocument();
   const widget = screen.getByRole('button', { name: 'ULog transfers' });
   expect(widget).toHaveTextContent('Reconnecting');
   expect(screen.queryByRole('button', { name: 'Dismiss transfer notice' })).not.toBeInTheDocument();
@@ -192,41 +196,25 @@ test('dismiss hides settled notices while unconfirmed receipts and newly observe
   expect(service.createDroneUlogDownloadJob).not.toHaveBeenCalled();
 });
 
-test('dismissed summary-first transfers do not replay summaries after remount', async () => {
-  const report = id => ({
-    requestId: `receipt-${id}`, droneId: '1', logId: id, aircraftLabel: 'H1', verified: true, wantsSummary: true,
-    job: { job_id: `copy-${id}`, hw_id: '1', log_id: id, status: 'ready', expires_at: Date.now() + 60000 },
-  });
-  const setReports = reports => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(reports));
-    service.listVerifiedUlogCopies.mockResolvedValue(reports.map(({ requestId, job }) => ({ request_id: requestId, job })));
-  };
-  const dismissed = report(7);
-  setReports([dismissed]);
+test('restored summaries wait for an explicit request and stay accessible after dismissal', async () => {
+  const report = { requestId: 'receipt-7', droneId: '1', logId: 7, aircraftLabel: 'H1', verified: true, wantsSummary: true,
+    job: { job_id: 'copy-7', hw_id: '1', log_id: 7, status: 'ready', expires_at: Date.now() + 60000 } };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify([report]));
+  service.listVerifiedUlogCopies.mockResolvedValue([{ request_id: report.requestId, job: report.job }]);
   service.getVerifiedUlogSummary.mockResolvedValue({ parsed: false, parser: { status: 'unavailable', error: 'Example summary' } });
   const props = { droneId: null, sourceLabel: 'GCS', userRole: 'operator' };
   const { unmount } = renderWithTransfers(props);
-  await waitFor(() => expect(service.getVerifiedUlogSummary).toHaveBeenCalledWith('1', 'copy-7'));
-  const widget = screen.getByRole('button', { name: 'ULog transfers' });
-  await waitFor(() => expect(widget).toHaveTextContent('Ready to save'));
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss transfer notice' }));
-  expect(screen.queryByRole('button', { name: 'ULog transfers' })).not.toBeInTheDocument();
-  unmount();
-
-  const { unmount: closeReopened } = renderWithTransfers(props);
-  await waitFor(() => expect(service.listVerifiedUlogCopies).toHaveBeenCalledTimes(2));
-  expect(screen.queryByRole('button', { name: 'ULog transfers' })).not.toBeInTheDocument();
-  expect(service.getVerifiedUlogSummary).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(service.listVerifiedUlogCopies).toHaveBeenCalledTimes(1));
+  expect(service.getVerifiedUlogSummary).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Log transfers' }));
   fireEvent.click(await screen.findByRole('button', { name: 'View summary' }));
   expect(await screen.findByText('Example summary')).toBeInTheDocument();
-  expect(service.getVerifiedUlogSummary).toHaveBeenCalledTimes(2);
-  closeReopened();
-
-  setReports([dismissed, report(8)]);
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss transfer notice' }));
+  unmount();
   renderWithTransfers(props);
-  await waitFor(() => expect(service.getVerifiedUlogSummary).toHaveBeenLastCalledWith('1', 'copy-8'));
-  expect(service.getVerifiedUlogSummary).toHaveBeenCalledTimes(3);
+  await waitFor(() => expect(service.listVerifiedUlogCopies).toHaveBeenCalledTimes(3));
+  expect(screen.queryByRole('button', { name: 'ULog transfers' })).not.toBeInTheDocument();
+  expect(service.getVerifiedUlogSummary).toHaveBeenCalledTimes(1);
 });
 
 test('a standalone recovery error can be dismissed without changing the stored receipts', async () => {
@@ -237,4 +225,16 @@ test('a standalone recovery error can be dismissed without changing the stored r
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss transfer notice' }));
   expect(screen.queryByRole('button', { name: 'ULog transfers' })).not.toBeInTheDocument();
   expect(localStorage.getItem(STORAGE_KEY)).toBe(invalid);
+});
+
+test('unchanged progress stays measurable and unknown progress does not spin', () => {
+  const records = [{ requestId: 'running', droneId: '1', logId: 7, aircraftLabel: 'H1',
+    job: { status: 'downloading', phase: 'copy', progress: 0.3 } }];
+  const ledger = { ...transfers(), records, progress: new Map([['running', { at: 1000 }]]) };
+  const view = render(<UlogTransferActivity transfers={ledger} userRole="operator" now={18000} />);
+  expect(screen.getByText('Copying to GCS · unchanged 17s')).toBeVisible();
+  expect(screen.getByRole('progressbar')).toHaveAttribute('value', '0.3');
+  records[0].job = { status: 'queued', phase: 'waiting' };
+  view.rerender(<UlogTransferActivity transfers={ledger} userRole="operator" now={18000} />);
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 });

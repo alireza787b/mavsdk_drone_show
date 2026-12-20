@@ -26,8 +26,9 @@
 .fleet-view-switch button[aria-pressed=true] { color:var(--color-primary); background:var(--color-primary-light); box-shadow:inset 0 -2px var(--color-primary); }
 .fleet-surface { flex:1; position:relative; min-height:300px; padding:1rem 0 1.5rem; }
 .fleet-board { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr)); gap:1px; align-content:start; border-top:1px solid var(--color-border-primary); border-left:1px solid var(--color-border-primary); }
-.fleet-aircraft { position:relative; min-width:0; background:var(--color-bg-primary); box-shadow:inset -1px -1px var(--color-border-primary); border:2px solid transparent; }
-.fleet-aircraft.is-inspected { border-color:var(--color-primary); }
+.fleet-aircraft { --fleet-px4-edge:var(--color-danger); position:relative; min-width:0; background:var(--color-bg-primary); box-shadow:inset -1px -1px var(--color-border-primary); border:2px solid transparent; border-left:3px solid var(--fleet-px4-edge); }
+.fleet-aircraft.is-inspected { border-color:var(--color-primary) var(--color-primary) var(--color-primary) var(--fleet-px4-edge); }
+.fleet-aircraft[data-px4-arming=allowed] { --fleet-px4-edge:var(--color-success); }
 .fleet-aircraft__recipient { position:absolute; z-index:1; top:.1rem; right:.15rem; width:44px; height:44px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--color-primary); }
 .fleet-aircraft__recipient input[type=checkbox] { width:20px; height:20px; min-height:20px; margin:0; accent-color:var(--color-primary); }
 .fleet-aircraft__recipient:has(input:disabled) { cursor:default; }
@@ -137,13 +138,6 @@
 .fleet-aircraft__mode { margin-left:0; font-size:.73rem; color:var(--color-text-secondary); }
 .fleet-aircraft__info { margin-left:auto; width:.9rem; height:.9rem; flex-shrink:0; color:var(--color-text-secondary); }
 .fleet-aircraft__issue { width:100%; margin-top:auto; }
-.fleet-aircraft[data-px4-arming=allowed] { box-shadow:inset 3px 0 var(--color-success),inset -1px -1px var(--color-border-primary); }
-.fleet-aircraft[data-px4-arming=denied] { box-shadow:inset 3px 0 var(--color-danger),inset -1px -1px var(--color-border-primary); }
-.fleet-aircraft[data-px4-arming=last-reported] { box-shadow:inset 3px 0 var(--color-text-secondary),inset -1px -1px var(--color-border-primary); }
-.fleet-aircraft[data-availability=stale] { background:var(--color-bg-tertiary); }
-.fleet-aircraft[data-availability=stale] .fleet-aircraft__metrics,.fleet-aircraft[data-availability=offline] .fleet-aircraft__metrics { color:var(--color-text-secondary); }
-.fleet-aircraft[data-availability=offline],.fleet-aircraft[data-availability=unknown] { background:var(--color-bg-canvas); }
-.fleet-aircraft[data-availability=offline] .fleet-aircraft__identity strong { color:var(--color-text-secondary); }
 .fleet-action-review .fleet-review-unavailable { padding:.7rem; border-left:3px solid var(--color-warning); background:var(--color-warning-light); }
 .fleet-action-review .fleet-review-unavailable label { display:flex; gap:.6rem; min-height:44px; align-items:center; }
 .fleet-board--list .fleet-aircraft__flight { justify-content:flex-start; min-height:52px; gap:.6rem; }

@@ -15,11 +15,19 @@ function MonitorProbe() {
     commandMonitors,
     dismissCommandMonitor,
     primaryMonitor,
+    newResults, clearResults, commandHistory, commandLifecycleCallbacks,
     recentCommandMonitors,
   } = useCommandActivity();
 
   return (
     <div>
+      <span data-testid="new-results">{newResults.map(row => row.commandId).join(',')}</span>
+      <span data-testid="history">{commandHistory.map(row => row.commandId).join(',')}</span>
+      <button onClick={() => clearResults(newResults)}>Clear results</button>
+      <button onClick={() => commandLifecycleCallbacks.onSubmissionTracked(
+        { commandId: 'immediate', updatedAtMs: 12000, isTerminal: true, outcome: 'failed' },
+        { command_id: 'immediate' },
+      )}>Immediate result</button>
       <div data-testid="primary-command">
         {primaryMonitor?.commandId || 'none'}
       </div>
@@ -163,8 +171,14 @@ describe('CommandActivityContext', () => {
 
     await waitFor(() => {
       expect(getRecentCommands).toHaveBeenCalledTimes(2);
-      expect(screen.getByText('terminal')).toBeInTheDocument();
     });
+    expect(screen.getByText('terminal')).toBeInTheDocument();
+    expect(screen.getByTestId('new-results')).toHaveTextContent('cmd-finish');
+    act(() => screen.getByRole('button', { name: 'Clear results' }).click());
+    await act(async () => { jest.advanceTimersByTime(15000); });
+    expect(screen.getByTestId('new-results')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('history')).toHaveTextContent('cmd-finish');
+    expect(screen.getByText('terminal')).toBeInTheDocument();
   });
 
   it('keeps terminal history out of the primary monitor while retaining typed mission identity', async () => {
@@ -195,6 +209,10 @@ describe('CommandActivityContext', () => {
     });
     expect(screen.getByTestId('primary-command')).toHaveTextContent('none');
     expect(screen.getByTestId('recent-commands')).toHaveTextContent('cmd-failed-history');
+    expect(screen.getByTestId('new-results')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('history')).toHaveTextContent('cmd-failed-history');
+    act(() => screen.getByRole('button', { name: 'Immediate result' }).click());
+    expect(screen.getByTestId('new-results')).toHaveTextContent(/^immediate$/);
   });
 
   it('does not re-add dismissed terminal history during periodic recent polling', async () => {

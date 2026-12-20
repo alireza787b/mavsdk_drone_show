@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useId, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { FaExclamationTriangle, FaExclamationCircle, FaHourglassHalf, FaRegClock, FaUnlink, FaInfoCircle, FaTimes, FaBatteryHalf, FaArrowsAltV, FaSatellite, FaBroadcastTower, FaRoute, FaQuestionCircle, FaWifi, FaEthernet, FaUsb } from 'react-icons/fa';
+import { FaExclamationTriangle, FaExclamationCircle, FaHourglassHalf, FaRegClock, FaUnlink, FaInfoCircle, FaTimes, FaBatteryHalf, FaArrowsAltV, FaSatellite, FaBroadcastTower, FaRoute, FaWifi, FaEthernet, FaUsb } from 'react-icons/fa';
 import { DRONE_MISSION_TYPES } from '../../constants/droneConstants';
 import { normalizeRuntimeIp } from '../../utilities/missionIdentityUtils';
 import { Px4ArmingDetails, usePx4Presentation } from '../../components/ui/Px4ArmingStatus';
@@ -24,17 +24,16 @@ function AircraftPortrait({ item }) {
   const AlertIcon = warning ? FaExclamationCircle : FaExclamationTriangle;
   // Flight phase, runtime/link evidence and aircraft conditions occupy distinct
   // fixed slots. None changes command selection or acknowledges an alert.
-  const status = !item.current && item.runtime.indicatorClass === 'lost'
-    ? { key: 'lost', Icon: FaUnlink, label: 'Link lost', tone: 'warning' }
-    : item.availability.label === 'Offline'
-      ? { key: 'offline', Icon: FaUnlink, label: 'Heartbeat offline', tone: 'muted' }
-    : !item.current && item.boot.active
-      ? { key: 'initializing', Icon: FaHourglassHalf, label: 'Initializing', tone: 'warning' }
-    : item.availability.stale
-      ? { key: 'stale', Icon: FaRegClock, label: 'Heartbeat stale', tone: item.linkAttention === 'pending' ? 'muted' : 'warning' }
-      : !item.current && item.availability.available
-          ? { key: 'delayed', Icon: FaRegClock, label: 'Flight telemetry unavailable', tone: item.linkAttention === 'pending' ? 'muted' : 'warning' }
-          : null;
+  const status = item.current || item.linkAttention === 'pending' ? null
+    : item.runtime.indicatorClass === 'lost'
+      ? { key: 'lost', Icon: FaUnlink, label: 'Link lost', tone: 'warning' }
+      : item.availability.label === 'Offline'
+        ? { key: 'offline', Icon: FaUnlink, label: 'Heartbeat offline', tone: 'muted' }
+        : item.boot.active
+          ? { key: 'initializing', Icon: FaHourglassHalf, label: 'Initializing', tone: 'warning' }
+          : item.availability.available
+            ? { key: 'delayed', Icon: FaRegClock, label: 'Flight telemetry unavailable', tone: 'warning' }
+            : null;
   const StatusIcon = status?.Icon;
   return <span className="fleet-aircraft__portrait" data-state={item.flightState.toLowerCase()}>
     <svg className="fleet-aircraft__schematic" viewBox="0 0 96 80" aria-hidden="true">
@@ -102,7 +101,8 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
   const { verdict, retained } = usePx4Presentation(item.preflight, item.raw || null, item.id);
   const armingLabel = verdict ? `${retained ? 'Last reported · ' : ''}${verdict.label} · ${verdict.mode}` : 'PX4 report unavailable';
   const issue = item.issues[0];
-  const networkDetails = item.network.current ? ` · ${item.network.label}${item.network.percent !== null ? ` ${Math.round(item.network.percent)}%` : item.network.type === 'wifi' ? ' · signal unavailable' : ''}` : '';
+  const networkDetails = item.network.current ? ` · ${item.network.label}${item.network.percent !== null ? ` ${Math.round(item.network.percent)}%` : item.network.type === 'wifi' ? ' · signal unavailable' : ''}`
+    : item.network.reportedPercent != null ? ` · Last reported Wi-Fi ${Math.round(item.network.reportedPercent)}%` : '';
   const linkText = `${heartbeatText(item.availability)}${networkDetails}`;
   const altitudeHelp = item.altitude.value == null ? 'Altitude unavailable'
     : `${altitudeText(item.altitude)}${item.altitude.stale ? ' · Last known' : ''} · ${altitudeReference(item.altitude)}`;
@@ -110,9 +110,9 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
   const batteryHelp = item.battery.available
     ? `${item.battery.text}${item.battery.stale ? ' · Last known' : ''} · ${item.battery.label}`
     : 'Battery unavailable';
-  return <article className={`fleet-aircraft ${list ? 'fleet-aircraft--row' : ''} ${selected ? 'is-selected' : ''} ${inspected ? 'is-inspected' : ''} ${item.availability.stale || item.availability.label === 'Offline' ? 'is-stale' : ''}`}
+  return <article className={`fleet-aircraft ${list ? 'fleet-aircraft--row' : ''} ${selected ? 'is-selected' : ''} ${inspected ? 'is-inspected' : ''}`}
     data-aircraft-id={item.id} data-current={observation.current} data-observed-availability={observation.availability.label.toLowerCase()} data-flight-state={item.flightState.toLowerCase()} data-readiness={item.readiness.status} data-availability={item.availability.label.toLowerCase()} data-link-attention={item.linkAttention}
-    data-px4-arming={retained ? 'last-reported' : verdict ? (verdict.can_arm ? 'allowed' : 'denied') : 'unconfirmed'}>
+    data-px4-arming={verdict ? (verdict.can_arm ? 'allowed' : 'denied') : 'unconfirmed'}>
     <label className="fleet-aircraft__recipient" title={`${selected ? 'Remove from' : 'Add to'} command recipients`}>
       <input type="checkbox" checked={selected} disabled={selectionDisabled}
         aria-label={`Include ${item.label} (H${item.id})`} onChange={() => onToggle(item.id)} />
@@ -136,10 +136,8 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
         <Metric kind="gnss" label="GNSS" value={`${item.gps.label} · ${item.gps.satellites ?? '—'} sats`}
           displayValue={item.gps.label} stale={item.gps.stale} />
         <Metric kind="altitude" label="Altitude" value={altitudeText(item.altitude)} displayValue={compactAltitude(item.altitude)} stale={item.altitude.stale} help={altitudeHelp} />
-        <Metric kind="link" label="Link" value={linkText} displayValue={null} help={networkHelp}
-          icon={item.availability.label === 'Fresh' ? NETWORK_ICONS[item.network.type] || FaBroadcastTower : item.availability.stale ? FaRegClock : item.availability.label === 'Offline' ? FaUnlink : FaQuestionCircle}
-          tone={item.linkAttention === 'pending' ? 'muted' : item.availability.label === 'Fresh' ? '' : item.availability.tone}>
-          {item.network.type === 'wifi' && item.network.current && <WifiStrength percent={item.network.percent} />}
+        <Metric kind="link" label="Link" value={linkText} displayValue={null} help={networkHelp} icon={NETWORK_ICONS[item.network.type]}>
+          {item.network.type === 'wifi' && <WifiStrength percent={item.network.reportedPercent} />}
         </Metric>
         <Metric kind="battery" label="Battery" value={item.battery.text}
           stale={item.battery.stale} tone={item.battery.current ? item.battery.tone : 'muted'} help={batteryHelp}><BatteryGauge battery={item.battery} /></Metric>
@@ -188,6 +186,7 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore, ref
       <dl className="fleet-inspector__facts">
         <dt>Configured IP</dt><dd><code>{normalizeRuntimeIp(item.raw.ip) || 'Unknown'}</code></dd>
         <dt>Telemetry age</dt><dd>{item.runtime.telemetryAgeSec == null ? 'Never seen' : `${item.runtime.telemetryAgeSec}s ago`}</dd>
+        <dt>Heartbeat</dt><dd>{heartbeatText(item.availability)}</dd>
         <dt>Arming</dt><dd>{item.armed === null ? 'Unknown' : item.armed ? 'Armed' : 'Disarmed'}</dd>
         <dt>Battery</dt><dd>{item.battery.available ? item.battery.text : 'Battery unavailable'}{item.battery.stale ? ' · last known' : ''}</dd>
         <dt>Altitude</dt><dd>{altitudeText(item.altitude)}{item.altitude.stale ? ' · last known' : ''}

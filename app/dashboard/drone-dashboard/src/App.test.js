@@ -25,11 +25,14 @@ jest.mock('./components/SidebarMenu', () => ({ collapsed, mobile, mobileOpen }) 
     data-open={String(mobileOpen)}
   />
 ));
-jest.mock('./components/SyncWarningBanner', () => () => null);
+let mockSoftwareNotice;
+let mockActivity;
+jest.mock('./components/SyncWarningBanner', () => ({ __esModule: true, default: () => <div data-testid="software-row" />, useSoftwareNotice: () => mockSoftwareNotice }));
 jest.mock('./components/CommandActivityPanel', () => () => <section data-testid="command-activity" />);
 jest.mock('./components/ErrorBoundary', () => ({ children }) => <>{children}</>);
 jest.mock('./contexts/CommandActivityContext', () => ({
   CommandActivityProvider: ({ children }) => <>{children}</>,
+  useCommandActivity: () => mockActivity,
 }));
 jest.mock('./hooks/useGcsRuntimeStatus', () => ({
   __esModule: true,
@@ -81,6 +84,8 @@ describe('App', () => {
   const originalInnerWidth = window.innerWidth;
 
   beforeEach(() => {
+    mockSoftwareNotice = null;
+    mockActivity = { newResults: [] };
     getAuthStatusResponse.mockResolvedValue({
       data: {
         dashboard_auth_enabled: false,
@@ -100,6 +105,24 @@ describe('App', () => {
     expect(await screen.findByTestId('sidebar')).toBeInTheDocument();
     expect(await screen.findByTestId('overview')).toBeInTheDocument();
     expect(screen.getByTestId('command-activity')).toBeInTheDocument();
+  });
+
+  test('one clear action acknowledges only the displayed results and software memo', async () => {
+    const result = { commandId: 'finished', isTerminal: true };
+    const active = { commandId: 'running', isTerminal: false };
+    mockActivity = { newResults: [result], commandMonitors: [active, result], clearResults: jest.fn(), dismissCommandMonitor: jest.fn() };
+    mockSoftwareNotice = { count: 2, label: 'Review software', clear: jest.fn() };
+    render(<App />);
+    const memo = await screen.findByRole('button', { name: /Memos · Review software/ });
+    fireEvent.click(memo);
+    expect(screen.getByTestId('software-row')).toBeVisible();
+    fireEvent.keyDown(memo, { key: 'Escape' });
+    expect(memo).toHaveFocus();
+    expect(screen.queryByTestId('software-row')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all notices' }));
+    expect(mockActivity.clearResults).toHaveBeenCalledWith([result]);
+    expect(mockActivity.dismissCommandMonitor).not.toHaveBeenCalled();
+    expect(mockSoftwareNotice.clear).toHaveBeenCalledTimes(1);
   });
 
   test('renders sidebar navigation', async () => {

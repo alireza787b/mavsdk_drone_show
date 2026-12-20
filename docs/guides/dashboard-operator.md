@@ -65,18 +65,22 @@ which is in use. Missing evidence stays **Unknown**; stale transport is marked
 **last known**. This is not proof of Internet latency or the VPN's route.
 Unavailable card measurements use a dash, never an invented zero. Altitude
 precision adapts to scale. The hint and inspector retain one decimal place.
-Small badges on the schematic distinguish initialization, stale/missing link
-evidence and ground readiness. A severity-prioritized alert marker shows the
-condition count; clicking it opens the same aircraft inspector with the full
-reasons near the top. Viewing a condition does not acknowledge or clear it.
+Small badges on the schematic distinguish initialization from sustained flight
+telemetry loss. The card's left edge is green when PX4 reports that arming is
+allowed. Red covers a denial or an unavailable verdict. Open the aircraft to
+see which one applies. A briefly missing report keeps its last confirmed color
+for up to three seconds, within the report's validity. A severity-prioritized
+alert marker shows the condition count. Open it to see the full reasons near
+the top of the aircraft inspector. Viewing a condition does not clear it.
 
 ![Aircraft state and alert badges, shown using synthetic examples](../assets/operator-overview/state-gallery-dark.png)
 
 ![Aircraft alert reasons remain in the identity-scoped inspector](../assets/operator-overview/aircraft-alerts-dark.png)
 Flight modes use names; raw codes remain in inspection diagnostics. Wi-Fi signal
-is drawn only when a fresh heartbeat actually reports it, not as inferred radio
-range, packet-delivery rate or end-to-end latency. A clock replaces stale signal;
-unknown strength is marked with a question mark rather than zero bars.
+uses the aircraft’s reported measurement, never inferred radio range, packet
+delivery or end-to-end latency. Its last reading and transport symbol stay
+visible through heartbeat gaps; details identify the reading as last reported.
+A question mark on Wi-Fi marks unknown strength.
 
 A brief refresh/link failure immediately ages the underlying evidence. During
 the three-second display grace, the previous flight phase can remain visible
@@ -85,8 +89,9 @@ battery reports can retain their last measured values for up to three seconds
 from the sample time, marked **last known**. Local altitude uses one decimal.
 New receiver observations, native flight-state changes and urgent conditions
 appear immediately. Routine link attention requires three seconds of persistence,
-then two seconds of stable recovery to clear. Already-offline evidence, native
-PX4 conditions and urgent battery alerts are not delayed. Raw facts remain in
+then two seconds of stable recovery to clear. A stale heartbeat alone keeps its
+age and status in aircraft details while flight telemetry is current. Already-offline
+evidence, native PX4 conditions and urgent battery alerts appear immediately. Raw facts remain in
 aircraft details throughout. These presentation delays do not extend the
 10-second stale/60-second Available windows or relax any command/flight checks.
 Failed configuration refresh is not labelled a telemetry outage. With a cached
@@ -204,9 +209,12 @@ For **Precision Move**, review the selected aircraft and choose a reference fram
 
 **Tuning** identifies verified aircraft defaults or unavailable aircraft readback. Verified defaults are included in the move request; explicit inputs take precedence. Unavailable readback keeps station defaults labelled as such and does not replay a command or disable Hold. Change the portable baseline under **Settings → Project preset → Aircraft preferences → Advanced → Precision Move**. Fleet Nodes shows the selected aircraft’s saved and running values separately; restart its service to activate saved changes.
 
-Open **Activity** to see recent commands, affected aircraft, execution progress
-and rejection reasons. Activity remains available when you change pages and
-rehydrates from GCS command history after a refresh.
+The top strip follows you between pages. Open **Activity** for commands in
+progress, results observed this session, affected aircraft and rejection reasons.
+**History** holds earlier and acknowledged results from the GCS. **Logs** shows
+the transfer stage and measured progress. An unchanged reading shows how long
+it has held. Reopen saved copies from **Flight Logs → Log transfers**.
+**Memos** links to software or maintenance items for review.
 
 Request acceptance is not completion. Check partial, rejected or unconfirmed
 outcomes before retrying. An unconfirmed submission retains its request identity;
@@ -218,8 +226,11 @@ when the connection returns.
 Closing a review or monitor is not a command to stop an aircraft. Use the named
 flight/recovery controls on Overview or the owning mission page.
 
-**Alerts** keeps aircraft-condition episodes separate from command activity.
-**Seen** acknowledges an alert; it does not clear the aircraft's condition.
+Open **Alerts** for current **Warning** and **Caution** groups. Expand a group
+to find an aircraft. **New** marks unseen conditions. **Clear** acknowledges one
+notice and **Clear all** acknowledges current notices across the strip. Acknowledged
+conditions stay visible as **Seen**. Neither action stops work, removes history,
+changes recipients or resolves an aircraft condition.
 Fleet observation continues while another workspace is open. When the shared
 source cannot provide current evidence, the panel shows the last observation
 and its age; it does not claim those conditions are current or resolved.

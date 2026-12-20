@@ -7523,7 +7523,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "6f8d6fcc4293a4ba3bddef8d0be784947e2ccb7c15fd42b32bd36f4a4e608343",
+      "content_hash": "9f8a424e26005d3bd0e89473ddd7b95b26a86fac3ced6de67771c5bca05717b2",
       "heading": "Check the aircraft",
       "id": "mds.dashboard_operator:002-02-check-the-aircraft",
       "links": [],
@@ -7537,13 +7537,13 @@
         "operations",
         "selection"
       ],
-      "text": "Battery percentage remains readable inside the smaller gauge. Exact\nheartbeat age and Fresh/Stale labels remain in the link hint and inspector\ndiagnostics. The card uses measured Wi-Fi strength arcs, or the actual Ethernet/\nUSB transport symbol. No percentage is permanently repeated beside Wi-Fi.\nThe battery outline fills to PX4's reported percentage, shown inside; a bolt\nmeans current, fault-free charging evidence. Unknown charge is a dash, not an\nempty battery or a voltage-based estimate. Hover the instruments for voltage,\nSSID and reported signal. Keyboard focus announces phase, readiness, the first\nissue, altitude, battery and link. Enter opens full details. Focus never puts a tooltip\nover aircraft warnings. Tap the card for details on touch devices. Cached\nmeasurements have a dotted underline and the shared stale/link marker; their\nhints and inspection retain explicit last-known provenance.\nThe inspector also shows the **Configured IP**; this is an address\nfrom the shared fleet model, not proof that the aircraft is reachable. The\ncurrent state/mode and any active mission appear below. Only actual issues add\nwarning text. Tap/click the card for satellites, voltage and full measurements.\nThe **Network** detail names the companion-reported primary transport: Wi-Fi,\nEthernet, cellular or USB network. Its icon matches the transport; only current\nWi-Fi evidence shows a signal percentage. Older companions without a primary\nlink show their single known transport or **Multiple links** rather than guessing\nwhich is in use. Missing evidence stays **Unknown**; stale transport is marked\n**last known**. This is not proof of Internet latency or the VPN's route.\nUnavailable card measurements use a dash, never an invented zero. Altitude\nprecision adapts to scale. The hint and inspector retain one decimal place.\nSmall badges on the schematic distinguish initialization, stale/missing link\nevidence and ground readiness. A severity-prioritized alert marker shows the\ncondition count; clicking it opens the same aircraft inspector with the full\nreasons near the top. Viewing a condition does not acknowledge or clear it.",
+      "text": "Battery percentage remains readable inside the smaller gauge. Exact\nheartbeat age and Fresh/Stale labels remain in the link hint and inspector\ndiagnostics. The card uses measured Wi-Fi strength arcs, or the actual Ethernet/\nUSB transport symbol. No percentage is permanently repeated beside Wi-Fi.\nThe battery outline fills to PX4's reported percentage, shown inside; a bolt\nmeans current, fault-free charging evidence. Unknown charge is a dash, not an\nempty battery or a voltage-based estimate. Hover the instruments for voltage,\nSSID and reported signal. Keyboard focus announces phase, readiness, the first\nissue, altitude, battery and link. Enter opens full details. Focus never puts a tooltip\nover aircraft warnings. Tap the card for details on touch devices. Cached\nmeasurements have a dotted underline and the shared stale/link marker; their\nhints and inspection retain explicit last-known provenance.\nThe inspector also shows the **Configured IP**; this is an address\nfrom the shared fleet model, not proof that the aircraft is reachable. The\ncurrent state/mode and any active mission appear below. Only actual issues add\nwarning text. Tap/click the card for satellites, voltage and full measurements.\nThe **Network** detail names the companion-reported primary transport: Wi-Fi,\nEthernet, cellular or USB network. Its icon matches the transport; only current\nWi-Fi evidence shows a signal percentage. Older companions without a primary\nlink show their single known transport or **Multiple links** rather than guessing\nwhich is in use. Missing evidence stays **Unknown**; stale transport is marked\n**last known**. This is not proof of Internet latency or the VPN's route.\nUnavailable card measurements use a dash, never an invented zero. Altitude\nprecision adapts to scale. The hint and inspector retain one decimal place.\nSmall badges on the schematic distinguish initialization from sustained flight\ntelemetry loss. The card's left edge is green when PX4 reports that arming is\nallowed. Red covers a denial or an unavailable verdict. Open the aircraft to\nsee which one applies. A briefly missing report keeps its last confirmed color\nfor up to three seconds, within the report's validity.",
       "title": "Overview operator guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "c812486425f7776b9dadbd6092f2ad4f72b50a8e19f0dc33134b5aad16b484a1",
+      "content_hash": "cc7954ca60d0ddc8b1eee40b3253d3374c7392aff6f50f49e7fd912257e3dba9",
       "heading": "Check the aircraft",
       "id": "mds.dashboard_operator:002-03-check-the-aircraft",
       "links": [],
@@ -7557,7 +7557,7 @@
         "operations",
         "selection"
       ],
-      "text": "![Aircraft state and alert badges, shown using synthetic examples](../assets/operator-overview/state-gallery-dark.png)\n\n![Aircraft alert reasons remain in the identity-scoped inspector](../assets/operator-overview/aircraft-alerts-dark.png)\nFlight modes use names; raw codes remain in inspection diagnostics. Wi-Fi signal\nis drawn only when a fresh heartbeat actually reports it, not as inferred radio\nrange, packet-delivery rate or end-to-end latency. A clock replaces stale signal;\nunknown strength is marked with a question mark rather than zero bars.\n\nA brief refresh/link failure immediately ages the underlying evidence. During\nthe three-second display grace, the previous flight phase can remain visible\nwith **Last known · reconnecting** in the inspector. Missing GNSS, altitude and\nbattery reports can retain their last measured values for up to three seconds\nfrom the sample time, marked **last known**. Local altitude uses one decimal.\nNew receiver observations, native flight-state changes and urgent conditions\nappear immediately. Routine link attention requires three seconds of persistence,\nthen two seconds of stable recovery to clear. Already-offline evidence, native\nPX4 conditions and urgent battery alerts are not delayed. Raw facts remain in\naircraft details throughout. These presentation delays do not extend the\n10-second stale/60-second Available windows or relax any command/flight checks.\nFailed configuration refresh is not labelled a telemetry outage. With a cached\nroster, a lone failed configuration refresh stays quiet; repeated failures warn.",
+      "text": "en PX4 reports that arming is\nallowed. Red covers a denial or an unavailable verdict. Open the aircraft to\nsee which one applies. A briefly missing report keeps its last confirmed color\nfor up to three seconds, within the report's validity. A severity-prioritized\nalert marker shows the condition count. Open it to see the full reasons near\nthe top of the aircraft inspector. Viewing a condition does not clear it.\n\n![Aircraft state and alert badges, shown using synthetic examples](../assets/operator-overview/state-gallery-dark.png)\n\n![Aircraft alert reasons remain in the identity-scoped inspector](../assets/operator-overview/aircraft-alerts-dark.png)\nFlight modes use names; raw codes remain in inspection diagnostics. Wi-Fi signal\nuses the aircraft’s reported measurement, never inferred radio range, packet\ndelivery or end-to-end latency. Its last reading and transport symbol stay\nvisible through heartbeat gaps; details identify the reading as last reported.\nA question mark on Wi-Fi marks unknown strength.\n\nA brief refresh/link failure immediately ages the underlying evidence. During\nthe three-second display grace, the previous flight phase can remain visible\nwith **Last known · reconnecting** in the inspector. Missing GNSS, altitude and\nbattery reports can retain their last measured values for up to three seconds\nfrom the sample time, marked **last known**. Local altitude uses one decimal.\nNew receiver observations, native flight-state changes and urgent conditions\nappear immediately. Routine link attention requires three seconds of persistence,\nthen two seconds of stable recovery to clear. A stale heartbeat alone keeps its\nage and status in aircraft details while flight telemetry is current. Already-offline\nevidence, native PX4 conditions and urgent battery alerts appear immediately. Raw facts remain in\naircraft details throughout. These presentation delays do not extend the\n10-second stale/60-second Available windows or relax any command/flight checks.\nFailed configuration refresh is not labelled a telemetry outage. With a cached\nroster, a lone failed configuration refresh stays quiet; repeated failures warn.",
       "title": "Overview operator guide"
     },
     {
@@ -7663,7 +7663,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "a80c52012004040f96e0e6ef5fc475fffd4af018a98a32c5d2217ac01ad0451a",
+      "content_hash": "84482ee31cd2d52ec0d623caf1cba02dcbfea1432a3f91a25b7995b7671a51f6",
       "heading": "Read command progress",
       "id": "mds.dashboard_operator:005-01-read-command-progress",
       "links": [],
@@ -7677,13 +7677,13 @@
         "operations",
         "selection"
       ],
-      "text": "## Read command progress\n\nFor **Precision Move**, review the selected aircraft and choose a reference frame and step. In **Planned** mode, the arrows stage a move and **Send move** submits it. **Live Jog** sends one step on each click or tap. Height and turn controls are beside the direction pad. **Hold** is in the dialog header for immediate access. Open **Manual values** or **Tuning** for exact inputs.\n\n**Tuning** identifies verified aircraft defaults or unavailable aircraft readback. Verified defaults are included in the move request; explicit inputs take precedence. Unavailable readback keeps station defaults labelled as such and does not replay a command or disable Hold. Change the portable baseline under **Settings → Project preset → Aircraft preferences → Advanced → Precision Move**. Fleet Nodes shows the selected aircraft’s saved and running values separately; restart its service to activate saved changes.\n\nOpen **Activity** to see recent commands, affected aircraft, execution progress\nand rejection reasons. Activity remains available when you change pages and\nrehydrates from GCS command history after a refresh.\n\nRequest acceptance is not completion. Check partial, rejected or unconfirmed\noutcomes before retrying. An unconfirmed submission retains its request identity;\nits **Check** control looks up the receipt without sending it again. An\nunconfirmed request does not disable unrelated Hold, Land or Return actions;\ntheir own target-bound reviews remain separate. Nothing automatically replays\nwhen the connection returns.\n\nClosing a review or monitor is not a command to stop an aircraft. Use the named\nflight/recovery controls on Overview or the owning mission page.",
+      "text": "## Read command progress\n\nFor **Precision Move**, review the selected aircraft and choose a reference frame and step. In **Planned** mode, the arrows stage a move and **Send move** submits it. **Live Jog** sends one step on each click or tap. Height and turn controls are beside the direction pad. **Hold** is in the dialog header for immediate access. Open **Manual values** or **Tuning** for exact inputs.\n\n**Tuning** identifies verified aircraft defaults or unavailable aircraft readback. Verified defaults are included in the move request; explicit inputs take precedence. Unavailable readback keeps station defaults labelled as such and does not replay a command or disable Hold. Change the portable baseline under **Settings → Project preset → Aircraft preferences → Advanced → Precision Move**. Fleet Nodes shows the selected aircraft’s saved and running values separately; restart its service to activate saved changes.\n\nThe top strip follows you between pages. Open **Activity** for commands in\nprogress, results observed this session, affected aircraft and rejection reasons.\n**History** holds earlier and acknowledged results from the GCS. **Logs** shows\nthe transfer stage and measured progress. An unchanged reading shows how long\nit has held. Reopen saved copies from **Flight Logs → Log transfers**.\n**Memos** links to software or maintenance items for review.\n\nRequest acceptance is not completion. Check partial, rejected or unconfirmed\noutcomes before retrying. An unconfirmed submission retains its request identity;\nits **Check** control looks up the receipt without sending it again. An\nunconfirmed request does not disable unrelated Hold, Land or Return actions;\ntheir own target-bound reviews remain separate. Nothing automatically replays\nwhen the connection returns.\n\nClosing a review or monitor is not a command to stop an aircraft. Use the named\nflight/recovery controls on Overview or the owning mission page.",
       "title": "Overview operator guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "e63effd2f09761ad10587a670bed3e2ecba7a5ebb9d17944869ae454b0fadee5",
+      "content_hash": "1234d58f65b230f5437f07690a51a4347248eb28e75ce3b2e7500c7009ab4826",
       "heading": "Read command progress",
       "id": "mds.dashboard_operator:005-02-read-command-progress",
       "links": [],
@@ -7697,7 +7697,7 @@
         "operations",
         "selection"
       ],
-      "text": "**Alerts** keeps aircraft-condition episodes separate from command activity.\n**Seen** acknowledges an alert; it does not clear the aircraft's condition.\nFleet observation continues while another workspace is open. When the shared\nsource cannot provide current evidence, the panel shows the last observation\nand its age; it does not claim those conditions are current or resolved.\nA GCS outage is one aggregate alert, not a repeating aircraft toast. Connection\nrecovery requires no transport selection and never replays a flight command.",
+      "text": "Open **Alerts** for current **Warning** and **Caution** groups. Expand a group\nto find an aircraft. **New** marks unseen conditions. **Clear** acknowledges one\nnotice and **Clear all** acknowledges current notices across the strip. Acknowledged\nconditions stay visible as **Seen**. Neither action stops work, removes history,\nchanges recipients or resolves an aircraft condition.\nFleet observation continues while another workspace is open. When the shared\nsource cannot provide current evidence, the panel shows the last observation\nand its age; it does not claim those conditions are current or resolved.\nA GCS outage is one aggregate alert, not a repeating aircraft toast. Connection\nrecovery requires no transport selection and never replays a flight command.",
       "title": "Overview operator guide"
     },
     {
@@ -13002,7 +13002,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "d965e3643cfb8c5969633394914ee7e4639e904306076342b7b5370a0b82de23",
+      "content_hash": "d60278f316cf8be7ea8ee88ff2816c127060241d4bab38a39d6860dc45db5714",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-01-generated-mds-environment-registry",
       "links": [],
@@ -13015,7 +13015,7 @@
         "environment",
         "config"
       ],
-      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `43db442e6dcb2ea9b238dcaf26cc2a40b2119f5449cc1b7f4432e2ccf420877d`",
+      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `c3234eaa9824d93cc331e8c81ccb6c1e70c2c1c313a1c596e308cea359a64ea5`",
       "title": "MDS environment registry reference"
     },
     {
@@ -13104,7 +13104,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "5c2bd4e5b180585a467b24bde50a56ce86b37a73f6a3d11381795911dce51031",
+      "content_hash": "821e26af928701546adc00f5ec8e9d5cead5457a72bda16e6708a260852344dc",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-06-generated-mds-environment-registry",
       "links": [],
@@ -13117,13 +13117,13 @@
         "environment",
         "config"
       ],
-      "text": "ootstrap | auth | path | - | no | none | process env | [guide](../guides/gcs-auth.md) |\n| [`MDS_AUTH_ADMIN_USER`](#env-mds-auth-admin-user) | bootstrap | auth | string | `admin` | no | none | process env | [guide](../guides/gcs-auth.md) |\n| [`MDS_USER_HOME`](#env-mds-user-home) | bootstrap | runtime | path | - | no | manual | process env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_CONNECTIVITY_BACKEND`](#env-mds-default-connectivity-backend) | deployment | connectivity | string | `none` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_DASHBOARD_LISTEN`](#env-mds-default-smart-wifi-manager-dashboard-listen) | deployment | connectivity | string | `127.0.0.1:9080` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_IMPORT_MODE`](#env-mds-default-smart-wifi-manager-import-mode) | deployment | connectivity | string | `merge` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_INSTALL_DIR`](#env-mds-default-smart-wifi-manager-install-dir) | deployment | connectivity | path | `/opt/smart-wifi-manager` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_MODE`](#env-mds-default-smart-wifi-manager-mode) | deployment | connectivity | string | `fleet-merge` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_PROFILE_PATH`](#env-mds-default-smart-wifi-manager-profile-path) | deployment | connectivity | path | `deployment/connectivity/smart-wifi-manager/profile.json` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REF`](#env-mds-default-smart-wifi-manager-ref) | deployment | connectivity | string | `v2.4.1` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_SLUG`](#env-mds-default-smart-wifi-manager-repo-slug) | deployment | connectivity | string |",
+      "text": "ootstrap | auth | path | - | no | none | process env | [guide](../guides/gcs-auth.md) |\n| [`MDS_AUTH_ADMIN_USER`](#env-mds-auth-admin-user) | bootstrap | auth | string | `admin` | no | none | process env | [guide](../guides/gcs-auth.md) |\n| [`MDS_USER_HOME`](#env-mds-user-home) | bootstrap | runtime | path | - | no | manual | process env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_CONNECTIVITY_BACKEND`](#env-mds-default-connectivity-backend) | deployment | connectivity | string | `none` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_DASHBOARD_LISTEN`](#env-mds-default-smart-wifi-manager-dashboard-listen) | deployment | connectivity | string | `127.0.0.1:9080` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_IMPORT_MODE`](#env-mds-default-smart-wifi-manager-import-mode) | deployment | connectivity | string | `merge` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_INSTALL_DIR`](#env-mds-default-smart-wifi-manager-install-dir) | deployment | connectivity | path | `/opt/smart-wifi-manager` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_MODE`](#env-mds-default-smart-wifi-manager-mode) | deployment | connectivity | string | `fleet-merge` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_PROFILE_PATH`](#env-mds-default-smart-wifi-manager-profile-path) | deployment | connectivity | path | `deployment/connectivity/smart-wifi-manager/profile.json` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REF`](#env-mds-default-smart-wifi-manager-ref) | deployment | connectivity | string | `v2.4.2` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_SLUG`](#env-mds-default-smart-wifi-manager-repo-slug) | deployment | connectivity | string |",
       "title": "MDS environment registry reference"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "1849e38b467a05ac406230ef596bba77d12e693d27e91b8dba8bfd447e2511d5",
+      "content_hash": "c0fe21f76a3e4dfb9190f81bbcf36a31be5a65930481cb8f0cd3ae2541debae2",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-07-generated-mds-environment-registry",
       "links": [],
@@ -13136,7 +13136,7 @@
         "environment",
         "config"
       ],
-      "text": "| string | `v2.4.1` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_SLUG`](#env-mds-default-smart-wifi-manager-repo-slug) | deployment | connectivity | string | `alireza787b/smart-wifi-manager` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_URL_HTTPS`](#env-mds-default-smart-wifi-manager-repo-url-https) | deployment | connectivity | url | `https://github.com/alireza787b/smart-wifi-manager.git` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_DASHBOARD_PORT`](#env-mds-default-dashboard-port) | deployment | frontend | integer | `3030` | no | manual | deployment/defaults.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_BRANCH`](#env-mds-default-branch) | deployment | git | string | `main` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_DEFAULT_REPO_SLUG`](#env-mds-default-repo-slug) | deployment | git | string | `alireza787b/mavsdk_drone_show` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_DEFAULT_REPO_URL_HTTPS`](#env-mds-default-repo-url-https) | deployment | git | url | `https://github.com/alireza787b/mavsdk_drone_show.git` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_DEFAULT_REPO_URL_SSH`](#env-mds-default-repo-url-ssh) | deployment | git | string | `git@github.com:alireza787b/mavsdk_drone_show.git` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_ULOG_DOWNLOAD_MAX_BYTES`](#env-mds-ulog-download-max-bytes) | deployment | logging | integer | `536870912` | yes | manual | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/logging-system.md) |\n| [`MDS_ULOG_DOWNLOAD_TIMEOUT_SEC`](#env-mds-ulog-download-timeout-sec) | deployment | logging | float | `900` | yes | manual | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/logging-system.md) |\n| [`MDS_ULOG_SUMMARY_MAX_BYTES`](#env-mds-ulog-summary-max-bytes) | deployment |",
+      "text": "| string | `v2.4.2` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_SLUG`](#env-mds-default-smart-wifi-manager-repo-slug) | deployment | connectivity | string | `alireza787b/smart-wifi-manager` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_URL_HTTPS`](#env-mds-default-smart-wifi-manager-repo-url-https) | deployment | connectivity | url | `https://github.com/alireza787b/smart-wifi-manager.git` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_DASHBOARD_PORT`](#env-mds-default-dashboard-port) | deployment | frontend | integer | `3030` | no | manual | deployment/defaults.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_BRANCH`](#env-mds-default-branch) | deployment | git | string | `main` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_DEFAULT_REPO_SLUG`](#env-mds-default-repo-slug) | deployment | git | string | `alireza787b/mavsdk_drone_show` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_DEFAULT_REPO_URL_HTTPS`](#env-mds-default-repo-url-https) | deployment | git | url | `https://github.com/alireza787b/mavsdk_drone_show.git` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_DEFAULT_REPO_URL_SSH`](#env-mds-default-repo-url-ssh) | deployment | git | string | `git@github.com:alireza787b/mavsdk_drone_show.git` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_ULOG_DOWNLOAD_MAX_BYTES`](#env-mds-ulog-download-max-bytes) | deployment | logging | integer | `536870912` | yes | manual | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/logging-system.md) |\n| [`MDS_ULOG_DOWNLOAD_TIMEOUT_SEC`](#env-mds-ulog-download-timeout-sec) | deployment | logging | float | `900` | yes | manual | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/logging-system.md) |\n| [`MDS_ULOG_SUMMARY_MAX_BYTES`](#env-mds-ulog-summary-max-bytes) | deployment |",
       "title": "MDS environment registry reference"
     },
     {
@@ -13332,7 +13332,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "1f8c09953acb1b6ef8db30a676221b8c50615aee6c27e74f83540a70e63485c4",
+      "content_hash": "e05efd164416676aeedc7b13a70a1cba8b6a4cb1e6929b584e23eba39bd3ff17",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-18-generated-mds-environment-registry",
       "links": [],
@@ -13345,7 +13345,7 @@
         "environment",
         "config"
       ],
-      "text": "val-sec) | node | connectivity | float | `30` | yes | node_service | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_INTERNET_CHECK_PORT`](#env-mds-internet-check-port) | node | connectivity | integer | `0` | yes | node_service | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_INTERNET_CHECK_TIMEOUT_SEC`](#env-mds-internet-check-timeout-sec) | node | connectivity | float | `1.5` | yes | node_service | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_DASHBOARD_LISTEN`](#env-mds-smart-wifi-manager-dashboard-listen) | node | connectivity | string | `127.0.0.1:9080` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_IMPORT_MODE`](#env-mds-smart-wifi-manager-import-mode) | node | connectivity | string | `merge` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_INSTALL_DIR`](#env-mds-smart-wifi-manager-install-dir) | node | connectivity | path | `/opt/smart-wifi-manager` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_MODE`](#env-mds-smart-wifi-manager-mode) | node | connectivity | string | `fleet-merge` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_PROFILE_SOURCE`](#env-mds-smart-wifi-manager-profile-source) | node | connectivity | string | `repo:deployment/connectivity/smart-wifi-manager/profile.json` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_REF`](#env-mds-smart-wifi-manager-ref) | node | connectivity | string | `v2.4.1` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_REPO_URL`](#env-mds-smart-wifi-manager-repo-url) | node | connectivity | url | `https://github.com/alireza787b/smart-wifi-manager.git` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n|",
+      "text": "val-sec) | node | connectivity | float | `30` | yes | node_service | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_INTERNET_CHECK_PORT`](#env-mds-internet-check-port) | node | connectivity | integer | `0` | yes | node_service | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_INTERNET_CHECK_TIMEOUT_SEC`](#env-mds-internet-check-timeout-sec) | node | connectivity | float | `1.5` | yes | node_service | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_DASHBOARD_LISTEN`](#env-mds-smart-wifi-manager-dashboard-listen) | node | connectivity | string | `127.0.0.1:9080` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_IMPORT_MODE`](#env-mds-smart-wifi-manager-import-mode) | node | connectivity | string | `merge` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_INSTALL_DIR`](#env-mds-smart-wifi-manager-install-dir) | node | connectivity | path | `/opt/smart-wifi-manager` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_MODE`](#env-mds-smart-wifi-manager-mode) | node | connectivity | string | `fleet-merge` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_PROFILE_SOURCE`](#env-mds-smart-wifi-manager-profile-source) | node | connectivity | string | `repo:deployment/connectivity/smart-wifi-manager/profile.json` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_REF`](#env-mds-smart-wifi-manager-ref) | node | connectivity | string | `v2.4.2` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_REPO_URL`](#env-mds-smart-wifi-manager-repo-url) | node | connectivity | url | `https://github.com/alireza787b/smart-wifi-manager.git` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n|",
       "title": "MDS environment registry reference"
     },
     {
@@ -14535,7 +14535,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "5ac908b2e9c2c7e513a4c93fb28d45e1d4e7c485f317868c4a591a5ddfe7f575",
+      "content_hash": "59abafcb4702b35e21920b7d871e8b0f3322738af2e1242a4df1f90618d584b7",
       "heading": "`MDS_DEFAULT_SMART_WIFI_MANAGER_REF`",
       "id": "mds.environment_registry:053-01-mds-default-smart-wifi-manager-ref",
       "links": [],
@@ -14548,7 +14548,7 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_DEFAULT_SMART_WIFI_MANAGER_REF`\n\n- Title: Default Smart Wi-Fi ref\n- Scope: `deployment`\n- Domain: `connectivity`\n- Type: `string`\n- Default: `v2.4.1`\n- Editable: no\n- Restart: `manual`\n- Source of truth: `deployment/defaults.env`\n- Apply action: `manual`\n- Docs: [guide](../guides/connectivity-runtime.md)\n- Notes: Pinned Smart Wi-Fi Manager version/ref.\n\n<a id=\"env-mds-default-smart-wifi-manager-repo-slug\"></a>",
+      "text": "### `MDS_DEFAULT_SMART_WIFI_MANAGER_REF`\n\n- Title: Default Smart Wi-Fi ref\n- Scope: `deployment`\n- Domain: `connectivity`\n- Type: `string`\n- Default: `v2.4.2`\n- Editable: no\n- Restart: `manual`\n- Source of truth: `deployment/defaults.env`\n- Apply action: `manual`\n- Docs: [guide](../guides/connectivity-runtime.md)\n- Notes: Pinned Smart Wi-Fi Manager version/ref.\n\n<a id=\"env-mds-default-smart-wifi-manager-repo-slug\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -16720,7 +16720,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "92d482e32a668253dc35b873e62acf41fee9950d6af2b1260185588c615ebd0c",
+      "content_hash": "e802099ea822b3ef7cee1cbed618dd2febcc800c188da4bf0fc9569befaef469",
       "heading": "`MDS_SMART_WIFI_MANAGER_REF`",
       "id": "mds.environment_registry:168-01-mds-smart-wifi-manager-ref",
       "links": [],
@@ -16733,7 +16733,7 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_SMART_WIFI_MANAGER_REF`\n\n- Title: Smart Wi-Fi ref\n- Scope: `node`\n- Domain: `connectivity`\n- Type: `string`\n- Default: `v2.4.1`\n- Editable: yes\n- Restart: `sidecar_reconcile`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `reconcile_sidecar`\n- Docs: [guide](../guides/connectivity-runtime.md)\n- Notes: Node-local Smart Wi-Fi runtime version/ref.\n\n<a id=\"env-mds-smart-wifi-manager-repo-url\"></a>",
+      "text": "### `MDS_SMART_WIFI_MANAGER_REF`\n\n- Title: Smart Wi-Fi ref\n- Scope: `node`\n- Domain: `connectivity`\n- Type: `string`\n- Default: `v2.4.2`\n- Editable: yes\n- Restart: `sidecar_reconcile`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `reconcile_sidecar`\n- Docs: [guide](../guides/connectivity-runtime.md)\n- Notes: Node-local Smart Wi-Fi runtime version/ref.\n\n<a id=\"env-mds-smart-wifi-manager-repo-url\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -20667,7 +20667,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "chunk_count": 15,
-      "content_hash": "4aa90c4e3e260a1b7875d1f7dc371f8ac8409b2e183dc99b6142e4c630a908ed",
+      "content_hash": "d33c48c3fba286810839df4bc3748867b457407a115291836838986384569727",
       "id": "mds.dashboard_operator",
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -20792,7 +20792,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "chunk_count": 298,
-      "content_hash": "5d26478d36dd01f4e46c23cb84399765fb994ccc93e658cf969fe7953b92c824",
+      "content_hash": "68c347168b3bb993bdbcaa7c4a27da4f5faf5cecba180c89688b891221a1b27a",
       "id": "mds.environment_registry",
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",

@@ -121,15 +121,79 @@ h1, h2, h3, h4, h5, h6 {
   margin-left: var(--sidebar-width-collapsed);
 }
 
-/* Persistent outcomes and condition history share one restrained shell row. */
-.shell-operations-strip { display:flex; gap:.5rem; align-items:start; min-width:0; margin-bottom:.65rem; }
-.shell-operations-strip > .command-activity { flex:1; }
-.shell-operations-strip > .fleet-alerts { flex:0 0 auto; margin:0; }
-@media(max-width:620px) {
-  .shell-operations-strip { align-items:stretch; gap:.3rem; }
-  .shell-operations-strip .command-activity__latest { display:none; }
+/* One flat rail. Details open over the workspace without moving its controls. */
+.shell-operations-strip {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin-bottom: var(--spacing-sm);
+  background: var(--color-bg-primary);
+  border-block: 1px solid var(--color-border-primary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
 }
-
+.shell-operations-strip > .command-activity { border: 0; flex: 1 1 auto; }
+.shell-operations-strip > .fleet-alerts { margin: 0; }
+.shell-operations-strip > .route-docs-shortcut { margin-left: auto; }
+.shell-operations-strip .command-activity__toggle,
+.shell-operations-strip .shell-memos__toggle,
+.shell-operations-strip .ulog-center__toggle,
+.shell-operations-strip .ulog-center__dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm);
+  min-height: 44px;
+  min-width: 44px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.shell-operations-strip .command-activity__toggle { justify-content: flex-start; }
+.shell-operations-strip .command-activity__latest:empty { display: none; }
+.shell-operations-strip button:is(:hover, [aria-expanded="true"]) { background: var(--color-surface-inset); }
+.shell-operations-strip > .ulog-center { display: block; position: static; margin: 0; pointer-events: auto; }
+.shell-operations-strip .command-activity__panel,
+.shell-operations-strip .sync-warning-banner,
+.shell-operations-strip .ulog-center__panel {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: min(60dvh, 32rem);
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border-primary);
+  border-radius: 0;
+  box-shadow: none;
+}
+.shell-operations-strip .command-activity__list { max-height: none; }
+.shell-operations-strip .command-activity__action[aria-pressed=true] { border-bottom-color: var(--color-primary); }
+@container (max-width: 58rem) {
+  .shell-operations-strip .strip-label { display: none; }
+  .shell-operations-strip .fleet-alerts__trigger { min-width: 44px; justify-content: center; }
+  .shell-operations-strip .command-activity__toggle { gap: var(--spacing-sm); }
+}
+@container (max-width: 35rem) {
+  .shell-operations-strip .command-activity:has(.command-activity__latest:not(:empty)),
+  .shell-operations-strip .ulog-center { order: 2; flex: 1 1 100%; }
+  .shell-operations-strip .command-activity__toggle { flex-wrap: nowrap; padding-block: 0; }
+  .shell-operations-strip .command-activity__latest { flex: 1; }
+  .shell-operations-strip .ulog-center__toolbar { justify-content: space-between; }
+}
 .app-loading {
   display: grid;
   gap: var(--spacing-md);

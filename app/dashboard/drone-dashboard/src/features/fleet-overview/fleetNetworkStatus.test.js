@@ -3,7 +3,7 @@ import { getFleetNetworkStatus as status } from './fleetNetworkStatus';
 test('primary Ethernet wins over a connected Wi-Fi radio without displaying its signal', () => {
   expect(status({ primary_link: { type: 'ethernet', interface: 'eth0' },
     wifi: { signal_strength_percent: 83 } }, true)).toEqual({
-    type: 'ethernet', label: 'Ethernet', interface: 'eth0', percent: null, ssid: '', current: true, stale: false,
+    type: 'ethernet', label: 'Ethernet', interface: 'eth0', percent: null, reportedPercent: null, ssid: '', current: true, stale: false,
   });
 });
 
@@ -33,7 +33,7 @@ test.each([null, undefined, '', ' ', false, -1, 101, 'Unknown'])('invalid signal
 
 test('stale reports are last-known transport, not a current Wi-Fi signal', () => {
   expect(status({ primary_link: { type: 'wifi' }, wifi: { signal_strength_percent: 83 } }, false))
-    .toMatchObject({ label: 'Wi-Fi', current: false, stale: true, percent: null });
+    .toMatchObject({ label: 'Wi-Fi', current: false, stale: true, percent: null, reportedPercent: 83 });
 });
 
 test.each([null, {}, { primary_link: { type: 'unsupported' }, wifi: { ssid: 'Demo' } }])('missing or unsupported transport stays unknown', info => {

@@ -4,6 +4,7 @@ import {
   classifyNodePresence,
   classifyGitSyncRuntime,
   classifyMavlinkRuntime,
+  classifyConnectivityRuntime,
   compactHash,
 } from './fleetOpsViewModel';
 
@@ -192,6 +193,21 @@ describe('fleetOpsViewModel', () => {
     });
   });
 
+  test('a completed unit update is healthy while a failed update needs attention', () => {
+    const completed = { status: 'success', service_reload_status: 'updated',
+      mavsdk_runtime_status: 'provisioned', mavlink_runtime_reconcile_status: 'not_required',
+      connectivity_reconcile_status: 'not_required', deferred_unit_actions: ['led_indicator.service:next_boot'] };
+    expect(classifyGitSyncRuntime(completed)).toMatchObject({ state: 'healthy', tone: 'good' });
+    expect(classifyGitSyncRuntime({ ...completed, service_reload_status: 'failed' }))
+      .toMatchObject({ state: 'attention', tone: 'danger' });
+  });
+
+  test.each([[null, 'unknown', 'muted'], [false, 'profile_missing', 'warning'], [true, 'healthy', 'good']])(
+    'keeps unverified Wi-Fi profile presence %s distinct from absence', (profile, state, tone) => {
+      expect(classifyConnectivityRuntime({ backend: 'smart-wifi-manager', service_status: 'active',
+        mode: 'fleet-merge', profile_present: profile }, 'real')).toMatchObject({ state, tone });
+    });
+
   test('marks mavsdk runtime repair warnings as operator attention', () => {
     expect(classifyGitSyncRuntime({
       status: 'success',
@@ -285,4 +301,20 @@ test.each([
   }, { heartbeats: [{ hw_id: '1', online: true, runtime_mode: 'sitl', presence: { state: 'live' } }] });
   expect(view.rows[0]).toMatchObject({ auth: { tone }, needsAttention });
   expect(view.summary.needsAttention).toBe(Number(needsAttention));
+});
+
+test('Wi-Fi service status does not infer a station baseline from an optional aircraft source', () => {
+  const reported = { backend: 'smart-wifi-manager', mode: 'fleet-merge', service_status: 'active',
+    profile_source: 'no-node-profile', profile_present: false, config_hash_match: true };
+  for (const mode of ['fleet-merge', 'fleet-strict', 'observe']) {
+    const active = classifyConnectivityRuntime({ ...reported, mode }, 'real');
+    expect(active).toMatchObject({ label: 'Active', tone: 'good' });
+    expect(active.detail).not.toMatch(/missing|add an approved|matches the fleet/i);
+  }
+  expect(classifyConnectivityRuntime({ ...reported, config_hash_match: false }, 'real'))
+    .toMatchObject({ state: 'drifted', tone: 'warning' });
+  expect(classifyConnectivityRuntime({ ...reported, service_status: 'failed', config_hash_match: false }, 'real'))
+    .toMatchObject({ state: 'failed', tone: 'danger' });
+  expect(classifyConnectivityRuntime({ ...reported, profile_source: 'missing' }, 'real'))
+    .toMatchObject({ state: 'profile_missing', tone: 'warning' });
 });

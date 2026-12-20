@@ -197,7 +197,7 @@ resolve_smart_wifi_repo_url() {
 }
 
 resolve_smart_wifi_ref() {
-    printf '%s\n' "${MDS_SMART_WIFI_MANAGER_REF:-${MDS_DEFAULT_SMART_WIFI_MANAGER_REF:-v2.4.1}}"
+    printf '%s\n' "${MDS_SMART_WIFI_MANAGER_REF:-${MDS_DEFAULT_SMART_WIFI_MANAGER_REF:-v2.4.2}}"
 }
 
 smart_wifi_git() {

@@ -36,10 +36,10 @@ test('normal view is only a compact affordance, with no verbose health box', () 
 test('acknowledgement stays Seen, not resolved, and aircraft links preserve exact ID', () => {
   render(tree());
   const dialog = open();
-  expect(within(dialog).getByText(/Seen does not clear a condition/)).toBeInTheDocument();
-  const conditions = within(dialog).getByRole('list', { name: 'Observed conditions' });
+  expect(within(dialog).getByText(/Clear marks notices seen/)).toBeInTheDocument();
+  const conditions = within(dialog).getByRole('list', { name: 'Caution' });
   expect(within(conditions).getByRole('link', { name: 'Open aircraft H1' })).toHaveAttribute('href', '/?aircraft=1');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Mark Scout Battery: Low as seen' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Clear Scout Battery: Low' }));
   expect(within(conditions).getByText('Seen')).toBeInTheDocument();
   expect(within(conditions).getByText('Battery: Low')).toBeInTheDocument();
   expect(within(dialog).queryByText(/Recently cleared/)).not.toBeInTheDocument();
@@ -52,20 +52,22 @@ test('condition history survives navigation but is explicitly last observed unti
   act(() => jest.advanceTimersByTime(12000));
   const dialog = open();
   expect(within(dialog).getByText(/Last observed 12s ago · not live/)).toBeInTheDocument();
-  expect(within(dialog).queryByRole('list', { name: 'Observed conditions' })).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole('list', { name: 'Caution' })).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByText(/Last observed · not current/));
   expect(within(dialog).getByRole('list', { name: 'Last-observed conditions' })).toHaveTextContent('Last observed 12s ago');
   fireEvent.click(within(dialog).getByRole('link', { name: 'Open aircraft H1' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(within(open()).getByRole('list', { name: 'Observed conditions' })).toHaveTextContent('Battery: Low');
+  expect(within(open()).getByRole('list', { name: 'Caution' })).toHaveTextContent('Battery: Low');
 });
 
 test('without newer events, age alone removes the current-observation presentation', () => {
   render(tree());
   const dialog = open();
-  expect(within(dialog).getByRole('list', { name: 'Observed conditions' })).toBeInTheDocument();
+  expect(within(dialog).getByRole('list', { name: 'Caution' })).toBeInTheDocument();
   act(() => jest.advanceTimersByTime(6000));
-  expect(within(dialog).queryByRole('list', { name: 'Observed conditions' })).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole('list', { name: 'Caution' })).not.toBeInTheDocument();
   expect(within(dialog).getByText(/Last observed 6s ago · not live/)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByText(/Last observed · not current/));
   expect(within(dialog).getByRole('list', { name: 'Last-observed conditions' })).toHaveTextContent('6s ago');
 });
 
@@ -92,7 +94,7 @@ test('a remembered GCS outage is not presented as current connectivity after nav
   fireEvent.click(screen.getByRole('link', { name: 'Open workspace' }));
   const dialog = open();
   expect(within(dialog).getByText('Last observed: telemetry source unavailable.')).toBeInTheDocument();
-  expect(within(dialog).queryByRole('list', { name: 'Observed conditions' })).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole('list', { name: 'Caution' })).not.toBeInTheDocument();
 });
 
 test('native dialog cancellation closes and restores trigger focus', () => {
@@ -104,4 +106,24 @@ test('native dialog cancellation closes and restores trigger focus', () => {
   fireEvent(dialog, new Event('cancel', { bubbles: true, cancelable: true }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(trigger).toHaveFocus();
+});
+
+test('one group covers 100 aircraft, clear all keeps evidence and escalation reopens attention', () => {
+  const fleet = Array.from({ length: 100 }, (_, i) => ({ ...AIRCRAFT[0], id: String(i + 1), label: `Scout ${i + 1}` }));
+  const view = render(tree({ aircraft: fleet }));
+  expect(screen.getByRole('button', { name: 'Alerts 1' })).toHaveTextContent('Caution 1');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear all notices' }));
+  expect(screen.queryByText('New')).not.toBeInTheDocument();
+  const dialog = open();
+  fireEvent.click(within(dialog).getByText('Battery: Low · 100 aircraft'));
+  expect(within(dialog).getAllByText('Seen')).toHaveLength(30);
+  fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'H100' } });
+  expect(within(dialog).getByRole('link', { name: 'Open aircraft H100' })).toBeVisible();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close fleet alerts' }));
+  view.rerender(tree({ aircraft: [{ ...fleet[0], issues: [{ key: 'battery', tone: 'danger', label: 'Battery: Critical' }] }, ...fleet.slice(1)] }));
+  expect(screen.getByRole('button', { name: 'Alerts 2' })).toHaveTextContent('Warning 1');
+  expect(screen.getByText('New')).toBeInTheDocument();
+  act(() => jest.advanceTimersByTime(6000));
+  expect(screen.getByRole('button', { name: 'Alerts' })).toHaveTextContent('Last observed');
+  expect(screen.queryByRole('button', { name: 'Clear all notices' })).not.toBeInTheDocument();
 });

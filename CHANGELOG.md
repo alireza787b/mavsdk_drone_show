@@ -41,11 +41,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
   overrides take precedence; failed returns request native RTL only for
   aircraft still owned by the operation. Sequential RTL and immediate native
   RTL remain separate choices.
-- Smart Wi-Fi Manager v2.4.1: Auto adapter selection, optional hardware-bound
+- Smart Wi-Fi Manager v2.4.2: Auto adapter selection, optional hardware-bound
   preference and eligible backup, with editable shared networks and per-board
   adapter ownership. Report each radio's own SSID/signal separately from the
   observed default route. The standalone dashboard distinguishes unavailable
-  signal from a measured 0%.
+  signal from a measured 0%. Fleet merge previews report existing-profile
+  changes without mutating the saved configuration.
 - MAVLink Anywhere v3.1.3 marks overdue readings as last observed. The
   standalone dashboard updater reports incomplete updates accurately.
 - Optional, identity-verified backup addresses in Enrollment and Fleet Ops.

@@ -32,7 +32,7 @@ const snapshot = (status = {}) => buildLifecycleSnapshotFromStatus({
   ...status,
 });
 const provide = (monitors) => useCommandActivity.mockReturnValue({
-  commandMonitors: monitors, dismissCommandMonitor: dismiss,
+  commandMonitors: monitors, newResults: monitors.filter(row => row.isTerminal), clearResults: dismiss,
 });
 const openActivity = () => fireEvent.click(screen.getByRole('button', { name: /^Activity/ }));
 const renderPanel = () => render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -65,10 +65,10 @@ test('an open receipt keeps its details and keyboard focus when its stage change
 test('empty activity remains available without polling or creating commands', () => {
   renderPanel();
 
-  expect(screen.getByText('No commands recorded')).toBeInTheDocument();
+  expect(screen.queryByText('No commands recorded')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^Activity/ })).toHaveAttribute('aria-expanded', 'false');
   openActivity();
-  expect(screen.getByText('No recent commands in this GCS history.')).toBeVisible();
+  expect(screen.getByText('No current commands.')).toBeVisible();
   expect(fetchGcsResource).not.toHaveBeenCalled();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
@@ -81,9 +81,9 @@ test('renders actual recovered snapshot fields and only allows terminal dismissa
 
   expect(screen.getByRole('heading', { name: 'Drone Show', level: 3 })).toBeInTheDocument();
   expect(screen.getByText('Running')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Dismiss Drone Show' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss Land' }));
-  expect(dismiss).toHaveBeenCalledWith('finished');
+  expect(screen.queryByRole('button', { name: 'Clear Drone Show' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear Land' }));
+  expect(dismiss).toHaveBeenCalledWith([expect.objectContaining({ commandId: 'finished' })]);
   expect(screen.queryByRole('button', { name: 'Cancel Land' })).not.toBeInTheDocument();
 });
 
@@ -97,7 +97,7 @@ test('partial outcomes and bounded per-aircraft reasons remain visible', () => {
   renderPanel();
 
   expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('Partial result');
-  expect(screen.getByText('0 active · 1 need review')).toBeInTheDocument();
+  expect(screen.getByText('1 need review')).toBeInTheDocument();
   openActivity();
   expect(screen.getByText('Partial result').closest('li')).toHaveClass('command-activity__item--warning');
   const details = screen.getByText('Aircraft & details · 1 affected').closest('details');
@@ -110,7 +110,7 @@ test.each(['timeout', 'unavailable'])('tracking issue %s stays highlighted when 
   provide([{ ...snapshot(), trackingIssue }]);
   renderPanel();
 
-  expect(screen.getByText('1 active · 1 need review')).toBeInTheDocument();
+  expect(screen.getByText('1 need review')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent(
     trackingIssue === 'timeout' ? 'Outcome unconfirmed' : 'Tracking unavailable'
   );
@@ -124,7 +124,7 @@ test('terminal timeouts are uncertain, while supersession is informational', () 
 
   expect(screen.getByText('Outcome unconfirmed').closest('li')).toHaveClass('command-activity__item--warning');
   expect(screen.getByText('Replaced').closest('li')).toHaveClass('command-activity__item--neutral');
-  expect(screen.getByText('0 active · 1 need review')).toBeInTheDocument();
+  expect(screen.getByText('1 need review')).toBeInTheDocument();
 });
 
 test('disclosure never renders more than eight distinct command rows', () => {
@@ -134,7 +134,7 @@ test('disclosure never renders more than eight distinct command rows', () => {
   openActivity();
 
   expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(8);
-  expect(screen.getByText('8 active · 0 need review')).toBeInTheDocument();
+  expect(screen.getByText('10 active')).toBeInTheDocument();
 });
 
 test('unknown target counts remain unknown without exposing flight actions', () => {
@@ -182,7 +182,7 @@ test('mission links remain available for failed and uncertain terminal outcomes'
   openActivity();
 
   expect(screen.getByRole('link', { name: /^Open mission workspace/ })).toHaveAttribute('href', '/custom-show');
-  expect(screen.getByRole('button', { name: 'Dismiss Drone Show' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Clear Drone Show' })).toBeInTheDocument();
 });
 
 test('an inspected command keeps its disclosure and focus across progress updates', () => {
@@ -207,5 +207,26 @@ test('newer request attribution names only its exact target without implying del
   expect(screen.getByText('new-land-intent').closest('p')).toHaveTextContent('H3 · Newer request');
   expect(screen.getByText('new-land-intent').closest('p')).toHaveTextContent('delivery unconfirmed by this record');
   expect(screen.queryByText('unrelated-intent')).not.toBeInTheDocument();
+  expect(sendDroneCommand).not.toHaveBeenCalled();
+});
+
+test('active progress leads over a new partial result, stale readback is explicit and older failures stay in History', () => {
+  const running = snapshot({ progress: { stage: 'executing', label: 'Executing', completed: 1 } });
+  const result = snapshot({ command_id: 'partial', mission_name: 'Land', phase: 'terminal', outcome: 'partial' });
+  const earlier = snapshot({ command_id: 'old', mission_name: 'Hold', phase: 'terminal', outcome: 'failed' });
+  const value = { commandMonitors: [earlier, running, result], commandHistory: [result, earlier],
+    newResults: [result], clearResults: dismiss, activeObservation: { receivedAtMs: Date.now() } };
+  useCommandActivity.mockReturnValue(value);
+  const view = renderPanel();
+  const button = screen.getByRole('button', { name: /^Activity/ });
+  expect(button).toHaveTextContent('Executing · 1/2');
+  expect(button).toHaveTextContent('1 need review');
+  useCommandActivity.mockReturnValue({ ...value, activeObservation: { receivedAtMs: Date.now() - 15000 } });
+  view.rerender(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><CommandActivityPanel /></MemoryRouter>);
+  expect(button).toHaveTextContent('Status unavailable');
+  openActivity();
+  expect(screen.queryByText('Failed')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'History · 1' }));
+  expect(screen.getByText('Failed')).toBeVisible();
   expect(sendDroneCommand).not.toHaveBeenCalled();
 });

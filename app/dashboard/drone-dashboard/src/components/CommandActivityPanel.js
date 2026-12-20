@@ -1,6 +1,8 @@
 import React, { useId, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
+import { FiActivity } from 'react-icons/fi';
+import useObservationClock from '../hooks/useObservationClock';
 
 import { useCommandActivity } from '../contexts/CommandActivityContext';
 import { DRONE_MISSION_TYPES } from '../constants/droneConstants';
@@ -46,35 +48,54 @@ function monitorTone(monitor) {
 
 // Read-only projection: flight actions and receipt recovery belong to the
 // owning workspace. No second transaction manager, journal or fleet polling.
-export default function CommandActivityPanel({ className = '' }) {
-  const { commandMonitors = [], dismissCommandMonitor } = useCommandActivity();
+export default function CommandActivityPanel({ className = '', open, onToggle }) {
+  const { commandMonitors = [], commandHistory = [], newResults = [], clearResults, activeObservation } = useCommandActivity();
+  const now = useObservationClock();
+  // Allow the existing 2 s refresh and 10 s request deadline. A stale read
+  // changes only this caption, never the tracked command or its outcome.
+  const stale = activeObservation && now - activeObservation.receivedAtMs > 12000;
+  const displayStage = row => stale && !row.isTerminal && !row.trackingIssue ? 'Status unavailable' : stageLabel(row);
   const panelId = useId();
-  const [expanded, setExpanded] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const expanded = open ?? localOpen;
+  const [history, setHistory] = useState(false);
+  const [limit, setLimit] = useState(MAX_COMMANDS);
   const seen = new Set();
-  const monitors = commandMonitors.filter((monitor) => {
+  const current = [...commandMonitors.filter(row => !row.isTerminal), ...newResults].filter(monitor => {
     if (!monitor?.commandId || seen.has(monitor.commandId)) return false;
     seen.add(monitor.commandId);
     return true;
-  }).slice(0, MAX_COMMANDS);
-  const activeCount = monitors.filter((monitor) => !monitor.isTerminal).length;
-  const attentionCount = monitors.filter((monitor) => monitorTone(monitor) !== 'neutral').length;
-  const leading = monitors.find((monitor) => monitorTone(monitor) !== 'neutral')
-    || monitors.find((monitor) => !monitor.isTerminal) || monitors[0];
+  });
+  const archived = commandHistory.filter(row => !seen.has(row.commandId));
+  const matching = history ? archived : current;
+  const monitors = matching.slice(0, limit);
+  const active = current.filter(row => !row.isTerminal);
+  const attentionCount = current.filter(row => monitorTone(row) !== 'neutral').length;
+  const leading = active[0] || newResults.find(row => monitorTone(row) !== 'neutral') || newResults[0];
+  const completed = leading?.progress?.completed;
+  const total = targetIds(leading).length;
+  const measured = !stale && !leading?.isTerminal && completed > 0 && total >= completed;
+  const status = leading && `${leading.commandLabel} · ${displayStage(leading)}${measured ? ` · ${completed}/${total}` : ''}`;
 
   return (
     <section className={`command-activity ${attentionCount ? 'command-activity--attention' : ''} ${className}`}
       aria-label="Command activity">
       <button type="button" className="command-activity__toggle" aria-expanded={expanded}
-        aria-controls={panelId} onClick={() => setExpanded((value) => !value)}>
-        <strong>Activity</strong>
-        <span className="command-activity__counts">{activeCount} active · {attentionCount} need review</span>
-        <span className="command-activity__latest" aria-live="polite">
-          {leading ? `${leading.commandLabel} · ${targetCountLabel(leading)} · ${stageLabel(leading)}` : 'No commands recorded'}
-        </span>
-        <span aria-hidden="true">{expanded ? '−' : '+'}</span>
+        aria-controls={panelId} aria-label={`Activity${status ? ' · ' + status : ''}${attentionCount ? ' · ' + attentionCount + ' need review' : ''}`} title={status || 'Command activity and history'}
+        onClick={() => { setLimit(MAX_COMMANDS); setHistory(false); if (onToggle) onToggle(); else setLocalOpen(!expanded); }}>
+        <FiActivity aria-hidden="true" /><strong className="strip-label">Activity</strong>
+        {active.length > 1 && <span>{active.length} active</span>}
+        {attentionCount > 0 && <span className="command-activity__counts">{attentionCount} need review</span>}
+        {!!newResults.length && !attentionCount && <span className="command-activity__counts">{newResults.length} new</span>}
+        <span className="command-activity__latest" aria-live="polite">{status}</span>
       </button>
-      <div id={panelId} hidden={!expanded}>
-        {!monitors.length && <p className="command-activity__empty">No recent commands in this GCS history.</p>}
+      <div id={panelId} className="command-activity__panel" hidden={!expanded}>
+        <div className="command-activity__row">
+          <button type="button" className="command-activity__action" aria-pressed={!history} onClick={() => setHistory(false)}>Current · {current.length}</button>
+          <button type="button" className="command-activity__action" aria-pressed={history} onClick={() => setHistory(true)}>History · {archived.length}</button>
+          {!history && newResults.length > 1 && <button type="button" className="command-activity__action" onClick={() => clearResults(newResults)}>Clear all results</button>}
+        </div>
+        {!monitors.length && <p className="command-activity__empty">{history ? 'No earlier commands.' : 'No current commands.'}</p>}
         {monitors.length > 0 && <ol className="command-activity__list" aria-label="Recent command activity">
           {monitors.map((monitor) => {
             const ids = targetIds(monitor);
@@ -84,9 +105,9 @@ export default function CommandActivityPanel({ className = '' }) {
             return <li key={monitor.commandId} className={`command-activity__item command-activity__item--${monitorTone(monitor)}`}>
               <div className="command-activity__row">
                 <h3>{monitor.commandLabel}</h3><span>{targetCountLabel(monitor)}</span>
-                <strong className="command-activity__stage">{stageLabel(monitor)}</strong>
-                {monitor.isTerminal && <button type="button" className="command-activity__action"
-                  aria-label={`Dismiss ${monitor.commandLabel}`} onClick={() => dismissCommandMonitor(monitor.commandId)}>Dismiss</button>}
+                <strong className="command-activity__stage">{displayStage(monitor)}</strong>
+                {monitor.isTerminal && !history && <button type="button" className="command-activity__action"
+                  aria-label={`Clear ${monitor.commandLabel}`} onClick={() => clearResults([monitor])}>Clear</button>}
                 <Link className="command-activity__action" to={missionRoute || '/'}
                   aria-label={`${missionRoute ? 'Open mission workspace' : 'Open fleet controls'} for ${monitor.commandLabel}`}>
                   {missionRoute ? 'Open mission workspace' : 'Open fleet controls'}
@@ -111,9 +132,11 @@ export default function CommandActivityPanel({ className = '' }) {
             </li>;
           })}
         </ol>}
+        {matching.length > limit && <button type="button" className="command-activity__action"
+          onClick={() => setLimit(limit + MAX_COMMANDS)}>Show more commands</button>}
       </div>
     </section>
   );
 }
 
-CommandActivityPanel.propTypes = { className: PropTypes.string };
+CommandActivityPanel.propTypes = { className: PropTypes.string, open: PropTypes.bool, onToggle: PropTypes.func };

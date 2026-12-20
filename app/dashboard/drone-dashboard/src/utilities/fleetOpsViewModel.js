@@ -90,7 +90,7 @@ function formatHashMatch(runtime) {
 
 function formatConnectivityProfile(runtime) {
   if (runtime?.profile_present === false) {
-    return 'fleet profile source missing';
+    return runtime.profile_source === 'no-node-profile' ? 'no aircraft bootstrap profile selected' : 'aircraft profile source missing';
   }
   const profileHash = compactHash(runtime?.profile_hash);
   return profileHash === 'unknown' ? 'profile hash unknown' : `profile ${profileHash}`;
@@ -115,7 +115,7 @@ function classifyRuntimeStepTone(value) {
   if (!normalized || normalized === 'unknown') {
     return 'muted';
   }
-  if (['not_required', 'unchanged', 'skipped', 'disabled', 'none', 'no_restart_required', 'present', 'provisioned'].includes(normalized)) {
+  if (['not_required', 'unchanged', 'skipped', 'disabled', 'none', 'no_restart_required', 'present', 'provisioned', 'updated'].includes(normalized)) {
     return 'good';
   }
   return classifyTone(value);
@@ -496,23 +496,28 @@ export function classifyConnectivityRuntime(runtime, runtimeMode = 'unknown') {
 
   const serviceStatus = runtime.service_status || 'unknown';
   const hashDrift = runtime.config_hash_match === false;
-  const profileMissing = runtime.profile_present === false;
-  const healthy = serviceStatus === 'active' && !profileMissing && !hashDrift;
-
-  if (profileMissing) {
-    return {
-      state: 'profile_missing',
-      label: 'Profile missing',
-      tone: 'warning',
-      detail: `Smart Wi-Fi is ${serviceStatus}; mode ${runtime.mode || 'unknown'}; ${formatConnectivityProfile(runtime)}. Add an approved fleet baseline, then use Fleet Ops Wi-Fi preview/apply. ${formatHashMatch(runtime)}.`,
-    };
+  const profile = runtime.profile_present == null ? 'aircraft profile not checked' : formatConnectivityProfile(runtime);
+  const detail = `Smart Wi-Fi ${serviceStatus} · ${runtime.mode || 'unknown'} · ${profile} · ${formatHashMatch(runtime)}.`;
+  if (serviceStatus !== 'unknown' && isAttentionTone(classifyTone(serviceStatus))) {
+    return { state: serviceStatus, label: serviceStatus.replace(/^./, value => value.toUpperCase()),
+      tone: classifyTone(serviceStatus), detail };
   }
-
+  if (hashDrift) return { state: 'drifted', label: 'Drift', tone: 'warning', detail };
+  if (runtime.profile_present == null) {
+    return { state: 'unknown', label: 'Not checked', tone: 'muted', detail: `${detail} Open Maintenance for details.` };
+  }
+  if (runtime.profile_present === false && runtime.profile_source !== 'no-node-profile') {
+    return { state: 'profile_missing', label: 'Profile missing', tone: 'warning',
+      detail: `${detail} Check the aircraft profile source in Maintenance.` };
+  }
+  if (serviceStatus === 'active' && runtime.profile_present) {
+    return { state: 'healthy', label: 'Healthy', tone: 'good', detail };
+  }
   return {
-    state: healthy ? 'healthy' : hashDrift ? 'drifted' : serviceStatus,
-    label: healthy ? 'Healthy' : hashDrift ? 'Drift' : serviceStatus.replace(/^./, (value) => value.toUpperCase()),
-    tone: healthy ? 'good' : hashDrift ? 'warning' : classifyTone(serviceStatus),
-    detail: `Smart Wi-Fi ${serviceStatus}; mode ${runtime.mode || 'unknown'}; ${formatConnectivityProfile(runtime)}; ${formatHashMatch(runtime)}.`,
+    state: serviceStatus,
+    label: serviceStatus.replace(/^./, value => value.toUpperCase()),
+    tone: classifyTone(serviceStatus),
+    detail: `${detail} Review shared settings in Fleet Ops Wi-Fi.`,
   };
 }
 

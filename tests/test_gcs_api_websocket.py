@@ -167,3 +167,15 @@ def test_websocket_invalid_endpoint():
         with pytest.raises(Exception):
             with client.websocket_connect("/ws/nonexistent"):
                 pass
+
+
+@pytest.mark.parametrize("present", [None, False, True])
+def test_git_status_preserves_profile_presence_uncertainty(present):
+    from api_routes.git_status import _build_git_status_response
+
+    deps = _make_git_deps()
+    deps.git_status_data_all_drones["1"]["connectivity_runtime"] = {
+        "profile_present": present, "service_status": "active",
+    }
+    result = _build_git_status_response(deps)
+    assert result.git_status["1"].connectivity_runtime.profile_present is present

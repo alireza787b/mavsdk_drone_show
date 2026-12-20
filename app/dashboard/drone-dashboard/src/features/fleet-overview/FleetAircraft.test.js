@@ -1,8 +1,9 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AircraftInspector, AircraftTile } from './FleetAircraft';
 import { buildAircraftViewModel } from './fleetViewModel';
+import { fleetAttentionSnapshot } from './useFleetAttention';
 import { DRONE_MISSION_TYPES } from '../../constants/droneConstants';
 
 const NOW = 1780000000000;
@@ -14,8 +15,8 @@ const aircraft = (extra = {}, now = NOW) => buildAircraftViewModel({
   gps_fix_type: 6, gps_raw_timestamp_ms: NOW, satellites_visible: 18, ...extra,
 }, now);
 
-function tile(item = aircraft()) {
-  const props = { item, selected: false, inspected: false, onInspect: jest.fn(), onToggle: jest.fn() };
+function tile(item = aircraft(), selected = false) {
+  const props = { item, selected, inspected: false, onInspect: jest.fn(), onToggle: jest.fn() };
   return { ...render(<AircraftTile {...props} />), props };
 }
 
@@ -150,7 +151,7 @@ test('the PX4 border stays unconfirmed while the link badge shows initialization
   expect(screen.getByText('Flight state unknown')).toBeInTheDocument();
 });
 
-test('stale-link and prioritized alert badges open inspection without changing targets', () => {
+test('a stale heartbeat stays in link details while the prioritized alert can open inspection', () => {
   const item = aircraft({
     readiness_status: 'warning',
     heartbeat_last_seen: (NOW - 20000) / 1000,
@@ -158,7 +159,8 @@ test('stale-link and prioritized alert badges open inspection without changing t
     preflight_warnings: [{ message: 'Battery check required' }],
   });
   const { props } = tile(item);
-  expect(screen.getByLabelText('Heartbeat stale')).toHaveAttribute('data-status', 'stale');
+  expect(screen.getByLabelText('Link: Stale · 20s · Last reported Wi-Fi 72%')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Heartbeat stale')).not.toBeInTheDocument();
   const alert = screen.getByLabelText('Caution: 2 aircraft conditions');
   expect(alert).toHaveClass('tone-warning');
   fireEvent.click(alert);
@@ -167,6 +169,7 @@ test('stale-link and prioritized alert badges open inspection without changing t
   expect(screen.queryByText('MDS observation: Heading estimate not stable')).not.toBeInTheDocument();
   render(<MemoryRouter><AircraftInspector item={item} onClose={jest.fn()} onAction={jest.fn()} onMove={jest.fn()} /></MemoryRouter>);
   expect(screen.getByText('MDS observation: Heading estimate not stable')).toBeInTheDocument();
+  expect(screen.getByText('Heartbeat', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Stale · 20s');
 });
 
 test('caution is distinguished by shape/label, and an airborne vehicle never gains a ground-ready badge', () => {
@@ -184,16 +187,69 @@ test('loss of evidence overrides an old initializing/ready report without invent
   expect(screen.getByText('Flight state unknown')).toBeInTheDocument();
 });
 
-test('stale tile labels cached measurements and cannot infer an aircraft phase or show cached Wi-Fi', () => {
+test('stale tile preserves reported signal with dated details and never invents a flight phase', () => {
   const { container } = tile(aircraft({}, NOW + 20000));
   expect(screen.getByText('Flight state unknown')).toBeInTheDocument();
   expect(screen.getByLabelText('Flight mode: Hold, Last known')).toBeInTheDocument();
   expect(screen.getByLabelText('Altitude: 1200.0 m MSL, Last known')).toBeInTheDocument();
-  expect(screen.getByLabelText('Link: Stale · 20s')).toBeInTheDocument();
-  expect(screen.queryByText(/Wi-Fi 72/)).not.toBeInTheDocument();
-  expect(container.querySelector('article')).toHaveClass('is-stale');
+  expect(screen.getByLabelText('Link: Stale · 20s · Last reported Wi-Fi 72%')).toBeInTheDocument();
+  expect(container.querySelector('.fleet-aircraft__metric--link')).toHaveTextContent('');
+  expect(container.querySelector('.fleet-aircraft__metric--link').title).toContain('Last reported Wi-Fi 72%');
+  expect(container.querySelector('.fleet-wifi-gauge')).toHaveAttribute('data-level', '3');
   expect(container.querySelector('article')).toHaveAttribute('data-availability', 'stale');
   expect(container.querySelector('.fleet-state-symbol')).toHaveAttribute('data-state', 'unknown');
+});
+
+test('heartbeat staleness and a brief flight telemetry gap leave the card visuals and recipients stable', () => {
+  let state;
+  const step = (elapsed, fields = {}) => {
+    const now = NOW + elapsed;
+    const item = aircraft({ update_time: now / 1000, heartbeat_last_seen: now / 1000, ...fields }, now);
+    const result = fleetAttentionSnapshot(state, { aircraft: [item], summary: {} }, {
+      nowMs: now, telemetry: { response: {} }, config: { response: {} },
+    });
+    state = result.state;
+    return result.model.aircraft[0];
+  };
+  const view = tile(step(0), true);
+  const card = view.container.querySelector('article');
+  const wifi = card.querySelector('.fleet-wifi-gauge');
+  const classes = card.className;
+  const renderSample = (item) => view.rerender(<AircraftTile {...view.props} item={item} />);
+
+  renderSample(step(1000, { heartbeat_last_seen: (NOW - 10000) / 1000 }));
+  expect(card).toHaveAttribute('data-link-attention', 'pending');
+  expect(card).toHaveAttribute('data-current', 'true');
+  expect(card.className).toEqual(classes);
+  expect(card.querySelector('.fleet-wifi-gauge')).toBe(wifi);
+  expect(wifi).toHaveAttribute('data-level', '3');
+  expect(card.querySelector('.fleet-aircraft__status-badge')).toBeNull();
+  expect(screen.getByLabelText('Link: Stale · 11s · Last reported Wi-Fi 72%')).toBeInTheDocument();
+
+  renderSample(step(4100, { heartbeat_last_seen: (NOW - 10000) / 1000 }));
+  expect(card).toHaveAttribute('data-link-attention', 'active');
+  expect(card.className).toEqual(classes);
+  expect(card.querySelector('.fleet-aircraft__status-badge')).toBeNull();
+
+  renderSample(step(4200, { telemetry_available: false }));
+  expect(card).toHaveAttribute('data-current', 'false');
+  expect(card).toHaveAttribute('data-link-attention', 'pending');
+  expect(card.className).toEqual(classes);
+  expect(card.querySelector('.fleet-wifi-gauge')).toBe(wifi);
+  expect(card.querySelector('.fleet-aircraft__status-badge')).toBeNull();
+
+  renderSample(step(4800));
+  expect(card).toHaveAttribute('data-current', 'true');
+  expect(card.querySelector('.fleet-aircraft__status-badge')).toBeNull();
+  expect(screen.getByRole('checkbox', { name: 'Include Scout (H7)' })).toBeChecked();
+  expect(view.props.onToggle).not.toHaveBeenCalled();
+
+  renderSample(step(5000, { telemetry_available: false }));
+  renderSample(step(8000, { telemetry_available: false }));
+  expect(card).toHaveAttribute('data-link-attention', 'active');
+  expect(screen.getByLabelText('Flight telemetry unavailable')).toHaveAttribute('data-status', 'delayed');
+  expect(screen.getByRole('checkbox', { name: 'Include Scout (H7)' })).toBeChecked();
+  expect(view.props.onToggle).not.toHaveBeenCalled();
 });
 
 test('airborne glyph does not turn a native ground-preflight status into an overall flight warning', () => {
@@ -239,10 +295,53 @@ test.each([
     expect(container.querySelector('.px4-arming-badge')).not.toBeInTheDocument();
   });
 
-test('the Overview border is unconfirmed rather than denied when there is no PX4 report', () => {
+test('the card still describes missing PX4 evidence as unavailable', () => {
   const { container } = tile(aircraft({ readiness_status: 'ready' }));
   expect(container.querySelector('article')).toHaveAttribute('data-px4-arming', 'unconfirmed');
   expect(screen.getByRole('button', { name: 'Inspect Scout · H7' })).toHaveAttribute('title', 'PX4 report unavailable');
+});
+
+const nativeArmingReport = (canArm) => ({
+  source: 'px4_events', mode: 'Hold', custom_mode: 0x03040000,
+  can_arm: canArm, revision: 'a'.repeat(24), expires_at_gcs_ms: NOW + 10000,
+});
+
+describe('brief PX4 report loss', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+  });
+  afterEach(() => jest.useRealTimers());
+
+  test.each([[true, 'allowed'], [false, 'denied']])('a native verdict (%s) keeps its color through brief loss only', (canArm, border) => {
+    const view = tile(aircraft({ px4_arming_report: nativeArmingReport(canArm) }));
+    const card = view.container.querySelector('article');
+    const inspect = screen.getByRole('button', { name: 'Inspect Scout · H7' });
+    expect(card).toHaveAttribute('data-px4-arming', border);
+    view.rerender(<AircraftTile {...view.props} item={aircraft()} />);
+    expect(card).toHaveAttribute('data-px4-arming', border);
+    expect(inspect).toHaveAccessibleDescription(/Last reported/);
+    act(() => jest.advanceTimersByTime(3000));
+    expect(card).toHaveAttribute('data-px4-arming', 'unconfirmed');
+    expect(inspect).toHaveAccessibleDescription(/PX4 report unavailable/);
+  });
+
+  test.each([
+    ['new denial', { px4_arming_report: nativeArmingReport(false) }, 'denied'],
+    ['flight mode', { flight_mode: 0x02040000 }, 'unconfirmed'],
+    ['node identity', { node_uuid: 'new-node' }, 'unconfirmed'],
+    ['node boot', { node_boot_status: { boot_id: 'new-boot' } }, 'unconfirmed'],
+    ['endpoint', { ip: '192.0.2.9' }, 'unconfirmed'],
+  ])('%s replaces a retained positive verdict immediately', (_change, fields, border) => {
+    const original = { node_uuid: 'old-node', node_boot_status: { boot_id: 'old-boot' }, ip: '192.0.2.7' };
+    const view = tile(aircraft({ ...original, px4_arming_report: nativeArmingReport(true) }));
+    const card = view.container.querySelector('article');
+    view.rerender(<AircraftTile {...view.props} item={aircraft(original)} />);
+    expect(card).toHaveAttribute('data-px4-arming', 'allowed');
+    view.rerender(<AircraftTile {...view.props} item={aircraft({ ...original, ...fields })} />);
+    expect(card).toHaveAttribute('data-px4-arming', border);
+    expect(screen.getByRole('button', { name: 'Inspect Scout · H7' })).not.toHaveAccessibleDescription(/Last reported/);
+  });
 });
 
 test('missing battery and an observed state 0 remain distinct from a PX4 denial in Details', () => {

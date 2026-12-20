@@ -249,7 +249,7 @@ def test_load_deployment_profile_reads_git_tracked_defaults(monkeypatch, tmp_pat
 def test_native_manager_pins_agree_across_deployment_sources(monkeypatch, tmp_path, profile_kind):
     repo_root = Path(__file__).resolve().parents[1]
     profile_file = tmp_path / "defaults.env"
-    expected = ("v2.4.1", "v3.1.3")
+    expected = ("v2.4.2", "v3.1.3")
     if profile_kind == "shipped":
         profile_file = repo_root / "deployment" / "defaults.env"
     elif profile_kind == "legacy":

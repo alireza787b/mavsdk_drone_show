@@ -17,3 +17,15 @@
 .fleet-alerts__entry-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
 .fleet-alerts__dialog summary { display: list-item; min-height: 44px; align-content: center; cursor: pointer; margin-top: var(--spacing-base); }
 .fleet-alerts button:focus-visible, .fleet-alerts__dialog :is(button, a, summary):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.fleet-alerts__level, .fleet-alerts__clear, .fleet-alerts__scope {
+  display: inline-flex; gap: var(--spacing-sm); align-items: center;
+}
+.fleet-alerts__scope { display: flex; justify-content: space-between; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.fleet-alerts__level.tone-danger, .fleet-alerts__dialog h3.tone-danger { color: var(--color-danger); }
+.fleet-alerts__level.tone-warning, .fleet-alerts__dialog h3.tone-warning { color: var(--color-warning); }
+.fleet-alerts__new { font-weight: var(--font-weight-semibold); color: var(--color-text-primary); }
+.fleet-alerts__clear {
+  justify-content: center; min-width: 44px; min-height: 44px; color: var(--color-text-secondary);
+  background: transparent; border: 0; font: inherit; cursor: pointer;
+}
+.fleet-alerts__clear:hover { background: var(--color-surface-inset); }

@@ -116,3 +116,34 @@ test('a recovering source retains its episode while fresh urgent aircraft eviden
   expect(flap.active.find(row=>row.aircraftId===null).id).toBe(outage.active[0].id);
   expect(flap.recent).toHaveLength(0);
 });
+
+test.each([
+  ['Low', 'warning', 'Critical'],
+  ['Critical', 'danger', 'Emergency'],
+])('Clear all captured at %s cannot mark an intervening battery escalation seen', (label, tone, nextLabel) => {
+  const battery = (level, severity) => item('1', [{ key: 'battery', label: `Battery: ${level}`, tone: severity }]);
+  const first = publish(createFleetAlertsState(), [battery(label, tone)]);
+  const clear = { type: 'seen', ids: first.active.map(row => row.ackId) };
+  const raised = publish(first, [battery(nextLabel, 'danger')], NOW + 1000);
+  const delayed = fleetAlertsReducer(raised, clear);
+  expect(delayed.active[0]).toMatchObject({ seen: false, firstObservedAtMs: NOW, lastObservedAtMs: NOW + 1000,
+    condition: first.active[0].condition, reason: `Battery: ${nextLabel}` });
+  expect(delayed.active[0].id).toBe(first.active[0].id);
+  expect(delayed.active[0].ackId).not.toBe(first.active[0].ackId);
+  expect(fleetAlertsReducer(delayed, { type: 'seen', ids: [delayed.active[0].ackId] }).active[0].seen).toBe(true);
+  expect(delayed.recent).toHaveLength(0);
+});
+
+test('formation alert acknowledgment follows the member set, independent of sample jitter and ordering', () => {
+  const review = (state, ids, altitude) => fleetAlertsReducer(state, { type: 'snapshot', snapshot: {
+    observedAtMs: (state.observedAtMs || NOW) + 1000,
+    heightReviews: [{ id: '1', ids, active: true, warning: { samples: [{ hw_id: '1', altitude_m: altitude }] } }],
+  } });
+  const first = review(createFleetAlertsState(), ['1', '2'], 10);
+  const clear = { type: 'seen', ids: [first.heightReviews[0].episodeId] };
+  const same = review(fleetAlertsReducer(first, clear), ['2', '1'], 10.1);
+  expect(same.heightReviews[0]).toMatchObject({ seen: true, episodeId: clear.ids[0] });
+  const changed = review(same, ['1', '3'], 10.1);
+  expect(changed.heightReviews[0].episodeId).not.toBe(clear.ids[0]);
+  expect(fleetAlertsReducer(changed, clear).heightReviews[0].seen).toBe(false);
+});

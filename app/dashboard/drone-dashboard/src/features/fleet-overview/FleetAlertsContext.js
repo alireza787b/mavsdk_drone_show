@@ -18,9 +18,12 @@ export function createFleetAlertsState() {
 /** Local condition evidence only: not a server journal, readiness model or admission gate. */
 export function fleetAlertsReducer(state, action) {
   if (action.type === 'source-unavailable') return { ...state, monitoring: false };
-  if (action.type === 'seen') return { ...state, active: state.active.map((episode) => (
-    episode.id === action.id ? { ...episode, seen: true } : episode
-  )) };
+  if (action.type === 'seen') {
+    const ids = new Set(action.ids || [action.id]);
+    const acknowledge = episode => ids.has(episode.ackId) ? { ...episode, seen: true } : episode;
+    return { ...state, active: state.active.map(acknowledge),
+      heightReviews: state.heightReviews.map(review => ids.has(review.episodeId) ? { ...review, seen: true } : review) };
+  }
   if (action.type !== 'snapshot' || !Number.isFinite(action.snapshot?.observedAtMs)) return state;
   const { aircraft = [], sourceError, sourceRecovering, configPhase, observedAtMs } = action.snapshot;
   if (state.observedAtMs !== null && observedAtMs < state.observedAtMs) return state;
@@ -28,11 +31,16 @@ export function fleetAlertsReducer(state, action) {
   const previous = new Map(state.active.map((episode) => [episode.condition, episode]));
   const observe = (condition, fields) => {
     const existing = previous.get(condition);
-    return { ...existing, ...fields, condition,
-      id: existing?.id || `fleet-alert-${nextEpisode++}`,
+    const escalated = fields.tone === 'danger' && (existing?.tone !== 'danger'
+      || (fields.issueKey === 'battery' && fields.reason !== existing?.reason));
+    const id = existing?.id || `fleet-alert-${nextEpisode++}`;
+    return { ...existing, ...fields, condition, id,
+      // Keep the episode stable through recovery. A delayed Clear all can only
+      // acknowledge the revision that was displayed before an escalation.
+      ackId: existing && escalated ? `fleet-ack-${nextEpisode++}` : existing?.ackId || id,
       firstObservedAtMs: existing?.firstObservedAtMs ?? observedAtMs,
       lastObservedAtMs: observedAtMs, clearedAtMs: null,
-      seen: existing?.seen || false, observed: true };
+      seen: Boolean(existing?.seen && !escalated), observed: true };
   };
   if (sourceError && !sourceRecovering) {
     const outage = observe(GCS_CONDITION, { aircraftId: null, aircraftLabel: 'GCS',
@@ -108,9 +116,17 @@ export function fleetAlertsReducer(state, action) {
     byAircraft.set(episode.aircraftId, count + 1);
     active.push(episode);
   }
-  const previousHeights = new Set((state.heightReviews || []).map(review => review.id));
+  const previousHeights = new Map(state.heightReviews.map(review => [review.id, review]));
   const heightReviews = (action.snapshot.heightReviews || []).filter(review => review.active
-    || (!review.complete && previousHeights.has(review.id)));
+    || (!review.complete && previousHeights.has(review.id))).map(review => {
+      // This advisory compares the whole formation. Sample jitter, ordering and
+      // temporarily missing measurements do not change its membership.
+      const prior = previousHeights.get(review.id);
+      const members = new Set(review.ids);
+      const sameGroup = prior && prior.ids.length === members.size && prior.ids.every(id => members.has(id));
+      return { ...review, episodeId: sameGroup ? prior.episodeId : `fleet-height-${nextEpisode++}`,
+        seen: Boolean(sameGroup && prior.seen) };
+    });
   return { active, heightReviews,
     recent: [...cleared.reverse(), ...state.recent].slice(0, FLEET_ALERT_LIMITS.recent),
     monitoring: true, sourceError: Boolean(sourceError), sourceRecovering: Boolean(sourceError && sourceRecovering), observedAtMs, nextEpisode,
@@ -123,7 +139,7 @@ export function FleetAlertsProvider({ children }) {
   const [state, dispatch] = useReducer(fleetAlertsReducer, undefined, createFleetAlertsState);
   const publishSnapshot = useCallback((snapshot) => dispatch({ type: 'snapshot', snapshot }), []);
   const sourceUnavailable = useCallback(() => dispatch({ type: 'source-unavailable' }), []);
-  const markSeen = useCallback((id) => dispatch({ type: 'seen', id }), []);
+  const markSeen = useCallback((ids) => dispatch({ type: 'seen', ids: [].concat(ids) }), []);
   const value = useMemo(() => ({ state, publishSnapshot, sourceUnavailable, markSeen }), [state, publishSnapshot, sourceUnavailable, markSeen]);
   if (rehearsalEnabled) return <ReconnectRehearsalProvider><BenchAlerts value={value}>{children}</BenchAlerts></ReconnectRehearsalProvider>;
   return <FleetAlertsContext.Provider value={value}>{children}</FleetAlertsContext.Provider>;

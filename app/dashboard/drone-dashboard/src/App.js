@@ -12,13 +12,13 @@
 
 import React, { useEffect, useState, Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { FaBars, FaTimes } from 'react-icons/fa';
+import { FaBars, FaTimes, FaRegStickyNote } from 'react-icons/fa';
 
 import mdsMark from './assets/mds-mark.svg';
 
 // Import theme system
 import { ThemeProvider } from './contexts/ThemeContext';
-import { CommandActivityProvider } from './contexts/CommandActivityContext';
+import { CommandActivityProvider, useCommandActivity } from './contexts/CommandActivityContext';
 import { MapProvider } from './contexts/MapContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { UlogTransferCenter, UlogTransferProvider } from './components/logs/UlogTransferCenter';
@@ -38,7 +38,8 @@ import './styles/TakeoffDialog.css';
 import SidebarMenu from './components/SidebarMenu';
 import RouteDocsShortcut from './components/RouteDocsShortcut';
 import { ShellGuideContext } from './components/ui/OperatorPrimitives';
-import SyncWarningBanner from './components/SyncWarningBanner';
+import SyncWarningBanner, { useSoftwareNotice } from './components/SyncWarningBanner';
+import { useUlogTransferContext } from './features/log-workspace/UlogTransferContext';
 import CommandActivityPanel from './components/CommandActivityPanel';
 import { FleetAlertsProvider } from './features/fleet-overview/FleetAlertsContext';
 import FleetAlertsPanel from './features/fleet-overview/FleetAlertsPanel';
@@ -72,6 +73,41 @@ const RuntimeAdminPage = lazy(() => import('./pages/RuntimeAdminPage'));
 const EnvironmentsPage = lazy(() => import('./pages/EnvironmentsPage'));
 const SimurghOperatorPage = lazy(() => import('./pages/SimurghOperatorPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
+
+function ShellOperationsStrip({ logRole, pageGuide }) {
+  const [pane, setPane] = useState(null);
+  const transfers = useUlogTransferContext();
+  const software = useSoftwareNotice();
+  const { newResults, clearResults } = useCommandActivity();
+  const show = next => {
+    transfers.setOpen(false);
+    setPane(next === pane ? null : next);
+  };
+  useEffect(() => { if (transfers.open) setPane(null); }, [transfers.open]);
+  useEffect(() => { if (!software && pane === 'memos') setPane(null); }, [software, pane]);
+  const clearOtherNotices = (newResults.length || transfers.canDismiss || software) ? () => {
+    if (newResults.length) clearResults(newResults);
+    if (transfers.canDismiss) transfers.dismissNotices();
+    software?.clear();
+  } : null;
+  return <div className="shell-operations-strip" onKeyDown={event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.target.closest('dialog,[role="dialog"]')) return;
+    const trigger = event.currentTarget.querySelector('button[aria-expanded="true"]');
+    if (trigger) { show(null); trigger.focus(); }
+  }} onClick={event => { if (event.target.closest('a[href^="/"]:not([download])')) show(null); }}>
+    <FleetAlertsPanel onOpen={() => show(null)} clearOtherNotices={clearOtherNotices} />
+    <CommandActivityPanel open={pane === 'commands' && !transfers.open} onToggle={() => show('commands')} />
+    <UlogTransferCenter userRole={logRole} />
+    {software && <div className="shell-memos">
+      <button type="button" className="shell-memos__toggle" aria-expanded={pane === 'memos'}
+        onClick={() => show('memos')} title={software.detail} aria-label={`Memos · ${software.label} · ${software.count} aircraft`}>
+        <FaRegStickyNote aria-hidden="true" /><span className="strip-label">Memos</span> 1
+      </button>
+      {pane === 'memos' && <SyncWarningBanner notice={software} />}
+    </div>}
+    <RouteDocsShortcut pageGuide={pageGuide} />
+  </div>;
+}
 
 /**
  * Main Application Component
@@ -220,9 +256,7 @@ const AppShell = () => {
                   onChangePassword={auth.changePassword}
                 />
                 <div className={contentClassName}>
-                  <SyncWarningBanner />
-                  <UlogTransferCenter userRole={logRole} />
-                  <div className="shell-operations-strip"><CommandActivityPanel /><FleetAlertsPanel /><RouteDocsShortcut pageGuide={pageGuide} /></div>
+                  <ShellOperationsStrip logRole={logRole} pageGuide={pageGuide} />
                   <ShellGuideContext.Provider value={setPageGuide}>
                   <Suspense fallback={<LoadingStatus label="Opening workspace…" />}>
                     <Routes>

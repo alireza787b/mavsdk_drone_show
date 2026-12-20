@@ -600,7 +600,7 @@ class DroneManagedConnectivityRuntimeResponse(BaseModel):
     mode: str
     import_mode: str
     profile_path: str
-    profile_present: bool
+    profile_present: Optional[bool]
     profile_hash: Optional[str] = None
     dashboard_listen: str
     service_status: str

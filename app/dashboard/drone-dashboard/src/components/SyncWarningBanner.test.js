@@ -1,8 +1,13 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import SyncWarningBanner from './SyncWarningBanner';
 import { getUnifiedGitStatusResponse } from '../services/gcsApiService';
+import SoftwareRow, { useSoftwareNotice } from './SyncWarningBanner';
+
+function SyncWarningBanner() {
+  const notice = useSoftwareNotice();
+  return <SoftwareRow notice={notice} />;
+}
 
 jest.mock('../services/gcsApiService', () => ({
   getUnifiedGitStatusResponse: jest.fn(),

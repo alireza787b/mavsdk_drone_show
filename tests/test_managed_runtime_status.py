@@ -102,7 +102,7 @@ def test_git_status_preserves_software_when_advisory_files_are_private(
     elif file_name == "wifi":
         wifi = body["connectivity_runtime"]
         assert wifi["service_state"] == "active"
-        assert wifi["profile_present"] is (probe == "read")
+        assert wifi["profile_present"] is (True if probe == "read" else None)
         assert wifi["profile_hash"] is None
         assert wifi["profile_summary"]["profiles"] == []
         if probe == "read":
@@ -429,3 +429,26 @@ def test_read_git_sync_runtime_summary_reads_local_state(monkeypatch, tmp_path):
     assert "Recovery: clean_reclone" in result["summary"]
     assert "MAVSDK runtime: provisioned" in result["summary"]
     assert "Deferred apply: git_sync_mds.service:next_invocation, coordinator.service:manual_restart_required" in result["summary"]
+
+
+@pytest.mark.parametrize("mode", ["fleet-merge", "fleet-strict", "observe"])
+def test_wifi_profile_source_distinguishes_optional_bootstrap_from_missing_file(monkeypatch, tmp_path, mode):
+    status = {
+        "status_source": "script", "backend": "smart-wifi-manager", "install_dir": str(tmp_path),
+        "mode": mode, "service_status": "active", "profile_path": "", "config_hash_match": "true",
+    }
+    monkeypatch.setattr(runtime_status, "read_reconcile_status", lambda *_: status)
+    optional = build_connectivity_runtime_summary(tmp_path)
+    assert optional["profile_present"] is False
+    assert optional["profile_source"] == "no-node-profile"
+    assert optional["drift_state"] not in {"missing_fleet_baseline", "in_sync"}
+    assert optional["config_hash_match"] is True
+
+    status["profile_path"] = str(tmp_path / "explicit-profile.json")
+    assert build_connectivity_runtime_summary(tmp_path)["profile_source"] == "missing"
+    status.pop("profile_path")
+    assert build_connectivity_runtime_summary(tmp_path)["profile_source"] == "missing"
+    status.update(status_source="script_error", profile_path="")
+    failed = build_connectivity_runtime_summary(tmp_path)
+    assert failed["profile_source"] != "no-node-profile"
+    assert failed["drift_state"] == "unreachable"

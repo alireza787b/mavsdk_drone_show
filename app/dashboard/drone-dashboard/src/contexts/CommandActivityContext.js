@@ -13,6 +13,7 @@ import { getActiveCommands, getRecentCommands } from '../services/droneApiServic
 import { buildLifecycleSnapshotFromStatus } from '../utilities/commandLifecycleFeedback';
 
 const CommandActivityContext = createContext(null);
+const resultKey = snapshot => JSON.stringify([snapshot.commandId, snapshot.outcome, snapshot.trackingIssue]);
 const MAX_COMMAND_MONITORS = 8;
 const MAX_COMMAND_HISTORY = 50;
 const MAX_DISMISSED_COMMAND_IDS = 64;
@@ -71,11 +72,22 @@ export const CommandActivityProvider = ({ children }) => {
   const [commandMonitors, setCommandMonitors] = useState([]);
   const [commandHistory, setCommandHistory] = useState([]);
   const [activeObservation, setActiveObservation] = useState(null);
+  const [seenResults, setSeenResults] = useState(new Set());
+  const sessionIds = useRef(new Set());
   const commandMonitorsRef = useRef(commandMonitors);
   const dismissedCommandIdsRef = useRef(new Set());
 
-  const mergeCommandMonitors = useCallback((snapshots) => {
+  const mergeCommandMonitors = useCallback((snapshots, source) => {
     const reported = Array.isArray(snapshots) ? snapshots : [snapshots];
+    // A terminal record fetched from the journal is new only after local tracking
+    // or an active observation. Browser and GCS clocks need not agree.
+    for (const snapshot of reported) {
+      if (!snapshot?.commandId || (source === 'poll' && snapshot.isTerminal)) continue;
+      const ids = sessionIds.current;
+      ids.delete(snapshot.commandId);
+      ids.add(snapshot.commandId);
+      if (ids.size > MAX_COMMAND_HISTORY + MAX_COMMAND_MONITORS) ids.delete(ids.values().next().value);
+    }
     const terminal = reported.filter((snapshot) => snapshot?.commandId && snapshot.isTerminal);
     if (terminal.length) setCommandHistory((previous) => mergeSnapshots(previous, terminal, MAX_COMMAND_HISTORY));
     const incoming = reported
@@ -151,7 +163,7 @@ export const CommandActivityProvider = ({ children }) => {
         return;
       }
 
-      mergeCommandMonitors(snapshots);
+      mergeCommandMonitors(snapshots, 'poll');
     };
 
     const hydrateCommandMonitors = async () => {
@@ -231,7 +243,13 @@ export const CommandActivityProvider = ({ children }) => {
     onTrackingUnavailable: mergeCommandMonitors,
   }), [mergeCommandMonitors]);
 
+  const newResults = useMemo(() => commandHistory.filter(row =>
+    sessionIds.current.has(row.commandId) && !seenResults.has(resultKey(row))), [commandHistory, seenResults]);
+  const clearResults = useCallback(rows => setSeenResults(previous =>
+    new Set([...previous, ...rows.map(resultKey)].slice(-MAX_DISMISSED_COMMAND_IDS))), []);
+
   const value = useMemo(() => ({
+    newResults, clearResults,
     commandMonitors: sortedCommandMonitors,
     commandHistory,
     activeObservation,
@@ -242,6 +260,7 @@ export const CommandActivityProvider = ({ children }) => {
     commandLifecycleCallbacks,
   }), [
     commandHistory,
+    newResults, clearResults,
     activeObservation,
     commandLifecycleCallbacks,
     dismissCommandMonitor,
