@@ -288,6 +288,46 @@ describe('FleetOpsSidecarPage', () => {
     expect(screen.getByText('gcs_ops')).toBeInTheDocument();
   });
 
+  test('MAVLink keeps unobserved connections separate from a known zero and dashboard launch access', async () => {
+    const empty = { ...mavlinkTable.rows[0], endpoints: [], sources: [] };
+    getFleetSidecarResponse.mockResolvedValue({ data: {
+      ...mavlinkTable,
+      rows: [mavlinkTable.rows[0], {
+        ...empty, hw_id: '4', pos_id: 4, profile_count: null,
+        profile_summary: { endpoint_count: null, source_count: null },
+        dashboard: { access_mode: 'local_only', url: null },
+      }, {
+        ...empty, hw_id: '5', pos_id: 5, profile_count: 0,
+        profile_summary: { endpoint_count: 0, source_count: 0 },
+        dashboard: { access_mode: 'disabled', url: null },
+      }, {
+        ...empty, hw_id: '6', pos_id: 6, profile_count: 0,
+        profile_summary: { endpoint_count: null, source_count: null },
+        dashboard: { access_mode: 'direct', url: null },
+      }],
+    } });
+
+    render(<FleetOpsSidecarPage config={MAVLINK_SIDECAR_CONFIG} />);
+
+    await screen.findByText('P4|H4');
+    const row = (id) => within(screen.getByRole('row', { name: new RegExp(`P${id}\\|H${id}`) }));
+    expect(row(1).getByText('1 out · 1 in')).toBeVisible();
+    expect(row(4).getByText('Unknown')).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: 'Dashboard' })).toBeVisible();
+    expect(row(4).getByText('Local only')).toBeVisible();
+    expect(row(5).getByText('0')).toBeVisible();
+    expect(row(5).getByText('Disabled')).toBeVisible();
+    expect(row(6).getByText('Unknown')).toBeVisible();
+    expect(row(6).getByText('No link')).toBeVisible();
+
+    fireEvent.click(row(4).getByRole('button', { name: /view P4\|H4 profile details/i }));
+    const detail = within(screen.getByRole('dialog', { name: /aircraft mavlink: P4\|H4/i }));
+    expect(detail.getByText('Aircraft connections unavailable.')).toBeVisible();
+    expect(detail.queryByText('No differences reported.')).toBeNull();
+    expect(detail.getByText('gcs_ops')).toBeVisible();
+    expect(promoteFleetSidecarDraftResponse).not.toHaveBeenCalled();
+  });
+
   test.each([
     [{ ok: true, result: { managed_profile: true, applied: true } }, 'Saved on aircraft'],
     [{ ok: false, outcome: 'rolled_back', error: 'Previous Wi-Fi connection restored.' }, 'Wi-Fi restored'],

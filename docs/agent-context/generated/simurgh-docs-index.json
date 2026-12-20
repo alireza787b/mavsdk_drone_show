@@ -3678,7 +3678,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "1e23ee20cad59262708e9c64ce95ad677f22268d552f1cd451d7b2b714478c3d",
+      "content_hash": "38d3d1cde68c1030a4d689d5a7aaa94a41b3129c3d751b5aeec6266b0fc769cd",
       "heading": "Wi-Fi",
       "id": "mds.fleet_ops:008-01-wi-fi",
       "links": [],
@@ -3691,7 +3691,7 @@
         "fleet",
         "operations"
       ],
-      "text": "### Wi-Fi\n\n**Active** means Smart Wi-Fi is running without a selected aircraft bootstrap\nprofile. Shared networks remain under **Maintenance → Wi-Fi**; an absent optional\nbootstrap file does not mean that the station baseline is missing. **Profile\nmissing** identifies a selected source that really is absent. **Not checked**\nmeans the source could not be verified. Service failures and a reported hash\nmismatch remain separate maintenance findings. **Locally managed** under MAVLink\nidentifies aircraft-owned routing, rather than a failed service.",
+      "text": "### Wi-Fi\n\n**Active** means Smart Wi-Fi is running without a selected aircraft bootstrap\nprofile. Shared networks remain under **Maintenance → Wi-Fi**; an absent optional\nbootstrap file does not mean that the station baseline is missing. **Profile\nmissing** identifies a selected source that really is absent. **Not checked**\nmeans the source could not be verified. Service failures and a reported hash\nmismatch remain separate maintenance findings. **Locally managed** under MAVLink\nidentifies aircraft-owned routing, rather than a failed service.\n\nThe MAVLink **Connections** count uses the readable router file or the native\nmanager's read-only summary. A protected or unavailable source stays **Unknown**\nuntil verified; zero means a confirmed empty configuration. **Dashboard** opens\nthe standalone manager where a direct link is available. **Local only** describes\nits listener, not a missing router; use the central profile details and controls.",
       "title": "Fleet Ops guide"
     },
     {
@@ -20589,7 +20589,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "chunk_count": 16,
-      "content_hash": "45229ede104d20da4e3bec56e7253b6b8534536341073a20b5ef1399ec9b9429",
+      "content_hash": "6e24d43133b79a6eee5232f192930cd5d556416d750b773ff4525d644d1ba287",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",

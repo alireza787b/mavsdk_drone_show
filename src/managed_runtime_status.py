@@ -9,6 +9,7 @@ import os
 import shutil
 import stat
 import subprocess
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Union
 from urllib.parse import urlparse
@@ -264,7 +265,7 @@ def _split_endpoint_section(section_name: str) -> tuple[str, str]:
 
 def summarize_mavlink_router_config(path: Optional[Union[str, Path]]) -> Dict[str, Any]:
     present = _path_kind_present(Path(path), stat.S_ISREG) if path else False
-    empty = {"router_config_present": present, "sources": [], "endpoints": [], "source_count": 0, "endpoint_count": 0}
+    empty = {"router_config_present": present, "sources": [], "endpoints": [], "source_count": None, "endpoint_count": None}
     if present is not True:
         return empty
 
@@ -325,6 +326,53 @@ def summarize_mavlink_router_config(path: Optional[Union[str, Path]]) -> Dict[st
         "source_count": len(sources),
         "endpoint_count": len(endpoints),
     }
+
+
+def _native_mavlink_router_summary(listen: Optional[str]) -> Optional[Dict[str, Any]]:
+    listener = _parse_dashboard_listener(listen)
+    if listener is None:
+        return None
+    _, _, port = listener
+    token = next((value for key in ("MDS_SIDECAR_PROFILE_TOKEN", "MAVLINK_ANYWHERE_API_TOKEN")
+                  if (value := os.environ.get(key, "").strip())), None)
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    conn = HTTPConnection("127.0.0.1", port, timeout=0.5)
+    limit = 256 * 1024
+    try:
+        conn.request("GET", "/api/v1/profiles/summary", headers=headers)
+        response = conn.getresponse()
+        if response.status != 200:
+            return None
+        data = response.read(limit + 1)
+        if len(data) > limit:
+            return None
+        payload = json.loads(data)
+    except (HTTPException, OSError, ValueError, RecursionError):
+        return None
+    finally:
+        conn.close()
+
+    if (not isinstance(payload, dict) or payload.get("schema") != SIDECAR_PROFILE_SCHEMA
+            or payload.get("backend") != "mavlink-anywhere" or payload.get("present") is not True):
+        return None
+    overlay = payload.get("overlay")
+    if not isinstance(overlay, dict):
+        return None
+    fields = {"name": str, "type": str, "mode": str, "address": str, "device": str,
+              "port": int, "baud": int, "enabled": bool}
+    summary: Dict[str, Any] = {"router_config_present": True}
+    for collection, count, role, rows in (
+            ("sources", "source_count", "source", overlay.get("hardware_source")),
+            ("endpoints", "endpoint_count", "endpoint", payload.get("endpoints"))):
+        if not isinstance(rows, list) or not all(isinstance(row, dict) and isinstance(row.get("name"), str)
+                                                  and isinstance(row.get("type"), str) for row in rows):
+            return None
+        summary[collection] = [
+            {**{key: row[key] for key, kind in fields.items() if type(row.get(key)) is kind}, "role": role}
+            for row in rows
+        ]
+        summary[count] = len(rows)
+    return summary
 
 
 def sidecar_drift_state(
@@ -390,6 +438,9 @@ def build_mavlink_runtime_summary(repo_root: Path) -> Dict[str, Any]:
     service_state = status.get("router_service", "unknown")
     router_config_path = status.get("router_config") or os.environ.get("MAVLINK_ROUTER_CONFIG") or "/etc/mavlink-router/main.conf"
     router_profile_summary = summarize_mavlink_router_config(router_config_path)
+    if (router_profile_summary["endpoint_count"] is None and dashboard_enabled
+            and status.get("dashboard_service") == "active"):
+        router_profile_summary = _native_mavlink_router_summary(dashboard_listen) or router_profile_summary
     drift_state = sidecar_drift_state(
         status_source=status.get("status_source", "fallback"),
         mode=management_mode,
@@ -541,41 +592,38 @@ def build_connectivity_runtime_summary(repo_root: Path) -> Dict[str, Any]:
     }
 
 
-def resolve_dashboard_access(ip: Optional[str], listen: Optional[str]) -> Dict[str, Optional[str]]:
+def _parse_dashboard_listener(listen: Optional[str]) -> Optional[tuple[str, str, int]]:
     raw_listen = str(listen or "").strip()
     if not raw_listen:
-        return {"dashboard_access_mode": "unknown", "dashboard_url": None}
+        return None
+    try:
+        if raw_listen.isdigit():
+            scheme, host, port = "http", "127.0.0.1", int(raw_listen)
+        else:
+            parsed = urlparse(raw_listen if "://" in raw_listen else "//" + raw_listen)
+            if parsed.username is not None or parsed.password is not None:
+                return None
+            scheme, host, port = parsed.scheme or "http", parsed.hostname or "", parsed.port
+    except ValueError:
+        return None
+    if scheme not in {"http", "https"} or port is None or not 1 <= port <= 65535:
+        return None
+    return scheme, host.strip().lower(), port
 
-    scheme = "http"
-    host = ""
-    port: Optional[int] = None
 
-    if "://" in raw_listen:
-        parsed = urlparse(raw_listen)
-        scheme = parsed.scheme or "http"
-        host = parsed.hostname or ""
-        port = parsed.port
-    elif raw_listen.isdigit():
-        host = "127.0.0.1"
-        port = int(raw_listen)
-    elif raw_listen.startswith("[") and "]:" in raw_listen:
-        host, _, tail = raw_listen[1:].partition("]:")
-        port = int(tail) if tail.isdigit() else None
-    elif raw_listen.count(":") == 1:
-        host, port_raw = raw_listen.split(":", 1)
-        port = int(port_raw) if port_raw.isdigit() else None
-    else:
+def resolve_dashboard_access(ip: Optional[str], listen: Optional[str]) -> Dict[str, Optional[str]]:
+    listener = _parse_dashboard_listener(listen)
+    if listener is None:
         return {"dashboard_access_mode": "unknown", "dashboard_url": None}
-
-    normalized_host = host.strip().strip("[]").lower()
-    if not port:
-        return {"dashboard_access_mode": "unknown", "dashboard_url": None}
-    if normalized_host in {"", "127.0.0.1", "localhost", "::1"}:
+    scheme, host, port = listener
+    if host in {"", "127.0.0.1", "localhost", "::1"}:
         return {"dashboard_access_mode": "local_only", "dashboard_url": None}
-    if normalized_host in {"0.0.0.0", "::"}:
+    if host in {"0.0.0.0", "::"}:
         if not ip:
             return {"dashboard_access_mode": "unknown", "dashboard_url": None}
-        return {"dashboard_access_mode": "direct", "dashboard_url": f"{scheme}://{ip}:{port}"}
+        host = ip
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
     return {"dashboard_access_mode": "direct", "dashboard_url": f"{scheme}://{host}:{port}"}
 
 

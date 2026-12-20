@@ -142,6 +142,12 @@ means the source could not be verified. Service failures and a reported hash
 mismatch remain separate maintenance findings. **Locally managed** under MAVLink
 identifies aircraft-owned routing, rather than a failed service.
 
+The MAVLink **Connections** count uses the readable router file or the native
+manager's read-only summary. A protected or unavailable source stays **Unknown**
+until verified; zero means a confirmed empty configuration. **Dashboard** opens
+the standalone manager where a direct link is available. **Local only** describes
+its listener, not a missing router; use the central profile details and controls.
+
 ### Aircraft connections
 
 On the modernization candidate, an administrator can opt into one backup IP

@@ -264,8 +264,14 @@ function nodeDifferenceProfileSource(source, baseline, itemKind) {
   };
 }
 
+function mavlinkConnectionsUnknown(source) {
+  return source?.profile_count === null || source?.profile_summary?.endpoint_count === null
+    || source?.profile_summary?.source_count === null;
+}
+
 function profileCountLabel(config, source) {
   if (config.itemKind === 'mavlink') {
+    if (mavlinkConnectionsUnknown(source)) return 'Unknown';
     const endpoints = profileCollection(source, 'endpoints').length;
     const sources = profileCollection(source, 'sources').length;
     if (sources && endpoints) return `${endpoints} out · ${sources} in`;
@@ -378,7 +384,7 @@ function ProfileList({
   );
 }
 
-function ProfileDetailSection({ title, source, itemKind, emptyLabel }) {
+function ProfileDetailSection({ title, source, itemKind, emptyLabel, unavailable = false }) {
   const profiles = profileCollection(source, 'profiles');
   const endpoints = profileCollection(source, 'endpoints');
   const sources = profileCollection(source, 'sources');
@@ -386,15 +392,15 @@ function ProfileDetailSection({ title, source, itemKind, emptyLabel }) {
     <section className="fleet-sidecar__profile-section">
       <header>
         <h3>{title}</h3>
-        <span>{itemKind === 'mavlink' ? `${endpoints.length} endpoints · ${sources.length} sources` : `${profiles.length} profiles`}</span>
+        {!unavailable && <span>{itemKind === 'mavlink' ? `${endpoints.length} endpoints · ${sources.length} sources` : `${profiles.length} profiles`}</span>}
       </header>
-      <ProfileList
+      {unavailable ? <p>Aircraft connections unavailable.</p> : <ProfileList
         profiles={profiles}
         endpoints={endpoints}
         sources={sources}
         itemKind={itemKind}
         emptyLabel={emptyLabel}
-      />
+      />}
     </section>
   );
 }
@@ -403,7 +409,8 @@ function SidecarDashboardLink({ row, itemKind, withLabel = false }) {
   const dashboard = row?.dashboard;
   const href = !['local_only', 'disabled'].includes(dashboard?.access_mode) && dashboard?.url;
   if (!href) {
-    return <span className="fleet-sidecar__muted">{dashboard?.access_mode === 'local_only' ? 'Local only' : 'Unavailable'}</span>;
+    const label = { local_only: 'Local only', disabled: 'Disabled' }[dashboard?.access_mode] || 'No link';
+    return <span className="fleet-sidecar__muted">{label}</span>;
   }
   const label = itemKind === 'mavlink' ? 'MAVLink Anywhere dashboard' : 'Wi-Fi Manager dashboard';
   return (
@@ -432,7 +439,7 @@ export function SidecarStatusTable({ rows, selected, includeUnreachable, itemKin
             <th>Connection</th>
             <th>Fleet settings</th>
             <th>{itemKind === 'mavlink' ? 'Connections' : 'Networks'}</th>
-            <th>Manager</th>
+            <th>Dashboard</th>
             <th></th>
           </tr>
         </thead>
@@ -474,7 +481,7 @@ export function SidecarStatusTable({ rows, selected, includeUnreachable, itemKin
                   </button>
                 </td>
                 <td data-label={itemKind === 'mavlink' ? 'Connections' : 'Networks'}>{row.presence?.state === 'online' && row.drift_state !== 'unreachable' ? profileCountLabel({ itemKind }, row) : '—'}</td>
-                <td data-label="Manager">
+                <td data-label="Dashboard">
                   <SidecarDashboardLink row={row} itemKind={itemKind} />
                 </td>
                 <td data-label="Details">
@@ -559,6 +566,7 @@ function SidecarProfileDialog({ config, table, dialog, closeDialog, exportBaseli
           source={nodeDifferenceSource}
           itemKind={config.itemKind}
           emptyLabel="No differences reported."
+          unavailable={config.itemKind === 'mavlink' && mavlinkConnectionsUnknown(dialog.row)}
         />
         <ProfileDetailSection
           title={config.baselineTitle}

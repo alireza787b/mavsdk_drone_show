@@ -83,6 +83,23 @@ def test_requested_ref_never_substitutes_for_running_dashboard(monkeypatch, tmp_
     assert client.get(url).json()["rows"][0]["dashboard_version"] is None
 
 
+@pytest.mark.parametrize(("present", "reported_count", "count"), [
+    (None, None, None), (None, 0, None), (False, 0, None), (True, 0, 0), (None, 5, 5), (True, 5, 5),
+])
+def test_fleet_mavlink_table_preserves_observed_count_and_infers_local_only(monkeypatch, tmp_path, present, reported_count, count):
+    deps = _make_deps(tmp_path)
+    deps.git_status_data_all_drones = {"1": {"mavlink_runtime": {
+        "dashboard_enabled": True, "dashboard_listen": "127.0.0.1:9070", "dashboard_service_status": "active",
+        "profile_summary": {"router_config_present": present, "endpoint_count": reported_count,
+                            "source_count": 0, "endpoints": [], "sources": []},
+    }}}
+    response = _client(deps, monkeypatch).get("/api/v1/fleet/sidecars/mavlink-anywhere")
+    assert response.status_code == 200
+    row = response.json()["rows"][0]
+    assert row["profile_count"] == count
+    assert row["dashboard"] == {"access_mode": "local_only", "url": None, "port": 9070, "listen": "127.0.0.1:9070"}
+
+
 def test_fleet_sidecar_baseline_is_redacted(monkeypatch, tmp_path):
     baseline = tmp_path / "deployment/connectivity/smart-wifi-manager/profile.json"
     baseline.parent.mkdir(parents=True)

@@ -26,6 +26,7 @@ from starlette.concurrency import run_in_threadpool
 
 from src.fleet_sidecar_store import POLICY_MODES, SIDECAR_SCHEMA, FleetSidecarStore
 from src.drone_api_routes import DRONE_MANAGED_SIDECAR_PROFILE_ROUTE_TEMPLATE, DRONE_SIDECAR_PROFILE_PROXY_ROUTE_TEMPLATE
+from src.managed_runtime_status import resolve_dashboard_access
 from src.project_data.contracts import RevisionConflict, canonical_bytes, content_digest
 
 
@@ -627,17 +628,20 @@ def _normalize_drift_state(state: Any, runtime: dict[str, Any]) -> str:
     return "unmanaged"
 
 
-def _profile_count_from_runtime(sidecar: str, runtime: dict[str, Any]) -> int:
+def _profile_count_from_runtime(sidecar: str, runtime: dict[str, Any]) -> int | None:
     summary = runtime.get("profile_summary") if isinstance(runtime.get("profile_summary"), dict) else {}
     for key in ("profile_count", "network_count", "endpoint_count"):
         try:
             value = int(summary.get(key))
         except (TypeError, ValueError):
             continue
+        if sidecar == "mavlink-anywhere" and value == 0 and summary.get("router_config_present") is not True:
+            # Older companions report zero even when they could not read the router file.
+            continue
         return max(0, value)
     if sidecar == "smart-wifi-manager" and runtime.get("profile_present"):
         return 1
-    return 0
+    return None if sidecar == "mavlink-anywhere" else 0
 
 
 def _runtime_profile_details(sidecar: str, profile_summary: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
@@ -697,29 +701,30 @@ def _presence(deps: Any, heartbeat: dict[str, Any]) -> dict[str, Any]:
 
 def _dashboard_for_node(sidecar: str, drone: dict[str, Any], runtime: dict[str, Any]) -> dict[str, Any]:
     dashboard_url = runtime.get("dashboard_url")
-    access_mode = runtime.get("dashboard_access_mode")
     listen = runtime.get("dashboard_listen")
     port = _port_from_listen(listen) or SIDECARS[sidecar]["dashboard_port"]
     ip = drone.get("ip")
+    access = resolve_dashboard_access(ip, listen)
+    access_mode = runtime.get("dashboard_access_mode") or access["dashboard_access_mode"]
+    if runtime.get("dashboard_enabled") is False:
+        access_mode = "disabled"
+    elif access["dashboard_access_mode"] == "local_only":
+        access_mode = "local_only"
     return {
         "port": port,
-        "url": dashboard_url or (f"http://{ip}:{port}/" if ip and access_mode == "direct" else None),
-        "access_mode": access_mode or ("direct" if ip else "not_reported"),
+        "url": (dashboard_url or access["dashboard_url"]) if access_mode == "direct" else None,
+        "access_mode": access_mode,
         "listen": listen,
     }
 
 
 def _port_from_listen(listen: Any) -> int | None:
     text = str(listen or "").strip()
-    if not text:
+    port_text = text.rsplit(":", 1)[-1]
+    if not 1 <= len(port_text) <= 5 or not port_text.isascii() or not port_text.isdecimal():
         return None
-    if text.isdigit():
-        return int(text)
-    if ":" in text:
-        tail = text.rsplit(":", 1)[-1]
-        if tail.isdigit():
-            return int(tail)
-    return None
+    port = int(port_text)
+    return port if 1 <= port <= 65535 else None
 
 
 def _load_baseline_config(deps: Any, sidecar: str) -> dict[str, Any] | None:
