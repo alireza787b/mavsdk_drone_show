@@ -57,14 +57,18 @@ def _safe_float(value: str, default: float) -> float:
         return default
 
 
-def _registered_env_number(name, parse):
+def _registered_env_value(name):
     definition = shipped_setting(name)
     try:
         value = coerce_value(definition, os.environ.get(name, definition.default), canonical_choices=True)
     except EnvRegistryError:
         logger.warning("Invalid setting %s; using the release default", name)
-        value = definition.default
-    return parse(value, definition.default)
+        value = coerce_value(definition, definition.default, canonical_choices=True)
+    return value
+
+
+def _registered_env_number(name, parse):
+    return parse(_registered_env_value(name), shipped_setting(name).default)
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -640,7 +644,7 @@ class Params:
 
 
     # Initial Position Correction
-    ENABLE_INITIAL_POSITION_CORRECTION = False  # Enable initial position correction to account for GPS drift
+    ENABLE_INITIAL_POSITION_CORRECTION = _registered_env_value('MDS_SHOW_INITIAL_POSITION_CORRECTION') == 'true'
 
     # Initial Climb Phase Settings
     INITIAL_CLIMB_ALTITUDE_THRESHOLD = 5.0  # Altitude threshold for initial climb phase
@@ -648,7 +652,7 @@ class Params:
     INITIAL_CLIMB_VZ_DEFAULT = 1.0  # m/s
 
     # Possible values: "BODY_VELOCITY" or "LOCAL_NED"
-    INITIAL_CLIMB_MODE = "BODY_VELOCITY"
+    INITIAL_CLIMB_MODE = _registered_env_value('MDS_SHOW_INITIAL_CLIMB_MODE')
 
     # Feedforward Control Settings
     FEEDFORWARD_VELOCITY_ENABLED = False        # Enable feedforward velocity setpoints

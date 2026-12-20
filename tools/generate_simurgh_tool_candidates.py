@@ -34,7 +34,7 @@ UNSAFE_PATH_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"/api/v1/system/projects(?:/|$)", "private project configuration and backups managed from the dashboard"),
     (r"/api/v1/system/recovery(?:/|$)", "protected installation artifacts, credentials and stopped station operations"),
     (r"/api/v1/fleet/candidates/[^/]+/decisions/[^/]+$", "operator verification of a private enrollment decision"),
-    (r"/api/v1/fleet/candidates/[^/]+/(?:project-definition|configuration-recovery)$", "admin review of private project and enrollment data"),
+    (r"/api/v1/fleet/candidates/[^/]+/(?:project-definition|configuration-recovery|connections)$", "admin review of private project and enrollment data"),
     (r"/api/v1/simurgh/action-runs(?:/|$)", "first-party operator action-run state route"),
     (r"/api/v1/system/env/.*/apply", "environment mutation route"),
     (r"/api/v1/fleet/git-sync/(?:apply|dry-run)", "deployment sync route"),

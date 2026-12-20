@@ -275,6 +275,14 @@ for blend_t in range(0, 3000, 50):  # 50ms steps
 
 ## Initial Climb Behavior
 
+Advanced aircraft preferences in **Settings → Project preset → Drone Show**
+own the initial climb frame (`MDS_SHOW_INITIAL_CLIMB_MODE`) and optional initial
+position correction (`MDS_SHOW_INITIAL_POSITION_CORRECTION`). They travel with
+the project backup and use the normal reviewed aircraft settings Apply/restart.
+The saved and running values remain separate until that restart. Omitted values
+inherit `BODY_VELOCITY` and correction off; automatic-origin mode keeps its
+existing forced body-frame behavior. No Python source edit is required.
+
 ### Purpose
 
 Provide safe vertical separation from ground before starting horizontal maneuvers. Ensures drones clear obstacles and reach stable altitude.

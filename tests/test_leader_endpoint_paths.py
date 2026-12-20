@@ -186,7 +186,7 @@ async def test_decoded_read_must_survive_deadline_and_current_owner_fences(inval
                     except asyncio.CancelledError:
                         await asyncio.sleep(.04)
                 else:
-                    asyncio.get_running_loop().call_soon(invalidate_owner)
+                    invalidate_owner()
                 return motion(1)
 
             yield SimpleNamespace(status=200, json=decode, raise_for_status=lambda: None)

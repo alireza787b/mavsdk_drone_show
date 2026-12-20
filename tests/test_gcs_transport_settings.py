@@ -99,7 +99,8 @@ async def test_real_lifespan_constructs_services_from_project_and_removal_restor
     monkeypatch.setattr(app, 'SequentialReturnService', lambda _: SimpleNamespace(close=AsyncMock()))
     monkeypatch.setattr(app, 'background_puller', SimpleNamespace(start=AsyncMock(), stop=AsyncMock()))
     monkeypatch.setattr(app, 'ReceiverPublicationWorker', lambda *_, **__: SimpleNamespace(start=AsyncMock(), close=AsyncMock()))
-    monkeypatch.setattr(app, 'StationSoftwareUpdates', lambda *_: SimpleNamespace(observe_startup=Mock()))
+    monkeypatch.setattr(app, 'StationSoftwareUpdates', lambda *_: SimpleNamespace(
+        observe_startup=Mock(), record_verified_defaults=Mock()))
     monkeypatch.setattr(app, '_project_service_provider', SimpleNamespace(close=Mock()))
     monkeypatch.setattr(ulog_copies, 'get_ulog_copies', lambda: SimpleNamespace(maintain=AsyncMock()))
 

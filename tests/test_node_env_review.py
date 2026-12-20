@@ -200,6 +200,36 @@ def review(client, **updates):
     return dict(expected_hw_id=snapshot["hw_id"], expected_revision=snapshot["revision"], updates=updates)
 
 
+def test_show_choices_review_save_restart_and_running_values(companion):
+    client, path, _, running = companion
+    correction, climb = 'MDS_SHOW_INITIAL_POSITION_CORRECTION', 'MDS_SHOW_INITIAL_CLIMB_MODE'
+    running['params'] = SimpleNamespace(ENABLE_INITIAL_POSITION_CORRECTION=False, INITIAL_CLIMB_MODE='BODY_VELOCITY')
+    change = review(client, **{correction: True, climb: 'LOCAL_NED'})
+    preview = client.patch(DRONE_ENV_ROUTE, json=dict(change, dry_run=True))
+    assert preview.status_code == 200 and preview.json()['restart_required'] and not path.exists()
+    assert client.patch(DRONE_ENV_ROUTE, json=change).status_code == 200
+    entries = {item['name']: item for item in client.get(DRONE_ENV_ROUTE).json()['values']}
+    assert [entries[key]['value'] for key in (correction, climb)] == ['true', 'LOCAL_NED']
+    assert [entries[key]['effective_value'] for key in (correction, climb)] == ['false', 'BODY_VELOCITY']
+    assert all(entries[key]['group_label'] == 'Drone Show' for key in (correction, climb))
+    env = {name: value for name, value in os.environ.items() if not name.startswith('MDS_')}
+    env.update(MDS_LOCAL_ENV_FILE=str(path), MDS_MODE='sitl', MDS_LOG_DIR=str(path.parent / 'logs'))
+    result = subprocess.run([sys.executable, '-c',
+        'import json;from src.params import Params;print(json.dumps(dict('
+        'ENABLE_INITIAL_POSITION_CORRECTION=Params.ENABLE_INITIAL_POSITION_CORRECTION,'
+        'INITIAL_CLIMB_MODE=Params.INITIAL_CLIMB_MODE)))'],
+        env=env, capture_output=True, text=True, check=True, timeout=20)
+    running['params'] = SimpleNamespace(**json.loads(result.stdout))
+    entries = {item['name']: item for item in client.get(DRONE_ENV_ROUTE).json()['values']}
+    assert [entries[key]['effective_value'] for key in (correction, climb)] == ['true', 'LOCAL_NED']
+    before = path.read_bytes()
+    assert client.patch(DRONE_ENV_ROUTE, json=review(client, **{climb: 'GLOBAL'})).status_code == 422
+    assert path.read_bytes() == before
+    assert client.patch(DRONE_ENV_ROUTE, json=review(client, **{correction: False})).status_code == 200
+    entries = {item['name']: item for item in client.get(DRONE_ENV_ROUTE).json()['values']}
+    assert entries[correction]['value'] == 'false' and entries[correction]['effective_value'] == 'true'
+
+
 def test_operator_view_get_includes_searchable_advanced_settings_for_this_node(companion):
     client, _, _, _ = companion
     response = client.get(DRONE_ENV_ROUTE, params={"include_hidden": "false"})

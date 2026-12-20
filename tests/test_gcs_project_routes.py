@@ -1679,6 +1679,29 @@ def test_all_precision_preferences_round_trip_in_bundle_and_invalid_relationship
     assert restored['profile']['entries']['MDS_PRECISION_MOVE_VELOCITY_DAMPING_GAIN'] == '0.0'
 
 
+def test_show_preferences_survive_project_backup_restore_and_invalid_write(storage):
+    client = storage.client
+    project = _create(storage).json()['project']['project_id']
+    _select_project(client, project)
+    view = client.get(_PRESET).json()
+    fields = {item['name']: item for item in view['settings'] if item['domain'] == 'drone_show'}
+    assert set(fields) == {'MDS_SHOW_INITIAL_POSITION_CORRECTION', 'MDS_SHOW_INITIAL_CLIMB_MODE'}
+    values = {'MDS_SHOW_INITIAL_POSITION_CORRECTION': 'false', 'MDS_SHOW_INITIAL_CLIMB_MODE': 'LOCAL_NED'}
+    saved = client.put(_PRESET, json=_preset_edit(view, values))
+    assert saved.status_code == 200, saved.text
+    bad = client.put(_PRESET, json=_preset_edit(saved.json(), {**values, 'MDS_SHOW_INITIAL_CLIMB_MODE': 'GLOBAL'}))
+    assert bad.status_code == 422 and client.get(_PRESET).json() == saved.json()
+    archive = client.get(f'{_BASE}/{project}/bundle').content
+    preview = client.post(_BASE + '/import-preview', headers=_ZIP, content=archive)
+    assert preview.status_code == 200, preview.text
+    details = preview.json()
+    staged = client.post(_BASE + '/imports/' + str(uuid4()), content=archive,
+                         headers={**_ZIP, 'If-Match': f'"bundle:{details["source_snapshot_digest"]}"'})
+    assert staged.status_code == 201, staged.text
+    _select_project(client, staged.json()['project']['project_id'], candidate_etag=details['candidate_etag'])
+    assert client.get(_PRESET).json()['profile'] == saved.json()['profile']
+
+
 def test_enrolled_receiver_staging_and_reviewed_dispatch(storage, monkeypatch, tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     import httpx

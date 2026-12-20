@@ -44,6 +44,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 - Settings comparisons for REAL/SITL presets, enrolled aircraft, profile files
   and verified software defaults. Portable references retain explicit overrides
   and support reviewed retirement of unclassified historical settings.
+- Advanced Drone Show preferences for initial position correction and the
+  manual-mode climb frame, with portable overrides and saved/running readback.
 - Guided protected station backup and staged restore in Maintenance, using
   encrypted archives and separately retained recovery keys. The installed owner
   verifies data before replacement and restores the predecessor if startup fails.

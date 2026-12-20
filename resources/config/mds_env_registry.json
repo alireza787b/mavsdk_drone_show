@@ -15,7 +15,8 @@
     "system": "System",
     "gcs_transport": "Station links",
     "precision_move": "Precision Move",
-    "swarm_return": "Swarm Return"
+    "swarm_return": "Swarm Return",
+    "drone_show": "Drone Show"
   },
   "entries": [
     {
@@ -400,7 +401,7 @@
     {
       "name": "MDS_SMART_SWARM_MAX_ACCELERATION_M_S2",
       "params_attribute": "SMART_SWARM_MAX_ACCELERATION_M_S2",
-      "title": "Follower acceleration limit (m/s²)",
+      "title": "Follower acceleration limit (m/s\u00b2)",
       "scope": "node",
       "domain": "smart_swarm",
       "source_of_truth": "/etc/mds/local.env",
@@ -429,7 +430,7 @@
     {
       "name": "MDS_SMART_SWARM_MAX_JERK_M_S3",
       "params_attribute": "SMART_SWARM_MAX_JERK_M_S3",
-      "title": "Follower jerk limit (m/s³)",
+      "title": "Follower jerk limit (m/s\u00b3)",
       "scope": "node",
       "domain": "smart_swarm",
       "source_of_truth": "/etc/mds/local.env",
@@ -7027,6 +7028,64 @@
       "project_portable": true,
       "exclusive_minimum": 0,
       "maximum": 3600
+    },
+    {
+      "name": "MDS_SHOW_INITIAL_POSITION_CORRECTION",
+      "params_attribute": "ENABLE_INITIAL_POSITION_CORRECTION",
+      "title": "Initial position correction",
+      "scope": "node",
+      "domain": "drone_show",
+      "source_of_truth": "/etc/mds/local.env",
+      "value_type": "boolean",
+      "default": false,
+      "project_portable": true,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "node_service",
+      "apply_action": "restart_node_service",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/control-modes-and-coordinates.md",
+      "consumers": [
+        "src/params.py",
+        "drone_show.py",
+        "swarm_trajectory_mission.py"
+      ],
+      "notes": "Use initial position drift correction in supported manual show and trajectory modes. Automatic origin retains its own correction.",
+      "owner": "flight-runtime"
+    },
+    {
+      "name": "MDS_SHOW_INITIAL_CLIMB_MODE",
+      "params_attribute": "INITIAL_CLIMB_MODE",
+      "title": "Initial climb frame",
+      "scope": "node",
+      "domain": "drone_show",
+      "source_of_truth": "/etc/mds/local.env",
+      "value_type": "string",
+      "default": "BODY_VELOCITY",
+      "project_portable": true,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "node_service",
+      "apply_action": "restart_node_service",
+      "allowed_values": [
+        "BODY_VELOCITY",
+        "LOCAL_NED"
+      ],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/control-modes-and-coordinates.md",
+      "consumers": [
+        "src/params.py",
+        "drone_show.py"
+      ],
+      "notes": "Initial climb reference for manual show modes. Automatic origin always uses the existing body-velocity climb.",
+      "owner": "flight-runtime"
     }
   ]
 }
