@@ -1,7 +1,9 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from src import managed_runtime_status as runtime_status
 from src.managed_runtime_status import (
     build_connectivity_runtime_summary,
     build_mavlink_runtime_summary,
@@ -9,6 +11,124 @@ from src.managed_runtime_status import (
     resolve_dashboard_access,
     smart_wifi_profile_payload_hash,
 )
+
+
+@pytest.mark.parametrize(
+    ("file_name", "probe"),
+    [
+        ("router", "stat"), ("router", "read"),
+        ("wifi", "stat"), ("wifi", "read"), ("wifi", "resolve"),
+        ("git", "stat"), ("git", "read"), ("script", "stat"),
+    ],
+)
+def test_git_status_preserves_software_when_advisory_files_are_private(
+    monkeypatch, tmp_path, test_client, api_server, file_name, probe
+):
+    from src import drone_api_server
+
+    files = {
+        "router": tmp_path / "private-router" / "main.conf",
+        "wifi": tmp_path / "private-wifi" / "profile.json",
+        "git": tmp_path / "private-git" / "last_result.env",
+        "script": tmp_path / "tools" / "reconcile_connectivity.sh",
+    }
+    contents = {
+        "router": "[UdpEndpoint input]\nMode=Server\nPort=14550\n",
+        "wifi": '{"profiles":[{"id":"demo","ssid":"Demo Wi-Fi"}]}',
+        "git": "status=success\nmessage=completed\n",
+        "script": "#!/bin/sh\nexit 0\n",
+    }
+    for name, path in files.items():
+        path.parent.mkdir()
+        path.write_text(contents[name], encoding="utf-8")
+    monkeypatch.setenv("MDS_GIT_SYNC_STATE_FILE", str(files["git"]))
+    monkeypatch.setattr(drone_api_server, "BASE_DIR", str(tmp_path))
+    software = {"branch": "candidate", "commit": "a" * 40, "status": "clean"}
+    monkeypatch.setattr(drone_api_server, "get_local_git_report", lambda **_: software)
+    monkeypatch.setattr(api_server, "_running_software", {"commit": software["commit"]})
+
+    original_reconcile = runtime_status.read_reconcile_status
+    original_stat, original_open, original_resolve = Path.stat, Path.open, Path.resolve
+    denied = files[file_name]
+    failed_reads = []
+
+    def reconcile(repo, script):
+        if script.endswith("mavlink_runtime.sh"):
+            return {"status_source": "script", "runtime_present": "true", "router_service": "active",
+                    "router_config": str(files["router"])}
+        if file_name == "script":
+            return original_reconcile(repo, script)
+        report = {"status_source": "script", "backend": "smart-wifi-manager", "service_status": "active",
+                  "install_dir": str(tmp_path), "mode": "fleet-merge", "profile_path": str(files["wifi"])}
+        if probe == "resolve":
+            del report["profile_path"]
+        return report
+
+    def guarded_stat(path, *args, **kwargs):
+        if path == denied and probe in {"stat", "resolve"}:
+            raise PermissionError("Advisory path cannot be inspected")
+        return original_stat(path, *args, **kwargs)
+
+    def guarded_open(path, mode="r", *args, **kwargs):
+        if path == denied and probe == "read":
+            failed_reads.append(mode)
+            raise PermissionError("Advisory file cannot be read")
+        return original_open(path, mode, *args, **kwargs)
+
+    def guarded_resolve(path, *args, **kwargs):
+        if path == denied and probe == "resolve":
+            raise PermissionError("Advisory path cannot be resolved")
+        return original_resolve(path, *args, **kwargs)
+
+    profile = replace(runtime_status.load_deployment_profile(), smart_wifi_manager_profile_path=str(files["wifi"]))
+    monkeypatch.setattr(runtime_status, "load_deployment_profile", lambda: profile)
+    monkeypatch.setattr(runtime_status, "read_reconcile_status", reconcile)
+    monkeypatch.setattr(Path, "stat", guarded_stat)
+    monkeypatch.setattr(Path, "open", guarded_open)
+    monkeypatch.setattr(Path, "resolve", guarded_resolve)
+
+    response = test_client.get("/api/v1/git/status")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["commit"] == body["running_software"]["commit"] == software["commit"]
+    assert body["status"] == "clean"
+    mavlink = body["mavlink_runtime"]
+    assert mavlink["service_state"] == "active"
+    assert mavlink["runtime_present"] is True
+    if file_name == "router":
+        assert mavlink["profile_summary"]["router_config_present"] is (True if probe == "read" else None)
+        assert mavlink["profile_summary"]["sources"] == []
+    elif file_name == "wifi":
+        wifi = body["connectivity_runtime"]
+        assert wifi["service_state"] == "active"
+        assert wifi["profile_present"] is (probe == "read")
+        assert wifi["profile_hash"] is None
+        assert wifi["profile_summary"]["profiles"] == []
+        if probe == "read":
+            assert "r" in failed_reads and "rb" in failed_reads
+        else:
+            assert wifi["profile_source"] is None
+            assert wifi["drift_state"] == "unreachable"
+    elif file_name == "git":
+        git_sync = body["git_sync_runtime"]
+        assert git_sync["status"] == "unknown"
+        assert git_sync["summary"] == "Node-local git sync runtime state is unreadable."
+    else:
+        wifi = body["connectivity_runtime"]
+        assert wifi["status_source"] == "invoke_error"
+        assert wifi["drift_state"] == "unreachable"
+
+
+def test_missing_advisory_files_keep_reported_absence(monkeypatch, tmp_path):
+    missing = tmp_path / "missing"
+    monkeypatch.setenv("MDS_GIT_SYNC_STATE_FILE", str(missing))
+
+    assert runtime_status.file_sha256(missing) is None
+    assert runtime_status.read_json_object(missing) == {}
+    assert runtime_status.summarize_mavlink_router_config(missing)["router_config_present"] is False
+    assert runtime_status.read_reconcile_status(tmp_path, missing.name)["status_source"] == "missing_script"
+    assert read_git_sync_runtime_summary()["summary"] == "No node-local git sync runtime state has been recorded yet."
 
 
 def test_read_git_sync_runtime_summary_defaults_to_home_state_path(monkeypatch, tmp_path):

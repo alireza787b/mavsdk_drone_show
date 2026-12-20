@@ -550,6 +550,12 @@ source entry retains its existing default until conversion.
 Preparation belongs to stopped installation/recovery. Run as the service user
 with the normal installed identity, mode and data-root environment:
 
+Verify that `<root>/<mode>` is writable by that account before conversion.
+An older SDK installation may own the shared data parent as root. In that case,
+the administrator creates only the missing mode directory with the service
+user/group and mode `0700`. Preserve existing contents and permissions; do not
+recursively change the shared parent or its installed SDK environments.
+
 ```bash
 # New installation with no previous command state:
 venv/bin/python tools/mds_companion_data.py --fresh --stopped
@@ -563,7 +569,10 @@ venv/bin/python tools/mds_companion_data.py \
 `--stopped` is a maintenance assertion, not a way to stop the service or prove
 that old controllers are gone. The legacy writer does not share the managed
 owner lock. The installer must establish that window before invoking conversion;
-normal installer integration and active-helper custody remain release tasks.
+fresh bootstrap prepares its new store before enabling the managed unit. An
+existing history requires the reviewed stopped conversion above. Subsequent
+managed restarts use the installed service maintenance owner and verify native
+process retirement before restarting.
 
 The converter keeps the source, stages privately on the destination filesystem,
 recovers only its disposable SQLite copy, verifies every command row through the

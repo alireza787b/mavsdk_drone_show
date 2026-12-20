@@ -10,7 +10,7 @@ import shutil
 import stat
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Union
 from urllib.parse import urlparse
 
 from src.settings.deployment_profile import load_deployment_profile
@@ -72,10 +72,20 @@ def parse_status_output(stdout: str) -> Dict[str, str]:
     return data
 
 
+def _path_kind_present(path: Path, check: Callable[[int], bool]) -> Optional[bool]:
+    try:
+        return check(path.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return None
+
+
 def read_reconcile_status(repo_root: Path, script_relative_path: str, *, timeout: int = 5) -> Dict[str, str]:
     script_path = repo_root / script_relative_path
-    if not script_path.is_file():
-        return {"status_source": "missing_script"}
+    present = _path_kind_present(script_path, stat.S_ISREG)
+    if present is not True:
+        return {"status_source": "missing_script" if present is False else "invoke_error"}
 
     try:
         result = subprocess.run(
@@ -102,7 +112,7 @@ def file_sha256(path: Optional[Union[str, Path]]) -> Optional[str]:
     if not path:
         return None
     candidate = Path(path)
-    if not candidate.is_file():
+    if _path_kind_present(candidate, stat.S_ISREG) is not True:
         return None
     digest = hashlib.sha256()
     try:
@@ -141,11 +151,11 @@ def read_json_object(path: Optional[Union[str, Path]]) -> Dict[str, Any]:
     if not path:
         return {}
     candidate = Path(path)
-    if not candidate.is_file():
+    if _path_kind_present(candidate, stat.S_ISREG) is not True:
         return {}
     try:
         payload = json.loads(candidate.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return {}
     return payload if isinstance(payload, dict) else {}
 
@@ -253,17 +263,17 @@ def _split_endpoint_section(section_name: str) -> tuple[str, str]:
 
 
 def summarize_mavlink_router_config(path: Optional[Union[str, Path]]) -> Dict[str, Any]:
-    if not path:
-        return {"router_config_present": False, "sources": [], "endpoints": [], "source_count": 0, "endpoint_count": 0}
-    candidate = Path(path)
-    if not candidate.is_file():
-        return {"router_config_present": False, "sources": [], "endpoints": [], "source_count": 0, "endpoint_count": 0}
+    present = _path_kind_present(Path(path), stat.S_ISREG) if path else False
+    empty = {"router_config_present": present, "sources": [], "endpoints": [], "source_count": 0, "endpoint_count": 0}
+    if present is not True:
+        return empty
 
     parser = configparser.ConfigParser(interpolation=None)
     try:
-        parser.read(candidate, encoding="utf-8")
-    except configparser.Error:
-        return {"router_config_present": True, "sources": [], "endpoints": [], "source_count": 0, "endpoint_count": 0}
+        with Path(path).open(encoding="utf-8") as handle:
+            parser.read_file(handle)
+    except (OSError, UnicodeDecodeError, configparser.Error):
+        return empty
 
     sources: List[Dict[str, Any]] = []
     endpoints: List[Dict[str, Any]] = []
@@ -317,15 +327,6 @@ def summarize_mavlink_router_config(path: Optional[Union[str, Path]]) -> Dict[st
     }
 
 
-def _directory_present(path: Path) -> Optional[bool]:
-    try:
-        return stat.S_ISDIR(path.stat().st_mode)
-    except (FileNotFoundError, NotADirectoryError):
-        return False
-    except OSError:
-        return None
-
-
 def sidecar_drift_state(
     *,
     status_source: str,
@@ -370,9 +371,9 @@ def build_mavlink_runtime_summary(repo_root: Path) -> Dict[str, Any]:
     runtime_present = (
         as_bool(reported_runtime)
         if reported_runtime is not None
-        else _directory_present(Path(install_dir, ".git"))
+        else _path_kind_present(Path(install_dir, ".git"), stat.S_ISDIR)
     )
-    install_dir_present = runtime_present is True or _directory_present(Path(install_dir)) is True
+    install_dir_present = runtime_present is True or _path_kind_present(Path(install_dir), stat.S_ISDIR) is True
     dashboard_listen = status.get("dashboard_listen") or deployment_profile.mavlink_anywhere_dashboard_listen
     dashboard_enabled = not as_bool(
         status.get("skip_dashboard"),
@@ -450,13 +451,16 @@ def build_connectivity_runtime_summary(repo_root: Path) -> Dict[str, Any]:
     repo_url = status.get("repo_url") or deployment_profile.smart_wifi_manager_repo_url_https
     ref = status.get("ref") or deployment_profile.smart_wifi_manager_ref
     install_dir = status.get("install_dir") or deployment_profile.smart_wifi_manager_install_dir
-    install_dir_present = _directory_present(Path(install_dir))
-    profile_path = status.get("profile_path") or str(
-        Path(deployment_profile.smart_wifi_manager_profile_path).resolve()
-        if str(deployment_profile.smart_wifi_manager_profile_path or "").startswith("/")
-        else (repo_root / deployment_profile.smart_wifi_manager_profile_path).resolve()
-    )
-    profile_present = bool(profile_path and Path(profile_path).is_file())
+    install_dir_present = _path_kind_present(Path(install_dir), stat.S_ISDIR)
+    profile_path = status.get("profile_path")
+    if not profile_path:
+        candidate = repo_root / deployment_profile.smart_wifi_manager_profile_path
+        try:
+            profile_path = str(candidate.resolve())
+        except (OSError, RuntimeError):
+            profile_path = str(candidate)
+    profile_presence = _path_kind_present(Path(profile_path), stat.S_ISREG)
+    profile_present = profile_presence is True
     desired_hash = status.get("desired_config_hash") or None
     applied_hash = status.get("applied_config_hash") or None
     profile_payload_hash = smart_wifi_profile_payload_hash(profile_path)
@@ -472,7 +476,7 @@ def build_connectivity_runtime_summary(repo_root: Path) -> Dict[str, Any]:
     drift_state = sidecar_drift_state(
         status_source=status.get("status_source", "fallback"),
         mode=mode,
-        installed=install_dir_present,
+        installed=install_dir_present if profile_presence is not None else None,
         desired_hash=desired_hash,
         applied_hash=applied_hash,
         local_hash=None,
@@ -480,7 +484,7 @@ def build_connectivity_runtime_summary(repo_root: Path) -> Dict[str, Any]:
         missing_baseline=(
             str(status.get("backend") or deployment_profile.connectivity_backend) == "smart-wifi-manager"
             and str(mode).lower() in {"fleet-merge", "fleet-strict"}
-            and not profile_present
+            and profile_presence is False
         ),
     )
 
@@ -500,7 +504,7 @@ def build_connectivity_runtime_summary(repo_root: Path) -> Dict[str, Any]:
         "import_mode": deployment_profile.smart_wifi_manager_import_mode,
         "profile_path": profile_path,
         "profile_present": profile_present,
-        "profile_source": "fleet-profile" if profile_present else "missing",
+        "profile_source": None if profile_presence is None else "fleet-profile" if profile_present else "missing",
         "profile_hash": local_hash,
         "desired_hash": local_hash if profile_present else None,
         "applied_hash": local_hash if hash_match is True else None,
@@ -567,36 +571,21 @@ def resolve_dashboard_access(ip: Optional[str], listen: Optional[str]) -> Dict[s
 def read_git_sync_runtime_summary() -> Dict[str, Any]:
     default_state_path = Path.home() / ".local/state/mds/git-sync/last_result.env"
     state_path = Path(os.environ.get("MDS_GIT_SYNC_STATE_FILE", str(default_state_path)))
-    if not state_path.is_file():
+    present = _path_kind_present(state_path, stat.S_ISREG)
+    if present is True:
+        try:
+            data = parse_status_output(state_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            present = None
+    if present is not True:
         return {
             "status": "unknown",
             "phase": "unknown",
             "phase_message": "",
-            "summary": "No node-local git sync runtime state has been recorded yet.",
-            "last_run_at_ms": None,
-            "updated_units": [],
-            "service_reload_status": "unknown",
-            "service_reload_message": "",
-            "deferred_unit_actions": [],
-            "coordinator_restart_scheduled": False,
-            "connectivity_reconcile_status": "unknown",
-            "mavlink_runtime_reconcile_status": "unknown",
-            "mavsdk_runtime_status": "unknown",
-            "requirements_update_status": "unknown",
-            "recovery_action": "none",
-            "recovery_backup_path": None,
-            "disk_available_status": "unknown",
-            "disk_free_kb": None,
-        }
-
-    try:
-        data = parse_status_output(state_path.read_text(encoding="utf-8"))
-    except OSError:
-        return {
-            "status": "unknown",
-            "phase": "unknown",
-            "phase_message": "",
-            "summary": "Node-local git sync runtime state is unreadable.",
+            "summary": (
+                "No node-local git sync runtime state has been recorded yet."
+                if present is False else "Node-local git sync runtime state is unreadable."
+            ),
             "last_run_at_ms": None,
             "updated_units": [],
             "service_reload_status": "unknown",

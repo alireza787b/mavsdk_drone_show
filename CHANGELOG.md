@@ -13,8 +13,9 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 - Preserve the managed companion entry and station-approved software policy when
   startup Git sync reconciles installed service units.
-- Keep native-tool status available when its checkout is private to another
-  account; use the tool's reported status before probing filesystem fallbacks.
+- Keep aircraft software status available when native-tool checkouts, profiles,
+  or advisory status files are private to another account. Preserve reported
+  service state and distinguish unreadable metadata from missing files.
 
 ## [6.0] - 2026-12-19
 
