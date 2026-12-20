@@ -201,7 +201,8 @@ def capture(installation, ident, recipient=None):
                                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             box.update("running", stage="Verifying and encrypting the stopped snapshot")
             manifest, roots = recovery.build_manifest(installation.items, uid=installation.uid,
-                gid=installation.gid, software=installation.software, external=installation.external, snapshot=snapshot)
+                gid=installation.gid, software=installation.software, source_mode=installation.env.get("MDS_MODE", "real"),
+                external=installation.external, snapshot=snapshot)
             archive = private / "archive.tar.age"
             recovery.encode_archive(archive, manifest, roots, recipient)
             digest = recovery.digest_file(archive)
@@ -257,6 +258,9 @@ def verify(installation, ident, digest):
                 identity.unlink(missing_ok=True)
                 encrypted.unlink(missing_ok=True)
             for item in installation.items:
+                # The manifest already requires the journal for its source mode.
+                if item.name in {"commands_real", "commands_sitl"}:
+                    continue
                 loc = locations[item.name]
                 if item.required and not (stage / loc["root"] / loc["relative"]).exists():
                     raise recovery.RecoveryError(f"Backup is missing {item.label.lower()}.")

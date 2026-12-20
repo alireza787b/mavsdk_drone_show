@@ -19,7 +19,7 @@ Open **Maintenance** and sign in with a GCS administrator account. Protected sta
 
 *Keep the original station stopped before confirming the replacement restart.*
 
-The archive keeps the original installation settings. A restore imports the project-owned GCS settings and protected credentials from the archive and keeps the receiving station's installation bindings, dashboard connection and sign-in policy.
+The archive keeps the original installation settings. A restore imports the project-owned GCS settings and protected credentials from the archive and keeps the receiving station's installation bindings, dashboard connection and sign-in policy. REAL and SITL command histories and retained logs return to their respective modes. The replacement keeps its selected runtime mode. Use separate directories for the REAL and SITL command histories. If an earlier backup format is reported as unsupported, capture a new backup with the software installed on the replacement.
 
 On a freshly installed replacement, you can stage and apply a verified backup before opening the dashboard. Use the root-owned recovery helper installed by the GCS service setup. An identity without the saved checksum comment needs a trusted checksum from the original capture receipt via `--sha256`.
 

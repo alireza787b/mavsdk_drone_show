@@ -45,18 +45,24 @@ def installation_inventory(code, config, *, environ=None, home=None):
     port = env.get("MDS_GCS_API_PORT", "5030")
     if mode not in ("real", "sitl") or not port.isdecimal() or not 1 <= int(port) <= 65535:
         raise RecoveryError("The installed station mode or API port is invalid.")
-    other = "sitl" if mode == "real" else "real"
     items = [
         InventoryItem("project_data", "Both project catalogs, rosters and retained objects", root),
         InventoryItem("runtime", "Enrollment, shared runtime, installed show and software receipts", runtime),
         InventoryItem("logs", "Session logs", Path(env.get("MDS_LOG_DIR", runtime / "logs/sessions")), False),
-        InventoryItem("commands", "Commands, retained ULogs, patch jobs and download receipts",
-                      Path(env.get("MDS_GCS_COMMAND_STATE_DIR", state_prefix / f"{mode}-{port}"))),
-        InventoryItem("other_commands", "Other mode's command and retained ULog data", state_prefix / f"{other}-{port}", False),
         InventoryItem("sidecars", "Managed Wi-Fi and MAVLink fleet profiles and policy", Path(env.get("MDS_FLEET_SIDECAR_DIR", root / "fleet-sidecars"))),
         InventoryItem("host_config", "Station settings and installation bindings", config),
         InventoryItem("dashboard", "Dashboard settings", Path(env.get("MDS_DASHBOARD_ENV_FILE", config.parent / "dashboard.env"))),
     ]
+    # Archive identity follows the mode whose records are stored, even when the
+    # receiving station runs in a different mode or uses different local paths.
+    command_paths = {name: state_prefix / f"{name}-{port}" for name in ("real", "sitl")}
+    command_paths[mode] = Path(env.get("MDS_GCS_COMMAND_STATE_DIR", command_paths[mode]))
+    real_commands, sitl_commands = command_paths["real"], command_paths["sitl"]
+    if real_commands.is_relative_to(sitl_commands) or sitl_commands.is_relative_to(real_commands):
+        raise RecoveryError("REAL and SITL command storage must use separate directories.")
+    for command_mode, path in command_paths.items():
+        items.append(InventoryItem(f"commands_{command_mode}",
+            f"{command_mode.upper()} commands, retained ULogs, patch jobs and download receipts", path, command_mode == mode))
     for name, label, key, fallback in (
         ("users", "Operator accounts", "MDS_AUTH_USERS_FILE", DEFAULT_USERS_FILE),
         ("api_tokens", "Machine access records", "MDS_API_TOKENS_FILE", DEFAULT_TOKENS_FILE),

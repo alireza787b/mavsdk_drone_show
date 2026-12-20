@@ -48,7 +48,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
   manual-mode climb frame, with portable overrides and saved/running readback.
 - Guided protected station backup and staged restore in Maintenance, using
   encrypted archives and separately retained recovery keys. The installed owner
-  verifies data before replacement and restores the predecessor if startup fails.
+  verifies data before replacement, keeps REAL and SITL command histories in
+  their respective modes, and restores the predecessor if startup fails.
 - Publish a prepared stable release from its exact qualified commit; synchronize
   product and dashboard lockfile versions without changing dependencies.
 

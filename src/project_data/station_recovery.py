@@ -26,6 +26,7 @@ from .station_files import sync_directory
 
 MAX_ARCHIVE_BYTES = 64 * 1024**3
 MAX_MANIFEST_BYTES = 16 * 1024**2
+MANIFEST_VERSION = 2
 _RECEIPT_BYTES = 16 * 1024
 _RECIPIENT = re.compile(r"age1[0-9a-z]{58}")
 _IDENTITY = re.compile(r"AGE-SECRET-KEY-1[0-9A-Z]{58}")
@@ -324,7 +325,7 @@ def check_capture_space(roots, scratch, mailbox):
         raise RecoveryError("There is insufficient free space for the stopped snapshot and encrypted backup.")
 
 
-def build_manifest(items, *, uid, gid, software, external, snapshot=None):
+def build_manifest(items, *, uid, gid, software, source_mode, external, snapshot=None):
     roots, locations = inventory_roots(items, capture=True)
     if snapshot is not None:
         roots = {name: snapshot / name for name in roots}
@@ -340,10 +341,13 @@ def build_manifest(items, *, uid, gid, software, external, snapshot=None):
             total += entry["size"]
             if total > MAX_ARCHIVE_BYTES:
                 raise RecoveryError("Station recovery exceeds the installed backup size limit.")
+    manifest = {"version": MANIFEST_VERSION, "software": software, "source_mode": source_mode,
+                "uid": uid, "gid": gid, "locations": locations,
+                "paths": {item.name: str(item.path) for item in items}, "external": external,
+                "total_bytes": total, "entries": records}
+    verify_manifest(manifest, locations, expected_software=software)
     validate_sqlite(roots)
-    return {"version": 1, "software": software, "uid": uid, "gid": gid, "locations": locations,
-            "paths": {item.name: str(item.path) for item in items}, "external": external,
-            "total_bytes": total, "entries": records}, roots
+    return manifest, roots
 
 
 def validate_sqlite(roots):
@@ -445,9 +449,13 @@ def _member_name(value):
 
 
 def verify_manifest(manifest, locations, *, expected_software):
-    if (manifest.get("version") != 1 or manifest.get("software") != expected_software
-            or manifest.get("locations") != locations):
+    if manifest.get("version") != MANIFEST_VERSION:
+        raise RecoveryError("Unsupported station backup format. Capture a new backup with this station software.")
+    if manifest.get("software") != expected_software or manifest.get("locations") != locations:
         raise RecoveryError("Backup software or effective storage layout differs from this installed station.")
+    source_mode = manifest.get("source_mode")
+    if source_mode not in ("real", "sitl"):
+        raise RecoveryError("Station backup has no verified source runtime mode.")
     entries = manifest.get("entries")
     if not isinstance(entries, dict) or type(manifest.get("total_bytes")) is not int:
         raise RecoveryError("Invalid backup file inventory.")
@@ -471,6 +479,12 @@ def verify_manifest(manifest, locations, *, expected_software):
             raise RecoveryError("Unsupported backup file entry.")
         if len(path.parts) > 1 and entries.get(path.parent.as_posix(), {}).get("kind") != "directory":
             raise RecoveryError("Backup inventory has an unlisted parent directory.")
+    command_location = locations.get(f"commands_{source_mode}")
+    if command_location is None:
+        raise RecoveryError("Station backup has no command storage for its source mode.")
+    command_db = PurePosixPath(command_location["root"], command_location["relative"], "commands.sqlite3")
+    if entries.get(command_db.as_posix(), {}).get("kind") != "file":
+        raise RecoveryError("Station backup is missing its source mode command journal.")
     if total != manifest["total_bytes"] or not 0 < total <= MAX_ARCHIVE_BYTES:
         raise RecoveryError("Station backup size inventory does not match.")
 

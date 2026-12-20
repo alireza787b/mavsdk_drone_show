@@ -7065,7 +7065,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
-      "content_hash": "02868e2fc8e2155620b3cfd228c28ddf57092dc136585e45b1d6725d7c49ec09",
+      "content_hash": "e679e1db4b81838b4d0ede92355f8bce6234c148305ff47bd981439543406ace",
       "heading": "Back up and restore from Maintenance",
       "id": "mds.station_recovery:002-02-back-up-and-restore-from-maintenance",
       "links": [],
@@ -7078,7 +7078,7 @@
         "project",
         "recovery"
       ],
-      "text": "*Keep the original station stopped before confirming the replacement restart.*\n\nThe archive keeps the original installation settings. A restore imports the project-owned GCS settings and protected credentials from the archive and keeps the receiving station's installation bindings, dashboard connection and sign-in policy.\n\nOn a freshly installed replacement, you can stage and apply a verified backup before opening the dashboard. Use the root-owned recovery helper installed by the GCS service setup. An identity without the saved checksum comment needs a trusted checksum from the original capture receipt via `--sha256`.\n\n```bash\nsudo /usr/bin/python3 -IS /usr/local/lib/mds/station-recovery/tools/mds_station_recovery.py \\\n restore --archive /path/to/backup.tar.age --identity /path/to/recovery-key.txt\n```\n\nIf the startup guard reports an interrupted swap, review the station and let the installed helper restore its previous files.\n\n```bash\nsudo /usr/bin/python3 -IS /usr/local/lib/mds/station-recovery/tools/mds_station_recovery.py rollback\n```",
+      "text": "*Keep the original station stopped before confirming the replacement restart.*\n\nThe archive keeps the original installation settings. A restore imports the project-owned GCS settings and protected credentials from the archive and keeps the receiving station's installation bindings, dashboard connection and sign-in policy. REAL and SITL command histories and retained logs return to their respective modes. The replacement keeps its selected runtime mode. Use separate directories for the REAL and SITL command histories. If an earlier backup format is reported as unsupported, capture a new backup with the software installed on the replacement.\n\nOn a freshly installed replacement, you can stage and apply a verified backup before opening the dashboard. Use the root-owned recovery helper installed by the GCS service setup. An identity without the saved checksum comment needs a trusted checksum from the original capture receipt via `--sha256`.\n\n```bash\nsudo /usr/bin/python3 -IS /usr/local/lib/mds/station-recovery/tools/mds_station_recovery.py \\\n restore --archive /path/to/backup.tar.age --identity /path/to/recovery-key.txt\n```\n\nIf the startup guard reports an interrupted swap, review the station and let the installed helper restore its previous files.\n\n```bash\nsudo /usr/bin/python3 -IS /usr/local/lib/mds/station-recovery/tools/mds_station_recovery.py rollback\n```",
       "title": "Recover a ground station"
     },
     {
@@ -20633,7 +20633,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "chunk_count": 14,
-      "content_hash": "0eea17651300cdbfe0ec36f76ef2509aae31fef6d26e446743f78972e86913fe",
+      "content_hash": "1b0b2e674182b12811cabe1dfd263b1f962de886d5cfff6bca7fcd38111f050f",
       "id": "mds.station_recovery",
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",

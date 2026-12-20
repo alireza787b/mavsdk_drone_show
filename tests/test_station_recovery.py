@@ -336,3 +336,124 @@ def test_apply_respects_existing_station_storage_lease(installed):
     with worker.station_storage_lease(root / "real"), pytest.raises(recovery.RecoveryError):
         worker.run(unit)
     assert original.read_text() == "manual station writer's current state"
+
+
+@pytest.mark.parametrize(("source_mode", "receiving_mode", "include_unused"), [
+    ("sitl", "sitl", True), ("sitl", "real", True), ("real", "sitl", False), ("sitl", "real", False),
+])
+def test_station_restore_maps_command_history_and_logs_by_mode(installed, tmp_path, source_mode,
+                                                       receiving_mode, include_unused):
+    unit, client, calls = installed
+    code = tmp_path / "source-code"
+
+    def bind(installation, site, mode):
+        state_home = tmp_path / f"{site}-state"
+        active_commands = tmp_path / f"{site}-custom-commands"
+        config, _ = worker.render_env_updates(installation.config.read_text(), {
+            "MDS_MODE": mode, "XDG_STATE_HOME": state_home, "MDS_GCS_COMMAND_STATE_DIR": active_commands,
+        })
+        installation.config.write_text(config)
+        env, items, external = installation_inventory(code, installation.config)
+        paths = {name: state_home / "mds/gcs-commands" / f"{name}-5030" for name in ("real", "sitl")}
+        paths[mode] = active_commands
+        return replace(installation, env=env, items=items, external=external), paths
+
+    def seed(paths, site):
+        for mode, directory in paths.items():
+            database(directory / "commands.sqlite3", f"{site}-{mode}-terminal-consumed")
+            (directory / "retained.ulg").write_text(f"{site}-{mode}-log")
+
+    def verify_history(paths, site):
+        for mode, directory in paths.items():
+            with sqlite3.connect(directory / "commands.sqlite3") as db:
+                assert db.execute("SELECT value FROM state").fetchall() == [(f"{site}-{mode}-terminal-consumed",)]
+            assert (directory / "retained.ulg").read_text() == f"{site}-{mode}-log"
+
+    source, source_paths = bind(unit, "source", source_mode)
+    captured = {mode: path for mode, path in source_paths.items() if mode == source_mode or include_unused}
+    seed(captured, "source")
+    encrypted, identity, digest = protected_backup(source, client)
+
+    target, target_paths = bind(unit, "target", receiving_mode)
+    seed(target_paths, "target")
+    ident = upload(client, encrypted)
+    verify(target, client, ident, identity, digest)
+    verify_history(target_paths, "target")
+    assert client.post(f"{BASE}/{ident}/apply", json={"confirmed": True}).is_success
+    worker.run(target)
+
+    verify_history({mode: target_paths[mode] for mode in captured}, "source")
+    verify_history(captured, "source")
+    if not include_unused:
+        current = target_paths[receiving_mode]
+        assert not current.exists()
+        from command_journal import CommandJournal
+
+        journal = CommandJournal(current)
+        try:
+            with sqlite3.connect(journal.database_path) as db:
+                assert db.execute("SELECT count(*) FROM commands").fetchone() == (0,)
+            assert not (current / "retained.ulg").exists()
+        finally:
+            journal.close()
+    assert worker.env_assignments(target.config.read_text())["MDS_MODE"] == receiving_mode
+    assert calls == ["stop", "start", "running-verified"] * 2
+
+
+def test_backup_requires_source_mode_command_journal(installed):
+    unit, client, calls = installed
+    (Path(unit.env["MDS_GCS_COMMAND_STATE_DIR"]) / "commands.sqlite3").unlink()
+
+    assert client.post(BASE + "/backup", json={}).is_success
+    with pytest.raises(recovery.RecoveryError, match="missing its source mode command journal"):
+        worker.run(unit)
+
+    assert client.get(BASE).json()["operation"]["phase"] == "failed"
+    assert calls == ["stop", "start", "running-verified"]
+
+
+def test_unverified_source_mode_and_old_role_relative_format_are_rejected(installed):
+    unit, _, _ = installed
+    manifest, _ = recovery.build_manifest(unit.items, uid=unit.uid, gid=unit.gid, software=unit.software,
+                                          source_mode="real", external=unit.external)
+    locations = manifest["locations"]
+
+    with pytest.raises(recovery.RecoveryError, match="Unsupported station backup format"):
+        recovery.verify_manifest({**manifest, "version": 1}, locations, expected_software=unit.software)
+    with pytest.raises(recovery.RecoveryError, match="no verified source runtime mode"):
+        recovery.verify_manifest({**manifest, "source_mode": None}, locations, expected_software=unit.software)
+    with pytest.raises(recovery.RecoveryError, match="missing its source mode command journal"):
+        recovery.verify_manifest({**manifest, "source_mode": "sitl"}, locations, expected_software=unit.software)
+
+
+@pytest.mark.parametrize("mode", ["real", "sitl"])
+@pytest.mark.parametrize("relation", ["equal", "nested", "parent"])
+def test_recovery_rejects_overlapping_command_mode_bindings(installed, tmp_path, mode, relation):
+    unit, _, _ = installed
+    state = tmp_path / "local-state"
+    alternate = "sitl" if mode == "real" else "real"
+    other_path = state / "mds/gcs-commands" / f"{alternate}-5030"
+    overlap = {"equal": other_path, "nested": other_path / "nested", "parent": other_path.parent}
+    configured, _ = worker.render_env_updates(unit.config.read_text(), {
+        "MDS_MODE": mode, "XDG_STATE_HOME": state, "MDS_GCS_COMMAND_STATE_DIR": overlap[relation],
+    })
+    unit.config.write_text(configured)
+
+    with pytest.raises(recovery.RecoveryError, match="REAL and SITL command storage must use separate directories"):
+        installation_inventory(tmp_path / "source-code", unit.config)
+
+
+def test_recovery_allows_a_mode_command_directory_inside_project_data(installed, tmp_path):
+    unit, _, _ = installed
+    project_root = Path(unit.env["MDS_DATA_ROOT"])
+    configured, _ = worker.render_env_updates(unit.config.read_text(), {
+        "XDG_STATE_HOME": tmp_path / "local-state",
+        "MDS_GCS_COMMAND_STATE_DIR": project_root / "runtime/real-commands",
+    })
+    unit.config.write_text(configured)
+    _, items, _ = installation_inventory(tmp_path / "source-code", unit.config)
+
+    _, locations = recovery.inventory_roots(items, capture=False)
+
+    assert locations["commands_real"] == {"root": "project_data", "relative": "runtime/real-commands"}
+    assert locations["commands_sitl"] == {"root": "commands_sitl", "relative": "."}
