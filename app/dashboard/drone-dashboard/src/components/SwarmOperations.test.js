@@ -173,9 +173,18 @@ test('lost response preserves the same confirmed Start across remount', async ()
   const instance = await mounted();
   fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled());
-  submitCommandWithLifecycleFeedback.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK', request: {} }));
+  let fail;
+  submitCommandWithLifecycleFeedback.mockImplementationOnce(() => new Promise((resolve, reject) => { fail = reject; }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm Start Swarm' }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  const button = screen.getByRole('button', { name: 'Sending…' });
+  expect(screen.queryByText('Check command receipt')).not.toBeInTheDocument();
+  act(() => submitCommandWithLifecycleFeedback.mock.calls[0][1].onReceiptChecking());
+  expect(button).toHaveAccessibleName('Checking receipt…');
+  expect(button).toBeDisabled();
+  await act(async () => { fail(Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK', request: {} })); });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Check command' })).toBeEnabled());
+  expect(screen.getByRole('alert')).toHaveTextContent('Start status unconfirmed');
   const first = submitCommandWithLifecycleFeedback.mock.calls[0][0];
   instance.unmount();
   fetchGcsResource.mockImplementation((url) => Promise.resolve({ data: url === '/api/v1/commands/lookup'
@@ -215,6 +224,7 @@ test('a slow Start can be dismissed to access recovery without cancelling or dup
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
   fireEvent.click(screen.getByRole('button', { name: 'Land here' }));
+  act(() => submitCommandWithLifecycleFeedback.mock.calls[0][1].onReceiptChecking());
   expect(screen.getByRole('button', { name: 'Confirm Land here' })).toBeEnabled();
   await act(async () => { finish({ command_id: 'started' }); });
   expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -316,8 +326,14 @@ test('Hold fences a delayed readiness reply before Start can be posted', async (
 
 test('an uncertain Hold retry reuses identity and does not claim Held from the receipt', async () => {
   await mounted();
-  submitCommandWithLifecycleFeedback.mockRejectedValueOnce({ request: {} });
+  let fail;
+  submitCommandWithLifecycleFeedback.mockImplementationOnce(() => new Promise((resolve, reject) => { fail = reject; }));
   fireEvent.click(screen.getByRole('button', { name: 'Hold all' }));
+  const hold = screen.getByRole('button', { name: 'Sending Hold…' });
+  act(() => submitCommandWithLifecycleFeedback.mock.calls[0][1].onReceiptChecking());
+  expect(hold).toHaveAccessibleName('Checking receipt…');
+  expect(hold).toBeDisabled();
+  await act(async () => { fail({ request: {} }); });
   await screen.findByRole('alert');
   const first = submitCommandWithLifecycleFeedback.mock.calls[0][0];
   expect(screen.getAllByText('Hold unconfirmed')).toHaveLength(2);

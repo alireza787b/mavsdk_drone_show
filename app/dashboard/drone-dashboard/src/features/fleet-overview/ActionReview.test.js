@@ -27,6 +27,22 @@ beforeEach(() => {
   trackCommandReceipt.mockImplementation((_command, value) => value);
 });
 
+test('one busy action checks a lost receipt and resolves without submitting again', async () => {
+  let finish;
+  submitCommandWithLifecycleFeedback.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { props } = setup();
+  confirm();
+  const button = screen.getByRole('button', { name: 'Sending…' });
+  expect(button).toBeDisabled();
+  act(() => submitCommandWithLifecycleFeedback.mock.calls[0][1].onReceiptChecking());
+  expect(button).toHaveAccessibleName('Checking receipt…');
+  expect(button).toBeDisabled();
+  await act(async () => { finish(receipt); });
+  expect(props.onResolved).toHaveBeenCalledTimes(1);
+  expect(readPendingAction(KEY)).toBeNull();
+  expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
+});
+
 test('freezes exact IDs, nested parameters, key and serialized body before POST', async () => {
   const original = { ...intent(), precision_move: { north: 2 } };
   const { rerender, props } = setup({ intent: original });

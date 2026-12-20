@@ -79,7 +79,7 @@ export default function FleetAlertsPanel({ className = '' }) {
   const { state, bench, markSeen } = useFleetAlerts();
   const [open, setOpen] = useState(false);
   // A GCS outage is one alert, never 100 derived aircraft-loss notifications.
-  const liveCount = state.sourceError && !state.sourceRecovering ? state.active.filter((episode) => episode.aircraftId === null).length : state.active.length + (state.heightReviews?.length || 0);
+  const liveCount = state.sourceError && !state.sourceRecovering ? 1 : state.active.length + (state.heightReviews?.length || 0);
   const count = liveCount + (bench?.conditions.length || 0);
   return <div className={`fleet-alerts ${className}`}>
     <button type="button" className={`fleet-alerts__trigger ${count ? 'has-alerts' : ''}`} aria-label={bench ? `Fleet alerts (${count})` : undefined} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>

@@ -18,8 +18,10 @@ export default function FleetObservationMonitor() {
   const { publishSnapshot, sourceUnavailable } = useFleetAlerts();
   useEffect(() => {
     publishSnapshot({ heightReviews, aircraft: attention.model.aircraft, sourceError: attention.telemetry.active,
-      sourceRecovering: attention.telemetry.phase === 'recovering', observedAtMs: resources.nowMs });
-  }, [heightReviews, attention.model.aircraft, attention.telemetry.active, attention.telemetry.phase, resources.nowMs, publishSnapshot]);
+      sourceRecovering: attention.telemetry.phase === 'recovering', configPhase: attention.config.phase,
+      observedAtMs: resources.nowMs });
+  }, [heightReviews, attention.model.aircraft, attention.telemetry.active, attention.telemetry.phase,
+    attention.config.phase, resources.nowMs, publishSnapshot]);
   useEffect(() => () => sourceUnavailable(), [sourceUnavailable]);
   return null;
 }

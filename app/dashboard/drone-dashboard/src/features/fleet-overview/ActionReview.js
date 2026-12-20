@@ -72,7 +72,8 @@ export default function ActionReview({ intent, storageKey, aircraft = [], runtim
     return saved ? { ...saved, recover: true } : intent;
   });
   const [uncertain, setUncertain] = useState(initialIntent.recover === true);
-  const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState('');
+  const busy = Boolean(busyLabel);
   const [error, setError] = useState('');
   const [ack, setAck] = useState({});
   const [unavailableAck, setUnavailableAck] = useState(null);
@@ -112,7 +113,7 @@ export default function ActionReview({ intent, storageKey, aircraft = [], runtim
       setError('Command not sent: review the current unavailable aircraft and required acknowledgments.');
       return;
     }
-    lock.current = true; setBusy(true); setError('');
+    lock.current = true; setBusyLabel(uncertain ? 'Checking receipt…' : 'Sending…'); setError('');
     try {
       let receipt;
       if (uncertain) {
@@ -139,7 +140,10 @@ export default function ActionReview({ intent, storageKey, aircraft = [], runtim
         catch (_) { throw new Error('Command not sent: this browser cannot save its recovery identity. Restore session storage before confirming.'); }
         if (!safety || !availabilityAcknowledged()) throw new Error('Command not sent: aircraft availability changed. Review the unavailable aircraft again.');
         attempted.current = true;
-        receipt = await submitCommandWithLifecycleFeedback(submitted.current, commandLifecycleCallbacks);
+        receipt = await submitCommandWithLifecycleFeedback(submitted.current, {
+          ...commandLifecycleCallbacks,
+          onReceiptChecking: () => { if (mounted.current) setBusyLabel('Checking receipt…'); },
+        });
       }
       if (receipt?.accepted_for_tracking === true && receipt?.command_id) {
         settled.current = true;
@@ -159,7 +163,7 @@ export default function ActionReview({ intent, storageKey, aircraft = [], runtim
       }
     } finally {
       lock.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) setBusyLabel('');
     }
   };
   const removeUnavailable = () => {
@@ -178,7 +182,7 @@ export default function ActionReview({ intent, storageKey, aircraft = [], runtim
     tone={command.mission_type === DRONE_ACTION_TYPES.KILL_TERMINATE ? 'danger' : 'neutral'}
     confirmLabel={uncertain ? 'Check command' : `Confirm · ${names.length} aircraft`}
     confirmDisabled={!contextMatches || !modeKnown || !validTargets(command) || (!uncertain && (!safety || !availabilityAcknowledged()))}
-    busy={busy} allowDismissWhileBusy onConfirm={submit} onCancel={close} cancelLabel="Close"
+    busy={busy} busyLabel={busyLabel} allowDismissWhileBusy onConfirm={submit} onCancel={close} cancelLabel="Close"
     message={<div className="fleet-action-review">
       <strong>{names.length} aircraft · {String(reviewContext.runtimeMode || 'unknown').toUpperCase()}</strong>
       <ul className="fleet-review-targets">{names.map((name, index) => <li key={command.target_drone_ids[index]}>{name}</li>)}</ul>

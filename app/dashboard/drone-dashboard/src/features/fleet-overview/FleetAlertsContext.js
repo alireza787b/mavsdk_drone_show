@@ -5,6 +5,7 @@ import { rehearsalEnabled, ReconnectRehearsalProvider, useReconnectRehearsal } f
 export const FLEET_ALERT_LIMITS = Object.freeze({ aircraft: 100, perAircraft: 5, recent: 50 });
 const MAX_ACTIVE = FLEET_ALERT_LIMITS.aircraft * FLEET_ALERT_LIMITS.perAircraft + 1;
 const GCS_CONDITION = 'gcs:outage';
+const CONFIG_CONDITION = 'gcs:configuration';
 const PX4_ARMING = 'px4-arming:';
 const LINK_CONDITIONS = new Set(['telemetry', 'boot']);
 const FleetAlertsContext = createContext(null);
@@ -21,7 +22,7 @@ export function fleetAlertsReducer(state, action) {
     episode.id === action.id ? { ...episode, seen: true } : episode
   )) };
   if (action.type !== 'snapshot' || !Number.isFinite(action.snapshot?.observedAtMs)) return state;
-  const { aircraft = [], sourceError, sourceRecovering, observedAtMs } = action.snapshot;
+  const { aircraft = [], sourceError, sourceRecovering, configPhase, observedAtMs } = action.snapshot;
   if (state.observedAtMs !== null && observedAtMs < state.observedAtMs) return state;
   let nextEpisode = state.nextEpisode;
   const previous = new Map(state.active.map((episode) => [episode.condition, episode]));
@@ -47,6 +48,11 @@ export function fleetAlertsReducer(state, action) {
   });
   const roster = uniqueAircraft;
   const incoming = new Map();
+  if (configPhase === 'active' || configPhase === 'recovering') incoming.set(CONFIG_CONDITION, observe(CONFIG_CONDITION, {
+    aircraftId: null, aircraftLabel: 'GCS', issueKey: 'configuration', tone: 'warning',
+    reason: configPhase === 'recovering' ? 'Configuration link recovering'
+      : 'Aircraft configuration could not refresh. Review targets before sending.',
+  }));
   if (sourceError && sourceRecovering) incoming.set(GCS_CONDITION, observe(GCS_CONDITION, {
     aircraftId: null, aircraftLabel: 'GCS', issueKey: 'outage', tone: 'warning', reason: 'Telemetry source recovering',
   }));
@@ -82,7 +88,7 @@ export function fleetAlertsReducer(state, action) {
     // Only a matching native permit resolves a native denial.
     const hasClearingEvidence = episode.issueKey.startsWith(PX4_ARMING)
       ? item?.preflight?.can_arm === true && episode.issueKey === `${PX4_ARMING}${item.preflight.custom_mode}`
-      : episode.condition === GCS_CONDITION
+      : episode.condition === GCS_CONDITION || episode.condition === CONFIG_CONDITION
         || (item && !truncated.has(item.id) && (item.current || LINK_CONDITIONS.has(episode.issueKey)));
     if (hasClearingEvidence) cleared.push({ ...episode, observed: false, clearedAtMs: observedAtMs });
     else retained.push({ ...episode, observed: false });

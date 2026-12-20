@@ -132,6 +132,11 @@ work. Completion follows verified readback. Keep secondary diagnostics behind
 an accessible detail control. Reserve space so updates do not shift controls;
 respect reduced motion and settle routine presentation without hiding uncertainty.
 
+Keep the action in place while its label changes from **Sending** to
+**Checking receipt** during a read-only lookup. Show the verified result or
+an explicit **Unconfirmed** state with a way to check the original request.
+Reserve retry wording for an actual retry and identify what is being retried.
+
 ## Toast Standard
 
 Toasts are transient acknowledgements, not persistent system state. Pages that
@@ -158,7 +163,10 @@ the hint text stable; ticking ages belong in diagnostics, not hover labels.
 Routine link warning promotion/recovery is presentation-only (3 s / 2 s), driven
 by the existing fleet clock, not one timer per card. Unknown flight state and
 sample ages remain immediate; urgent conditions bypass settling. Do not conflate
-configuration refresh failure with loss of the telemetry source. Follow the
+configuration refresh failure with loss of the telemetry source. Keep routine
+age, reconnect and recovery details inside the compact Alerts or aircraft
+details controls, accessible by tap, Enter or Space. Avoid duplicate banners
+and layout shifts. Keep urgent warnings and action outcomes visible. Follow the
 [W3C hover/focus guidance](https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus.html)
 and [status message guidance](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html).
 

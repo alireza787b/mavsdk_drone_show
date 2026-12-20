@@ -225,7 +225,11 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     ? `${sitlInstanceCount} local SITL instance(s) are still running. A REAL restart will fence their heartbeats, but it will not stop the containers automatically.`
     : `${sitlInstanceCount} local SITL instance(s) are still running on this host while the GCS runtime is in REAL mode. Their heartbeats are fenced, but you should reconcile or stop them explicitly.`;
   const canRunControlledUpdate = Boolean(
-    runtime.repoSyncStatus?.fast_forward_update_available && !effectiveRestartRequired
+    !effectiveRestartRequired && (
+      runtime.repoSyncStatus?.fast_forward_update_available
+      || (runtime.repoSyncStatus?.update_readiness === 'up_to_date'
+        && runtime.repoSyncStatus?.status === 'clean' && runtime.repoSyncStatus?.tracking_branch)
+    )
   );
   const savedUpdate = runtime.raw?.software_update;
   const controlledUpdateHint = effectiveRestartRequired
@@ -369,7 +373,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     try {
       const response = await applyRuntimeUpdateResponse();
       const payload = response?.data || {};
-      setNotice(buildNotice(payload, payload.scheduled ? 'success' : 'warning'));
+      setNotice(buildNotice(payload, payload.scheduled ? 'success' : payload.status === 'up_to_date' ? 'neutral' : 'warning'));
       beginRestartWatch(payload, runtime.mode, true);
     } catch (error) {
       const message = error?.response?.data?.detail || error?.message || 'Failed to schedule a controlled GCS update.';
@@ -691,7 +695,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
               aria-label="Run controlled GCS update"
             >
               <FaRedoAlt />
-              <span>{updating ? 'Scheduling...' : 'Update GCS'}</span>
+              <span>{updating ? 'Checking…' : 'Update GCS'}</span>
             </button>
           </div>
         </article>

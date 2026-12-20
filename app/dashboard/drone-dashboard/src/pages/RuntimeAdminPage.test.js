@@ -323,6 +323,41 @@ describe('RuntimeAdminPage', () => {
     });
   });
 
+  test('can check the remote when the cached tracking ref is current', async () => {
+    mockApplyRuntimeUpdateResponse.mockResolvedValue({ data: {
+      success: true, status: 'up_to_date', scheduled: false,
+      message: 'Local checkout matches its tracking branch.', warnings: [],
+    } });
+    render(
+      <MemoryRouter future={routerFuture}>
+        <RuntimeAdminPage runtimeOverride={{ ...baseRuntimeStatus, repoSyncStatus: {
+          ...baseRuntimeStatus.repoSyncStatus, commits_behind: 0,
+          update_readiness: 'up_to_date', fast_forward_update_available: false,
+        } }} gitInfoOverride={baseGitInfo} />
+      </MemoryRouter>
+    );
+    const update = screen.getByRole('button', { name: /run controlled gcs update/i });
+    expect(update).toBeEnabled();
+    fireEvent.click(update);
+    await waitFor(() => expect(mockApplyRuntimeUpdateResponse).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(update).toBeEnabled());
+    expect(screen.queryByRole('progressbar', { name: 'Station reconnecting' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test.each(['blocked_dirty', 'divergent', 'local_ahead', 'no_tracking_branch'])(
+    'does not enable the update check for %s', (readiness) => {
+      render(<MemoryRouter future={routerFuture}>
+        <RuntimeAdminPage runtimeOverride={{ ...baseRuntimeStatus, repoSyncStatus: {
+          ...baseRuntimeStatus.repoSyncStatus, update_readiness: readiness,
+          fast_forward_update_available: false,
+        } }} gitInfoOverride={baseGitInfo} />
+      </MemoryRouter>);
+      expect(screen.getByRole('button', { name: /run controlled gcs update/i })).toBeDisabled();
+      expect(mockApplyRuntimeUpdateResponse).not.toHaveBeenCalled();
+    }
+  );
+
   test('runs constrained runtime update when the checkout is fast-forwardable', async () => {
     mockApplyRuntimeUpdateResponse.mockResolvedValue({
       data: {

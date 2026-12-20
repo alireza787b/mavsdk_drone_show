@@ -140,10 +140,6 @@ function FleetOverview({ runtimeMode, operatorId }) {
           onClick={() => setFilter(filter === 'attention' ? 'all' : 'attention')} aria-pressed={filter === 'attention'}>
           <FaExclamationTriangle aria-hidden="true" /> {model.summary.attention}</button>}</div>
     </header>
-    {attention.telemetry.active && <div role="alert" className="fleet-inline-warning">{attention.telemetry.phase === 'recovering'
-      ? 'GCS link recovering' : 'GCS telemetry unavailable · displayed measurements are aging. Reconnecting.'}</div>}
-    {attention.config.active && <div role="alert" className="fleet-inline-warning">{attention.config.phase === 'recovering'
-      ? 'Configuration link recovering' : 'Aircraft configuration could not refresh. Review targets before sending.'}</div>}
     {storageWarning && <div role="status" className="fleet-inline-warning">{storageWarning}</div>}
     {pending.length > 0 && <div role="alert" className="fleet-inline-warning"><details><summary>{pending.length} unconfirmed action{pending.length === 1 ? '' : 's'}</summary>
       {pending.map((entry) => <button type="button" key={entry.storageKey} onClick={() => setIntent({ storageKey: entry.storageKey, command: { ...entry.command, recover: true } })}>

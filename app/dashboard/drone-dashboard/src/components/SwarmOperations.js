@@ -56,8 +56,9 @@ export default function SwarmOperations() {
   const [returnReviewOpen, setReturnReviewOpen] = useState(false);
   const [returnObservation, setReturnObservation] = useState(null);
   const height = 10;
-  const [busy, setBusy] = useState(false);
-  const [holdBusy, setHoldBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState('');
+  const [holdBusyLabel, setHoldBusyLabel] = useState('');
+  const busy = Boolean(busyLabel);
   const [holdReceipt, setHoldReceipt] = useState(null);
   const [advanced, setAdvanced] = useState(false);
   const [sequentialToolbar, setSequentialToolbar] = useState(null);
@@ -308,7 +309,7 @@ export default function SwarmOperations() {
     busyOwner.current = operation;
     submitLock.current = true;
     let posted = false;
-    setBusy(true);
+    setBusyLabel(reviewed.action === 'start' && checkingPending ? 'Checking receipt…' : 'Sending…');
     try {
       if (reviewed.action === 'start' && checkingPending) {
         const { data } = await fetchGcsResource('/api/v1/commands/lookup', {
@@ -337,7 +338,10 @@ export default function SwarmOperations() {
       }
       posted = true;
       setHoldReceipt(null);
-      await submitCommandWithLifecycleFeedback(command, commandLifecycleCallbacks);
+      await submitCommandWithLifecycleFeedback(command, {
+        ...commandLifecycleCallbacks,
+        onReceiptChecking: () => { if (busyOwner.current === operation) setBusyLabel('Checking receipt…'); },
+      });
       if (reviewed.action === 'start' && intentEpoch.current === sendEpoch) rememberPending(null, sendScope);
       if (scope.current !== sendScope) return;
       if (busyOwner.current === operation) setConfirmation(null);
@@ -358,7 +362,7 @@ export default function SwarmOperations() {
         : typeof detail === 'string' ? detail : detail?.message || exc.message || 'Command not confirmed. Check aircraft status.');
     } finally {
       submitLock.current = false;
-      if (busyOwner.current === operation) { busyOwner.current = null; setBusy(false); }
+      if (busyOwner.current === operation) { busyOwner.current = null; setBusyLabel(''); }
     }
   };
   const holdSwarm = async () => {
@@ -376,17 +380,20 @@ export default function SwarmOperations() {
     // after Hold, and an unresolved routine POST must not trap this control.
     intentEpoch.current += 1;
     busyOwner.current = null;
-    setBusy(false);
+    setBusyLabel('');
     setConfirmation(null);
     rememberPending(null, sendScope);
     holdSubmitting.current = true;
-    setHoldBusy(true);
+    setHoldBusyLabel('Sending Hold…');
     setError('');
     const sentAtMs = Date.now();
     const knownCommandIds = commandMonitors.map((m) => m.commandId);
     setHoldReceipt({ clusterId: cluster.cluster_id, commandId: null, sentAtMs, knownCommandIds });
     try {
-      const receipt = await submitCommandWithLifecycleFeedback(pendingHold.current.command, commandLifecycleCallbacks);
+      const receipt = await submitCommandWithLifecycleFeedback(pendingHold.current.command, {
+        ...commandLifecycleCallbacks,
+        onReceiptChecking: () => setHoldBusyLabel('Checking receipt…'),
+      });
       if (scope.current === sendScope) {
         setHoldReceipt({ clusterId: cluster.cluster_id, commandId: receipt.command_id, sentAtMs, knownCommandIds });
         pendingHold.current = null;
@@ -397,7 +404,7 @@ export default function SwarmOperations() {
       setError(typeof detail === 'string' ? detail : detail?.message || 'Hold unconfirmed. Check aircraft status and retry.');
     } finally {
       holdSubmitting.current = false;
-      setHoldBusy(false);
+      setHoldBusyLabel('');
     }
   };
   const contextKey = `${selection.id}:${preview?.revision}`;
@@ -414,7 +421,7 @@ export default function SwarmOperations() {
   const readyToStart = !checkReceipt && startReadiness.ready;
   const StartStatusIcon = readyToStart ? FaCheckCircle
     : !checkReceipt && firstFinding?.status === 'blocked' ? FaStopCircle : FaRegClock;
-  const startStatus = checkReceipt ? 'Check command receipt'
+  const startStatus = checkReceipt ? (busy ? 'Start request pending' : 'Check command receipt')
     : startReadiness.ready ? 'Ready to start'
     : firstFinding?.status === 'blocked' ? 'Start blocked'
     : firstFinding?.status === 'waiting' ? 'Start waiting'
@@ -463,8 +470,8 @@ export default function SwarmOperations() {
           disabled={busy || !canCommand} onClick={() => review('takeoff')}><FaArrowUp aria-hidden="true" /> Takeoff</button>}
         <button type="button" className="operator-button operator-button--ghost"
           disabled={busy || (!canCommand && !pendingStart)} onClick={() => review('start')}><FaPlay aria-hidden="true" /> {pendingStart ? (pendingStart.needsReview ? 'Review Start' : 'Check Start command') : 'Start Swarm'}</button>
-        <button type="button" className="operator-button operator-button--ghost" disabled={holdBusy || !cluster}
-          title="Hold the entire displayed cluster, regardless of To" onClick={holdSwarm}><FaPause aria-hidden="true" /> {holdBusy ? 'Sending Hold…' : 'Hold all'}</button>
+        <button type="button" className="operator-button operator-button--ghost" disabled={Boolean(holdBusyLabel) || !cluster}
+          title="Hold the entire displayed cluster, regardless of To" onClick={holdSwarm}><FaPause aria-hidden="true" /> {holdBusyLabel || 'Hold all'}</button>
         <SequentialReturnControl targetIds={commandScope.ids} targetNames={commandScope.ids.map(id => memberLabel(members.find(m => m.hw_id === id) || { hw_id: id }))}
           compact contextKey={contextKey} buttonLabel="Sequential RTL" disabled={!canCommand}
           toolbarTarget={advanced ? sequentialToolbar : null}
@@ -512,7 +519,7 @@ export default function SwarmOperations() {
         <div ref={setSequentialToolbar} />
       </div>}
       {!cluster && preview && <p role="status">{clusters.length ? 'Select a saved formation.' : <a href="/swarm-design?tab=formation">Create a formation</a>}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && !confirmation && <p role="alert">{error}</p>}
       {choosingRecipients && <CommandAircraftPicker selectedIds={commandScope.ids} configuredIds={ids} aircraft={pickerAircraft}
         preset={{ label: 'Cluster', ariaLabel: 'Use entire cluster', ids, Icon: FaLayerGroup, title: 'Use the entire displayed formation' }}
         showAllConfigured={false} help="To applies to Takeoff, Start, Swarm Return, Sequential RTL and individual actions. Hold all stops the whole formation."
@@ -526,11 +533,11 @@ export default function SwarmOperations() {
       <ConfirmDialog appearance="console" open={Boolean(confirmation) && confirmation.action !== 'takeoff'} title={confirmation ? LABELS[confirmation.action] : 'Confirm'}
         confirmDisabled={confirmation?.action === 'start' && (!pendingStart || pendingStart.needsReview) && !startReadiness.ready && !canAcceptStartAdvisories}
         confirmLabel={confirmation?.action === 'start' && pendingStart && !pendingStart.needsReview ? 'Check command' : confirmation ? `Confirm ${LABELS[confirmation.action]}` : 'Confirm'} busy={busy}
-        allowDismissWhileBusy
+        busyLabel={busyLabel} allowDismissWhileBusy
         cancelLabel={busy ? 'Close' : 'Cancel'}
         onCancel={() => {
           busyOwner.current = null;
-          setBusy(false);
+          setBusyLabel('');
           setConfirmation(null);
         }} onConfirm={send}
         message={confirmation ? <div className="swarm-ops__confirmation">

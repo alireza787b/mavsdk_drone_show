@@ -8,6 +8,8 @@ import { getTargetSelectionStorageScope } from '../features/fleet-overview/targe
 import { getBackendURL } from '../config/apiConfig';
 import { DRONE_ACTION_TYPES } from '../constants/droneConstants';
 import { FleetAlertsProvider } from '../features/fleet-overview/FleetAlertsContext';
+import FleetAlertsPanel from '../features/fleet-overview/FleetAlertsPanel';
+import FleetObservationMonitor from '../features/fleet-overview/FleetObservationMonitor';
 import { buildActionStorageKey } from '../features/fleet-overview/ActionReview';
 
 jest.mock('../features/fleet-overview/useFleetResources', () => ({ __esModule: true, default: jest.fn() }));
@@ -64,6 +66,44 @@ beforeEach(() => {
 });
 
 describe('Overview explicit aircraft workflow', () => {
+  test('brief link loss stays quiet and sustained source details stay inside the shell alerts dialog', () => {
+    const shell = () => <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <FleetAlertsProvider><FleetObservationMonitor /><FleetAlertsPanel /><Overview runtimeMode="sitl" /></FleetAlertsProvider>
+    </MemoryRouter>;
+    const start = Date.now();
+    const snapshot = resources([]);
+    useFleetResources.mockReturnValue({ ...snapshot, nowMs: start });
+    const view = render(shell());
+    const update = (ms, telemetryError, configError = false) => {
+      useFleetResources.mockReturnValue({ ...snapshot, nowMs: start + ms,
+        telemetry: { ...snapshot.telemetry, error: telemetryError },
+        config: { ...snapshot.config, error: configError, consecutiveFailures: configError ? 2 : 0 } });
+      view.rerender(shell());
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    };
+    const alerts = screen.getByRole('button', { name: 'Alerts' });
+    update(100, true);
+    update(2100, false);
+    expect(alerts).toHaveAccessibleName('Alerts');
+    update(2200, true);
+    update(5300, true);
+    expect(alerts).toHaveAccessibleName('Alerts 1');
+    expect(screen.queryByText(/Telemetry source unavailable/)).not.toBeInTheDocument();
+    alerts.focus();
+    fireEvent.click(alerts);
+    expect(alerts).toHaveAttribute('aria-expanded', 'true');
+    const dialog = screen.getByRole('dialog', { name: 'Fleet alerts' });
+    expect(within(dialog).getByText('Telemetry source unavailable')).toBeVisible();
+    update(5400, false, true);
+    expect(within(dialog).getByText('Telemetry source recovering')).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close fleet alerts' }));
+    update(8500, false, true);
+    expect(alerts).toHaveFocus();
+    expect(alerts).toHaveAccessibleName('Alerts 1');
+    fireEvent.click(alerts);
+    expect(within(screen.getByRole('dialog')).getByText(/Aircraft configuration could not refresh/)).toBeVisible();
+  });
+
   test('card checkbox shares To without inspecting or dispatching, and locks during a flight review', () => {
     render(tree());
     const box=screen.getByRole('checkbox',{name:'Include Aircraft 1 (H1)'});
@@ -164,7 +204,7 @@ describe('Overview explicit aircraft workflow', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     useFleetResources.mockReturnValue({ ...snapshot, nowMs: NOW + 68000, telemetry: { ...snapshot.telemetry, error: new Error('network') } });
     view.rerender(tree());
-    expect(screen.getByRole('alert')).toHaveTextContent('measurements are aging');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     selected(1);
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 command aircraft outside this view' }));
     expect(recipient('1')).toBeInTheDocument();

@@ -709,7 +709,7 @@ Current operator rules:
 - use GCS Runtime for host-local GCS behavior only
 - use Mission Config for saved aircraft definitions and the formation editor for formation data. On fresh installations these use station storage. Use Enrollment to pair an actual device.
 - do not treat GCS Runtime as the place to edit raw GitHub secrets
-- **Update GCS** applies the reviewed revision to the checkout it inspected.
+- **Update GCS** checks the configured remote, then applies the reviewed revision to the checkout it inspected. It is also available when the last cached tracking reference matches the installed code; the server checks again before deciding whether an update is needed.
   If the local checkout changes before the update starts, review it again.
   Use the manual update path for launcher, frontend, tooling, or dependency changes.
 
