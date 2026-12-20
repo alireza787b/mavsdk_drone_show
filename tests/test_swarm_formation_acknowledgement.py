@@ -36,7 +36,7 @@ def test_leader_does_not_require_a_follower_controller():
 
 
 @pytest.mark.asyncio
-async def test_tracker_retains_applied_revision_without_mutating_start_snapshot():
+async def test_tracker_uses_native_live_apply_ack_without_mutating_start_snapshot():
     from command_tracker import CommandTracker
     from src.smart_swarm_contract import SmartSwarmSession, SwarmRuntimeReport, normalize_topology
     initial = topology_revision(MEMBERS)
@@ -55,3 +55,9 @@ async def test_tracker_retains_applied_revision_without_mutating_start_snapshot(
     status = await tracker.get_status(command)
     assert status['swarm_runtime']['nodes']['2']['applied_revision'] == changed
     assert status['params']['smart_swarm']['revision'] == initial
+    evidence = (await tracker.swarm_node_evidence(['2'], changed))['2']
+    assert evidence['command_id'] == command
+    assert evidence['report']['phase'] == 'tracking'
+    assert not evidence['stale']
+    await tracker.cancel_command(command)
+    assert (await tracker.swarm_node_evidence(['2'], changed))['2']['stale']

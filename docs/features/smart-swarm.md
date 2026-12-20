@@ -278,7 +278,10 @@ unreachable, **Apply anyway** explicitly accepts that reachable aircraft may
 change first and others may adopt the plan on reconnect. This is not simultaneous
 dispatch or collision avoidance. The readback strip separates **Applied** (effective
 controller configuration), **Pending**, **Unreachable**, and **Next start** (no active
-swarm). Applied does not mean the aircraft has arrived at its new formation position.
+swarm). Operate uses the latest same-command report and its acknowledged effective
+revision after a live Apply; the original Start snapshot remains unchanged. A
+received revision alone does not confirm adoption. Applied does not mean the
+aircraft has arrived at its new formation position.
 Editing never resumes a Hold, pilot takeover, Swarm Return or Sequential RTL.
 An unresolved active update must be resolved or the swarm stopped before another
 update. Revision conflicts preserve the local draft for review rather than overwriting

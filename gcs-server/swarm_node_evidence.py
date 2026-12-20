@@ -15,7 +15,10 @@ def swarm_node_evidence(commands, hw_ids, revision, now_ms):
         report = (command.params.get('_swarm_runtime', {}).get(hw) if command and command.mission_type == 2 else None)
         # A new recovery/failed intent cannot be proof the previous controller
         # stopped. Unknown ownership is explicit until native evidence returns.
-        stale = not report or snapshot.get('revision') != revision or not 0 <= now_ms - report.get('received_at_ms', 0) <= 15000
+        # Live Apply leaves the start snapshot immutable; a received revision alone proves no installation.
+        effective = (report or {}).get('applied_revision') or snapshot.get('revision')
+        stale = (not report or report.get('revision') != revision or effective != revision
+                 or not 0 <= now_ms - report.get('received_at_ms', 0) <= 15000)
         result[hw] = {'command_id': command.command_id if command else None,
                       'has_session': hw in known, 'report': report, 'stale': stale}
     return result
