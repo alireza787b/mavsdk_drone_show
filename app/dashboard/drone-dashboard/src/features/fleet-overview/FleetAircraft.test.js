@@ -258,6 +258,21 @@ test('missing battery and an observed state 0 remain distinct from a PX4 denial 
   expect(within(screen.getByRole('region', { name: 'PX4 arming report' })).getByText('PX4 report unavailable')).toBeInTheDocument();
 });
 
+test('a known common elevation keeps its datum on the tile, keyboard description and touch inspector', () => {
+  const item = aircraft({ altitude_report: {
+    display_m: 5, source: 'relative_home', label: 'REL',
+    sources: { absolute_msl: { valid: true, value_m: 1283.2, fresh: false, age_ms: 4500 } },
+  } });
+  const view = tile(item);
+  expect(screen.getByLabelText('Altitude: 1283.2 m AMSL, Last known')).toHaveTextContent('1283 m AMSL');
+  expect(screen.getByRole('button', { name: 'Inspect Scout · H7' }))
+    .toHaveAccessibleDescription(/1283\.2 m AMSL.*Last known/);
+  view.unmount();
+  render(<MemoryRouter><AircraftInspector item={item} onClose={jest.fn()} /></MemoryRouter>);
+  expect(screen.getByText('Altitude', { selector: 'dt' }).nextElementSibling)
+    .toHaveTextContent(/1283\.2 m AMSL · last known.*above mean sea level/);
+});
+
 test('a home-only observation is unavailable in the common elevation instrument', () => {
   tile(aircraft({ altitude_report: { display_m: 5, source: 'relative_home', label: 'REL' } }));
   expect(screen.getByLabelText('Altitude: Unknown')).toBeInTheDocument();

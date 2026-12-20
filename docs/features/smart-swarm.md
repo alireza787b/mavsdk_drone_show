@@ -311,10 +311,14 @@ MDS tries a direct approach first. When a rotated formation would take a
 follower too close to a waiting aircraft, MDS can use short straight legs
 around the leader’s launch spot in either direction. Each leg ends in Hold.
 Keep the entire approach area clear, including the space around the leader.
-MDS checks reported aircraft positions. It cannot detect trees, terrain or
-other obstacles. A blocked route or a move that would exceed the available
-time stops the approach. Once each aircraft is settled above its own spot,
-PX4 Land descends at that spot.
+MDS checks observed aircraft outside the formation, including parked aircraft,
+and requires current observations for aircraft with tracked flight commands.
+An unavailable roster placeholder without native evidence or active flight
+work is excluded from these checks. If a reviewed aircraft loses its observation, it
+must recover within the source freshness limits for the approach to continue. MDS cannot
+detect trees, terrain or other obstacles. A blocked route or a move that would
+exceed the available time stops the approach. Once each aircraft is settled
+above its own spot, PX4 Land descends at that spot.
 The progress strip shows **Returning → Approaching → Landing** and counts
 verified ground and disarm reports at the original spots. Returning shows the
 current issued leg and total from the operation receipt, not an estimated

@@ -107,6 +107,8 @@ def make_service(tmp_path, monkeypatch, *, transfer=False):
     def freshen():
         now = int(time.time() * 1000)
         for hw, row in rows.items():
+            if row.get("telemetry_available") is False:
+                continue
             row.update(
                 global_position_timestamp_ms=now,
                 heartbeat_timestamp_ms=now,
@@ -212,6 +214,172 @@ async def test_exact_pads_and_receipts(tmp_path, monkeypatch, transfer):
     assert (await service.start(req))["return_id"] == job["return_id"]
     restored = SwarmReturnService(service.deps)
     assert restored.lookup("attempt")["state"] == "completed" and restored.task is None
+
+
+def unused_slot():
+    return dict(
+        telemetry_available=False,
+        update_time=None,
+        timestamp=int(time.time() * 1000),
+        global_position_timestamp_ms=0,
+        heartbeat_timestamp_ms=0,
+        global_position_valid=None,
+        is_armed=False,
+        position_lat=0.0,
+        position_long=0.0,
+    )
+
+
+@pytest.fixture
+async def pair_with_unused_slots(tmp_path, monkeypatch):
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    ids.remove("3")
+    assignments = service.deps.load_swarm()
+    assignments[2].update(follow="0")
+    active = service.deps.get_command_tracker().get_active_commands.return_value[0]
+    for report in active["swarm_runtime"]["nodes"].values():
+        report["revision"] = topology_revision(assignments)
+    roster = [*ids, "3", "4", "5"]
+    service.deps.load_config = lambda: [dict(hw_id=hw) for hw in roster]
+    rows.update({hw: unused_slot() for hw in roster[2:]})
+
+    async def publish_observations():
+        while True:
+            freshen()
+            await asyncio.sleep(0.002)
+
+    publisher = asyncio.create_task(publish_observations())
+    try:
+        yield service, calls, rows, ids
+    finally:
+        publisher.cancel()
+        await asyncio.gather(publisher, return_exceptions=True)
+
+
+def parked_aircraft(rows, *, near=False, moving=False):
+    return {
+        **rows["1"],
+        "telemetry_available": True,
+        "is_armed": False,
+        "landed_state": 1,
+        "position_lat": rows["1"]["position_lat"] + (0 if near else 0.001),
+        "velocity_east": 1 if moving else 0,
+    }
+
+
+@pytest.mark.asyncio
+async def test_unused_roster_slots_do_not_block_return(pair_with_unused_slots):
+    service, calls, _, ids = pair_with_unused_slots
+    req = await request(service, ids)
+    job = await service.start(req)
+    await asyncio.wait_for(service.task, 1)
+    final = service.get(job["return_id"])
+    assert final["state"] == "completed", final
+    assert final["landed_hw_ids"] == ["1", "2"]
+    assert [(c.mission_type, c.target_drone_ids) for c in calls] == [(102, ids), (112, ids), (101, ids)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("outside", "message"),
+    [
+        ("parked", "insufficient horizontal separation"),
+        ("moving", "H3 · outside aircraft moving"),
+        ("active", "H3 · flight data stale"),
+        ("armed_history", "H3 · flight data stale"),
+        ("position_history", "H3 · flight data stale"),
+    ],
+)
+async def test_relevant_outside_aircraft_still_block_preview(pair_with_unused_slots, outside, message):
+    service, calls, rows, ids = pair_with_unused_slots
+    if outside in {"parked", "moving"}:
+        rows["3"] = parked_aircraft(rows, near=outside == "parked", moving=outside == "moving")
+    elif outside == "active":
+        active = service.deps.get_command_tracker().get_active_commands.return_value
+        active.append(dict(mission_type=10, target_drones=["3"]))
+    elif outside == "armed_history":
+        rows["3"]["is_armed"] = True
+    else:
+        rows["3"]["global_position_timestamp_ms"] = 1
+    service.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC = 0.25
+    with pytest.raises(HTTPException, match=message):
+        await service.preview(ids)
+    assert not calls
+
+
+@pytest.mark.asyncio
+async def test_pending_omitted_follower_blocks_return_without_a_sample(pair_with_unused_slots):
+    service, calls, _, ids = pair_with_unused_slots
+    active = service.deps.get_command_tracker().get_active_commands.return_value
+    assignments = [
+        {**member, "follow": "1"} if member["hw_id"] == "3" else member
+        for member in service.deps.load_swarm()
+    ]
+    active.append(dict(
+        command_id="pending-follower",
+        mission_type=2,
+        target_drones=["3"],
+        params=dict(smart_swarm=dict(assignments=assignments)),
+    ))
+    with pytest.raises(HTTPException, match="Include active followers in To"):
+        await asyncio.wait_for(service.preview(ids), 0.3)
+    assert not calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", [False, True])
+async def test_reviewed_outside_aircraft_waits_for_observation_at_start(pair_with_unused_slots, missing):
+    service, calls, rows, ids = pair_with_unused_slots
+    saved = rows["3"] = parked_aircraft(rows)
+    req = await request(service, ids)
+    if missing:
+        del rows["3"]
+    else:
+        rows["3"] = unused_slot()
+    pending = asyncio.create_task(service.start(req))
+    await asyncio.sleep(0.02)
+    waiting = not pending.done() and not calls
+    rows["3"] = saved
+    job = await asyncio.wait_for(pending, 0.3)
+    await asyncio.wait_for(service.task, 1)
+    assert waiting and service.get(job["return_id"])["state"] == "completed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["placeholder", "missing", "new_observation", "new_takeoff", "movement"])
+async def test_execution_rechecks_outside_aircraft(pair_with_unused_slots, monkeypatch, change):
+    service, calls, rows, ids = pair_with_unused_slots
+    if change in {"placeholder", "missing", "movement"}:
+        rows["3"] = parked_aircraft(rows)
+    req = await request(service, ids)
+    original = module.submit_tracked_command
+    monkeypatch.setattr(service, "_fallback", AsyncMock())
+    service.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC = 0.25
+
+    async def dispatch(deps, command):
+        result = await original(deps, command)
+        if command.mission_type == 102:
+            if change == "placeholder":
+                rows["3"] = unused_slot()
+            elif change == "missing":
+                del rows["3"]
+            elif change == "new_observation":
+                rows["3"] = parked_aircraft(rows)
+            elif change == "new_takeoff":
+                active = deps.get_command_tracker().get_active_commands.return_value
+                active.append(dict(mission_type=10, target_drones=["3"]))
+            else:
+                rows["3"]["position_lat"] += 0.001
+        return result
+
+    monkeypatch.setattr(module, "submit_tracked_command", dispatch)
+    job = await service.start(req)
+    await asyncio.wait_for(service.task, 1)
+    final = service.get(job["return_id"])
+    assert final["state"] == "stopped"
+    expected = "H3 · flight data stale" if change in {"placeholder", "missing"} else "Nearby aircraft changed"
+    assert expected in final["message"]
+    assert [(c.mission_type, c.target_drone_ids) for c in calls] == [(102, ids)]
 
 
 @pytest.mark.asyncio

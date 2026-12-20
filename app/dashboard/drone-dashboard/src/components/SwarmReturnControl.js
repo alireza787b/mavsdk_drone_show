@@ -3,7 +3,7 @@ import PropTypes from 'prop-types';
 import { FaArrowDown, FaArrowRight, FaCheck, FaLocationArrow, FaMapMarkerAlt, FaPlane } from 'react-icons/fa';
 import { ConfirmDialog } from './ui/OperatorPrimitives';
 import { createCommandIdempotencyKey } from '../services/droneApiService';
-import { fetchGcsResource, postGcsResource } from '../services/gcsApiService';
+import { COMMAND_SUBMIT_TIMEOUT_MS, fetchGcsResource, postGcsResource } from '../services/gcsApiService';
 import { memberLabel } from '../utilities/swarmOperationModel';
 import { OBSERVATION_LOSS_GRACE_MS } from '../hooks/useBriefLossGrace';
 
@@ -267,7 +267,8 @@ export default function SwarmReturnControl({
     setReview(target);
     try {
       const { data } = await postGcsResource(`${ROUTE}/preview`, { target_drone_ids: target.targetIds },
-        { signal: controller.signal, timeout: TIMEOUT });
+        // The server can wait through its observation grace before resolving the preview.
+        { signal: controller.signal, timeout: COMMAND_SUBMIT_TIMEOUT_MS });
       if (controller.signal.aborted) return;
       if (!data?.plan_id || data.cluster_id !== target.clusterId || data.revision !== target.revision
         || data.destination !== 'original_launch_spots' || !sameIds(data.target_drone_ids, target.targetIds)

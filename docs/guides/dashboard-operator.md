@@ -35,7 +35,9 @@ airframe footprint, heading or proof that motors stopped. Phase, named flight
 mode and ground readiness sit together beside it. One fixed strip below shows
 GNSS fix, altitude/datum, transport and battery in that order, in Board and List.
 The GNSS slot shows **Unknown** until a receiver observation is available. A previous report
-can be marked last known. Open the aircraft to inspect the altitude reference.
+can be marked last known. The altitude reading keeps its unit and datum visible,
+with the datum on a second line when space is tight. **AMSL** (legacy **MSL**)
+is elevation above mean sea level. Open the aircraft for the full reading.
 REL is the height above that aircraft’s current PX4 home. Aircraft can have
 different homes even when they take off from the same field.
 
@@ -47,7 +49,7 @@ The battery outline fills to PX4's reported percentage, shown inside; a bolt
 means current, fault-free charging evidence. Unknown charge is a dash, not an
 empty battery or a voltage-based estimate. Hover the instruments for voltage,
 SSID and reported signal. Keyboard focus announces phase, readiness, the first
-issue, battery and link; Enter opens full details. Focus never puts a tooltip
+issue, altitude, battery and link. Enter opens full details. Focus never puts a tooltip
 over aircraft warnings. Tap the card for details on touch devices. Cached
 measurements have a dotted underline and the shared stale/link marker; their
 hints and inspection retain explicit last-known provenance.
@@ -62,7 +64,7 @@ link show their single known transport or **Multiple links** rather than guessin
 which is in use. Missing evidence stays **Unknown**; stale transport is marked
 **last known**. This is not proof of Internet latency or the VPN's route.
 Unavailable card measurements use a dash, never an invented zero. Altitude
-precision adapts to scale; its datum and full reading remain in the hint.
+precision adapts to scale. The hint and inspector retain one decimal place.
 Small badges on the schematic distinguish initialization, stale/missing link
 evidence and ground readiness. A severity-prioritized alert marker shows the
 condition count; clicking it opens the same aircraft inspector with the full

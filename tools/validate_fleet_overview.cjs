@@ -59,7 +59,8 @@ async function run() {
           presence: { heartbeat_received_at_gcs_ms: Date.now() - (stale || !allLive && i === count - 1 && count > 1 ? 80000 : 1000) },
           is_armed: false, landed_state: 1, gps_fix_type: 4, satellites_visible: 17, global_position_valid: true,
           flight_mode: 50593792, readiness_status: i===3?'unknown':'ready', is_ready_to_arm: i!==3, preflight_blockers: [],
-          position_lat: 35.7 + i * .00003, position_long: 51.4 + i * .00002, position_alt: 1200,
+          position_lat: 35.7 + i * .00003, position_long: 51.4 + i * .00002, position_alt: 1283.2,
+          altitude_report: { sources: { absolute_msl: { valid: true, fresh: true, value_m: 1283.2, age_ms: 0, timestamp_ms: Date.now() } } },
           battery_remaining_percent: i===3?0:i===4?100:i===5?null:i === count - 1 ? 26 : 83, battery_voltage: 15.8,
           battery_charge_state: i===3?3:i===4?7:i === count - 1 && count > 1 ? 2 : 1,
           heartbeat_network_info: i % 3 === 1
@@ -208,6 +209,14 @@ async function run() {
       }
       const first = page.getByRole('button', { name: /^Inspect AIRCRAFT-01/ });
       const firstCard = page.locator('.fleet-aircraft').first();
+      const assertAltitudeFits = async () => {
+        await page.evaluate(() => document.fonts.ready);
+        const altitude = firstCard.locator('.fleet-aircraft__metric--altitude .fleet-aircraft__value');
+        assert.match(await altitude.textContent(), /^1283\s+m AMSL$/);
+        assert(await altitude.evaluate(node => node.scrollWidth <= node.clientWidth
+          && node.scrollHeight <= node.clientHeight), 'Altitude value, unit and datum must fit without clipping');
+      };
+      await assertAltitudeFits();
       if (!stale) {
         assert.equal(await firstCard.locator('.fleet-wifi-gauge').getAttribute('data-level'),'3');
         assert.equal(await firstCard.locator('.fleet-battery-gauge').getAttribute('data-charge'),count===1?'26':'83');
@@ -277,6 +286,7 @@ async function run() {
       }
       await page.getByRole('button', { name: 'List', exact: true }).click();
       await page.locator('.fleet-board--list').waitFor();
+      await assertAltitudeFits();
       assert(await page.locator('.fleet-board--list .fleet-aircraft').evaluateAll(cards=>cards.every(card=>{
         const rail=card.querySelector('.fleet-aircraft__instruments');
         const box=card.getBoundingClientRect();

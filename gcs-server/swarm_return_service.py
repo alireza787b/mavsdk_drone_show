@@ -33,6 +33,7 @@ from swarm_return_plan import (
     position,
     require_observations,
     require_spacing,
+    return_observations,
     transfer_paths,
     translated,
 )
@@ -175,10 +176,13 @@ class SwarmReturnService:
                 raise ValueError("Choose valid aircraft in To")
             deadline = math.inf
             while True:
-                if review_id is not None and review_id not in self.reviews:
+                reviewed = self.reviews.get(review_id)
+                if review_id is not None and reviewed is None:
                     raise ValueError("Return review expired. Review the current aircraft again.")
                 try:
-                    return await build_plan(self.deps, ids)
+                    return await build_plan(
+                        self.deps, ids, reviewed_outside=reviewed[1]["outside"] if reviewed else ()
+                    )
                 except ObservationGap as gap:
                     deadline = await wait_for_observation(gap, deadline)
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
@@ -279,10 +283,11 @@ class SwarmReturnService:
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
 
-    def _read(self, job, plan, *, command=None, points=None, attitude_hw=None):
-        rows = fleet_snapshot(self.deps)
+    async def _read(self, job, plan, *, command=None, points=None, attitude_hw=None):
         ids = plan["target_drone_ids"]
-        gaps = observation_gaps(rows, ids, self.params, attitude_hw=attitude_hw)
+        commands = await self.deps.get_command_tracker().get_active_commands()
+        rows = return_observations(self.deps, ids, commands, reviewed_outside=plan["outside"])
+        gaps = observation_gaps(rows, self.params, attitude_hw=attitude_hw)
         outside = other_aircraft(rows, ids, plan["origin"], self.params, gaps)
         if rows.keys() - set(ids) != plan["outside"].keys() or any(
             math.dist(point, plan["outside"][hw]) > plan["radius_m"] for hw, point in outside.items()
@@ -335,7 +340,7 @@ class SwarmReturnService:
         deadline = math.inf
         while True:
             try:
-                return self._read(job, plan)
+                return await self._read(job, plan)
             except ObservationGap as gap:
                 deadline = await wait_for_observation(gap, deadline)
 
@@ -346,7 +351,7 @@ class SwarmReturnService:
         gap_deadline = math.inf
         while time.monotonic() < deadline:
             try:
-                rows, points = self._read(
+                rows, points = await self._read(
                     job, plan, attitude_hw=plan["attitude_hw"] if expected is None else None
                 )
             except ObservationGap as gap:
@@ -466,7 +471,7 @@ class SwarmReturnService:
                         return
             else:
                 try:
-                    rows, _ = self._read(job, plan, command=command, points=points)
+                    rows, _ = await self._read(job, plan, command=command, points=points)
                 except ObservationGap as gap:
                     gap_deadline = await wait_for_observation(gap, min(deadline, gap_deadline))
                     continue

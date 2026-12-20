@@ -95,7 +95,7 @@
 .fleet-cluster-heading small { font:.75rem var(--font-family-mono); color:var(--color-text-secondary); }
 /* One comparison rail: GNSS, altitude/datum, transport, battery. Same order at
    every density; no metric competes with the aircraft/status anchor. */
-.fleet-aircraft__instruments { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.12fr) 22px 46px; grid-template-areas:"gnss altitude link battery"; gap:.4rem; width:100%; align-items:center; min-height:26px; }
+.fleet-aircraft__instruments { display:grid; grid-template-columns:minmax(0,1fr) minmax(min-content,1.3fr) 22px 46px; grid-template-areas:"gnss altitude link battery"; gap:.3rem; width:100%; align-items:center; min-height:26px; }
 .fleet-aircraft__metric--battery { grid-area:battery; }
 .fleet-aircraft__metric--altitude { grid-area:altitude; }
 .fleet-aircraft__metric--gnss { grid-area:gnss; }
@@ -118,6 +118,7 @@
 .fleet-aircraft__metric small { color:var(--color-text-secondary); font-size:.64rem; display:flex; align-items:center; gap:.3rem; }
 .fleet-aircraft__metric > span { display:flex; align-items:center; gap:.25rem; min-width:0; }
 .fleet-aircraft__value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fleet-aircraft__metric--altitude .fleet-aircraft__value { overflow:visible; white-space:normal; line-height:1.12; }
 .fleet-aircraft__metric[data-stale=true],.fleet-aircraft__mode[data-stale=true] { text-decoration:underline dotted; text-underline-offset:3px; }
 .fleet-aircraft__metric svg { flex-shrink:0; width:.85rem; height:.85rem; }
 .fleet-aircraft__metric .fleet-wifi-gauge { width:22px; height:20px; overflow:visible; }

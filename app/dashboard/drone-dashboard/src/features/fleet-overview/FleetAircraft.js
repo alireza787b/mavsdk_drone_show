@@ -88,7 +88,7 @@ function altitudeSourceText(sample, label = '') {
 function compactAltitude(altitude) {
   if (altitude.value == null) return '—';
   const value = Number(altitude.value);
-  return `${Math.abs(value) >= 100 ? Math.round(value) : Number(value.toFixed(1))} m ${altitude.label}`;
+  return `${Math.abs(value) >= 100 ? Math.round(value) : Number(value.toFixed(1))}\u00a0m ${altitude.label}`;
 }
 
 function heartbeatText(availability) {
@@ -104,6 +104,8 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
   const issue = item.issues[0];
   const networkDetails = item.network.current ? ` · ${item.network.label}${item.network.percent !== null ? ` ${Math.round(item.network.percent)}%` : item.network.type === 'wifi' ? ' · signal unavailable' : ''}` : '';
   const linkText = `${heartbeatText(item.availability)}${networkDetails}`;
+  const altitudeHelp = item.altitude.value == null ? 'Altitude unavailable'
+    : `${altitudeText(item.altitude)}${item.altitude.stale ? ' · Last known' : ''} · ${altitudeReference(item.altitude)}`;
   const networkHelp = `${item.availability.label} heartbeat${networkDetails}${item.network.ssid ? ` · SSID ${item.network.ssid}${item.network.stale ? ' (last known)' : ''}` : ''}${item.network.interface ? ` · ${item.network.interface}` : ''}`;
   const batteryHelp = item.battery.available
     ? `${item.battery.text}${item.battery.stale ? ' · Last known' : ''} · ${item.battery.label}`
@@ -133,8 +135,7 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
       <span className="fleet-aircraft__instruments">
         <Metric kind="gnss" label="GNSS" value={`${item.gps.label} · ${item.gps.satellites ?? '—'} sats`}
           displayValue={item.gps.label} stale={item.gps.stale} />
-        <Metric kind="altitude" label="Altitude" value={altitudeText(item.altitude)} displayValue={compactAltitude(item.altitude)} stale={item.altitude.stale}
-          help={item.altitude.value != null ? `${altitudeText(item.altitude)} · ${altitudeReference(item.altitude)}${item.altitude.stale ? ' · Last known' : ''}` : 'Altitude unavailable'} />
+        <Metric kind="altitude" label="Altitude" value={altitudeText(item.altitude)} displayValue={compactAltitude(item.altitude)} stale={item.altitude.stale} help={altitudeHelp} />
         <Metric kind="link" label="Link" value={linkText} displayValue={null} help={networkHelp}
           icon={item.availability.label === 'Fresh' ? NETWORK_ICONS[item.network.type] || FaBroadcastTower : item.availability.stale ? FaRegClock : item.availability.label === 'Offline' ? FaUnlink : FaQuestionCircle}
           tone={item.linkAttention === 'pending' ? 'muted' : item.availability.label === 'Fresh' ? '' : item.availability.tone}>
@@ -146,7 +147,7 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
       <span id={hintId} className="fleet-aircraft__focus-help fleet-visually-hidden">
         {item.flightState}. Flight mode: {item.flightMode.label}{item.flightMode.stale ? ', last known' : ''}.
         {` ${armingLabel}.`}
-        {issue ? ` ${issue.label}.` : ''} {item.battery.available ? `Battery: ${batteryHelp}` : batteryHelp}. Link: {networkHelp}.
+        {issue ? ` ${issue.label}.` : ''} {altitudeHelp} {item.battery.available ? `Battery: ${batteryHelp}` : batteryHelp}. Link: {networkHelp}.
       </span>
     </button>
   </article>;
@@ -189,7 +190,8 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore, ref
         <dt>Telemetry age</dt><dd>{item.runtime.telemetryAgeSec == null ? 'Never seen' : `${item.runtime.telemetryAgeSec}s ago`}</dd>
         <dt>Arming</dt><dd>{item.armed === null ? 'Unknown' : item.armed ? 'Armed' : 'Disarmed'}</dd>
         <dt>Battery</dt><dd>{item.battery.available ? item.battery.text : 'Battery unavailable'}{item.battery.stale ? ' · last known' : ''}</dd>
-        <dt>Altitude</dt><dd title={item.altitude.value != null ? altitudeReference(item.altitude) : undefined}>{altitudeText(item.altitude)}{item.altitude.stale ? ' · last known' : ''}</dd>
+        <dt>Altitude</dt><dd>{altitudeText(item.altitude)}{item.altitude.stale ? ' · last known' : ''}
+          {item.altitude.value != null && <div>{altitudeReference(item.altitude)}</div>}</dd>
         <dt>Own-home height (REL)</dt><dd title="Relative to this aircraft’s PX4 home, not ground clearance">{item.altitudeSources.relative_home?.reference_status === 'verified'
           ? altitudeSourceText(item.altitudeSources.relative_home, 'REL') : 'Reference unknown'}</dd>
         <dt>Local altitude (LCL)</dt><dd title="Relative to this aircraft’s PX4 local NED origin, not ground clearance">{altitudeSourceText(item.altitudeSources.local_ned, 'LCL')}</dd>

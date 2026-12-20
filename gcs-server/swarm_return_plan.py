@@ -11,6 +11,7 @@ import time
 from command_timeout_policy import estimate_command_tracking_timeout_ms
 from swarm_return_scope import omitted_followers
 
+from src.command_execution_contract import mission_is_recovery, mission_requires_launch_armability_probe
 from src.enums import Mission
 from src.smart_swarm_contract import resolve_clusters, topology_revision
 from src.swarm_return_guard import check_airborne, horizontal_offset, mode_name, speed
@@ -176,6 +177,44 @@ def fleet_snapshot(deps):
         return {str(k): dict(v) for k, v in deps.telemetry_data_all_drones.items()}
 
 
+def return_observations(deps, ids, commands, *, reviewed_outside=()):
+    """Keep selected aircraft, known obstacles and active flight targets in scope."""
+    rows = fleet_snapshot(deps)
+    required = set(ids).union(reviewed_outside)
+    for command in commands:
+        mission = command["mission_type"]
+        if (
+            mission in {Mission.SMART_SWARM.value, Mission.PRECISION_MOVE.value}
+            or mission_requires_launch_armability_probe(mission)
+            or mission_is_recovery(mission)
+        ):
+            required.update(command["target_drones"])
+    # The poller sets a receipt timestamp and is_armed=False before any native sample.
+    native_fields = (
+        "update_time",
+        "global_position_timestamp_ms",
+        "local_position_timestamp_ms",
+        "gps_raw_timestamp_ms",
+        "baro_timestamp_ms",
+        "attitude_timestamp_ms",
+        "heartbeat_timestamp_ms",
+        "landed_state_timestamp_ms",
+        "landed_state",
+        "launch_reference",
+    )
+    required.update(
+        hw
+        for hw, row in rows.items()
+        if (
+            (row and row.get("telemetry_available") is not False)
+            or row.get("is_armed") is True
+            or row.get("global_position_valid") is True
+            or any(row.get(field) for field in native_fields)
+        )
+    )
+    return {hw: rows.get(hw, {}) for hw in required}
+
+
 class ObservationGap(ValueError):
     """Only a station observation gap can defer a decision. Never use stale positions."""
 
@@ -184,12 +223,11 @@ class ObservationGap(ValueError):
         self.deadline = time.monotonic() + remaining
 
 
-def observation_gaps(rows, ids, params, *, attitude_hw=None):
+def observation_gaps(rows, params, *, attitude_hw=None):
     """Age from the source clock, including the poller's unavailable placeholder."""
     now = time.time() * 1000
     gaps = {}
-    for hw in set(rows).union(ids):
-        row = rows.get(hw, {})
+    for hw, row in rows.items():
         unavailable = not row or row.get("telemetry_available") is False
         fields = ["global_position_timestamp_ms"]
         if hw == attitude_hw and not unavailable:
@@ -227,8 +265,6 @@ def require_spacing(points, clearance):
 
 
 def session_evidence(commands, ids, revision, members, rows):
-    if omitted_followers(commands, ids):
-        raise ValueError("Include active followers in To")
     sessions = {}
     for command in commands:
         targets = set(command["target_drones"]).intersection(ids)
@@ -324,7 +360,7 @@ def transit_legs(params, arrival, start, outside, allowance, budget):
     raise ValueError("Return corridor blocked or exceeds the bounded approach time budget")
 
 
-async def build_plan(deps, ids):
+async def build_plan(deps, ids, *, reviewed_outside=()):
     params = deps.Params
     assignments = deps.load_swarm() or []
     revision = topology_revision(assignments)
@@ -341,9 +377,11 @@ async def build_plan(deps, ids):
     ):
         raise ValueError("Choose a level formation with one leader and a single offset frame")
     commands = await deps.get_command_tracker().get_active_commands()
-    rows = fleet_snapshot(deps)
+    if omitted_followers(commands, ids):
+        raise ValueError("Include active followers in To")
+    rows = return_observations(deps, ids, commands, reviewed_outside=reviewed_outside)
     attitude_hw = leader if followers[0]["frame"] == "body" else None
-    gaps = observation_gaps(rows, ids, params, attitude_hw=attitude_hw)
+    gaps = observation_gaps(rows, params, attitude_hw=attitude_hw)
     moving_leader = any(
         c["mission_type"] == Mission.PRECISION_MOVE.value and leader in c["target_drones"] for c in commands
     )

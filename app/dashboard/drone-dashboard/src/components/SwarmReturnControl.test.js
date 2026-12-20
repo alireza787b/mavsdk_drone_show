@@ -4,7 +4,7 @@ import SwarmReturnControl from './SwarmReturnControl';
 import { fetchGcsResource, postGcsResource } from '../services/gcsApiService';
 
 jest.mock('../services/gcsApiService', () => ({
-  fetchGcsResource: jest.fn(), postGcsResource: jest.fn(),
+  fetchGcsResource: jest.fn(), postGcsResource: jest.fn(), COMMAND_SUBMIT_TIMEOUT_MS: 12000,
 }));
 
 const route = '/api/v1/swarm/runtime/swarm-return';
@@ -98,6 +98,24 @@ test.each([
   expect(await screen.findByRole('alert')).toHaveTextContent(reason);
   expect(screen.getByRole('button', { name: 'Start Swarm Return' })).toBeDisabled();
   expect(postGcsResource).toHaveBeenCalledTimes(1);
+});
+
+test('preview can finish the server observation grace before the browser times out', async () => {
+  jest.useFakeTimers();
+  try {
+    postGcsResource.mockImplementationOnce((path, payload, { timeout }) => new Promise((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error('preview request timed out')), timeout);
+      setTimeout(() => { clearTimeout(deadline); resolve({ data: plan }); }, 5500);
+    }));
+    render(<SwarmReturnControl {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
+    await act(async () => { jest.advanceTimersByTime(5100); });
+    expect(screen.getByRole('status')).toHaveTextContent('Checking original launch spots');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => { jest.advanceTimersByTime(400); });
+    expect(screen.getByRole('button', { name: 'Start Swarm Return' })).toBeEnabled();
+    expect(postGcsResource).toHaveBeenCalledTimes(1);
+  } finally { jest.useRealTimers(); }
 });
 
 test('a lost submit response is looked up after reload and never replayed', async () => {
