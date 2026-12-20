@@ -878,4 +878,4 @@ cat /var/lib/mds/init_state.json | jq
 
 ---
 
-**Version:** 5.5 | **Last Updated:** 2026-05-17
+**Version:** 6.0 | **Last reviewed:** 2026-12-20

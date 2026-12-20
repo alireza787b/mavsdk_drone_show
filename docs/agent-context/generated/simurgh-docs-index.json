@@ -3506,7 +3506,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "82ea368bc7078791b65fff8bfe066a1f95ffa554c2a7b6a634fdb1e8b3adc69b",
+      "content_hash": "6d19879d2b36beedb48d979db6dd3219e19482632e40b340c93a1a7fc0425d8a",
       "heading": "Related Documentation",
       "id": "mds.init_setup:044-01-related-documentation",
       "links": [],
@@ -3520,7 +3520,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "## Related Documentation\n\n- [CLI Reference](mds-init-cli-reference.md) - All command-line options\n- [Headless Automation](headless-automation.md) - Fleet provisioning\n- [Troubleshooting](mds-init-troubleshooting.md) - Common issues\n- [Service Architecture](raspberry-pi-services.md) - Systemd services\n\n---\n\n**Version:** 5.5 | **Last Updated:** 2026-05-17",
+      "text": "## Related Documentation\n\n- [CLI Reference](mds-init-cli-reference.md) - All command-line options\n- [Headless Automation](headless-automation.md) - Fleet provisioning\n- [Troubleshooting](mds-init-troubleshooting.md) - Common issues\n- [Service Architecture](raspberry-pi-services.md) - Systemd services\n\n---\n\n**Version:** 6.0 | **Last reviewed:** 2026-12-20",
       "title": "MDS init setup"
     },
     {
@@ -20551,7 +20551,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 50,
-      "content_hash": "42702e88675eadf2543b27b2e979608f4a1b029f68446df4cefe4e83d026a2f0",
+      "content_hash": "bd40a08bcc73822dee7b540290b6680505b434990c7a813038a51bfb7af04372",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",

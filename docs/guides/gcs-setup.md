@@ -883,4 +883,4 @@ GCS Server (192.0.2.1) ◄──NetBird VPN──► Drone 1 (192.0.2.2)
 
 ---
 
-**Last Updated:** March 2026 (Version 5.0)
+**Last reviewed:** December 20, 2026 · MDS 6.0
