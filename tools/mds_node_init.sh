@@ -120,7 +120,7 @@ MAVLINK_INPUT_TYPE="uart"
 MAVLINK_INPUT_PORT="14550"
 MAVLINK_MANAGEMENT_MODE="${MDS_MAVLINK_MANAGEMENT_MODE:-${MDS_DEFAULT_MAVLINK_MANAGEMENT_MODE:-local}}"
 MAVLINK_ANYWHERE_REPO_URL="${MDS_MAVLINK_ANYWHERE_REPO_URL:-${MDS_DEFAULT_MAVLINK_ANYWHERE_REPO_URL_HTTPS:-https://github.com/${MDS_DEFAULT_MAVLINK_ANYWHERE_REPO_SLUG:-alireza787b/mavlink-anywhere}.git}}"
-MAVLINK_ANYWHERE_REF="${MDS_MAVLINK_ANYWHERE_REF:-${MDS_DEFAULT_MAVLINK_ANYWHERE_REF:-v3.1.1}}"
+MAVLINK_ANYWHERE_REF="${MDS_MAVLINK_ANYWHERE_REF:-${MDS_DEFAULT_MAVLINK_ANYWHERE_REF:-v3.1.3}}"
 MAVLINK_ANYWHERE_INSTALL_DIR="${MDS_MAVLINK_ANYWHERE_INSTALL_DIR:-${MDS_DEFAULT_MAVLINK_ANYWHERE_INSTALL_DIR:-/opt/mavlink-anywhere}}"
 MAVLINK_ANYWHERE_DASHBOARD_LISTEN="${MDS_MAVLINK_ANYWHERE_DASHBOARD_LISTEN:-${MDS_DEFAULT_MAVLINK_ANYWHERE_DASHBOARD_LISTEN:-127.0.0.1:9070}}"
 MAVLINK_ANYWHERE_SKIP_DASHBOARD="${MDS_MAVLINK_ANYWHERE_SKIP_DASHBOARD:-false}"
@@ -159,7 +159,11 @@ enable_non_interactive_without_tty() {
 # =============================================================================
 
 show_help() {
-    printf 'MDS Companion Node Bootstrap Script v%s\n\n' "${MDS_VERSION}"
+    local version=""
+    if [[ "${MDS_VERSION}" != unknown ]]; then
+        version=" v${MDS_VERSION}"
+    fi
+    printf 'MDS Companion Node Bootstrap Script%s\n\n' "$version"
     cat << 'EOF'
 USAGE:
     sudo ./mds_node_init.sh [OPTIONS]
@@ -278,7 +282,7 @@ EXAMPLES:
     sudo ./mds_node_init.sh -d 1 -y --mavlink-uart /dev/ttyS0 --mavlink-endpoints "127.0.0.1:14540,127.0.0.1:14569"
 
     # Pin managed mavlink-anywhere to a specific release tag
-    sudo ./mds_node_init.sh -d 1 -y --mavlink-auto --mavlink-ref v3.1.1
+    sudo ./mds_node_init.sh -d 1 -y --mavlink-auto --mavlink-ref v3.1.3
 
     # Headless UDP-input mavlink configuration
     sudo ./mds_node_init.sh -d 1 -y --mavlink-input udp --mavlink-input-port 14550 --mavlink-endpoints "127.0.0.1:14540,127.0.0.1:14569,127.0.0.1:12550"

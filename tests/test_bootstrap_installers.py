@@ -276,6 +276,25 @@ EOF
     assert result.returncode == 0, result.stderr
 
 
+def test_node_bootstrap_help_displays_only_checkout_software_version(tmp_path):
+    standalone = tmp_path / NODE_INSTALLER.name
+    shutil.copyfile(NODE_INSTALLER, standalone)
+    version = (REPO_ROOT / "VERSION").read_text().strip()
+    heading = "MDS Companion Node Bootstrap Installer"
+    env = {**os.environ, "MDS_VERSION": "not-the-checkout-version"}
+
+    for path, expected in ((NODE_INSTALLER, f"{heading} (v{version})"), (standalone, heading)):
+        result = subprocess.run(
+            ["bash", str(path), "--help"],
+            env=env,
+            check=True,
+            text=True,
+            capture_output=True,
+            timeout=5,
+        )
+        assert result.stdout.splitlines()[0] == expected
+
+
 def test_gcs_bootstrap_wrapper_uses_local_deployment_profile_defaults_when_available():
     result = run_bash(
         f"""

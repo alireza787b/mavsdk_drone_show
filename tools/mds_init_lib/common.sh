@@ -26,7 +26,7 @@ fi
 if [[ -f "${MDS_REPO_ROOT}/VERSION" ]]; then
     readonly MDS_VERSION="$(tr -d '[:space:]' < "${MDS_REPO_ROOT}/VERSION")"
 else
-    readonly MDS_VERSION="5.5"
+    readonly MDS_VERSION="unknown"
 fi
 readonly MDS_STATE_DIR="/var/lib/mds"
 readonly MDS_STATE_FILE="${MDS_STATE_DIR}/init_state.json"

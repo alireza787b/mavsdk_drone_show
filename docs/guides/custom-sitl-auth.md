@@ -78,7 +78,7 @@ export MDS_GIT_AUTH_TOKEN_FILE="/root/.mds/keys/customer_git_read_token"
 bash tools/release_sitl_image.sh \
   --base-image mavsdk-drone-show-sitl:latest \
   --image-repo customer-mds-sitl \
-  --version-tag v5-customer \
+  --version-tag v6-customer \
   --repo-url "$MDS_REPO_URL" \
   --branch "$MDS_BRANCH"
 ```
@@ -102,7 +102,7 @@ key at a fixture path still fails. Do not bypass a failure to ship an image.
 For large fleets or stable customer demos:
 
 ```bash
-export MDS_DOCKER_IMAGE="customer-mds-sitl:v5-customer"
+export MDS_DOCKER_IMAGE="customer-mds-sitl:v6-customer"
 export MDS_SITL_GIT_SYNC=false
 export MDS_SITL_REQUIREMENTS_SYNC=false
 bash multiple_sitl/create_dockers.sh 100

@@ -25,11 +25,15 @@ set -euo pipefail
 # When this wrapper is fetched remotely or piped, it falls back to the embedded
 # official defaults below so the bootstrap remains self-contained.
 SCRIPT_DIR=""
+MDS_VERSION=""
 if [[ -n "${BASH_SOURCE[0]:-}" && "${BASH_SOURCE[0]}" != "bash" ]]; then
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fi
 if [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/load_deployment_profile.sh" ]]; then
     MDS_REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+    if [[ -r "${MDS_REPO_ROOT}/VERSION" ]]; then
+        MDS_VERSION="$(tr -d '[:space:]' < "${MDS_REPO_ROOT}/VERSION")"
+    fi
     # shellcheck disable=SC1090
     source "${SCRIPT_DIR}/load_deployment_profile.sh"
 fi
@@ -230,7 +234,9 @@ print_banner() {
     echo ""
     echo -e "${WHITE}MDS - Mission-Directed Swarm - Companion Node Bootstrap${NC}"
     echo "================================================================"
-    echo -e "Version:  ${WHITE}${MDS_VERSION:-5.5}${NC}"
+    if [[ -n "${MDS_VERSION}" ]]; then
+        echo -e "Version:  ${WHITE}${MDS_VERSION}${NC}"
+    fi
     echo -e "Branch:   ${WHITE}$BRANCH${NC}"
     echo "================================================================"
     echo -e "${DIM}           Enterprise Drone Swarm Platform${NC}"
@@ -604,7 +610,7 @@ run_init_script() {
 
 show_help() {
     cat <<EOF
-MDS Companion Node Bootstrap Installer (v${MDS_VERSION:-5.5})
+MDS Companion Node Bootstrap Installer${MDS_VERSION:+ (v${MDS_VERSION})}
 
 USAGE:
     curl -fsSL <url> | sudo bash

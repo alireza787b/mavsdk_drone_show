@@ -2,11 +2,12 @@
 
 set -euo pipefail
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEFAULT_ARTIFACT_DIR="${PWD}"
 DEFAULT_ARCHIVE_BASENAME="${MDS_SITL_IMAGE_ARCHIVE_BASENAME:-mavsdk-drone-show-sitl-image}"
 DEFAULT_MEGA_TARGET="${MDS_SITL_MEGA_TARGET:-/Root/mavsdk-drone-show-sitl}"
 DEFAULT_IMAGE_REPO="${MDS_SITL_IMAGE_REPO:-mavsdk-drone-show-sitl}"
-DEFAULT_VERSION_TAG="${MDS_SITL_VERSION_TAG:-v5}"
+DEFAULT_VERSION_TAG="${MDS_SITL_VERSION_TAG:-v$(<"$REPO_ROOT/VERSION")}"
 DEFAULT_BRANCH="${MDS_BRANCH:-main}"
 DEFAULT_REPO_URL="${MDS_REPO_URL:-https://github.com/alireza787b/mavsdk_drone_show.git}"
 
@@ -59,7 +60,7 @@ Options:
   -h, --help               Show this help message
 
 Auth modes:
-  1. Preferred: reuse an existing MEGAcmd session (`mega-whoami` succeeds).
+  1. Preferred: reuse an existing MEGAcmd session (mega-whoami succeeds).
   2. Safer fallback: pass a MEGA session string via --session-file or --session-stdin.
   3. Last resort: use --stdin-login. This still requires MEGAcmd to invoke
      'mega-login email password', so it avoids docs/history leakage but still

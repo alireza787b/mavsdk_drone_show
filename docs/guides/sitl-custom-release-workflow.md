@@ -128,7 +128,7 @@ export MDS_BRANCH="your-release-branch"
 bash tools/build_custom_image.sh \
   "$MDS_REPO_URL" \
   "$MDS_BRANCH" \
-  "yourcompany-mds-sitl:v5-custom"
+  "yourcompany-mds-sitl:v6-custom"
 ```
 
 Notes:
@@ -177,11 +177,14 @@ If you want a stable distributable release, use the release helper instead of ha
 bash tools/release_sitl_image.sh \
   --base-image mavsdk-drone-show-sitl:latest \
   --image-repo yourcompany-mds-sitl \
-  --version-tag v5-custom \
+  --version-tag v6-custom \
   --repo-url "https://github.com/YOURORG/YOURREPO.git" \
   --branch "your-release-branch" \
   --package
 ```
+
+By default the helper tags the image with the repository's `VERSION`
+prefixed by `v`. Set `MDS_SITL_VERSION_TAG` or pass `--version-tag` for a custom tag.
 
 This does all of the following:
 - prepares a clean release filesystem
@@ -198,7 +201,7 @@ If you only need packaging for an already-built image:
 ```bash
 bash tools/package_sitl_image.sh \
   --image-repo yourcompany-mds-sitl \
-  --version-tag v5-custom
+  --version-tag v6-custom
 ```
 
 ## Recommended Deployment Mode For Large Fleets
@@ -206,7 +209,7 @@ bash tools/package_sitl_image.sh \
 For customer demos, stable testing, or 100+ containers:
 
 ```bash
-export MDS_DOCKER_IMAGE="yourcompany-mds-sitl:v5-custom"
+export MDS_DOCKER_IMAGE="yourcompany-mds-sitl:v6-custom"
 export MDS_SITL_GIT_SYNC=false
 export MDS_SITL_REQUIREMENTS_SYNC=false
 

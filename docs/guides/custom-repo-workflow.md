@@ -327,7 +327,7 @@ Legacy fallback:
 For a pinned validated customer image:
 
 ```bash
-export MDS_DOCKER_IMAGE="yourorg-mds-sitl:v5-customer"
+export MDS_DOCKER_IMAGE="yourorg-mds-sitl:v6-customer"
 export MDS_SITL_GIT_SYNC=false
 export MDS_SITL_REQUIREMENTS_SYNC=false
 
@@ -349,7 +349,7 @@ export MDS_BRANCH="customer-demo"
 bash tools/release_sitl_image.sh \
   --base-image mavsdk-drone-show-sitl:latest \
   --image-repo yourorg-mds-sitl \
-  --version-tag v5-customer \
+  --version-tag v6-customer \
   --repo-url "$MDS_REPO_URL" \
   --branch "$MDS_BRANCH" \
   --package

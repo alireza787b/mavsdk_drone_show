@@ -26,8 +26,8 @@ Defaults:
   archive basename  ${DEFAULT_ARCHIVE_BASENAME}
 
 Examples:
-  ${SCRIPT_NAME} --version-tag v5 --commit-tag 5ac3a36f
-  ${SCRIPT_NAME} --image-repo mycompany-mds-sitl --version-tag v5-custom --no-compress
+  ${SCRIPT_NAME} --version-tag v6.0 --commit-tag 5ac3a36f
+  ${SCRIPT_NAME} --image-repo mycompany-mds-sitl --version-tag v6-custom --no-compress
 
 Notes:
   - The exported tar keeps Docker tags inside the image metadata.

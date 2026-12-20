@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import importlib
+import os
 import runpy
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from src.settings.deployment_profile import load_deployment_profile
+from src.settings.env_registry import load_env_registry
 from src.settings.identity import resolve_hw_id_info
 from src.settings.runtime import resolve_runtime_mode
 
@@ -240,6 +243,48 @@ def test_load_deployment_profile_reads_git_tracked_defaults(monkeypatch, tmp_pat
     assert profile.mavlink_anywhere_install_dir == "/opt/demo-mavlink"
     assert profile.mavlink_anywhere_dashboard_listen == "0.0.0.0:9070"
     assert profile.mavlink_anywhere_skip_dashboard is True
+
+
+@pytest.mark.parametrize("profile_kind", ["shipped", "missing", "legacy", "custom"])
+def test_native_manager_pins_agree_across_deployment_sources(monkeypatch, tmp_path, profile_kind):
+    repo_root = Path(__file__).resolve().parents[1]
+    profile_file = tmp_path / "defaults.env"
+    expected = ("v2.4.1", "v3.1.3")
+    if profile_kind == "shipped":
+        profile_file = repo_root / "deployment" / "defaults.env"
+    elif profile_kind == "legacy":
+        profile_file.write_text("MDS_DEFAULT_PROFILE_ID=legacy\n", encoding="utf-8")
+    elif profile_kind == "custom":
+        expected = ("wifi-custom", "router-custom")
+        profile_file.write_text(
+            "MDS_DEFAULT_SMART_WIFI_MANAGER_REF=wifi-custom\n"
+            "MDS_DEFAULT_MAVLINK_ANYWHERE_REF=router-custom\n",
+            encoding="utf-8",
+        )
+    monkeypatch.setenv("MDS_DEPLOYMENT_PROFILE_FILE", str(profile_file))
+    profile = load_deployment_profile()
+    shell = subprocess.run(
+        [
+            "bash", "-c",
+            'source "$1" && printf "%s\\n" "$MDS_DEFAULT_SMART_WIFI_MANAGER_REF" "$MDS_DEFAULT_MAVLINK_ANYWHERE_REF"',
+            "bash", str(repo_root / "tools" / "load_deployment_profile.sh"),
+        ],
+        env={"PATH": os.environ["PATH"], "MDS_DEPLOYMENT_PROFILE_FILE": str(profile_file)},
+        capture_output=True,
+        check=True,
+        text=True,
+        timeout=5,
+    )
+    assert {
+        "python": (profile.smart_wifi_manager_ref, profile.mavlink_anywhere_ref),
+        "shell": tuple(shell.stdout.splitlines()),
+    } == {"python": expected, "shell": expected}
+    if profile_kind == "shipped":
+        registry = load_env_registry()
+        for prefix in ("MDS_DEFAULT_", "MDS_"):
+            assert tuple(registry.require(prefix + name).default for name in (
+                "SMART_WIFI_MANAGER_REF", "MAVLINK_ANYWHERE_REF",
+            )) == expected
 
 
 def test_params_use_deployment_profile_defaults_when_runtime_env_is_absent(monkeypatch, tmp_path):

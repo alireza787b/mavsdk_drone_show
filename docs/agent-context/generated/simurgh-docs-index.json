@@ -4131,7 +4131,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.raspberry_pi_services/markdown",
-      "content_hash": "86971ccf404aeff7bf69457a1a97f23cb329cfd8fc793da7ec8d1ff75d6ab610",
+      "content_hash": "fbac7d54beb337389a444bec004f5d4867dcf571c956775c0f46e87c92380118",
       "heading": "Keep mavlink-anywhere node-local, but pin this node to a specific release",
       "id": "mds.raspberry_pi_services:017-01-keep-mavlink-anywhere-node-local-but-pin-this-node-to-a-specific-release",
       "links": [],
@@ -4145,7 +4145,7 @@
         "companion",
         "services"
       ],
-      "text": "# Keep mavlink-anywhere node-local, but pin this node to a specific release\nMDS_MAVLINK_MANAGEMENT_MODE=local\nMDS_MAVLINK_ANYWHERE_REF=v3.1.1",
+      "text": "# Keep mavlink-anywhere node-local, but pin this node to a specific release\nMDS_MAVLINK_MANAGEMENT_MODE=local\nMDS_MAVLINK_ANYWHERE_REF=v3.1.3",
       "title": "Raspberry Pi services guide"
     },
     {
@@ -5610,7 +5610,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
-      "content_hash": "a2987eb21980cd0e06d135db598dc64027a138125de473f136715575db9b8c18",
+      "content_hash": "4325742714819aa5d2d0915d7e51997dd8e586edf8a9983eabea3f809d94979d",
       "heading": "Rebuild from your committed fork/branch",
       "id": "mds.advanced_sitl:058-01-rebuild-from-your-committed-fork-branch",
       "links": [],
@@ -5623,7 +5623,7 @@
         "sitl",
         "simulation"
       ],
-      "text": "# Rebuild from your committed fork/branch\nbash tools/build_custom_image.sh \"https://github.com/YOURORG/YOURREPO.git\" \"your-branch\" \"mycompany-mds-sitl:v5-custom\"\n```\n\nThis is the recommended workflow. It keeps the resulting image reproducible and avoids container-local edits that would be overwritten by startup git sync. For the full validated release flow, including packaging and redistribution, see [SITL Custom Release Workflow](sitl-custom-release-workflow.md).",
+      "text": "# Rebuild from your committed fork/branch\nbash tools/build_custom_image.sh \"https://github.com/YOURORG/YOURREPO.git\" \"your-branch\" \"mycompany-mds-sitl:v6-custom\"\n```\n\nThis is the recommended workflow. It keeps the resulting image reproducible and avoids container-local edits that would be overwritten by startup git sync. For the full validated release flow, including packaging and redistribution, see [SITL Custom Release Workflow](sitl-custom-release-workflow.md).",
       "title": "Advanced SITL guide"
     },
     {
@@ -5648,7 +5648,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
-      "content_hash": "2cc44f865eaca1afca1ceb104008edf1eca97ea7c466e18da666811203ccef2e",
+      "content_hash": "afddf44c75518c1a597be0e7ae560398810b9a7a265cb390aca08da703852ecf",
       "heading": "Temporary shell for debugging only, not as the source of truth",
       "id": "mds.advanced_sitl:060-01-temporary-shell-for-debugging-only-not-as-the-source-of-truth",
       "links": [],
@@ -5661,7 +5661,7 @@
         "sitl",
         "simulation"
       ],
-      "text": "# Temporary shell for debugging only, not as the source of truth\nsudo docker run -it --rm --name my-drone-debug mycompany-mds-sitl:v5-custom /bin/bash\n```\n\nIf you debug inside a container, treat any edits there as disposable unless you copy them back into git and rebuild the image cleanly.",
+      "text": "# Temporary shell for debugging only, not as the source of truth\nsudo docker run -it --rm --name my-drone-debug mycompany-mds-sitl:v6-custom /bin/bash\n```\n\nIf you debug inside a container, treat any edits there as disposable unless you copy them back into git and rebuild the image cleanly.",
       "title": "Advanced SITL guide"
     },
     {
@@ -5705,7 +5705,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
-      "content_hash": "99d5c514ccda9f4a1e461db3277f1edf5f78a8cbef02885cf575a6d28b7c877a",
+      "content_hash": "3035e987569603b8d9fc7ab154e0bf6116dc75ef22a2d469abf3f8732813b238",
       "heading": "Export to tar file for backup/distribution",
       "id": "mds.advanced_sitl:063-01-export-to-tar-file-for-backup-distribution",
       "links": [],
@@ -5718,7 +5718,7 @@
         "sitl",
         "simulation"
       ],
-      "text": "# Export to tar file for backup/distribution\ndocker save mycompany-mds-sitl:v5-custom mycompany-mds-sitl:latest | pv > mycompany-mds-sitl-image.tar",
+      "text": "# Export to tar file for backup/distribution\ndocker save mycompany-mds-sitl:v6-custom mycompany-mds-sitl:latest | pv > mycompany-mds-sitl-image.tar",
       "title": "Advanced SITL guide"
     },
     {
@@ -5743,7 +5743,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
-      "content_hash": "de7f3920ec3459f5deec3d742e6a31b2126e802b74cd14e8dfd3266cbbef32c7",
+      "content_hash": "789005d55d2f8f81db8ab67818d1dda61cf43e3ef16d543adcf61bfe63451948",
       "heading": "Verify the compressed archive before uploading or sharing it",
       "id": "mds.advanced_sitl:065-01-verify-the-compressed-archive-before-uploading-or-sharing-it",
       "links": [],
@@ -5756,7 +5756,7 @@
         "sitl",
         "simulation"
       ],
-      "text": "# Verify the compressed archive before uploading or sharing it\n7z t mycompany-mds-sitl-image.7z\n```\n\nFor repeatable official-style packaging, prefer the helper script:\n\n```bash\nbash tools/package_sitl_image.sh --image-repo mycompany-mds-sitl --version-tag v5-custom\n```\n\nThat helper keeps a stable archive basename, exports the Docker tags inside the tar, verifies the generated `.7z` automatically, writes checksum/manifest files, and deletes the raw `.tar` afterwards unless you pass `--keep-tar`.\n\nIf you need to rebuild and package a clean flattened release in one step, use:\n\n```bash\nbash tools/release_sitl_image.sh \\\n --base-image mavsdk-drone-show-sitl:latest \\\n --image-repo mycompany-mds-sitl \\\n --version-tag v5-custom \\\n --repo-url \"https://github.com/YOURORG/YOURREPO.git\" \\\n --branch \"your-branch\" \\\n --package\n```\n\nIf you publish archives for other users, keep one stable archive filename and let Docker tags carry the actual release version.",
+      "text": "# Verify the compressed archive before uploading or sharing it\n7z t mycompany-mds-sitl-image.7z\n```\n\nFor repeatable official-style packaging, prefer the helper script:\n\n```bash\nbash tools/package_sitl_image.sh --image-repo mycompany-mds-sitl --version-tag v6-custom\n```\n\nThat helper keeps a stable archive basename, exports the Docker tags inside the tar, verifies the generated `.7z` automatically, writes checksum/manifest files, and deletes the raw `.tar` afterwards unless you pass `--keep-tar`.\n\nIf you need to rebuild and package a clean flattened release in one step, use:\n\n```bash\nbash tools/release_sitl_image.sh \\\n --base-image mavsdk-drone-show-sitl:latest \\\n --image-repo mycompany-mds-sitl \\\n --version-tag v6-custom \\\n --repo-url \"https://github.com/YOURORG/YOURREPO.git\" \\\n --branch \"your-branch\" \\\n --package\n```\n\nIf you publish archives for other users, keep one stable archive filename and let Docker tags carry the actual release version.",
       "title": "Advanced SITL guide"
     },
     {
@@ -5781,7 +5781,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
-      "content_hash": "c8a979b3b65da35ac8b8671ede7967c28f85a411707cdef6c8e02b18963cc007",
+      "content_hash": "ee594dddf934645c5a8c6c928ecdf846cd7d2a5b304b737531cad015c1753911",
       "heading": "Set your custom image for future SITL deployments",
       "id": "mds.advanced_sitl:067-01-set-your-custom-image-for-future-sitl-deployments",
       "links": [],
@@ -5794,7 +5794,7 @@
         "sitl",
         "simulation"
       ],
-      "text": "# Set your custom image for future SITL deployments\nexport MDS_DOCKER_IMAGE=\"mycompany-mds-sitl:v5-custom\"",
+      "text": "# Set your custom image for future SITL deployments\nexport MDS_DOCKER_IMAGE=\"mycompany-mds-sitl:v6-custom\"",
       "title": "Advanced SITL guide"
     },
     {
@@ -5857,7 +5857,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
-      "content_hash": "6204744d4034691d56a324955f71acc88524b48ea30f57d4b2b8390635c573ed",
+      "content_hash": "527933d04be93b03f2f87c7f747c9bc1af717b4ee24c7328e71003e0efe761ca",
       "heading": "Update your repo or branch first, then rebuild a clean image",
       "id": "mds.advanced_sitl:071-01-update-your-repo-or-branch-first-then-rebuild-a-clean-image",
       "links": [],
@@ -5870,7 +5870,7 @@
         "sitl",
         "simulation"
       ],
-      "text": "# Update your repo or branch first, then rebuild a clean image\ncd /path/to/mavsdk_drone_show\ngit pull --ff-only\n\nexport MDS_REPO_URL=\"https://github.com/mycompany/mds-fork.git\"\nexport MDS_BRANCH=\"production\"\n\nbash tools/build_custom_image.sh \"$MDS_REPO_URL\" \"$MDS_BRANCH\" \"mycompany-mds-sitl:v5-custom-2\"\n```\n\n> **Current official release tag:** the validated shared SITL image is published as `mavsdk-drone-show-sitl:v6` and also tagged as `mavsdk-drone-show-sitl:latest`. See the [runtime/artifact acceptance record](../plans/2026-11-12-sdk4-image-release-acceptance.md) for its baked source and separate hardware boundary.\n\n> **Best practice:** keep custom image creation reproducible. Avoid using `docker commit` or hand-edited running containers as your normal release workflow, because they hide state and are overwritten by startup sync.\n>\n> For actual SITL drone operations, always use `bash multiple_sitl/create_dockers.sh` which handles proper drone setup, hwid generation, and network configuration.\n\n---",
+      "text": "# Update your repo or branch first, then rebuild a clean image\ncd /path/to/mavsdk_drone_show\ngit pull --ff-only\n\nexport MDS_REPO_URL=\"https://github.com/mycompany/mds-fork.git\"\nexport MDS_BRANCH=\"production\"\n\nbash tools/build_custom_image.sh \"$MDS_REPO_URL\" \"$MDS_BRANCH\" \"mycompany-mds-sitl:v6-custom-2\"\n```\n\n> **Current official release tag:** the validated shared SITL image is published as `mavsdk-drone-show-sitl:v6` and also tagged as `mavsdk-drone-show-sitl:latest`. See the [runtime/artifact acceptance record](../plans/2026-11-12-sdk4-image-release-acceptance.md) for its baked source and separate hardware boundary.\n\n> **Best practice:** keep custom image creation reproducible. Avoid using `docker commit` or hand-edited running containers as your normal release workflow, because they hide state and are overwritten by startup sync.\n>\n> For actual SITL drone operations, always use `bash multiple_sitl/create_dockers.sh` which handles proper drone setup, hwid generation, and network configuration.\n\n---",
       "title": "Advanced SITL guide"
     },
     {
@@ -13002,7 +13002,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "f2fbf2fe79fb41056db40935470d40429981ea5fff858960c6a5bb66974678fb",
+      "content_hash": "d965e3643cfb8c5969633394914ee7e4639e904306076342b7b5370a0b82de23",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-01-generated-mds-environment-registry",
       "links": [],
@@ -13015,7 +13015,7 @@
         "environment",
         "config"
       ],
-      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `9be2bb70793034675059b2823039444e8f5465c7bc40c64a770bc57042c14529`",
+      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `43db442e6dcb2ea9b238dcaf26cc2a40b2119f5449cc1b7f4432e2ccf420877d`",
       "title": "MDS environment registry reference"
     },
     {
@@ -13104,7 +13104,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "fa340707566f59a7ea8c3c01ac7b4ee6ff95d608e2e6953664e27e37f53f1ee8",
+      "content_hash": "5c2bd4e5b180585a467b24bde50a56ce86b37a73f6a3d11381795911dce51031",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-06-generated-mds-environment-registry",
       "links": [],
@@ -13117,13 +13117,13 @@
         "environment",
         "config"
       ],
-      "text": "ootstrap | auth | path | - | no | none | process env | [guide](../guides/gcs-auth.md) |\n| [`MDS_AUTH_ADMIN_USER`](#env-mds-auth-admin-user) | bootstrap | auth | string | `admin` | no | none | process env | [guide](../guides/gcs-auth.md) |\n| [`MDS_USER_HOME`](#env-mds-user-home) | bootstrap | runtime | path | - | no | manual | process env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_CONNECTIVITY_BACKEND`](#env-mds-default-connectivity-backend) | deployment | connectivity | string | `none` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_DASHBOARD_LISTEN`](#env-mds-default-smart-wifi-manager-dashboard-listen) | deployment | connectivity | string | `127.0.0.1:9080` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_IMPORT_MODE`](#env-mds-default-smart-wifi-manager-import-mode) | deployment | connectivity | string | `merge` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_INSTALL_DIR`](#env-mds-default-smart-wifi-manager-install-dir) | deployment | connectivity | path | `/opt/smart-wifi-manager` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_MODE`](#env-mds-default-smart-wifi-manager-mode) | deployment | connectivity | string | `fleet-merge` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_PROFILE_PATH`](#env-mds-default-smart-wifi-manager-profile-path) | deployment | connectivity | path | `deployment/connectivity/smart-wifi-manager/profile.json` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REF`](#env-mds-default-smart-wifi-manager-ref) | deployment | connectivity | string | `v2.2.4` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_SLUG`](#env-mds-default-smart-wifi-manager-repo-slug) | deployment | connectivity | string |",
+      "text": "ootstrap | auth | path | - | no | none | process env | [guide](../guides/gcs-auth.md) |\n| [`MDS_AUTH_ADMIN_USER`](#env-mds-auth-admin-user) | bootstrap | auth | string | `admin` | no | none | process env | [guide](../guides/gcs-auth.md) |\n| [`MDS_USER_HOME`](#env-mds-user-home) | bootstrap | runtime | path | - | no | manual | process env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_CONNECTIVITY_BACKEND`](#env-mds-default-connectivity-backend) | deployment | connectivity | string | `none` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_DASHBOARD_LISTEN`](#env-mds-default-smart-wifi-manager-dashboard-listen) | deployment | connectivity | string | `127.0.0.1:9080` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_IMPORT_MODE`](#env-mds-default-smart-wifi-manager-import-mode) | deployment | connectivity | string | `merge` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_INSTALL_DIR`](#env-mds-default-smart-wifi-manager-install-dir) | deployment | connectivity | path | `/opt/smart-wifi-manager` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_MODE`](#env-mds-default-smart-wifi-manager-mode) | deployment | connectivity | string | `fleet-merge` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_PROFILE_PATH`](#env-mds-default-smart-wifi-manager-profile-path) | deployment | connectivity | path | `deployment/connectivity/smart-wifi-manager/profile.json` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REF`](#env-mds-default-smart-wifi-manager-ref) | deployment | connectivity | string | `v2.4.1` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_SLUG`](#env-mds-default-smart-wifi-manager-repo-slug) | deployment | connectivity | string |",
       "title": "MDS environment registry reference"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "7771275e7b4c7d7f28380da65665d1646000ffeff5d34f87b32f996470aedf9e",
+      "content_hash": "1849e38b467a05ac406230ef596bba77d12e693d27e91b8dba8bfd447e2511d5",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-07-generated-mds-environment-registry",
       "links": [],
@@ -13136,7 +13136,7 @@
         "environment",
         "config"
       ],
-      "text": "| string | `v2.2.4` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_SLUG`](#env-mds-default-smart-wifi-manager-repo-slug) | deployment | connectivity | string | `alireza787b/smart-wifi-manager` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_URL_HTTPS`](#env-mds-default-smart-wifi-manager-repo-url-https) | deployment | connectivity | url | `https://github.com/alireza787b/smart-wifi-manager.git` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_DASHBOARD_PORT`](#env-mds-default-dashboard-port) | deployment | frontend | integer | `3030` | no | manual | deployment/defaults.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_BRANCH`](#env-mds-default-branch) | deployment | git | string | `main` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_DEFAULT_REPO_SLUG`](#env-mds-default-repo-slug) | deployment | git | string | `alireza787b/mavsdk_drone_show` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_DEFAULT_REPO_URL_HTTPS`](#env-mds-default-repo-url-https) | deployment | git | url | `https://github.com/alireza787b/mavsdk_drone_show.git` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_DEFAULT_REPO_URL_SSH`](#env-mds-default-repo-url-ssh) | deployment | git | string | `git@github.com:alireza787b/mavsdk_drone_show.git` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_ULOG_DOWNLOAD_MAX_BYTES`](#env-mds-ulog-download-max-bytes) | deployment | logging | integer | `536870912` | yes | manual | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/logging-system.md) |\n| [`MDS_ULOG_DOWNLOAD_TIMEOUT_SEC`](#env-mds-ulog-download-timeout-sec) | deployment | logging | float | `900` | yes | manual | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/logging-system.md) |\n| [`MDS_ULOG_SUMMARY_MAX_BYTES`](#env-mds-ulog-summary-max-bytes) | deployment |",
+      "text": "| string | `v2.4.1` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_SLUG`](#env-mds-default-smart-wifi-manager-repo-slug) | deployment | connectivity | string | `alireza787b/smart-wifi-manager` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_SMART_WIFI_MANAGER_REPO_URL_HTTPS`](#env-mds-default-smart-wifi-manager-repo-url-https) | deployment | connectivity | url | `https://github.com/alireza787b/smart-wifi-manager.git` | no | manual | deployment/defaults.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_DEFAULT_DASHBOARD_PORT`](#env-mds-default-dashboard-port) | deployment | frontend | integer | `3030` | no | manual | deployment/defaults.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_BRANCH`](#env-mds-default-branch) | deployment | git | string | `main` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_DEFAULT_REPO_SLUG`](#env-mds-default-repo-slug) | deployment | git | string | `alireza787b/mavsdk_drone_show` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_DEFAULT_REPO_URL_HTTPS`](#env-mds-default-repo-url-https) | deployment | git | url | `https://github.com/alireza787b/mavsdk_drone_show.git` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_DEFAULT_REPO_URL_SSH`](#env-mds-default-repo-url-ssh) | deployment | git | string | `git@github.com:alireza787b/mavsdk_drone_show.git` | no | manual | deployment/defaults.env | [guide](../guides/fleet-sync-and-secrets.md) |\n| [`MDS_ULOG_DOWNLOAD_MAX_BYTES`](#env-mds-ulog-download-max-bytes) | deployment | logging | integer | `536870912` | yes | manual | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/logging-system.md) |\n| [`MDS_ULOG_DOWNLOAD_TIMEOUT_SEC`](#env-mds-ulog-download-timeout-sec) | deployment | logging | float | `900` | yes | manual | /etc/mds/gcs.env or /etc/mds/local.env | [guide](../guides/logging-system.md) |\n| [`MDS_ULOG_SUMMARY_MAX_BYTES`](#env-mds-ulog-summary-max-bytes) | deployment |",
       "title": "MDS environment registry reference"
     },
     {
@@ -13161,7 +13161,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "85902dc5e4fd9cc31a9fc2607817fe7b5dd4bcf3d596de021cb9795c2106427a",
+      "content_hash": "3d20fe83405bc259200fc543433cdc1b45028b96844daf34527b3d5e75757f1d",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-09-generated-mds-environment-registry",
       "links": [],
@@ -13174,7 +13174,7 @@
         "environment",
         "config"
       ],
-      "text": "vlink | string | `127.0.0.1:9070` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_MAVLINK_ANYWHERE_INSTALL_DIR`](#env-mds-default-mavlink-anywhere-install-dir) | deployment | mavlink | path | `/opt/mavlink-anywhere` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_MAVLINK_ANYWHERE_REF`](#env-mds-default-mavlink-anywhere-ref) | deployment | mavlink | string | `v3.1.1` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_MAVLINK_ANYWHERE_REPO_SLUG`](#env-mds-default-mavlink-anywhere-repo-slug) | deployment | mavlink | string | `alireza787b/mavlink-anywhere` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_MAVLINK_ANYWHERE_REPO_URL_HTTPS`](#env-mds-default-mavlink-anywhere-repo-url-https) | deployment | mavlink | url | `https://github.com/alireza787b/mavlink-anywhere.git` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_MAVLINK_ANYWHERE_SKIP_DASHBOARD`](#env-mds-default-mavlink-anywhere-skip-dashboard) | deployment | mavlink | boolean | `False` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_MAVLINK_MANAGEMENT_MODE`](#env-mds-default-mavlink-management-mode) | deployment | mavlink | string | `local` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_DRONE_API_PORT`](#env-mds-default-drone-api-port) | deployment | runtime | integer | `7070` | no | manual | deployment/defaults.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_GCS_API_PORT`](#env-mds-default-gcs-api-port) | deployment | runtime | integer | `5030` | no | manual | deployment/defaults.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_PROFILE_ID`](#env-mds-default-profile-id) | deployment | runtime | string | `official-default` | no | manual | deployment/defaults.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_REAL_GCS_IP`](#env-mds-default-real-gcs-ip) | deployment |",
+      "text": "vlink | string | `127.0.0.1:9070` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_MAVLINK_ANYWHERE_INSTALL_DIR`](#env-mds-default-mavlink-anywhere-install-dir) | deployment | mavlink | path | `/opt/mavlink-anywhere` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_MAVLINK_ANYWHERE_REF`](#env-mds-default-mavlink-anywhere-ref) | deployment | mavlink | string | `v3.1.3` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_MAVLINK_ANYWHERE_REPO_SLUG`](#env-mds-default-mavlink-anywhere-repo-slug) | deployment | mavlink | string | `alireza787b/mavlink-anywhere` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_MAVLINK_ANYWHERE_REPO_URL_HTTPS`](#env-mds-default-mavlink-anywhere-repo-url-https) | deployment | mavlink | url | `https://github.com/alireza787b/mavlink-anywhere.git` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_MAVLINK_ANYWHERE_SKIP_DASHBOARD`](#env-mds-default-mavlink-anywhere-skip-dashboard) | deployment | mavlink | boolean | `False` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_MAVLINK_MANAGEMENT_MODE`](#env-mds-default-mavlink-management-mode) | deployment | mavlink | string | `local` | no | manual | deployment/defaults.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_DEFAULT_DRONE_API_PORT`](#env-mds-default-drone-api-port) | deployment | runtime | integer | `7070` | no | manual | deployment/defaults.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_GCS_API_PORT`](#env-mds-default-gcs-api-port) | deployment | runtime | integer | `5030` | no | manual | deployment/defaults.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_PROFILE_ID`](#env-mds-default-profile-id) | deployment | runtime | string | `official-default` | no | manual | deployment/defaults.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_DEFAULT_REAL_GCS_IP`](#env-mds-default-real-gcs-ip) | deployment |",
       "title": "MDS environment registry reference"
     },
     {
@@ -13332,7 +13332,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "7ff0ea9acf7ba54a4a1ed57903ec8947ebacc690329fcac9ef3da0a069ea9e2e",
+      "content_hash": "1f8c09953acb1b6ef8db30a676221b8c50615aee6c27e74f83540a70e63485c4",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-18-generated-mds-environment-registry",
       "links": [],
@@ -13345,7 +13345,7 @@
         "environment",
         "config"
       ],
-      "text": "val-sec) | node | connectivity | float | `30` | yes | node_service | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_INTERNET_CHECK_PORT`](#env-mds-internet-check-port) | node | connectivity | integer | `0` | yes | node_service | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_INTERNET_CHECK_TIMEOUT_SEC`](#env-mds-internet-check-timeout-sec) | node | connectivity | float | `1.5` | yes | node_service | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_DASHBOARD_LISTEN`](#env-mds-smart-wifi-manager-dashboard-listen) | node | connectivity | string | `127.0.0.1:9080` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_IMPORT_MODE`](#env-mds-smart-wifi-manager-import-mode) | node | connectivity | string | `merge` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_INSTALL_DIR`](#env-mds-smart-wifi-manager-install-dir) | node | connectivity | path | `/opt/smart-wifi-manager` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_MODE`](#env-mds-smart-wifi-manager-mode) | node | connectivity | string | `fleet-merge` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_PROFILE_SOURCE`](#env-mds-smart-wifi-manager-profile-source) | node | connectivity | string | `repo:deployment/connectivity/smart-wifi-manager/profile.json` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_REF`](#env-mds-smart-wifi-manager-ref) | node | connectivity | string | `v2.2.4` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_REPO_URL`](#env-mds-smart-wifi-manager-repo-url) | node | connectivity | url | `https://github.com/alireza787b/smart-wifi-manager.git` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n|",
+      "text": "val-sec) | node | connectivity | float | `30` | yes | node_service | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_INTERNET_CHECK_PORT`](#env-mds-internet-check-port) | node | connectivity | integer | `0` | yes | node_service | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_INTERNET_CHECK_TIMEOUT_SEC`](#env-mds-internet-check-timeout-sec) | node | connectivity | float | `1.5` | yes | node_service | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_DASHBOARD_LISTEN`](#env-mds-smart-wifi-manager-dashboard-listen) | node | connectivity | string | `127.0.0.1:9080` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_IMPORT_MODE`](#env-mds-smart-wifi-manager-import-mode) | node | connectivity | string | `merge` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_INSTALL_DIR`](#env-mds-smart-wifi-manager-install-dir) | node | connectivity | path | `/opt/smart-wifi-manager` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_MODE`](#env-mds-smart-wifi-manager-mode) | node | connectivity | string | `fleet-merge` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_PROFILE_SOURCE`](#env-mds-smart-wifi-manager-profile-source) | node | connectivity | string | `repo:deployment/connectivity/smart-wifi-manager/profile.json` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_REF`](#env-mds-smart-wifi-manager-ref) | node | connectivity | string | `v2.4.1` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n| [`MDS_SMART_WIFI_MANAGER_REPO_URL`](#env-mds-smart-wifi-manager-repo-url) | node | connectivity | url | `https://github.com/alireza787b/smart-wifi-manager.git` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/connectivity-runtime.md) |\n|",
       "title": "MDS environment registry reference"
     },
     {
@@ -13389,7 +13389,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "61c89bd74e1c28ef96f981a4243e8cb637ee7159475619f4c84b62dcd6725852",
+      "content_hash": "56e030aa2002ca50b7b781040206e1d248d38dc06f0444a2f6b31e5209e23181",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-21-generated-mds-environment-registry",
       "links": [],
@@ -13402,7 +13402,7 @@
         "environment",
         "config"
       ],
-      "text": "-dir) | node | mavlink | path | `/opt/mavlink-anywhere` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_MAVLINK_ANYWHERE_REF`](#env-mds-mavlink-anywhere-ref) | node | mavlink | string | `v3.1.1` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_MAVLINK_ANYWHERE_REPO_URL`](#env-mds-mavlink-anywhere-repo-url) | node | mavlink | url | `https://github.com/alireza787b/mavlink-anywhere.git` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_MAVLINK_ANYWHERE_SKIP_DASHBOARD`](#env-mds-mavlink-anywhere-skip-dashboard) | node | mavlink | boolean | `False` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_MAVLINK_MANAGEMENT_MODE`](#env-mds-mavlink-management-mode) | node | mavlink | string | `local` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_MAVLINK_PORT`](#env-mds-mavlink-port) | node | mavlink | integer | `14540` | yes | node_service | /etc/mds/local.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_PRECISION_MOVE_CONTROL_RATE_HZ`](#env-mds-precision-move-control-rate-hz) | node | precision_move | float | `10.0` | yes | node_service | /etc/mds/local.env | [guide](../guides/smart-swarm-responsive-flight.md) |\n| [`MDS_PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M`](#env-mds-precision-move-default-position-tolerance-m) | node | precision_move | float | `0.15` | yes | node_service | /etc/mds/local.env | [guide](../guides/smart-swarm-responsive-flight.md) |\n| [`MDS_PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC`](#env-mds-precision-move-default-settle-time-sec) | node | precision_move | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../guides/smart-swarm-responsive-flight.md) |\n| [`MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS`](#env-mds-precision-move-default-speed-mps) | node | precision_move | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../guides/smart-swarm-responsive-flight.md) |\n| [`MDS_PRECISION_MOVE_DEFAULT_TIMEOUT_SEC`](#env-mds-precision-move-default-timeout-sec) |",
+      "text": "-dir) | node | mavlink | path | `/opt/mavlink-anywhere` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_MAVLINK_ANYWHERE_REF`](#env-mds-mavlink-anywhere-ref) | node | mavlink | string | `v3.1.3` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_MAVLINK_ANYWHERE_REPO_URL`](#env-mds-mavlink-anywhere-repo-url) | node | mavlink | url | `https://github.com/alireza787b/mavlink-anywhere.git` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_MAVLINK_ANYWHERE_SKIP_DASHBOARD`](#env-mds-mavlink-anywhere-skip-dashboard) | node | mavlink | boolean | `False` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_MAVLINK_MANAGEMENT_MODE`](#env-mds-mavlink-management-mode) | node | mavlink | string | `local` | yes | sidecar_reconcile | /etc/mds/local.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_MAVLINK_PORT`](#env-mds-mavlink-port) | node | mavlink | integer | `14540` | yes | node_service | /etc/mds/local.env | [guide](../guides/mavlink-routing-setup.md) |\n| [`MDS_PRECISION_MOVE_CONTROL_RATE_HZ`](#env-mds-precision-move-control-rate-hz) | node | precision_move | float | `10.0` | yes | node_service | /etc/mds/local.env | [guide](../guides/smart-swarm-responsive-flight.md) |\n| [`MDS_PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M`](#env-mds-precision-move-default-position-tolerance-m) | node | precision_move | float | `0.15` | yes | node_service | /etc/mds/local.env | [guide](../guides/smart-swarm-responsive-flight.md) |\n| [`MDS_PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC`](#env-mds-precision-move-default-settle-time-sec) | node | precision_move | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../guides/smart-swarm-responsive-flight.md) |\n| [`MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS`](#env-mds-precision-move-default-speed-mps) | node | precision_move | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../guides/smart-swarm-responsive-flight.md) |\n| [`MDS_PRECISION_MOVE_DEFAULT_TIMEOUT_SEC`](#env-mds-precision-move-default-timeout-sec) |",
       "title": "MDS environment registry reference"
     },
     {
@@ -14535,7 +14535,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "4cff66c2e148dab903d47ac00f61739c07673e06915a7e6142323b1119de7066",
+      "content_hash": "5ac908b2e9c2c7e513a4c93fb28d45e1d4e7c485f317868c4a591a5ddfe7f575",
       "heading": "`MDS_DEFAULT_SMART_WIFI_MANAGER_REF`",
       "id": "mds.environment_registry:053-01-mds-default-smart-wifi-manager-ref",
       "links": [],
@@ -14548,7 +14548,7 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_DEFAULT_SMART_WIFI_MANAGER_REF`\n\n- Title: Default Smart Wi-Fi ref\n- Scope: `deployment`\n- Domain: `connectivity`\n- Type: `string`\n- Default: `v2.2.4`\n- Editable: no\n- Restart: `manual`\n- Source of truth: `deployment/defaults.env`\n- Apply action: `manual`\n- Docs: [guide](../guides/connectivity-runtime.md)\n- Notes: Pinned Smart Wi-Fi Manager version/ref.\n\n<a id=\"env-mds-default-smart-wifi-manager-repo-slug\"></a>",
+      "text": "### `MDS_DEFAULT_SMART_WIFI_MANAGER_REF`\n\n- Title: Default Smart Wi-Fi ref\n- Scope: `deployment`\n- Domain: `connectivity`\n- Type: `string`\n- Default: `v2.4.1`\n- Editable: no\n- Restart: `manual`\n- Source of truth: `deployment/defaults.env`\n- Apply action: `manual`\n- Docs: [guide](../guides/connectivity-runtime.md)\n- Notes: Pinned Smart Wi-Fi Manager version/ref.\n\n<a id=\"env-mds-default-smart-wifi-manager-repo-slug\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -14915,7 +14915,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "ec3271ce60ac0cc8ed99dc72d7db27153dc489ba68be61a77525530ffa0a086d",
+      "content_hash": "3f4379a6c0cf0021512b4decbc8f96a789c99b32876e79e35f755ebf888a8766",
       "heading": "`MDS_DEFAULT_MAVLINK_ANYWHERE_REF`",
       "id": "mds.environment_registry:073-01-mds-default-mavlink-anywhere-ref",
       "links": [],
@@ -14928,7 +14928,7 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_DEFAULT_MAVLINK_ANYWHERE_REF`\n\n- Title: Default MAVLink Anywhere ref\n- Scope: `deployment`\n- Domain: `mavlink`\n- Type: `string`\n- Default: `v3.1.1`\n- Editable: no\n- Restart: `manual`\n- Source of truth: `deployment/defaults.env`\n- Apply action: `manual`\n- Docs: [guide](../guides/mavlink-routing-setup.md)\n- Notes: Pinned mavlink-anywhere version/ref.\n\n<a id=\"env-mds-default-mavlink-anywhere-repo-slug\"></a>",
+      "text": "### `MDS_DEFAULT_MAVLINK_ANYWHERE_REF`\n\n- Title: Default MAVLink Anywhere ref\n- Scope: `deployment`\n- Domain: `mavlink`\n- Type: `string`\n- Default: `v3.1.3`\n- Editable: no\n- Restart: `manual`\n- Source of truth: `deployment/defaults.env`\n- Apply action: `manual`\n- Docs: [guide](../guides/mavlink-routing-setup.md)\n- Notes: Pinned mavlink-anywhere version/ref.\n\n<a id=\"env-mds-default-mavlink-anywhere-repo-slug\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -16720,7 +16720,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "54d313c3b6cc5a15cd2fcd2bbeb3fabd9adcc06552c9570260de4115812977f6",
+      "content_hash": "92d482e32a668253dc35b873e62acf41fee9950d6af2b1260185588c615ebd0c",
       "heading": "`MDS_SMART_WIFI_MANAGER_REF`",
       "id": "mds.environment_registry:168-01-mds-smart-wifi-manager-ref",
       "links": [],
@@ -16733,7 +16733,7 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_SMART_WIFI_MANAGER_REF`\n\n- Title: Smart Wi-Fi ref\n- Scope: `node`\n- Domain: `connectivity`\n- Type: `string`\n- Default: `v2.2.4`\n- Editable: yes\n- Restart: `sidecar_reconcile`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `reconcile_sidecar`\n- Docs: [guide](../guides/connectivity-runtime.md)\n- Notes: Node-local Smart Wi-Fi runtime version/ref.\n\n<a id=\"env-mds-smart-wifi-manager-repo-url\"></a>",
+      "text": "### `MDS_SMART_WIFI_MANAGER_REF`\n\n- Title: Smart Wi-Fi ref\n- Scope: `node`\n- Domain: `connectivity`\n- Type: `string`\n- Default: `v2.4.1`\n- Editable: yes\n- Restart: `sidecar_reconcile`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `reconcile_sidecar`\n- Docs: [guide](../guides/connectivity-runtime.md)\n- Notes: Node-local Smart Wi-Fi runtime version/ref.\n\n<a id=\"env-mds-smart-wifi-manager-repo-url\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -17119,7 +17119,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "42ddff6d0c8868dde8baede7b4c4fe0011d389b29c8b13af09f0e8fe9ae0b920",
+      "content_hash": "b462cf5a7bada6aa5acfc698891d7ee0e70bed3b582017fb798283d60b27511d",
       "heading": "`MDS_MAVLINK_ANYWHERE_REF`",
       "id": "mds.environment_registry:189-01-mds-mavlink-anywhere-ref",
       "links": [],
@@ -17132,7 +17132,7 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_MAVLINK_ANYWHERE_REF`\n\n- Title: MAVLink Anywhere ref\n- Scope: `node`\n- Domain: `mavlink`\n- Type: `string`\n- Default: `v3.1.1`\n- Editable: yes\n- Restart: `sidecar_reconcile`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `reconcile_sidecar`\n- Docs: [guide](../guides/mavlink-routing-setup.md)\n- Notes: Node-local mavlink-anywhere version/ref.\n\n<a id=\"env-mds-mavlink-anywhere-repo-url\"></a>",
+      "text": "### `MDS_MAVLINK_ANYWHERE_REF`\n\n- Title: MAVLink Anywhere ref\n- Scope: `node`\n- Domain: `mavlink`\n- Type: `string`\n- Default: `v3.1.3`\n- Editable: yes\n- Restart: `sidecar_reconcile`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `reconcile_sidecar`\n- Docs: [guide](../guides/mavlink-routing-setup.md)\n- Notes: Node-local mavlink-anywhere version/ref.\n\n<a id=\"env-mds-mavlink-anywhere-repo-url\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -19806,10 +19806,12 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.mavlink_routing_setup/markdown",
-      "content_hash": "f2f2c046c4b7e6519a5d0b95661d3e8d7fed4e0c853eabc5360fe42d6a2513b3",
+      "content_hash": "c9da381d6e1b87cd5db057d18b17d7faf28bb7261e4a2b6381f715b56ee18f84",
       "heading": "Option B: Real Hardware (Raspberry Pi) - Manual Setup",
       "id": "mds.mavlink_routing_setup:009-01-option-b-real-hardware-raspberry-pi-manual-setup",
-      "links": [],
+      "links": [
+        "https://github.com/alireza787b/mavlink-anywhere/releases/tag/v3.1.3"
+      ],
       "mime_type": "text/markdown",
       "path": "docs/guides/mavlink-routing-setup.md",
       "resource_id": "mds.mavlink_routing_setup",
@@ -19820,7 +19822,7 @@
         "routing",
         "setup"
       ],
-      "text": "### Option B: Real Hardware (Raspberry Pi) - Manual Setup\n\nFor real hardware deployment, you need to set up mavlink-anywhere as a systemd service.\n\nIf you are using the normal managed MDS bootstrap path, treat this document as\nthe ownership model and troubleshooting reference. The actual tool checkout/ref\nshould come from:\n\n- fleet defaults in `deployment/defaults.env`\n- optional node override in `/etc/mds/local.env`\n\nCurrent sidecar policy defaults include:\n\n- `MDS_DEFAULT_MAVLINK_MANAGEMENT_MODE=local`\n- `MDS_DEFAULT_MAVLINK_ANYWHERE_REF=v3.1.1`\n- `MDS_DEFAULT_MAVLINK_ANYWHERE_INSTALL_DIR=/opt/mavlink-anywhere`\n\nUse Fleet Ops MAVLink to inspect profile drift and to dry-run/apply endpoint\npolicy baselines. The default `local` mode keeps node-local MAVLink Anywhere\ndashboard/CLI settings authoritative until a fleet endpoint baseline is\nexplicitly configured.",
+      "text": "### Option B: Real Hardware (Raspberry Pi) - Manual Setup\n\nFor real hardware deployment, you need to set up mavlink-anywhere as a systemd service.\n\nIf you are using the normal managed MDS bootstrap path, treat this document as\nthe ownership model and troubleshooting reference. The actual tool checkout/ref\nshould come from:\n\n- fleet defaults in `deployment/defaults.env`\n- optional node override in `/etc/mds/local.env`\n\nCurrent sidecar policy defaults include:\n\n- `MDS_DEFAULT_MAVLINK_MANAGEMENT_MODE=local`\n- `MDS_DEFAULT_MAVLINK_ANYWHERE_REF=v3.1.3`\n- `MDS_DEFAULT_MAVLINK_ANYWHERE_INSTALL_DIR=/opt/mavlink-anywhere`\n\nUse Fleet Ops MAVLink to inspect profile drift and to dry-run/apply endpoint\npolicy baselines. The default `local` mode keeps node-local MAVLink Anywhere\ndashboard/CLI settings authoritative until a fleet endpoint baseline is\nexplicitly configured.\n\nThe [pinned native dashboard](https://github.com/alireza787b/mavlink-anywhere/releases/tag/v3.1.3)\nmarks overdue router service and stream readings **Last observed** and shows\nthe last read time. A successful refresh makes that source current again.",
       "title": "MAVLink routing setup"
     },
     {
@@ -19946,7 +19948,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.mavlink_routing_setup/markdown",
-      "content_hash": "618de40f5b1cf6338cb372e3dddfbf53737dc30a0feac18d27bc9954583aef3f",
+      "content_hash": "e9779e9340533bdec2268e06f9127f531e32c890c11fcabbfb605b40363a0129",
       "heading": "Step 2: Install mavlink-anywhere",
       "id": "mds.mavlink_routing_setup:016-01-step-2-install-mavlink-anywhere",
       "links": [],
@@ -19960,7 +19962,7 @@
         "routing",
         "setup"
       ],
-      "text": "#### Step 2: Install mavlink-anywhere\n\n```bash\ncd ~\ngit clone https://github.com/alireza787b/mavlink-anywhere.git\ncd mavlink-anywhere\ngit checkout v3.1.1\nchmod +x install_mavlink_router.sh\nsudo ./install_mavlink_router.sh\n```\n\n**Note**: This builds mavlink-router from source. Takes approximately 10 minutes on Raspberry Pi.",
+      "text": "#### Step 2: Install mavlink-anywhere\n\n```bash\ncd ~\ngit clone https://github.com/alireza787b/mavlink-anywhere.git\ncd mavlink-anywhere\ngit checkout v3.1.3\nchmod +x install_mavlink_router.sh\nsudo ./install_mavlink_router.sh\n```\n\n**Note**: This builds mavlink-router from source. Takes approximately 10 minutes on Raspberry Pi.",
       "title": "MAVLink routing setup"
     },
     {
@@ -20584,7 +20586,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.raspberry_pi_services/markdown",
       "chunk_count": 32,
-      "content_hash": "e0bc28ea6cf2c9b133e419fa3fa0e2814ff88867982a35c0cd5f4e55e4911d15",
+      "content_hash": "2340e6bf61ad292ecfe316e611abf2021f8302cbae95fbfd14bde4b25d1970fc",
       "id": "mds.raspberry_pi_services",
       "mime_type": "text/markdown",
       "path": "docs/guides/raspberry-pi-services.md",
@@ -20601,7 +20603,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.advanced_sitl/markdown",
       "chunk_count": 78,
-      "content_hash": "f7514e93166421a8a55bb27dd9d87d7a9c60e338a0c5a0bc1b3195eebef7ae60",
+      "content_hash": "560b13bbd0dae50cb00162a11283a56c5f7e5b724139bb9f3b779df78d1edac4",
       "id": "mds.advanced_sitl",
       "mime_type": "text/markdown",
       "path": "docs/guides/advanced-sitl.md",
@@ -20790,7 +20792,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "chunk_count": 298,
-      "content_hash": "3538cc013cceb1155b91024c71c7987f8598b1280145781ec68d963199017c66",
+      "content_hash": "5d26478d36dd01f4e46c23cb84399765fb994ccc93e658cf969fe7953b92c824",
       "id": "mds.environment_registry",
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -20838,7 +20840,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.mavlink_routing_setup/markdown",
       "chunk_count": 38,
-      "content_hash": "0c09a9a8a70a568b61f21b6e645780565ccf6e8d72c6bdf75f63d718295319ed",
+      "content_hash": "5d0db141dd81c15b8cac8a8e864c8b4e48dfbc43f80d9857afe52c8ee048e1a8",
       "id": "mds.mavlink_routing_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mavlink-routing-setup.md",

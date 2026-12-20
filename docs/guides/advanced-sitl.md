@@ -337,7 +337,7 @@ git checkout your-branch
 
 ```bash
 # Rebuild from your committed fork/branch
-bash tools/build_custom_image.sh "https://github.com/YOURORG/YOURREPO.git" "your-branch" "mycompany-mds-sitl:v5-custom"
+bash tools/build_custom_image.sh "https://github.com/YOURORG/YOURREPO.git" "your-branch" "mycompany-mds-sitl:v6-custom"
 ```
 
 This is the recommended workflow. It keeps the resulting image reproducible and avoids container-local edits that would be overwritten by startup git sync. For the full validated release flow, including packaging and redistribution, see [SITL Custom Release Workflow](sitl-custom-release-workflow.md).
@@ -346,7 +346,7 @@ This is the recommended workflow. It keeps the resulting image reproducible and 
 
 ```bash
 # Temporary shell for debugging only, not as the source of truth
-sudo docker run -it --rm --name my-drone-debug mycompany-mds-sitl:v5-custom /bin/bash
+sudo docker run -it --rm --name my-drone-debug mycompany-mds-sitl:v6-custom /bin/bash
 ```
 
 If you debug inside a container, treat any edits there as disposable unless you copy them back into git and rebuild the image cleanly.
@@ -360,7 +360,7 @@ sudo apt install -y p7zip-full pv
 cd ~
 
 # Export to tar file for backup/distribution
-docker save mycompany-mds-sitl:v5-custom mycompany-mds-sitl:latest | pv > mycompany-mds-sitl-image.tar
+docker save mycompany-mds-sitl:v6-custom mycompany-mds-sitl:latest | pv > mycompany-mds-sitl-image.tar
 
 # Optional: compress the tar afterwards for storage or sharing
 7z a mycompany-mds-sitl-image.7z mycompany-mds-sitl-image.tar
@@ -372,7 +372,7 @@ docker save mycompany-mds-sitl:v5-custom mycompany-mds-sitl:latest | pv > mycomp
 For repeatable official-style packaging, prefer the helper script:
 
 ```bash
-bash tools/package_sitl_image.sh --image-repo mycompany-mds-sitl --version-tag v5-custom
+bash tools/package_sitl_image.sh --image-repo mycompany-mds-sitl --version-tag v6-custom
 ```
 
 That helper keeps a stable archive basename, exports the Docker tags inside the tar, verifies the generated `.7z` automatically, writes checksum/manifest files, and deletes the raw `.tar` afterwards unless you pass `--keep-tar`.
@@ -383,7 +383,7 @@ If you need to rebuild and package a clean flattened release in one step, use:
 bash tools/release_sitl_image.sh \
   --base-image mavsdk-drone-show-sitl:latest \
   --image-repo mycompany-mds-sitl \
-  --version-tag v5-custom \
+  --version-tag v6-custom \
   --repo-url "https://github.com/YOURORG/YOURREPO.git" \
   --branch "your-branch" \
   --package
@@ -395,7 +395,7 @@ If you publish archives for other users, keep one stable archive filename and le
 
 ```bash
 # Set your custom image for future SITL deployments
-export MDS_DOCKER_IMAGE="mycompany-mds-sitl:v5-custom"
+export MDS_DOCKER_IMAGE="mycompany-mds-sitl:v6-custom"
 
 # NOW use create_dockers.sh for actual SITL drone operations
 # (This will properly generate hwid and configure each drone)
@@ -412,7 +412,7 @@ git pull --ff-only
 export MDS_REPO_URL="https://github.com/mycompany/mds-fork.git"
 export MDS_BRANCH="production"
 
-bash tools/build_custom_image.sh "$MDS_REPO_URL" "$MDS_BRANCH" "mycompany-mds-sitl:v5-custom-2"
+bash tools/build_custom_image.sh "$MDS_REPO_URL" "$MDS_BRANCH" "mycompany-mds-sitl:v6-custom-2"
 ```
 
 > **Current official release tag:** the validated shared SITL image is published as `mavsdk-drone-show-sitl:v6` and also tagged as `mavsdk-drone-show-sitl:latest`. See the [runtime/artifact acceptance record](../plans/2026-11-12-sdk4-image-release-acceptance.md) for its baked source and separate hardware boundary.

@@ -112,13 +112,17 @@ should come from:
 Current sidecar policy defaults include:
 
 - `MDS_DEFAULT_MAVLINK_MANAGEMENT_MODE=local`
-- `MDS_DEFAULT_MAVLINK_ANYWHERE_REF=v3.1.1`
+- `MDS_DEFAULT_MAVLINK_ANYWHERE_REF=v3.1.3`
 - `MDS_DEFAULT_MAVLINK_ANYWHERE_INSTALL_DIR=/opt/mavlink-anywhere`
 
 Use Fleet Ops MAVLink to inspect profile drift and to dry-run/apply endpoint
 policy baselines. The default `local` mode keeps node-local MAVLink Anywhere
 dashboard/CLI settings authoritative until a fleet endpoint baseline is
 explicitly configured.
+
+The [pinned native dashboard](https://github.com/alireza787b/mavlink-anywhere/releases/tag/v3.1.3)
+marks overdue router service and stream readings **Last observed** and shows
+the last read time. A successful refresh makes that source current again.
 
 #### Prerequisites
 
@@ -142,7 +146,7 @@ sudo raspi-config
 cd ~
 git clone https://github.com/alireza787b/mavlink-anywhere.git
 cd mavlink-anywhere
-git checkout v3.1.1
+git checkout v3.1.3
 chmod +x install_mavlink_router.sh
 sudo ./install_mavlink_router.sh
 ```
