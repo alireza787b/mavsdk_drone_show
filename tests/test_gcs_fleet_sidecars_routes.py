@@ -73,6 +73,17 @@ def test_fleet_sidecar_table_uses_last_known_runtime(monkeypatch, tmp_path):
     assert row["presence"]["state"] == "online"
 
 
+@pytest.mark.parametrize("explicit_url", [None, "http://198.51.100.11:9080/settings"])
+def test_fleet_sidecar_generated_dashboard_url_preserves_root_path(monkeypatch, tmp_path, explicit_url):
+    runtime = {"dashboard_listen": "0.0.0.0:9080", "dashboard_url": explicit_url}
+    client = _client(_make_deps(tmp_path, runtime), monkeypatch)
+
+    row = client.get("/api/v1/fleet/sidecars/smart-wifi-manager").json()["rows"][0]
+
+    assert row["dashboard"]["url"] == (explicit_url or "http://198.51.100.11:9080/")
+    assert row["dashboard"]["access_mode"] == "direct"
+
+
 def test_requested_ref_never_substitutes_for_running_dashboard(monkeypatch, tmp_path):
     runtime = {"ref": "v2.2.4", "installed_ref": "v2.2.4", "dashboard_version": "v2.1.14"}
     client = _client(_make_deps(tmp_path, runtime), monkeypatch)

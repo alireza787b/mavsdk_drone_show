@@ -705,6 +705,7 @@ def _dashboard_for_node(sidecar: str, drone: dict[str, Any], runtime: dict[str, 
     port = _port_from_listen(listen) or SIDECARS[sidecar]["dashboard_port"]
     ip = drone.get("ip")
     access = resolve_dashboard_access(ip, listen)
+    generated_url = f"{access['dashboard_url']}/" if access["dashboard_url"] else None
     access_mode = runtime.get("dashboard_access_mode") or access["dashboard_access_mode"]
     if runtime.get("dashboard_enabled") is False:
         access_mode = "disabled"
@@ -712,7 +713,7 @@ def _dashboard_for_node(sidecar: str, drone: dict[str, Any], runtime: dict[str, 
         access_mode = "local_only"
     return {
         "port": port,
-        "url": (dashboard_url or access["dashboard_url"]) if access_mode == "direct" else None,
+        "url": (dashboard_url or generated_url) if access_mode == "direct" else None,
         "access_mode": access_mode,
         "listen": listen,
     }
