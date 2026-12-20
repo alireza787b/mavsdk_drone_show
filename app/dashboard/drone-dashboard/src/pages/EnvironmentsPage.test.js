@@ -634,6 +634,21 @@ describe('EnvironmentsPage', () => {
       }));
     });
 
+    test('retiring unverified fields requires a separate review of the exact names against the selected project', async () => {
+      mockGetProjectSettingsPreset.mockResolvedValue({ data: { ...baseline, revision: 3, unverified_keys: ['MDS_FORMER_SETTING'] } });
+      await openPreset();
+      const retire = await screen.findByRole('button', { name: 'Review retirement' });
+      expect(screen.getByRole('button', { name: 'Export saved project preset' })).toBeDisabled();
+      fireEvent.click(retire);
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText(/Remove from the current preset/)).toHaveTextContent('MDS_FORMER_SETTING');
+      expect(mockSaveProjectSettingsPreset).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save preset' }));
+      await waitFor(() => expect(mockSaveProjectSettingsPreset).toHaveBeenCalledWith(expect.objectContaining({
+        project_id: 'p-a', expected_generation: 3, expected_revision: 3, retire_unverified: ['MDS_FORMER_SETTING'],
+      }), expect.anything(), 'node'));
+    });
+
     async function openPreset() {
       renderPage();
       await screen.findByText('Runtime mode');

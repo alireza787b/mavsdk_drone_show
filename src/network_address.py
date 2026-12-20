@@ -34,11 +34,12 @@ def address_conflict_owner(address, entries, *, exclude_hw_id=None):
         owner = entry.get("hw_id")
         if owner is None or (exclude_hw_id is not None and str(owner) == str(exclude_hw_id)):
             continue
-        try:
-            existing = host_address(entry.get("ip"))
-        except ValueError:
-            # Older fleets can contain placeholder or empty addresses.
-            continue
-        if existing == proposed:
-            return str(owner)
+        for field in ("ip", "backup_ip"):
+            try:
+                existing = host_address(entry.get(field))
+            except ValueError:
+                # Older fleets can contain placeholder or empty addresses.
+                continue
+            if existing == proposed:
+                return str(owner)
     return None

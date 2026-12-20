@@ -190,7 +190,7 @@ export const parseCSV = (data) => {
     const headerColumns = rows[0].trim().split(',').map(h => h.trim());
 
     // Core fields must be present; extra columns are allowed (custom fields)
-    const coreHeaders = ['hw_id', 'pos_id', 'ip', 'mavlink_port', 'serial_port', 'baudrate'];
+    const coreHeaders = ['hw_id', 'pos_id', 'ip', 'serial_port', 'baudrate'];
     const missingHeaders = coreHeaders.filter(h => !headerColumns.includes(h));
     if (missingHeaders.length > 0) {
         toast.error(`Invalid CSV format. Missing required columns: ${missingHeaders.join(', ')}`);
@@ -216,7 +216,7 @@ export const parseCSV = (data) => {
 
 export const validateDrones = (drones) => {
     for (const drone of drones) {
-        for (const field of ['hw_id', 'pos_id', 'ip', 'mavlink_port']) {
+        for (const field of ['hw_id', 'pos_id', 'ip']) {
             if (drone[field] === undefined || drone[field] === null || drone[field] === '') {
                 alert(`Empty field detected for Drone ID ${drone.hw_id}, field: ${field}.`);
                 return false;
@@ -253,7 +253,7 @@ export const exportConfigCSV = (configData) => {
             cleanedDrone.hw_id,
             cleanedDrone.pos_id,
             cleanedDrone.ip,
-            cleanedDrone.mavlink_port,
+            cleanedDrone.mavlink_port ?? 14550,
             cleanedDrone.serial_port ?? '',
             cleanedDrone.baudrate ?? 0
         ].join(",");

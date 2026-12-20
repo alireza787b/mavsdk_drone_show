@@ -128,7 +128,7 @@ def test_aircraft_runtime_assignment_survives_normal_telemetry_and_preview(tmp_p
     config.last_update_timestamp = now / 1000
     config.telemetry_timestamp_ms = now
     node = DroneCommunicator(drone_config=config, params=SimpleNamespace(
-        enable_udp_telemetry=False, enable_default_subscriptions=False), drones={})
+        enable_default_subscriptions=False), drones={})
     node._refresh_runtime_swarm_assignment()
     receiver = node.get_drone_state()
     assert receiver["link_observation"] == seen and receiver["follow_mode"] == 1

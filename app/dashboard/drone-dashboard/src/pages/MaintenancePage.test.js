@@ -11,9 +11,9 @@ const aircraft = {
   // Raw diagnostics can contain local paths. The workspace displays normalized fields.
   git_auth_health_summary: 'check /private/path', env_runtime: { local_env_path: '/private/path' },
 };
-function open(route) {
+function open(route, canManageRecovery = false) {
   useFetch.mockReturnValue({ data: { git_status: { '41': aircraft, '42': { ...aircraft, hw_id: '42', pos_id: 1 } }, gcs_status: { branch: 'main' } } });
-  return render(<MemoryRouter initialEntries={[route]}><MaintenancePage /></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[route]}><MaintenancePage canManageRecovery={canManageRecovery} /></MemoryRouter>);
 }
 test('maintenance exposes working profile routes and scoped repository diagnostics', () => {
   open('/maintenance?hw_id=41');
@@ -29,4 +29,18 @@ test('a legacy services bookmark retains the chosen hardware ID', () => {
   open('/maintenance?tab=sidecars&hw_id=42');
   expect(screen.getByRole('heading', { name: 'Aircraft services' })).toBeInTheDocument();
   expect(screen.getByRole('rowheader', { name: 'P1 · H42' })).toBeInTheDocument();
+});
+
+test('read-only access hides station recovery and protects its direct route', () => {
+  const view = open('/maintenance');
+  expect(screen.queryByRole('link', { name: 'Backup & restore' })).not.toBeInTheDocument();
+  view.unmount();
+  open('/maintenance?section=recovery');
+  expect(screen.getByText('Admin sign-in required')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Back up station' })).not.toBeInTheDocument();
+});
+
+test('an administrator can open station recovery from the tools list', () => {
+  open('/maintenance', true);
+  expect(screen.getByRole('link', { name: 'Backup & restore' })).toHaveAttribute('href', '/maintenance?section=recovery');
 });

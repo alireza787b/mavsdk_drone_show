@@ -2,7 +2,39 @@
 
 Use a **project ZIP** to take a design to another station. Use a **private station backup** to replace the host and keep its active roster, pending settings assignments, accounts and retained logs. A project ZIP can be exported independently from Mission Config. [Project transfer](project-setup.md#export-or-restore)
 
-## Before the backup
+## Back up and restore from Maintenance
+
+Open **Maintenance** and sign in with a GCS administrator account. Protected station recovery is available on managed systemd installations with the recovery worker, system Python 3.10 or later and the `age` tools. The page lists the station's effective backup locations and any data that needs separate protection. Resolve missing locations before backing up. Keep a reproducible installation of the same software revision and the site's operating-system, TLS, VPN and companion recovery material.
+
+1. Select **Back up station** when the fleet is idle and a brief station restart is safe. The installed service stops while it copies the consistent data. It starts again before verification and encryption of the snapshot.
+2. Choose **Save backup** and **Save recovery key** from the completed receipt. Keep the two files in separate protected locations. The saved key records the archive checksum. The same key remains downloadable from the receipt, so retry that download if its response is interrupted.
+3. Keep the replacement isolated from the fleet. Install the same software revision there. Choose **Restore backup**, select the `.tar.age` backup, then choose **Choose recovery key** and select its saved key. The worker checks the checksum, authenticates the archive and validates its staged files and SQLite databases while the current station is running. Cancel an unapplied restore to discard its staged files.
+4. Read the isolation and restart confirmation before applying the verified restore. The worker stops the station, keeps the previous files, selects the staged files, maps service-account ownership and verifies the restarted service. Sign in with the restored operator account and perform the checks below before changing the site's fleet routing.
+
+![Backup ready with separate Save backup and Save recovery key buttons](../images/mds6-modernization/station-backup-downloads.png)
+
+*Save both files while the original station is available.*
+
+![Verified restore confirmation with Cancel and Restore & restart actions](../images/mds6-modernization/station-restore-confirmation.png)
+
+*Keep the original station stopped before confirming the replacement restart.*
+
+The archive keeps the original installation settings. A restore imports the project-owned GCS settings and protected credentials from the archive and keeps the receiving station's installation bindings, dashboard connection and sign-in policy.
+
+On a freshly installed replacement, you can stage and apply a verified backup before opening the dashboard. Use the root-owned recovery helper installed by the GCS service setup. An identity without the saved checksum comment needs a trusted checksum from the original capture receipt via `--sha256`.
+
+```bash
+sudo /usr/bin/python3 -IS /usr/local/lib/mds/station-recovery/tools/mds_station_recovery.py \
+  restore --archive /path/to/backup.tar.age --identity /path/to/recovery-key.txt
+```
+
+If the startup guard reports an interrupted swap, review the station and let the installed helper restore its previous files.
+
+```bash
+sudo /usr/bin/python3 -IS /usr/local/lib/mds/station-recovery/tools/mds_station_recovery.py rollback
+```
+
+## Before an offline backup
 
 1. Record the installed software revision, service account and IDs, enabled services, mode, API port, logical paths, mounts and overrides. Record these for each GCS instance hosted on the machine. Keep a reproducible copy of the software and dependency versions.
 2. Finish active file transfers and enrollment reviews. Record a known project, asset checksum, enrolled device identity, pending assignment revision, and one retained log checksum and expiry. Use records the original operator can read. A partially retrieved log can still depend on the aircraft and its expiry.
@@ -17,6 +49,8 @@ Use a **project ZIP** to take a design to another station. Use a **private stati
 | Host settings, identities and access | The GCS system environment file, its `MDS_DASHBOARD_ENV_FILE`, the files bound by `MDS_AUTH_USERS_FILE`, `MDS_API_TOKENS_FILE`, `MDS_AUTH_SESSION_SECRET_FILE` and `MDS_AUTH_CSRF_SECRET_FILE`, and any separately provisioned credentials. Preserve original user records for account-owned ULogs. A newly created account with the same name has a different identity. |
 | Site-specific feature data | Check `shapes/` and `shapes_sitl/` for installed shows, custom paths and previews, generated trajectory packages and planner sessions. Resolve any shared SITL trajectory mount. Follow `MDS_QUICKSCOUT_DB_PATH` and `MDS_AGENT_ASSISTANT_HISTORY_FILE`. Fresh managed stations bind both under the external runtime. With a key absent on an older station, its history defaults to the checkout’s `runtime_data`. [History locations and relocation](runtime-config-sources.md#quickscout-and-simurgh-history) Include the actual writable targets in use. |
 | Deployment and connectivity | Keep the local service definitions and drop-ins, installer state, reverse proxy and TLS configuration, and network, VPN or Git credential references. Follow the provider's recovery procedure for machine-bound credentials. Record any new enrollment the replacement will need. |
+
+Keep the station software-update SQLite receipt (`station-software-*.sqlite3`) with its existing protected runtime/state directory and source-checkout binding. This receipt retains the installation's verified update and previous/current shipped-default references. A portable project can include the source defaults reference for its saved Settings preset. Restore installation update authority through protected recovery. [Compare settings and software defaults](../reference/mds-environment-registry.md#compare-settings-without-changing-either-source)
 
 ### Recover connectivity records
 
@@ -156,3 +190,9 @@ snapshot.
 5. For cutover, stop the source and verify only the intended instance is reachable. If rolling back before accepting changes, stop the replacement, restore the previous routing and restart the original station. If the replacement accepted new writes, preserve it and reconcile those records before switching back. Returning to the older snapshot discards intervening edits.
 
 Restoring the GCS recovers its side of enrollment. Each companion still owns its local identity and credential. Test a real reconnect and any replacement VPN or TLS identity before declaring a host migration complete. [Enrollment and bootstrap](mds-init-setup.md) · [Storage and runtime ownership](runtime-config-sources.md)
+
+A same-scope protected restore retains companion pairings. A reviewed portable
+project selection does not authorize or change a companion's installation. If
+an enrolled companion should change project or station, use the reviewed
+Enrollment recovery and stopped companion maintenance path. [Recover a managed
+configuration](mds-init-setup.md#recover-a-managed-configuration)

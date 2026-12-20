@@ -105,7 +105,7 @@ from mds_logging.cli import add_log_arguments, apply_log_args
 # ----------------------------- #
 
 DroneConfig = namedtuple(
-    "DroneConfig", "hw_id pos_id x y ip mavlink_port"
+    "DroneConfig", "hw_id pos_id x y ip"
 )
 
 SwarmConfig = namedtuple(
@@ -853,7 +853,6 @@ def read_config(filename: str):
                     'x': x,
                     'y': y,
                     'ip': entry["ip"],
-                    'mavlink_port': int(entry["mavlink_port"]),
                 }
             except ValueError as ve:
                 logger.error(f"Invalid data type in config file entry: {entry}. Error: {ve}")
@@ -1292,6 +1291,7 @@ async def update_leader_state():
             http_enabled=bool(Params.SMART_SWARM_ENABLE_HTTP_FALLBACK),
         ),
         observe=LINK_EVIDENCE.transport_event if LINK_EVIDENCE is not None else None,
+        endpoint_policy=(lambda hw: NATIVE_CONTEXT.peer_endpoint_policy(int(hw))) if NATIVE_CONTEXT is not None else None,
     )
     await supervisor.run()
 

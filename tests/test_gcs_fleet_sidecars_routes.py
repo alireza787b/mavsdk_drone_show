@@ -693,3 +693,31 @@ def test_legacy_wifi_baseline_hash_excludes_board_adapter_but_keeps_networks(ada
     assert fleet_sidecars._sanitized_hash("smart-wifi-manager", changed) != (
         fleet_sidecars._sanitized_hash("smart-wifi-manager", baseline)
     )
+
+
+def test_legacy_apply_lost_proxy_reply_is_not_sent_to_raw_sidecar(monkeypatch, tmp_path):
+    baseline = tmp_path / "config/fleet-profiles/smart-wifi-manager/config.json"
+    baseline.parent.mkdir(parents=True)
+    baseline.write_text('{"profiles":[{"id":"demo","ssid":"Demo"}]}', encoding="utf-8")
+    client = _client(_make_deps(tmp_path), monkeypatch)
+    apply_calls = []
+
+    def node_post(url, **kwargs):
+        if url.endswith("/profiles/import"):
+            return SimpleNamespace(status_code=200, json=lambda: {
+                "dry_run_id": "node-review", "confirmation_token": "node-confirmation"})
+        apply_calls.append(url)
+        raise fleet_sidecars.requests.ReadTimeout("Lost the reply after submission")
+
+    monkeypatch.setattr(fleet_sidecars.requests, "post", node_post)
+    route = "/api/v1/fleet/sidecars/smart-wifi-manager/reconcile"
+    review = client.post(route + "/dry-run", headers=MUTATION_HEADERS, json={"node_ids": ["1"]}).json()
+    request = {"dry_run_id": review["job_id"], "confirmation": {
+        "acknowledged_risks": True, "confirmation_token": review["confirmation_token"]}}
+    result = client.post(route + "/apply", headers=MUTATION_HEADERS, json=request)
+    assert result.status_code == 200
+    assert apply_calls == ["http://198.51.100.11:7070/api/v1/sidecars/smart-wifi-manager/profiles/apply"]
+    assert result.json()["results"]["1"] == {
+        "ok": False, "error": "Apply outcome is unknown. Refresh the aircraft profile before retrying."}
+    assert client.post(route + "/apply", headers=MUTATION_HEADERS, json=request).status_code == 409
+    assert len(apply_calls) == 1

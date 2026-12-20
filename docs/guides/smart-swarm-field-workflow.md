@@ -33,9 +33,13 @@ also turn their own noses toward the followed aircraft's heading.
    If the device cannot display 3D, use the linked 2D views and spacing fields.
    In editable 3D, select a follower and drag its Up arrow to edit Above; all
    directions are available by default. Move-plane restrictions are optional.
-5. Choose **Save** to keep the formation in the station project. Choose **Apply plan** when the station should use that formation. The page shows which aircraft have reported the applied revision.
+5. Choose **Save to project** to store the formation with the project. Choose **Apply to station** when the station should use that formation. The page shows which aircraft report the applied revision.
 
-**Files → Open saved formation** loads the project formation into the draft. Undo restores your previous edits.
+Use **Files → Open saved formation** to edit the project's saved membership,
+including aircraft that are offline or waiting for enrollment. Use **Open project
+formation** if no formation has been saved. **Undo** restores your previous draft.
+Saving keeps the applied station formation and Operate recipients intact. Match
+the station fleet before using **Capture positions** or **Apply to station**.
 
 **Plan formation** opens the editable workspace. **Capture positions** previews
 measurements and adds them to that same draft only after **Use capture**. Switching
@@ -43,7 +47,7 @@ setup workflows does not discard edits. These are setup modes, not flight-contro
 modes; Takeoff and Start Swarm remain separate.
 
 **Revert** is a separate restore-arrow action beside **Undo / Redo**. It replaces
-the draft with the saved GCS plan after confirmation, and remains undoable. It is
+the draft with its saved project or station plan after confirmation, and remains undoable. It is
 always visible, disabled when there is nothing to revert. It does not pull Git,
 start capture, Apply, or change which setup workflow is open.
 

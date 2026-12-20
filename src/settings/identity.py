@@ -7,7 +7,8 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
+from uuid import uuid4
 
 from .runtime import get_node_identity_path, preload_local_env
 
@@ -117,3 +118,28 @@ def require_installed_identity(expected):
             or resolve_runtime_mode().mode != identity.runtime_mode):
         raise ValueError("Installed identity changed; restart the managed owner")
     return identity
+
+
+def bind_service_identity(running_hw_id: Callable[[], int | str | None], *, native_context=None):
+    """Capture startup provisioning and revalidate it when reporting this serving process."""
+    from src.enrollment_endpoints import EndpointIdentity, ServiceIdentity
+    process_boot_id = str(uuid4())
+    installed = load_node_identity() or {}
+
+    def read():
+        try:
+            identity = EndpointIdentity(node_uuid=installed.get("node_uuid"), hw_id=str(running_hw_id()),
+                                        runtime_mode=installed.get("runtime_mode"))
+            if identity.hw_id != str(installed.get("hw_id")):
+                return None
+            require_installed_identity(identity)
+            if native_context is not None and not identity.matches_identity(
+                    node_uuid=native_context._projection.device_uuid, hw_id=native_context.hw_id,
+                    runtime_mode=native_context.mode):
+                return None
+        except (ValueError, OSError):
+            return None
+        return ServiceIdentity(**identity.model_dump(), process_boot_id=process_boot_id,
+                               native_boot_id=native_context.process_boot_id if native_context is not None else None)
+
+    return read

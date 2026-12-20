@@ -1,7 +1,7 @@
 import { DRONE_RUNTIME_CLOCK_PROP } from '../constants/fieldMappings';
 
 // Keep link-state conservative without flickering on slower VPSes or brief polling gaps.
-const LIVE_TELEMETRY_THRESHOLD_MS = 10_000;
+export const LIVE_TELEMETRY_THRESHOLD_MS = 10_000;
 const HEARTBEAT_GRACE_THRESHOLD_MS = 35_000;
 const OFFLINE_CONFIRMED_THRESHOLD_MS = 60_000;
 const CLIENT_CLOCK_SKEW_TOLERANCE_MS = 30_000;

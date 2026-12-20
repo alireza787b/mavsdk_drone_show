@@ -13,7 +13,10 @@ from fastapi import APIRouter, HTTPException, Request, Response, Path as PathPar
 from starlette.concurrency import run_in_threadpool
 from src.settings.runtime import resolve_runtime_mode
 
-from api_routes.enrollment_project import add_enrollment_project_routes, project_actor, save_enrolled_definition
+from api_routes.enrollment_project import (
+    add_enrollment_project_routes, project_actor, reviewed_project_scope, save_enrolled_definition,
+)
+from api_routes.enrollment_connections import add_enrollment_connection_routes
 from fleet_candidates import (
     FleetCandidateConflictError,
     FleetCandidateNotFoundError,
@@ -108,6 +111,7 @@ def _build_mutation_response(
 def create_fleet_candidates_router(deps: Any) -> APIRouter:
     router = APIRouter()
     add_enrollment_project_routes(router, deps)
+    add_enrollment_connection_routes(router, deps)
 
     async def finish_reviewed_link(candidate, review, actor, warnings):
         if review is None:
@@ -133,7 +137,9 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
         if payload.request_id is None:
             candidate, warnings = await run_in_threadpool(legacy_operation, candidate_id, payload)
         else:
-            candidate, warnings, replayed = await run_in_threadpool(deps.submit_fleet_decision, candidate_id, payload)
+            scope = reviewed_project_scope(deps, review)
+            options = {"reviewed_project_scope": scope} if scope is not None else {}
+            candidate, warnings, replayed = await run_in_threadpool(deps.submit_fleet_decision, candidate_id, payload, **options)
             if replayed:
                 notify_configuration_saved(deps)
                 return candidate, warnings
@@ -230,7 +236,9 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
         review = request.headers.get("x-project-review")
         actor = project_actor(request) if review is not None else None
         try:
-            candidate, warnings = deps.replace_fleet_candidate(candidate_id, payload)
+            scope = reviewed_project_scope(deps, review)
+            options = {"reviewed_project_scope": scope} if scope is not None else {}
+            candidate, warnings = await run_in_threadpool(deps.replace_fleet_candidate, candidate_id, payload, **options)
             await finish_reviewed_link(candidate, review, actor, warnings)
             await _reconcile_runtime_fleet(warnings)
             return _build_mutation_response(

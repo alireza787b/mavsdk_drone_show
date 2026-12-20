@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 288
+candidate_count: 303
 candidates:
 - callable: false
   classification:
@@ -2190,6 +2190,86 @@ candidates:
     operation_id: get_fleet_candidate_api_v1_fleet_candidates__candidate_id__get
     path: /api/v1/fleet/candidates/{candidate_id}
     summary: Get Fleet Candidate
+    tags:
+    - Fleet Enrollment
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    - configuration
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - admin review of private project and enrollment data
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.candidates.by.candidate.id.configuration.recovery
+  parameters:
+  - description: ''
+    in: path
+    name: candidate_id
+    required: true
+    schema:
+      title: Candidate Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: review_configuration_recovery_api_v1_fleet_candidates__candidate_id__configuration_recovery_get
+    path: /api/v1/fleet/candidates/{candidate_id}/configuration-recovery
+    summary: Review Configuration Recovery
+    tags:
+    - Fleet Enrollment
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: true
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_allow_after_review
+    review_reasons:
+    - manual_review_required_before_registry_promotion
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.candidates.by.candidate.id.connections
+  parameters:
+  - description: ''
+    in: path
+    name: candidate_id
+    required: true
+    schema:
+      title: Candidate Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/ConnectionReview'
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: inspect_api_v1_fleet_candidates__candidate_id__connections_get
+    path: /api/v1/fleet/candidates/{candidate_id}/connections
+    summary: Inspect
     tags:
     - Fleet Enrollment
 - callable: false
@@ -6548,6 +6628,62 @@ candidates:
     review_reasons:
     - private project configuration and backups managed from the dashboard
   has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.current.settings.preset.comparison.by.mode
+  parameters:
+  - description: ''
+    in: path
+    name: mode
+    required: true
+    schema:
+      enum:
+      - real
+      - sitl
+      title: Mode
+      type: string
+  - description: ''
+    in: query
+    name: scope
+    required: false
+    schema:
+      default: node
+      enum:
+      - node
+      - gcs
+      title: Scope
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    anyOf:
+    - $ref: '#/components/schemas/ProjectSettingsPresetResponse'
+    - type: 'null'
+    title: Response Compare Project Mode Api V1 System Projects Current Settings Preset Comparison  Mode  Get
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: compare_project_mode_api_v1_system_projects_current_settings_preset_comparison__mode__get
+    path: /api/v1/system/projects/current/settings-preset/comparison/{mode}
+    summary: Compare Project Mode
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project configuration and backups managed from the dashboard
+  has_request_body: false
   id: candidate.gcs.get.api.v1.system.projects.current.settings.preset.receiver.by.hw.id
   parameters:
   - description: ''
@@ -6575,6 +6711,48 @@ candidates:
     operation_id: receiver_settings_api_v1_system_projects_current_settings_preset_receiver__hw_id__get
     path: /api/v1/system/projects/current/settings-preset/receiver/{hw_id}
     summary: Receiver Settings
+    tags:
+    - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - private project configuration and backups managed from the dashboard
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.projects.current.settings.preset.upgrade.comparison
+  parameters:
+  - description: ''
+    in: query
+    name: scope
+    required: false
+    schema:
+      default: node
+      enum:
+      - node
+      - gcs
+      title: Scope
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: compare_defaults_api_v1_system_projects_current_settings_preset_upgrade_comparison_get
+    path: /api/v1/system/projects/current/settings-preset/upgrade-comparison
+    summary: Compare Defaults
     tags:
     - Project library
 - callable: false
@@ -6694,6 +6872,84 @@ candidates:
     summary: Preview
     tags:
     - Project library
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - protected installation artifacts, credentials and stopped station operations
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.recovery
+  parameters:
+  - description: ''
+    in: query
+    name: request_id
+    required: false
+    schema:
+      anyOf:
+      - type: string
+      - type: 'null'
+      title: Request Id
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: status_api_v1_system_recovery_get
+    path: /api/v1/system/recovery
+    summary: Status
+    tags:
+    - Station recovery
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - protected installation artifacts, credentials and stopped station operations
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.recovery.by.ident.archive
+  parameters:
+  - description: ''
+    in: path
+    name: ident
+    required: true
+    schema:
+      title: Ident
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: get_archive_api_v1_system_recovery__ident__archive_get
+    path: /api/v1/system/recovery/{ident}/archive
+    summary: Get Archive
+    tags:
+    - Station recovery
 - callable: false
   classification:
     default_registry_exposure: exclude
@@ -8725,6 +8981,47 @@ candidates:
     operation_id: accept_fleet_candidate_api_v1_fleet_candidates__candidate_id__accept_post
     path: /api/v1/fleet/candidates/{candidate_id}/accept
     summary: Accept Fleet Candidate
+    tags:
+    - Fleet Enrollment
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.post.api.v1.fleet.candidates.by.candidate.id.connections.probe
+  parameters:
+  - description: ''
+    in: path
+    name: candidate_id
+    required: true
+    schema:
+      title: Candidate Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/ConnectionProbeResult'
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: probe_api_v1_fleet_candidates__candidate_id__connections_probe_post
+    path: /api/v1/fleet/candidates/{candidate_id}/connections/probe
+    summary: Probe
     tags:
     - Fleet Enrollment
 - callable: false
@@ -10819,6 +11116,229 @@ candidates:
     inferred_sensitivity: []
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
+    - non_get_method
+    - protected installation artifacts, credentials and stopped station operations
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.post.api.v1.system.recovery.backup
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: start_backup_api_v1_system_recovery_backup_post
+    path: /api/v1/system/recovery/backup
+    summary: Start Backup
+    tags:
+    - Station recovery
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - keyword:apply
+    - non_get_method
+    - protected installation artifacts, credentials and stopped station operations
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.post.api.v1.system.recovery.by.ident.apply
+  parameters:
+  - description: ''
+    in: path
+    name: ident
+    required: true
+    schema:
+      title: Ident
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: apply_archive_api_v1_system_recovery__ident__apply_post
+    path: /api/v1/system/recovery/{ident}/apply
+    summary: Apply Archive
+    tags:
+    - Station recovery
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - protected installation artifacts, credentials and stopped station operations
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.system.recovery.by.ident.discard
+  parameters:
+  - description: ''
+    in: path
+    name: ident
+    required: true
+    schema:
+      title: Ident
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: discard_restore_api_v1_system_recovery__ident__discard_post
+    path: /api/v1/system/recovery/{ident}/discard
+    summary: Discard Restore
+    tags:
+    - Station recovery
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - protected installation artifacts, credentials and stopped station operations
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.system.recovery.by.ident.key
+  parameters:
+  - description: ''
+    in: path
+    name: ident
+    required: true
+    schema:
+      title: Ident
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: get_key_api_v1_system_recovery__ident__key_post
+    path: /api/v1/system/recovery/{ident}/key
+    summary: Get Key
+    tags:
+    - Station recovery
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - protected installation artifacts, credentials and stopped station operations
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.system.recovery.by.ident.verify
+  parameters:
+  - description: ''
+    in: path
+    name: ident
+    required: true
+    schema:
+      title: Ident
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: verify_archive_api_v1_system_recovery__ident__verify_post
+    path: /api/v1/system/recovery/{ident}/verify
+    summary: Verify Archive
+    tags:
+    - Station recovery
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - protected installation artifacts, credentials and stopped station operations
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.system.recovery.restore
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: upload_restore_api_v1_system_recovery_restore_post
+    path: /api/v1/system/recovery/restore
+    summary: Upload Restore
+    tags:
+    - Station recovery
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
     - keyword:apply
     - non_get_method
   has_request_body: false
@@ -11090,6 +11610,89 @@ candidates:
     summary: Put Swarm Config
     tags:
     - Swarm
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
+    - configuration
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - admin review of private project and enrollment data
+    - non_get_method
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.put.api.v1.fleet.candidates.by.candidate.id.configuration.recovery
+  parameters:
+  - description: ''
+    in: path
+    name: candidate_id
+    required: true
+    schema:
+      title: Candidate Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: PUT
+    operation_id: confirm_configuration_recovery_api_v1_fleet_candidates__candidate_id__configuration_recovery_put
+    path: /api/v1/fleet/candidates/{candidate_id}/configuration-recovery
+    summary: Confirm Configuration Recovery
+    tags:
+    - Fleet Enrollment
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.put.api.v1.fleet.candidates.by.candidate.id.connections
+  parameters:
+  - description: ''
+    in: path
+    name: candidate_id
+    required: true
+    schema:
+      title: Candidate Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/ConnectionReview'
+  review_status: needs_review
+  source:
+    method: PUT
+    operation_id: save_api_v1_fleet_candidates__candidate_id__connections_put
+    path: /api/v1/fleet/candidates/{candidate_id}/connections
+    summary: Save
+    tags:
+    - Fleet Enrollment
 - callable: false
   classification:
     default_registry_exposure: exclude
@@ -11695,15 +12298,19 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 03b9af6cef50dda8cdec6583a811b2590e85c9e1409b2bb16179d33967885002
+  openapi_sha256: ae8e80a788830968707769c996e3aebd20b374b6599bc0189cb635537ca93436
   title: GCS Server API
   version: '6.0'
 summary:
   registry_coverage:
-    eligible_read_only_candidate_count: 85
+    eligible_read_only_candidate_count: 86
     promoted_eligible_candidate_count: 85
-    promoted_eligible_ratio: 1.0
+    promoted_eligible_ratio: 0.9884
     registry_path: config/agent_tools.yaml
     registry_route_count: 103
-    unpromoted_eligible_by_area: []
-    unpromoted_eligible_candidate_count: 0
+    unpromoted_eligible_by_area:
+    - area: fleet
+      count: 1
+      routes:
+      - GET /api/v1/fleet/candidates/{candidate_id}/connections
+    unpromoted_eligible_candidate_count: 1

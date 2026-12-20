@@ -54,7 +54,6 @@ def _build_communicator(tmp_path: Path, monkeypatch, *, config_type=FailOnceConf
         takeoff_mode='independent',
     )
     params = SimpleNamespace(
-        enable_udp_telemetry=False,
         enable_default_subscriptions=False,
         default_takeoff_alt=10.0,
         max_takeoff_alt=100.0,

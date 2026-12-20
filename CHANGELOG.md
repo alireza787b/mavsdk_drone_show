@@ -37,6 +37,16 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
   preference and eligible backup, with editable shared networks and per-board
   adapter ownership. Report each radio's own SSID/signal separately from the
   observed default route.
+- Optional, identity-verified backup addresses in Enrollment and Fleet Ops.
+  Native peers can use an authenticated aircraft-only LAN path when a cloud
+  station cannot reach it. Address changes retain the leader's source ordering
+  and command authority; interrupted writes keep their original receipts.
+- Settings comparisons for REAL/SITL presets, enrolled aircraft, profile files
+  and verified software defaults. Portable references retain explicit overrides
+  and support reviewed retirement of unclassified historical settings.
+- Guided protected station backup and staged restore in Maintenance, using
+  encrypted archives and separately retained recovery keys. The installed owner
+  verifies data before replacement and restores the predecessor if startup fails.
 - Publish a prepared stable release from its exact qualified commit; synchronize
   product and dashboard lockfile versions without changing dependencies.
 
@@ -48,6 +58,8 @@ Use the [GCS setup](docs/guides/gcs-setup.md),
 Preserve the complete legacy software/data/settings rollback before converting
 an existing station. Independent-aircraft SITL qualification does not cover
 net-connected aircraft, radio coverage or physical height-bias alignment.
+Update companion software before adopting the new managed configuration schema.
+Explicit PX4 system-ID pins remain supported through the typed fleet field.
 [Detailed implementation history](docs/release-notes/mds-6-modernization-history.md).
 
 ---

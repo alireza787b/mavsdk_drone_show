@@ -28,7 +28,6 @@ SWARM_FILE_PATH = os.path.join(BASE_DIR, Params.swarm_file_name)
 logger = get_logger("config")
 
 # Required fields for validation
-CONFIG_REQUIRED_FIELDS = {'hw_id', 'pos_id', 'ip', 'mavlink_port'}
 SWARM_REQUIRED_FIELDS = {'hw_id'}
 
 

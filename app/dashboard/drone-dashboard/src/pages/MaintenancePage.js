@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { FaArrowLeft, FaChevronRight, FaKey, FaSatelliteDish, FaServer, FaTools, FaWifi } from 'react-icons/fa';
+import { FaArrowLeft, FaChevronRight, FaDatabase, FaKey, FaSatelliteDish, FaServer, FaTools, FaWifi } from 'react-icons/fa';
 import { PageShell } from '../components/ui';
 import useFetch from '../hooks/useFetch';
 import { GCS_ROUTE_KEYS } from '../services/gcsApiService';
 import { classifyGitAuth, formatRepoAccessMode } from '../utilities/fleetOpsViewModel';
 import '../styles/MaintenancePage.css';
+import StationRecovery from '../components/StationRecovery';
 
 const tools = [
   { to: '/fleet-ops/wifi', title: 'Wi-Fi networks', Icon: FaWifi },
@@ -77,19 +78,22 @@ function NodeDiagnostics({ access, hwId }) {
   </section>;
 }
 
-export default function MaintenancePage() {
+export default function MaintenancePage({ canManageRecovery = false }) {
   const [params] = useSearchParams();
   const section = params.get('section') || params.get('tab');
   const hwId = params.get('hw_id');
   const access = section === 'access';
   const diagnostics = access || section === 'sidecars';
-  return <PageShell title={diagnostics ? (access ? 'Repository access' : 'Aircraft services') : 'Maintenance'}
+  const recovery = section === 'recovery';
+  return <PageShell title={recovery ? 'Station backup' : diagnostics ? (access ? 'Repository access' : 'Aircraft services') : 'Maintenance'}
     className="maintenance-page" icon={<FaTools />} docsRoute="/maintenance"
-    actions={<Link className="maintenance-back" to={diagnostics ? (hwId ? '/maintenance?hw_id=' + encodeURIComponent(hwId) : '/maintenance') : '/fleet-ops'}>
-      <FaArrowLeft aria-hidden="true" /> {diagnostics ? 'Maintenance' : 'Fleet Ops'}
+    actions={<Link className="maintenance-back" to={diagnostics || recovery ? (hwId ? '/maintenance?hw_id=' + encodeURIComponent(hwId) : '/maintenance') : '/fleet-ops'}>
+      <FaArrowLeft aria-hidden="true" /> {diagnostics || recovery ? 'Maintenance' : 'Fleet Ops'}
     </Link>}>
-    {diagnostics ? <NodeDiagnostics access={access} hwId={hwId} /> :
-      <nav className="maintenance-tools" aria-label="Maintenance tools">{tools.map(({ to, title, Icon }) =>
+    {recovery ? (canManageRecovery ? <StationRecovery /> : <p>Admin sign-in required</p>) : diagnostics ? <NodeDiagnostics access={access} hwId={hwId} /> :
+      <nav className="maintenance-tools" aria-label="Maintenance tools">
+        {canManageRecovery && <Link to="?section=recovery"><FaDatabase aria-hidden="true" /><strong>Backup & restore</strong><FaChevronRight aria-hidden="true" /></Link>}
+        {tools.map(({ to, title, Icon }) =>
         <Link key={to} to={hwId && to.startsWith('?') ? to + '&hw_id=' + encodeURIComponent(hwId) : to}><Icon aria-hidden="true" /><strong>{title}</strong><FaChevronRight aria-hidden="true" /></Link>)}
       </nav>}
   </PageShell>;

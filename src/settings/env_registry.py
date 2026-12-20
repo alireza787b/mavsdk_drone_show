@@ -400,6 +400,10 @@ def _load_env_registry_cached(path_value: str) -> EnvRegistry:
     except OSError as exc:
         raise EnvRegistryError(f"failed to read env registry {path}: {exc}") from exc
 
+    return registry_from_bytes(path, raw_bytes)
+
+
+def registry_from_bytes(path: Path, raw_bytes: bytes) -> EnvRegistry:
     try:
         payload = json.loads(raw_bytes.decode("utf-8"))
     except json.JSONDecodeError as exc:

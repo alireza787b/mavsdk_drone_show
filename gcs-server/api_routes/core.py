@@ -1,5 +1,6 @@
 """Core GCS FastAPI routes for health, telemetry, and heartbeats."""
 
+import sqlite3
 import time
 from contextlib import nullcontext
 from typing import Any
@@ -22,6 +23,7 @@ from schemas import (
     HeartbeatRequest,
     HeartbeatResponse,
     HeartbeatSnapshotResponse,
+    NativeConfigurationStatus,
     NetworkStatus,
     NetworkStatusResponse,
     NodeBootStatusPostResponse,
@@ -220,6 +222,7 @@ def _build_heartbeat_response(deps: Any) -> HeartbeatResponse:
             heartbeat_age_sec=heartbeat_age_sec,
             presence_state=presence_state,
             presence=presence,
+            native_lifecycle=(hb_data.get("network_info") or {}).get("native_lifecycle"),
         )
         heartbeats_list.append(heartbeat_obj)
 
@@ -344,6 +347,37 @@ def _accept_node_boot_status(deps: Any, report: NodeBootStatusReport, request: R
     )
 
 
+def _configuration_heartbeat(deps, heartbeat, request):
+    info = heartbeat.network_info
+    if not isinstance(info, dict) or "native_lifecycle" not in info:
+        return info
+    safe_info = dict(info)
+    raw = safe_info.pop("native_lifecycle")
+    registry = getattr(deps, "fleet_candidate_registry", None)
+    if registry is None:
+        return safe_info
+    try:
+        # The token identity is station-owned evidence, never a body claim.
+        status = NativeConfigurationStatus.model_validate({**raw, "machine_token_id": None})
+        if (status.hw_id, status.runtime_mode) != (heartbeat.hw_id, heartbeat.runtime_mode):
+            return safe_info
+        authenticated = bool(getattr(getattr(request.state, "mds_auth_settings", None), "api_auth_enabled", False))
+        context = getattr(request.state, "mds_auth_context", {}) or {}
+        with registry.enrolled_receiver(status.hw_id, runtime_mode=status.runtime_mode, load_config=deps.load_config,
+                                       require_unique_machine_principal=authenticated) as (candidate, _):
+            if candidate.node_uuid != status.node_uuid:
+                return safe_info
+            principal = (context.get("token") or {}).get("id")
+            if authenticated and (context.get("kind") != "bearer" or "drone" not in context.get("scopes", ())
+                                  or principal != candidate.machine_token_id):
+                return safe_info
+            safe_info["native_lifecycle"] = status.model_copy(
+                update={"machine_token_id": principal if authenticated else None}).model_dump(mode="json")
+    except (TypeError, ValueError, RuntimeError, sqlite3.Error, OSError):
+        return safe_info
+    return safe_info
+
+
 def _accept_heartbeat(deps: Any, heartbeat: HeartbeatRequest, request: Request) -> HeartbeatPostResponse:
     client_ip = request.client.host if request.client else None
     heartbeat_ip = heartbeat.ip.strip() if heartbeat.ip else None
@@ -351,19 +385,27 @@ def _accept_heartbeat(deps: Any, heartbeat: HeartbeatRequest, request: Request) 
         heartbeat_ip = None
     observed_ip = heartbeat_ip or client_ip
 
+    network_info = _configuration_heartbeat(deps, heartbeat, request)
     heartbeat_result = deps.handle_heartbeat_post(
         pos_id=heartbeat.pos_id,
         hw_id=heartbeat.hw_id,
         detected_pos_id=heartbeat.detected_pos_id,
         ip=observed_ip,
         timestamp=heartbeat.timestamp,
-        network_info=heartbeat.network_info,
+        network_info=network_info,
         runtime_mode=heartbeat.runtime_mode,
     )
 
     observer = getattr(deps, "observe_fleet_candidate_heartbeat", None)
     if heartbeat_result.get("accepted", True) and callable(observer):
         try:
+            authenticated = getattr(getattr(request.state, "mds_auth_settings", None), "api_auth_enabled", False)
+            auth = getattr(request.state, "mds_auth_context", {}) or {}
+            principal = ((auth.get("token") or {}).get("id")
+                         if authenticated and auth.get("kind") == "bearer" and "drone" in auth.get("scopes", ()) else None)
+            native = (network_info or {}).get("native_lifecycle") or {}
+            boot = (native.get("running") or {}).get("boot_id") if principal and native.get("machine_token_id") == principal else None
+            trust = {"machine_token_id": principal, "process_boot_id": boot} if principal else {}
             observer(
                 {
                     "pos_id": heartbeat.pos_id,
@@ -371,9 +413,10 @@ def _accept_heartbeat(deps: Any, heartbeat: HeartbeatRequest, request: Request) 
                     "detected_pos_id": heartbeat.detected_pos_id,
                     "ip": observed_ip,
                     "timestamp": heartbeat.timestamp,
-                    "network_info": heartbeat.network_info,
+                    "network_info": network_info,
                     "runtime_mode": heartbeat.runtime_mode,
-                }
+                },
+                **trust,
             )
         except Exception as exc:  # pragma: no cover - heartbeat acceptance remains primary
             deps.log_system_error(f"Fleet candidate heartbeat observation failed: {exc}", "fleet_enrollment")

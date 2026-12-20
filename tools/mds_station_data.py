@@ -268,6 +268,9 @@ def export_station(paths: ProjectPaths, output: Path) -> Path:
                 raise ValueError("Finish pending enrollment registry delivery before rollback export")
             fleet, swarm = store.read_pair()
             origin = store.read_origin()
+    # Older standalone readers require this column even for fresh fleet rows.
+    for row in fleet:
+        row.setdefault("mavlink_port", 14550)
     if os.path.lexists(target):
         raise FileExistsError("Rollback output must be a new directory")
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".station-export-") as tmp:

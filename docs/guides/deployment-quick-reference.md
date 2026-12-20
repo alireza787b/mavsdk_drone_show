@@ -178,7 +178,7 @@ cat config.json | python3 -m json.tool | head -10
 ```
 
 **Issue:** CSV upload fails
-- Ensure header has exactly 6 columns: `hw_id,pos_id,ip,mavlink_port,serial_port,baudrate`
+- For a new CSV use `hw_id,pos_id,ip,serial_port,baudrate`. Existing exports can include the optional legacy `mavlink_port` column.
 - No spaces around commas
 - All rows have same column count
 

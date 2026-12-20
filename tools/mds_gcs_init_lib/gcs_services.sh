@@ -27,7 +27,12 @@ set_gcs_autostart() {
             fi
             MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" bash "$install_dir/tools/install_gcs_service.sh" || return 1
             ;;
-        loaded) ;;
+        loaded)
+            if command -v age >/dev/null && command -v age-keygen >/dev/null &&
+                [[ "$(systemctl show --property=LoadState --value mds-station-recovery.path 2>/dev/null || true)" == not-found ]]; then
+                MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" bash "$install_dir/tools/install_gcs_service.sh" --recovery-only || return 1
+            fi
+            ;;
         masked)
             log_error "mds-gcs.service is masked. Review the service before changing startup."
             return 1

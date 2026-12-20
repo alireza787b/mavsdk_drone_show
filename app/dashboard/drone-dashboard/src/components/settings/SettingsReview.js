@@ -58,11 +58,13 @@ export default function SettingsReview({ plan, busy, onConfirm, onClose }) {
       title={plan.projectId ? 'Review project preset' : (plan.nodeKey ? `Review settings for ${plan.aircraftLabel}` : 'Review ground station settings')}
       confirmLabel={plan.projectId ? 'Save preset' : 'Save selected changes'}
       busy={busy}
-      confirmDisabled={!selected.length}
+      confirmDisabled={!selected.length && !plan.referenceChanged && !plan.retireKeys?.length}
       onCancel={onClose}
       onConfirm={() => onConfirm(updates)}
       message={(
         <div className="environments-page__review">
+          {!!plan.retireKeys?.length && <p>Remove from the current preset · {plan.retireKeys.join(', ')}. The previous revision stays in station history.</p>}
+          {plan.referenceChanged && <p>Imported defaults reference · {plan.defaultsReference.software_version} · {String(plan.defaultsReference.source_commit).slice(0, 10)}</p>}
           {plan.projectId && <>
             <strong>{plan.projectName || plan.projectId}</strong>
             <p>{groundStationPreset ? 'Ground station preferences' : 'Aircraft preferences'}</p>

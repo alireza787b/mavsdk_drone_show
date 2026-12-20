@@ -3,10 +3,12 @@
 from contextlib import nullcontext
 from typing import Any, Callable, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.drone_api_routes import DRONE_ENV_ROUTE
+from src.drone_api_routes import DRONE_ENV_ROUTE, DRONE_IDENTITY_ROUTE
+from src.enrollment_endpoints import ServiceIdentity
+from src.settings.identity import bind_service_identity
 from src.settings.env_files import (
     EnvFileBindingError, env_assignments, locked_env_target, persist_env_updates, publish_env_text,
     read_env_text, render_env_updates, resolve_env_target,
@@ -68,6 +70,7 @@ class DroneEnvEntryResponse(BaseModel):
 
 class DroneEnvResponse(BaseModel):
     node_uuid: str | None = None
+    process_boot_id: str | None = None
     hw_id: str | None
     revision: str | None
     config_path: str
@@ -129,17 +132,33 @@ class DroneEnvReviewResponse(DroneEnvUpdateResponse):
     changes: list[DroneEnvChange]
 
 
-def create_node_env_router(running_hw_id: Callable[[], int | str | None], *, running_params: Callable[[], Any] | None = None) -> APIRouter:
+def create_node_env_router(running_hw_id: Callable[[], int | str | None], *, running_params: Callable[[], Any] | None = None,
+                           serving_identity: Callable[[], ServiceIdentity | None] | None = None) -> APIRouter:
     router = APIRouter()
+    serving_identity = serving_identity or bind_service_identity(running_hw_id)
+
+    @router.get(DRONE_IDENTITY_ROUTE, response_model=ServiceIdentity)
+    def get_service_identity(response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        identity = serving_identity()
+        if identity is None:
+            raise HTTPException(409, "Serving process and installed board identity could not be verified.")
+        return identity
 
     @router.get(DRONE_ENV_ROUTE, response_model=DroneEnvResponse)
-    def get_node_env(include_hidden: bool = False):
+    def get_node_env(response: Response, include_hidden: bool = False):
         """Inspect the settings and measured identity on this companion."""
         try:
-            return build_node_env_response(
+            response.headers["Cache-Control"] = "no-store"
+            body = build_node_env_response(
                 running_hw_id=running_hw_id(), include_hidden=include_hidden,
                 running_params=running_params() if running_params else None,
             )
+            identity = serving_identity()
+            if identity and identity.matches_identity(hw_id=body.get("hw_id"), node_uuid=body.get("node_uuid"),
+                                                     runtime_mode=body["summary"].get("runtime_mode")):
+                body["process_boot_id"] = identity.process_boot_id
+            return body
         except (EnvRegistryError, OSError, ValueError) as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 

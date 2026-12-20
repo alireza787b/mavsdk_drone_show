@@ -70,6 +70,14 @@ export function parseExtensionInput(draft) {
 
 function parseField(field, draft) {
   if (isExtension(field)) return parseExtensionInput(draft);
+  if (field === 'mav_sys_id') {
+    if (draft === '') return undefined;
+    const value = Number(draft);
+    if (!wholeNumber.test(draft) || !Number.isInteger(value) || value < 1 || value > 255) {
+      throw new Error('Use 1–255, or leave blank for Auto.');
+    }
+    return value;
+  }
   if (field === 'pos_id' || field === 'mavlink_port' || field === 'baudrate') {
     const number = Number(draft);
     if (!wholeNumber.test(draft) || !Number.isSafeInteger(number) || (field !== 'baudrate' && number < 1)) {

@@ -34,6 +34,7 @@ import {
   patchFleetNodeEnvResponse,
   updateGcsEnvResponse,
 } from '../services/gcsApiService';
+import SettingsComparison from '../components/settings/SettingsComparison';
 import ProjectSettingsPreset from '../components/settings/ProjectSettingsPreset';
 import ReceiverSettingsPreset from '../components/settings/ReceiverSettingsPreset';
 import { listFleetCandidates } from '../services/fleetEnrollmentApiService';
@@ -989,6 +990,7 @@ export default function EnvironmentsPage() {
           <ActionIconButton icon={<FaInfoCircle />} label="Settings information" title="Settings information" onClick={() => setDetailsOpen(true)} />
         </div>}
       </header>
+      <SettingsComparison registry={registry?.entries} />
       {scope === 'project' && <ProjectSettingsPreset />}
       {scope !== 'project' && <>
       {detailsOpen && (

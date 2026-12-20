@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import FleetOpsPage from './FleetOpsPage';
 import useFetch from '../hooks/useFetch';
-import { applyFleetGitSyncResponse, dryRunFleetGitSyncResponse, getFleetGitOperationResponse } from '../services/gcsApiService';
+import { findCurrentEnrolledCandidate, readAircraftConnections } from '../services/fleetEnrollmentApiService';
+import { applyFleetGitSyncResponse, dryRunFleetGitSyncResponse, getFleetGitOperationResponse, GCS_ROUTE_KEYS } from '../services/gcsApiService';
 
 jest.mock('../hooks/useFetch');
+jest.mock('../services/fleetEnrollmentApiService');
 jest.mock('../services/gcsApiService', () => ({
   ...jest.requireActual('../services/gcsApiService'),
   applyFleetGitSyncResponse: jest.fn(), dryRunFleetGitSyncResponse: jest.fn(), getFleetGitOperationResponse: jest.fn(),
@@ -72,6 +74,21 @@ test('inspects one aircraft, explains the branch difference on request and resto
   fireEvent.keyDown(hint, { key: 'Escape' });
   expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
   expect(opener).toHaveFocus();
+});
+
+test('shows an observed telemetry path only in the inspected aircraft detail', () => {
+  const receipt = { service: 'telemetry', address: '192.0.2.61', path: 'backup',
+    observed_at_ms: Date.now(), revision: '1'.repeat(64) };
+  useFetch.mockImplementation(key => key === GCS_ROUTE_KEYS.fleetTelemetry
+    ? { data: { telemetry: { 21: { telemetry_available: true, connection: receipt } } } }
+    : { data: null });
+  view();
+  expect(screen.queryByText('Using backup')).not.toBeInTheDocument();
+  click('Inspect aircraft 1');
+  expect(within(screen.getByRole('complementary', { name: 'Details for aircraft 1' })).getByText('Using backup')).toBeVisible();
+  click('Close aircraft details');
+  click('Inspect aircraft 2');
+  expect(screen.queryByText('Using backup')).not.toBeInTheDocument();
 });
 
 test('reports roster connection and software states alongside each aircraft identity', () => {
@@ -143,6 +160,63 @@ test('Sync online previews all eligible hardware identities even with a search o
   expect(applyFleetGitSyncResponse).not.toHaveBeenCalled();
   click('Cancel');
   expect(checkedStorage()).toEqual([]);
+});
+
+test('aircraft address management is inspect-only and preserves the explicit sync scope', async () => {
+  const row = { candidate_id: 'fixture-22', node_uuid: 'uuid-22', hw_id: '22', runtime_mode: 'real', registration_state: 'accepted' };
+  findCurrentEnrolledCandidate.mockResolvedValueOnce(row);
+  readAircraftConnections.mockResolvedValueOnce({ data: { ...row, incarnation: 'binding', revision: 'revision',
+    primary_ip: '192.0.2.22', backup_ip: null, enabled: false, suggestions: [] } });
+  view('/fleet-ops', { ...props(), runtimeMode: 'real', canManageConnections: true });
+  click('Select aircraft');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select aircraft 1' }));
+  click('Inspect aircraft 2');
+  btn('Manage addresses').focus();
+  click('Manage addresses');
+  expect(await screen.findByText('Backup off')).toBeVisible();
+  expect(screen.getByRole('dialog', { name: 'Aircraft H22 connection' })).toBeVisible();
+  click('Cancel');
+  expect(btn('Manage addresses')).toHaveFocus();
+  expect(screen.getByRole('checkbox', { name: 'Select aircraft 1' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Select aircraft 2' })).not.toBeChecked();
+  expect(dryRunFleetGitSyncResponse).not.toHaveBeenCalled();
+});
+
+test('configured versions come from recent specific heartbeat evidence, independently of software status', () => {
+  const data = props();
+  const [present, offline] = data.heartbeatOverride.heartbeats;
+  for (const [heartbeat, recent] of [[present, true], [offline, false]]) {
+    heartbeat.presence = { heartbeat_recent: recent };
+    const version = { revision: 9, digest: 'b'.repeat(64),
+      scope: { deployment_id: 'station', project_id: 'fixture-project', incarnation: 'fixture' } };
+    heartbeat.native_lifecycle = { node_uuid: 'fixture-' + heartbeat.hw_id, hw_id: heartbeat.hw_id,
+      runtime_mode: 'real', state: 'active', desired: version,
+      selected: version, running: { ...version, boot_id: 'boot' } };
+  }
+  view('/fleet-ops', data);
+  click('Inspect aircraft 1');
+  const current = within(screen.getByRole('complementary', { name: 'Details for aircraft 1' }));
+  expect(current.getAllByText('Running')).toHaveLength(2);
+  expect(current.getAllByText('Revision 9')).toHaveLength(3);
+  click('Inspect aircraft 2');
+  const stale = within(screen.getByRole('complementary', { name: 'Details for aircraft 2' }));
+  expect(stale.getByText('Last observed')).toBeVisible();
+});
+
+test('the pre-preview count describes reported versions while Review sync owns image-managed eligibility', async () => {
+  const result = status('review', ['21'], ['22']);
+  result.per_aircraft_state['22'].error_code = 'simulator_image_managed';
+  dryRunFleetGitSyncResponse.mockResolvedValueOnce({ data: {
+    ...result, confirmation_token: 'one-use-proof', job_id: 'git-sync-1',
+  } });
+  view();
+  expect(screen.getByText('2 online with known revisions')).toBeVisible();
+  expect(screen.queryByText(/eligible online/)).not.toBeInTheDocument();
+  click('Sync online');
+  expect(await screen.findByText('1 ready · 1 excluded')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'SITL Control' })).toHaveAttribute('href', '/sitl-control');
+  expect(dryRunFleetGitSyncResponse).toHaveBeenCalledWith({ hw_ids: ['21', '22'] });
+  expect(applyFleetGitSyncResponse).not.toHaveBeenCalled();
 });
 
 test('explicit empty selection cannot broaden, and offline or unknown aircraft cannot be selected', async () => {

@@ -49,7 +49,6 @@ export default function PendingEnrollmentPanel({
             </div>
             <div className="mission-config-pending-card__meta">
               <span>{candidate.ip ? `IP ${candidate.ip}` : 'IP pending'}</span>
-              <span>{candidate.mavlink_port ? `Port ${candidate.mavlink_port}` : 'Port pending'}</span>
               <span className={`mission-config-pending-status mission-config-pending-status--${candidate.heartbeatTone}`}>
                 {candidate.heartbeatStatus}
               </span>
@@ -80,7 +79,6 @@ PendingEnrollmentPanel.propTypes = {
     pos_id: PropTypes.string,
     detected_pos_id: PropTypes.string,
     ip: PropTypes.string,
-    mavlink_port: PropTypes.string,
     heartbeatTone: PropTypes.string,
     heartbeatStatus: PropTypes.string,
     heartbeatAgeSec: PropTypes.number,

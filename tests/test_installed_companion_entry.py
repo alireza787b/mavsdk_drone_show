@@ -59,7 +59,7 @@ def listening(number):
 
 
 @contextmanager
-def installed_process(setup, tmp_path, *, occupied_mav=False, default_logs=False, legacy_log=None,
+def installed_process(setup, tmp_path, *, occupied_mav=False, occupied_api=False, default_logs=False, legacy_log=None,
                       prepare_storage=True, before_entry="", configure_exec=False):
     paths, identity, _ = setup
     if prepare_storage and paths.mode_root.resolve() == paths.mode_root and not (paths.mode_root / 'node').is_symlink():
@@ -71,6 +71,9 @@ def installed_process(setup, tmp_path, *, occupied_mav=False, default_logs=False
     occupied = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     if occupied_mav:
         occupied.bind(('127.0.0.1', mav_port))
+    api_blocker = socket.socket()
+    if occupied_api:
+        api_blocker.bind(('127.0.0.1', api_port))
     environment = {**os.environ, 'MDS_DATA_ROOT': str(paths.root),
         'MDS_DRONE_API_PORT': str(api_port), 'MDS_LOG_DIR': str(tmp_path / 'installed-logs')}
     if default_logs:
@@ -123,6 +126,7 @@ ConfigLoader.read_file = forbidden
                 pytest.fail('installed owner did not drain on termination')
             finally:
                 occupied.close()
+                api_blocker.close()
         assert not listening(api_port)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as successor:
             successor.bind(('127.0.0.1', mav_port))

@@ -1,9 +1,26 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FaTimes, FaTools } from 'react-icons/fa';
+import { FaNetworkWired, FaTimes, FaTools } from 'react-icons/fa';
 import InfoHint from '../../components/InfoHint';
+import useFetch from '../../hooks/useFetch';
+import useObservationClock from '../../hooks/useObservationClock';
+import { GCS_ROUTE_KEYS, unwrapFleetTelemetryPayload } from '../../services/gcsApiService';
+import AircraftConnectionsDialog from './AircraftConnectionsDialog';
+import AircraftRecoveryDialog from './AircraftRecoveryDialog';
+import AircraftConfigurationStatus, { configurationEvidenceFromHeartbeat } from './AircraftConfigurationStatus';
+import { telemetryPathLabel } from './telemetryConnection';
 
-export default function AircraftDetail({ row, onClose }) {
+export default function AircraftDetail({ row, heartbeat, heartbeatError, connectionMode, operatorId, allowCredentialChange,
+  onConnectionsSaved, onClose }) {
+  const [dialog, setDialog] = useState(null);
+  const telemetry = useFetch(GCS_ROUTE_KEYS.fleetTelemetry);
+  const now = useObservationClock();
+  const telemetryRow = unwrapFleetTelemetryPayload(telemetry?.data)?.[row.hwId];
+  const telemetryCurrent = !telemetry?.error && telemetryRow?.telemetry_available === true;
+  const path = telemetryPathLabel(telemetryRow?.connection, telemetryCurrent, telemetry?.meta, now);
+  const configurationEvidence = configurationEvidenceFromHeartbeat(heartbeat);
+  const configurationCurrent = !heartbeatError && heartbeat?.presence?.heartbeat_recent === true;
+  const canManage = ['real', 'sitl'].includes(connectionMode) && /^[1-9]\d*$/.test(row.hwId);
   const closeButton = useRef(null);
   useEffect(() => {
     const previous = document.activeElement;
@@ -17,6 +34,7 @@ export default function AircraftDetail({ row, onClose }) {
   const facts = [
     ['Hardware', `H${row.hwId}`],
     ['Connection', row.presence.label, row.presence.detail, row.presence.tone],
+    ...(path ? [['Telemetry path', path]] : []),
     [row.online ? 'Software' : 'Last known software', row.sync.label, row.branchOnly ? '' : row.sync.detail, row.online ? row.sync.tone : 'muted'],
     ['Revision', <code>{row.shortCommit}</code>],
     ['Update branch', row.branch, row.branchOnly && 'Same revision as GCS. The aircraft follows a different update branch.'],
@@ -27,15 +45,27 @@ export default function AircraftDetail({ row, onClose }) {
   ];
   return <aside className="fleet-aircraft-detail" aria-label={`Details for aircraft ${row.posId}`}
     onKeyDown={event => {
-      if (event.key === 'Escape' && !event.currentTarget.querySelector('[role="tooltip"]')) onClose();
+      if (event.key === 'Escape' && !dialog && !event.currentTarget.querySelector('[role="tooltip"]')) onClose();
     }}>
     <header><h2>Aircraft {row.posId}</h2><button className="fleet-tool-icon" type="button" ref={closeButton} aria-label="Close aircraft details" title="Close details" onClick={onClose}><FaTimes /></button></header>
     <dl>
       {facts.map(([name, value, detail, tone = '']) => <div key={name}>
         <dt>{name}{detail && <InfoHint hoverable placement="bottom" label={`About ${name.toLowerCase()}`} content={detail} />}</dt>
-        <dd data-tone={tone}>{value}</dd>
+        <dd data-tone={tone}>{value}
+          {name === 'Connection' && canManage && <button type="button" className="operator-button operator-button--ghost"
+            onClick={() => setDialog('connections')}><FaNetworkWired aria-hidden="true" /> Manage addresses</button>}
+        </dd>
       </div>)}
     </dl>
+    {configurationEvidence && <AircraftConfigurationStatus evidence={configurationEvidence} current={configurationCurrent}
+      onRecover={canManage ? () => setDialog('recovery') : undefined} />}
+    {dialog === 'connections' && canManage && <AircraftConnectionsDialog hwId={row.hwId} runtimeMode={connectionMode}
+      telemetryRow={telemetryRow} telemetryCurrent={telemetryCurrent} telemetryClock={telemetry?.meta}
+      onClose={() => setDialog(null)} onSaved={onConnectionsSaved} />}
+    {dialog === 'recovery' && canManage && <AircraftRecoveryDialog hwId={row.hwId} runtimeMode={connectionMode}
+      operatorId={operatorId} allowCredentialChange={allowCredentialChange}
+      repairEvidence={configurationCurrent ? configurationEvidence : null}
+      onClose={() => setDialog(null)} onSaved={onConnectionsSaved} />}
     <Link to={'/maintenance?section=' + section + '&hw_id=' + encodeURIComponent(row.hwId)}><FaTools aria-hidden="true" /> Maintenance</Link>
   </aside>;
 }

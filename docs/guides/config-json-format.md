@@ -14,7 +14,6 @@ MDS uses JSON files for fleet and swarm configuration. The format supports optio
       "hw_id": 1,
       "pos_id": 1,
       "ip": "192.168.1.10",
-      "mavlink_port": 14551,
       "serial_port": "/dev/ttyS0",
       "baudrate": 57600,
       "callsign": "VIPER-01",
@@ -32,17 +31,21 @@ MDS uses JSON files for fleet and swarm configuration. The format supports optio
 | `hw_id` | int (>=1) | Hardware ID -- unique physical drone identifier |
 | `pos_id` | int (>=1) | Position ID -- maps to trajectory `Drone {pos_id}.csv` |
 | `ip` | string | IP address (IPv4) |
-| `mavlink_port` | int (>=1) | MAVLink UDP port |
 
 ### Optional Core Fields
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
+| `mavlink_port` | int (1–65535) | omitted | Legacy fleet field retained for interchange and downgrade |
 | `serial_port` | string | `""` | Serial port device (empty for SITL) |
 | `baudrate` | int | `0` | Serial baudrate (0 for SITL) |
 | `callsign` | string | `null` | Optional operator alias shown as secondary metadata in Mission Config |
 | `marker_color` | string | `null` | Optional `#RGB` or `#RRGGBB` map/globe marker color override |
 | `notes` | string | `null` | Operator notes |
+
+MDS uses the installed MAVLink input and routing settings for FC data and QGC
+connections. The legacy fleet port is kept on old rows and rollback exports.
+New aircraft definitions can omit it.
 
 ### Custom Fields
 

@@ -12,6 +12,8 @@ from uuid import uuid4
 
 from running_software import capture_running_software
 from schemas import GCSApprovedSoftware, GCSInstallerSource, GCSRunningSoftware, GCSUpdateReceipt
+from src.settings.defaults_history import read_references, record_reference, shipped_reference, verified_registry
+from src.settings.env_registry import load_env_registry
 from src.settings.env_files import read_env_assignments
 from src.software_source import git_read, repository_identity
 from src.project_data.runtime_paths import resolve_gcs_runtime_dir
@@ -162,6 +164,34 @@ class StationSoftwareUpdates:
                 "last_verified": running if matches else current.last_verified,
             })
             return self._save(db, updated)
+
+    def record_verified_defaults(self, running):
+        if self._approval(running) is None:
+            return
+        registry = load_env_registry(self.code_root / "resources/config/mds_env_registry.json")
+        try:
+            version = git_read(self.code_root, 'show', f'{running.commit}:VERSION')
+            if not re.fullmatch(r'[0-9][A-Za-z0-9.+-]{0,47}', version):
+                return
+            checked = verified_registry(self.code_root, running.commit, registry.content_hash)
+            reference = shipped_reference(running.commit, registry=checked, software_version=version)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return
+        with self._write() as db:
+            receipt = self._read(db)
+            if not receipt or receipt.phase not in {'verified', 'restored'}:
+                return
+            last = receipt.last_verified
+            if last is None or any(getattr(last, key) != getattr(running, key)
+                                   for key in ('repository', 'commit', 'branch', 'source_ref')):
+                return
+            record_reference(db, reference)
+
+    def defaults_references(self):
+        if not self.path.exists():
+            return None, None
+        with closing(sqlite3.connect(f"{self.path.as_uri()}?mode=ro", uri=True, timeout=5)) as db:
+            return read_references(db)
 
     def mark_worker_failed(self, operation_id):
         with self._write() as db:

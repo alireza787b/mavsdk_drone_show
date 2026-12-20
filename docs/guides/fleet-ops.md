@@ -2,8 +2,8 @@
 
 Open **Fleet Ops** to see which aircraft are connected and which report the same software as the ground station. Select an aircraft row to inspect its hardware ID, revision, update branch and last check. An offline row shows its last observed software state when available, or **Unknown**. Hover, focus or tap the information icon beside **Software sync** for help with eligibility and selection.
 
-1. Choose **Sync online** to preview all eligible online aircraft. To update a subset, choose **Select aircraft**, tick the intended aircraft and choose **Sync selected**. Searching or filtering the roster preserves your selection.
-2. Check the aircraft identities and destination revision in **Review sync**. A recently lost heartbeat, unavailable revision or changed identity can exclude an aircraft. **Cancel** closes the preview. **Apply sync** starts the update for the reviewed recipients.
+1. Choose **Sync online** to preview online aircraft with a known revision. To review a subset, choose **Select aircraft**, tick the intended aircraft and choose **Sync selected**. Searching or filtering the roster preserves your selection.
+2. Check the aircraft identities, eligibility and destination revision in **Review sync**. Use **SITL Control** to replace image-managed simulators. **Cancel** closes the preview. **Apply sync** starts the update for the reviewed recipients.
 3. Leave the page if you need another dashboard. Returning to Fleet Ops in the same tab restores the operation. **Verified** means the GCS read the requested branch and exact target commit from that hardware ID, with a clean worktree and zero tracking drift. A partial result lists each unconfirmed aircraft.
 4. If the connection drops, use **Refresh sync status** to read the existing receipt. A preview expires after five minutes. After a GCS interruption, review aircraft software before starting a fresh update.
 
@@ -128,6 +128,53 @@ In **Technical details**, **Requested version** shows the release the station as
 **Dashboard version** shows the last version reported by the running Wi-Fi or MAVLink
 dashboard. **Unconfirmed** means MDS has no such report. An interrupted update can
 leave the previous dashboard serving. Retry the update and check the reported version.
+
+### Aircraft connections
+
+On the modernization candidate, an administrator can opt into one backup IP
+for an accepted aircraft. Open **Fleet Ops**, inspect the aircraft, and choose
+**Manage addresses** under **Connection**. The accepted row in **Fleet →
+Enrollment** opens the same review. Enrollment's control address remains the
+preferred address.
+
+1. Choose **Add backup** or **Change backup**. Use **Find backup** to check
+   reported LAN and VPN addresses, or enter an assigned IPv4 address and choose
+   **Verify address**. Direct verification means the station reached a service
+   that identifies as this enrolled aircraft.
+2. Select the verified address, turn on **Use automatic backup**, and choose
+   **Save addresses**. The station rechecks the proof at save. Backup is off
+   by default. To keep the address as a hint, turn backup off and save. To
+   clear it, choose **Remove backup** and save.
+3. For a station-verified pair, check **Telemetry path** in the aircraft details. **Using preferred** or
+   **Using backup** comes from current station telemetry. **Last observed** is
+   an earlier receipt. **Unknown** means the station lacks a confirmed path.
+
+![Aircraft H81 connection showing the preferred address, enabled backup and current telemetry path](../images/mds6-modernization/aircraft-backup-enabled.png)
+
+*This simulator has an enabled backup. Telemetry is still arriving on the preferred address.*
+
+A cloud station can approve a reported private address as an **Aircraft-only
+backup** when it can verify the preferred address and the same enrolled board
+sent a recent report using its dedicated authenticated machine credential.
+Aircraft can try that address after accepting the new configuration. Station
+telemetry and Settings continue using the preferred address unless the station
+can reach and directly verify the backup. A manual address needs direct proof.
+
+An address selects an existing route to the companion API. Set up NetBird or
+the LAN separately, and change Wi-Fi adapter preference in its native manager.
+A project export can carry the backup address as a hint. The receiving station
+must verify and approve the address for its enrollment and runtime mode. A
+protected backup can preserve approval for the same installation. Native leader
+reads use the policy selected by the companion. Check **Configuration** for
+desired, selected and running readbacks after changes. [Native configuration
+ownership](../reference/companion-instance-data.md#approved-peer-addresses)
+
+Supported MDS operations verify the peer before using its approved alternate
+address. Commands and settings writes keep their existing receipts and are
+submitted once. If a reply is unconfirmed, check that operation's receipt or
+readback. An interrupted ULog transfer keeps its existing transfer recovery and
+integrity checks. MAVLink to PX4 or QGC is configured separately. [MAVLink
+routing setup](mavlink-routing-setup.md)
 
 ### Connectivity
 

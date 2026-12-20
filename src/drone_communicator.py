@@ -1,8 +1,5 @@
 #src/drone_communicator.py
-import socket
 import threading
-import struct
-import select
 import time
 import os
 import re
@@ -10,7 +7,6 @@ import math
 import tempfile
 from typing import Dict, Any, List, Optional, Tuple
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
 from functions.data_utils import safe_float, safe_get, safe_int
 from mds_logging import get_logger
 from src.command_contract import GroundTestSafetyAcknowledgement, PrecisionMoveRequest
@@ -45,8 +41,7 @@ class DroneCommunicator:
     Handles communication with drones, including telemetry and command processing.
     """
 
-    def __init__(self, drone_config: DroneConfig, params: Params, drones: Dict[str, DroneConfig], *,
-                 telemetry_socket: socket.socket | None = None):
+    def __init__(self, drone_config: DroneConfig, params: Params, drones: Dict[str, DroneConfig]):
         """
         Initialize the DroneCommunicator with configuration and drone data.
 
@@ -62,18 +57,8 @@ class DroneCommunicator:
             raise ValueError("A peer observation cannot own the local communicator")
         self.params = params
         self.drones = drones
-        self.enable_udp_telemetry = params.enable_udp_telemetry
-        if telemetry_socket is not None:
-            if (not self.enable_udp_telemetry or telemetry_socket.family != socket.AF_INET
-                    or telemetry_socket.type != socket.SOCK_DGRAM
-                    or telemetry_socket.getsockname() != ('0.0.0.0', self._telemetry_port(drone_config))):
-                raise ValueError("Prepared UDP socket differs from the native telemetry binding")
-            self.sock = telemetry_socket
-        else:
-            self.sock = self._initialize_socket() if self.enable_udp_telemetry else None
         self.stop_flag = threading.Event()
         self.nodes: List[Dict[str, Any]] = None
-        self.executor = ThreadPoolExecutor(max_workers=10)
         self.drone_state: Dict[str, Any] = None
 
         # Initialize TelemetrySubscriptionManager
@@ -317,29 +302,6 @@ class DroneCommunicator:
             "emitted_at_ms": emitted_at_ms,
         }
 
-    def _initialize_socket(self) -> socket.socket:
-        return self.bind_telemetry_socket(self.drone_config)
-
-    @staticmethod
-    def _telemetry_port(config: DroneConfig) -> int:
-        return int(config.config.get('mavlink_port', 14550))
-
-    @classmethod
-    def bind_telemetry_socket(cls, config: DroneConfig) -> socket.socket:
-        """Bind once, before transferring ownership to the communicator."""
-        return cls.bind_telemetry_port(cls._telemetry_port(config))
-
-    @staticmethod
-    def bind_telemetry_port(port: int) -> socket.socket:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            sock.bind(('0.0.0.0', port))
-            sock.setblocking(False)
-        except BaseException:
-            sock.close()
-            raise
-        return sock
-
     @staticmethod
     def _normalize_update_time_ms(value: Any) -> int:
         try:
@@ -385,21 +347,6 @@ class DroneCommunicator:
             "message": message,
             "timestamp": timestamp_ms,
         }
-
-    def send_telem(self, packet: bytes, ip: str, port: int) -> None:
-        """
-        Send telemetry packet to the specified IP and port.
-
-        Args:
-            packet (bytes): Telemetry data packet.
-            ip (str): Destination IP address.
-            port (int): Destination port number.
-        """
-        if self.enable_udp_telemetry and self.sock:
-            try:
-                self.sock.sendto(packet, (ip, port))
-            except OSError as e:
-                logger.error(f"Failed to send telemetry: {e}")
 
     def get_nodes(self) -> List[Dict[str, Any]]:
         """Retrieve node information from config file."""
@@ -849,58 +796,6 @@ class DroneCommunicator:
             f"trigger_time={self.drone_config.trigger_time}"
         )
 
-    def process_packet(self, data: bytes) -> None:
-        """
-        Process incoming telemetry packet.
-
-        Args:
-            data (bytes): Raw telemetry packet data.
-        """
-        try:
-            header, terminator = struct.unpack('BB', data[0:1] + data[-1:])
-            if header == 77 and terminator == 88 and len(data) == Params.telem_packet_size:
-                telemetry_data = struct.unpack(Params.telem_struct_fmt, data)
-                hw_id = telemetry_data[1]
-                if self._native_context is not None and (hw_id <= 0 or hw_id == self._native_context.hw_id):
-                    return
-                if hw_id not in self.drones:
-                    logger.info(f"Receiving Telemetry from NEW Drone ID= {hw_id}")
-                    if self._native_context is not None:
-                        try:
-                            self.drones[hw_id] = self.drone_config.create_peer(self.drones, hw_id)
-                        except LookupError:
-                            logger.debug("Ignoring telemetry outside the installed fleet: %s", hw_id)
-                            return
-                    else:
-                        self.drones[hw_id] = DroneConfig(self.drones, hw_id)
-                self._update_drone_config_from_telemetry(hw_id, telemetry_data)
-            else:
-                logger.error(f"Received packet of incorrect size or header. Got {len(data)} bytes.")
-        except struct.error as e:
-            logger.error(f"Failed to unpack telemetry data: {e}")
-
-    def _update_drone_config_from_telemetry(self, hw_id: int, telemetry_data: tuple) -> None:
-        """
-        Update drone configuration based on received telemetry data.
-
-        Args:
-            hw_id (int): Hardware ID of the drone.
-            telemetry_data (tuple): Unpacked telemetry data.
-        """
-        position = {'lat': telemetry_data[6], 'long': telemetry_data[7], 'alt': telemetry_data[8]}
-        velocity = {'north': telemetry_data[9], 'east': telemetry_data[10], 'down': telemetry_data[11]}
-        self.drones[hw_id].update(
-            state=telemetry_data[3],
-            mission=telemetry_data[4],
-            trigger_time=telemetry_data[5],
-            position=position,
-            velocity=velocity,
-            yaw=telemetry_data[12],
-            battery_voltage=telemetry_data[13],
-            update_time=telemetry_data[15]
-        )
-        # TODO: Remember to also add hdop and flight mode using HTTP FLASK
-
     def get_drone_state(self) -> Dict[str, Any]:
         """
         Retrieve and return the current state of the drone.
@@ -1097,80 +992,11 @@ class DroneCommunicator:
         return self._build_swarm_state(live_swarm, emitted_at_ms)
 
 
-    def send_drone_state(self) -> None:
-        """Continuously send drone state as telemetry."""
-        udp_ip = Params.GCS_IP  # Use centralized GCS IP from Params
-        udp_port = Params.gcs_api_port  # Default port for UDP telemetry
-
-        while not self.stop_flag.is_set():
-            drone_state = self.get_drone_state()
-            packet = self._create_telemetry_packet(drone_state)
-
-            if Params.broadcast_mode:
-                self._broadcast_telemetry(packet, drone_state['hw_id'])
-            self.executor.submit(self.send_telem, packet, udp_ip, udp_port)
-            time.sleep(Params.TELEM_SEND_INTERVAL)
-
-    def _create_telemetry_packet(self, drone_state: Dict[str, Any]) -> bytes:
-        """Create a telemetry packet from the drone state."""
-        return struct.pack(
-            Params.telem_struct_fmt,
-            77,  # Header
-            drone_state['hw_id'],
-            drone_state['pos_id'],
-            drone_state['state'],
-            drone_state['mission'],
-            drone_state['trigger_time'],
-            drone_state['position_lat'],
-            drone_state['position_long'],
-            drone_state['position_alt'],
-            drone_state['velocity_north'],
-            drone_state['velocity_east'],
-            drone_state['velocity_down'],
-            drone_state['yaw'],
-            drone_state['battery_voltage'],
-            drone_state['follow_mode'],
-            drone_state['update_time'],
-            88  # Terminator
-        )
-
-    def _broadcast_telemetry(self, packet: bytes, sender_hw_id: int) -> None:
-        """Broadcast telemetry to all nodes except the sender."""
-        nodes = self.get_nodes()
-        for node in nodes:
-            if int(node["hw_id"]) != sender_hw_id:
-                self.executor.submit(self.send_telem, packet, node["ip"], int(node["mavlink_port"]))
-
-    def read_packets(self) -> None:
-        """Continuously read incoming packets and process them."""
-        while not self.stop_flag.is_set():
-            if self.sock:
-                ready = select.select([self.sock], [], [], Params.income_packet_check_interval)
-                if ready[0]:
-                    try:
-                        data, addr = self.sock.recvfrom(1024)
-                        self.process_packet(data)
-                    except OSError as e:
-                        logger.error(f"Error receiving packet: {e}")
-            
-            # Handle swarm mission if active
-            if self.drone_config.mission == Mission.SMART_SWARM.value and self.drone_config.state != 0 and int((self.drone_config.swarm or {}).get('follow', 0)) != 0:
-                self.drone_config.calculate_setpoints()
-
     def start_communication(self) -> None:
         """Start communication threads for telemetry and command processing."""
         if self.enable_default_subscriptions:
             self.subscription_manager.subscribe_to_all()
         self._start_assignment_refresh()
-        if self.enable_udp_telemetry:
-            self.telemetry_thread = threading.Thread(target=self.send_drone_state)
-            self.command_thread = threading.Thread(target=self.read_packets)
-            self.telemetry_thread.start()
-            self.command_thread.start()
-
-        # Note: API server is now started in coordinator.py, not here
-        # This keeps the separation of concerns clean
-
     def stop_communication(self) -> None:
         """Stop all communication threads and clean up resources."""
         self.stop_flag.set()
@@ -1179,12 +1005,3 @@ class DroneCommunicator:
             if thread.ident is not None:
                 thread.join()
         self._assignment_threads = []
-        for name in ('telemetry_thread', 'command_thread'):
-            thread = getattr(self, name, None)
-            if thread is not None and thread.ident is not None:
-                thread.join()
-        # API server is managed separately in coordinator.py
-        self.executor.shutdown()
-
-        if self.sock:
-            self.sock.close()

@@ -44,27 +44,8 @@ def test_local_mavlink_close_releases_listener_without_reopening(mock_drone_conf
         controller.mav.close()
 
 
-def test_communicator_partial_start_closes_its_actual_udp_socket(mock_drone_config, monkeypatch):
-    port = unused_port(socket.SOCK_DGRAM)
-    mock_drone_config.config = {'ip': '127.0.0.1', 'mavlink_port': port}
-    monkeypatch.setattr('src.drone_communicator.Params.enable_udp_telemetry', True)
-    params = SimpleNamespace(enable_udp_telemetry=True, enable_default_subscriptions=False)
-    comms = DroneCommunicator(mock_drone_config, params, {})
-    try:
-        # Constructor succeeded, but startup failed before any thread was started.
-        comms.stop_communication()
-        comms.stop_communication()
-        assert comms.sock.fileno() == -1
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as successor:
-            successor.bind(('127.0.0.1', port))
-    finally:
-        comms.stop_flag.set()
-        comms.executor.shutdown()
-        comms.sock.close()
-
-
 def test_communicator_stop_waits_for_inflight_saved_observation(mock_drone_config, monkeypatch):
-    params = SimpleNamespace(enable_udp_telemetry=False, enable_default_subscriptions=False)
+    params = SimpleNamespace(enable_default_subscriptions=False)
     comms = DroneCommunicator(mock_drone_config, params, {})
     entered, release, stopped = threading.Event(), threading.Event(), threading.Event()
     def observe(**_):
@@ -100,7 +81,7 @@ def test_communicator_stop_drains_existing_peer_subscriptions(mock_drone_config,
     monkeypatch.setattr(TelemetrySubscriptionManager, '_poll_drone_state', observe)
     # An empty peer record avoids network traffic once the held observation drains.
     comms = DroneCommunicator(mock_drone_config, SimpleNamespace(
-        enable_udp_telemetry=False, enable_default_subscriptions=True), {'2': {}})
+        enable_default_subscriptions=True), {'2': {}})
     assert not comms.subscription_manager.polling_threads
     comms.start_communication()
     workers = tuple(comms.subscription_manager.polling_threads.values())
@@ -252,7 +233,7 @@ def test_scheduler_stays_owned_while_http_shutdown_drains(mock_drone_config, mon
     assert not setup._mission_event_loop.is_running()
 
 
-@pytest.mark.parametrize('failure', [None, 'clock', 'setup', 'stop_setup', 'api_bind', 'scheduler', 'detector', 'api_exit', 'telemetry_exit', 'udp_exit'])
+@pytest.mark.parametrize('failure', [None, 'clock', 'setup', 'stop_setup', 'api_bind', 'scheduler', 'detector', 'api_exit', 'telemetry_exit', 'assignment_exit'])
 def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch, tmp_path):
     import coordinator
     from src.drone_config import DroneConfig
@@ -332,7 +313,7 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
     owner = threading.Thread(target=run, daemon=True)
     try:
         owner.start()
-        if failure in (None, 'clock', 'api_exit', 'telemetry_exit', 'udp_exit'):
+        if failure in (None, 'clock', 'api_exit', 'telemetry_exit', 'assignment_exit'):
             deadline = time.monotonic() + 4
             while time.monotonic() < deadline and not done.is_set():
                 try:
@@ -356,12 +337,12 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
                     if isinstance(controller, LocalMavlinkController):
                         controller.run_telemetry_thread.clear()
                         break
-            elif failure == 'udp_exit':
+            elif failure == 'assignment_exit':
                 worker = threading.Thread(target=lambda: None)
-                coordinator.drone_comms.telemetry_thread = worker
                 worker.start()
                 worker.join()
-            if failure in ('api_exit', 'telemetry_exit', 'udp_exit'):
+                coordinator.drone_comms._assignment_threads.append(worker)
+            if failure in ('api_exit', 'telemetry_exit', 'assignment_exit'):
                 assert done.wait(3), 'dead critical worker left coordinator reporting ready'
                 assert failures
         elif failure == 'stop_setup':

@@ -229,10 +229,11 @@ const AppShell = () => {
                       <Route path="/swarm-design" element={<SwarmDesign />} />
                       <Route path="/mission-config" element={<MissionConfig runtimeStatus={runtimeStatus} />} />
                       <Route path="/fleet-enrollment" element={<FleetEnrollmentPage runtimeMode={runtimeStatus.mode} />} />
-                      <Route path="/fleet-ops" element={<FleetOpsPage operatorId={auth.user?.id || auth.user?.username || ''} runtimeMode={runtimeStatus.mode} />} />
+                      <Route path="/fleet-ops" element={<FleetOpsPage operatorId={auth.user?.id || auth.user?.username || ''} runtimeMode={runtimeStatus.mode}
+                        canManageConnections={!auth.authRequired || auth.role === 'admin'} allowCredentialChange={auth.apiAuthEnabled} />} />
                       <Route path="/fleet-ops/wifi" element={<FleetOpsWifiPage />} />
                       <Route path="/fleet-ops/mavlink" element={<FleetOpsMavlinkPage />} />
-                      <Route path="/maintenance" element={<MaintenancePage />} />
+                      <Route path="/maintenance" element={<MaintenancePage canManageRecovery={!auth.authRequired || auth.role === 'admin'} />} />
                       <Route path="/drone-detail" element={<Navigate to="/" replace />} />
                       <Route path="/manage-drone-show" element={<DroneShowWorkspace runtimeMode={runtimeStatus.mode} />} />
                       <Route path="/custom-show" element={<CustomShowWorkspace runtimeMode={runtimeStatus.mode} />} />

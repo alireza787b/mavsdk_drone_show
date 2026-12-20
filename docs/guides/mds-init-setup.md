@@ -65,6 +65,8 @@ Use this order for a first board or an additional aircraft:
    **Link aircraft** reuses its Mission Config definition. **Enroll aircraft**
    creates a definition for a new entry when the station has a current project.
    Check the roster in **Mission Config** and the node’s reported state in **Fleet Ops**.
+   An accepted row in the modernization candidate offers **Manage addresses**
+   for optional backup over an existing LAN or VPN route. [Aircraft connections](fleet-ops.md#aircraft-connections)
 5. **Connect the flight controller:** MDS runs on the Linux companion; PX4
    normally runs on the separate flight controller. A companion with no FC can
    be provisioned, but cannot pass aircraft readiness. Confirm the actual
@@ -107,12 +109,59 @@ installations retain their existing entry.
 
 A converted companion can activate a saved configuration automatically after
 its scheduler verifies that the service is idle and has no child process to
-retire. If work is active or the new UDP port is busy, the companion reports
-the saved revision as pending while serving the working revision. After any
+retire. If native work is active, the companion reports the selected revision
+while it continues serving the working revision. After any
 child launch that leaves process custody unresolved, use the deliberate
 maintenance command to activate the pending revision. If automatic activation
 fails, the companion can reopen the previously verified configuration from
 its local cache and report which revision failed.
+
+### Recover a managed configuration
+
+A protected station restore with the same project and deployment retains the
+companion's pairing. A portable project restore changes the saved design. For
+an already enrolled companion switching to that project or to a different
+station, open **Fleet → Enrollment**, select the accepted aircraft, and choose
+**Recover configuration**. Review its mode, UUID, hardware ID and selected
+project. The station saves the reviewed scope and shows the configuration
+receipt. It does not change the active companion process.
+
+If the board is switching stations, configure the destination's reachable API
+address and its own machine credential using the existing
+[station endpoint options](#station-address-during-provisioning). Use a new
+credential from the destination station. Never copy a different companion's
+identity or credential.
+
+On the intended companion, with the aircraft safely grounded and the work
+finished, run the command from its installed checkout. Replace `INTENT_ID` with
+the receipt shown in Enrollment.
+
+```bash
+sudo ./venv/bin/python tools/render_companion_service.py repair-configuration INTENT_ID
+```
+
+This command uses the installed coordinator unit and its service account. It
+stops the service, verifies native custody, fetches and checks the exact
+reviewed package, retains the previous cache and starts the installed service.
+If the reviewed package changed, return to Enrollment for the current
+receipt. A verified storage receipt means the configuration is selected.
+Confirm the board's reported running scope and revision before relying on the change.
+The command leaves command history and local settings in place.
+
+To recover the previous verified cache, repeat the command with `--restore`.
+If the previous station address or credential also changed, restore it through
+its existing installation owner before relying on reconnect. Keep the
+companion's external data and content objects together in the protected
+backup.
+
+For same-board credential rotation, issue a separate active **Drone** token
+through the existing [API token controls](gcs-auth.md).
+Provision its plaintext only in the companion's existing local token file.
+In **Recover configuration**, select its token record ID and confirm the same
+companion. The explicit review changes its authorized credential. A passive
+announcement cannot perform the rotation. The existing project pairing can
+continue through ordinary reconnect. Confirm the new credential and actual
+running readback, then revoke the old token through the same auth owner.
 
 ### Option 1: One-Line Installation (Recommended)
 

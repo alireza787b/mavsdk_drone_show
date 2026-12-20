@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import httpx
+from node_http import NodeHttpClient
 from pydantic import ValidationError
 
 from config import load_config
@@ -77,6 +78,7 @@ _TIMEOUT = 5.0  # seconds
 _ULOG_DOWNLOAD_POLL_INTERVAL_SECONDS = 0.25
 _ULOG_STREAM_CHUNK_BYTES = 1024 * 1024
 _ULOG_CLEANUP_TIMEOUT_SECONDS = 5.0
+_RESOLVE_HARDWARE = object()
 
 
 class DroneProxyRequestError(Exception):
@@ -232,21 +234,35 @@ def _ulog_operation(method: str, path: str) -> str | None:
     return None
 
 
-def _drone_machine_audience(drone_ip: str) -> str:
+def _configured_log_hardware(drone_ip: str) -> str | None:
     normalized_ip = str(drone_ip or "").strip()
-    matches = [
+    matches = {
         str(drone.get("hw_id") or "").strip()
         for drone in load_config()
         if str(drone.get("ip") or "").strip() == normalized_ip
         and str(drone.get("hw_id") or "").strip()
-    ]
-    unique_matches = list(dict.fromkeys(matches))
-    if len(unique_matches) != 1:
+    }
+    return matches.pop() if len(matches) == 1 else None
+
+
+def _drone_machine_audience(drone_ip: str, *, hw_id=_RESOLVE_HARDWARE) -> str:
+    if hw_id is _RESOLVE_HARDWARE:
+        hw_id = _configured_log_hardware(drone_ip)
+    if hw_id is None:
         raise DroneProxyResponseError(
             503,
             "Target node identity is not uniquely configured for ULog authentication.",
         )
-    return f"mds-drone:{unique_matches[0]}"
+    return f"mds-drone:{hw_id}"
+
+
+def _node_client(client, drone_ip, *, expected_hw_id=_RESOLVE_HARDWARE):
+    # Legacy log APIs carry the configured address. Resolve its existing unique
+    # fleet identity before routing; never derive a recipient from a backup IP.
+    hw_id = _configured_log_hardware(drone_ip)
+    if expected_hw_id is not _RESOLVE_HARDWARE and hw_id != expected_hw_id:
+        raise DroneProxyNotSubmittedError(409, "Configured ULog target changed before submission.")
+    return NodeHttpClient(client).for_target(hw_id, drone_ip) if hw_id is not None else client
 
 
 def _authenticated_ulog_headers(
@@ -254,6 +270,8 @@ def _authenticated_ulog_headers(
     drone_ip: str,
     path: str,
     headers: dict[str, str] | None = None,
+    *,
+    hw_id=_RESOLVE_HARDWARE,
 ) -> dict[str, str] | None:
     operation = _ulog_operation(method, path)
     if operation is None:
@@ -261,7 +279,7 @@ def _authenticated_ulog_headers(
     service = build_auth_service()
     try:
         credential = service.issue_machine_credential(
-            audience=_drone_machine_audience(drone_ip),
+            audience=_drone_machine_audience(drone_ip, hw_id=hw_id),
             operation=operation,
             target_ip=drone_ip,
         )
@@ -295,6 +313,15 @@ def _extract_error_detail(response: httpx.Response) -> Any:
     return text or f"Drone proxy request failed with HTTP {response.status_code}"
 
 
+def _checked_proxy_json(response: httpx.Response) -> dict:
+    if response.status_code >= 400:
+        raise DroneProxyResponseError(response.status_code, _extract_error_detail(response))
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise DroneProxyResponseError(502, "Drone proxy returned non-object JSON")
+    return payload
+
+
 async def _request_json(
     method: str,
     drone_ip: str,
@@ -306,24 +333,28 @@ async def _request_json(
     timeout: float | None = _TIMEOUT,
 ) -> dict:
     try:
-        request_headers = _authenticated_ulog_headers(method, drone_ip, path, headers)
+        hw_id = _configured_log_hardware(drone_ip)
+        request_headers = _authenticated_ulog_headers(method, drone_ip, path, headers, hw_id=hw_id)
     except DroneProxyResponseError as exc:
         raise DroneProxyNotSubmittedError(exc.status_code, exc.detail) from exc
+    except (OSError, ValueError) as exc:
+        raise DroneProxyNotSubmittedError(503, "Configured ULog target could not be read.") from exc
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.request(
+            body = {"json": json_body} if json_body is not None else {}
+            resp = await _node_client(client, drone_ip, expected_hw_id=hw_id).request(
                 method,
                 _build_drone_url(drone_ip, path),
                 params=params,
-                json=json_body,
                 headers=request_headers,
+                **body,
             )
+    except DroneProxyNotSubmittedError:
+        raise
     except Exception as exc:
         raise DroneProxyUnavailableError(str(exc)) from exc
 
-    if resp.status_code >= 400:
-        raise DroneProxyResponseError(resp.status_code, _extract_error_detail(resp))
-    return resp.json()
+    return _checked_proxy_json(resp)
 
 
 def _request_json_sync(
@@ -336,6 +367,20 @@ def _request_json_sync(
     headers: dict[str, str] | None = None,
     timeout: float | None = _TIMEOUT,
 ) -> dict:
+    binding = _node_client(None, drone_ip)
+    if binding is not None:
+        request_headers = _authenticated_ulog_headers(method, drone_ip, path, headers, hw_id=binding.policy.hw_id)
+        async def read():
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                node = NodeHttpClient(client, source=binding.source, port=binding.port,
+                                      policy=binding.policy, paths=binding.paths)
+                return await node.request(method, _build_drone_url(drone_ip, path),
+                                          params=params, json=json_body, headers=request_headers)
+        try:
+            resp = asyncio.run(read())
+        except Exception as exc:
+            raise DroneProxyUnavailableError(str(exc)) from exc
+        return _checked_proxy_json(resp)
     request_headers = _authenticated_ulog_headers(
         method,
         drone_ip,
@@ -354,12 +399,7 @@ def _request_json_sync(
     except Exception as exc:
         raise DroneProxyUnavailableError(str(exc)) from exc
 
-    if resp.status_code >= 400:
-        raise DroneProxyResponseError(resp.status_code, _extract_error_detail(resp))
-    payload = resp.json()
-    if not isinstance(payload, dict):
-        raise DroneProxyResponseError(502, "Drone proxy returned non-object JSON")
-    return payload
+    return _checked_proxy_json(resp)
 
 
 def fetch_drone_json_sync(
@@ -396,7 +436,8 @@ async def fetch_drone_sessions(drone_ip: str) -> Optional[dict]:
     """Fetch session list from a drone. Returns None if unreachable."""
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
-            async with client.stream("GET", _build_drone_url(drone_ip, "/api/logs/sessions")) as resp:
+            node = _node_client(client, drone_ip)
+            async with node.stream("GET", _build_drone_url(drone_ip, "/api/logs/sessions")) as resp:
                 resp.raise_for_status()
                 body = bytearray()
                 async for chunk in resp.aiter_bytes(chunk_size=65536):
@@ -443,7 +484,8 @@ async def fetch_drone_session_content(
         params["cursor"] = cursor
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
-            async with client.stream("GET", _build_drone_url(drone_ip,
+            node = _node_client(client, drone_ip)
+            async with node.stream("GET", _build_drone_url(drone_ip,
                     f"/api/logs/sessions/{quote(session_id, safe='')}"), params=params) as resp:
                 if resp.status_code >= 400:
                     # Bound an error body too; do not mask 404/409 as offline.
@@ -614,21 +656,19 @@ async def open_drone_ulog_download_stream(
     *,
     access_token: str,
 ) -> tuple[httpx.AsyncClient, httpx.Response]:
-    client = httpx.AsyncClient(timeout=drone_ulog_proxy_timeout_seconds())
     path = DRONE_ULOG_DOWNLOAD_CONTENT_ROUTE_TEMPLATE.format(job_id=job_id)
-    request = client.build_request(
-        "GET",
-        _build_drone_url(drone_ip, path),
-        headers=_authenticated_ulog_headers(
-            "GET",
-            drone_ip,
-            path,
-            {DRONE_ULOG_JOB_TOKEN_HEADER: access_token},
-        ),
-    )
     try:
-        response = await client.send(request, stream=True)
-    except asyncio.CancelledError:
+        hw_id = _configured_log_hardware(drone_ip)
+        headers = _authenticated_ulog_headers("GET", drone_ip, path, {DRONE_ULOG_JOB_TOKEN_HEADER: access_token},
+                                              hw_id=hw_id)
+    except (OSError, ValueError) as exc:
+        raise DroneProxyNotSubmittedError(503, "Configured ULog target could not be read.") from exc
+    client = httpx.AsyncClient(timeout=drone_ulog_proxy_timeout_seconds())
+    try:
+        node = _node_client(client, drone_ip, expected_hw_id=hw_id)
+        request = client.build_request("GET", _build_drone_url(drone_ip, path), headers=headers)
+        response = await node.send(request, stream=True)
+    except (asyncio.CancelledError, DroneProxyNotSubmittedError):
         await client.aclose()
         raise
     except Exception as exc:
@@ -717,6 +757,42 @@ def _wait_for_download_job(
         )
 
 
+async def _stream_reviewed_download_to_temp(binding, drone_ip, job_id, *, deadline, max_bytes, access_token):
+    path = DRONE_ULOG_DOWNLOAD_CONTENT_ROUTE_TEMPLATE.format(job_id=job_id)
+    headers = _authenticated_ulog_headers('GET', drone_ip, path,
+        {DRONE_ULOG_JOB_TOKEN_HEADER: access_token}, hw_id=binding.policy.hw_id)
+    temporary = None
+    total = 0
+    complete = False
+    try:
+        async with asyncio.timeout(_remaining_summary_seconds(deadline)):
+            with tempfile.NamedTemporaryFile(prefix='mds-proxied-ulog-summary-', suffix='.ulg', delete=False) as handle:
+                temporary = Path(handle.name)
+                async with httpx.AsyncClient(timeout=_bounded_proxy_timeout(deadline)) as client:
+                    node = NodeHttpClient(client, source=binding.source, port=binding.port,
+                                          policy=binding.policy, paths=binding.paths)
+                    async with node.stream('GET', _build_drone_url(drone_ip, path), headers=headers) as response:
+                        if response.status_code >= 400:
+                            raise DroneProxyResponseError(response.status_code,
+                                f'ULog content download failed with HTTP {response.status_code}')
+                        if response.headers.get('content-length'):
+                            _enforce_ulog_size(response.headers['content-length'], max_bytes)
+                        async for chunk in response.aiter_bytes():
+                            _remaining_summary_seconds(deadline)
+                            total += len(chunk)
+                            _enforce_ulog_size(total, max_bytes)
+                            handle.write(chunk)
+        if total <= 0:
+            raise DroneProxyResponseError(502, 'Drone returned an empty ULog download')
+        complete = True
+        return temporary, total
+    except TimeoutError as exc:
+        raise DroneProxyResponseError(504, "Timed out while downloading ULog") from exc
+    finally:
+        if temporary is not None and not complete:
+            temporary.unlink(missing_ok=True)
+
+
 def _stream_download_to_temp(
     drone_ip: str,
     job_id: str,
@@ -725,6 +801,15 @@ def _stream_download_to_temp(
     max_bytes: int,
     access_token: str,
 ) -> tuple[Path, int]:
+    binding = _node_client(None, drone_ip)
+    if binding is not None:
+        try:
+            return asyncio.run(_stream_reviewed_download_to_temp(binding, drone_ip, job_id,
+                deadline=deadline, max_bytes=max_bytes, access_token=access_token))
+        except DroneProxyRequestError:
+            raise
+        except Exception as exc:
+            raise DroneProxyUnavailableError(str(exc)) from exc
     temp_path: Path | None = None
     total_bytes = 0
     try:
@@ -915,7 +1000,97 @@ def _fetch_drone_ulog_summary_fallback(
     )
 
 
-def stream_drone_logs(
+class _LogFrames:
+    MAX_BYTES = 1024 * 1024
+
+    def __init__(self):
+        self.lines, self.size = [], 0
+        self.pending = bytearray()
+        self.after_cr = False
+
+    def append(self, line):
+        if isinstance(line, bytes):
+            line = line.decode('utf-8', errors='replace')
+        if not line:
+            value = '\n'.join(self.lines) + '\n\n' if self.lines else None
+            self.lines, self.size = [], 0
+            return value
+        self.size += len(line.encode('utf-8')) + 1
+        if self.size > self.MAX_BYTES:
+            raise ValueError('Upstream log stream event exceeds the 1 MiB frame limit')
+        self.lines.append(line)
+        return None
+
+    def feed(self, chunk):
+        # Check unfinished lines as bytes arrive. aiter_lines buffers an entire
+        # line first, which lets an unterminated frame grow beyond the limit.
+        if self.after_cr and chunk.startswith(b'\n'):
+            chunk = chunk[1:]
+        if not chunk:
+            return
+        self.after_cr = chunk.endswith(b'\r')
+        for line in chunk.splitlines(keepends=True):
+            complete = line.endswith((b'\r', b'\n'))
+            content = line.removesuffix(b'\n').removesuffix(b'\r') if complete else line
+            if self.size + len(self.pending) + len(content) > self.MAX_BYTES:
+                raise ValueError('Upstream log stream event exceeds the 1 MiB frame limit')
+            self.pending.extend(content)
+            if complete:
+                frame = self.append(bytes(self.pending))
+                self.pending.clear()
+                if frame:
+                    yield frame
+
+
+def _log_stream_status(drone_id, frames, error=None):
+    from mds_logging.streaming import encode_sse_event
+    from mds_logging.watcher import LogStreamEvent
+    if error is None:
+        detail = {'reason': 'upstream_truncated' if frames.lines or frames.pending else 'upstream_closed',
+                  'message': 'Selected log stream ended; reconnect to recover retained entries.'}
+    else:
+        status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+        detail = {'reason': 'authorization_required' if status in {401, 403} else 'upstream_unavailable',
+                  'status_code': status, 'message': str(error)[:512] or type(error).__name__}
+    return encode_sse_event(LogStreamEvent('status', {'state': 'unavailable', 'coverage': 'unknown',
+        'history_complete': False, 'drone_id': drone_id, **detail}))
+
+
+def stream_drone_logs(drone_ip, drone_id, level=None, component=None, source=None, *, last_event_id=None):
+    binding = _node_client(None, drone_ip)
+    if binding is None:
+        return _stream_drone_logs_primary(drone_ip, drone_id, level, component, source, last_event_id=last_event_id)
+
+    async def stream():
+        frames = _LogFrames()
+        try:
+            params = {name: value for name, value in (('level', level), ('component', component), ('source', source)) if value}
+            headers = {'Accept-Encoding': 'identity'}
+            if last_event_id:
+                if len(last_event_id) > 128 or any(c in last_event_id for c in '\r\n\x00'):
+                    raise ValueError('Invalid log stream replay cursor')
+                headers['Last-Event-ID'] = last_event_id
+            timeout = httpx.Timeout(connect=_TIMEOUT, read=30.0, write=_TIMEOUT, pool=_TIMEOUT)
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                node = NodeHttpClient(client, source=binding.source, port=binding.port,
+                                      policy=binding.policy, paths=binding.paths)
+                async with node.stream('GET', _build_drone_url(drone_ip, '/api/logs/stream'),
+                                       params=params, headers=headers) as response:
+                    response.raise_for_status()
+                    if response.headers.get('Content-Encoding', 'identity').lower() != 'identity':
+                        raise ValueError('Upstream log stream must use identity encoding')
+                    async for chunk in response.aiter_raw():
+                        for frame in frames.feed(chunk):
+                            yield frame
+            yield _log_stream_status(drone_id, frames)
+        except (GeneratorExit, asyncio.CancelledError):
+            return
+        except Exception as exc:
+            yield _log_stream_status(drone_id, frames, exc)
+    return stream()
+
+
+def _stream_drone_logs_primary(
     drone_ip: str,
     drone_id: int,
     level: str | None = None,
@@ -954,25 +1129,12 @@ def stream_drone_logs(
                 **request_options,
             ) as resp:
                 resp.raise_for_status()
-                frame, frame_bytes = [], 0
+                frames = _LogFrames()
                 for line in resp.iter_lines():
-                    if isinstance(line, bytes):
-                        line = line.decode("utf-8", errors="replace")
-                    if not line:
-                        if frame:
-                            yield "\n".join(frame) + "\n\n"
-                            frame, frame_bytes = [], 0
-                        continue
-                    frame_bytes += len(line.encode("utf-8")) + 1
-                    if frame_bytes > 1024 * 1024:
-                        raise ValueError("Upstream log stream event exceeds the 1 MiB frame limit")
-                    frame.append(line)
-                reason = "upstream_truncated" if frame else "upstream_closed"
-                yield encode_sse_event(LogStreamEvent("status", {
-                    "state": "unavailable", "coverage": "unknown", "history_complete": False,
-                    "reason": reason, "drone_id": drone_id,
-                    "message": "Selected log stream ended; reconnect to recover retained entries.",
-                }))
+                    frame = frames.append(line)
+                    if frame:
+                        yield frame
+                yield _log_stream_status(drone_id, frames)
     except (GeneratorExit, asyncio.CancelledError):
         return
     except Exception as e:

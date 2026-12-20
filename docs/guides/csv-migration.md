@@ -64,7 +64,7 @@ hw_id,pos_id,ip,mavlink_port,serial_port,baudrate
 
 **2. Deprecated Debug Port**
 - ❌ Old: `debug_port` column unused (UDP telemetry deprecated in v2.0)
-- ✅ New: Removed entirely, MAVLink port handles all telemetry
+- ✅ New: Removed entirely, installed MAVLink and native HTTP/stream readers handle telemetry
 
 **3. Limited Hardware Flexibility**
 - ❌ Old: Fixed dropdown options only
@@ -350,7 +350,7 @@ When clicking "Add New Drone", the system automatically sets:
 
 8. **src/drone_communicator.py** (Lines 299-300, 334)
    - Use `Params.GCS_IP` for telemetry and broadcast
-   - Updated to use mavlink_port instead of debug_port
+   - Keeps historical fleet ports for legacy interchange
 
 9. **src/drone.py** (Lines 13-14)
    - Removed debug_port and gcs_ip attributes
@@ -410,7 +410,7 @@ When clicking "Add New Drone", the system automatically sets:
 **Cause:** Using old 10-column format or incorrect header
 
 **Solution:**
-1. Ensure header is exactly: `hw_id,pos_id,ip,mavlink_port,serial_port,baudrate`
+1. Use `hw_id,pos_id,ip,serial_port,baudrate`. Existing files may keep the optional legacy `mavlink_port` column.
 2. No spaces around commas
 3. All rows must have exactly 6 columns
 4. Remove x, y, debug_port, and gcs_ip columns from old CSV
@@ -511,7 +511,7 @@ A: Removed. Positions now come exclusively from trajectory CSV files (`shapes/sw
 A: Either edit `src/params.py` directly or use the "Configure GCS" button in the Mission Config UI.
 
 **Q: What happened to debug_port?**
-A: Removed. It was for deprecated UDP telemetry. All telemetry now uses MAVLink port.
+A: Removed. It was for deprecated UDP telemetry. Use the installed MAVLink routing and native state readers for current telemetry.
 
 **Q: Can I use custom serial ports not in the dropdown?**
 A: Yes! Select "Custom..." option and enter any serial port path.

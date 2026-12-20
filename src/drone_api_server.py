@@ -178,6 +178,8 @@ from src.managed_runtime_status import (
 from src.network_status import build_network_info
 from src.settings.env_status import build_node_env_summary_safe
 from src.settings.node_env_api import DroneEnvRuntimeResponse, create_node_env_router
+from src.settings.identity import bind_service_identity
+from src.endpoint_paths import install_identity_guard
 from src.mission_startup import probe_offboard_armability
 from src.security.auth import (
     MACHINE_CREDENTIAL_HEADER,
@@ -255,6 +257,9 @@ class ReadinessMessageResponse(BaseModel):
 class DroneStateResponse(BaseModel):
     """Drone state response"""
     hw_id: int = Field(ge=1)
+    node_uuid: Optional[str] = None
+    runtime_mode: Optional[Literal['real', 'sitl']] = None
+    process_boot_id: Optional[str] = None
     telemetry_available: Optional[bool] = None
     telemetry_error: Optional[str] = None
     telemetry_last_update_age_ms: Optional[int] = None
@@ -365,6 +370,9 @@ class SwarmCaptureActivity(BaseModel):
 
 class SwarmStateResponse(BaseModel):
     hw_id: int
+    node_uuid: Optional[str] = None
+    runtime_mode: Optional[Literal['real', 'sitl']] = None
+    process_boot_id: Optional[str] = None
     pos_id: int
     follow_mode: Optional[int] = None
     position_lat: float
@@ -1038,6 +1046,8 @@ class DroneAPIServer:
         self._native_context = context if isinstance(context, SelectedNativeContext) else None
         if self._native_context is not None and context.hw_id != drone_config.hw_id:
             raise ValueError("A peer observation cannot own the local API")
+        self._serving_identity = bind_service_identity(lambda: self.drone_config.hw_id, native_context=self._native_context)
+        install_identity_guard(self.app, self._verified_serving_identity)
         self._running_software = None
         if self._native_context is not None:
             commit, branch, dirty = checkout_state(BASE_DIR)
@@ -2285,9 +2295,19 @@ class DroneAPIServer:
             ),
         )
 
+    def _verified_serving_identity(self):
+        provider = getattr(self, '_serving_identity', None)
+        identity = provider() if provider is not None else None
+        return identity.model_copy(update={'target_guard': True}) if identity is not None else None
+
+    def _service_identity_fields(self) -> Dict[str, Any]:
+        identity = self._verified_serving_identity()
+        return {key: getattr(identity, key, None) for key in ('node_uuid', 'runtime_mode', 'process_boot_id')}
+
     def _serialize_drone_state_payload(self, drone_state: Dict[str, Any]) -> Dict[str, Any]:
         """Normalize raw communicator state into the canonical HTTP/WebSocket payload shape."""
         payload = dict(drone_state)
+        payload.update(self._service_identity_fields())
         payload['current_command_id'] = self._effective_control_command_id()
         server_time_ms = int(time.time() * 1000)
         raw_update_time = payload.get('update_time')
@@ -2341,7 +2361,7 @@ class DroneAPIServer:
         state = self.drone_communicator.get_swarm_state()
         if not state:
             return {"error": "Swarm state not available", "emitted_at_ms": int(time.time() * 1000)}
-        return self._serialize_swarm_state_payload(state)
+        return self._serialize_swarm_state_payload(state, self._service_identity_fields())
 
     def _effective_control_command_id(self) -> Optional[str]:
         """Queued command authority takes precedence over an older subprocess."""
@@ -2371,9 +2391,10 @@ class DroneAPIServer:
             and main == PX4_MAIN_MODE_AUTO and sub in (2, 10))
 
     @staticmethod
-    def _serialize_swarm_state_payload(swarm_state: Dict[str, Any]) -> Dict[str, Any]:
+    def _serialize_swarm_state_payload(swarm_state: Dict[str, Any], identity=None) -> Dict[str, Any]:
         """Normalize Smart Swarm leader-state payloads into the canonical route contract."""
         payload = dict(swarm_state)
+        payload.update(identity or {'node_uuid': None, 'runtime_mode': None, 'process_boot_id': None})
         payload["emitted_at_ms"] = safe_int(payload.get("emitted_at_ms"), int(time.time() * 1000))
         return SwarmStateResponse.model_validate(payload).model_dump()
 
@@ -2407,7 +2428,7 @@ class DroneAPIServer:
             try:
                 swarm_state = self.drone_communicator.get_swarm_state()
                 if swarm_state:
-                    return self._serialize_swarm_state_payload(swarm_state)
+                    return self._serialize_swarm_state_payload(swarm_state, self._service_identity_fields())
                 raise HTTPException(status_code=404, detail="Swarm state not found")
             except HTTPException:
                 raise
@@ -3345,7 +3366,8 @@ class DroneAPIServer:
                 ulog_capability=self._build_ulog_capability_payload(),
             )
 
-        self.app.include_router(create_node_env_router(lambda: self.drone_config.hw_id, running_params=lambda: self.params))
+        self.app.include_router(create_node_env_router(lambda: self.drone_config.hw_id,
+            running_params=lambda: self.params, serving_identity=self._verified_serving_identity))
 
         @self.app.post(DRONE_SIDECAR_PROFILE_PROXY_ROUTE_TEMPLATE, dependencies=native_work)
         @self.app.post(DRONE_MANAGED_SIDECAR_PROFILE_ROUTE_TEMPLATE, dependencies=native_work)

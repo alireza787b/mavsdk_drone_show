@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from fleet_candidates import FleetCandidateConflictError
 from src.project_data.contracts import MAX_REVISION
-from src.project_data.settings_preset import SETTINGS_PRESET_DOMAIN, preset_resource_id
+from src.project_data.settings_preset import active_profile_entries, empty_settings_preset, read_profile_record
 from src.project_data.workspace import selection
 from src.settings.node_env_api import DroneEnvReviewRequest, ExpectedNodeIdentity
 
@@ -79,10 +79,9 @@ def _snapshot(deps, hw_id, *, save=None, actor=None, remove_tag=None, reviewed=N
             receiver = Receiver(hw_id=hw_id, candidate_id=candidate.candidate_id,
                                 node_uuid=candidate.node_uuid, runtime_mode=candidate.runtime_mode)
             generation, project_id = selection(catalog)
-            record = service.get_resource(project_id, SETTINGS_PRESET_DOMAIN,
-                                          resource_id=preset_resource_id("node")) if project_id else None
-            revision = record["revision"] if record else 0
-            entries = record["payload"]["data"]["entries"] if record else {}
+            revision, profile = (read_profile_record(catalog, project_id, 'node') if project_id
+                                 else (0, empty_settings_preset('node')))
+            entries = active_profile_entries(profile)
             head = (project_id, generation, revision)
             identity = (receiver.runtime_mode, hw_id, receiver.candidate_id, receiver.node_uuid)
             row = catalog._db.execute("""SELECT stage_id,project_id,workspace_generation,revision

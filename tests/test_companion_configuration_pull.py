@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import ssl
 import subprocess
+import sys
 import threading
 import time
 from uuid import uuid4
@@ -492,3 +493,51 @@ async def test_cancelling_a_fetch_leaves_no_late_publication_and_allows_retry(se
             state["blocked"] = False
             state["release"].set()
         assert (await owner.refresh())["state"] == "selected"
+
+
+async def test_stopped_rebind_requires_exact_current_intent_and_preserves_prior_cache(setup, tmp_path, monkeypatch):
+    from src.project_data.companion_commands import prepare_command_storage
+    from src.project_data.companion_pairing import rebind_configuration, restore_configuration
+
+    paths, identity, station = setup
+    code = tmp_path / "code"
+    prepare_command_storage(paths, identity=identity, code_root=code, fresh=True, stopped=True)
+    async with open_owner(setup) as owner:
+        assert (await owner.refresh())["state"] == "selected"
+        previous = owner.selected_context()
+        owner.record_running(previous, verified_consumers=("fleet",))
+        with pytest.raises(ValueError, match="busy"):
+            await rebind_configuration(paths, identity=identity, code_root=code, intent_id=str(uuid4()))
+    live = paths.mode_root / "node" / "config-cache.sqlite3"
+    old_bytes = live.read_bytes()
+    intent = str(uuid4())
+    station["body"] = json.dumps({
+        "intent_id": intent, "projection": projection(2, deployment_id="station-b", project_id="project-b").model_dump(),
+        "operational_adoption": False,
+    }).encode()
+    station["headers"] = {"ETag": f'"configuration:{intent}"'}
+    with pytest.raises(ValueError, match="review_required"):
+        await rebind_configuration(paths, identity=identity, code_root=code, intent_id=str(uuid4()))
+    assert live.read_bytes() == old_bytes
+    monkeypatch.setenv("MDS_DATA_ROOT", str(paths.root))
+    script = Path(__file__).resolve().parents[1] / "tools/mds_companion_data.py"
+    executed = await asyncio.to_thread(subprocess.run, [
+        sys.executable, str(script), "--rebind-configuration", intent, "--stopped",
+    ], cwd=tmp_path, text=True, capture_output=True, timeout=30)
+    assert executed.returncode == 0, executed.stderr
+    result = json.loads(executed.stdout)
+    retained = live.with_name(result["previous_cache"])
+    assert result["status"] == "rebound"
+    assert retained.read_bytes() == old_bytes
+    repeated = await rebind_configuration(paths, identity=identity, code_root=code, intent_id=intent)
+    assert repeated["status"] == "already_rebound"
+    async with open_owner(setup) as owner:
+        assert owner.selected_context().revision == 2
+        assert owner.status()["last_working"] is None
+        owner.record_running(owner.selected_context(), verified_consumers=("fleet",))
+    restored = restore_configuration(paths, identity=identity, code_root=code, intent_id=intent)
+    assert restored["revision"] == previous.revision
+    assert retained.read_bytes() == old_bytes
+    async with open_owner(setup) as owner:
+        assert owner.selected_context().revision == previous.revision
+        assert owner.status()["last_working"]["digest"] == previous.digest

@@ -344,13 +344,7 @@ class Params:
     # Set ENV_MODE environment variable to 'production' for cleaner logs
     env_mode = os.getenv('ENV_MODE', 'production')  # Default to production (less verbose)
 
-    # UDP Telemetry Configuration
-    enable_udp_telemetry = False         # Enable/disable UDP telemetry
-    TELEM_SEND_INTERVAL = 0.5            # Send telemetry data every TELEM_SEND_INTERVAL seconds
-    local_mavlink_refresh_interval = 0.1 # Refresh interval for local MAVLink connection
-    broadcast_mode = True                # Enable broadcast mode
-    extra_swarm_telem = []               # Extra swarm telemetry IPs
-    income_packet_check_interval = 0.1   # Interval for checking incoming packets
+    local_mavlink_refresh_interval = 0.1  # Refresh interval for local MAVLink connection
 
     # -------------------------------------------------------------------------
     # MAVLink Ports Configuration

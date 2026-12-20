@@ -91,7 +91,7 @@ def _csv_rows(text, domain, *, preserve_native=False):
         raise _Issue("malformed", "The CSV requires a named header row.")
     if len(set(header)) != len(header):
         raise _Issue("ambiguous", "The CSV repeats a column name.")
-    required = {"hw_id", "pos_id", "ip", "mavlink_port"} if domain == "fleet" else {"hw_id"}
+    required = {"hw_id", "pos_id", "ip"} if domain == "fleet" else {"hw_id"}
     if not required.issubset(header):
         raise _Issue("malformed", "The CSV header is missing required columns.")
     trim_fields = (set(_MODELS[domain].model_fields) - {"notes"}) | {"marker_color"} | set(_CSV_SWARM_ALIASES)
@@ -124,7 +124,7 @@ def _color(value):
 
 def normalize_legacy_fleet_transport(row):
     """Normalize decimal legacy transport fields in a detached fleet record."""
-    for key in ("mavlink_port", "baudrate"):
+    for key in ("mavlink_port", "baudrate", "mav_sys_id"):
         value = row.get(key)
         if isinstance(value, str) and value.isascii() and value.isdecimal():
             row[key] = int(value)
@@ -132,7 +132,9 @@ def normalize_legacy_fleet_transport(row):
 
 def _normalize_row(domain, row, csv_input, notes, *, sqlite_input):
     if csv_input:
-        for key in {"hw_id", "follow", "pos_id", "baudrate", "mavlink_port"} & row.keys():
+        if domain == "fleet" and row.get("mav_sys_id") == "":
+            del row["mav_sys_id"]
+        for key in {"hw_id", "follow", "pos_id", "baudrate", "mavlink_port", "mav_sys_id"} & row.keys():
             if not re.fullmatch(r"[0-9]+", row[key] or "0"):
                 raise _Issue("malformed", "An integer CSV field is invalid.")
             row[key] = int(row[key] or "0")

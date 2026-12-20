@@ -101,12 +101,21 @@ def test_fleet_fields_have_strict_types_and_ranges(field, value):
         validate_resource("fleet", [_aircraft(**{field: value})])
 
 
-@pytest.mark.parametrize("field", ["hw_id", "pos_id", "ip", "mavlink_port"])
+@pytest.mark.parametrize("field", ["hw_id", "pos_id", "ip"])
 def test_fleet_required_fields_are_not_invented(field):
     row = _aircraft()
     del row[field]
     with pytest.raises(ValueError):
         validate_resource("fleet", [row])
+
+
+def test_legacy_fleet_port_round_trips_when_supplied_and_is_optional():
+    row = _aircraft()
+    with_port = validate_resource("fleet", [row])[0]
+    assert with_port["mavlink_port"] == 14551
+    del row["mavlink_port"]
+    without_port = validate_resource("fleet", [row])[0]
+    assert "mavlink_port" not in without_port
 
 
 @pytest.mark.parametrize("field,value", [

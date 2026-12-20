@@ -14,7 +14,7 @@ import sys
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
-from src.enrollment_endpoints import EndpointReport, EndpointReview
+from src.enrollment_endpoints import ConnectionObservation, EndpointReport, EndpointReview
 from src.settings.node_env_api import DroneEnvReviewResponse
 from src.smart_swarm_contract import OptionalSwarmLinkObservation
 from typing import Optional, List, Dict, Any, Union, Literal
@@ -86,7 +86,7 @@ class DroneConfig(BaseModel):
     hw_id: int = Field(..., ge=1, description="Hardware ID (unique physical drone identifier)")
     pos_id: int = Field(..., ge=1, description="Position ID (1-based, maps to trajectory 'Drone {pos_id}.csv')")
     ip: str = Field(..., pattern=r'^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$', description="IP address")
-    mavlink_port: int = Field(..., ge=1, description="MAVLink UDP port")
+    mavlink_port: Optional[int] = Field(None, ge=1, description="Legacy fleet port retained for export")
     serial_port: str = Field('', description="Serial port device path (empty for SITL)")
     baudrate: int = Field(0, ge=0, description="Serial baudrate (0 for SITL)")
     color: Optional[str] = Field(None, pattern=r'^#[0-9a-fA-F]{6}$', description="UI color (hex)")
@@ -106,7 +106,7 @@ class FleetConfigEntryPayload(BaseModel):
     hw_id: Optional[Union[int, str]] = Field(None, description="Hardware ID")
     pos_id: Optional[int] = Field(None, ge=1, description="Position ID")
     ip: Optional[str] = Field(None, description="IP address")
-    mavlink_port: Optional[int] = Field(None, ge=1, description="MAVLink UDP port")
+    mavlink_port: Optional[int] = Field(None, ge=1, description="Legacy fleet port retained for export")
 
 
 class SwarmAssignment(BaseModel):
@@ -406,7 +406,7 @@ class FleetCandidateAcceptRequest(BaseModel):
     pos_id: int = Field(..., ge=1, description="Assigned fleet position ID for the accepted candidate")
     endpoint_review: Optional[EndpointReview] = Field(None, description="Recheck the selected interface address and identity before enrollment")
     ip: Optional[str] = Field(None, description="Override control-plane IP to save into config")
-    mavlink_port: int = Field(..., ge=1, description="MAVLink UDP port to save into config")
+    mavlink_port: Optional[int] = Field(None, ge=1, description="Legacy fleet port retained for export")
     serial_port: str = Field('', description="Serial device path, empty for non-serial routing")
     baudrate: int = Field(0, ge=0, description="Serial baudrate")
     color: Optional[str] = Field(None, pattern=r'^#[0-9a-fA-F]{6}$', description="Optional UI color")
@@ -421,7 +421,7 @@ class FleetCandidateReplaceRequest(BaseModel):
     target_hw_id: int = Field(..., ge=1, description="Existing fleet hardware ID to replace")
     endpoint_review: Optional[EndpointReview] = Field(None, description="Recheck the selected interface address and identity before enrollment")
     ip: Optional[str] = Field(None, description="Override control-plane IP to save into config")
-    mavlink_port: Optional[int] = Field(None, ge=1, description="Override MAVLink UDP port to save into config")
+    mavlink_port: Optional[int] = Field(None, ge=1, description="Override the legacy fleet port retained for export")
     serial_port: Optional[str] = Field(None, description="Override serial device path")
     baudrate: Optional[int] = Field(None, ge=0, description="Override serial baudrate")
     notes: Optional[str] = Field(None, description="Operator note describing the replacement")
@@ -433,11 +433,19 @@ class FleetCandidateRecoverRequest(BaseModel):
 
     endpoint_review: Optional[EndpointReview] = Field(None, description="Recheck the selected interface address and identity before enrollment")
     ip: Optional[str] = Field(None, description="Override control-plane IP to save into config")
-    mavlink_port: Optional[int] = Field(None, ge=1, description="Override MAVLink UDP port to save into config")
+    mavlink_port: Optional[int] = Field(None, ge=1, description="Override the legacy fleet port retained for export")
     serial_port: Optional[str] = Field(None, description="Override serial device path")
     baudrate: Optional[int] = Field(None, ge=0, description="Override serial baudrate")
     notes: Optional[str] = Field(None, description="Operator note describing the recovery")
     request_id: UUID | None = Field(None, description="Stable UUID used to recover this exact decision after a lost reply")
+
+
+class FleetConfigurationRecoveryRequest(BaseModel):
+    """Review one receiver's selected project and optional replacement token record."""
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: UUID
+    machine_token_id: str | None = Field(default=None, pattern=r"^tok_[a-f0-9]{16}$")
 
 
 class FleetCandidatePostSyncPlan(BaseModel):
@@ -575,6 +583,7 @@ class DroneTelemetry(BaseModel):
     server_time: Optional[int] = Field(None, description="Drone API response time (Unix ms)")
     telemetry_available: bool = Field(True, description="Whether the latest telemetry poll succeeded")
     telemetry_error: Optional[str] = Field(None, description="Latest telemetry fetch issue, if any")
+    connection: Optional[ConnectionObservation] = Field(None, description="Station receipt for an identity-verified telemetry path")
 
     flight_mode: Any = Field(..., description="PX4 custom_mode / derived flight mode value")
     base_mode: Any = Field(..., description="MAVLink base_mode flags")
@@ -719,6 +728,33 @@ class FleetActionReadinessResponse(BaseModel):
 # Heartbeat Schemas
 # ============================================================================
 
+class NativeConfigurationScope(BaseModel):
+    deployment_id: str = Field(min_length=1, max_length=80)
+    project_id: str = Field(min_length=1, max_length=80)
+    incarnation: str = Field(min_length=1, max_length=80)
+
+
+class NativeConfigurationEvidence(BaseModel):
+    revision: int = Field(gt=0)
+    digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    boot_id: str | None = Field(default=None, max_length=80)
+    scope: NativeConfigurationScope | None = None
+
+
+class NativeConfigurationStatus(BaseModel):
+    node_uuid: str = Field(min_length=1, max_length=80)
+    hw_id: str = Field(min_length=1, max_length=30)
+    runtime_mode: Literal["real", "sitl"]
+    state: Literal["awaiting_configuration", "starting", "active", "draining", "recovery_required", "stopped"]
+    delivery_state: str | None = Field(default=None, max_length=40)
+    scope: NativeConfigurationScope | None = None
+    running: NativeConfigurationEvidence | None = None
+    desired: NativeConfigurationEvidence | None = None
+    selected: NativeConfigurationEvidence | None = None
+    # Assigned by the station after validating the authenticated heartbeat.
+    machine_token_id: str | None = Field(default=None, max_length=128)
+
+
 class HeartbeatData(BaseModel):
     """Individual drone heartbeat data"""
     pos_id: int = Field(..., ge=0, description="Position ID")
@@ -731,6 +767,7 @@ class HeartbeatData(BaseModel):
     heartbeat_age_sec: Optional[float] = Field(None, ge=0, description="Age of the last accepted heartbeat in seconds")
     presence_state: str = Field("unknown", description="Operator presence state: live, recently_lost, stale, offline, never_seen, blocked, or unknown")
     presence: Dict[str, Any] = Field(default_factory=dict, description="Canonical GCS presence snapshot with freshness thresholds and source evidence")
+    native_lifecycle: NativeConfigurationStatus | None = Field(None, description="Accepted receiver configuration evidence")
 
 
 class HeartbeatResponse(BaseModel):
@@ -2075,6 +2112,8 @@ class FleetRuntimeEnvNodeResponse(BaseModel):
 
     hw_id: str = Field(..., description="Target node hardware ID")
     node_uuid: str | None = Field(None, description="Receiver identity measured on the serving companion")
+    connection_path: Literal["preferred", "backup"] | None = Field(None, description="Reviewed path used by Settings")
+    connection_revision: str | None = Field(None, description="Station connection approval checked on this read")
     endpoint: str = Field(..., description="Resolved node env API endpoint")
     reachable: bool = Field(..., description="Whether the node env API was reachable")
     revision: Optional[str] = Field(None, description="Reviewed baseline supplied by a matching native node")

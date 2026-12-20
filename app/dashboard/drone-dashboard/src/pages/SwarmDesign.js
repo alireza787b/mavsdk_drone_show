@@ -48,6 +48,14 @@ import {
 const CSV_HEADERS = ['hw_id', 'follow', 'offset_x', 'offset_y', 'offset_z', 'frame'];
 const DRAFT_KEY = `mds.swarmDesign.draft.v2:${getBackendURL()}`;
 const EMPTY_PREVIEW_HEADINGS = {};
+const EMPTY_FLEET = [];
+
+function matchesFleet(assignments, fleet) {
+  const members = new Set(fleet.map(row => String(row.hw_id)));
+  const assigned = new Set(assignments.map(row => String(row.hw_id)));
+  return assignments.length > 0 && assignments.length === fleet.length
+    && assigned.size === assignments.length && [...assigned].every(id => members.has(id));
+}
 
 function hasIncompleteNumericValue(value) {
   if (typeof value !== 'string') {
@@ -71,7 +79,7 @@ function SwarmDesign() {
   const draftCapture = draftHistory.metadata.capture;
   const [captureRequest, setCaptureRequest] = useState(null);
 
-  const [configData, setConfigData] = useState([]);
+  const [configData, setConfigData] = useState(EMPTY_FLEET);
   const [serverSwarmData, setServerSwarmData] = useState([]);
   const [serverSwarmRevision, setServerSwarmRevision] = useState('');
   const [applicationStatus, setApplicationStatus] = useState(null);
@@ -89,13 +97,24 @@ function SwarmDesign() {
   const [confirmDialog, setConfirmDialog] = useState(null);
   const requestedDroneId = String(searchParams.get('drone') || '').trim();
 
+  const projectFleet = project?.config.fleet || EMPTY_FLEET;
+  const projectAssignments = useMemo(() => {
+    if (!projectFleet.length) return [];
+    return project.config.swarm.length
+      ? project.config.swarm.map(normalizeSwarmAssignment)
+      : buildWorkingSwarmAssignments(projectFleet).assignments;
+  }, [project, projectFleet]);
+  const stationCompatible = matchesFleet(workingAssignments, configData);
+  const projectCompatible = matchesFleet(workingAssignments, projectAssignments);
+  const editorFleet = stationCompatible || !projectFleet.length ? configData : projectFleet;
+  const editorBaseline = projectCompatible && !stationCompatible ? projectAssignments : baselineAssignments;
   const viewModel = useMemo(
-    () => buildSwarmViewModel(workingAssignments, configData),
-    [configData, workingAssignments]
+    () => buildSwarmViewModel(workingAssignments, editorFleet),
+    [editorFleet, workingAssignments]
   );
   const dirtyIds = useMemo(
-    () => getDirtyAssignmentIds(workingAssignments, baselineAssignments),
-    [baselineAssignments, workingAssignments]
+    () => getDirtyAssignmentIds(workingAssignments, editorBaseline),
+    [editorBaseline, workingAssignments]
   );
   const syncChanges = useMemo(
     () => buildWorkingSwarmAssignments(configData, serverSwarmData).syncChanges,
@@ -103,13 +122,10 @@ function SwarmDesign() {
   );
   const hasPendingSync = syncChanges.addedIds.length > 0 || syncChanges.removedIds.length > 0;
   const hasStagedChanges = dirtyIds.length > 0;
-  const canUpdateSwarm = hasStagedChanges || hasPendingSync;
-  const projectFleet = project?.config.fleet;
-  const compatibleFleet = Boolean(projectFleet && workingAssignments.length > 0 &&
-    projectFleet.length === workingAssignments.length &&
-    workingAssignments.every(row => project.memberIds.has(String(row.hw_id))));
-  const projectHasChanges = compatibleFleet && (workingAssignments.length !== project.config.swarm.length ||
+  const canUpdateSwarm = stationCompatible && (hasStagedChanges || hasPendingSync);
+  const projectHasChanges = projectCompatible && (workingAssignments.length !== project.config.swarm.length ||
     getDirtyAssignmentIds(workingAssignments, project.config.swarm).length > 0);
+  const canOpenProject = projectAssignments.length > 0 && (!projectCompatible || projectHasChanges);
   const hasBlockingIssues = viewModel.summary.blockingIssueCount > 0;
   const hasIncompleteInputs = workingAssignments.some((assignment) =>
     ['offset_x', 'offset_y', 'offset_z'].some((field) => hasIncompleteNumericValue(assignment[field]) || !Number.isFinite(Number(assignment[field])))
@@ -122,49 +138,45 @@ function SwarmDesign() {
     let isActive = true;
 
     async function loadSwarmDesignData() {
+      const [swarmRead, fleetRead] = await Promise.allSettled([
+        getSwarmConfigResponse(),
+        getFleetConfigResponse(),
+      ]);
+
+      if (!isActive) return;
+      const stationAvailable = swarmRead.status === 'fulfilled' && fleetRead.status === 'fulfilled';
+      const swarmResponse = stationAvailable ? swarmRead.value : null;
+      const configResponse = stationAvailable ? fleetRead.value : null;
+      if (!stationAvailable) toast.error('Station formation unavailable.');
+
+      const normalizedConfig = (Array.isArray(configResponse?.data) ? configResponse.data : [])
+        .filter(Boolean).map(entry => normalizeConfigDrone(entry)).filter(Boolean);
+      const normalizedSwarm = (unwrapSwarmConfigPayload(swarmResponse?.data) || [])
+        .filter(Boolean).map(entry => normalizeSwarmAssignment(entry)).filter(Boolean);
+      const { assignments } = buildWorkingSwarmAssignments(normalizedConfig, normalizedSwarm);
+      setConfigData(normalizedConfig);
+      setServerSwarmData(normalizedSwarm);
+      setServerSwarmRevision(String(swarmResponse?.data?.revision || ''));
+      setBaselineAssignments(assignments);
+      if (workingRef.current.length) return;
+      let initialAssignments = assignments;
+      let initialMetadata = {};
       try {
-        const [swarmResponse, configResponse] = await Promise.all([
-          getSwarmConfigResponse(),
-          getFleetConfigResponse(),
-        ]);
-
-        if (!isActive) {
-          return;
+        const savedDraft = JSON.parse(window.localStorage.getItem(DRAFT_KEY) || 'null');
+        const draft = readSwarmDesignDraft(savedDraft, assignments);
+        if (draft?.automatic && !preferSavedPlanRef.current) {
+          initialAssignments = draft.assignments;
+          initialMetadata = draft.metadata;
+        } else if (draft?.changed) {
+          setRecoverableDraft(draft);
         }
-
-        const normalizedConfig = (Array.isArray(configResponse?.data) ? configResponse.data : [])
-          .map((entry) => normalizeConfigDrone(entry))
-          .filter(Boolean);
-        const normalizedSwarm = (unwrapSwarmConfigPayload(swarmResponse?.data) || [])
-          .map((entry) => normalizeSwarmAssignment(entry))
-          .filter(Boolean);
-        const { assignments } = buildWorkingSwarmAssignments(normalizedConfig, normalizedSwarm);
-        let initialAssignments = assignments;
-        let initialMetadata = {};
-        try {
-          const savedDraft = JSON.parse(window.localStorage.getItem(DRAFT_KEY) || 'null');
-          const draft = readSwarmDesignDraft(savedDraft, assignments);
-          if (draft?.automatic && !preferSavedPlanRef.current) {
-            initialAssignments = buildWorkingSwarmAssignments(normalizedConfig, draft.assignments).assignments;
-            initialMetadata = draft.metadata;
-          } else if (draft?.changed) {
-            setRecoverableDraft(draft);
-          }
-        } catch {
-          // A corrupt browser draft must never block loading the server plan.
-        }
-        const firstDroneId = assignments[0]?.hw_id || null;
-
-        setConfigData(normalizedConfig);
-        setServerSwarmData(normalizedSwarm);
-        setServerSwarmRevision(String(swarmResponse?.data?.revision || ''));
-        setBaselineAssignments(assignments);
-        setWorkingAssignments(initialAssignments, initialMetadata);
-        setSelectedDroneId((currentId) => assignments.some((assignment) => assignment.hw_id === currentId) ? currentId : firstDroneId);
-      } catch (error) {
-        console.error('Error fetching Smart Swarm data:', error);
-        toast.error('Failed to load Smart Swarm configuration.');
+      } catch {
+        // A corrupt browser draft must never block loading the server plan.
       }
+      const firstDroneId = assignments[0]?.hw_id || null;
+
+      setWorkingAssignments(initialAssignments, initialMetadata);
+      setSelectedDroneId((currentId) => assignments.some((assignment) => assignment.hw_id === currentId) ? currentId : firstDroneId);
     }
 
     loadSwarmDesignData();
@@ -172,18 +184,21 @@ function SwarmDesign() {
     return () => {
       isActive = false;
     };
-  }, [setWorkingAssignments]);
+  }, [setWorkingAssignments, workingRef]);
 
   useEffect(() => {
-    if (workingAssignments.length > 0 && !recoverableDraft) {
-      try { window.localStorage.setItem(DRAFT_KEY, JSON.stringify({
+    if (!workingAssignments.length || recoverableDraft) return;
+    try {
+      if (projectCompatible && !stationCompatible && !projectHasChanges) window.localStorage.removeItem(DRAFT_KEY);
+      else window.localStorage.setItem(DRAFT_KEY, JSON.stringify({
         base: baselineAssignments,
         assignments: workingAssignments,
         previewHeadings,
         capture: draftCapture,
-      })); } catch { setDraftStorageError(true); }
-    }
-  }, [baselineAssignments, workingAssignments, recoverableDraft, previewHeadings, draftCapture]);
+      }));
+    } catch { setDraftStorageError(true); }
+  }, [baselineAssignments, workingAssignments, recoverableDraft, previewHeadings, draftCapture,
+    projectCompatible, stationCompatible, projectHasChanges]);
 
   useEffect(() => {
     if (tab !== 'formation') return undefined;
@@ -196,7 +211,7 @@ function SwarmDesign() {
         const snapshot = readProjectConfiguration(await getSavedConfiguration(id, controller.signal), id);
         if (!snapshot.editable) throw new Error('This project contains values the browser cannot edit.');
         if (!controller.signal.aborted) {
-          setProject({ ...snapshot, id, memberIds: new Set(snapshot.config.fleet.map(row => String(row.hw_id))) });
+          setProject({ ...snapshot, id });
           setProjectError('');
         }
       } catch (error) {
@@ -238,15 +253,15 @@ function SwarmDesign() {
 
   useEffect(() => {
     if (handledCaptureRouteRef.current || searchParams.get('capture') !== '1'
-      || !serverSwarmRevision || !workingAssignments.length || hasBlockingIssues || hasIncompleteInputs) return;
+      || !serverSwarmRevision || !stationCompatible || hasBlockingIssues || hasIncompleteInputs) return;
     handledCaptureRouteRef.current = true;
     setCaptureRequest(createSwarmCaptureRequest(viewModel, toSwarmApiPayload(workingAssignments),
       serverSwarmRevision, viewModel.dronesById[requestedDroneId]?.clusterRootId));
-  }, [searchParams, serverSwarmRevision, workingAssignments, hasBlockingIssues, hasIncompleteInputs,
+  }, [searchParams, serverSwarmRevision, workingAssignments, stationCompatible, hasBlockingIssues, hasIncompleteInputs,
     requestedDroneId, viewModel]);
 
   const openCapture = (clusterId) => {
-    if (hasBlockingIssues || hasIncompleteInputs || saving) return;
+    if (!stationCompatible || !serverSwarmRevision || hasBlockingIssues || hasIncompleteInputs || saving) return;
     setCaptureRequest(createSwarmCaptureRequest(viewModel, toSwarmApiPayload(workingRef.current), serverSwarmRevision, clusterId));
   };
 
@@ -310,7 +325,8 @@ function SwarmDesign() {
         const importedAssignments = rawAssignments
           .map((assignment) => normalizeSwarmAssignment(assignment))
           .filter(Boolean);
-        const importedResult = buildWorkingSwarmAssignments(configData, importedAssignments);
+        const importFleet = projectCompatible && !stationCompatible ? projectAssignments : editorFleet;
+        const importedResult = buildWorkingSwarmAssignments(importFleet, importedAssignments);
 
         draftHistory.replace(importedResult.assignments, { previewHeadings });
         setSaveReport(null);
@@ -415,7 +431,7 @@ function SwarmDesign() {
       ),
       onConfirm: () => {
         setConfirmDialog(null);
-        draftHistory.replace(baselineAssignments, { previewHeadings });
+        draftHistory.replace(editorBaseline, { previewHeadings });
         try { window.localStorage.removeItem(DRAFT_KEY); } catch { setDraftStorageError(true); }
         setSaveReport(null);
         toast.info('Draft reverted. Undo is available.');
@@ -460,6 +476,7 @@ function SwarmDesign() {
   };
 
   const confirmApply = () => {
+    if (!canUpdateSwarm || !serverSwarmRevision || hasBlockingIssues || hasIncompleteInputs || saving) return;
     const request = { assignments: toSwarmApiPayload(workingRef.current), revision: serverSwarmRevision,
       requireInactiveHwIds: draftCapture?.hwIds || [] };
     setConfirmDialog({
@@ -470,7 +487,7 @@ function SwarmDesign() {
   };
 
   const saveProjectFormation = async () => {
-    if (saving || !projectHasChanges || !project) return;
+    if (saving || !projectHasChanges || hasBlockingIssues || hasIncompleteInputs) return;
     setSaving(true);
     setSaveOperation('save');
     setSaveReport(null);
@@ -503,11 +520,11 @@ function SwarmDesign() {
 
   const loadProjectFormation = () => {
     setConfirmDialog({
-      title: 'Open saved formation?', confirmLabel: 'Open formation',
+      title: 'Open project formation?', confirmLabel: 'Open formation',
       message: <p>Replace this draft with the saved formation? Undo is available.</p>,
       onConfirm: () => {
         setConfirmDialog(null);
-        draftHistory.replace(buildWorkingSwarmAssignments(configData, project.config.swarm).assignments, draftHistory.metadataRef.current);
+        draftHistory.replace(projectAssignments, {});
         setReviewProjectSave(false);
         setRecoverableDraft(null);
         setSaveReport(null);
@@ -515,9 +532,9 @@ function SwarmDesign() {
     });
   };
 
-  const unsaved = compatibleFleet ? projectHasChanges : canUpdateSwarm;
-  let pageStatusLabel = compatibleFleet ? 'Saved' : 'Station plan';
-  let pageStatusTone = compatibleFleet ? 'success' : 'neutral';
+  const unsaved = projectCompatible ? projectHasChanges : canUpdateSwarm;
+  let pageStatusLabel = projectCompatible ? 'Saved' : 'Station plan';
+  let pageStatusTone = projectCompatible ? 'success' : 'neutral';
   if (unsaved) {
     pageStatusLabel = 'Unsaved';
     pageStatusTone = 'warning';
@@ -552,7 +569,7 @@ function SwarmDesign() {
         <span>{viewModel.summary.totalDrones} aircraft</span>
         <span>{viewModel.summary.clusterCount} cluster{viewModel.summary.clusterCount === 1 ? '' : 's'}</span>
         {projectHasChanges && <span>Project save pending</span>}
-        {serverSwarmRevision && <span>{canUpdateSwarm ? 'Station update pending' : 'Station up to date'}</span>}
+        {stationCompatible && serverSwarmRevision && <span>{canUpdateSwarm ? 'Station update pending' : 'Station up to date'}</span>}
         {draftCapture && <span className="swarm-capture-stamp" role="status" data-help="Frozen aircraft spacing in this browser draft. No aircraft commands sent.">
           Draft capture · {Number.isFinite(new Date(draftCapture.capturedAtMs).getTime())
             ? <time dateTime={new Date(draftCapture.capturedAtMs).toISOString()}>{new Date(draftCapture.capturedAtMs).toLocaleString()}</time>
@@ -576,9 +593,12 @@ function SwarmDesign() {
           </ActionIconButton>,
         ]}
         secondary={[
-          ...(projectHasChanges && project.config.swarm.length ? [
-            <ActionIconButton key="open" icon={<FaHistory />} label="Open saved project formation"
-              onClick={loadProjectFormation} disabled={saving}>Open saved formation</ActionIconButton>,
+          ...(canOpenProject ? [
+            <ActionIconButton key="open" icon={<FaHistory />}
+              label={project.config.swarm.length ? 'Open saved project formation' : 'Open project formation'}
+              onClick={loadProjectFormation} disabled={saving}>
+              {project.config.swarm.length ? 'Open saved formation' : 'Open project formation'}
+            </ActionIconButton>,
           ] : []),
           <label
             key="import"
@@ -619,15 +639,15 @@ function SwarmDesign() {
         overflowLabel="Files"
       />
       {projectError && <p role="status">{projectError} <button type="button" onClick={() => setProjectRead(value => value + 1)}>Reload project</button></p>}
-      {project && workingAssignments.length > 0 && !compatibleFleet && <p role="status">Project and station aircraft differ. Review the fleet in Mission Config to save this formation.</p>}
+      {projectFleet.length > 0 && !projectCompatible && <p role="status">Project and station aircraft differ. Open the project formation to edit its aircraft.</p>}
+      {projectCompatible && !stationCompatible && <p role="status">Project formation · The station uses a different fleet.</p>}
       {draftStorageError && <p role="status">Draft recovery unavailable in this browser. Export before closing.</p>}
       {recoverableDraft && <details className="swarm-draft-recovery">
         <summary><FaHistory aria-hidden="true" /> Unsaved draft</summary>
         <div className="swarm-draft-recovery__body">
         <span>Review the browser draft, or keep the saved plan.</span>
         <ActionIconButton label="Restore draft" icon={<FaHistory />} disabled={saving} onClick={() => {
-          draftHistory.replace(buildWorkingSwarmAssignments(configData, recoverableDraft.assignments).assignments,
-            recoverableDraft.metadata);
+          draftHistory.replace(recoverableDraft.assignments, recoverableDraft.metadata);
           setRecoverableDraft(null);
           setSaveReport(null);
         }}>Restore draft</ActionIconButton>
@@ -635,14 +655,14 @@ function SwarmDesign() {
           onClick={() => setRecoverableDraft(null)}>Discard draft</ActionIconButton>
         </div>
       </details>}
-      {applicationStatus && <div className="swarm-apply-status" aria-label="Aircraft formation acknowledgement" role="status">
+      {stationCompatible && applicationStatus && <div className="swarm-apply-status" aria-label="Aircraft formation acknowledgement" role="status">
         {applicationStatus.nodes?.map((node) => <span key={node.hw_id} className={`is-${node.status}`}>
           {viewModel.dronesById[node.hw_id]?.callsign || viewModel.dronesById[node.hw_id]?.title || `Aircraft ${node.hw_id}`} · {({ applied: 'Applied', pending: 'Pending', not_reachable: 'Unreachable', inactive: 'Next start' })[node.status] || 'Unknown'}
         </span>)}
       </div>}
 
       <section className="swarm-status-strip">
-        {hasPendingSync && (
+        {stationCompatible && hasPendingSync && (
           <OperatorNotice tone="warning" title="Fleet sync pending" className="swarm-status-card sync">
             <span
               data-help={`${syncChanges.addedIds.length > 0 ? `Add default assignments for drones ${syncChanges.addedIds.join(', ')}. ` : ''}${syncChanges.removedIds.length > 0 ? `Prune legacy assignments for drones ${syncChanges.removedIds.join(', ')}.` : ''}`.trim()}
@@ -673,12 +693,12 @@ function SwarmDesign() {
         {saveReport && <OperatorNotice tone="danger" title={saveReport.title}>{saveReport.message}</OperatorNotice>}
       </section>
 
-      <SwarmDesignWorkspace assignments={workingAssignments} configData={configData}
+      <SwarmDesignWorkspace assignments={workingAssignments} configData={editorFleet}
         selectedId={selectedDroneId} onSelect={handleSelectDrone}
         onChange={handleAssignmentChange} onEditBegin={beginEdit} onEditEnd={endEdit}
         onUndo={undoEdit} onRedo={redoEdit} canUndo={draftHistory.canUndo} canRedo={draftHistory.canRedo}
         onReset={handleRevert} canReset={hasStagedChanges}
-        onCapture={openCapture} captureDisabled={hasBlockingIssues || hasIncompleteInputs || !serverSwarmRevision}
+        onCapture={openCapture} captureDisabled={!stationCompatible || hasBlockingIssues || hasIncompleteInputs || !serverSwarmRevision}
         previewHeadings={previewHeadings} onHeadingChange={(id, value) => draftHistory.replace(workingRef.current,
           { ...draftHistory.metadataRef.current, previewHeadings: { ...previewHeadings, [id]: value } })}
         disabled={saving} />

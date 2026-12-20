@@ -217,3 +217,47 @@ def test_service_cli_reports_a_concise_failure(service, monkeypatch, capsys, com
         '--template', str(TEMPLATE), '--output', str(service.home / 'output')]
     assert owner.main(args) == 1
     assert capsys.readouterr().err == f'Companion service {command} failed: Existing command history needs recovery\n'
+
+
+@pytest.mark.parametrize("reject", [False, True])
+def test_reviewed_configuration_maintenance_keeps_the_existing_service_owner(monkeypatch, reject):
+    events = []
+    monkeypatch.setattr(owner, "_require_stopped_unit", lambda _: events.append("verified stopped"))
+
+    def data_worker(action, *args):
+        events.append(action)
+        if action == "--native-run-status":
+            return {"run": {"state": "clean"}}
+        if reject:
+            raise ValueError("Reviewed intent changed")
+        return {"status": "rebound"}
+
+    kwargs = dict(systemctl=lambda action, unit: events.append(action), as_service_user=data_worker,
+                  configuration_operation=("--rebind-configuration", GENERATION))
+    if reject:
+        with pytest.raises(ValueError, match="Reviewed intent changed"):
+            owner.restart_converted("coordinator.service", **kwargs)
+    else:
+        assert owner.restart_converted("coordinator.service", **kwargs) == {"status": "rebound"}
+    assert events == ["stop", "verified stopped", "--native-run-status", "verified stopped",
+                      "--rebind-configuration", "verified stopped", "start"]
+
+
+def test_repair_command_uses_the_installed_coordinator_binding(monkeypatch, capsys):
+    monkeypatch.setattr(owner.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(owner.pwd, "getpwnam", lambda user: SimpleNamespace(pw_dir="/home/operator"))
+    monkeypatch.setattr(owner.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout=(
+        f'User=operator\nWorkingDirectory={CODE}\nEnvironment=HOME=/var/lib/operator '
+        '"MDS_LOCAL_ENV_FILE=/etc/mds/current field.env"\n')))
+    selected = {}
+
+    def maintain(**kwargs):
+        selected.update(kwargs)
+        return {"status": "rebound"}
+
+    monkeypatch.setattr(owner, "maintain_installed_service", maintain)
+    assert owner.main(["repair-configuration", GENERATION]) == 0
+    assert selected == dict(unit="coordinator.service", unit_user="operator", home="/var/lib/operator",
+                            code=CODE, environment_file="/etc/mds/current field.env",
+                            configuration_operation=("--rebind-configuration", GENERATION))
+    assert '"status": "rebound"' in capsys.readouterr().out

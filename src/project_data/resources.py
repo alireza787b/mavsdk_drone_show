@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.smart_swarm_contract import SwarmMember, normalize_topology
 from src.network_address import host_address as _address
+from src.enrollment_endpoints import backup_address
 
 from .contracts import canonical_bytes
 from .custom_show_schema import CUSTOM_SHOW_DOMAIN, validate_custom_show_payload
@@ -60,7 +61,9 @@ class FleetEntry(_ResourceModel):
     hw_id: int = Field(gt=0)
     pos_id: int = Field(gt=0)
     ip: str = Field(min_length=1, max_length=254)
-    mavlink_port: int = Field(ge=1, le=65535)
+    backup_ip: str | None = None
+    mavlink_port: int | None = Field(default=None, ge=1, le=65535, description="Legacy fleet port retained for export")
+    mav_sys_id: int | None = Field(default=None, ge=1, le=255)
     serial_port: str = Field(default="", max_length=256)
     baudrate: int = Field(default=0, ge=0)
     callsign: str | None = Field(default=None, max_length=64)
@@ -68,10 +71,15 @@ class FleetEntry(_ResourceModel):
     notes: str | None = Field(default=None, max_length=1024)
     gcs_ip: str | None = Field(default=None, min_length=1, max_length=254)
 
-    @field_validator("hw_id", "pos_id", mode="before")
+    @field_validator("hw_id", "pos_id", "mav_sys_id", mode="before")
     @classmethod
     def identity(cls, value):
-        return _positive_id(value)
+        return _positive_id(value) if value is not None else None
+
+    @field_validator("backup_ip")
+    @classmethod
+    def backup(cls, value):
+        return backup_address(value) if value is not None else None
 
     @field_validator("ip", "gcs_ip")
     @classmethod
@@ -236,6 +244,9 @@ def _fleet(payload: dict | list, model=FleetEntry) -> list[dict]:
     for key in ("hw_id", "pos_id"):
         if len({entry[key] for entry in entries}) != len(entries):
             raise ValueError(f"Fleet {key} values must be unique")
+    backups = [row["backup_ip"] for row in entries if row.get("backup_ip")]
+    if len(set(backups)) != len(backups) or set(backups).intersection(row["ip"] for row in entries):
+        raise ValueError("Each backup address must be unique across fleet preferred and backup addresses")
     return sorted(entries, key=lambda entry: entry["hw_id"])
 
 

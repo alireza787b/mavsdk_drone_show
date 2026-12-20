@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sqlite3
 import threading
+from uuid import uuid4
 
 from .contracts import canonical_bytes
 from .resources import native_origin_fields
@@ -218,8 +219,29 @@ class ActiveStationStore:
     def write(self, domain: str, rows: list) -> None:
         payload = _rows(domain, rows)
         with self._scope(write=True) as db:
+            if domain == "fleet":
+                self._retire_changed_connections(db, self.read("fleet"), rows)
             if db.execute("UPDATE configuration SET payload=? WHERE domain=?", (payload, domain)).rowcount != 1:
                 raise ValueError("Missing active station configuration")
+
+    def _retire_changed_connections(self, db, previous, current):
+        # A later import can restore the same hint. That must never revive an old approval.
+        for row in previous:
+            if not row.get("backup_ip"):
+                continue
+            hw_id = str(row.get("hw_id"))
+            matches = [item for item in current if str(item.get("hw_id")) == hw_id]
+            if (len(matches) == 1 and (row.get("ip"), row["backup_ip"]) ==
+                    (matches[0].get("ip"), matches[0].get("backup_ip"))):
+                continue
+            stored = db.execute("""SELECT payload FROM replacement_receipts
+                WHERE json_extract(payload,'$.connection_hw_id')=? ORDER BY rowid DESC LIMIT 1""", (hw_id,)).fetchone()
+            receipt = decode_json(stored[0]) if stored else {}
+            if receipt.get("enabled"):
+                key = f"connection:{uuid4()}"
+                self.record_receipt(key, {**receipt, "enabled": False, "review_id": key,
+                                          "reason": "Station fleet address binding changed"})
+                self.finish_receipt(key)
 
     def record_receipt(self, receipt_id: str, payload: dict) -> None:
         if not isinstance(receipt_id, str) or not receipt_id or not isinstance(payload, dict):
@@ -244,6 +266,32 @@ class ActiveStationStore:
                 WHERE json_extract(payload, '$.event.candidate_id')=?
                 ORDER BY rowid DESC LIMIT 1""", (candidate_id,)).fetchone()
         return decode_json(row[0])["event"] if row is not None else None
+
+    def enrollment_scope_review(self, candidate_id: str, project_id: str, generation: int) -> dict | None:
+        """Find the existing enrollment decision authorizing this exact workspace."""
+        with self._scope(write=False) as db:
+            row = db.execute("""SELECT payload FROM replacement_receipts
+                WHERE json_extract(payload, '$.event.candidate_id')=?
+                    AND json_extract(payload, '$.event.project_scope.project_id')=?
+                    AND json_extract(payload, '$.event.project_scope.workspace_generation')=?
+                ORDER BY rowid DESC LIMIT 1""", (candidate_id, project_id, generation)).fetchone()
+        return decode_json(row[0])["event"] if row is not None else None
+
+    def connection_review_basis(self, candidate_id: str) -> tuple[str | None, dict | None, dict | None]:
+        """Read the latest enrollment incarnation and installation-local review receipt."""
+        with self._scope(write=False) as db:
+            # A project-only recovery leaves the physical connection approval in scope.
+            enrollment = db.execute("""SELECT id,json_extract(payload,'$.event.payload') FROM replacement_receipts
+                WHERE json_extract(payload,'$.event.candidate_id')=?
+                  AND (json_extract(payload,'$.configuration_review') IS NULL
+                    OR json_extract(payload,'$.previous_candidate.machine_token_id')
+                         IS NOT json_extract(payload,'$.event.payload.machine_token_id'))
+                ORDER BY rowid DESC LIMIT 1""", (candidate_id,)).fetchone()
+            review = db.execute("""SELECT payload FROM replacement_receipts
+                WHERE json_extract(payload,'$.connection_candidate_id')=? ORDER BY rowid DESC LIMIT 1""",
+                (candidate_id,)).fetchone()
+        return (enrollment[0] if enrollment else None, decode_json(enrollment[1]) if enrollment else None,
+                decode_json(review[0]) if review else None)
 
     def has_decision_history(self) -> bool:
         with self._scope(write=False) as db:

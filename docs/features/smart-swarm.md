@@ -214,13 +214,20 @@ not separate UI thresholds. A captured draft still requires inactive, revision-a
 Apply; other clusters and existing in-flight edit behavior remain unchanged.
 
 1. Select an aircraft. Set **Follows**, the reference frame and spacing.
-2. Choose **Save** to store this formation in the current station project. Project backup includes the saved formation. **Files → Open saved formation** returns a saved formation to the editor.
+2. Choose **Save to project** to keep this formation with the project and its backup. **Files → Open saved formation** loads the project formation into the editor.
 3. Choose **Apply to station** when the active GCS formation should change. Running Smart Swarm nodes may observe the applied revision through their existing configuration watch. Each aircraft reports its own adoption.
 4. Use **Operate** for flight commands.
 
-The station and the project must currently contain the same aircraft identities for the Design Swarm editor to save into the project. An interrupted save can be checked by reloading the project. A stale save keeps the draft for review. Import and export remain under Files.
-The separate **Revert** icon restores the last loaded/applied GCS plan locally after confirmation
-and is undoable; **Undo** reverses the last complete edit or drag.
+Aircraft defined in Mission Config can be used in a project formation while offline
+or before enrollment. Use **Files → Open project formation** to start a plan for
+that fleet, or **Open saved formation** to edit its existing membership. Project
+save leaves the station formation and Operate recipients intact. **Apply to station**
+and **Capture positions** require a draft whose aircraft match the station fleet.
+Reload the project to check an interrupted save. A stale save keeps the draft for
+review. Import and export remain under **Files**.
+
+**Revert** restores the current draft's saved project plan or applied station
+plan after confirmation. **Undo** restores the preceding edit or drag.
 
 **Four views** is the default and shows Top, Front, Side and 3D together; a panel
 can be expanded. Fit, Focus and zoom are linked across all four panels by default;

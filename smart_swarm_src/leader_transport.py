@@ -6,14 +6,18 @@ advancing motion sample makes a stream healthy; TCP/Pong/error traffic cannot.
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import logging
 import random
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 from typing import Callable
 
 import aiohttp
 
 from src.drone_api_routes import DRONE_SWARM_STATE_ROUTE, DRONE_WS_SWARM_STATE_ROUTE
+from src.endpoint_paths import EndpointPaths, EndpointUnavailable, matches_payload, verified_read
+from src.network_address import host_address
 
 
 @dataclass(frozen=True)
@@ -38,51 +42,143 @@ class LeaderStateSupervisor:
     """
 
     def __init__(self, current_target: Callable, target_changed: asyncio.Event,
-                 apply_sample: Callable, policy: LeaderTransportPolicy, *, client=None, observe=None):
+                 apply_sample: Callable, policy: LeaderTransportPolicy, *, client=None, observe=None,
+                 endpoint_policy=None):
         self.current_target = current_target
         self.target_changed = target_changed
         self.apply_sample = apply_sample
         self.policy = policy
         self.client = client
         self.observe = observe
+        self.endpoint_policy = endpoint_policy
+        self._stream_address = None
+        self._serving_boot = None
+        self._retired_boots = deque(maxlen=16)
         self.logger = logging.getLogger(__name__)
 
     def _record(self, target, reason):
         if self.observe is not None and target == self.current_target():
             self.observe(reason)
 
-    def _offer(self, target, data, source):
+    def _approval(self, target):
+        return self.endpoint_policy(target[1]) if self.endpoint_policy is not None and target[2] else None
+
+    def _path_current(self, target, paths):
+        return target == self.current_target() and self._approval(target) == (paths.policy if paths else None)
+
+    def _url(self, scheme, address, route):
+        host = host_address(address)
+        return f"{scheme}://{'[' + host + ']' if ':' in host else host}:{self.policy.port}{route}"
+
+    def _offer(self, target, data, source, paths=None, address=None):
         # A response can outlive a role/IP change. Fence immediately before the
         # synchronous admission callback, including changes to the same hw_id/IP.
-        if target != self.current_target():
+        if not self._path_current(target, paths):
             return False
         if not isinstance(data, dict) or data.get("error"):
             self._record(target, "malformed_sample")
             return False
+        if paths is not None and not matches_payload(paths.policy, data):
+            self._record(target, "identity_mismatch")
+            return False
+        boot = data.get('process_boot_id')
+        if paths is not None and boot in self._retired_boots:
+            self._record(target, "retired_process")
+            return False
         try:
-            return bool(self.apply_sample(data, source))
+            accepted = bool(self.apply_sample(data, source))
+            if accepted and paths is not None:
+                if self._serving_boot is not None and boot != self._serving_boot:
+                    self._retired_boots.append(self._serving_boot)
+                self._serving_boot = boot
+                previous = paths.active_address
+                paths.accepted(address, time.monotonic(), recheck_after=self.policy.backoff_max)
+                if previous != address:
+                    self._record(target, "path_" + paths.observation('leader')['path'])
+            return accepted
         except (ValueError, TypeError, KeyError, OverflowError):
             self._record(target, "malformed_sample")
             self.logger.debug("Malformed leader motion sample via %s", source, exc_info=True)
             return False
 
-    async def _wait_target_changed(self, target):
-        while target == self.current_target():
-            await self.target_changed.wait()
+    async def _wait_target_changed(self, target, approval=None):
+        delay = self.policy.backoff_max if self.endpoint_policy is not None and target[2] else None
+        while target == self.current_target() and self._approval(target) == approval:
+            try:
+                await asyncio.wait_for(self.target_changed.wait(), timeout=delay)
+            except asyncio.TimeoutError:
+                continue
             self.target_changed.clear()
 
-    async def _http(self, target, fallback_needed):
-        url = f"http://{target[2]}:{self.policy.port}{DRONE_SWARM_STATE_ROUTE}"
+    async def _read_approved(self, address, remaining, approved):
+        try:
+            async with self.client.get(self._url('http', address, DRONE_SWARM_STATE_ROUTE), allow_redirects=False,
+                                       timeout=aiohttp.ClientTimeout(total=remaining)) as response:
+                if 300 <= response.status < 400:
+                    raise EndpointUnavailable('Leader state redirected outside the approved address')
+                response.raise_for_status()
+                data = await response.json()
+            if not matches_payload(approved, data) or data.get('error'):
+                raise EndpointUnavailable('Leader state did not verify as the approved aircraft')
+            return data
+        except aiohttp.ClientResponseError as exc:
+            if exc.status in (401, 403):
+                raise
+            raise EndpointUnavailable('Leader read unavailable') from exc
+        except (aiohttp.ClientError, ValueError, TypeError) as exc:
+            raise EndpointUnavailable('Leader read unavailable') from exc
+
+    async def _read_paths(self, target, paths, recovering):
+        primary = paths.policy.primary_ip
+        deadline = time.monotonic() + self.policy.request_timeout
+
+        def current(_):
+            stream = self._stream_address
+            return (stream is None or recovering and stream != primary) and self._path_current(target, paths)
+
+        if recovering:
+            accepted = False
+            try:
+                data = await asyncio.wait_for(self._read_approved(primary, self.policy.request_timeout, paths.policy),
+                                              self.policy.request_timeout)
+                if current(paths.policy) and time.monotonic() < deadline:
+                    accepted = self._offer(target, data, 'http-fallback', paths, primary)
+            finally:
+                if not accepted and current(paths.policy):
+                    paths.failed(primary, time.monotonic(), recheck_after=self.policy.backoff_max)
+            return
+
+        # A network reply is tentative until the owner checks the deadline,
+        # current approval and useful native motion in the supervising task.
+        attempt = replace(paths)
+        try:
+            address, data = await verified_read(attempt, lambda ip, budget: self._read_approved(ip, budget, paths.policy),
+                deadline=deadline, current=current, recheck_after=self.policy.backoff_max)
+            if current(paths.policy) and time.monotonic() < deadline:
+                self._offer(target, data, 'http-fallback', paths, address)
+        finally:
+            if current(paths.policy) and attempt.preferred_retry_at > paths.preferred_retry_at:
+                paths.preferred_retry_at = attempt.preferred_retry_at
+
+    async def _http(self, target, fallback_needed, paths=None):
+        url = self._url('http', target[2], DRONE_SWARM_STATE_ROUTE)
         timeout = aiohttp.ClientTimeout(total=self.policy.request_timeout)
         while True:
             await fallback_needed.wait()
+            recovering = paths is not None and self._stream_address == paths.policy.backup_ip
+            if recovering and time.monotonic() < paths.preferred_retry_at:
+                await asyncio.sleep(self.policy.poll_interval)
+                continue
             self._record(target, "fallback_attempt")
             started = asyncio.get_running_loop().time()
             try:
-                async with self.client.get(url, timeout=timeout) as response:
-                    response.raise_for_status()
-                    data = await response.json()
-                self._offer(target, data, "http-fallback")
+                if paths is None:
+                    async with self.client.get(url, timeout=timeout) as response:
+                        response.raise_for_status()
+                        data = await response.json()
+                    self._offer(target, data, "http-fallback")
+                else:
+                    await self._read_paths(target, paths, recovering)
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError) as exc:
                 self._record(target, "http_" + type(exc).__name__)
                 self.logger.debug("Leader HTTP fallback unavailable", exc_info=True)
@@ -90,12 +186,14 @@ class LeaderStateSupervisor:
             elapsed = asyncio.get_running_loop().time() - started
             await asyncio.sleep(max(0.0, self.policy.poll_interval - elapsed))
 
-    async def _watch(self, target, fallback_needed):
-        url = f"ws://{target[2]}:{self.policy.port}{DRONE_WS_SWARM_STATE_ROUTE}"
+    async def _watch(self, target, fallback_needed, paths=None):
         backoff = self.policy.backoff_initial
         unavailable = False
         while True:
             websocket = None
+            switching_to_preferred = False
+            address = paths.candidates()[0] if paths is not None else target[2]
+            url = self._url('ws', address, DRONE_WS_SWARM_STATE_ROUTE)
             try:
                 # sock_connect alone does not bound an HTTP upgrade handshake.
                 websocket = await asyncio.wait_for(
@@ -108,10 +206,20 @@ class LeaderStateSupervisor:
                     if remaining <= 0:
                         raise asyncio.TimeoutError("No advancing valid leader motion")
                     message = await asyncio.wait_for(websocket.receive(), timeout=remaining)
+                    if not self._path_current(target, paths):
+                        return
+                    if paths is not None and address == paths.policy.backup_ip and paths.active_address == paths.policy.primary_ip:
+                        switching_to_preferred = True
+                        break
                     if message.type == aiohttp.WSMsgType.TEXT:
-                        if self._offer(target, message.json(), "ws"):
+                        if self._offer(target, message.json(), "ws", paths, address):
+                            self._stream_address = address
                             deadline = asyncio.get_running_loop().time() + self.policy.sample_idle_timeout
-                            fallback_needed.clear()
+                            if paths is None or address == paths.policy.primary_ip:
+                                fallback_needed.clear()
+                            else:
+                                # Keep the backup publishing while HTTP checks preferred recovery at the existing backoff cadence.
+                                fallback_needed.set()
                             backoff = self.policy.backoff_initial
                             if unavailable:
                                 self.logger.info("Leader motion stream recovered")
@@ -120,17 +228,22 @@ class LeaderStateSupervisor:
                                           aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSE):
                         raise RuntimeError("Leader motion stream closed")
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError, RuntimeError) as exc:
+                if paths is not None and not self.policy.http_enabled:
+                    paths.failed(address, time.monotonic(), recheck_after=self.policy.backoff_max)
                 self._record(target, "ws_" + type(exc).__name__)
                 if not unavailable:
                     self.logger.warning("Leader motion stream unavailable; using HTTP fallback when enabled")
                 unavailable = True
             finally:
+                self._stream_address = None
                 fallback_needed.set()
                 if websocket is not None:
                     try:
                         await asyncio.wait_for(websocket.close(), timeout=min(1.0, self.policy.connect_timeout))
                     except (aiohttp.ClientError, asyncio.TimeoutError):
                         pass
+            if switching_to_preferred:
+                continue
             await asyncio.sleep(random.uniform(backoff / 2, backoff))
             backoff = min(self.policy.backoff_max, backoff * 2)
 
@@ -138,20 +251,30 @@ class LeaderStateSupervisor:
         owned = self.client is None
         if owned:
             self.client = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None))
+        previous_target = None
         try:
             while True:
                 self.target_changed.clear()
                 target = self.current_target()
+                if target != previous_target:
+                    self._serving_boot = None
+                    self._retired_boots.clear()
+                    previous_target = target
                 if not target[2]:
                     await self._wait_target_changed(target)
                     continue
                 fallback_needed = asyncio.Event()
                 fallback_needed.set()
-                tasks = [asyncio.create_task(self._wait_target_changed(target))]
+                approved = self._approval(target)
+                if approved is not None and (approved.hw_id != str(target[1]) or approved.primary_ip != target[2]):
+                    await self._wait_target_changed(target, approved)
+                    continue
+                paths = EndpointPaths(approved) if approved is not None else None
+                tasks = [asyncio.create_task(self._wait_target_changed(target, approved))]
                 if self.policy.stream_enabled:
-                    tasks.append(asyncio.create_task(self._watch(target, fallback_needed)))
+                    tasks.append(asyncio.create_task(self._watch(target, fallback_needed, paths)))
                 if self.policy.http_enabled:
-                    tasks.append(asyncio.create_task(self._http(target, fallback_needed)))
+                    tasks.append(asyncio.create_task(self._http(target, fallback_needed, paths)))
                 try:
                     done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                     for task in done:

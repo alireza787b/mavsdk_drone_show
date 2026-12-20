@@ -51,7 +51,7 @@ shapes/swarm/processed/Drone 1.csv (first row: px, py)
 - `hw_id`: Physical hardware identifier
 - `pos_id`: Which trajectory/show to fly (points to "Drone {pos_id}.csv")
 - `ip`: Drone network address
-- `mavlink_port`: MAVLink communication port
+- `mavlink_port`: optional legacy fleet value retained for interchange and rollback
 - `serial_port`: Serial connection (e.g., /dev/ttyS0) (optional)
 - `baudrate`: Serial baud rate (e.g., 57600) (optional)
 - Additional custom fields are preserved (e.g., `callsign`, `notes`, `maintenance_tag`)

@@ -618,3 +618,14 @@
   position: sticky;
   z-index: 1;
 }
+
+.settings-comparison__details { border-block-end: 1px solid var(--color-border-primary); }
+.settings-comparison__details summary { cursor: pointer; min-height: 44px; align-content: center; }
+.settings-comparison .environments-page__toolbar label { min-width: 0; max-width: 100%; }
+.settings-comparison input, .settings-comparison select { max-width: 100%; }
+.settings-comparison__row { border-block-start: 1px solid var(--color-border-primary); padding-block: var(--spacing-sm); overflow-wrap: anywhere; }
+.settings-comparison__row dt { font-weight: var(--font-weight-bold); }
+.settings-comparison__row dd { margin: 0; }
+
+.settings-comparison .settings-comparison__toggle { display: flex; align-items: center; gap: var(--spacing-sm); min-height: 44px; }
+.settings-comparison__toggle input[type=checkbox] { flex: none; margin: 0; }

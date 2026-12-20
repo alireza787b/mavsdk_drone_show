@@ -91,17 +91,6 @@ class CompanionRuntime:
     def record_handover(self, candidate):
         return self._pull.record_handover(candidate)
 
-    def report_pending_handover(self, candidate, reason):
-        with self._lock:
-            if self._native_lifecycle["state"] != "active":
-                return
-            desired = self._native_lifecycle["desired"]
-            if (desired["revision"], desired["digest"]) == (candidate.revision, candidate.digest):
-                snapshot = {**self._native_lifecycle, "pending_reason": reason}
-                if snapshot != self._native_lifecycle:
-                    self._native_lifecycle = snapshot
-                    self.heartbeat.set_native_lifecycle(snapshot)
-
     def choose_handover_boot(self, attempt_id):
         """Only the matching exec gets one attempt at the selected revision."""
         with self._lock:
@@ -136,14 +125,14 @@ class CompanionRuntime:
         self._updated.set()
         with self._lock:
             status = self.status()
-            if self._native_configuration is not None and self._native_lifecycle["state"] == "active":
-                desired = status["selected"]
-                if self._native_lifecycle.get("desired") != desired:
-                    snapshot = {**self._native_lifecycle, "desired": desired}
-                    snapshot.pop("pending_reason", None)
-                    self._native_lifecycle = snapshot
-                    self.heartbeat.set_native_lifecycle(snapshot)
-                    status["native_lifecycle"] = dict(snapshot)
+            selected = status["selected"]
+            snapshot = {**self._native_lifecycle, "delivery_state": status["state"],
+                        "scope": status["scope"], "desired": status["desired"],
+                        "selected": {**selected, "scope": status["scope"]} if selected is not None else None}
+            if snapshot != self._native_lifecycle:
+                self._native_lifecycle = snapshot
+                self.heartbeat.set_native_lifecycle(snapshot)
+                status["native_lifecycle"] = dict(snapshot)
             return status
 
     async def wait_configuration(self):
@@ -168,24 +157,7 @@ class CompanionRuntime:
             self._configuration = config
             return config
 
-    def recover_occupied_port(self, config, port):
-        """Try the verified prior start before any native work is admitted."""
-        with self._lock:
-            self._require_active()
-            if self._configuration is not config or self._native_configuration is not None:
-                raise RuntimeError("Configuration recovery must precede native startup")
-            failed = config.native_context
-            working = self._pull.last_working_context()
-            if working is None or working.fleet_entry(working.hw_id)["mavlink_port"] == port:
-                return None
-            self._configuration = DroneConfig(self.drones, hw_id=working.hw_id, native_context=working)
-            self._startup_failure = {
-                "revision": failed.revision, "digest": failed.digest,
-                "reason": f"UDP port {port} is already in use",
-            }
-            return self._configuration
-
-    def native_started(self, config, *, udp_binding=None, origin_readback=_UNOBSERVED):
+    def native_started(self, config, *, origin_readback=_UNOBSERVED):
         """Publish the selected configuration only after native startup succeeds."""
         with self._lock:
             self._require_active()
@@ -199,8 +171,6 @@ class CompanionRuntime:
                 if (config.pos_id != own["pos_id"] or config.config != own
                         or config.swarm != context.swarm_entry(context.hw_id)):
                     raise ValueError("Selected configuration differs from native fleet or swarm readback")
-                if udp_binding is not None and udp_binding != ("0.0.0.0", own["mavlink_port"]):
-                    raise ValueError("Selected port differs from native UDP readback")
                 consumers = ["fleet", "swarm"]
                 if origin_readback is not _UNOBSERVED:
                     origin = context.payload["origin"]
@@ -209,16 +179,15 @@ class CompanionRuntime:
                         raise ValueError("Selected origin differs from native API readback")
                     if origin_readback is not None:
                         consumers.append("api-origin")
-                if udp_binding is not None:
-                    consumers.append("udp")
                 running = self._pull.record_running(context, verified_consumers=consumers)
-                snapshot = {'state': 'active', 'generation': self._inputs[2],
-                            'running': running, 'desired': self._pull.status()["selected"],
+                delivery = self._pull.status()
+                selected = delivery["selected"]
+                snapshot = {'state': 'active', 'generation': self._inputs[2], 'scope': delivery["scope"],
+                            'delivery_state': delivery["state"], 'running': {**running, "scope": delivery["scope"]},
+                            'desired': delivery["desired"], 'selected': {**selected, "scope": delivery["scope"]},
                             'verified_consumers': consumers}
                 if self._startup_failure is not None:
                     snapshot["failed_start"] = dict(self._startup_failure)
-                if udp_binding is not None:
-                    snapshot["udp_binding"] = {"host": udp_binding[0], "port": udp_binding[1]}
                 self.heartbeat.install_configuration(config, lifecycle=snapshot)
                 self._native_lifecycle = snapshot
                 self._native_configuration = config

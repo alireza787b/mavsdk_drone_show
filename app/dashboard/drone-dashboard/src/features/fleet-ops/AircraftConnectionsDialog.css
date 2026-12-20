@@ -1,0 +1,28 @@
+.aircraft-connections { min-width: 0; }
+.aircraft-connections__readings { margin: 0 var(--spacing-xs) var(--spacing-md); }
+.aircraft-connections__readings > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--spacing-sm);
+  padding-block: var(--spacing-sm);
+  border-bottom: 1px solid var(--color-border-primary);
+}
+.aircraft-connections__readings dd { margin: 0; overflow-wrap: anywhere; }
+.aircraft-connections__actions { display: flex; flex-wrap: wrap; gap: var(--spacing-xs); margin-top: var(--spacing-sm); }
+.aircraft-connections .fleet-address-choice label,
+.aircraft-connections .fleet-address-choice input:not([type=radio]),
+.aircraft-connections .operator-button,
+.aircraft-connections__enable { min-height: 44px; }
+.aircraft-connections .fleet-address-choice input:not([type=radio]) { border-radius: var(--console-corner); }
+.aircraft-connections__proof { min-height: 1.4em; }
+.aircraft-connections .aircraft-connections__enable { display: flex; align-items: center; gap: var(--spacing-sm); }
+.aircraft-connections__enable input[type=checkbox] { flex: none; margin: 0; }
+
+.aircraft-connections__repair { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.fleet-configuration-status { border-block: 1px solid var(--color-border-primary); margin-block: var(--spacing-sm); }
+.fleet-configuration-status summary { min-height: 44px; align-content: center; cursor: pointer; }
+.fleet-configuration-status summary span { color: var(--color-text-secondary); margin-inline-start: var(--spacing-sm); }
+.fleet-configuration-status .operator-button { min-height: 44px; margin-block-end: var(--spacing-xs); }

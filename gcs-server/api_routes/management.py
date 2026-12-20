@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from node_http import NodeHttpClient
 from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
@@ -447,6 +448,54 @@ def _extract_proxy_error(response: httpx.Response) -> str:
     return (response.text or "").strip() or f"node env API returned HTTP {response.status_code}"
 
 
+async def _read_reviewed_settings(deps, policy, params):
+    """Read settings within the existing request budget; verify the responding service and current approval."""
+    registry = deps.fleet_candidate_registry
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 5.0
+    issue = "Neither approved address returned a verified Settings response."
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+        for index, address in enumerate((policy.primary_ip, policy.backup_ip)):
+            if index:
+                current = await run_in_threadpool(registry.get_control_policy, policy.hw_id, policy.primary_ip)
+                if current != policy:
+                    raise HTTPException(409, "Connection approval changed while reading Settings. Reload this aircraft.")
+            host = f"[{address}]" if ":" in address else address
+            endpoint = _build_node_env_url(deps, host)
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                break
+            budget = remaining / (2 - index)
+            try:
+                response = await asyncio.wait_for(client.get(endpoint, params=params, timeout=budget,
+                    headers={"Cache-Control": "no-cache"}), timeout=budget)
+                if response.status_code in (401, 403):
+                    raise HTTPException(response.status_code, "The companion denied access to Settings.")
+                response.raise_for_status()
+                body = response.json()
+                if not isinstance(body, dict) or not isinstance(body.get("summary"), dict):
+                    continue
+                summary = body["summary"]
+                if (not policy.matches_identity(hw_id=body.get("hw_id"), node_uuid=body.get("node_uuid"),
+                                                runtime_mode=summary.get("runtime_mode"))
+                        or str(summary.get("hw_id")) != policy.hw_id or not isinstance(body.get("revision"), str)
+                        or not body["revision"].strip() or not isinstance(body.get("values"), list)
+                        or not isinstance(body.get("process_boot_id"), str) or not body["process_boot_id"].strip()):
+                    issue = "The responding Settings service did not verify as this enrolled board."
+                    continue
+                FleetRuntimeEnvNodeResponse.model_validate({**body, "endpoint": endpoint, "reachable": True})
+            except (ValueError, httpx.HTTPError, TimeoutError):
+                continue
+            current = await run_in_threadpool(registry.get_control_policy, policy.hw_id, policy.primary_ip)
+            if current != policy:
+                raise HTTPException(409, "Connection approval changed while reading Settings. Reload this aircraft.")
+            if loop.time() >= deadline:
+                break
+            return endpoint, {**body, "connection_path": "preferred" if index == 0 else "backup",
+                              "connection_revision": policy.revision}
+    raise HTTPException(504, issue)
+
+
 async def _proxy_node_env_request(
     deps: Any,
     hw_id: str,
@@ -464,9 +513,19 @@ async def _proxy_node_env_request(
 
     endpoint = _build_node_env_url(deps, host)
     params = {"include_hidden": "true"} if include_hidden and method.upper() == "GET" else None
+    if method == "GET" and record.get("backup_ip"):
+        registry = getattr(deps, "fleet_candidate_registry", None)
+        if registry is not None:
+            policy = await run_in_threadpool(registry.get_control_policy, hw_id, host)
+            if policy is not None and policy.proof_mode == 'direct':
+                try:
+                    return await asyncio.wait_for(_read_reviewed_settings(deps, policy, params), timeout=5.0)
+                except TimeoutError:
+                    raise HTTPException(504, "The Settings read timed out.") from None
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.request(method.upper(), endpoint, params=params, json=payload)
+            node = NodeHttpClient(client).for_target(hw_id, host)
+            response = await node.request(method.upper(), endpoint, params=params, json=payload)
     except httpx.RequestError as exc:
         raise HTTPException(status_code=504, detail=f"Node env API for HW {hw_id} is unreachable: {exc}") from exc
 
@@ -481,6 +540,9 @@ async def _proxy_node_env_request(
         body = response.json()
         if not isinstance(body, dict):
             raise ValueError("Expected a node settings object")
+        if method == "GET":
+            body.pop("connection_path", None)
+            body.pop("connection_revision", None)
         return endpoint, body
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=f"Node env API for HW {hw_id} did not return JSON") from exc
@@ -1109,8 +1171,9 @@ def create_management_router(deps: Any) -> APIRouter:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @router.get("/api/v1/system/env/fleet/nodes/{hw_id}", response_model=FleetRuntimeEnvNodeResponse, tags=["GCS Management"])
-    async def get_fleet_node_env(hw_id: str, include_hidden: bool = False):
+    async def get_fleet_node_env(hw_id: str, response: Response, include_hidden: bool = False):
         """Proxy one reachable node's registry-backed env values through the GCS."""
+        response.headers["Cache-Control"] = "no-store"
         try:
             endpoint, payload = await _proxy_node_env_request(
                 deps,

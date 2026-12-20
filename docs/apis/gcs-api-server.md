@@ -2918,6 +2918,36 @@ passive identity or credential observations cannot grant a new scope.
 Saved, published, selected on the companion and running are separate states.
 `operational_adoption: false` is not a consumer readback or mission-ready result.
 
+### Optional connection for an enrolled board
+
+Administrators can review a board at `GET /api/v1/fleet/candidates/{candidate_id}/connections`.
+The response includes the enrolled `node_uuid`, `hw_id`, `runtime_mode`, station enrollment
+`incarnation`, current `revision`, preferred `primary_ip`, nullable `backup_ip`, approval
+state `enabled`, and current interface suggestions with `address`, `interface` and `network`.
+Suggestions come from a fresh identity-matched interface report. A newly enrolled board uses
+its existing preferred address. To change the preferred address, use the existing enrollment review.
+
+Send `{"expected_revision":"…","backup_ip":"10.12.0.4"}` to `POST …/connections/probe`.
+The station contacts the companion identity service at that numeric IPv4 address and its
+configured API port. The response includes `address`, `verified` and a human-readable `reason`.
+This verifies the board identity reported over the station network. It grants no command authority.
+
+Send the same revision and address plus `"enabled":true` to `PUT …/connections` to approve.
+Save independently verifies the board on the backup path and rechecks the enrollment and address
+owners before it commits. Use `"enabled":false` to retain an unapproved address, or also set
+`"backup_ip":null` to remove it. A conflict or stale revision returns 409. Reload before reviewing again.
+
+The station setup bundle includes the reusable `backup_ip` alongside `ip`. Each saved project
+retains its own reviewed fleet plan. A receiving station must verify and approve its board
+before enabling the transferred hint. The protected station backup retains that installation's
+enrollment and approval receipts together. An enrollment change retires the previous binding.
+
+The fleet Settings GET reports the actual `endpoint`. A successful reviewed read also reports
+`connection_path` (`preferred` or `backup`) and `connection_revision`. Both address attempts
+share the normal five-second budget. The station checks the responding Settings service's board,
+hardware ID, mode and serving-process identity. Changing the approval during a read returns 409.
+An access denial stops the read immediately.
+
 ### Fleet Enrollment Runtime Domains
 
 On an active SQLite station the queue advertises `decision_replay_supported`. The Accept and Recover POST bodies accept an optional UUID `request_id`. A matching retry returns the original decision. Reusing the UUID with another candidate, operation or payload returns HTTP 409. Look up a decision at `GET /api/v1/fleet/candidates/{candidate_id}/decisions/{request_id}`. A 200 identifies the recorded operation and its validation warnings. Only HTTP 404 with `detail.code = enrollment_decision_not_found` identifies a missing receipt for this candidate. Check the current candidate and project definition separately. Receipts cover the station decision, while project linking uses its own revision check. This workflow uses the existing single GCS registry writer per installation.

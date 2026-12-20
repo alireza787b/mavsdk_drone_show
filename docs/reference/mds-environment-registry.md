@@ -122,6 +122,26 @@ The dashboard exposes the same GCS-local control surface at:
 
 Open **Fleet → Settings**. **Ground station** and **Fleet nodes** open the selected installation's settings. **Project preset** opens the ground-station and aircraft preferences saved with this project.
 
+On the modernization candidate, Settings reads can use the enrolled aircraft's
+directly verified backup address. Manage that approval in **Fleet Ops → Inspect aircraft
+→ Manage addresses**. Settings retains its existing device review and save
+readback. Check the aircraft's saved and running values after applying a change.
+[Aircraft connections](../guides/fleet-ops.md#aircraft-connections)
+
+### Compare settings without changing either source
+
+Open **Settings → Compare settings**. Choose **REAL and SITL project presets** to inspect the two saved projects, **Two enrolled aircraft** for a pair of identity-checked native Settings reads, or **Two profile files** for a local comparison of compatible JSON files. Select **Compare settings**. Differences appear first. **Show unchanged** includes the other rows. A missing field, an unsupported field, an unknown value and an unavailable source have separate outcomes. An aircraft comparison needs both selected receivers to answer. The station stays in its current mode throughout.
+
+![Settings comparison showing the REAL and SITL project presets and their different log levels](../images/mds6-modernization/settings-compare-presets.png)
+
+*The REAL preset inherits INFO. The SITL preset sets WARNING.*
+
+Choose **Software upgrade** and a scope to see the previous and current shipped defaults alongside the current project's explicit override. An override equal to the old default remains explicit. The station records two registry references in its protected software-update receipt after verified clean startup. A changed registry advances the pair. A verified rollback records the reverse transition. The first verified capture has no previous reference. A missing former key is unknown unless release metadata identifies its retirement or replacement.
+
+A saved portable Settings preset can carry a nonsecret defaults reference. Its individual JSON export and full project ZIP retain that reference across installations. It describes the preset's source. Imports apply only reviewed overrides. Older presets without the reference remain readable.
+
+A former public setting can remain in a transferred preset as inactive. The receiving installation verifies its original registry against the recorded source commit and digest before revealing or transferring the archived value. The running service uses supported settings only. When the station cannot verify an old field, the project Settings view lists its name and withholds its value. Restore the matching trusted software history to verify it, or use **Review retirement** to remove the listed fields from the current revision. The prior revision remains in station history. Export the project after the review or retain the full protected station backup. [Protected recovery](../guides/station-recovery.md)
+
 ### Transfer a project settings preset
 
 1. Open **Fleet → Settings → Project preset**. Choose **Aircraft preferences**. Under **Logging**, choose the console log level from the dropdown. Under **PX4**, use **Online parameter descriptions** to choose whether the companion may use documentation descriptions. **Inherited** follows the software default. Choosing **Enabled** or **Disabled** records an explicit preference.

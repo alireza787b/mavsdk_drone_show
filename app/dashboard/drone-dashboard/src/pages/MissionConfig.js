@@ -489,7 +489,6 @@ const StationConfig = ({ onProjects }) => {
         pos_id: normalizeComparableId(candidate.reported_pos_id),
         detected_pos_id: normalizeComparableId(candidate.detected_pos_id),
         ip: candidate.primary_control_ip || candidate.ip_addresses?.[0] || '',
-        mavlink_port: '',
         heartbeatAgeSec: Number.isFinite(candidate.heartbeat_age_sec) ? candidate.heartbeat_age_sec : null,
         heartbeatStatus: readableHeartbeatStatus,
         heartbeatTone,

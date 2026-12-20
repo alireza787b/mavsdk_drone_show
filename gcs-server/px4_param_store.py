@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
+from node_http_sync import request_node, UNREVIEWED_CONNECTION
 
 from src.drone_api_routes import DRONE_PX4_PARAMS_SNAPSHOT_REFRESH_ROUTE
 from src.px4_param_models import (
@@ -167,6 +168,7 @@ def fetch_snapshots_for_targets(deps: Any, request: Px4ParamFleetSnapshotRequest
                 url,
                 timeout_sec=timeout_sec,
                 payload={"component_id": request.component_id},
+                hw_id=str(hw_id), primary_ip=ip,
             )
             snapshot = Px4ParamSnapshotResponse.model_validate(snapshot_body)
             if snapshot.snapshot.hw_id != str(hw_id) or snapshot.snapshot.component_id != request.component_id:
@@ -221,8 +223,11 @@ def _response_error_message(response: requests.Response) -> str:
     return f"HTTP {response.status_code}"
 
 
-def _request_json(method: str, url: str, *, timeout_sec: float, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    response = requests.request(method, url, json=payload, timeout=timeout_sec)
+def _request_json(method: str, url: str, *, timeout_sec: float, payload: dict[str, Any] | None = None,
+                  hw_id=None, primary_ip=None, connection_revision=UNREVIEWED_CONNECTION) -> dict[str, Any]:
+    response = (request_node(method, url, hw_id=hw_id, primary_ip=primary_ip,
+                            expected_revision=connection_revision, json=payload, timeout=timeout_sec)
+                if hw_id is not None else requests.request(method, url, json=payload, timeout=timeout_sec))
     if not response.ok:
         raise requests.HTTPError(_response_error_message(response), response=response)
     return response.json()

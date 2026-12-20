@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import requests
+from node_http_sync import connection_revision, UNREVIEWED_CONNECTION
 
 import px4_param_store as snapshots
 from px4_param_job_models import (
@@ -109,10 +110,12 @@ class Px4ParamJobEngine:
         port = int(getattr(self.deps.Params, "drone_api_port", 7070))
         return f"http://{ip}:{port}"
 
-    def _read_snapshot(self, endpoint: str, hw_id: str, component_id: int) -> Px4ParamSnapshotResponse:
-        payload = self._transport(
+    def _read_snapshot(self, endpoint: str, hw_id: str, component_id: int,
+                       expected_connection=UNREVIEWED_CONNECTION) -> Px4ParamSnapshotResponse:
+        payload = self._request(hw_id,
             "post", endpoint + DRONE_PX4_PARAMS_SNAPSHOT_REFRESH_ROUTE,
             timeout_sec=self._timeout(), payload={"component_id": component_id},
+            expected_connection=expected_connection,
         )
         snapshot = Px4ParamSnapshotResponse.model_validate(payload)
         if snapshot.snapshot.hw_id != hw_id or snapshot.snapshot.component_id != component_id:
@@ -124,6 +127,14 @@ class Px4ParamJobEngine:
             raise ParamJobConflict("Snapshot contains duplicate parameter keys")
         snapshots.save_snapshot(snapshot)
         return snapshot
+
+    def _request(self, hw_id, method, url, *, timeout_sec, payload, expected_connection=UNREVIEWED_CONNECTION):
+        if self._transport is snapshots._request_json:
+            import httpx
+            return self._transport(method, url, timeout_sec=timeout_sec, payload=payload,
+                                   hw_id=hw_id, primary_ip=httpx.URL(url).host,
+                                   connection_revision=expected_connection)
+        return self._transport(method, url, timeout_sec=timeout_sec, payload=payload)
 
     def _profile(self, profile_id: str) -> tuple[str, list[dict[str, Any]]]:
         if not re.fullmatch(r"[A-Za-z0-9_.:-]+", profile_id):
@@ -143,7 +154,10 @@ class Px4ParamJobEngine:
             if hw_id not in config:
                 raise ParamJobConflict("Target drone not found in config")
             endpoint = self._endpoint(config[hw_id])
-            snapshot = self._read_snapshot(endpoint, hw_id, component_id)
+            approved = connection_revision(hw_id, config[hw_id]['ip'])
+            snapshot = self._read_snapshot(endpoint, hw_id, component_id, approved)
+            if connection_revision(hw_id, config[hw_id]['ip']) != approved:
+                raise ParamJobConflict('Aircraft connection changed during review')
             target.snapshot_id = snapshot.snapshot.snapshot_id
             if snapshot.snapshot.stale_after_ms <= 0:
                 raise ParamJobConflict("Snapshot has no valid freshness interval")
@@ -172,7 +186,8 @@ class Px4ParamJobEngine:
                     metadata_sources=[source.value for source in row.metadata_sources],
                 ))
                 native_entries.append({**entry, "expected_current_value": row.value})
-            dispatch = {"endpoint": endpoint, "component_id": component_id, "entries": native_entries}
+            dispatch = {"endpoint": endpoint, "component_id": component_id, "entries": native_entries,
+                        "connection_revision": approved}
         except Exception as exc:
             target.blockers.append((str(exc) or exc.__class__.__name__)[:2048])
         return target, dispatch
@@ -261,6 +276,8 @@ class Px4ParamJobEngine:
         for hw_id in review.hw_ids:
             if hw_id not in config or self._endpoint(config[hw_id]) != stored["dispatch"][hw_id]["endpoint"]:
                 raise ParamJobConflict("Target configuration changed after review")
+            if connection_revision(hw_id, config[hw_id]['ip']) != stored['dispatch'][hw_id].get('connection_revision'):
+                raise ParamJobConflict('Aircraft connection changed after review')
         return review
 
     def submit(self, request: JobRequest) -> JobResponse:
@@ -375,9 +392,10 @@ class Px4ParamJobEngine:
                 "verify_readback": True, "entries": dispatch["entries"],
             }
             try:
-                raw = self._transport(
+                raw = self._request(target.hw_id,
                     "post", dispatch["endpoint"] + DRONE_PX4_PARAMS_PATCH_APPLY_ROUTE,
                     timeout_sec=self._timeout(), payload=payload,
+                    expected_connection=dispatch.get('connection_revision'),
                 )
                 result = Px4ParamPatchApplyResponse.model_validate(raw)
                 if result.operation_id != payload["operation_id"]:
@@ -396,7 +414,8 @@ class Px4ParamJobEngine:
             # erases an acknowledged write or a successful targeted readback.
             if target.result is not None and not self._stop.is_set():
                 try:
-                    self._read_snapshot(dispatch["endpoint"], target.hw_id, dispatch["component_id"])
+                    self._read_snapshot(dispatch["endpoint"], target.hw_id, dispatch["component_id"],
+                                        dispatch.get('connection_revision'))
                 except Exception as exc:
                     target.snapshot_refresh_error = (str(exc) or exc.__class__.__name__)[:2048]
                 self._save(job, "target_refresh")

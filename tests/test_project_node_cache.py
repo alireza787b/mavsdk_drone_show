@@ -81,6 +81,62 @@ def test_projection_digest_covers_only_complete_canonical_schema_body():
     assert projection.payload["fleet"][1]["ip"] == "192.0.2.12"
 
 
+def test_legacy_projection_with_plain_address_hint_keeps_its_wire_and_cache_bytes(open_cache):
+    payload = _plan()
+    payload["fleet"][0]["backup_ip"] = "10.1.1.12"
+    projection = _projection(payload=payload)
+    encoded = canonical_bytes({"schema_version": 1, "data": projection.payload})
+    assert projection.digest == projection_digest(payload) == hashlib.sha256(encoded).hexdigest()
+    assert "endpoint_policies" not in projection.model_dump()
+    assert "endpoint_policies" not in projection.model_dump_json()
+    cache = open_cache()
+    _select(cache, projection)
+    with cache.assets.open(projection.digest) as stored:
+        assert stored.read() == encoded
+    cache.close()
+    restored = open_cache(boot_id="boot-b").load_selected()
+    assert restored == projection
+    assert restored.endpoint_policies is None
+
+
+@pytest.mark.parametrize("change,error", [
+    ("strip", "digest"),
+    ("node_uuid", "digest"),
+    ("revision", "digest"),
+    ("incarnation", "digest"),
+    ("runtime_mode", "approval differs"),
+    ("backup_ip", "approval differs"),
+    ("null", "Omit endpoint_policies"),
+    ("empty", "Omit endpoint_policies"),
+])
+def test_rejects_altered_peer_endpoint_approval(open_cache, change, error):
+    payload = _plan()
+    payload["fleet"][0]["backup_ip"] = "10.1.1.12"
+    approval = {
+        "hw_id": "2", "node_uuid": "peer-node", "runtime_mode": "sitl",
+        "incarnation": "a" * 64, "revision": "b" * 64,
+        "primary_ip": "192.0.2.12", "backup_ip": "10.1.1.12",
+    }
+    projection = build_projection(**SCOPE, revision=1, payload=payload, endpoint_policies=[approval])
+    envelope = projection.model_dump()
+    if change == "strip":
+        envelope.pop("endpoint_policies")
+    elif change == "null":
+        envelope["endpoint_policies"] = None
+    elif change == "empty":
+        envelope["endpoint_policies"] = []
+    else:
+        envelope["endpoint_policies"][0][change] = {
+            "node_uuid": "another-node", "revision": "c" * 64, "incarnation": "d" * 64,
+            "runtime_mode": "real", "backup_ip": "10.1.1.19",
+        }[change]
+    cache = open_cache()
+    with pytest.raises(ValueError, match=error):
+        cache.stage(envelope)
+    assert cache.receipts() == []
+    assert cache.load_selected() is None
+
+
 @pytest.mark.parametrize("field,value", [
     ("revision", True), ("revision", 0), ("revision", -1), ("revision", 1.0),
     ("revision", "1"), ("revision", 2**63), ("schema_version", True),

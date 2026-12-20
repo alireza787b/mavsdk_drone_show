@@ -7,6 +7,7 @@ Local status/readback never takes the network lock. Close this owner on its loop
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from dataclasses import dataclass
 import os
 import sqlite3
@@ -97,6 +98,7 @@ class CompanionConfigurationPull:
             self._pull_lock = asyncio.Lock()
             self._pid = os.getpid()
             self._conditional = None
+            self._desired = None
             self._interrupted = threading.Event()
             self._state = "awaiting_assignment"
             directory = paths.mode_root / "node"
@@ -203,6 +205,9 @@ class CompanionConfigurationPull:
             return {"state": self._state, "node_uuid": self.identity.node_uuid,
                     "hw_id": self.identity.hw_id, "runtime_mode": self.identity.runtime_mode,
                     "process_boot_id": self.process_boot_id, "selected": native["selected"],
+                    "desired": deepcopy(self._desired),
+                    "scope": ({key: native[key] for key in ("deployment_id", "project_id", "incarnation")}
+                              if self._cache is not None else None),
                     "last_working": native["last_working"], "consumers": native["consumers"]}
 
     def record_running(self, context, *, verified_consumers=()):
@@ -398,38 +403,55 @@ class CompanionConfigurationPull:
         self._conditional = (tag, projection.revision, projection.digest) if tag else None
         return "unchanged" if before is not None and before == projection else "selected"
 
-    async def refresh(self):
-        """Register even a queued fetch before it may select a new configuration."""
+    async def refresh(self, *, expected_intent_id=None):
+        """Register a fetch before selection, optionally requiring a reviewed intent."""
         if not self.admission.begin():
             return self.status()
         result = None
         try:
-            result = await self._refresh()
+            result = await self._refresh(expected_intent_id=expected_intent_id)
             return result
         finally:
             self.admission.finish_pull(result)
 
-    async def _refresh(self):
+    def _advertised(self, projection):
+        if (projection.device_uuid, projection.hw_id, projection.runtime_mode) != (
+                self.identity.node_uuid, int(self.identity.hw_id), self.identity.runtime_mode):
+            return None
+        return {"revision": projection.revision, "digest": projection.digest,
+                "scope": {key: getattr(projection, key) for key in ("deployment_id", "project_id", "incarnation")}}
+
+    async def _refresh(self, *, expected_intent_id=None):
         async with self._pull_lock:
             with self._lock:
                 self._require_owner()
                 self._interrupted = threading.Event()
                 tag = self._conditional_tag()
+                if expected_intent_id is not None and tag != f'"configuration:{expected_intent_id}"':
+                    self._conditional = None
+                    tag = None
                 headers = gcs_auth_headers({"Accept-Encoding": "identity",
                     **({"If-None-Match": tag} if tag else {})})
                 self._state = "receiving"
+            advertised = None
             try:
                 async with asyncio.timeout(FETCH_BODY_TIMEOUT_SEC):
                     async with self._client.stream("GET", self.url, params=self.identity.model_dump(), headers=headers) as response:
                         state = await self._receive(response)
                 if isinstance(state, _ReceivedConfiguration):
-                    state = await self._apply_received(state)
+                    advertised = self._advertised(state.projection)
+                    if expected_intent_id is not None and state.intent_id != expected_intent_id:
+                        state = 'review_required'
+                    else:
+                        state = await self._apply_received(state)
                 elif state == 'unchanged':
                     verified = await self._storage(self._verify_selected)
                     with self._lock:
                         if not self._conditional_tag() or verified is None or (
                                 verified.revision, verified.digest) != self._conditional[1:]:
                             state = 'invalid_response'
+                        else:
+                            advertised = self._advertised(verified)
             except (httpx.HTTPError, TimeoutError):
                 state = "station_unavailable"
             except asyncio.CancelledError:
@@ -441,4 +463,5 @@ class CompanionConfigurationPull:
             with self._lock:
                 self._require_owner()
                 self._state = state
+                self._desired = advertised
                 return self.status()

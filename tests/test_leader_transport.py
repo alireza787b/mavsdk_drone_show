@@ -88,7 +88,7 @@ async def test_http_continues_during_stalled_upgrade_and_reconnect_backoff():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("traffic", [None, {"error": "unavailable"}, {"hw_id": 1, "sequence": 1}])
+@pytest.mark.parametrize("traffic", [None, aiohttp.WSMsgType.PONG, {"error": "unavailable"}, {"hw_id": 1, "sequence": 1}])
 async def test_no_valid_advancing_data_closes_stream_and_enables_fallback(traffic):
     socket = Socket()
     async def connect(_):
@@ -105,7 +105,9 @@ async def test_no_valid_advancing_data_closes_stream_and_enables_fallback(traffi
     task = asyncio.create_task(supervisor.run())
     async def inject():
         while True:
-            if traffic is not None:
+            if traffic == aiohttp.WSMsgType.PONG:
+                socket.messages.put_nowait(SimpleNamespace(type=traffic))
+            elif traffic is not None:
                 socket.messages.put_nowait(message(traffic))
             await asyncio.sleep(0.005)
     injector = asyncio.create_task(inject())

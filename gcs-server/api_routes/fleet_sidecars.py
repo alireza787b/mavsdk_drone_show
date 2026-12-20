@@ -19,6 +19,7 @@ from ipaddress import IPv4Address
 from typing import Any
 
 import requests
+from node_http_sync import connection_revision, request_node
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
@@ -173,7 +174,7 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
         node = _node_row(deps, sidecar, request.node_id)
         if not node:
             raise HTTPException(status_code=404, detail="node not found")
-        result = _post_sidecar(deps, sidecar, node, "promote-reference-draft", {})
+        result = await run_in_threadpool(_post_sidecar, deps, sidecar, node, "promote-reference-draft", {})
         return {
             "schema": SIDECAR_SCHEMA,
             "sidecar": sidecar,
@@ -199,7 +200,7 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
                 raise HTTPException(404, "Aircraft not found.")
             if node["presence"]["state"] != "online":
                 raise HTTPException(409, "Aircraft is offline.")
-            payload = _post_sidecar(deps, sidecar, node, "promote-reference-draft", {})
+            payload = await run_in_threadpool(_post_sidecar, deps, sidecar, node, "promote-reference-draft", {})
         try:
             if request.wifi_network is None:
                 candidate = _portable_baseline(sidecar, payload, current or {})
@@ -267,6 +268,7 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
         node_ids = _require_selected_node_ids(request.node_ids)
         job_id = f"dryrun-{uuid.uuid4().hex[:12]}"
         node_results: dict[str, Any] = {}
+        reviewed_connections = {}
         rows = {str(row["hw_id"]): row for row in _build_sidecar_table(deps, sidecar)["rows"]}
         for node_id in node_ids:
             node = rows.get(node_id)
@@ -278,10 +280,9 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
                 continue
             try:
                 payload = {"mode": request.mode, "dry_run": True, "baseline": baseline}
-                node_results[str(node_id)] = {
-                    "ok": True,
-                    "result": _post_sidecar(deps, sidecar, node, "import", payload),
-                }
+                result, revision = await run_in_threadpool(_review_sidecar, deps, sidecar, node, payload)
+                node_results[node_id] = {"ok": True, "result": result}
+                reviewed_connections[node_id] = revision
             except HTTPException as exc:
                 node_results[str(node_id)] = {"ok": False, "error": exc.detail}
         job = {
@@ -295,6 +296,7 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
             "baseline_revision": baseline_revision,
             "reviewed_addresses": {node_id: rows[node_id]["ip"] for node_id, result in node_results.items()
                                    if managed and result["ok"]},
+            "reviewed_connections": reviewed_connections,
             "results": node_results,
             "created_at": int(time.time() * 1000),
             "applied": False,
@@ -342,6 +344,10 @@ def create_fleet_sidecars_router(deps: Any) -> APIRouter:
             ):
                 apply_results[node_id] = {"ok": False, "skipped": True, "error": "Aircraft connection changed. Review again."}
                 continue
+            if connection_revision(node_id, node['ip']) != job.get('reviewed_connections', {}).get(node_id):
+                apply_results[node_id] = {"ok": False, "skipped": True, "error": "Aircraft connection changed. Review again."}
+                continue
+            node = {**node, '_reviewed_connection': job.get('reviewed_connections', {}).get(node_id)}
             payload = {
                 "dry_run_id": dry_run.get("dry_run_id"),
                 "confirmation": {
@@ -500,7 +506,7 @@ def _confirmation_token_matches(job: dict[str, Any], supplied: str | None) -> bo
 
 def _public_job(job: dict[str, Any], *, include_confirmation_token: bool) -> dict[str, Any]:
     top_level_token = job.get("confirmation_token") if include_confirmation_token else None
-    private = {"confirmation_token", "baseline_revision", "baseline_candidate", "reviewed_addresses"}
+    private = {"confirmation_token", "baseline_revision", "baseline_candidate", "reviewed_addresses", "reviewed_connections"}
     payload = deepcopy({key: value for key, value in job.items() if key not in private})
     for node_result in (payload.get("results") or {}).values():
         if isinstance(node_result, dict):
@@ -1056,6 +1062,14 @@ def _sidecar_api_payload(sidecar: str, payload: dict[str, Any]) -> dict[str, Any
     return translated
 
 
+def _review_sidecar(deps, sidecar, node, payload):
+    revision = connection_revision(node['hw_id'], node.get('ip'))
+    result = _post_sidecar(deps, sidecar, {**node, '_reviewed_connection': revision}, 'import', payload)
+    if connection_revision(node['hw_id'], node.get('ip')) != revision:
+        raise HTTPException(409, 'Aircraft connection changed. Review again.')
+    return result, revision
+
+
 def _post_sidecar(deps: Any, sidecar: str, node: dict[str, Any], action: str, payload: dict[str, Any]) -> dict[str, Any]:
     ip = node.get("ip")
     if not ip:
@@ -1067,7 +1081,15 @@ def _post_sidecar(deps: Any, sidecar: str, node: dict[str, Any], action: str, pa
     route = DRONE_MANAGED_SIDECAR_PROFILE_ROUTE_TEMPLATE if managed else DRONE_SIDECAR_PROFILE_PROXY_ROUTE_TEMPLATE
     proxy_url = f"http://{ip}:{_drone_api_port(deps)}" + route.format(sidecar=sidecar, action=action)
     try:
-        response = requests.post(proxy_url, json=sidecar_payload, timeout=90 if action == "apply" else 10)
+        active_revision = connection_revision(node['hw_id'], ip)
+        if '_reviewed_connection' in node and node['_reviewed_connection'] != active_revision:
+            raise HTTPException(409, 'Aircraft connection changed. Review again.')
+        if active_revision is None:
+            response = requests.post(proxy_url, json=sidecar_payload, timeout=90 if action == "apply" else 10)
+        else:
+            response = request_node('post', proxy_url, hw_id=node['hw_id'], primary_ip=ip,
+                                    expected_revision=active_revision, json=sidecar_payload,
+                                    timeout=90 if action == 'apply' else 10)
         if response.status_code != 404 or managed:
             if response.status_code >= 400:
                 detail = _sidecar_error_detail(response)
@@ -1089,9 +1111,10 @@ def _post_sidecar(deps: Any, sidecar: str, node: dict[str, Any], action: str, pa
                 raise HTTPException(502, "The manager did not confirm the save. Refresh the aircraft profile.")
             return result
     except requests.RequestException as exc:
+        # A dropped proxy reply can follow a completed apply on either type of station.
+        if action == "apply":
+            raise HTTPException(502, "Apply outcome is unknown. Refresh the aircraft profile before retrying.") from exc
         if managed:
-            if action == "apply":
-                raise HTTPException(502, "Apply outcome is unknown. Refresh the aircraft profile before retrying.") from exc
             raise HTTPException(502, "Could not reach the aircraft profile manager.") from exc
 
     port = ((node.get("dashboard") or {}).get("port")) or SIDECARS[sidecar]["dashboard_port"]

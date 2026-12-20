@@ -162,3 +162,18 @@ test('a station removal cannot be undone by saving a previously staged edit', as
   expect(conflict).toHaveBeenCalledWith(expect.stringContaining('Use Revert'));
   expect(saveFleetConfigResponse).not.toHaveBeenCalled();
 });
+
+test('saves an ordinary station row without inventing a legacy fleet port', async () => {
+  const withoutPort = { ...original[1] };
+  delete withoutPort.mavlink_port;
+  // The other aircraft's imported legacy value remains in the same save.
+  const baseline = [original[0], withoutPort];
+  getFleetConfigResponse.mockResolvedValue(response(baseline, '"v1"'));
+  station();
+  await openEdit();
+  expect(card(2).queryByLabelText('MAVLink Port')).not.toBeInTheDocument();
+  clickButton('Update draft');
+  await confirm();
+  const saved = [original[0], { ...withoutPort, callsign: 'Reviewed H2' }];
+  await waitFor(() => expect(saveFleetConfigResponse).toHaveBeenCalledWith(saved, { headers: { 'If-Match': '"v1"' } }));
+});

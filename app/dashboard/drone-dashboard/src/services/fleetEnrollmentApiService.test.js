@@ -8,6 +8,7 @@ jest.mock('./gcsApiService', () => ({
   }),
   fetchGcsResource: jest.fn(),
   postGcsResource: jest.fn(),
+  putGcsResource: jest.fn(),
   GCS_ROUTE_KEYS: {
     fleetCandidates: 'fleetCandidates',
   },
@@ -48,6 +49,32 @@ describe('fleetEnrollmentApiService', () => {
       2,
       'http://gcs.test:5030/api/v1/fleet/candidates/hw-101',
     );
+  });
+
+  it('uses the scoped connection routes with the same cancellable reviewed proposal', async () => {
+    const { signal } = new AbortController();
+    const proposal = { expected_revision: 'review', backup_ip: '192.0.2.61' };
+    const route = 'http://gcs.test:5030/api/v1/fleet/candidates/real%3Anode%2F12/connections';
+    await service.readAircraftConnections('real:node/12', signal);
+    await service.probeAircraftConnection('real:node/12', proposal, signal);
+    await service.saveAircraftConnections('real:node/12', { ...proposal, enabled: true }, signal);
+    expect(gcsApi.fetchGcsResource).toHaveBeenCalledWith(route, { signal });
+    expect(gcsApi.postGcsResource).toHaveBeenCalledWith(route + '/probe', proposal, { signal, timeout: 5000 });
+    expect(gcsApi.putGcsResource).toHaveBeenCalledWith(route, { ...proposal, enabled: true }, { signal, timeout: 5000 });
+  });
+
+  it('checks the scoped recovery and sends the retained request identity with the review precondition', async () => {
+    const { signal } = new AbortController();
+    const candidateId = 'real:fixture-21';
+    const route = 'http://gcs.test:5030/api/v1/fleet/candidates/real%3Afixture-21';
+    const payload = { request_id: '11111111-2222-4333-8444-555555555555' };
+    await service.readAircraftConfigurationRecovery(candidateId, signal);
+    await service.getEnrollmentDecision(candidateId, payload.request_id, signal);
+    await service.confirmAircraftConfigurationRecovery(candidateId, 'review', payload, signal);
+    expect(gcsApi.fetchGcsResource).toHaveBeenNthCalledWith(1, route + '/configuration-recovery', { signal });
+    expect(gcsApi.fetchGcsResource).toHaveBeenNthCalledWith(2, route + '/decisions/' + payload.request_id, { signal });
+    expect(gcsApi.putGcsResource).toHaveBeenCalledWith(route + '/configuration-recovery', payload,
+      { signal, timeout: 10000, headers: { 'If-Match': '"review"' } });
   });
 
   it('posts accept, replace, and recover mutations with optional reviewed project identity', async () => {

@@ -1839,3 +1839,147 @@ def test_px4_access_preferences_survive_full_project_transfer(storage):
     assert clone.status_code == 201, clone.text
     _select_project(client, clone.json()['project']['project_id'], candidate_etag=details['candidate_etag'])
     assert client.get(_PRESET).json()['profile'] == saved.json()['profile']
+
+
+def test_read_only_mode_comparison_does_not_create_or_switch_projects(storage, tmp_path):
+    from src.project_data.paths import ProjectPaths
+    root = tmp_path / 'comparison'
+    current = ProjectPaths(root, 'sitl')
+    storage.deps._project_service_provider = SimpleNamespace(paths=current)
+    route = f'{_PRESET}/comparison'
+    assert _client(storage.deps, context=None).get(f'{route}/real').status_code == 403
+    assert storage.client.get(f'{route}/real').json() is None
+    assert not root.exists()
+    current.initialize()
+    catalog = ProjectCatalog(current.catalog)
+    try:
+        service = ProjectService(catalog, AssetStore(current.assets))
+        storage.deps.get_project_service.return_value = service
+        pid = _create(storage, name='Synthetic SITL project').json()['project']['project_id']
+        _select_project(storage.client, pid)
+        before = current.catalog.read_bytes()
+        receipt = storage.client.get(f'{route}/sitl?scope=gcs')
+        assert receipt.status_code == 200 and receipt.json()['project_id'] == pid
+        assert receipt.json()['running_entries'] == {}
+        assert current.catalog.read_bytes() == before and not (root / 'real').exists()
+        assert storage.client.get(f'{route}/other').status_code == 422
+    finally:
+        catalog.close()
+
+
+def test_defaults_reference_survives_reviewed_catalog_bundle_transfer(storage, tmp_path, monkeypatch):
+    from src.settings.defaults_history import shipped_reference
+    src = shipped_reference('a' * 40)
+    storage.deps.Params = SimpleNamespace(GCS_COMMAND_STATE_DIR=str(tmp_path))
+    storage.deps.BASE_DIR = Path(__file__).resolve().parents[1]
+    from station_software_update import StationSoftwareUpdates
+    monkeypatch.setattr(StationSoftwareUpdates, 'defaults_references', lambda self: (None, src))
+    project = _create(storage).json()['project']['project_id']
+    _select_project(storage.client, project)
+    original = storage.client.get(_PRESET).json()
+    saved = storage.client.put(_PRESET, json=_preset_edit(original, {'MDS_LOG_LEVEL': 'INFO'}))
+    assert saved.status_code == 200, saved.text
+    profile = saved.json()['profile']
+    ref = profile['defaults_reference']
+    assert ref['source_commit'] == 'a' * 40 and 'MDS_LOG_LEVEL' in ref['fields']
+    archive = storage.client.get(f'{_BASE}/{project}/bundle').content
+    from src.settings import defaults_history
+    from src.settings.env_registry import DEFAULT_ENV_REGISTRY_PATH, load_env_registry
+    shipped = json.loads(DEFAULT_ENV_REGISTRY_PATH.read_text())
+    next(e for e in shipped['entries'] if e['name'] == 'MDS_LOG_LEVEL')['default'] = 'WARNING'
+    other_path = tmp_path / 'destination-registry.json'
+    other_path.write_text(json.dumps(shipped))
+    other = load_env_registry(other_path)
+    dest = shipped_reference('b' * 40, registry=other)
+    monkeypatch.setattr(defaults_history, 'load_env_registry', lambda path: other)
+    monkeypatch.setattr(StationSoftwareUpdates, 'defaults_references', lambda self: (None, dest))
+    destination_ref = defaults_history.portable_reference((None, dest), 'node')
+    assert destination_ref['fields']['MDS_LOG_LEVEL'] != ref['fields']['MDS_LOG_LEVEL']
+    with closing(ProjectCatalog(tmp_path/'destination'/'catalog.sqlite3')) as catalog:
+        storage.deps.get_project_service.return_value = ProjectService(catalog, AssetStore(tmp_path/'destination'/'assets'))
+        preview = storage.client.post(_BASE + '/import-preview', headers=_ZIP, content=archive).json()
+        staged = storage.client.post(_BASE + '/imports/' + str(uuid4()), content=archive,
+            headers={**_ZIP, 'If-Match': f'"bundle:{preview["source_snapshot_digest"]}"'})
+        assert staged.status_code == 201, staged.text
+        _select_project(storage.client, staged.json()['project']['project_id'], candidate_etag=preview['candidate_etag'])
+        assert storage.client.get(_PRESET).json()['profile'] == profile
+        bad = _preset_edit(storage.client.get(_PRESET).json(), profile['entries'])
+        bad['profile']['defaults_reference'] = {**ref, 'fields': {'MDS_AUTH_SESSION_SECRET_FILE': {
+            'value_type':'string','value':'unsafe'}}}
+        assert storage.client.put(_PRESET,json=bad).status_code == 422
+
+
+def test_retired_public_override_remains_in_catalog_zip_but_never_becomes_running(storage, tmp_path, monkeypatch):
+    from src.project_data import settings_preset
+    from src.settings.defaults_history import shipped_reference
+    from src.settings.env_registry import DEFAULT_ENV_REGISTRY_PATH, load_env_registry
+    from src.settings.gcs_preferences import resolve_gcs_settings
+    from station_software_update import StationSoftwareUpdates
+    key = 'MDS_GCS_FLEET_RPC_CONCURRENCY'
+    import subprocess
+    # The test creates a small, isolated Git repository so it also runs in source-only CI checkouts.
+    repo = tmp_path / 'old-release'
+    path = repo/'resources/config/mds_env_registry.json'
+    path.parent.mkdir(parents=True)
+    path.write_bytes(DEFAULT_ENV_REGISTRY_PATH.read_bytes())
+    def git(*args):
+        return subprocess.check_output(['git', *args],cwd=repo,text=True,stderr=subprocess.PIPE).strip()
+    git('init','--initial-branch=main');git('config','user.name','Local fixture');git('config','user.email','fixture@localhost')
+    git('add','.');git('commit','-m','Public registry fixture');sha=git('rev-parse','HEAD')
+    old = load_env_registry(path)
+    ref = shipped_reference(sha, old)
+    storage.deps.Params = SimpleNamespace(GCS_COMMAND_STATE_DIR=str(tmp_path))
+    storage.deps.BASE_DIR = repo
+    monkeypatch.setattr(StationSoftwareUpdates,'defaults_references',lambda self:(None,ref))
+    project = _create(storage).json()['project']['project_id']; client=storage.client
+    _select_project(client,project)
+    url=_PRESET+'?scope=gcs';initial=client.get(url).json()
+    saved=client.put(url,json=_preset_edit(initial,{key:'3'})).json()
+    raw=json.loads(path.read_text());row=next(e for e in raw['entries'] if e['name']==key)
+    row.update(deprecated=True,editable=False,project_portable=False);new_path=tmp_path/'new-schema.json';new_path.write_text(json.dumps(raw));new=load_env_registry(new_path)
+    monkeypatch.setattr(settings_preset,'DEFAULT_ENV_REGISTRY_PATH',path)
+    monkeypatch.setattr(settings_preset,'_registry',lambda:new)
+    inactive=client.get(url);assert inactive.status_code==200,inactive.text
+    assert inactive.json()['profile']['entries'][key]=='3'
+    assert key not in settings_preset.current_gcs_overrides(storage.service)
+    assert resolve_gcs_settings(SimpleNamespace(GCS_FLEET_RPC_CONCURRENCY=12), settings_preset.current_gcs_overrides(storage.service)).values[key]=='12'
+    assert client.put(url,json=_preset_edit(inactive.json(),{key:'4'})).status_code==422
+    archive=client.get(f'{_BASE}/{project}/bundle');assert archive.status_code==200,archive.text
+    with closing(ProjectCatalog(tmp_path/'new-install'/'catalog.sqlite3')) as catalog:
+        service=ProjectService(catalog,AssetStore(tmp_path/'new-install'/'assets'))
+        storage.deps.get_project_service.return_value=service
+        preview=client.post(_BASE+'/import-preview',headers=_ZIP,content=archive.content);assert preview.status_code==200,preview.text
+        meta=preview.json();staged=client.post(_BASE+'/imports/'+str(uuid4()),content=archive.content,
+            headers={**_ZIP,'If-Match':f'"bundle:{meta["source_snapshot_digest"]}"'})
+        assert staged.status_code==201,staged.text
+        _select_project(client,staged.json()['project']['project_id'],candidate_etag=meta['candidate_etag'])
+        assert client.get(url).json()['profile']==saved['profile']
+        assert key not in settings_preset.current_gcs_overrides(service)
+        monkeypatch.setattr(settings_preset,'_registry',lambda:old)
+        assert settings_preset.current_gcs_overrides(service)[key]=='3'
+
+
+def test_legacy_unclassified_value_is_preserved_in_history_and_requires_named_retirement(storage):
+    from src.project_data import settings_preset
+    client = storage.client
+    pid = _create(storage).json()['project']['project_id']
+    _select_project(client, pid)
+    url = _PRESET + '?scope=gcs'
+    initial = client.get(url).json()
+    name = 'MDS_REMOVED_HISTORICAL_OPTION'
+    key = 'MDS_GCS_FLEET_RPC_CONCURRENCY'
+    legacy = {**initial['profile'], 'entries': {key: '3', name: 'sensitive-old-value'}}
+    record = storage.catalog.save_revision(pid, settings_preset.SETTINGS_PRESET_DOMAIN, {'schema_version':1,'data':legacy},
+                resource_id=settings_preset.preset_resource_id('gcs'), expected_revision=None, actor='legacy fixture')
+    before = client.get(url)
+    assert before.status_code == 200 and before.json()['unverified_keys'] == [name] and 'sensitive-old-value' not in before.text
+    assert settings_preset.current_gcs_overrides(storage.service) == {key:'3'}
+    assert client.get(f'{_BASE}/{pid}/bundle').status_code != 200
+    body = _preset_edit(before.json(), {key:'3'})
+    assert client.put(url,json=body).status_code == 409
+    assert client.put(url,json={**body,'retire_unverified':['MDS_OTHER']}).status_code == 409
+    fixed = client.put(url,json={**body,'retire_unverified':[name]});assert fixed.status_code == 200,fixed.text
+    assert not fixed.json()['unverified_keys'] and fixed.json()['profile']['entries'] == {key:'3'}
+    old = storage.catalog.get_revision(pid,settings_preset.SETTINGS_PRESET_DOMAIN,record['revision'],resource_id=settings_preset.preset_resource_id('gcs'))
+    assert old['payload']['data'] == legacy
+    assert client.get(f'{_BASE}/{pid}/bundle').status_code == 200

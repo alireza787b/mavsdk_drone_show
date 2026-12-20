@@ -418,3 +418,18 @@ def test_competing_schema_upgrades_adopt_exactly_one_override(station):
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(upgrade, ["A", "B"]))
     assert [ActiveStationStore(path, paths.mode).read_origin()["site"]] == adopted
+
+
+def test_legacy_export_adds_compatibility_port_only_to_exported_new_rows(station, tmp_path):
+    source, paths, _, _ = station
+    prepare_station(source, paths)
+    store = ActiveStationStore(paths.active_station, "sitl")
+    fleet = store.read("fleet")
+    old_port = fleet[0]["mavlink_port"]
+    del fleet[1]["mavlink_port"]
+    store.write("fleet", fleet)
+    target = export_station(paths, tmp_path / "legacy-port")
+    exported = json.loads((target / "config_sitl.json").read_text())["drones"]
+    assert exported[0]["mavlink_port"] == old_port
+    assert exported[1]["mavlink_port"] == 14550
+    assert store.read("fleet") == fleet

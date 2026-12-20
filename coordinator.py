@@ -372,7 +372,7 @@ def main_loop(*, stop_event, check_workers):
 # Main Entry Point
 # -----------------------------------------------------------------------------
 
-def main(*, runtime=None, stop_event=None, telemetry_socket=None, handover=None):
+def main(*, runtime=None, stop_event=None, handover=None):
     """
     Main entry point for the coordinator application.
     Initializes all necessary components and starts the main loop.
@@ -437,8 +437,7 @@ def main(*, runtime=None, stop_event=None, telemetry_socket=None, handover=None)
             global api_server
             drone_comms = safe_init(
                 "DroneCommunicator",
-                lambda: DroneCommunicator(drone_config, params, drones, **(
-                    {"telemetry_socket": telemetry_socket} if telemetry_socket is not None else {})),
+                lambda: DroneCommunicator(drone_config, params, drones),
                 led_controller,
                 critical=True
             )
@@ -490,7 +489,7 @@ def main(*, runtime=None, stop_event=None, telemetry_socket=None, handover=None)
                 scheduler = mission_scheduler(drone_setup, stop_event)
             else:
                 scheduler = mission_scheduler(drone_setup, stop_event, idle_check=lambda: handover.consider(
-                    runtime, drone_setup, drone_comms, stop_event))
+                    runtime, drone_setup, stop_event))
             check_scheduler = resources.enter_context(scheduler)
             drone_comms.start_communication()
             logger.info("DroneCommunicator communication started.")
@@ -544,10 +543,6 @@ def main(*, runtime=None, stop_event=None, telemetry_socket=None, handover=None)
                     raise RuntimeError('Local MAVLink worker stopped before its owner')
                 if any(not thread.is_alive() for thread in drone_comms._assignment_threads):
                     raise RuntimeError('Swarm observation worker stopped before its owner')
-                for name in ('telemetry_thread', 'command_thread'):
-                    thread = getattr(drone_comms, name, None)
-                    if thread is not None and thread.ident is not None and not thread.is_alive():
-                        raise RuntimeError('UDP communication worker stopped before its owner')
                 if params.enable_drones_http_server:
                     api_server.check_running()
 
@@ -559,8 +554,6 @@ def main(*, runtime=None, stop_event=None, telemetry_socket=None, handover=None)
                     observations = {}
                     if handover is not None:
                         observations["origin_readback"] = api_server._get_origin_from_gcs()
-                    if telemetry_socket is not None:
-                        observations["udp_binding"] = drone_comms.sock.getsockname()
                     runtime.native_started(drone_config, **observations)
                 except ValueError as exc:
                     if handover is None or not runtime.handover_start:

@@ -14,7 +14,7 @@ On an existing installation without a current project, choose **Use station setu
 
 ## Define an aircraft
 
-1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, MAVLink port and serial settings. Enter a host name or an IP address. Under **Serial port**, select a device preset, choose **Custom device…** to enter a device such as `/dev/ttyUSB0` or `COM9`, or select **SITL / none** to clear the device. **Additional fields** holds your own values.
+1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, optional MAVLink system ID and serial settings. Enter a host name or an IP address. Under **Serial port**, select a device preset, choose **Custom device…** to enter a device such as `/dev/ttyUSB0` or `COM9`, or select **SITL / none** to clear the device. **Additional fields** holds your own values.
 2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.
 3. Open **Origin**. Choose **Coordinates** for a surveyed point or **Station show** to use a disarmed aircraft standing at its assigned launch mark. Review the position and choose **Save origin**. The project keeps the measuring aircraft, slot and sample time. Open **Station settings → Origin** to change the active GCS origin. [Origin sources and requirements](../features/origin-system.md#saving-a-portable-project-origin)
 
@@ -40,6 +40,10 @@ The ground station address comes from companion bootstrap and installation setti
 Open **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.
 
 Enrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. For a new aircraft, the selected address becomes its project address. An existing aircraft keeps its planned project address. If this station needs a different address, Enrollment saves the local choice. To change the portable address too, edit the aircraft in Mission Config. Observed interfaces and physical bindings stay with the installation.
+
+An exported backup address is a hint. Review the intended aircraft in
+**Enrollment → Manage addresses** to approve it on the receiving station.
+[Aircraft connections](fleet-ops.md#aircraft-connections)
 
 An enrolled aircraft appears in the review queue when its latest verified interface report omits its saved IPv4 address. Open **Review address**, select a reported LAN or VPN interface, and choose **Save address**. You can also keep the saved address or enter a custom one. Saving updates this station’s address for the aircraft. If another aircraft owns the address, review that aircraft first. A saved hostname or IPv6 address stays outside this IPv4 comparison.
 

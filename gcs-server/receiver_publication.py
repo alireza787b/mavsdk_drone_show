@@ -108,10 +108,10 @@ def enrolled_receiver(deps, hw_id, *, authenticated, authorize=None):
     ) as (candidate, configured):
         if authorize is not None:
             authorize(candidate)
-        yield service, deps.active_station_store(), candidate, configured
+        yield service, deps.active_station_store(), candidate, configured, deps.fleet_candidate_registry
 
 
-def read_publication(service, station, candidate, configured):
+def read_publication(service, station, candidate, configured, registry=None):
     generation, project_id = selection(service.catalog)
     if not project_id:
         raise LookupError("No station project")
@@ -123,6 +123,10 @@ def read_publication(service, station, candidate, configured):
     if not any(row["hw_id"] == target.hw_id for row in saved["data"]["fleet"]):
         raise LookupError("Save the enrolled aircraft definition in Mission Config.")
     effective = effective_station_configuration(station, saved)
+    if registry is not None:
+        policies = registry.control_policy_snapshot()
+        if policies:
+            effective['endpoint_policies'] = [policies[key].model_dump() for key in sorted(policies, key=int)]
     effective_pin = effective_configuration_digest(effective)
     return ReceiverPublication(target, project_id, record["revision"], record["digest"],
                         installed_show_selection_digest(service), effective, effective_pin,
@@ -143,10 +147,11 @@ def _require_normal_scope(service, station, basis, *, authenticated):
             "candidate_id", "node_uuid", "hw_id", "runtime_mode", "token_id", "workspace_generation",
         )):
             return
-    if target.workspace_generation != 1:
-        raise RevisionConflict("Review receiver delivery for the selected project workspace.")
-
-    decision = station.latest_enrollment_decision(target.candidate_id)
+    decision = station.enrollment_scope_review(target.candidate_id, basis.project_id, target.workspace_generation)
+    if decision is None:
+        if target.workspace_generation != 1:
+            raise RevisionConflict("Review receiver delivery for the selected project workspace.")
+        decision = station.latest_enrollment_decision(target.candidate_id)
     enrollment = decision["payload"] if decision is not None else {}
     if (enrollment.get("node_uuid") != target.node_uuid or str(enrollment.get("hw_id")) != str(target.hw_id)
             or enrollment.get("runtime_mode") != target.runtime_mode
@@ -179,16 +184,22 @@ def prepare_publication(receiver, service, basis, *, actor, expected_generation,
         effective_configuration=basis.effective, recheck_effective_configuration=recheck)
 
 
-def current_publication(deps, hw_id, *, authenticated, authorize=None, publish_missing=True):
+def current_publication(deps, hw_id, *, authenticated, authorize=None, publish_missing=True, expected_scope=None):
     """Read or publish the current authoritative basis for one allowed receiver."""
     def receiver():
         return enrolled_receiver(deps, hw_id, authenticated=authenticated, authorize=authorize)
 
+    def read_current(inputs):
+        basis = read_publication(*inputs)
+        if expected_scope is not None and (basis.project_id, basis.target.workspace_generation) != expected_scope:
+            raise RevisionConflict("The selected project changed. Review configuration recovery again.")
+        return basis
+
     with receiver() as inputs:
-        service, station, _, _ = inputs
+        service, station = inputs[:2]
         store = ReceiverConfigurationStore(service)
         with service.catalog._transaction(write=False):
-            basis = read_publication(*inputs)
+            basis = read_current(inputs)
             result = basis.current(store)
             if result is not None:
                 return result
@@ -202,7 +213,7 @@ def current_publication(deps, hw_id, *, authenticated, authorize=None, publish_m
         if inputs[0] is not service:
             raise RevisionConflict("Station configuration storage changed. Reload and review.")
         with service.catalog._transaction(write=False):
-            latest = read_publication(*inputs)
+            latest = read_current(inputs)
             if not basis.same_basis(latest) or (result := latest.current(store)) is None:
                 raise RevisionConflict("Receiver assignment changed. Fetch its current configuration.")
             return result

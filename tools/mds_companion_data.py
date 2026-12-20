@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Maintain prepared companion data while the native service is stopped."""
 import argparse
+import asyncio
 import json
 from pathlib import Path
 import sys
@@ -23,6 +24,8 @@ def main():
     source.add_argument('--source-assignment', type=Path, help='Old effective assignment path; preserves sibling command history')
     source.add_argument('--retire-native-run', metavar='GENERATION', help='Verify and retire this exact stopped native run')
     source.add_argument('--native-run-status', action='store_true', help='Read verified native custody without changing history')
+    source.add_argument('--rebind-configuration', metavar='INTENT', help='Install one exact reviewed station configuration scope')
+    source.add_argument('--restore-configuration', metavar='INTENT', help='Restore the verified cache retained before this intent')
     boundary = parser.add_mutually_exclusive_group()
     boundary.add_argument('--systemd-unit', help='Canonical installed service name for stopped retirement')
     boundary.add_argument('--container-evidence', help='Read-only exact-container stop proof from the host')
@@ -46,6 +49,16 @@ def main():
             result = retire_command_storage(_installed_paths(), identity=identity, code_root=CODE_ROOT,
                 generation=arguments.retire_native_run, systemd_unit=arguments.systemd_unit,
                 container_evidence=arguments.container_evidence, stopped=arguments.stopped)
+        elif arguments.rebind_configuration or arguments.restore_configuration:
+            from src.project_data.companion_pairing import rebind_configuration, restore_configuration
+
+            paths = _installed_paths()
+            if arguments.rebind_configuration:
+                result = asyncio.run(rebind_configuration(paths, identity=identity, code_root=CODE_ROOT,
+                                                          intent_id=arguments.rebind_configuration))
+            else:
+                result = restore_configuration(paths, identity=identity, code_root=CODE_ROOT,
+                                               intent_id=arguments.restore_configuration)
         elif arguments.native_run_status:
             with locked_command_storage(_installed_paths(), identity=identity, code_root=CODE_ROOT) as binding:
                 result = {'status': 'native_run', 'run': RunCustody(binding.history).status()}

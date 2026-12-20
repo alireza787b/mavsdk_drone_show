@@ -88,6 +88,12 @@ class SelectedNativeContext:
                 return deepcopy(row)
         raise LookupError("Hardware identity is absent from the selected fleet")
 
+    def peer_endpoint_policy(self, hw_id: int):
+        """Only installation-approved routes from this process's closed ledger."""
+        self.fleet_entry(hw_id)
+        return next((policy for policy in self._projection.endpoint_policies or ()
+                     if policy.hw_id == str(hw_id)), None)
+
     def swarm_entry(self, hw_id: int) -> dict | None:
         self.fleet_entry(hw_id)
         for row in self._projection.payload["swarm"]:

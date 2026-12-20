@@ -357,11 +357,12 @@ export function toBackendConfigDrone(drone = {}) {
     return value;
   };
 
+  const { mavlink_port, ...row } = normalized;
   return {
-    ...normalized,
-    hw_id: coerceInteger(normalized.hw_id),
-    pos_id: coerceInteger(normalized.pos_id),
-    mavlink_port: coerceInteger(normalized.mavlink_port),
-    baudrate: coerceInteger(normalized.baudrate),
+    ...row,
+    hw_id: coerceInteger(row.hw_id),
+    pos_id: coerceInteger(row.pos_id),
+    ...(mavlink_port ? { mavlink_port: coerceInteger(mavlink_port) } : {}),
+    baudrate: coerceInteger(row.baudrate),
   };
 }

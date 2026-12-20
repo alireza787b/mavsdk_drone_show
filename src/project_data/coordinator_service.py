@@ -8,9 +8,11 @@ import json
 from pathlib import Path
 import os
 import pwd
+import shlex
 import stat
 import subprocess
 import sys
+from uuid import UUID
 
 from src.enrollment_endpoints import EndpointIdentity
 from src.settings.env_files import env_assignments, read_env_text
@@ -111,7 +113,7 @@ def _require_stopped_unit(unit):
     verify(unit, _unit_group(unit))
 
 
-def restart_converted(unit, *, systemctl, as_service_user):
+def restart_converted(unit, *, systemctl, as_service_user, configuration_operation=None):
     systemctl('stop', unit)
     _require_stopped_unit(unit)
     status = as_service_user('--native-run-status', '--stopped')
@@ -126,10 +128,24 @@ def restart_converted(unit, *, systemctl, as_service_user):
         if not isinstance(receipt, dict) or receipt.get('status') != 'retired' or receipt.get('generation') != generation:
             raise ValueError('converted service did not confirm exact native retirement')
     _require_stopped_unit(unit)
+    result = None
+    if configuration_operation is not None:
+        action, intent_id = configuration_operation
+        try:
+            result = as_service_user(action, intent_id, '--stopped')
+        except (OSError, ValueError, subprocess.SubprocessError):
+            # A failed review or transfer leaves a usable prior cache.
+            _require_stopped_unit(unit)
+            systemctl('start', unit)
+            raise
+        if not isinstance(result, dict) or result.get("status") not in {"rebound", "already_rebound", "restored"}:
+            raise ValueError("Companion configuration operation returned no verified storage receipt")
+        _require_stopped_unit(unit)
     systemctl('start', unit)
+    return result
 
 
-def maintain_installed_service(*, unit, unit_user, home, code, environment_file):
+def maintain_installed_service(*, unit, unit_user, home, code, environment_file, configuration_operation=None):
     """Explicit outside maintenance; the boot updater must defer active work."""
     from .systemd_boundary import _service_user, _show_unit, _unit_group
 
@@ -145,20 +161,53 @@ def maintain_installed_service(*, unit, unit_user, home, code, environment_file)
         subprocess.run(['/usr/bin/systemctl', action, target], check=True, timeout=330)
 
     def worker(*arguments):
-        print('Checking command history' if arguments[0] == '--native-run-status'
-              else 'Verifying stopped generation', file=sys.stderr, flush=True)
+        preparing = arguments[0] in {'--rebind-configuration', '--restore-configuration'}
+        print('Verifying reviewed companion configuration' if preparing else
+              'Checking command history' if arguments[0] == '--native-run-status' else
+              'Verifying stopped generation', file=sys.stderr, flush=True)
         result = subprocess.run([
             '/usr/sbin/runuser', '-u', unit_user, '--', '/usr/bin/env', '-i',
             f'HOME={home}', 'PATH=/usr/local/bin:/usr/bin:/bin',
             f'MDS_LOCAL_ENV_FILE={environment_file}', str(Path(code) / 'venv/bin/python'),
             str(Path(code) / 'tools/mds_companion_data.py'), *arguments,
-        ], check=True, capture_output=True, text=True, timeout=60)
+        ], check=True, capture_output=True, text=True, timeout=900 if preparing else 60)
         return json.loads(result.stdout)
 
     if os.geteuid() != 0:
         raise PermissionError('Run companion service maintenance with sudo')
     with _maintenance_lock(unit):
-        restart_converted(unit, systemctl=manager, as_service_user=worker)
+        return restart_converted(unit, systemctl=manager, as_service_user=worker,
+                                 configuration_operation=configuration_operation)
+
+
+def repair_installed_configuration(intent_id, *, restore=False):
+    """Use the installed unit's own service account, checkout and environment."""
+    if os.geteuid() != 0:
+        raise PermissionError('Run companion service maintenance with sudo')
+    intent_id = str(UUID(intent_id))
+    # Coordinator is the canonical installed unit. Read fixed properties as
+    # data and pass their validated values to the existing maintenance owner.
+    unit = 'coordinator.service'
+    result = subprocess.run(['/usr/bin/systemctl', '--system', '--no-pager', 'show',
+        '--property=User', '--property=WorkingDirectory', '--property=Environment', '--', unit],
+        check=True, capture_output=True, text=True, timeout=5)
+    properties = dict(line.split('=', 1) for line in result.stdout.splitlines())
+    code = Path(__file__).resolve().parents[2]
+    installed_code = Path(properties.get('WorkingDirectory', ''))
+    if not installed_code.is_absolute() or installed_code.resolve() != code:
+        raise ValueError('Run this command from the installed companion checkout')
+    unit_user = properties.get('User', '')
+    try:
+        account = pwd.getpwnam(unit_user)
+    except KeyError:
+        raise ValueError('The installed companion has no service account') from None
+    environment = dict(item.split('=', 1) for item in shlex.split(properties.get('Environment', '')) if '=' in item)
+    local_file = environment.get('MDS_LOCAL_ENV_FILE')
+    if not local_file or not Path(local_file).is_absolute():
+        raise ValueError('The installed companion has no prepared environment file')
+    operation = '--restore-configuration' if restore else '--rebind-configuration'
+    return maintain_installed_service(unit=unit, unit_user=unit_user, home=environment.get('HOME', account.pw_dir),
+        code=code, environment_file=local_file, configuration_operation=(operation, intent_id))
 
 
 def main(argv=None):
@@ -178,12 +227,19 @@ def main(argv=None):
     restart.add_argument('--home', required=True)
     restart.add_argument('--code', required=True)
     restart.add_argument('--environment-file', required=True)
+    repair = sub.add_parser('repair-configuration', help='Install a reviewed configuration scope and start the companion')
+    repair.add_argument('intent_id')
+    repair.add_argument('--restore', action='store_true', help='Restore the previously verified scope retained for this intent')
     args = parser.parse_args(argv)
     try:
         if args.command == 'render':
             unit = render_unit(args.template, unit_user=args.user, home=args.home, code=args.code,
                                environment_file=args.environment_file, installed_unit=args.installed_unit)
             Path(args.output).write_text(unit)
+            return 0
+        if args.command == 'repair-configuration':
+            result = repair_installed_configuration(args.intent_id, restore=args.restore)
+            print(json.dumps(result))
             return 0
         if args.command == 'restart':
             maintain_installed_service(unit=args.unit, unit_user=args.user, home=args.home,

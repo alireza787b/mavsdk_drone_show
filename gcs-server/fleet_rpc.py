@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
 import httpx
+from node_http import NodeHttpClient
 from pydantic import ValidationError
 
 from command_execution_policy import (
@@ -166,6 +167,7 @@ class FleetRPCService:
         self.params = params
         self._client = client
         self._owns_client = client is None
+        self._routing_client = None
         self._start_lock = asyncio.Lock()
         routine_limit = max(1, int(getattr(params, "GCS_FLEET_RPC_CONCURRENCY", 48)))
         recovery_limit = max(1, int(getattr(params, "GCS_FLEET_RECOVERY_CONCURRENCY", 16)))
@@ -197,11 +199,13 @@ class FleetRPCService:
         if self._owns_client and client is not None:
             await client.aclose()
 
-    async def _client_or_start(self) -> httpx.AsyncClient:
+    async def _client_or_start(self) -> NodeHttpClient:
         await self.start()
         if self._client is None:  # pragma: no cover - defensive lifecycle guard
             raise RuntimeError("Fleet RPC client failed to initialize")
-        return self._client
+        if self._routing_client is None or self._routing_client.client is not self._client:
+            self._routing_client = NodeHttpClient(self._client)
+        return self._routing_client
 
     async def review_swarm_start(self, drones: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         """Read the node's existing admission decision; never reserve or command."""
@@ -223,7 +227,8 @@ class FleetRPCService:
         async def read(drone):
             started = time.monotonic()
             try:
-                response = await client.get(
+                node = client.for_target(_normalize_drone_id(drone), drone["ip"])
+                response = await node.get(
                     f"http://{drone['ip']}:{self.params.drone_api_port}{DRONE_STATE_ROUTE}", timeout=timeout)
                 response.raise_for_status()
                 decision = SmartSwarmStartAdmission.model_validate(response.json().get(field))
@@ -269,7 +274,8 @@ class FleetRPCService:
         async def read(drone):
             started = time.monotonic()
             try:
-                response = await client.get(
+                node = client.for_target(_normalize_drone_id(drone), drone["ip"])
+                response = await node.get(
                     f"http://{drone['ip']}:{self.params.drone_api_port}{DRONE_SWARM_STATE_ROUTE}", timeout=timeout)
                 response.raise_for_status()
                 sample = response.json()
@@ -296,7 +302,8 @@ class FleetRPCService:
         async def read(drone):
             started = time.monotonic()
             try:
-                response = await client.get(
+                node = client.for_target(_normalize_drone_id(drone), drone["ip"])
+                response = await node.get(
                     f"http://{drone['ip']}:{self.params.drone_api_port}{DRONE_LIVE_ARMABILITY_ROUTE}",
                     params={'require_global_position': 'true', 'mission_type': 10, 'include_px4_report': 'true'}, timeout=timeout)
                 response.raise_for_status()
@@ -362,7 +369,8 @@ class FleetRPCService:
         async def read(drone):
             started = time.monotonic()
             try:
-                response = await client.get(f"http://{drone['ip']}:{self.params.drone_api_port}{DRONE_STATE_ROUTE}", timeout=1)
+                node = client.for_target(_normalize_drone_id(drone), drone["ip"])
+                response = await node.get(f"http://{drone['ip']}:{self.params.drone_api_port}{DRONE_STATE_ROUTE}", timeout=1)
                 response.raise_for_status()
                 value = response.json()
                 round_trip_ms = (time.monotonic() - started) * 1000
@@ -551,7 +559,8 @@ class FleetRPCService:
             )
             request_started = time.monotonic()
             try:
-                response = await client.post(
+                node = client.for_target(drone_id, drone["ip"])
+                response = await node.post(
                     url,
                     json=request_model.model_dump(mode="json"),
                     timeout=request_timeout,
@@ -989,7 +998,8 @@ class FleetRPCService:
                     if launch_preparation_required
                     else None
                 )
-                response = await client.post(
+                node = client.for_target(drone_id, drone["ip"])
+                response = await node.post(
                     url,
                     json=command_payload,
                     headers=headers,
@@ -1015,7 +1025,7 @@ class FleetRPCService:
                         f"{DRONE_SWARM_STATE_ROUTE}"
                     )
                     try:
-                        identity_response = await client.get(
+                        identity_response = await node.get(
                             identity_url,
                             timeout=request_timeout,
                         )
@@ -1037,7 +1047,7 @@ class FleetRPCService:
                         legacy_payload = dict(command_payload)
                         legacy_payload.pop("target_hw_id")
                         legacy_payload.pop("command_report_capability")
-                        response = await client.post(
+                        response = await node.post(
                             url,
                             json=legacy_payload,
                             headers=headers,

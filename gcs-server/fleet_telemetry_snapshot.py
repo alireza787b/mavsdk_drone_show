@@ -11,12 +11,25 @@ from px4_preflight_relay import monotonic_ms
 from presence import build_presence_snapshot, resolve_presence_thresholds
 
 
+def telemetry_connection_matches(receipt, policy):
+    if policy is None:
+        return receipt is None
+    if (not isinstance(receipt, dict) or receipt.get('service') != 'telemetry'
+            or receipt.get('revision') != policy.revision):
+        return False
+    addresses = {'preferred': policy.primary_ip, 'backup': policy.backup_ip}
+    path = receipt.get('path')
+    return isinstance(path, str) and path in addresses and receipt.get('address') == addresses[path]
+
+
 def fleet_telemetry_snapshot(deps):
     lock = getattr(deps, 'telemetry_lock', None)
     if lock is None:
         lock = getattr(deps, 'telemetry_lock', None) or getattr(deps, 'data_lock', None)
     with lock if lock is not None else nullcontext():
         rows = {key: dict(value or {}) for key, value in deps.telemetry_data_all_drones.items()}
+    policy_source = getattr(deps, 'station_endpoint_policies', None)
+    policies = policy_source.snapshot() if policy_source and any(row.get('connection') for row in rows.values()) else {}
     # Never nest the heartbeat lock inside the telemetry lock.
     getter = getattr(deps, 'get_all_heartbeats', None)
     heartbeats = getter() if callable(getter) else {}
@@ -24,6 +37,12 @@ def fleet_telemetry_snapshot(deps):
     now_mono = monotonic_ms()
     for key, row in rows.items():
         row.pop('_observation_endpoint', None)
+        hw_id = str(row.get('hw_id', key))
+        if row.get('connection') is not None:
+            policy = policies.get(hw_id)
+            if (policy is None or policy.primary_ip != row.get('ip')
+                    or not telemetry_connection_matches(row['connection'], policy)):
+                row.pop('connection', None)
         cache = row.pop('_px4_preflight_cache', {})
         for report_key in REPORT_KEYS:
             item = cache.get(report_key)
@@ -36,7 +55,6 @@ def fleet_telemetry_snapshot(deps):
             row['altitude_report'] = refresh_altitude_report(row['altitude_report'], now_ms)
             row['altitude_display_m'] = row['altitude_report']['display_m']
             row['altitude_source'] = row['altitude_report']['source']
-        hw_id = str(row.get('hw_id', key))
         heartbeat = heartbeats.get(hw_id)
         if not heartbeat:
             continue

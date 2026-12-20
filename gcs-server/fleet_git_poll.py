@@ -21,14 +21,18 @@ def git_status_poll_interval(overrides):
 async def poll_git_reports(client, targets, *, port, timeout, concurrency, publish):
     """Publish each read independently so a slow companion cannot hold up its peers."""
     slots = asyncio.Semaphore(concurrency)
+    bind_target = getattr(client, 'for_target', None)
 
     async def read(drone):
         async with slots:
             hw_id = str(drone["hw_id"])
+            address = drone['ip']
+            host = f'[{address}]' if ':' in address else address
             started = int(time.time() * 1000)
             report = {"status": "unknown"}
             try:
-                response = await client.get(f"http://{drone['ip']}:{port}{DRONE_GIT_STATUS_ROUTE}", timeout=timeout)
+                target = bind_target(hw_id, address) if bind_target is not None else client
+                response = await target.get(f"http://{host}:{port}{DRONE_GIT_STATUS_ROUTE}", timeout=timeout)
                 response.raise_for_status()
                 candidate = response.json()
                 if isinstance(candidate, dict) and str(candidate.get("hw_id")) == hw_id and not candidate.get("error"):

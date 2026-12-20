@@ -299,7 +299,6 @@ const DroneReadOnlyView = memo(function DroneReadOnlyView({
     || gitStatus
     || networkInfo
     || drone.ip
-    || drone.mavlink_port
     || drone.serial_port
     || drone.baudrate
   );
@@ -492,10 +491,6 @@ const DroneReadOnlyView = memo(function DroneReadOnlyView({
               />
             )}
           </span>
-        </div>
-        <div className="info-row">
-          <span className="info-label">MAVLink port</span>
-          <span className="info-value">{drone.mavlink_port}</span>
         </div>
         <div className="info-row">
           <span className="info-label">Serial transport</span>
@@ -1143,22 +1138,6 @@ const DroneEditForm = memo(function DroneEditForm({
               </div>
 
               <div className="form-field">
-                <label className="form-label">MAVLink Port</label>
-                <input
-                  type="text"
-                  name="mavlink_port"
-                  value={droneData.mavlink_port || ''}
-                  onChange={handleGenericChange}
-                  className="form-input"
-                  placeholder="Enter MAVLink Port"
-                  aria-label="MAVLink Port"
-                />
-                {errors.mavlink_port && (
-                  <span className="error-message">{errors.mavlink_port}</span>
-                )}
-              </div>
-
-              <div className="form-field">
                 <label className="form-label">Serial Port</label>
                 <select
                   name="serial_port"
@@ -1489,11 +1468,6 @@ export default function DroneConfigCard({
     }
     if (!droneData.ip) {
       validationErrors.ip = 'IP Address is required.';
-    }
-    if (!droneData.mavlink_port) {
-      validationErrors.mavlink_port = 'MAVLink Port is required.';
-    } else if (!/^\d+$/.test(String(droneData.mavlink_port))) {
-      validationErrors.mavlink_port = 'MAVLink Port must be a positive integer.';
     }
     // Note: x,y positions come from trajectory CSV files - not validated here
     if (!normalizedPosId) {

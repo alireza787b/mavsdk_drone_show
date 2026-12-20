@@ -12,19 +12,10 @@ import pytest
 
 from src.project_data.paths import ProjectPaths
 from tests.test_companion_configuration_pull import endpoint, projection, setup
-from tests.test_installed_companion_entry import failure_log, installed_process, port
+from tests.test_installed_companion_entry import failure_log, installed_process
 from tests.test_receiver_configuration import prepared
 from tests.test_receiver_configuration_api import api, headers
 
-
-_UDP = """
-import struct
-Params.enable_udp_telemetry = True
-Params.enable_default_subscriptions = False
-Params.GCS_IP = '127.0.0.1'
-Params.telem_struct_fmt = '!5BI8dBIB'
-Params.telem_packet_size = struct.calcsize(Params.telem_struct_fmt)
-"""
 
 _HELD_REQUEST = """
 import asyncio
@@ -48,9 +39,9 @@ DroneAPIServer.setup_routes = with_held_request
 """
 
 
-def publish(station, revision, udp_port, **fields):
+def publish(station, revision, **fields):
     payload = projection(revision).payload
-    payload["fleet"][0].update(mavlink_port=udp_port, **fields)
+    payload["fleet"][0].update(fields)
     desired = projection(revision, payload=payload)
     station["body"] = json.dumps({
         "intent_id": str(uuid4()), "projection": desired.model_dump(),
@@ -70,6 +61,12 @@ async def presence(station, child, output, match, *, start=0):
             await asyncio.sleep(.025)
 
 
+async def verify_state(api_port, pos_id):
+    async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{api_port}", timeout=2) as client:
+        response = await client.get("/api/v1/drone/state")
+    assert response.status_code == 200 and response.json()["pos_id"] == pos_id
+
+
 def receipts(paths):
     path = paths.mode_root / "node/config-cache.sqlite3"
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
@@ -81,8 +78,7 @@ def receipts(paths):
 @pytest.mark.parametrize("failure", [None, "exec", "readback"])
 async def test_real_idle_handoff_keeps_process_identity_and_recovers_failure(setup, tmp_path, failure):
     paths, _, station = setup
-    working_port = port(socket.SOCK_DGRAM)
-    fixture = _UDP
+    fixture = ""
     if failure == "exec":
         fixture += """
 import errno, os
@@ -105,17 +101,11 @@ if '_MDS_HANDOVER_RECEIPT' in os.environ:
         raise ValueError('injected candidate readback failure')
     CompanionRuntime.native_started = reject_readback
 """
-    publish(station, 1, working_port)
-    with installed_process(setup, tmp_path, before_entry=fixture, configure_exec=True) as (child, _, output):
+    publish(station, 1)
+    with installed_process(setup, tmp_path, before_entry=fixture, configure_exec=True) as (child, uri_port, output):
         previous = await presence(station, child, output, lambda s: s["running"]["revision"] == 1)
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as busy:
-            busy.bind(("127.0.0.1", 0))
-            desired_port = busy.getsockname()[1]
-            publish(station, 2, desired_port)
-            pending = await presence(station, child, output, lambda s: "pending_reason" in s)
-            assert pending["generation"] == previous["generation"]
-            assert pending["udp_binding"]["port"] == working_port
-            assert [(phase, rev) for phase, rev, _ in receipts(paths)] == [("running", 1)]
+        await verify_state(uri_port, 8)
+        publish(station, 2)
         if failure == "readback":
             assert await asyncio.to_thread(child.wait, 10) == 1
             assert "injected candidate readback failure" in failure_log(output)
@@ -126,18 +116,18 @@ if '_MDS_HANDOVER_RECEIPT' in os.environ:
             active = await presence(station, child, output, lambda s: "failed_start" in s)
             assert active["running"]["revision"] == 1 and active["desired"]["revision"] == 2
             assert active["failed_start"]["revision"] == 2
-            assert active["udp_binding"]["port"] == working_port
+            await verify_state(uri_port, 8)
         else:
             active = await presence(station, child, output, lambda s: s["running"]["revision"] == 2)
-            assert active["udp_binding"]["port"] == desired_port
+            await verify_state(uri_port, 9)
         if failure == "readback":
             assert_clean(paths, previous["generation"])
         else:
             assert_active(paths, child, active, previous["generation"], 1 if failure else 2)
             if failure == "exec":
-                publish(station, 3, desired_port, callsign="corrected")
+                publish(station, 3, callsign="corrected")
                 corrected = await presence(station, child, output, lambda s: s["running"]["revision"] == 3)
-                assert corrected["udp_binding"]["port"] == desired_port
+                await verify_state(uri_port, 10)
                 assert corrected["generation"] != active["generation"]
                 assert [(phase, rev) for phase, rev, _ in receipts(paths)][-2:] == [
                     ("handover", 3), ("running", 3),
@@ -150,7 +140,7 @@ if '_MDS_HANDOVER_RECEIPT' in os.environ:
             child, _, output,
         ):
             active = await presence(station, child, output, lambda s: "failed_start" in s, start=start)
-            assert active["running"]["revision"] == 1 and active["desired"]["revision"] == 2
+            assert active["running"]["revision"] == 1 and active["selected"]["revision"] == 2
             assert_active(paths, child, active, previous["generation"], 1)
 
 
@@ -163,7 +153,7 @@ def assert_clean(paths, previous_generation):
 
 def assert_active(paths, child, active, previous_generation, running_revision):
     assert active["generation"] != previous_generation
-    assert set(active["verified_consumers"]) == {"fleet", "swarm", "udp"}
+    assert set(active["verified_consumers"]) == {"fleet", "swarm"}
     db = paths.mode_root / "node/commands/node-command-1.sqlite3"
     with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as connection:
         generation, containment = connection.execute(
@@ -193,12 +183,8 @@ async def test_authenticated_project_save_execs_to_the_new_configuration(api, tm
     project = api.service.catalog.list_projects()[0]["project_id"]
     route = f"/api/v1/system/projects/{project}/configuration"
 
-    def save(callsign, udp_port):
-        # The installed station fleet owns transport. The project Save owns
-        # the callsign, and publication composes the two sources.
-        fleet = api.station.read("fleet")
-        fleet[0]["mavlink_port"] = udp_port
-        api.station.write("fleet", fleet)
+    def save(callsign):
+        # The project Save owns callsign and must activate only after native idle.
         loaded = api.client.get(route, headers=headers(api.admin))
         assert loaded.status_code == 200
         data = loaded.json()["configuration"]["payload"]["data"]
@@ -207,8 +193,7 @@ async def test_authenticated_project_save_execs_to_the_new_configuration(api, tm
                                json={**data, "schema_version": 2})
         assert saved.status_code == 200, saved.text
 
-    initial_port = port(socket.SOCK_DGRAM)
-    save("Initial", initial_port)
+    save("Initial")
     identity_file, token_file = tmp_path / "identity.json", tmp_path / "token"
     identity_file.write_text(json.dumps(api.query))
     token_file.write_text(api.drone["token"])
@@ -231,23 +216,23 @@ async def test_authenticated_project_save_execs_to_the_new_configuration(api, tm
                 while not station_server.started:
                     await asyncio.sleep(.025)
             with installed_process((paths, api.query, station), tmp_path, configure_exec=True,
-                                   before_entry=_UDP + _HELD_REQUEST) as (
+                                   before_entry=_HELD_REQUEST) as (
                 child, api_port, output,
             ):
                 initial = await presence(station, child, output, lambda s: True)
-                assert initial["udp_binding"]["port"] == initial_port
-                desired_port = port(socket.SOCK_DGRAM)
+                await verify_state(api_port, 7)
                 async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{api_port}", timeout=12) as client:
                     held = asyncio.create_task(client.get("/test/held-request"))
                     try:
                         async with asyncio.timeout(4):
                             while not (tmp_path / "request-admitted").exists():
                                 await asyncio.sleep(.025)
-                        save("Saved through GCS", desired_port)
+                        save("Saved through GCS")
                         pending = await presence(station, child, output,
                             lambda s: s["desired"]["revision"] > initial["desired"]["revision"])
                         assert pending["generation"] == initial["generation"]
-                        assert pending["udp_binding"]["port"] == initial_port
+                        assert pending["running"]["revision"] == initial["running"]["revision"]
+                        await verify_state(api_port, 7)
                         assert receipts(paths)[-1][1] == initial["running"]["revision"]
                     finally:
                         (tmp_path / "request-released").touch()
@@ -255,7 +240,7 @@ async def test_authenticated_project_save_execs_to_the_new_configuration(api, tm
                 active = await presence(station, child, output,
                     lambda s: s["running"]["revision"] > initial["running"]["revision"])
                 assert active["generation"] != initial["generation"]
-                assert active["udp_binding"]["port"] == desired_port
+                await verify_state(api_port, 7)
                 rows = receipts(paths)
                 assert [phase for phase, _, _ in rows] == ["running", "handover", "running"]
                 assert rows[-1][1] == active["desired"]["revision"]

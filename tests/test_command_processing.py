@@ -36,7 +36,6 @@ def create_mock_drone_config():
 
 def communicator_params(**overrides):
     values = {
-        "enable_udp_telemetry": False,
         "enable_default_subscriptions": False,
         "default_takeoff_alt": 10.0,
         "max_takeoff_alt": 50.0,

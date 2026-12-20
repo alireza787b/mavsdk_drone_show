@@ -22,7 +22,6 @@ export default function ProjectMembership({
   const [hardware, setHardware] = useState(() => String(nextId(config.fleet, 'hw_id')));
   const [slot, setSlot] = useState(() => String(nextId(config.fleet, 'pos_id')));
   const [ip, setIp] = useState('');
-  const [port, setPort] = useState('');
   const [callsign, setCallsign] = useState('');
   if (removing) {
     const identity = String(removing.hw_id);
@@ -64,22 +63,11 @@ export default function ProjectMembership({
       />
     );
   }
-  const row = { hw_id: Number(hardware), pos_id: Number(slot), ip: ip.trim(), mavlink_port: Number(port) };
+  const row = { hw_id: Number(hardware), pos_id: Number(slot), ip: ip.trim() };
   if (callsign.trim()) row.callsign = callsign.trim();
   const duplicateId = config.fleet.some(item => String(item.hw_id) === hardware);
   const duplicateSlot = config.fleet.some(item => String(item.pos_id) === slot);
-  const connection = validateAircraftEdits(
-    [row],
-    new Map([
-      [
-        String(row.hw_id),
-        new Map([
-          ['ip', ip],
-          ['mavlink_port', port],
-        ]),
-      ],
-    ])
-  );
+  const connection = validateAircraftEdits([row], new Map([[String(row.hw_id), new Map([['ip', ip]])]]));
   const invalid =
     !validNewAircraftId(hardware) || !validNewAircraftId(slot) || duplicateId || duplicateSlot || connection.errors.size > 0;
   return (
@@ -117,10 +105,6 @@ export default function ProjectMembership({
               <label>
                 Aircraft address
                 <input maxLength={254} value={ip} onChange={e => setIp(e.target.value)} />
-              </label>
-              <label>
-                MAVLink port
-                <input value={port} inputMode="numeric" onChange={e => setPort(e.target.value)} />
               </label>
             </div>
           </fieldset>

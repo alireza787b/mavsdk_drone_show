@@ -24,7 +24,6 @@ class DummyDroneConfig:
 
 
 class DummyParams:
-    enable_udp_telemetry = False
     enable_default_subscriptions = False
 
 

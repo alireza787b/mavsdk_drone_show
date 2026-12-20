@@ -3,21 +3,28 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 
 jest.mock('react-toastify', () => ({ toast: { error: jest.fn(), info: jest.fn(), success: jest.fn(), warning: jest.fn() } }));
-jest.mock('../components/SwarmRuntimeControls', () => () => <div data-testid="operate-controls" />);
+let mockUseRuntimeControls = false;
+jest.mock('../components/SwarmRuntimeControls', () => () => {
+  const Runtime = jest.requireActual('../components/SwarmRuntimeControls').default;
+  return mockUseRuntimeControls ? <Runtime /> : <div data-testid="operate-controls" />;
+});
+jest.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ loading: false, user: { username: 'operator' } }) }));
+jest.mock('../contexts/CommandActivityContext', () => ({ useCommandActivity: () => ({ commandLifecycleCallbacks: {} }) }));
 jest.mock('../hooks/useSwarmCaptureLiveView', () => () => ({ positions: [], freshCount: 0, loading: false }));
 jest.mock('../components/SwarmFormation3D', () => ({ selectedId, onSelect }) => <div data-testid="3d-view"><span>Selected {selectedId}</span><button onClick={() => onSelect('2')}>Select follower in 3D</button></div>);
 jest.mock('../components/DroneGraph', () => ({ selectedDroneId, onSelectDrone }) => <div data-testid="graph-view"><span>Selected {selectedDroneId}</span><button onClick={() => onSelectDrone('2')}>Select follower in graph</button></div>);
 jest.mock('../services/gcsApiService', () => ({
   getFleetConfigResponse: jest.fn(), getCurrentProject: jest.fn(), getSavedConfiguration: jest.fn(), getSwarmConfigResponse: jest.fn(),
   saveSwarmConfigResponse: jest.fn(), getSwarmDesignStatusResponse: jest.fn(), saveProjectConfiguration: jest.fn(),
-  previewSwarmCaptureResponse: jest.fn(),
+  previewSwarmCaptureResponse: jest.fn(), fetchGcsResource: jest.fn(), postGcsResource: jest.fn(),
+  unwrapFleetTelemetryPayload: (payload) => payload?.telemetry || payload,
   unwrapSwarmConfigPayload: (payload) => Array.isArray(payload) ? payload : payload?.assignments || [],
 }));
 
 const { default: SwarmDesign } = require('./SwarmDesign');
 const { getFleetConfigResponse, getCurrentProject, getSavedConfiguration, getSwarmConfigResponse,
   saveSwarmConfigResponse, getSwarmDesignStatusResponse, saveProjectConfiguration,
-  previewSwarmCaptureResponse } = require('../services/gcsApiService');
+  previewSwarmCaptureResponse, fetchGcsResource, postGcsResource } = require('../services/gcsApiService');
 const { toast } = require('react-toastify');
 const { GIT_BRANCH, GIT_REPO } = require('../version');
 const initialAssignments = [
@@ -40,18 +47,23 @@ async function confirmApply() {
   fireEvent.click(within(dialog).getByRole('button', { name: 'Apply to station' }));
 }
 
+const projectConfig = (fleet, swarm, tag = '"project-rev"') => ({
+  headers: { etag: tag }, data: {
+    metadata: { project_id: 'station', desired_revision: 1, desired_digest: 'a'.repeat(64) },
+    operational_adoption: false, configuration: { payload: { schema_version: 1, data: { fleet, swarm, origin: null } } },
+  },
+});
+
 beforeEach(() => {
-  jest.clearAllMocks(); window.localStorage.clear();
+  jest.clearAllMocks(); window.localStorage.clear(); window.sessionStorage.clear();
+  mockUseRuntimeControls = false;
   server = { version: 1, revision: 'revision-1', assignments: initialAssignments.map((entry) => ({ ...entry })) };
   getFleetConfigResponse.mockResolvedValue({ data: [
     { hw_id: 1, pos_id: 1, callsign: 'SCOUT' }, { hw_id: 2, pos_id: 2, callsign: 'NET-LEADER' },
   ] });
   getSwarmConfigResponse.mockImplementation(async () => ({ data: server }));
   const fleet = [{hw_id:1,pos_id:1},{hw_id:2,pos_id:2}];
-  const configResponse = swarm => ({headers:{etag:'"project-rev"'},data:{
-    metadata:{project_id:'station',desired_revision:1,desired_digest:'a'.repeat(64)},
-    operational_adoption:false, configuration:{payload:{schema_version:1,data:{fleet,swarm,origin:null}}}
-  }});
+  const configResponse = swarm => projectConfig(fleet, swarm);
   getCurrentProject.mockResolvedValue({data:{project:{project_id:'station'}}});
   getSavedConfiguration.mockResolvedValue(configResponse(initialAssignments));
   saveProjectConfiguration.mockImplementation(async (id, data) => configResponse(data.swarm));
@@ -256,10 +268,119 @@ test('saving a formation updates only its project and leaves Apply available', a
 
 test('a project with different members cannot silently replace the saved formation', async () => {
   const response = await getSavedConfiguration();
-  response.data.configuration.payload.data.fleet = [{hw_id:1,pos_id:1}];
+  response.data.configuration.payload.data.fleet = [{ hw_id: 1, pos_id: 1 }];
+  response.data.configuration.payload.data.swarm = [initialAssignments[0]];
   renderPage(); await editNorth();
   expect(await screen.findByText(/project and station aircraft differ/i)).toBeInTheDocument();
   expect(saveButton()).toBeDisabled();
+});
+
+async function openProjectPlan(label = 'Open saved project formation') {
+  const files = within(screen.getByLabelText('Secondary page actions'));
+  fireEvent.click(await files.findByRole('button', { name: label }));
+  const dialog = await screen.findByRole('dialog', { name: 'Open project formation?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Open formation' }));
+}
+
+async function selectProjectAircraft(name) {
+  fireEvent.click(await within(screen.getByRole('navigation', { name: 'Formation aircraft' }))
+    .findByRole('button', { name: new RegExp(name) }));
+}
+
+test('project-only offline aircraft can start a formation before any station membership exists', async () => {
+  const fleet = [{ hw_id: 4, pos_id: 4, callsign: 'Surveyor' }, { hw_id: 5, pos_id: 5, callsign: 'Rover' }];
+  getFleetConfigResponse.mockResolvedValue({ data: [] });
+  server = { ...server, assignments: [] };
+  getSavedConfiguration.mockResolvedValue(projectConfig(fleet, []));
+  saveProjectConfiguration.mockImplementationOnce(async (_id, data) => projectConfig(fleet, data.swarm, '"saved-rev"'));
+
+  renderPage();
+  await openProjectPlan('Open project formation');
+  await selectProjectAircraft('Rover');
+  expect(screen.getByRole('navigation', { name: 'Formation aircraft' })).toHaveTextContent('Surveyor');
+  expect(applyButton()).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Capture positions' })).toBeDisabled();
+  await waitFor(() => expect(saveButton()).toBeEnabled());
+  fireEvent.click(saveButton());
+  await waitFor(() => expect(saveProjectConfiguration).toHaveBeenCalledWith('station',
+    expect.objectContaining({ fleet, swarm: [
+      expect.objectContaining({ hw_id: 4, follow: 0 }), expect.objectContaining({ hw_id: 5, follow: 0 }),
+    ] }), '"project-rev"'));
+  await waitFor(() => expect(saveButton()).toBeDisabled());
+  expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
+  expect(previewSwarmCaptureResponse).not.toHaveBeenCalled();
+});
+
+test('a different saved formation round trips without replacing the live roster or its explicit To', async () => {
+  const fleet = [
+    { hw_id: 1, pos_id: 1, callsign: 'SCOUT' },
+    { hw_id: 7, pos_id: 7, callsign: 'MAPPER' },
+    { hw_id: 8, pos_id: 8, callsign: 'SPARE' },
+  ];
+  const saved = [initialAssignments[0],
+    { hw_id: 7, follow: 1, offset_x: 15, offset_y: 1, offset_z: 0, frame: 'body' }];
+  getSavedConfiguration.mockResolvedValue(projectConfig(fleet, saved));
+  saveProjectConfiguration.mockImplementationOnce(async (_id, data) => {
+    const response = projectConfig(fleet, data.swarm, '"saved-rev"');
+    getSavedConfiguration.mockResolvedValue(response);
+    return response;
+  });
+  mockUseRuntimeControls = true;
+  fetchGcsResource.mockImplementation(async route => ({ data: route === '/api/v1/swarm/runtime/preview' ? {
+    runtime_mode: 'SITL', revision: 'revision-1', clusters: [{ cluster_id: '1', members: initialAssignments.map(row => ({
+      ...row, hw_id: String(row.hw_id), follow: String(row.follow), available: true, armed: false, landed_state: 1,
+    })) }],
+  } : null }));
+
+  const first = renderPage('/swarm-design');
+  const scope = screen.getByRole('button', { name: 'Choose command aircraft' });
+  await waitFor(() => expect(scope).toHaveAttribute('data-recipient-count', '2'));
+  fireEvent.click(scope);
+  const targetDialog = within(screen.getByRole('dialog', { name: 'Command aircraft' }));
+  fireEvent.click(targetDialog.getByRole('checkbox', { name: 'Include Drone 1 (H1)' }));
+  fireEvent.click(targetDialog.getByRole('button', { name: 'Use 1 aircraft' }));
+  expect(scope).toHaveAttribute('title', 'Command recipients: Drone 2');
+  const storedTargets = { ...window.sessionStorage };
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Design Swarm' }));
+  await selectFollower();
+  await openProjectPlan();
+  await selectProjectAircraft('MAPPER');
+  expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(15);
+  expect(screen.queryByRole('button', { name: 'NET-LEADER, formation position' })).not.toBeInTheDocument();
+  expect(screen.getByRole('navigation', { name: 'Formation aircraft' })).not.toHaveTextContent('SPARE');
+  expect(applyButton()).toBeDisabled();
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'offset_x metres' }), { target: { value: '18' } });
+  first.unmount();
+
+  const recovered = renderPage();
+  await selectFollower();
+  fireEvent.click(await screen.findByText('Unsaved draft'));
+  fireEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
+  await selectProjectAircraft('MAPPER');
+  expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(18);
+  expect(applyButton()).toBeDisabled();
+  fireEvent.click(saveButton());
+  await waitFor(() => expect(saveProjectConfiguration).toHaveBeenCalledWith('station',
+    expect.objectContaining({ fleet, swarm: [initialAssignments[0],
+      { hw_id: 7, follow: 1, offset_x: 18, offset_y: 1, offset_z: 0, frame: 'body' }] }), '"project-rev"'));
+  await waitFor(() => expect(saveButton()).toBeDisabled());
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Operate' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Choose command aircraft' }))
+    .toHaveAttribute('title', 'Command recipients: Drone 2'));
+  expect({ ...window.sessionStorage }).toEqual(storedTargets);
+  expect(server.assignments).toEqual(initialAssignments);
+  expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
+  expect(postGcsResource).not.toHaveBeenCalled();
+  recovered.unmount();
+
+  renderPage();
+  await selectFollower();
+  await openProjectPlan();
+  await selectProjectAircraft('MAPPER');
+  expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(18);
+  expect(applyButton()).toBeDisabled();
 });
 
 test('separate Revert icon is confirmed, local-only and undoable', async () => {

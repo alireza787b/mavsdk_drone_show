@@ -36,7 +36,7 @@ def test_hot_assignment_reads_do_not_read_files_or_network_and_refresh_is_visibl
     monkeypatch.setattr('src.drone_communicator.read_runtime_swarm_assignment', lambda **_: None)
     read = Mock(return_value={"hw_id": 3, "follow": 1})
     config = SimpleNamespace(hw_id=3, swarm={"follow": 0}, read_swarm=read)
-    params = SimpleNamespace(enable_udp_telemetry=False, enable_default_subscriptions=False,
+    params = SimpleNamespace(enable_default_subscriptions=False,
                              offline_swarm=True, swarm_url=None)
     communicator = DroneCommunicator(config, params, {})
     assert read.call_count == 1
@@ -55,7 +55,7 @@ def test_online_assignment_acquisition_is_bounded_worker_only_and_never_blocks_r
     runtime = [None]
     monkeypatch.setattr('src.drone_communicator.read_runtime_swarm_assignment', lambda **_: runtime[0])
     config = SimpleNamespace(hw_id=3, swarm={"hw_id": 3, "follow": 0}, read_swarm=Mock())
-    params = SimpleNamespace(enable_udp_telemetry=False, enable_default_subscriptions=False,
+    params = SimpleNamespace(enable_default_subscriptions=False,
                              offline_swarm=False, swarm_url="http://configured/swarm")
     client = Mock()
     client.get.return_value.json.return_value = {"assignments": [{"hw_id": 3, "follow": 1}]}

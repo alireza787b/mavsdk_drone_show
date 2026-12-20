@@ -472,3 +472,23 @@ async def test_real_coordinator_cleanup_does_not_stop_borrowed_presence(setup, h
             coordinator.main_loop(stop_event=threading.Event(), check_workers=failed_worker)
         heartbeat.stop.assert_not_called()
     heartbeat.stop.assert_called_once()
+
+
+async def test_recovery_required_presence_keeps_verified_running_identity(setup, heartbeat, monkeypatch):
+    from src.project_data.companion_runtime import CompanionRuntime
+
+    paths, identity, station = setup
+    monkeypatch.setattr("src.drone_config.Params.runtime_mode", "real")
+    async with CompanionRuntime(paths, identity=identity, process_boot_id=str(uuid4())) as runtime:
+        await runtime.refresh()
+        runtime.native_started(runtime.configuration())
+        before = runtime.status()["native_lifecycle"]
+        station["status"] = 409
+        report = await runtime.refresh()
+        after = report["native_lifecycle"]
+        assert after["delivery_state"] == "review_required"
+        assert after["running"] == before["running"]
+        assert after["desired"] is None
+        assert after["selected"] == before["selected"]
+        assert after["running"]["scope"] == before["selected"]["scope"]
+        heartbeat.set_native_lifecycle.assert_called_with(after)

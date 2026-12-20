@@ -9,6 +9,11 @@
 
 ## Overview
 
+`GET /api/v1/identity` returns the serving companion's `node_uuid`, decimal-string `hw_id`,
+`runtime_mode` and `process_boot_id` for enrolled address verification. The process identifier
+changes when the serving API restarts. The response uses `Cache-Control: no-store`. Missing or
+changed provisioning, a different effective mode, or a hardware identity mismatch returns 409.
+
 Coordinated standalone Takeoff uses the existing preparation/command lifecycle.
 Readiness and preparation responses explicitly advertise
 `coordinated_takeoff_supported`; absent support is false. Each action owns its

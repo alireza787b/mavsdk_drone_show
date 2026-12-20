@@ -4,19 +4,23 @@ from __future__ import annotations
 from receiver_publication_worker import notify_configuration_saved
 
 import sqlite3
+import time
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from auth_runtime import require_admin_request
-from fleet_candidates import FleetCandidateNotFoundError
-from schemas import FleetCandidateState
+from fleet_candidates import FleetCandidateConflictError, FleetCandidateNotFoundError
+from receiver_publication import current_publication
+from schemas import FleetCandidateState, FleetConfigurationRecoveryRequest
+from src.security.auth import _token_record_is_active, build_auth_service
 from src.gcs_api_routes import GCS_FLEET_CANDIDATE_ROUTE_TEMPLATE
 from src.project_data.contracts import RevisionConflict, content_digest
 from src.project_data.resources import FleetEntry
 from src.project_data.workspace import read_workspace
 
 _ROUTE = GCS_FLEET_CANDIDATE_ROUTE_TEMPLATE + "/project-definition"
+_RECOVERY = GCS_FLEET_CANDIDATE_ROUTE_TEMPLATE + "/configuration-recovery"
 _NO_STORE = {"Cache-Control": "no-store"}
 
 
@@ -53,6 +57,23 @@ def review_definition(deps, candidate):
     return _context(deps, candidate)[3]
 
 
+def reviewed_project_scope(deps, reviewed):
+    """Check the existing project-link review while the enrollment decision owns the receiver."""
+    if reviewed is None:
+        return None
+
+    def scope(candidate):
+        try:
+            _, workspace, record, detail = _context(deps, candidate)
+        except (HTTPException, sqlite3.Error, OSError, ValueError, RuntimeError):
+            return None  # The physical enrollment can commit independently of the project link.
+        if detail.get("review") == reviewed:
+            return {"project_id": record["project_id"], "workspace_generation": workspace["generation"]}
+        return None
+
+    return scope
+
+
 def save_enrolled_definition(deps, candidate, reviewed, actor):
     """A retry can recognize a matching definition without repeating enrollment."""
     service, workspace, record, detail = _context(deps, candidate)
@@ -86,7 +107,83 @@ def save_enrolled_definition(deps, candidate, reviewed, actor):
     return {"state": "defined", "hw_id": hw_id, "definition": row}
 
 
+def _configuration_recovery_review(deps, candidate):
+    _, workspace, record, detail = _context(deps, candidate)
+    if candidate.registration_state != FleetCandidateState.ACCEPTED or detail["state"] != "defined":
+        raise HTTPException(409, "Link this enrolled aircraft to its selected project first.")
+    result = {"project_id": record["project_id"], "workspace_generation": workspace["generation"],
+              "candidate_id": candidate.candidate_id, "node_uuid": candidate.node_uuid,
+              "hw_id": str(candidate.hw_id), "runtime_mode": candidate.runtime_mode,
+              "machine_token_id": candidate.machine_token_id}
+    return {**result, "review": content_digest([detail["review"], result], ())}
+
+
+def _current_recovery_receipt(deps, request, candidate_id, payload, reviewed, actor):
+    def validate_principal(token_id):
+        auth = build_auth_service()
+        if not auth.settings.api_auth_enabled:
+            raise FleetCandidateConflictError("Enable machine API authentication before changing its credential.")
+        token = next((token for token in auth.store.list_tokens() if token["id"] == token_id), None)
+        if token is None or "drone" not in token["scopes"] or not _token_record_is_active(token, now_epoch=int(time.time())):
+            raise FleetCandidateConflictError("Choose an active credential with drone access.")
+
+    def review_scope(candidate):
+        current = _configuration_recovery_review(deps, candidate)
+        if current["review"] != reviewed:
+            raise RevisionConflict("Aircraft credential or project changed. Review configuration recovery again.")
+        return {key: current[key] for key in ("project_id", "workspace_generation")}
+
+    candidate, scope = deps.fleet_candidate_registry.recover_configuration_scope(
+        candidate_id, payload, reviewed=reviewed, review_scope=review_scope, load_config=deps.load_config,
+        validate_principal=validate_principal, actor=actor)
+
+    def verify_current(current):
+        if (current.candidate_id, current.node_uuid, current.machine_token_id) != (
+                candidate.candidate_id, candidate.node_uuid, candidate.machine_token_id):
+            raise RevisionConflict("This receiver has changed. Review configuration recovery again.")
+
+    # Publication may be resumed after this receipt by the startup worker or an
+    # authorized reconnect. Never repeat the physical/credential decision.
+    notify_configuration_saved(deps)
+    result = current_publication(deps, candidate.hw_id,
+        authenticated=bool(getattr(getattr(request.state, "mds_auth_settings", None), "api_auth_enabled", False)),
+        authorize=verify_current, expected_scope=(scope["project_id"], scope["workspace_generation"]))
+    projection = result["projection"]
+    return {**scope, "candidate_id": candidate.candidate_id, "node_uuid": candidate.node_uuid,
+            "hw_id": str(candidate.hw_id), "runtime_mode": candidate.runtime_mode,
+            "machine_token_id": candidate.machine_token_id, "request_id": str(payload.request_id),
+            "intent_id": result["intent_id"],
+            **{key: projection[key] for key in ("deployment_id", "incarnation", "revision", "digest")}}
+
+
 def add_enrollment_project_routes(router, deps):
+    @router.get(_RECOVERY, tags=["Fleet Enrollment"])
+    def review_configuration_recovery(candidate_id: str, request: Request):
+        project_actor(request)
+        try:
+            candidate = deps.get_fleet_candidate(candidate_id)
+            return JSONResponse(_configuration_recovery_review(deps, candidate), headers=_NO_STORE)
+        except FleetCandidateNotFoundError:
+            raise HTTPException(404, "Aircraft enrollment was not found.", headers=_NO_STORE) from None
+        except (sqlite3.Error, OSError, ValueError, RuntimeError):
+            raise HTTPException(503, "Aircraft recovery review could not be read.", headers=_NO_STORE) from None
+
+    @router.put(_RECOVERY, tags=["Fleet Enrollment"])
+    def confirm_configuration_recovery(candidate_id: str, request: Request, payload: FleetConfigurationRecoveryRequest):
+        actor = project_actor(request)
+        reviewed = request.headers.get("if-match", "").strip('"')
+        if not reviewed:
+            raise HTTPException(428, "Review configuration recovery first.", headers=_NO_STORE)
+        try:
+            return JSONResponse(_current_recovery_receipt(deps, request, candidate_id, payload, reviewed, actor), headers=_NO_STORE)
+        except FleetCandidateNotFoundError:
+            raise HTTPException(404, "Aircraft enrollment was not found.", headers=_NO_STORE) from None
+        except (FleetCandidateConflictError, RevisionConflict) as exc:
+            raise HTTPException(409, str(exc), headers=_NO_STORE) from None
+        except (LookupError, sqlite3.Error, OSError, ValueError, RuntimeError):
+            raise HTTPException(503, "Check the saved configuration recovery before retrying.", headers=_NO_STORE) from None
+
+
     @router.get(_ROUTE, tags=["Fleet Enrollment"])
     def review(candidate_id: str, request: Request):
         project_actor(request)

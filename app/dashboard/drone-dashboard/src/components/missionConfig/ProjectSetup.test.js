@@ -27,7 +27,7 @@ jest.mock('../../features/fleet-ops/ReconnectRehearsalContext', () => ({
 
 const id = 'test-project';
 const base = {
-  fleet: [{ hw_id: 1, pos_id: 3, callsign: 'Alpha', notes: 'Retain' }, { hw_id: 2, pos_id: 4 }],
+  fleet: [{ hw_id: 1, pos_id: 3, callsign: 'Alpha', notes: 'Retain', mavlink_port: 14552 }, { hw_id: 2, pos_id: 4 }],
   swarm: [{ hw_id: 2, follow: 1 }],
   origin: { lat: 4, lon: 6 },
 };
@@ -407,10 +407,10 @@ it('saves a new project member independently of enrollment',async()=>{
   fireEvent.click(await screen.findByRole('button',{name:'Add aircraft'}));
   const dialog=within(screen.getByRole('dialog',{name:'Add aircraft'}));
   fireEvent.change(dialog.getByLabelText('Aircraft address'),{target:{value:'192.0.2.3'}});
-  fireEvent.change(dialog.getByLabelText('MAVLink port'),{target:{value:'14553'}});
+  expect(dialog.queryByLabelText('MAVLink port')).not.toBeInTheDocument();
   fireEvent.click(dialog.getByRole('button',{name:'Save aircraft'}));
   await waitFor(()=>expect(saveProjectConfiguration).toHaveBeenCalledWith(id,{...base,fleet:[...base.fleet,
-    {hw_id:3,pos_id:1,ip:'192.0.2.3',mavlink_port:14553}]},'"rev-1"'));
+    {hw_id:3,pos_id:1,ip:'192.0.2.3'}]},'"rev-1"'));
   expect(await screen.findByRole('button',{name:'Details for aircraft 3'})).toHaveAttribute('aria-expanded','false');
 });
 

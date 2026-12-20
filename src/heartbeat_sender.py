@@ -168,8 +168,10 @@ class HeartbeatSender:
         # Get comprehensive network info for heartbeat
         assignment = read_runtime_swarm_assignment(active_only=True) if config is not None else None
         network_info = self._get_network_info()
-        if native_lifecycle is not None:
-            network_info = {**network_info, 'native_lifecycle': native_lifecycle}
+        if native_lifecycle is not None and self._presence_identity is not None:
+            network_info = {**network_info, 'native_lifecycle': {
+                **native_lifecycle, 'node_uuid': node_uuid, 'hw_id': hw_id, 'runtime_mode': runtime_mode,
+            }}
         if assignment and str(assignment.get("hw_id")) == hw_id and assignment.get("session_id"):
             try:
                 self._log_swarm_network(hw_id, assignment, network_info)

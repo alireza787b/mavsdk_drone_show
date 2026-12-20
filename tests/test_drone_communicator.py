@@ -80,7 +80,7 @@ def build_drone_config(follow_value=1):
 
 def test_get_drone_state_prefers_live_swarm_assignment():
     drone_config = build_drone_config(follow_value=0)
-    params = SimpleNamespace(enable_udp_telemetry=False, enable_default_subscriptions=False)
+    params = SimpleNamespace(enable_default_subscriptions=False)
 
     communicator = DroneCommunicator(drone_config=drone_config, params=params, drones={})
     state = communicator.get_drone_state()
@@ -102,7 +102,7 @@ def test_get_drone_state_prefers_live_swarm_assignment():
 def test_get_drone_state_reports_distance_to_home():
     drone_config = build_drone_config(follow_value=0)
     drone_config.home_position = {"lat": 35.7244359, "long": 51.2766087, "alt": 1286.0}
-    params = SimpleNamespace(enable_udp_telemetry=False, enable_default_subscriptions=False)
+    params = SimpleNamespace(enable_default_subscriptions=False)
 
     communicator = DroneCommunicator(drone_config=drone_config, params=params, drones={})
     state = communicator.get_drone_state()
@@ -115,7 +115,7 @@ def test_get_drone_state_hides_fallback_home_relative_values_without_px4_home():
     drone_config.px4_home_position_set = False
     drone_config.home_position_source = "fallback_position"
     drone_config.relative_altitude_m = 1286.0
-    params = SimpleNamespace(enable_udp_telemetry=False, enable_default_subscriptions=False)
+    params = SimpleNamespace(enable_default_subscriptions=False)
 
     communicator = DroneCommunicator(drone_config=drone_config, params=params, drones={})
     state = communicator.get_drone_state()
@@ -138,7 +138,7 @@ def test_get_drone_state_falls_back_to_cached_swarm_assignment():
         raise RuntimeError("swarm file unavailable")
 
     drone_config.read_swarm = broken_read_swarm
-    params = SimpleNamespace(enable_udp_telemetry=False, enable_default_subscriptions=False)
+    params = SimpleNamespace(enable_default_subscriptions=False)
 
     communicator = DroneCommunicator(drone_config=drone_config, params=params, drones={})
     state = communicator.get_drone_state()
@@ -148,7 +148,7 @@ def test_get_drone_state_falls_back_to_cached_swarm_assignment():
 
 def test_get_swarm_state_exposes_realtime_fields():
     drone_config = build_drone_config(follow_value=0)
-    params = SimpleNamespace(enable_udp_telemetry=False, enable_default_subscriptions=False)
+    params = SimpleNamespace(enable_default_subscriptions=False)
 
     communicator = DroneCommunicator(drone_config=drone_config, params=params, drones={})
     state = communicator.get_swarm_state()
@@ -167,7 +167,6 @@ def test_get_swarm_state_exposes_realtime_fields():
 
 def _command_params(*, sim_mode, command_runtime_dir=None):
     return SimpleNamespace(
-        enable_udp_telemetry=False,
         enable_default_subscriptions=False,
         sim_mode=sim_mode,
         default_takeoff_alt=10.0,

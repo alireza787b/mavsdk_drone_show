@@ -27,6 +27,25 @@ SIGNAL_HARNESS = REPO_ROOT / "tests" / "helpers" / "smart_swarm_signal_harness.p
 
 
 @pytest.mark.asyncio
+async def test_native_leader_reader_receives_numeric_closed_ledger_identity(swarm_runtime, monkeypatch):
+    runtime = swarm_runtime
+    looked_up = []
+    def native_policy(hw_id):
+        assert type(hw_id) is int
+        looked_up.append(hw_id)
+        return None
+    class Supervisor:
+        def __init__(self, *args, endpoint_policy, **kwargs):
+            assert endpoint_policy('1') is None
+        async def run(self):
+            return None
+    monkeypatch.setattr(runtime, 'NATIVE_CONTEXT', types.SimpleNamespace(peer_endpoint_policy=native_policy))
+    monkeypatch.setattr(runtime, 'LeaderStateSupervisor', Supervisor)
+    await runtime.update_leader_state()
+    assert looked_up == [1]
+
+
+@pytest.mark.asyncio
 async def test_formation_installs_reference_before_starting_new_follower(swarm_runtime, monkeypatch):
     runtime = swarm_runtime
     target = [{'hw_id': 1, 'follow': 0},

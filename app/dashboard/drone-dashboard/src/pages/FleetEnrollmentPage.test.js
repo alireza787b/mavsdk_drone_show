@@ -6,6 +6,8 @@ import useFetch from '../hooks/useFetch';
 import {
   acceptFleetCandidate,
   getEnrollmentDecision,
+  readAircraftConnections,
+  readAircraftConfigurationRecovery,
   ignoreFleetCandidate,
   recoverFleetCandidate,
   rejectFleetCandidate,
@@ -20,6 +22,8 @@ jest.mock('../services/fleetEnrollmentApiService', () => ({
   enrollmentDefinitionPath: id => '/api/v1/fleet/candidates/'+id+'/project-definition',
   finishEnrollmentDefinition: jest.fn(),
   getEnrollmentDecision: jest.fn(),
+  readAircraftConnections: jest.fn(),
+  readAircraftConfigurationRecovery: jest.fn(),
   ignoreFleetCandidate: jest.fn(),
   recoverFleetCandidate: jest.fn(),
   rejectFleetCandidate: jest.fn(),
@@ -59,7 +63,7 @@ describe('FleetEnrollmentPage', () => {
     sessionStorage.clear();
   });
 
-  function mockFetch({ candidates, config, project, replay = false, runtimeMode }) {
+  function mockFetch({ candidates, config, project, replay = false, runtimeMode, heartbeats }) {
     useFetch.mockImplementation((endpoint) => {
       if (String(endpoint).includes('/project-definition')) {
         return { data: project || {state:'no_project'}, loading:false, error:null };
@@ -71,6 +75,7 @@ describe('FleetEnrollmentPage', () => {
           error: null,
         };
       }
+      if (endpoint === 'fleetHeartbeats') return { data: { heartbeats }, loading: false, error: null };
       if (endpoint === 'fleetConfig') {
         return {
           data: config,
@@ -365,6 +370,41 @@ describe('FleetEnrollmentPage', () => {
       candidate.candidate_id, { ip: 'station-link.example.test' }, undefined));
   });
 
+  test('managed enrolled aircraft can review backup addresses without a changed-address report', async () => {
+    const candidate = { ...interfaceCandidate, registration_state: 'accepted', endpoint_report: null };
+    mockFetch({ candidates: [candidate], config: [{ hw_id: 101, pos_id: 12, ip: '192.168.1.101' }], replay: true });
+    readAircraftConnections.mockResolvedValueOnce({ data: {
+      candidate_id: candidate.candidate_id, node_uuid: candidate.node_uuid, hw_id: candidate.hw_id,
+      runtime_mode: 'real', incarnation: 'binding', revision: 'revision', primary_ip: '192.168.1.101',
+      backup_ip: null, enabled: false, suggestions: [],
+    } });
+    renderPage('/fleet-enrollment?aircraft=101');
+    expect(screen.queryByRole('button', { name: 'Review address' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage addresses' }));
+    expect(await screen.findByText('Backup off')).toBeVisible();
+    expect(readAircraftConnections).toHaveBeenCalledWith(candidate.candidate_id, expect.any(AbortSignal));
+    expect(recoverFleetCandidate).not.toHaveBeenCalled();
+  });
+
+  test('configuration recovery uses the accepted identity, including when different hardware was last reported', async () => {
+    const candidate = { ...interfaceCandidate, registration_state: 'accepted', endpoint_report: null };
+    mockFetch({ candidates: [candidate], config: [{ hw_id: 101, pos_id: 12, ip: '192.168.1.101' }], replay: true,
+      heartbeats: [{ hw_id: candidate.hw_id, runtime_mode: 'real', presence: { heartbeat_recent: true },
+        native_lifecycle: { node_uuid: 'previous-board', hw_id: candidate.hw_id, runtime_mode: 'real', state: 'active',
+          desired: { revision: 5, digest: '5'.repeat(64) }, running: { revision: 5, digest: '5'.repeat(64), boot_id: 'boot' } },
+      }] });
+    readAircraftConfigurationRecovery.mockResolvedValueOnce({ data: {
+      candidate_id: candidate.candidate_id, node_uuid: candidate.node_uuid, hw_id: candidate.hw_id, runtime_mode: 'real',
+      review: 'a'.repeat(64), project_id: 'fixture-project', workspace_generation: 1,
+    } });
+    renderPage('/fleet-enrollment?aircraft=101');
+    fireEvent.click(screen.getByText('Configuration'));
+    expect(screen.queryByText('Revision 5')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Recover configuration' }));
+    expect(await screen.findByText('fixture-project')).toBeVisible();
+    expect(readAircraftConfigurationRecovery).toHaveBeenCalledWith(candidate.candidate_id, expect.any(AbortSignal));
+  });
+
   test('an accepted aircraft without a fresh changed address stays out of the review queue', () => {
     mockFetch({ candidates: [{ ...interfaceCandidate, registration_state: 'accepted', endpoint_report: null }],
       config: [{ hw_id: 101, pos_id: 12, ip: '192.168.1.101' }] });
@@ -443,7 +483,8 @@ describe('FleetEnrollmentPage', () => {
     expect(dialog.getByLabelText('Position ID')).toBeDisabled();
     fireEvent.click(dialog.getByRole('button', {name:'Link aircraft'}));
     await waitFor(() => expect(acceptFleetCandidate).toHaveBeenCalledWith('planned',
-      expect.objectContaining({pos_id:7,mavlink_port:14650,serial_port:'COM7',baudrate:115200}), 'reviewed-2'));
+      expect.objectContaining({pos_id:7,serial_port:'COM7',baudrate:115200}), 'reviewed-2'));
+    expect(acceptFleetCandidate.mock.calls[0][1]).not.toHaveProperty('mavlink_port');
   });
 
   test('waits for the bookmarked hardware when only an unrelated candidate is present', () => {
@@ -499,12 +540,12 @@ describe('FleetEnrollmentPage', () => {
         expect.objectContaining({
           pos_id: 15,
           ip: '10.0.0.101',
-          mavlink_port: 14550,
         }),
         undefined,
       );
     });
 
+    expect(acceptFleetCandidate.mock.calls[0][1]).not.toHaveProperty('mavlink_port');
     expect(await screen.findByText(/candidate accepted/i)).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: /fleet ops/i })).toBeInTheDocument();
   });

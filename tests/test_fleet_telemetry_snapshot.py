@@ -61,3 +61,35 @@ def test_a_new_snapshot_never_renews_a_cached_altitude_observation(monkeypatch):
     sample = fleet_telemetry_snapshot(deps)['1']['altitude_report']
     assert sample['display_m'] == 0 and sample['freshness_ms'] == 5000 and sample['stale']
     assert report['freshness_ms'] == 0
+
+
+def test_snapshot_fences_retired_connection_before_the_next_poll():
+    from tests.test_fleet_telemetry_paths import policy
+
+    deps = fixture()
+    approved = policy()
+    row = deps.telemetry_data_all_drones['1']
+    proof = dict(service='telemetry', address=approved.backup_ip, path='backup',
+                 revision=approved.revision, observed_at_ms=1700000000000)
+    row.update(ip=approved.primary_ip, connection=proof, _observation_endpoint=approved.backup_ip)
+    current = {'1': approved}
+    reads = 0
+
+    def snapshot():
+        nonlocal reads
+        reads += 1
+        assert deps.telemetry_lock.acquire(blocking=False)
+        deps.telemetry_lock.release()
+        return current
+
+    deps.station_endpoint_policies = SimpleNamespace(snapshot=snapshot)
+    response = fleet_telemetry_snapshot(deps)['1']
+    assert response['ip'] == approved.primary_ip and response['connection'] == proof
+    assert response['telemetry_available'] is False
+    assert '_observation_endpoint' not in response
+    assert reads == 1
+    current = {'1': policy('c', '192.0.2.3')}
+    assert 'connection' not in fleet_telemetry_snapshot(deps)['1']
+    current = {}
+    assert 'connection' not in fleet_telemetry_snapshot(deps)['1']
+    assert row['connection'] == proof

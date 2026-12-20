@@ -1,10 +1,11 @@
 # Companion instance-data ownership
 
 This describes the local modernization candidate. Normal station saves and
-enrollment publish receiver assignments; the explicit managed entry retrieves
-them and can start from verified offline data. Default service/SITL activation,
-complete custody/adoption and release qualification remain open. These are
-installation responsibilities, not extra operator setup pages.
+enrollment publish receiver assignments. Managed systemd services and prepared
+SITL slots use the installed entry and can start from verified offline data.
+Local startup, process custody, configuration adoption and native mission
+receipts apply to their tested installations and revisions. The replacement
+release image and physical aircraft still require their own qualification.
 
 ## Storage and selection
 
@@ -80,11 +81,10 @@ new grant. Existing fleet-only intent bytes remain readable after the additive
 catalog upgrade. Two unreviewed installation pointers retain the legacy form;
 a partly reviewed pair requires coherent installation review.
 
-Standard/Custom reader integration is described below. Hover now has the
-mode-local catalog selection described next. Swarm Trajectory source ownership
-and end-to-end flight acceptance remain separate work.
-Normal Save/enrollment publication uses these source pins. Default managed
-service activation and complete mission acceptance remain pending.
+Normal Save and enrollment publication use these source pins. The installed
+readers below cover Standard Show, Custom Show, Hover and generated Swarm
+Trajectory inputs. New release and field flight checks use the exact installed
+assets, assignments and supported mission cases.
 
 ## Installed Hover input
 
@@ -182,8 +182,9 @@ by bootstrap. Runtime adoption remains the next task.
 
 When explicitly constructed from `SelectedNativeContext`, the aircraft facade,
 communicator and companion API retain that same snapshot. Peer roster reads
-return detached data. UDP peer observations may use only aircraft in that
-snapshot, with independent telemetry state and no copied command/setup owner.
+return detached data. Peer observations use the supported native state API
+and stream, with independent telemetry state and no copied command/setup owner.
+The old optional MDS binary UDP telemetry path has been retired.
 A peer observation cannot become the local API or communicator receiver.
 
 Saved formation reads use the selected context rather than a legacy online
@@ -198,10 +199,32 @@ through the existing response contract. Selecting a newer plan in storage does
 not alter a bound communicator, API or peer observation. The lifecycle owner
 must explicitly construct/admit replacement consumers at the agreed boundary.
 
-These readers are component integration. Bootstrap/coordinator activation,
-scheduled children, standalone missions and managed show assets still require
-their remaining acceptance checks. Legacy construction without a selected
-context retains its existing readers.
+The managed entry uses these readers at startup and supplies pinned inputs to
+its supervised children. Legacy construction without a selected context retains
+its existing readers.
+
+### Approved peer addresses
+
+The station can publish an optional preferred/backup pair in a receiver's
+closed configuration ledger. A portable backup address hint requires separate
+approval. The published policy binds the enrolled peer's UUID, hardware ID,
+runtime mode and approval revision. A follower reads policies from its
+selected native context. A station save can change station routing before a
+companion has selected or started the new configuration. Check desired,
+selected and running readbacks before relying on changed peer routes.
+
+Direct approval requires a response at the backup address. On an authenticated
+station, an unreachable backup may be approved for native peer reads when the
+same enrolled board's dedicated credential sent a fresh interface report and
+the preferred address verifies that board. When a running boot is reported,
+the preferred service's managed boot must match it. The station continues using
+its preferred address for a peer-only approval.
+
+Leader reads use the approved addresses and the existing motion admission,
+source clocks and priority. A path change preserves the logical leader and the
+normal freshness, Hold, newer-command and pilot-override rules. If the companion
+is enrolled against a new identity, review its addresses again. [Manage backup
+addresses](../guides/fleet-ops.md#aircraft-connections)
 
 ## Supervised mission inputs
 
@@ -221,9 +244,9 @@ descriptor variable is not an operator setting.
 Reviewed action, Smart Swarm, Standard/Custom/Hover, Swarm Trajectory and
 QuickScout child inputs now use the same private projection transport, with
 separate role/command data descriptors where needed. Custom CSV and
-position-override entry paths cannot bypass those bindings. Existing legacy/SITL
-construction remains compatible. End-to-end normal service activation and
-mission/SITL acceptance remain in the release work order.
+position-override entry paths use those bindings. Legacy and managed SITL
+construction remain compatible. The local candidate's native mission checks
+have bounded scope and use identified software, selected inputs and aircraft.
 
 ## Managed startup lifecycle
 
@@ -273,13 +296,10 @@ a failed lifespan to its owner after joining. A pending stop is checked before
 construction and between startup phases. Borrowed presence remains owned by
 `CompanionRuntime`.
 
-This covers component lifetime and idle teardown. Active-child custody,
-interrupted-process recovery, atomic idle adoption and consumer readback remain
-separate acceptance work; a stopped listener does not prove a retired mission.
-This is the local integration
-entry; normal service startup is still legacy until remaining executor/assets
-and end-to-end admission checks are complete. Replacing the installed identity
-invalidates the managed owner instead of retargeting it to a peer.
+The managed lifecycle covers idle adoption and reports the native input it is
+serving. Active or uncertain child custody can require stopped maintenance.
+Verified retirement relies on the installation's process boundary and durable
+generation. Replacing the installed identity invalidates the managed owner.
 
 ### Explicit installed process entry
 
@@ -304,12 +324,11 @@ the external mode's `logs` directory after validating that it cannot redirect;
 existing `MDS_LOG_DIR` and `DRONE_LOG_FILE` precedence is preserved. Ordinary
 legacy source invocation still initializes its own logging.
 
-The normal unit and SITL wrapper are deliberately unchanged. This is not the
-public install cutover: external command-history migration, active-child
-custody, idle adoption, converted-store classification and consumer readbacks
-remain in the release work order before default activation. The private
-subprocess fixtures supply explicit external command/log bindings and disable
-clock/hardware work; they do not prove a fresh install or a physical Pi.
+Bootstrap and the normal service renderer select the managed entry for a
+prepared store. The SITL wrapper uses it for host-prepared slots. Those paths
+use external command/log bindings, exact prior-process custody and the installed
+reader receipts. Legacy installations keep their entry until stopped conversion.
+Physical Pi commissioning remains a separate hardware check.
 
 ## Mission asset manifest and cache
 
@@ -377,9 +396,9 @@ owner performs SQLite recovery. A genuinely unmanaged installation keeps its
 legacy behavior. This standalone reader is for separate processes, not a second
 reader connection inside the live cache-owner process.
 
-These are local reader boundaries, not flight qualification or automatic service
-activation. Normal Save/enrollment publication, default managed startup and
-end-to-end mission acceptance remain pending.
+Managed startup and normal receiver publication use these readers. Qualify the
+installed package and each required flight mode for the actual aircraft before
+field use.
 
 ## Generated Swarm Trajectory inputs
 
@@ -419,9 +438,9 @@ retain session as well as digest. Managed parsing closes its verified stream
 and rechecks installed identity before SDK entry. Existing native PX4/global
 execution and pilot/command ownership remain unchanged.
 
-[Stopped workspace migration](../guides/station-recovery.md#recover-generated-trajectory-workspaces).
-These storage/parser boundaries do not establish flight qualification, default
-managed service activation or final migration readiness.
+Use the existing stopped recovery procedure to migrate the workspace. Physical
+launch geometry and the installed trajectory session remain part of field
+qualification. [Stopped workspace migration](../guides/station-recovery.md#recover-generated-trajectory-workspaces)
 
 ## QuickScout command inputs
 
@@ -450,10 +469,10 @@ must match the installed destination. Identifiers remain data in URL components
 and CLI arguments. Machine headers retain their installed owner, redirects are
 disabled, and only 2xx responses count as accepted progress. A progress response
 never establishes execution, pilot release or permission to replay a command.
-These boundaries are local input/reporting acceptance; final managed startup
-and end-to-end mission qualification remain in the release work order.
+The local candidate exercises this command input path separately from field
+qualification.
 
-## Remaining integration
+## Receiver publication and recovery
 
 ### Implemented receiver delivery boundary
 
@@ -472,9 +491,9 @@ No new configuration editor or transport daemon is introduced.
 Normal Save/enrollment publication prepares these assignments through the
 existing station lifecycle worker. Ordinary operators do not call these endpoints
 manually or confirm every save again.
-Responses explicitly report `operational_adoption: false`: delivery is not proof
-that the native cache or running consumer applied it. Stage/select receipts must
-come from the receiver's actual persistent owner in the next integration.
+The delivery response reports `operational_adoption: false`. The companion's
+persistent owner reports selection, and a fresh identity-bound heartbeat reports
+the configuration consumed by the running service.
 
 When API authentication is enabled, the fetch requires the dedicated drone bearer
 observed during that companion's authenticated announcement. Store only its
@@ -482,8 +501,8 @@ non-secret token record ID. A different valid token, a browser session or an
 admin token without the receiver's drone scope does not authorize that fetch.
 A credential known to another UUID, including a retired/replaced aircraft, is
 not treated as dedicated. Existing observations cannot silently change to another
-principal; credential rotation needs an explicit administrative recovery procedure
-before this authenticated workflow can be qualified end to end. With API auth
+principal. Same-board credential rotation uses reviewed administrative recovery
+and a credential issued for that board. With API auth
 disabled, retain the existing trusted-LAN machine route posture; dashboard login
 alone does not require credentials on the companion.
 
@@ -500,28 +519,22 @@ a historical lower-generation grant. Interrupted publication rolls back catalog
 references; an unreferenced complete content object may remain for existing
 retention/backup handling. No automatic GC or command replay is added.
 
-### Still required before release
+### Candidate acceptance and physical commissioning
 
-- Provision the external node store through bootstrap, preserving existing
-  identity/settings and keeping an unassigned companion visible for enrollment.
-- Normal save/enrollment publication is connected. Complete restore/rebind,
-  receipt recovery and credential provisioning/rotation through the dashboard.
-- Connect startup, heartbeat, communicator, native API and scheduled/standalone
-  subprocesses to that same admitted selection. Preserve existing flight-command
-  ownership and live Smart Swarm formation contracts.
-- Connect selected show/trajectory artifacts and their launch-position readers.
-  Format-2 installed-show inputs now supply the pinned fleet launch positions;
-  absent metadata never consults checkout trajectories. Remaining mission sources
-  and end-to-end execution acceptance still require integration.
-- Inventory explicit legacy `mav_sys_id` pins and migrate them through a typed
-  supported owner before adopting existing hardware; arbitrary additional fields
-  are metadata, not transport overrides.
-- Prove receipt lookup, reboot, software-only update, offline reconnect and
-  saved-versus-running Settings through the real enrollment/dashboard flow.
-
-The stock legacy/SITL reader remains unchanged unless an explicit selected context
-is provided. Its continued availability is compatibility for this local stage,
-not evidence that the final Git-independent migration is complete.
+- The local candidate has exercised provisioned startup, unassigned enrollment,
+  managed SITL creation and replacement, offline cached startup, receipt recovery,
+  command custody, installed mission inputs and running status readback. Keep
+  each receipt with the software and input versions it exercised.
+- Use **Recover configuration** in Enrollment for a reviewed rebind or same-board
+  credential rotation. Confirm the companion's running revision after recovery.
+  [Recover a managed configuration](../guides/mds-init-setup.md#recover-a-managed-configuration)
+- Review existing explicit MAVLink system ID pins before commissioning. The
+  typed `mav_sys_id` stays separate from hardware ID and show position. Preserve
+  an intentional pin and verify the actual FC system ID, UART and QGC connection
+  on the board. [Fleet configuration](../guides/config-json-format.md)
+- Qualify the final matched source, dashboard and image on the required clean
+  installations. Verify real aircraft, field connectivity and installed customer
+  mission inputs during physical commissioning.
 
 
 ## Installed command storage (local candidate)
@@ -531,8 +544,8 @@ command admission. Its default is `<root>/<mode>/node/commands`: the existing
 runtime-assignment resolver, durable `node-command-<hw_id>.sqlite3` and trajectory
 progress all share that directory. Children inherit the absolute assignment path
 through the existing `MDS_SWARM_RUNTIME_ASSIGNMENT_PATH`; code updates do not own
-these files. The legacy source entry retains its existing default during this
-transition. Default units/SITL activation remains pending custody qualification.
+these files. Managed units and prepared SITL slots use this binding. The legacy
+source entry retains its existing default until conversion.
 
 Preparation belongs to stopped installation/recovery. Run as the service user
 with the normal installed identity, mode and data-root environment:
@@ -579,9 +592,8 @@ prepared installation remains a reviewed recovery operation.
 
 Old assignment and trajectory JSON are retained as `previous-*` observations.
 Their PIDs, monotonic clocks and active flags never become live authority in a
-new default store. Copying history does not prove a helper is stopped, settle an
-uncertain command or authorize swarm re-entry. Those remain custody/adoption
-acceptance before normal service activation.
+new default store. The installed lifecycle verifies process retirement and
+preserves uncertain command outcomes independently of the copied history.
 
 
 ### Installed native-run ownership
@@ -603,13 +615,10 @@ and drops a slow observation if either snapshot has since changed.
 
 A completed idle teardown that never attempted a controller spawn may retire
 only its exact generation. Partial startup, cancellation during a claim and
-unverified descendant cleanup leave it active. In this local checkpoint, even a
-completed child does not prove that all of its descendants exited. There is no
-timeout, PID-absence inference, automatic reset or manual bypass. Outside
-systemd retirement is described below; container clearance, deliberate
-same-process handoff and default service/SITL activation remain separate release
-acceptance. Do not delete the
-record or command history to make a restart appear clean.
+unverified descendant cleanup leave it active. A completed child can retain
+unresolved descendant custody. Use the installed retirement procedure below
+for the service or container. Keep the custody record and command history
+through any recovery.
 
 ### Recovery after a host reboot (local candidate)
 
@@ -632,8 +641,8 @@ presence. The comparison also requires the same stable manager, installation
 and exact container identity where applicable. Retirement compares the original
 generation and containment atomically before a stop-aware new claim. No new
 operator switch, reset control or data-schema migration is required. Existing
-same-boot stopped maintenance remains unchanged. Default service activation and
-real Pi hardware qualification remain separate acceptance work.
+same-boot stopped maintenance remains available. Real Pi firmware identity and
+physical device behavior require field qualification.
 
 Temporary API SDK startup owns its child until successful handoff. Startup
 failure, timeout and request teardown use the same off-loop terminate/wait/kill
@@ -672,8 +681,8 @@ database, busy installation or unavailable proof fails without clearing it.
 Command receipts and unknown outcomes remain consumed. Successful process
 retirement does not establish a vehicle handoff or authorize swarm re-entry.
 Old records without verified containment require supported recovery, never a
-guess from a missing PID. Normal maintenance restart automation and default
-service/container activation remain qualification work.
+guess from a missing PID. The normal installed maintenance helper uses this
+verification before restarting the converted service.
 
 ### Stopped simulator retirement (local candidate)
 
@@ -703,10 +712,8 @@ read-only host mount outside writable slot data, bound to the engine, full
 container ID, UUID, data mount and expected generation. Only a terminal exited
 private namespace can retire the recorded run under the existing installation
 lock and SQLite comparison. A missing container, changed generation or invalid
-mount cannot clear custody. Command receipts remain consumed. Normal SITL
-Control lifecycle wiring and default activation remain separate acceptance;
-this maintenance command is not an operator reset or a substitute for stopping
-the container.
+mount cannot clear custody. Command receipts remain consumed. SITL Control
+calls this stopped maintenance path for managed slots.
 
 SITL Control single, batch and prune actions share this host lifecycle for
 explicitly prepared slots. Internal `io.mds.sitl.*` labels identify the format,
@@ -717,8 +724,7 @@ a bounded network-disabled worker using that container's pinned image and data
 UID. Restart starts it only after verification; removal is then non-forced and
 retains its slot data. Failed verification leaves the stopped container available
 for recovery. Existing operation reports expose each real stage. Unlabeled
-legacy containers retain their existing lifecycle pending stopped conversion;
-normal shell creation/default managed activation are still qualification work.
+legacy containers retain their existing lifecycle until stopped conversion.
 
 The managed creation owner publishes a host-private setup receipt atomically
 with a genuinely new slot. Only its pending initialization can run stopped
@@ -735,9 +741,10 @@ network, environment and replacement scope. A changed retry cannot silently
 finish the old request.
 An ambiguous outcome never triggers another create or start. The receipt and
 resources remain inspectable. This owner uses standard Docker SDK arguments;
-the canonical shell and SITL Control create path now call this owner through
-`tools/create_sitl_instance.py`. Live normal startup/default activation remain
-unqualified until the matching image, enrollment and spawn inputs pass acceptance.
+the canonical shell and SITL Control create path call this owner through
+`tools/create_sitl_instance.py`. The local image walkthrough exercised managed
+creation, enrollment and native verification. Repeat the affected checks on the
+final matching image.
 
 A confirmed Engine invalid-create rejection with no observed container releases
 only that rejected intent for an explicit corrected retry. Uncertain transport
@@ -800,9 +807,9 @@ the legacy coordinator entry. A valid converted binding renders
 systemd `LoadCredential`, while Raspberry Pi reads its firmware property
 directly. A missing, changed or mode-mismatched binding is an explicit recovery
 error and cannot silently fall back to the legacy entry. The stopped maintenance
-helper verifies exact native custody before starting a converted unit; a failed
-proof never falls through to a blind restart. Installer/update callers still
-need to adopt this shared owner before normal service activation is qualified.
+helper verifies exact native custody before starting a converted unit. Setup and
+installed maintenance use the shared renderer. A failed proof leaves the service
+stopped for review.
 
 When a new verified selection arrives, the installed runtime exposes desired,
 constructed and running state separately. The coordinator may request a handover

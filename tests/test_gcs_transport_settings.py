@@ -78,6 +78,8 @@ async def test_real_lifespan_constructs_services_from_project_and_removal_restor
                  'MDS_GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC': 1.5,
                  'MDS_GCS_COMMAND_SUBMISSION_CONCURRENCY': 4}
     monkeypatch.setattr(app, 'Params', baseline)
+    configure_routing = Mock()
+    monkeypatch.setattr(app, 'configure_node_routing', configure_routing)
     monkeypatch.setattr(app, 'fleet_rpc_service', app.fleet_rpc_service)
     monkeypatch.setattr(app, 'command_submission_coordinator', app.command_submission_coordinator)
     monkeypatch.setattr(app, 'sequential_return_service', getattr(app, 'sequential_return_service', None), raising=False)
@@ -102,6 +104,8 @@ async def test_real_lifespan_constructs_services_from_project_and_removal_restor
     monkeypatch.setattr(ulog_copies, 'get_ulog_copies', lambda: SimpleNamespace(maintain=AsyncMock()))
 
     async with app.lifespan(app.app):
+        configure_routing.assert_called_once_with(app.station_endpoint_policies, app.Params.drone_api_port)
+        assert app.station_endpoint_policies.registry is app.fleet_candidate_registry
         assert app.fleet_rpc_service._routine_limit == 3
         assert app.command_submission_coordinator._routine_limit == 4
         poller = FleetTelemetryPoller(background.params, lambda: [], lambda *_: None)
@@ -114,6 +118,8 @@ async def test_real_lifespan_constructs_services_from_project_and_removal_restor
 
     overrides.clear()
     async with app.lifespan(app.app):
+        assert configure_routing.call_count == 2
+        configure_routing.assert_called_with(app.station_endpoint_policies, app.Params.drone_api_port)
         assert app.fleet_rpc_service._routine_limit == baseline.GCS_FLEET_RPC_CONCURRENCY
         assert not background.settings_restart_required({})
         assert background.gcs_settings == background.gcs_inherited_settings

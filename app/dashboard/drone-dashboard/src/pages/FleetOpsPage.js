@@ -60,7 +60,8 @@ export default function FleetOpsPage(props) {
   return <FleetConsole key={JSON.stringify([props.operatorId, props.runtimeMode])} {...props} search={search} />;
 }
 
-function FleetConsole({ search, operatorId = '', runtimeMode = '', gitStatusOverride, heartbeatOverride, nodeBootStatusOverride }) {
+function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConnections = false, allowCredentialChange = false,
+  gitStatusOverride, heartbeatOverride, nodeBootStatusOverride }) {
   const git = useFetch(gitStatusOverride ? null : GCS_ROUTE_KEYS.gitStatus);
   const heartbeats = useFetch(heartbeatOverride ? null : GCS_ROUTE_KEYS.fleetHeartbeats);
   const boot = useFetch(nodeBootStatusOverride ? null : GCS_ROUTE_KEYS.fleetNodeBootStatus);
@@ -147,9 +148,9 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', gitStatusOver
         <div className="fleet-heading-with-hint">
           <h2>Software sync</h2>
           <InfoHint hoverable placement="bottom" label="About software sync"
-            content="Sync online previews every online aircraft with a known revision. Sync selected uses the checked hardware IDs. Search and filters preserve the update scope." />
+            content="Sync online previews aircraft with a known revision. Review sync shows which aircraft can update. Sync selected uses the checked hardware IDs." />
         </div>
-        <p className="fleet-operation-scope">{targets.length} {selected === null ? 'eligible online' : 'selected'}
+        <p className="fleet-operation-scope">{targets.length} {selected === null ? 'online with known revisions' : 'selected'}
           {unavailableCount > 0 && <span className="fleet-caution"> · {unavailableCount} {selected === null ? 'unconfirmed' : 'unavailable'}</span>}</p>
       </div>
       <div className="fleet-operation-buttons">
@@ -185,7 +186,11 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', gitStatusOver
               Show more · {matching.length - limit}</button>}
           </> : <EmptyState title={waiting ? 'Loading aircraft' : rows.length ? 'No matching aircraft' : 'No aircraft reported'} />}
         </div>
-        {inspectedRow && <AircraftDetail key={inspectedRow.hwId} row={inspectedRow} onClose={() => setInspected(null)} />}
+        {inspectedRow && <AircraftDetail key={inspectedRow.hwId} row={inspectedRow}
+          heartbeat={(heartbeatOverride || heartbeats.data)?.heartbeats?.find(row => String(row.hw_id) === inspectedRow.hwId)}
+          heartbeatError={heartbeats.error} connectionMode={canManageConnections ? runtimeMode : null}
+          operatorId={operatorId} allowCredentialChange={allowCredentialChange} onConnectionsSaved={() => heartbeats.refresh?.()}
+          onClose={() => setInspected(null)} />}
       </div>
     </section>
   </PageShell>;

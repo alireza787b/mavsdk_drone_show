@@ -7,6 +7,7 @@ export const COMMAND_SUBMIT_TIMEOUT_MS = 12000;
 
 export const GCS_ROUTE_KEYS = Object.freeze({
   systemHealth: 'systemHealth',
+  stationRecovery: 'stationRecovery',
   authStatus: 'authStatus',
   authLogin: 'authLogin',
   authLogout: 'authLogout',
@@ -118,6 +119,7 @@ export const GCS_ROUTE_KEYS = Object.freeze({
 
 export const GCS_ROUTES = Object.freeze({
   [GCS_ROUTE_KEYS.systemHealth]: '/api/v1/system/health',
+  [GCS_ROUTE_KEYS.stationRecovery]: '/api/v1/system/recovery',
   [GCS_ROUTE_KEYS.authStatus]: '/api/v1/auth/status',
   [GCS_ROUTE_KEYS.authLogin]: '/api/v1/auth/login',
   [GCS_ROUTE_KEYS.authLogout]: '/api/v1/auth/logout',
@@ -568,6 +570,15 @@ export function saveProjectParameterProfile(id, payload) {
 export function getProjectSettingsPreset(signal, scope) {
   const suffix = scope ? `?scope=${encodeURIComponent(scope)}` : '';
   return fetchGcsResource(`${workspacePath}/settings-preset${suffix}`, { signal, timeout: 8000 });
+}
+
+export function getSettingsUpgrade(scope, signal) {
+  return fetchGcsResource(`${workspacePath}/settings-preset/upgrade-comparison`, { signal, timeout: 8000, params: { scope } });
+}
+
+export function getModeSettingsPreset(mode, scope, signal) {
+  return fetchGcsResource(`${workspacePath}/settings-preset/comparison/${encodeURIComponent(mode)}`,
+    { signal, timeout: 8000, params: { scope } });
 }
 
 export function saveProjectSettingsPreset(payload, signal, scope) {

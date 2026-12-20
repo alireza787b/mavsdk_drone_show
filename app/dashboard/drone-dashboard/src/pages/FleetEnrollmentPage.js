@@ -40,6 +40,11 @@ import {
   normalizeComparableId,
   normalizeDroneConfigData,
 } from '../utilities/missionIdentityUtils';
+import AircraftConnectionsDialog from '../features/fleet-ops/AircraftConnectionsDialog';
+import AircraftRecoveryDialog from '../features/fleet-ops/AircraftRecoveryDialog';
+import AircraftConfigurationStatus, {
+  configurationEvidenceFromHeartbeat,
+} from '../features/fleet-ops/AircraftConfigurationStatus';
 import AddressChoice, { resolveAddressChoice } from '../features/fleet-ops/AddressChoice';
 import {
   ActionIconButton,
@@ -313,12 +318,13 @@ function ActionDialog({
 }
 
 function FleetEnrollmentPage({ runtimeMode }) {
-  const { user } = useAuth();
+  const { user, role, authRequired, apiAuthEnabled } = useAuth();
   const scope = JSON.stringify([buildGcsUrl(GCS_ROUTE_KEYS.fleetCandidates), user?.username || user?.id || 'local']);
-  return <EnrollmentQueue key={scope} scope={scope} runtimeMode={runtimeMode} />;
+  return <EnrollmentQueue key={scope} scope={scope} runtimeMode={runtimeMode} canManageConnections={!authRequired || role === 'admin'}
+    allowCredentialChange={apiAuthEnabled} />;
 }
 
-function EnrollmentQueue({ scope, runtimeMode }) {
+function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCredentialChange }) {
   const decisions = useEnrollmentDecisions(scope);
   const inspector = useRef(null);
   const queue = useRef(null);
@@ -329,6 +335,7 @@ function EnrollmentQueue({ scope, runtimeMode }) {
   const [runtimeFilter, setRuntimeFilter] = useState('current');
   const [selectedCandidateId, setSelectedCandidateId] = useState(null);
   const [dialogMode, setDialogMode] = useState(null);
+  const [aircraftReview, setAircraftReview] = useState(null);
   const [dialogState, setDialogState] = useState({});
   const [dialogError, setDialogError] = useState(null);
   const [mutationNotice, setMutationNotice] = useState(null);
@@ -399,6 +406,28 @@ function EnrollmentQueue({ scope, runtimeMode }) {
   const reviewed = definitionReview?.candidate_id === selectedCandidate?.candidate_id ? definitionReview : null;
   const planned = reviewed?.definition;
   const accepted = selectedCandidate?.registration_state === 'accepted';
+  const canReviewConnections = accepted && canManageConnections && candidateResponse?.decision_replay_supported
+    && selectedCandidate.node_uuid && selectedCandidate.hw_id
+    && (!runtimeMode || selectedCandidate.runtime_mode === runtimeMode);
+  const showingAircraftReview = aircraftReview && canReviewConnections
+    && aircraftReview.candidateId === selectedCandidate.candidate_id && aircraftReview.nodeUuid === selectedCandidate.node_uuid
+    && aircraftReview.hwId === selectedCandidate.hw_id && aircraftReview.runtimeMode === selectedCandidate.runtime_mode;
+  useEffect(() => {
+    if (aircraftReview && !showingAircraftReview) setAircraftReview(null);
+  }, [aircraftReview, showingAircraftReview]);
+  const { data: heartbeatData, error: heartbeatError, refresh: refreshHeartbeats } = useFetch(accepted ? GCS_ROUTE_KEYS.fleetHeartbeats : null);
+  const aircraftHeartbeat = heartbeatData?.heartbeats?.find(row => String(row.hw_id) === String(selectedCandidate?.hw_id));
+  const configurationEvidence = configurationEvidenceFromHeartbeat(aircraftHeartbeat, selectedCandidate);
+  const configurationCurrent = !heartbeatError && aircraftHeartbeat?.presence?.heartbeat_recent === true;
+  function openAircraftReview(kind) {
+    setAircraftReview({ kind, candidateId: selectedCandidate.candidate_id, nodeUuid: selectedCandidate.node_uuid,
+      hwId: selectedCandidate.hw_id, runtimeMode: selectedCandidate.runtime_mode });
+  }
+  function refreshAircraftReview() {
+    refreshFleet?.();
+    refreshHeartbeats?.();
+    setRefreshTick(value => value + 1);
+  }
 
   const matchingConfiguredDrone = useMemo(() => (
     selectedCandidate
@@ -456,7 +485,6 @@ function EnrollmentQueue({ scope, runtimeMode }) {
       setDialogState({
         pos_id: planned?.pos_id || selectedCandidate.reported_pos_id || selectedCandidate.detected_pos_id || '',
         address,
-        mavlink_port: planned?.mavlink_port ?? 14550,
         serial_port: planned?.serial_port || '',
         baudrate: planned?.baudrate ?? 0,
         color: '',
@@ -467,7 +495,6 @@ function EnrollmentQueue({ scope, runtimeMode }) {
       setDialogState({
         target_hw_id: requestedReplaceTarget || '',
         address,
-        mavlink_port: '',
         serial_port: '',
         baudrate: '',
         notes: '',
@@ -478,7 +505,6 @@ function EnrollmentQueue({ scope, runtimeMode }) {
         address,
         addressOnly: accepted,
         previousAddress: matchingConfiguredDrone?.ip,
-        mavlink_port: matchingConfiguredDrone?.mavlink_port ?? '',
         serial_port: matchingConfiguredDrone?.serial_port ?? '',
         baudrate: matchingConfiguredDrone?.baudrate ?? '',
         notes: '',
@@ -653,7 +679,6 @@ function EnrollmentQueue({ scope, runtimeMode }) {
             pos_id: Number(dialogState.pos_id),
             ip: resolved.address,
             ...(endpointReview && { endpoint_review: endpointReview }),
-            mavlink_port: Number(dialogState.mavlink_port),
             serial_port: dialogState.serial_port || '',
             baudrate: Number(dialogState.baudrate || 0),
             color: normalizeOptionalString(dialogState.color),
@@ -668,7 +693,6 @@ function EnrollmentQueue({ scope, runtimeMode }) {
             target_hw_id: Number(dialogState.target_hw_id),
             ip: resolved.address,
             ...(endpointReview && { endpoint_review: endpointReview }),
-            mavlink_port: normalizeOptionalInteger(dialogState.mavlink_port),
             serial_port: normalizeOptionalString(dialogState.serial_port),
             baudrate: normalizeOptionalInteger(dialogState.baudrate),
             notes: normalizeOptionalString(dialogState.notes),
@@ -684,7 +708,6 @@ function EnrollmentQueue({ scope, runtimeMode }) {
           {
             ip: resolved.address,
             ...(endpointReview && { endpoint_review: endpointReview }),
-            mavlink_port: normalizeOptionalInteger(dialogState.mavlink_port),
             serial_port: normalizeOptionalString(dialogState.serial_port),
             baudrate: normalizeOptionalInteger(dialogState.baudrate),
             notes: normalizeOptionalString(dialogState.notes),
@@ -942,6 +965,10 @@ function EnrollmentQueue({ scope, runtimeMode }) {
                   {reviewed?.state === 'missing' && <button type="button" className={hasAddressChange(selectedCandidate) ? 'operator-button' : 'operator-button operator-button--primary'} disabled={busy} onClick={finishLink}>
                     Save aircraft definition
                   </button>}
+                  {canReviewConnections && <button type="button" className="operator-button" disabled={busy}
+                    onClick={() => openAircraftReview('connections')}>
+                    <FaNetworkWired aria-hidden="true" /> Manage addresses
+                  </button>}
                   <Link className="operator-button" to={'/mission-config?drone=' + selectedCandidate.hw_id}>Mission Config</Link>
                 </div> : ACTIVE_STATE_SET.has(selectedCandidate.registration_state) && <>
                 {definitionError && <p role="status">Project definition unavailable. Enrollment can still be saved on this station.</p>}
@@ -967,6 +994,9 @@ function EnrollmentQueue({ scope, runtimeMode }) {
                   </details>
                 </div></>}
               </section>
+              {accepted && (configurationEvidence || canReviewConnections) &&
+                <AircraftConfigurationStatus evidence={configurationEvidence} current={configurationCurrent}
+                  onRecover={canReviewConnections && !busy && !pendingHere ? () => openAircraftReview('recovery') : undefined} />}
               <details className="fleet-enrollment-details">
                 <summary>Identification &amp; network</summary>
                 <div className="fleet-enrollment-inspector__grid">
@@ -1004,6 +1034,13 @@ function EnrollmentQueue({ scope, runtimeMode }) {
         </aside>}
       </div>
 
+      {showingAircraftReview && aircraftReview.kind === 'connections' &&
+        <AircraftConnectionsDialog {...aircraftReview} onClose={() => setAircraftReview(null)} onSaved={refreshAircraftReview} />}
+      {showingAircraftReview && aircraftReview.kind === 'recovery' &&
+        <AircraftRecoveryDialog {...aircraftReview} operatorId={scope} allowCredentialChange={allowCredentialChange}
+          repairEvidence={configurationCurrent ? configurationEvidence : null}
+          onClose={() => setAircraftReview(null)} onSaved={refreshAircraftReview} />}
+
       <ActionDialog
         isOpen={dialogMode === 'accept'}
         title={(planned ? "Link " : "Enroll ") + formatDroneLabel(selectedCandidate?.hw_id)}
@@ -1024,10 +1061,6 @@ function EnrollmentQueue({ scope, runtimeMode }) {
         <details className="fleet-enrollment-details">
           <summary>Connection &amp; notes</summary>
           <div className="fleet-enrollment-form-grid">
-          <label>
-            <span>MAVLink port</span>
-            <input type="number" min="1" value={dialogState.mavlink_port ?? ''} onChange={(event) => updateDialogState('mavlink_port', event.target.value)} />
-          </label>
           <label>
             <span>Serial port</span>
             <input type="text" value={dialogState.serial_port ?? ''} onChange={(event) => updateDialogState('serial_port', event.target.value)} placeholder="/dev/ttyAMA0 or blank for UDP" />
@@ -1081,10 +1114,6 @@ function EnrollmentQueue({ scope, runtimeMode }) {
           <summary>Connection &amp; notes</summary>
           <div className="fleet-enrollment-form-grid">
           <label>
-            <span>MAVLink port override</span>
-            <input type="number" min="1" value={dialogState.mavlink_port ?? ''} onChange={(event) => updateDialogState('mavlink_port', event.target.value)} placeholder="Keep target value" />
-          </label>
-          <label>
             <span>Serial port override</span>
             <input type="text" value={dialogState.serial_port ?? ''} onChange={(event) => updateDialogState('serial_port', event.target.value)} placeholder="Keep target value" />
           </label>
@@ -1121,10 +1150,6 @@ function EnrollmentQueue({ scope, runtimeMode }) {
         {!addressOnly && <details className="fleet-enrollment-details">
           <summary>Connection &amp; notes</summary>
           <div className="fleet-enrollment-form-grid">
-          <label>
-            <span>MAVLink port</span>
-            <input type="number" min="1" value={dialogState.mavlink_port ?? ''} onChange={(event) => updateDialogState('mavlink_port', event.target.value)} />
-          </label>
           <label>
             <span>Serial port</span>
             <input type="text" value={dialogState.serial_port ?? ''} onChange={(event) => updateDialogState('serial_port', event.target.value)} />

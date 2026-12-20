@@ -20,6 +20,7 @@ from api_routes.project_station_snapshot import station_snapshot_router
 from api_routes.project_request_body import read_project_body
 from api_routes.project_workspace import add_workspace_routes
 from api_routes.receiver_settings_preset import add_receiver_settings_routes
+from station_software_update import StationSoftwareUpdates
 from api_routes.project_settings_preset import add_settings_preset_routes
 from src.project_data.workspace import selection_generation
 from src.project_data.contracts import RevisionConflict, identifier
@@ -158,6 +159,10 @@ def create_project_router(deps) -> APIRouter:
     add_settings_preset_routes(
         router, actor=_actor, service=lambda: _service(deps), read_body=_body,
         gcs_settings=lambda: getattr(getattr(deps, "background_services", None), "gcs_settings", {}),
+        paths=lambda: deps._project_service_provider.paths,
+        defaults=lambda: (StationSoftwareUpdates(deps.Params.GCS_COMMAND_STATE_DIR, deps.BASE_DIR).defaults_references()
+                          if getattr(getattr(deps, "Params", None), "GCS_COMMAND_STATE_DIR", None) else (None, None)),
+        mode=deps.project_mode,
         gcs_inherited=lambda: getattr(getattr(deps, "background_services", None), "gcs_inherited_settings", {}),
     )
     add_bundle_transfer_routes(router, actor=_actor, service=lambda **kwargs: _service(deps, **kwargs))

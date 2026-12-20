@@ -18,6 +18,7 @@ from .catalog import _now
 from .contracts import MAX_PAYLOAD_BYTES, MAX_REVISION, RevisionConflict, canonical_bytes
 from .deployments import DeploymentStore
 from .node_cache import FleetPlanProjection, build_projection
+from .endpoint_policies import canonical_endpoint_policies
 from .station_mission_assets import installed_show_selection_digest, snapshot_installed_shows
 from .workspace import selection
 
@@ -70,6 +71,8 @@ class ReceiverConfigurationStore:
         effective = None
         if (pin := assignment.get("effective_configuration_digest")) is not None:
             effective = {"schema_version": value.schema_version, "data": value.payload}
+            if value.endpoint_policies:
+                effective['endpoint_policies'] = [policy.model_dump() for policy in value.endpoint_policies]
             if effective_configuration_digest(effective) != pin:
                 raise ValueError("Receiver projection differs from its pinned effective configuration")
             self._receiver_row(target, effective)
@@ -92,7 +95,7 @@ class ReceiverConfigurationStore:
             incarnation=str(uuid5(NAMESPACE_URL, "mds-enrollment:" + target.candidate_id)),
             revision=assignment["generation"], payload=configuration["data"],
             schema_version=configuration["schema_version"], source_catalog_digest=record["digest"],
-            mission_assets=mission_assets)
+            mission_assets=mission_assets, endpoint_policies=configuration.get('endpoint_policies'))
 
     @staticmethod
     def _receiver_row(target, configuration):
@@ -110,11 +113,16 @@ class ReceiverConfigurationStore:
         return self._receiver_row(target, configuration)
 
     def _validate_effective_configuration(self, configuration):
-        if not isinstance(configuration, dict) or set(configuration) != {"schema_version", "data"}:
+        if (not isinstance(configuration, dict) or not {"schema_version", "data"} <= configuration.keys()
+                or configuration.keys() - {"schema_version", "data", "endpoint_policies"}):
             raise ValueError("Effective configuration requires schema_version and data")
         version = configuration["schema_version"]
         data = self.service.validate_resource_payload("fleet-plan", configuration["data"], version)
-        return {"schema_version": version, "data": data}
+        result = {"schema_version": version, "data": data}
+        policies = canonical_endpoint_policies(configuration.get('endpoint_policies'), data['fleet'])
+        if policies:
+            result['endpoint_policies'] = policies
+        return result
 
     @contextmanager
     def _current_effective_configuration(self, expected, recheck):

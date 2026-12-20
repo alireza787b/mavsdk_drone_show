@@ -16,7 +16,6 @@ const presentationFields = [
 ];
 const networkFields = [
   ['ip', 'Aircraft address', 254],
-  ['mavlink_port', 'MAVLink port', null, 'numeric'],
 ];
 const customSerialPort = ':custom';
 
@@ -82,7 +81,7 @@ export default function ProjectAircraftRow({
   const id = useId();
   const slot = fields.get('pos_id') ?? row.pos_id;
   const callsign = fields.get('callsign') ?? row.callsign;
-  function fieldInput([field, label, length, inputMode]) {
+  function fieldInput([field, label, length, inputMode, placeholder]) {
     const inputId = `${id}-${field}`;
     const errorId = `${inputId}-error`;
     const error = errors?.get(field);
@@ -94,6 +93,7 @@ export default function ProjectAircraftRow({
           disabled={disabled}
           maxLength={length ?? undefined}
           inputMode={inputMode}
+          placeholder={placeholder}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? errorId : undefined}
           value={fields.get(field) ?? row[field] ?? ''}
@@ -163,6 +163,7 @@ export default function ProjectAircraftRow({
                   onChange={value => onEdit('serial_port', value)}
                 />
                 {fieldInput(['baudrate', 'Baud rate', null, 'numeric'])}
+                {fieldInput(['mav_sys_id', 'PX4 system ID', 3, 'numeric', 'Auto'])}
               </div>
               <LegacyGcsAddress aircraft={row} />
             </fieldset>

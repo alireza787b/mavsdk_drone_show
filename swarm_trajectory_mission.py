@@ -152,7 +152,7 @@ from mds_logging.cli import add_log_arguments, apply_log_args
 
 Drone = namedtuple(
     "Drone",
-    "hw_id pos_id initial_x initial_y ip mavlink_port",
+    "hw_id pos_id initial_x initial_y ip",
 )
 
 # ----------------------------- #
@@ -221,7 +221,6 @@ def read_config(filename: str) -> Drone:
                 if hw_id == HW_ID:
                     pos_id = int(entry["pos_id"])
                     ip = entry["ip"]
-                    mavlink_port = int(entry["mavlink_port"])
 
                     # Get position from trajectory CSV (single source of truth)
                     base_dir = 'shapes_sitl' if Params.sim_mode else 'shapes'
@@ -255,7 +254,6 @@ def read_config(filename: str) -> Drone:
                         initial_x,
                         initial_y,
                         ip,
-                        mavlink_port,
                     )
                     logger.info(f"Drone configuration found: {drone}")
                     return drone

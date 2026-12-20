@@ -11,8 +11,8 @@ import SettingsReview from './SettingsReview';
 const profileVersion = { node: 1, gcs: 2 };
 const preferenceLabel = { node: 'Aircraft preferences', gcs: 'Ground station preferences' };
 
-function profileFor(scope, entries) {
-  return { kind: 'mds-env-profile', version: profileVersion[scope], scope, entries };
+function profileFor(scope, entries, reference) {
+  return { kind: 'mds-env-profile', version: profileVersion[scope], scope, entries, ...(reference && {defaults_reference: reference}) };
 }
 
 export function validateSnapshot(data, scope) {
@@ -27,7 +27,8 @@ export function validateSnapshot(data, scope) {
         entry.allowed_values.every(value => typeof value === 'string') &&
         (entry.inherited_value == null || normalizeSettingValue(entry, entry.inherited_value) !== null)) ||
       !Object.entries(profile.entries).every(([key, value]) => data.settings.some(entry =>
-        entry.name === key && typeof value === 'string' && normalizeSettingValue(entry, value) !== null))) {
+        entry.name === key && typeof value === 'string' && normalizeSettingValue(entry, value) !== null) ||
+        (profile.defaults_reference?.fields?.[key] && typeof value === 'string'))) {
     throw new Error('Invalid project preset response');
   }
   return data;
@@ -135,8 +136,9 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
   const dirty = changes.length > 0;
   const savedRestartPending = scope === 'gcs' && snapshot?.project_id && snapshot.settings.some(entry =>
     restartPending(snapshot, entry, snapshot.profile.entries[entry.name]));
-  const startReview = (rows, skipped = 0) => {
-    if (!rows.length) {
+  const startReview = (rows, skipped = 0, defaultsReference = null, retireKeys = []) => {
+    const referenceChanged = defaultsReference && JSON.stringify(defaultsReference) !== JSON.stringify(snapshot.profile.defaults_reference);
+    if (!rows.length && !referenceChanged && !retireKeys.length) {
       setNotice({ tone: 'info', title: 'No preset changes', detail: skipped ? skipMessage(skipped) : 'The profile matches the saved preset.' });
       return;
     }
@@ -146,7 +148,7 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
       return;
     }
     setNotice(null);
-    setReview({ baseline: snapshot, changes: rows, skipped, projectId: snapshot.project_id,
+    setReview({ baseline: snapshot, changes: rows, skipped, defaultsReference, referenceChanged, retireKeys, projectId: snapshot.project_id,
       projectName: snapshot.project_name, projectScope: scope });
   };
 
@@ -154,6 +156,7 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || !snapshot?.project_id || busy || dirty || review) return;
+    if (file.size > 1024 * 1024) { setNotice({tone: 'danger', title: 'Choose a profile up to 1 MiB'}); return; }
     const signal = begin();
     setBusy(true);
     const reader = new FileReader();
@@ -175,7 +178,7 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
           if (value === null) throw new Error(`Choose a supported value for ${setting.title}.`);
           proposed[name] = value;
         }
-        startReview(changesFrom(snapshot, proposed), skipped);
+        startReview(changesFrom(snapshot, proposed), skipped, JSON.parse(reader.result).defaults_reference);
       } catch (error) {
         setNotice({ tone: 'danger', title: 'Profile import rejected', detail: error.message });
       } finally {
@@ -192,16 +195,18 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
   };
 
   const confirm = async (updates) => {
-    if (!review || busy || !Object.keys(updates).length) return;
+    if (!review || busy || (!Object.keys(updates).length && !review.referenceChanged && !review.retireKeys?.length)) return;
     const baseline = review.baseline;
     const entries = applyCheckedChanges(baseline, updates);
-    const profile = profileFor(scope, entries);
+    const known = new Set(baseline.settings.map(field => field.name));
+    const writable = Object.fromEntries(Object.entries(entries).filter(([key]) => known.has(key)));
+    const profile = profileFor(scope, writable, review.defaultsReference || baseline.profile.defaults_reference);
     const signal = begin();
     setBusy(true);
     try {
       const response = await saveProjectSettingsPreset({
         project_id: baseline.project_id, expected_generation: baseline.workspace_generation,
-        expected_revision: baseline.revision, profile,
+        expected_revision: baseline.revision, ...(review.retireKeys?.length && { retire_unverified: review.retireKeys }), profile,
       }, signal, scope);
       if (signal.aborted) return;
       const saved = validateSnapshot(response?.data, scope);
@@ -233,7 +238,7 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
   };
 
   const exportFile = () => {
-    downloadJson(`mds-project-${scope === 'gcs' ? 'ground-station' : 'aircraft'}-settings.json`, profileFor(scope, snapshot.profile.entries));
+    downloadJson(`mds-project-${scope === 'gcs' ? 'ground-station' : 'aircraft'}-settings.json`, snapshot.profile);
     setNotice({ tone: 'success', title: 'Project preset exported', detail: snapshot.project_name || snapshot.project_id });
   };
 
@@ -244,8 +249,8 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
         {snapshot?.project_id && <span className="environments-page__preset-name" title={snapshot.project_id}>{snapshot.project_name || snapshot.project_id}</span>}
         <div className="environments-page__actions" role="group" aria-label="Project preset actions">
           <ActionIconButton label="Refresh project preset" title="Refresh project preset" icon={<FaSyncAlt />} onClick={() => reload()} disabled={busy || dirty || !!review} />
-          <ActionIconButton label="Import project preset" icon={<FaUpload />} onClick={() => importInput.current?.click()} disabled={!snapshot?.project_id || busy || dirty || !!review}>Import</ActionIconButton>
-          <ActionIconButton label="Export saved project preset" icon={<FaDownload />} onClick={exportFile} disabled={!snapshot?.project_id || busy || dirty || !!review}>Export</ActionIconButton>
+          <ActionIconButton label="Import project preset" icon={<FaUpload />} onClick={() => importInput.current?.click()} disabled={!snapshot?.project_id || busy || dirty || !!review || !!snapshot.unverified_keys?.length}>Import</ActionIconButton>
+          <ActionIconButton label="Export saved project preset" icon={<FaDownload />} onClick={exportFile} disabled={!snapshot?.project_id || busy || dirty || !!review || !!snapshot.unverified_keys?.length}>Export</ActionIconButton>
         </div>
       </header>
       <div className="environments-page__scope-tabs" role="group" aria-label="Project preset scope">
@@ -286,7 +291,7 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
               <h3>{groupLabel(entries[0])}</h3>
               {entries.map(entry => (
                 <div className="environments-page__preset-field" key={entry.name}>
-                  <SettingField entry={entry} value={draft[entry.name] ?? null} inherit disabled={busy}
+                  <SettingField entry={entry} value={draft[entry.name] ?? null} inherit disabled={busy || !!snapshot.unverified_keys?.length}
                     onChange={value => {
                       setDraft(previous => {
                         const next = { ...previous };
@@ -307,6 +312,12 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
           </div>}
         </form>
       )}
+      {snapshot && Object.keys(snapshot.profile.entries).some(key => !snapshot.settings.some(field => field.name === key)) &&
+        <details><summary>Retained inactive settings</summary><ul>{Object.keys(snapshot.profile.entries).filter(key =>
+          !snapshot.settings.some(field => field.name === key)).map(key => <li key={key}>{key}</li>)}</ul></details>}
+      {snapshot?.unverified_keys?.length > 0 && <p role="status">Unverified historical settings · {snapshot.unverified_keys.join(', ')}.
+        Values are withheld. The previous revision is retained. <button type="button" className="operator-button" disabled={busy || dirty || !!review}
+          onClick={() => startReview([], 0, null, snapshot.unverified_keys)}>Review retirement</button></p>}
       {review && <SettingsReview plan={review} busy={busy} onConfirm={confirm} onClose={() => setReview(null)} />}
     </section>
   );

@@ -31,7 +31,10 @@ import httpx
 from swarm_height_advisory import update_observed_rtk_fix
 from telemetry_observation_order import preserve_observation_order
 from fleet_git_poll import poll_git_reports
-from fleet_telemetry import FleetTelemetryPoller
+from fleet_telemetry import FleetTelemetryPoller, index_telemetry_targets
+from fleet_telemetry_snapshot import telemetry_connection_matches
+from endpoint_policy_source import StationEndpointPolicies
+from node_http import NodeHttpClient, configure_node_routing
 from typing import Optional, List, Dict, Any
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -140,6 +143,7 @@ from project_context import ProjectServiceProvider
 from api_routes.core import create_core_router
 from api_routes.git_status import create_git_router
 from api_routes.management import create_management_router
+from api_routes.station_recovery import create_station_recovery_router
 from api_routes.origin import create_origin_router
 from api_routes.px4_params import create_px4_params_router
 from api_routes.show_management import create_show_management_router
@@ -241,6 +245,7 @@ class BackgroundServices:
         self.command_timeout_task: Optional[asyncio.Task] = None
         self.running = False
         self.drones = []
+        self._telemetry_targets = {}
         self.configure_runtime(resolve_gcs_settings(_installation_params, {}))
 
     def configure_runtime(self, snapshot) -> None:
@@ -304,16 +309,22 @@ class BackgroundServices:
         removed_ids = previous_ids - next_ids
 
         self.drones = normalized
+        self._telemetry_targets = index_telemetry_targets(normalized)
 
+        policies = station_endpoint_policies.snapshot()
         with telemetry_lock:
             for drone in normalized:
                 hw_id = str(drone["hw_id"])
+                ip = drone["ip"]
+                policy = policies.get(hw_id)
+                if policy is not None and policy.primary_ip != ip:
+                    policy = None
                 telemetry_data_all_drones[hw_id] = _build_background_unavailable_record(
                     hw_id=hw_id,
                     pos_id=drone.get("pos_id", 0),
-                    ip=drone["ip"],
+                    ip=ip,
                     error_message="Waiting for drone telemetry.",
-                    existing=telemetry_data_all_drones.get(hw_id),
+                    existing=_telemetry_history(telemetry_data_all_drones.get(hw_id) or {}, ip, policy),
                 )
 
             for hw_id in list(telemetry_data_all_drones.keys()):
@@ -418,28 +429,37 @@ class BackgroundServices:
         """Monitor peers independently; preserve native freshness and bounded I/O."""
         def publish(drone, data, error):
             hw_id, ip = str(drone['hw_id']), drone['ip']
+            policy = station_endpoint_policies.get(hw_id, ip)
+            receipt = (data or {}).get('connection')
+            # The poller's revision can be replaced by a station transaction
+            # after it accepted a sample and before this callback runs.
+            if data is not None and not telemetry_connection_matches(receipt, policy):
+                return
             with telemetry_lock:
-                existing = telemetry_data_all_drones.get(hw_id) or {}
-                previous_endpoint = existing.get('_observation_endpoint', existing.get('ip'))
-                telemetry_data_all_drones[hw_id] = (
-                    _build_background_telemetry_record(hw_id, ip, data) if data is not None
-                    else _build_background_unavailable_record(
-                        hw_id=hw_id, pos_id=drone.get('pos_id', 0), ip=ip,
-                        error_message=error, existing=existing,
-                    )
-                )
-                if data is None and existing.get('ip') == ip:
-                    telemetry_data_all_drones[hw_id]['_px4_preflight_cache'] = existing.get('_px4_preflight_cache', {})
-                telemetry_data_all_drones[hw_id]['_observation_endpoint'] = ip if data is not None else previous_endpoint
+                existing = _telemetry_history(telemetry_data_all_drones.get(hw_id) or {}, ip, policy)
                 now_ms = time.time_ns() // 1_000_000
-                if data is not None:
-                    record = telemetry_data_all_drones[hw_id]
-                    preserve_observation_order(record, existing, now_ms)
+                if data is None:
+                    record = _build_background_unavailable_record(hw_id, drone.get('pos_id', 0), ip,
+                                                                  error, existing=existing)
+                else:
+                    record = _build_background_telemetry_record(hw_id, ip, data)
+                    address = receipt['address'] if receipt else ip
+                    record['_observation_endpoint'] = address
+                    if receipt:
+                        record['ip'] = ip
+                    if existing:
+                        # The address is diagnostic. Samples from a verified pair
+                        # share one source even when the path changes.
+                        previous = {**existing, '_observation_endpoint': address}
+                        preserve_observation_order(record, previous, now_ms)
                     _ensure_position_quality_fields(record, now_ms)
-                    _ensure_altitude_policy_fields(record, now_ms, existing if previous_endpoint == ip else None)
-                update_observed_rtk_fix(telemetry_data_all_drones[hw_id], existing, now_ms)
+                    _ensure_altitude_policy_fields(record, now_ms, existing)
+                update_observed_rtk_fix(record, existing, now_ms)
+                telemetry_data_all_drones[hw_id] = record
         while self.running:
-            poller = FleetTelemetryPoller(self.params, lambda: list(self.drones), publish)
+            poller = FleetTelemetryPoller(self.params, lambda: self._telemetry_targets, publish,
+                                          policy_lookup=station_endpoint_policies.get,
+                                          policy_snapshot=station_endpoint_policies.snapshot)
             try:
                 await poller.run()
             except asyncio.CancelledError:
@@ -452,6 +472,7 @@ class BackgroundServices:
         """Poll on a dedicated maintenance pool, separate from telemetry and command traffic."""
         concurrency = min(8, max(1, self.params.GCS_FLEET_RPC_CONCURRENCY))
         async with httpx.AsyncClient(limits=httpx.Limits(max_connections=concurrency), trust_env=False) as client:
+            node_client = NodeHttpClient(client)
             while self.running:
                 targets = self.drones
 
@@ -464,7 +485,7 @@ class BackgroundServices:
                             git_status_data_all_drones[hw_id] = report
 
                 try:
-                    await poll_git_reports(client, targets, port=self.params.drone_api_port,
+                    await poll_git_reports(node_client, targets, port=self.params.drone_api_port,
                                            timeout=self.params.GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC,
                                            concurrency=concurrency, publish=publish)
                 except Exception as exc:
@@ -493,6 +514,7 @@ class BackgroundServices:
 # Global background services instance
 background_services = BackgroundServices()
 fleet_candidate_registry = get_fleet_candidate_registry(station_store=active_station_store())
+station_endpoint_policies = StationEndpointPolicies(fleet_candidate_registry)
 
 
 def _normalize_heartbeat_first_seen(value: Any) -> Optional[int]:
@@ -532,9 +554,10 @@ def _normalize_update_time_ms(value: Any) -> Optional[int]:
     return int(numeric_value)
 
 
-def observe_fleet_candidate_heartbeat(heartbeat: dict[str, Any]):
+def observe_fleet_candidate_heartbeat(heartbeat: dict[str, Any], *, machine_token_id=None, process_boot_id=None):
     """Update the durable fleet-candidate registry from a live heartbeat."""
-    return fleet_candidate_registry.observe_heartbeat(heartbeat, load_config=load_config)
+    return fleet_candidate_registry.observe_heartbeat(heartbeat, load_config=load_config,
+        machine_token_id=machine_token_id, process_boot_id=process_boot_id)
 
 
 def list_fleet_candidates(*, include_inactive: bool = False, runtime_mode: str | None = None):
@@ -560,10 +583,11 @@ def announce_fleet_candidate(payload: FleetCandidateAnnounceRequest, *, machine_
     return fleet_candidate_registry.announce_candidate(payload, load_config=load_config)
 
 
-def submit_fleet_decision(candidate_id, payload):
+def submit_fleet_decision(candidate_id, payload, *, reviewed_project_scope=None):
     return fleet_candidate_registry.submit_decision(
         candidate_id, payload, load_config=load_config, save_config=save_config,
         validate_and_process_config=validate_and_process_config,
+        reviewed_project_scope=reviewed_project_scope,
     )
 
 
@@ -578,7 +602,7 @@ def accept_fleet_candidate(candidate_id: str, payload: FleetCandidateAcceptReque
     )
 
 
-def replace_fleet_candidate(candidate_id: str, payload: FleetCandidateReplaceRequest):
+def replace_fleet_candidate(candidate_id: str, payload: FleetCandidateReplaceRequest, *, reviewed_project_scope=None):
     """Replace an existing configured fleet member with a pending candidate."""
     return fleet_candidate_registry.replace_candidate(
         candidate_id,
@@ -588,6 +612,7 @@ def replace_fleet_candidate(candidate_id: str, payload: FleetCandidateReplaceReq
         load_swarm=load_swarm,
         save_swarm=save_swarm,
         validate_and_process_config=validate_and_process_config,
+        reviewed_project_scope=reviewed_project_scope,
     )
 
 
@@ -737,6 +762,13 @@ def _ensure_altitude_policy_fields(record: Dict[str, Any], now_ms: int, previous
     return record
 
 
+def _telemetry_history(existing, primary_ip, policy):
+    endpoint = existing.get('ip') if existing.get('connection') else existing.get('_observation_endpoint', existing.get('ip'))
+    if endpoint != primary_ip or not telemetry_connection_matches(existing.get('connection'), policy):
+        return {}
+    return existing
+
+
 def _build_background_unavailable_record(
     hw_id: Any,
     pos_id: Any,
@@ -819,6 +851,9 @@ def _build_background_unavailable_record(
         "telemetry_last_update_age_ms": None,
         "telemetry_stale_threshold_ms": stale_threshold_ms,
     }
+    for key in ('connection', '_observation_endpoint', '_px4_preflight_cache'):
+        if key in existing:
+            record[key] = existing[key]
 
     update_time_ms = _normalize_update_time_ms(record.get("update_time"))
     if update_time_ms is not None:
@@ -928,6 +963,7 @@ async def lifespan(app: FastAPI):
         warn=lambda message: log_system_warning(message, "startup"),
     )
     Params = gcs_runtime_settings.params
+    configure_node_routing(station_endpoint_policies, Params.drone_api_port)
     background_services.configure_runtime(gcs_runtime_settings)
 
     # Services are lifespan-owned.  Reconstructing them here is what makes a
@@ -985,7 +1021,9 @@ async def lifespan(app: FastAPI):
     await configuration_publication.start()
     try:
         try:
-            StationSoftwareUpdates(Params.GCS_COMMAND_STATE_DIR, BASE_DIR).observe_startup(running_gcs_software)
+            updates = StationSoftwareUpdates(Params.GCS_COMMAND_STATE_DIR, BASE_DIR)
+            updates.observe_startup(running_gcs_software)
+            updates.record_verified_defaults(running_gcs_software)
         except (OSError, sqlite3.Error, ValueError) as exc:
             log_system_warning(f"Station software update receipt unavailable: {exc}", "startup")
         yield
@@ -1068,6 +1106,7 @@ app.include_router(create_receiver_configuration_router(sys.modules[__name__]), 
 app.include_router(create_fleet_sidecars_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_git_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_management_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
+app.include_router(create_station_recovery_router(), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_origin_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_px4_params_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_show_management_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
@@ -1232,10 +1271,11 @@ async def _verify_sync_targets(
             await on_verified(batch)
 
     async with httpx.AsyncClient(limits=httpx.Limits(max_connections=concurrency), trust_env=False) as client:
+        node_client = NodeHttpClient(client)
         while pending and (remaining := deadline - time.monotonic()) > 0:
             # Coalesce per-aircraft observations into a few receipt writes, even on a large fleet.
             poll = asyncio.create_task(asyncio.wait_for(poll_git_reports(
-                client, list(pending.values()), port=Params.drone_api_port, timeout=Params.GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC,
+                node_client, list(pending.values()), port=Params.drone_api_port, timeout=Params.GCS_GIT_STATUS_REQUEST_TIMEOUT_SEC,
                 concurrency=concurrency, publish=observe,
             ), timeout=remaining))
             try:

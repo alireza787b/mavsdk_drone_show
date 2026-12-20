@@ -17,8 +17,12 @@ from functions.file_utils import load_json, save_json
 from mds_logging import get_logger
 from presence import resolve_presence_thresholds
 from pydantic import ValidationError
-from src.enrollment_endpoints import EndpointReport, EndpointReview
+from src.endpoint_probe import IdentityProbe
+from src.enrollment_endpoints import (
+    ConnectionProbeResult, ConnectionReview, ControlPolicy, EndpointReport, EndpointReview,
+)
 from src.network_address import address_conflict_owner, host_address
+from src.project_data.contracts import content_digest
 from src.project_data.runtime_paths import EVENTS, REGISTRY, resolve_gcs_runtime_dir
 from schemas import (
     FleetCandidateAcceptRequest,
@@ -40,6 +44,7 @@ _RESOLVED_STATES = {
     FleetCandidateState.SUPERSEDED.value,
 }
 _LIVE_ENDPOINT_FIELDS = {"endpoint_report", "endpoint_conflicts"}
+_CONNECTION_CLAIM_FIELDS = ("node_uuid", "hw_id", "runtime_mode", "registration_state", "first_seen")
 
 
 def get_fleet_candidate_registry(*, station_store=None) -> "FleetCandidateRegistry":
@@ -190,7 +195,10 @@ class FleetCandidateRegistry:
         self._delivery_pending = station_store is not None
         self._lock = threading.RLock()
         self._candidates: dict[str, dict[str, Any]] = {}
-        self._endpoint_reports: dict[str, tuple[EndpointReport, int]] = {}
+        self._endpoint_reports: dict[str, tuple[EndpointReport, int, str | None, str | None]] = {}
+        self._connection_claim_epoch = 0
+        self._claim_clock_ms = _now_ms()
+        self._next_claim_change_ms = None
         if not self.state_path.exists():
             if managed_state or (station_store is not None and
                                  (self.events_path.exists() or station_store.has_decision_history())):
@@ -242,7 +250,14 @@ class FleetCandidateRegistry:
         return payload.get("updated_at") if isinstance(payload, dict) else None
 
     def _store_candidate_locked(self, record: FleetCandidateRecord) -> None:
-        self._candidates[record.candidate_id] = record.model_dump(mode="json", exclude=_LIVE_ENDPOINT_FIELDS)
+        self._put_candidate_locked(record.model_dump(mode="json", exclude=_LIVE_ENDPOINT_FIELDS))
+
+    def _put_candidate_locked(self, record):
+        key = record["candidate_id"]
+        previous = self._candidates.get(key)
+        if previous is None or any(previous.get(k) != record.get(k) for k in _CONNECTION_CLAIM_FIELDS):
+            self._connection_claim_epoch += 1
+        self._candidates[key] = record
 
     def _persist_state_locked(self) -> None:
         ordered = [self._candidates[key] for key in sorted(self._candidates)]
@@ -318,7 +333,8 @@ class FleetCandidateRegistry:
         for before, after in changes:
             if self._candidates.get(after["candidate_id"]) not in (before, after):
                 raise FleetCandidateConflictError("Fleet candidate changed before enrollment history was saved")
-        self._candidates.update((after["candidate_id"], after) for _, after in changes)
+        for _, after in changes:
+            self._put_candidate_locked(after)
         self._persist_state_locked()
 
     @staticmethod
@@ -343,8 +359,43 @@ class FleetCandidateRegistry:
             return {"request_id": request_id, "candidate_id": candidate_id, "action": receipt["operation"],
                     "warnings": receipt["warnings"]}
 
+    def recover_configuration_scope(self, candidate_id, request, *, reviewed, review_scope, load_config,
+                                    validate_principal, actor):
+        """Commit explicit scope/principal recovery without changing the saved fleet row."""
+        with self._reconciled():
+            previous = self._decision_subject_locked(candidate_id)
+            store = self._station_store
+            with store.transaction():
+                receipt_id = f"decision:{request.request_id}"
+                receipt = store.read_receipt(receipt_id)
+                if receipt is not None:
+                    if (receipt.get("configuration_review"), receipt["candidate_id"], receipt["request"]) != (
+                            reviewed, candidate_id, request.model_dump(mode="json")):
+                        raise FleetCandidateConflictError("Request ID already belongs to another enrollment decision")
+                    candidate = FleetCandidateRecord.model_validate(receipt["event"]["payload"])
+                    if candidate.machine_token_id != previous.get("machine_token_id"):
+                        raise FleetCandidateConflictError("This receiver credential has changed. Review it again.")
+                    return candidate, receipt["event"]["project_scope"]
+                with self.enrolled_receiver(previous["hw_id"], runtime_mode=store.mode, load_config=load_config) as (candidate, _):
+                    if candidate.candidate_id != candidate_id:
+                        raise FleetCandidateConflictError("Review the current enrolled aircraft.")
+                    scope = review_scope(candidate)
+                    next_principal = request.machine_token_id
+                    if next_principal is not None:
+                        validate_principal(next_principal)
+                        if any(record.get("machine_token_id") == next_principal
+                               and record["candidate_id"] != candidate_id
+                               for record in self._candidates.values()):
+                            raise FleetCandidateConflictError("This credential already belongs to another enrollment.")
+                        candidate = candidate.model_copy(update={"machine_token_id": next_principal})
+                    self._stage_decision_locked(receipt_id, "candidate.recovered", previous, candidate, request, [],
+                                                candidate_id=candidate_id, operation="recover", configuration_review=reviewed,
+                                                event_details={"project_scope": scope, "reviewed_by": actor})
+            self._deliver_receipts_locked()
+            return candidate, scope
+
     def submit_decision(self, candidate_id: str, request: FleetCandidateAcceptRequest | FleetCandidateRecoverRequest,
-                        *, load_config, save_config, validate_and_process_config):
+                        *, load_config, save_config, validate_and_process_config, reviewed_project_scope=None):
         accepting = isinstance(request, FleetCandidateAcceptRequest)
         action, event_type = ("accept", "candidate.accepted") if accepting else ("recover", "candidate.recovered")
         plan = self._plan_accept_locked if accepting else self._plan_recover_locked
@@ -376,6 +427,10 @@ class FleetCandidateRegistry:
                 if displaced and not candidate.node_uuid:
                     raise FleetCandidateConflictError("Recovery of an enrolled receiver requires a companion UUID.")
                 affected = {"superseded_candidate_ids": [old["candidate_id"] for old in displaced]} if displaced else {}
+                if store is not None and reviewed_project_scope is not None:
+                    scope = reviewed_project_scope(FleetCandidateRecord.model_validate(previous))
+                    if scope is not None:
+                        affected["project_scope"] = scope
                 if store is None:
                     save_config(fleet)
                     self._project_decision_locked(previous, candidate, displaced)
@@ -450,16 +505,51 @@ class FleetCandidateRegistry:
                 return key
         return None
 
+    @staticmethod
+    def _report_window(report, received_at, live_ms):
+        # Both the station's receipt and the source timestamp must be fresh.
+        return max(received_at, report.observed_at_ms - live_ms), min(received_at, report.observed_at_ms) + live_ms
+
+    def _advance_claim_clock_locked(self, now_ms):
+        previous, self._claim_clock_ms = self._claim_clock_ms, now_ms
+        if now_ms >= previous and (self._next_claim_change_ms is None or now_ms < self._next_claim_change_ms):
+            return
+        live_ms = resolve_presence_thresholds().live_sec * 1000
+        self._next_claim_change_ms = None
+        for report, received_at, _, _ in self._endpoint_reports.values():
+            start, end = self._report_window(report, received_at, live_ms)
+            if (start <= previous <= end) != (start <= now_ms <= end):
+                self._connection_claim_epoch += 1
+            boundary = start if now_ms < start else int(end) + 1
+            if boundary > now_ms:
+                self._schedule_claim_check(boundary)
+
+    def _schedule_claim_check(self, boundary):
+        if self._next_claim_change_ms is None or boundary < self._next_claim_change_ms:
+            self._next_claim_change_ms = boundary
+
+    def _remember_endpoint_report_locked(self, record, report, now_ms, principal, process_boot_id):
+        self._advance_claim_clock_locked(now_ms)
+        live_ms = resolve_presence_thresholds().live_sec * 1000
+        previous = self._current_endpoint_report_locked(record, now_ms, live_ms)
+        if previous is None or {a.ip for a in previous.addresses} != {a.ip for a in report.addresses}:
+            self._connection_claim_epoch += 1
+        self._endpoint_reports[record["candidate_id"]] = (report, now_ms, principal, process_boot_id)
+        _, end = self._report_window(report, now_ms, live_ms)
+        self._schedule_claim_check(int(end) + 1)
+
+    def connection_claim_epoch(self):
+        with self._lock:
+            self._advance_claim_clock_locked(_now_ms())
+            return self._connection_claim_epoch
+
     def _current_endpoint_report_locked(self, record, now_ms, live_ms):
         observation = self._endpoint_reports.get(record["candidate_id"])
         if observation is None:
             return None
-        report, received_at = observation
-        if (
-            0 <= now_ms - received_at <= live_ms
-            and abs(now_ms - report.observed_at_ms) <= live_ms
-            and _endpoint_identity_matches(report, record)
-        ):
+        report, received_at, _, _ = observation
+        start, end = self._report_window(report, received_at, live_ms)
+        if start <= now_ms <= end and _endpoint_identity_matches(report, record):
             return report
         return None
 
@@ -681,15 +771,213 @@ class FleetCandidateRegistry:
             if (candidate.get("registration_state") != FleetCandidateState.ACCEPTED or not node_uuid
                     or sum(r.get("node_uuid") == node_uuid for r in claims) != 1):
                 raise FleetCandidateConflictError("A unique enrolled receiver identity is required.")
-            if require_unique_machine_principal:
-                principal = candidate.get("machine_token_id")
-                # Retired hardware and other modes can still possess a shared token.
-                if not principal or any(
-                    record.get("machine_token_id") == principal and record.get("node_uuid") != node_uuid
-                    for record in self._candidates.values()
-                ):
-                    raise FleetCandidateConflictError("Announce this aircraft with its own drone API token before reviewing delivery.")
+            if require_unique_machine_principal and not self._unique_machine_principal_locked(candidate):
+                raise FleetCandidateConflictError("Announce this aircraft with its own drone API token before reviewing delivery.")
             yield FleetCandidateRecord.model_validate(candidate), configured[0]
+
+    def _unique_machine_principal_locked(self, candidate):
+        principal = candidate.get("machine_token_id")
+        # Retired hardware and other modes can still possess a shared token.
+        if principal and not any(record.get("machine_token_id") == principal
+                and record.get("node_uuid") != candidate.get("node_uuid") for record in self._candidates.values()):
+            return principal
+        return None
+
+    def _connection_owner_locked(self, raw, fleet, address):
+        other = address_conflict_owner(address, fleet, exclude_hw_id=raw["hw_id"])
+        if other:
+            return f"H{other}"
+        owners = self._endpoint_owners_locked(_now_ms(), resolve_presence_thresholds().live_sec * 1000)
+        return self._other_endpoint_owner(raw, address, owners)
+
+    def _connection_review_locked(self, candidate_id, fleet):
+        raw = self._candidates.get(candidate_id)
+        if raw is None:
+            raise FleetCandidateNotFoundError("Aircraft enrollment was not found.")
+        store = self._station_store
+        if raw.get("runtime_mode") != store.mode:
+            raise FleetCandidateConflictError("Review this aircraft in its enrolled station mode.")
+        with self.enrolled_receiver(raw["hw_id"], runtime_mode=store.mode, load_config=lambda: fleet) as (candidate, row):
+            if candidate.candidate_id != candidate_id:
+                raise FleetCandidateConflictError("The enrolled receiver changed.")
+            # The active fleet owns the preferred address. Heartbeats only suggest additional paths.
+            primary = host_address(row["ip"])
+            hint = row.get("backup_ip")
+            decision, accepted, receipt = store.connection_review_basis(candidate_id)
+            if accepted and (
+                (accepted.get("hw_id"), accepted.get("node_uuid"), accepted.get("runtime_mode")) !=
+                (candidate.hw_id, candidate.node_uuid, store.mode)
+                or accepted.get("registration_state") != FleetCandidateState.ACCEPTED.value
+                or host_address(accepted.get("primary_control_ip")) != primary
+            ):
+                raise FleetCandidateConflictError("Review the enrolled receiver and preferred address again.")
+            binding = [candidate_id, candidate.node_uuid, candidate.hw_id, store.mode,
+                       decision or f"restored:{candidate.first_seen}"]
+            incarnation = content_digest(binding, ())
+            receipt = receipt or {}
+            revision = content_digest([incarnation, primary, hint, receipt.get("review_id")], ())
+            proof_mode = receipt.get("proof_mode", "direct")
+            principal = self._unique_machine_principal_locked(raw) if proof_mode == "reported_peer" else None
+            enabled = bool(hint and receipt.get("enabled") and receipt.get("incarnation") == incarnation
+                           and receipt.get("backup_ip") == hint and receipt.get("primary_ip") == primary
+                           and (proof_mode == "direct" or (proof_mode == "reported_peer" and principal
+                                                          and receipt.get("machine_token_id") == principal))
+                           and not self._connection_owner_locked(raw, fleet, hint)
+                           and not self._connection_owner_locked(raw, fleet, primary))
+            report = self._current_endpoint_report_locked(raw, _now_ms(), resolve_presence_thresholds().live_sec * 1000)
+            suggestions = [{"address": a.ip, "interface": a.interface, "network": a.network}
+                           for a in (report.addresses if report else ()) if a.ip != primary
+                           and not self._connection_owner_locked(raw, fleet, a.ip)]
+            return ConnectionReview(candidate_id=candidate_id, node_uuid=candidate.node_uuid, hw_id=candidate.hw_id,
+                                    runtime_mode=store.mode, incarnation=incarnation, revision=revision,
+                                    primary_ip=primary, backup_ip=hint, enabled=enabled, suggestions=suggestions,
+                                    proof_mode=proof_mode if enabled else None)
+
+    def _connection_store(self):
+        if self._station_store is None:
+            raise FleetCandidateConflictError("This station needs managed storage to approve a backup address.")
+        return self._station_store
+
+    def inspect_connections(self, candidate_id):
+        store = self._connection_store()
+        with self._reconciled(), store.snapshot():
+            return self._connection_review_locked(candidate_id, store.read("fleet"))
+
+    def _check_proposal_locked(self, candidate_id, request, fleet):
+        review = self._connection_review_locked(candidate_id, fleet)
+        if review.revision != request.expected_revision:
+            raise FleetCandidateConflictError("Enrollment or connection settings changed. Review the current addresses.")
+        if getattr(request, "enabled", False):
+            owner = self._connection_owner_locked(self._candidates[candidate_id], fleet, review.primary_ip)
+            if owner:
+                raise FleetCandidateConflictError(f"Preferred address {review.primary_ip} belongs to {owner}.")
+        if request.backup_ip:
+            if request.backup_ip == review.primary_ip:
+                raise FleetCandidateConflictError("Choose a backup address different from the preferred address.")
+            owner = self._connection_owner_locked(self._candidates[candidate_id], fleet, request.backup_ip)
+            if owner:
+                raise FleetCandidateConflictError(f"Address {request.backup_ip} belongs to {owner}.")
+        return review
+
+    def _reported_peer_locked(self, candidate_id, address):
+        candidate = self._candidates[candidate_id]
+        report = self._current_endpoint_report_locked(candidate, _now_ms(), resolve_presence_thresholds().live_sec * 1000)
+        if report is None or not any(entry.ip == address for entry in report.addresses):
+            return None
+        observation = self._endpoint_reports[candidate_id]
+        principal = observation[2]
+        if principal and principal == self._unique_machine_principal_locked(candidate):
+            return observation
+        return None
+
+    def _verify_connection(self, candidate_id, request, *, identify):
+        store = self._connection_store()
+        with self._reconciled(), store.snapshot():
+            review = self._check_proposal_locked(candidate_id, request, store.read("fleet"))
+        probe = identify(request.backup_ip)
+        if not isinstance(probe, IdentityProbe):
+            probe = IdentityProbe(probe)
+        observed = probe.identity
+        with self._reconciled(), store.snapshot():
+            self._check_proposal_locked(candidate_id, request, store.read("fleet"))
+            report = self._reported_peer_locked(candidate_id, request.backup_ip) if probe.unreachable else None
+        verified = bool(observed and review.matches_identity(hw_id=observed.hw_id, node_uuid=observed.node_uuid,
+                                                              runtime_mode=observed.runtime_mode))
+        proof_mode = None
+        if verified:
+            proof_mode = "direct"
+            reason = "The enrolled board answered at this address."
+        elif observed:
+            reason = "A different board answered. Check the backup address."
+        elif report is not None:
+            preferred = identify(review.primary_ip)
+            if isinstance(preferred, IdentityProbe):
+                preferred = preferred.identity
+            with self._reconciled(), store.snapshot():
+                self._check_proposal_locked(candidate_id, request, store.read("fleet"))
+                if self._reported_peer_locked(candidate_id, request.backup_ip) != report:
+                    raise FleetCandidateConflictError("The aircraft's address report changed. Verify the backup again.")
+            boot = report[3]
+            if (preferred is not None and review.matches_identity(hw_id=preferred.hw_id, node_uuid=preferred.node_uuid,
+                    runtime_mode=preferred.runtime_mode) and (boot is None or preferred.native_boot_id == boot)):
+                verified, proof_mode = True, "reported_peer"
+                reason = "Reported by the enrolled board for aircraft-to-aircraft use. The station could not reach it directly."
+            else:
+                reason = "The aircraft report could not be matched to the serving board at the preferred address."
+        else:
+            reason = "The board identity service did not answer with a usable identity. Check the address and board software."
+        return ConnectionProbeResult(address=request.backup_ip, verified=verified, reason=reason, proof_mode=proof_mode), report
+
+    def probe_connection(self, candidate_id, request, *, identify):
+        result, _ = self._verify_connection(candidate_id, request, identify=identify)
+        return result
+
+    def save_connections(self, candidate_id, request, *, identify, actor):
+        peer_report, proof_mode = None, "direct"
+        if request.enabled:
+            proof, peer_report = self._verify_connection(candidate_id, request, identify=identify)
+            if not proof.verified:
+                raise FleetCandidateConflictError(proof.reason)
+            proof_mode = proof.proof_mode
+        store = self._connection_store()
+        with self._reconciled(), store.transaction():
+            fleet = store.read("fleet")
+            review = self._check_proposal_locked(candidate_id, request, fleet)
+            if proof_mode == "reported_peer" and self._reported_peer_locked(candidate_id, request.backup_ip) != peer_report:
+                raise FleetCandidateConflictError("The aircraft's address report changed. Verify the backup again.")
+            row = next(row for row in fleet if str(row["hw_id"]) == review.hw_id)
+            if request.backup_ip is None:
+                row.pop("backup_ip", None)
+            else:
+                row["backup_ip"] = request.backup_ip
+            store.write("fleet", fleet)
+            receipt_id = f"connection:{uuid.uuid4()}"
+            store.record_receipt(receipt_id, {
+                "connection_candidate_id": candidate_id, "connection_hw_id": review.hw_id,
+                "review_id": receipt_id, "actor": actor,
+                "timestamp": _now_ms(), "incarnation": review.incarnation, "primary_ip": review.primary_ip,
+                "backup_ip": request.backup_ip, "enabled": request.enabled,
+                "proof_mode": proof_mode,
+                **({"machine_token_id": peer_report[2]} if proof_mode == "reported_peer" else {}),
+            })
+            # This review has no JSON registry projection. Finish it within the same transaction.
+            store.finish_receipt(receipt_id)
+            return self._connection_review_locked(candidate_id, fleet)
+
+    def get_control_policy(self, hw_id, primary_ip):
+        """Return a local approved pair only while its exact enrolled and configured binding is current."""
+        store = self._station_store
+        if store is None:
+            return None
+        with self._reconciled(), store.snapshot():
+            fleet = store.read("fleet")
+            if not any(str(row.get("hw_id")) == str(hw_id) and row.get("backup_ip") for row in fleet):
+                return None
+            try:
+                with self.enrolled_receiver(str(hw_id), runtime_mode=store.mode, load_config=lambda: fleet) as (candidate, row):
+                    if host_address(primary_ip) != host_address(row["ip"]):
+                        return None
+                    review = self._connection_review_locked(candidate.candidate_id, fleet)
+            except (FleetCandidateConflictError, ValueError):
+                return None
+            if review.enabled:
+                return ControlPolicy(**review.model_dump(include=set(ControlPolicy.model_fields)))
+            return None
+
+    def control_policy_snapshot(self):
+        """One read snapshot for the station's explicitly enabled address pairs."""
+        store = self._station_store
+        if store is None:
+            return {}
+        with self._reconciled(), store.snapshot():
+            fleet = store.read('fleet')
+            policies = {}
+            for row in fleet:
+                if row.get('backup_ip'):
+                    policy = self.get_control_policy(str(row['hw_id']), row['ip'])
+                    if policy is not None:
+                        policies[policy.hw_id] = policy
+            return policies
 
     def list_candidates(
         self,
@@ -732,7 +1020,8 @@ class FleetCandidateRegistry:
             self._persist_state_locked()
             return record
 
-    def observe_heartbeat(self, heartbeat: dict[str, Any], *, load_config) -> Optional[FleetCandidateRecord]:
+    def observe_heartbeat(self, heartbeat: dict[str, Any], *, load_config, machine_token_id=None,
+                          process_boot_id=None) -> Optional[FleetCandidateRecord]:
         hw_id = _normalize_string(heartbeat.get("hw_id"))
         if not hw_id:
             return None
@@ -769,13 +1058,13 @@ class FleetCandidateRegistry:
                 )):
                     return None
                 candidate_key = self._candidate_key_seed(runtime_mode=runtime_mode, node_uuid=None, hw_id=hw_id)
-                self._candidates[candidate_key] = self._build_candidate_locked(
+                self._put_candidate_locked(self._build_candidate_locked(
                     candidate_id=candidate_key,
                     runtime_mode=runtime_mode,
                     hw_id=hw_id,
                     node_uuid=None,
                     first_seen=now_ms,
-                )
+                ))
                 is_new_candidate = True
 
             record = dict(self._candidates[candidate_key])
@@ -784,7 +1073,10 @@ class FleetCandidateRegistry:
                 if previous is not None and report.observed_at_ms <= previous[0].observed_at_ms:
                     return None
                 record["endpoint_observation_supported"] = True
-                self._endpoint_reports[candidate_key] = (report, now_ms)
+                principal = self._unique_machine_principal_locked(record) if machine_token_id else None
+                if record.get("registration_state") != FleetCandidateState.ACCEPTED or principal != machine_token_id:
+                    principal = None
+                self._remember_endpoint_report_locked(record, report, now_ms, principal, process_boot_id if principal else None)
             previous_state = _normalize_string(record.get("registration_state")) or FleetCandidateState.PENDING_OPERATOR_REVIEW.value
             record["hw_id"] = hw_id
             record["runtime_mode"] = runtime_mode or record.get("runtime_mode")
@@ -854,7 +1146,7 @@ class FleetCandidateRegistry:
                 if observed and observed != machine_token_id:
                     raise FleetCandidateConflictError("This candidate already has a different machine principal observation.")
                 # Hardware-only legacy announcements can merge into another UUID's record.
-                if node_uuid and hw_id and runtime_mode:
+                if node_uuid and hw_id and runtime_mode and record.get("registration_state") != FleetCandidateState.ACCEPTED:
                     record["machine_token_id"] = machine_token_id
             previous_state = _normalize_string(record.get("registration_state")) or FleetCandidateState.PENDING_OPERATOR_REVIEW.value
 
@@ -941,10 +1233,11 @@ class FleetCandidateRegistry:
             "hw_id": candidate_hw_id,
             "pos_id": int(request.pos_id),
             "ip": candidate_ip,
-            "mavlink_port": int(request.mavlink_port),
             "serial_port": request.serial_port,
             "baudrate": int(request.baudrate),
         }
+        if request.mavlink_port is not None:
+            new_entry["mavlink_port"] = int(request.mavlink_port)
         if request.color:
             new_entry["color"] = request.color
         if request.notes:
@@ -987,6 +1280,7 @@ class FleetCandidateRegistry:
         load_swarm,
         save_swarm,
         validate_and_process_config,
+        reviewed_project_scope=None,
     ) -> tuple[FleetCandidateRecord, list[str]]:
         with self._reconciled():
             store = self._station_store
@@ -1017,7 +1311,10 @@ class FleetCandidateRegistry:
                 else:
                     store.write("fleet", fleet)
                     store.write("swarm", swarm)
-                    self._stage_decision_locked(receipt_id, "candidate.replaced", previous, candidate, request, warnings)
+                    scope = (reviewed_project_scope(FleetCandidateRecord.model_validate(previous))
+                             if reviewed_project_scope is not None else None)
+                    self._stage_decision_locked(receipt_id, "candidate.replaced", previous, candidate, request, warnings,
+                                                event_details={"project_scope": scope} if scope is not None else None)
             if store is not None:
                 from formation_watch import notify_formation_saved
                 notify_formation_saved()

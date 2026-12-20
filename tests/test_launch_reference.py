@@ -21,7 +21,7 @@ class Flight:
                 patch('threading.Thread.start'):
             self.fc = LocalMavlinkController(self.config, Params)
         self.comm = DroneCommunicator(self.config, SimpleNamespace(
-            enable_udp_telemetry=False, enable_default_subscriptions=False), {})
+            enable_default_subscriptions=False), {})
         self.source = 17
 
     def send(self, kind, **fields):

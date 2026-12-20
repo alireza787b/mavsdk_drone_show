@@ -261,6 +261,11 @@ install_base_packages() {
             log_debug "Package already installed: $pkg"
         fi
     done
+    # Focal's original package set does not include age. Leave its existing
+    # installer path available and allow a separately provisioned age binary.
+    if ! command -v age >/dev/null && apt-cache show age >/dev/null 2>&1; then
+        packages_to_install+=("age")
+    fi
 
     if [[ ${#packages_to_install[@]} -eq 0 ]]; then
         log_success "All base packages already installed"

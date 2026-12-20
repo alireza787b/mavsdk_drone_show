@@ -255,6 +255,33 @@ def test_concurrent_external_edit_rejected_by_native_preconditions(engine):
     assert transport.values["1"] == 3
 
 
+def test_changed_connection_approval_invalidates_parameter_review_before_write(engine, monkeypatch):
+    import px4_param_jobs
+    instance, transport, _, _ = engine
+    revision = ['a' * 64]
+    monkeypatch.setattr(px4_param_jobs, 'connection_revision', lambda *args: revision[0])
+    review = prepare(instance)
+    revision[0] = 'b' * 64
+    with pytest.raises(ParamJobConflict, match='connection changed'):
+        instance.submit(request_for(review))
+    assert not transport.patch_calls
+
+
+def test_snapshot_cannot_be_reviewed_as_a_later_connection_revision(engine, monkeypatch):
+    import px4_param_jobs
+    instance, transport, _, _ = engine
+    revision = ['a' * 64]
+    monkeypatch.setattr(px4_param_jobs, 'connection_revision', lambda *args: revision[0])
+    def changed_after_snapshot(*args, **kwargs):
+        value = transport(*args, **kwargs)
+        revision[0] = 'b' * 64
+        return value
+    instance._transport = changed_after_snapshot
+    review = prepare(instance)
+    assert review.blocked and 'connection changed during' in review.targets[0].blockers[0]
+    assert not transport.patch_calls
+
+
 def test_snapshot_refresh_failure_preserves_verified_write(engine):
     instance, transport, _, _ = engine
     review = prepare(instance)
