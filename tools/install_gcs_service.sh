@@ -52,7 +52,7 @@ cat > "$unit" <<EOF
 [Unit]
 Description=MDS Ground Control Station
 Wants=network-online.target
-After=network-online.target
+After=network-online.target time-set.target
 
 [Service]
 Type=simple

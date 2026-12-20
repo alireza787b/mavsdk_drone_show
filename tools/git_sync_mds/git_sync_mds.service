@@ -1,6 +1,6 @@
 [Unit]
 Description=MDS Git Synchronization Service
-After=network-online.target
+After=network-online.target time-set.target
 Wants=network-online.target
 # Restart limits (must be in [Unit] for systemd 249+)
 StartLimitIntervalSec=600

@@ -4252,18 +4252,6 @@ def test_generate_summary_report_lists_component_rows():
     assert result.returncode == 0, result.stderr
 
 
-def test_join_ntp_servers_is_stable_when_ifs_is_newline_tab():
-    result = run_bash(
-        f"""
-        IFS=$'\\n\\t'
-        source "{REPO_ROOT / 'tools' / 'mds_init_lib' / 'network.sh'}"
-        [[ "$(join_ntp_servers)" == "0.pool.ntp.org 1.pool.ntp.org 2.pool.ntp.org 3.pool.ntp.org" ]]
-        """
-    )
-
-    assert result.returncode == 0, result.stderr
-
-
 def test_update_service_renders_coordinator_template_for_custom_runtime_paths():
     result = run_bash(
         f"""

@@ -273,11 +273,11 @@ def test_native_coordinator_joins_stack_and_partial_startup(failure, monkeypatch
     clock = []
     if failure == 'clock':
         params.online_sync_time, params.sim_mode = True, False
-        def synchronize(setup):
+        def report_clock(setup):
             clock.append(setup._mission_event_loop)
             with socket.socket() as probe:
                 assert probe.connect_ex(('127.0.0.1', params.drone_api_port)) != 0
-        monkeypatch.setattr(coordinator.DroneSetup, 'synchronize_time', synchronize)
+        monkeypatch.setattr(coordinator.DroneSetup, 'report_host_clock', report_clock)
     if failure == 'setup':
         def broken_setup(*_, **__):
             raise RuntimeError('invalid native setup')

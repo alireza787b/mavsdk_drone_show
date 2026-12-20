@@ -227,7 +227,7 @@ MAVLINK-ROUTER OPTIONS (NEW in v4.5):
 SKIP FLAGS:
     --skip-firewall             Skip UFW firewall configuration
     --skip-netbird              Skip Netbird VPN setup
-    --skip-ntp                  Skip NTP time synchronization
+    --skip-ntp                  Leave the host time service configuration to the administrator
     --skip-services             Skip systemd service installation
     --skip-mavsdk               Skip MAVSDK binary download
     --skip-venv                 Skip Python virtual environment setup
@@ -818,6 +818,11 @@ main() {
     log_info "MDS initialization started"
     log_info "Script version: ${MDS_VERSION}"
     log_info "Arguments: $*"
+
+    # Give the OS time service a head start before HTTPS and service startup.
+    if [[ "$SKIP_NTP" != true ]] && ! is_dry_run; then
+        bash "${SCRIPT_DIR}/sync_time_linux.sh" --prepare || log_warn "Check the host time service before relying on its clock."
+    fi
 
     # Run all phases
     local exit_code=0

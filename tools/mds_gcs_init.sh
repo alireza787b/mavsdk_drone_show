@@ -80,6 +80,7 @@ GCS_RESTORE_BUNDLE=""
 
 # Skip flags
 SKIP_PREREQS="false"
+SKIP_NTP="false"
 SKIP_PYTHON="false"
 SKIP_NODEJS="false"
 SKIP_REPO="false"
@@ -162,6 +163,7 @@ INSTALLATION OPTIONS:
 
 SKIP FLAGS:
     --skip-prereqs      Skip prerequisites check
+    --skip-ntp          Leave the host time service configuration to the administrator
     --skip-python       Skip Python installation
     --skip-nodejs       Skip Node.js installation
     --skip-repo         Skip repository setup
@@ -352,6 +354,10 @@ parse_arguments() {
             # Skip flags
             --skip-prereqs)
                 SKIP_PREREQS="true"
+                shift
+                ;;
+            --skip-ntp)
+                SKIP_NTP="true"
                 shift
                 ;;
             --skip-python)
@@ -795,6 +801,10 @@ main() {
             exit 0
         fi
         echo ""
+    fi
+
+    if [[ "$SKIP_NTP" != true ]] && ! is_dry_run; then
+        bash "${SCRIPT_DIR}/sync_time_linux.sh" --prepare || log_warn "Check the host time service before relying on its clock."
     fi
 
     # Run all phases

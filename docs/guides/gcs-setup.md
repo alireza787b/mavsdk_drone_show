@@ -260,6 +260,7 @@ sudo ./tools/mds_gcs_init.sh \
 | Option | Description |
 |--------|-------------|
 | `--skip-prereqs` | Skip prerequisite checks |
+| `--skip-ntp` | Leave host time service setup to the administrator |
 | `--skip-python` | Skip Python installation |
 | `--skip-nodejs` | Skip Node.js installation |
 | `--skip-repo` | Skip repository clone/update |
@@ -435,6 +436,9 @@ sudo ufw allow 14569/udp
 ---
 
 ## Verification
+
+For host clock startup status and NTP source recovery, see the shared
+[Host time synchronization](runtime-config-sources.md#host-time-synchronization) guide.
 
 ### Check Installation Status
 

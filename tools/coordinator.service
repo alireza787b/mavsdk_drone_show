@@ -1,6 +1,6 @@
 [Unit]
 Description=MDS Drone Swarm Coordinator
-After=network-online.target git_sync_mds.service mavlink-router.service
+After=network-online.target time-set.target git_sync_mds.service mavlink-router.service
 Wants=network-online.target mavlink-router.service git_sync_mds.service
 # Note: Using Wants instead of Requires for graceful degradation
 # Coordinator can run even if git_sync or mavlink-router aren't available

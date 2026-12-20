@@ -81,7 +81,7 @@ Use these flags to skip specific phases:
 |------|-------------|
 | `--skip-firewall` | Skip UFW firewall configuration |
 | `--skip-netbird` | Skip Netbird VPN setup |
-| `--skip-ntp` | Skip NTP time synchronization |
+| `--skip-ntp` | Leave host time service setup to the administrator |
 | `--skip-services` | Skip systemd service installation |
 | `--skip-mavsdk` | Skip MAVSDK binary download |
 | `--skip-venv` | Skip Python virtual environment setup |

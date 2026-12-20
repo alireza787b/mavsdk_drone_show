@@ -1703,27 +1703,31 @@ class TestMissionTypeSpecific:
 @pytest.mark.unit
 @pytest.mark.mission
 class TestTimeSynchronization:
-    """Test time synchronization functionality"""
+    """The companion observes the OS time service without adjusting the clock."""
 
-    def test_synchronize_time_method_exists(self):
-        """Test synchronize_time method exists"""
+    @patch('src.drone_setup.subprocess.run')
+    @patch('src.drone_setup.logger')
+    def test_reports_unconfirmed_startup_clock(self, mock_logger, mock_run):
         from src.drone_setup import DroneSetup
 
         params = Mock()
         params.trigger_sooner_seconds = 4
+        params.sim_mode = False
         drone_config = Mock()
         drone_config.trigger_time = 0
         drone_config.mission = 0
+        mock_run.return_value = Mock(returncode=1, stdout='Clock synchronization is unconfirmed.')
 
         setup = DroneSetup(params, drone_config)
+        setup.report_host_clock()
 
-        assert hasattr(setup, 'synchronize_time')
-        assert callable(setup.synchronize_time)
+        invocation, = mock_run.call_args.args
+        assert invocation[1:] == ['--wait']
+        assert mock_run.call_args.kwargs['timeout'] == 11
+        mock_logger.warning.assert_called_with('Clock synchronization is unconfirmed.')
 
     @patch('src.drone_setup.subprocess.run')
-    @patch('src.drone_setup.logger')
-    def test_synchronize_time_skips_in_sim_mode(self, mock_logger, mock_run):
-        """Test time sync is skipped cleanly in simulation mode"""
+    def test_does_not_probe_inside_simulation(self, mock_run):
         from src.drone_setup import DroneSetup
 
         params = Mock()
@@ -1734,10 +1738,9 @@ class TestTimeSynchronization:
         drone_config.mission = 0
 
         setup = DroneSetup(params, drone_config)
-        setup.synchronize_time()
+        setup.report_host_clock()
 
         mock_run.assert_not_called()
-        mock_logger.info.assert_any_call("Simulation mode active. Skipping time synchronization.")
 
 
 # ============================================================================

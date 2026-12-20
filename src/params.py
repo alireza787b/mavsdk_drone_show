@@ -244,7 +244,7 @@ class Params:
     offline_config = _env_flag('MDS_LOCAL_CONFIG_MODE', True)   # Read config.json locally by default
     offline_swarm = _env_flag('MDS_LOCAL_SWARM_MODE', True)     # Read swarm.json locally by default
     default_sitl = True               # Use default 14550 port for single drone simulation
-    online_sync_time = True           # Sync time from Internet Time Servers
+    online_sync_time = True           # Report OS clock synchronization at real companion startup
     # Smart Swarm runtime policy. These are the single source of truth for
     # transport freshness, formation admission, and follower motion shaping.
     SMART_SWARM_CONTROL_RATE_HZ = float(_swarm_settings['MDS_SMART_SWARM_CONTROL_RATE_HZ'])

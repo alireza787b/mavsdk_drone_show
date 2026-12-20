@@ -186,6 +186,34 @@ Dashboard control:
 
 ## Effective Precedence
 
+### Host time synchronization
+
+Each GCS and companion uses its Linux host's time service. The installers
+preserve the existing daemon and source configuration. On a supported
+Debian or Ubuntu systemd host without a time service, prerequisites can
+install `systemd-timesyncd`. Use `--skip-ntp` to leave host time setup to the
+administrator. SITL containers use their host's clock.
+
+The dashboard and real companion report the OS synchronization state at
+startup after a brief wait. The service remains available when synchronization
+is unconfirmed, and the OS daemon continues retrying. Check `timedatectl show`
+and `timedatectl timesync-status` for timesyncd, or `chronyc tracking` and
+`chronyc sources` for chrony. Inspect time-service logs with `journalctl -b
+-o short-monotonic -u systemd-timesyncd` or the corresponding chrony unit.
+
+Check DNS, the selected network route and NTP over UDP port 123 when no source
+responds. Use the OS's approved site or provider sources. For timesyncd, a
+local `timesyncd.conf.d` drop-in can list multiple approved servers in `NTP=`.
+Timesyncd tries those sources in turn. `FallbackNTP=` applies only when no
+other source list is available. The OS may restore an approximate clock on
+boot while accurate synchronization is still pending. [systemd time source configuration](https://www.freedesktop.org/software/systemd/man/latest/timesyncd.conf.html) · [systemd time synchronization](https://www.freedesktop.org/software/systemd/man/latest/systemd-timesyncd.service.html)
+
+Ensure the host clock is credible before a first HTTPS installer download or
+clone. For a clock that is substantially wrong, repair source access and
+verify the correction during grounded maintenance. Timesyncd can step a large
+offset when an accurate source becomes reachable. Keep operator timestamps in
+UTC while comparing hosts.
+
 ### Python runtime on a node
 
 `src/params.py` preloads `/etc/mds/local.env` into `os.environ` only for keys that

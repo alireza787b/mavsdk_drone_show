@@ -1754,6 +1754,14 @@ if [[ "$CHECK_ONLY" == "true" ]]; then
     exit 0
 fi
 
+if [[ "$RUN_GCS_SERVER" == true ]]; then
+    if clock_status=$(bash "$PARENT_DIR/tools/sync_time_linux.sh" --wait); then
+        log_info "$clock_status"
+    else
+        log_warn "${clock_status:-Host clock synchronization status unavailable.}"
+    fi
+fi
+
 echo ""
 echo "-----------------------------------------------------------------------"
 echo "  SYSTEM CHECKS"

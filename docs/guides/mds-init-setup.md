@@ -462,12 +462,15 @@ The script runs through these phases automatically:
 | 7. Python Environment | Creates venv, installs requirements |
 | 8. MAVSDK | Verifies/provisions the manifest-pinned server; preserves the previous artifact on failure |
 | 9. Services | Installs and enables systemd services |
-| 10. NTP | Configures time synchronization |
+| 10. NTP | Reports the OS time service's synchronization status |
 | 11. Netbird | (Optional) Configures VPN access |
 | 12. Static IP | (Optional) Configures static IP address |
 | 13. Connectivity Backend | (Optional) Installs Smart Wi-Fi Manager or keeps manual networking |
 | 14. Verify | Final verification of installation |
 | 15. Candidate Announce | Sends the node identity to the GCS enrollment registry when reachable |
+
+Clock setup begins before the installation phases. The OS continues to check
+its time sources when the companion starts. [Host time synchronization](runtime-config-sources.md#host-time-synchronization)
 
 ## Common Setup Scenarios
 

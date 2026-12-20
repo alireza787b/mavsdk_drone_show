@@ -295,16 +295,12 @@ verify_smart_wifi_manager() {
 
 # Verify NTP
 verify_ntp() {
-    local sync_status
-    sync_status=$(timedatectl show --property=NTPSynchronized --value 2>/dev/null || echo "no")
-
-    if [[ "$sync_status" == "yes" ]]; then
-        verify_set_result "ntp" "PASS:Synchronized"
-        return 0
+    local status
+    if status=$(bash "${MDS_INSTALL_DIR}/tools/sync_time_linux.sh" --status); then
+        verify_set_result "ntp" "PASS:${status}"
+    else
+        verify_set_result "ntp" "WARN:${status:-Host clock synchronization status unavailable.}"
     fi
-
-    verify_set_result "ntp" "WARN:Not synchronized"
-    return 0
 }
 
 # Verify mavlink-router (enhanced in v4.5)

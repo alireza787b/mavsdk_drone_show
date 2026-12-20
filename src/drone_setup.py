@@ -2628,30 +2628,20 @@ class DroneSetup:
             else:
                 logger.debug(f"Process '{script_name}' still running.")
 
-    def synchronize_time(self):
-        """
-        Synchronize system time using the time sync script.
-
-        Runs tools/sync_time_linux.sh to synchronize the drone's system clock.
-        This is important for coordinated show timing across multiple drones.
-        """
+    def report_host_clock(self):
+        """Briefly observe the OS time service before starting the companion listener."""
         if getattr(self.params, 'sim_mode', False):
-            logger.info("Simulation mode active. Skipping time synchronization.")
             return
 
         script_path = self._get_script_path('tools/sync_time_linux.sh')
-        if not os.path.isfile(script_path):
-            logger.warning("Time sync script not found, skipping time synchronization.")
+        try:
+            result = subprocess.run([script_path, '--wait'], capture_output=True, text=True, timeout=11, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            logger.warning("Host clock synchronization status unavailable.")
             return
 
-        try:
-            result = subprocess.run([script_path], capture_output=True, text=True, check=False)
-            if result.returncode == 0:
-                logger.info(f"Time synchronization successful: {result.stdout.strip()}")
-            else:
-                logger.error(f"Time synchronization failed: {result.stderr.strip()}")
-        except Exception as e:
-            logger.error(f"Error during time synchronization: {e}")
+        log_status = logger.info if result.returncode == 0 else logger.warning
+        log_status(result.stdout.strip() or "Host clock synchronization status unavailable.")
 
     @staticmethod
     def _close_swarm_reentry_context(record):

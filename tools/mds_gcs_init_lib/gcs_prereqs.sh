@@ -359,6 +359,16 @@ run_prereqs_phase() {
     update_package_lists || return 1
     install_base_packages || return 1
 
+    local clock_helper="${BASH_SOURCE[0]%/*}/../sync_time_linux.sh"
+    if [[ "${SKIP_NTP:-false}" != true ]] && ! is_dry_run &&
+        bash "$clock_helper" --needs-provider; then
+        if DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-remove systemd-timesyncd; then
+            bash "$clock_helper" --enable || log_warn "Check the installed OS time service."
+        else
+            log_warn "Could not install an OS time service. Check the configured package sources."
+        fi
+    fi
+
     # Store OS info in state
     local os_info
     os_info=$(get_os_info)

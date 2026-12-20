@@ -402,6 +402,16 @@ run_prereqs_phase() {
         fi
     fi
 
+    local clock_helper="${BASH_SOURCE[0]%/*}/../sync_time_linux.sh"
+    if [[ "${SKIP_NTP:-false}" != true ]] && ! is_dry_run &&
+        bash "$clock_helper" --needs-provider; then
+        if apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-remove systemd-timesyncd; then
+            bash "$clock_helper" --enable || log_warn "Check the installed OS time service."
+        else
+            log_warn "Could not install an OS time service. Check the configured package sources."
+        fi
+    fi
+
     # Check user
     if ! check_user_exists; then
         print_section "User Setup"

@@ -476,12 +476,8 @@ def main(*, runtime=None, stop_event=None, handover=None):
             if drone_setup:
                 drone_config.drone_setup = drone_setup
 
-            # Adjust the clock before scheduling work or admitting commands.
-            if params.online_sync_time:
-                if params.sim_mode:
-                    logger.info("Skipping time synchronization in simulation mode.")
-                else:
-                    drone_setup.synchronize_time()
+            if params.online_sync_time and not params.sim_mode:
+                drone_setup.report_host_clock()
 
             if stop_event.is_set():
                 return
