@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -316,11 +317,20 @@ def summarize_mavlink_router_config(path: Optional[Union[str, Path]]) -> Dict[st
     }
 
 
+def _directory_present(path: Path) -> Optional[bool]:
+    try:
+        return stat.S_ISDIR(path.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return None
+
+
 def sidecar_drift_state(
     *,
     status_source: str,
     mode: str,
-    installed: bool,
+    installed: Optional[bool],
     desired_hash: Optional[str],
     applied_hash: Optional[str],
     local_hash: Optional[str],
@@ -329,7 +339,7 @@ def sidecar_drift_state(
 ) -> str:
     source = str(status_source or "").strip().lower()
     normalized_mode = str(mode or "").strip().lower()
-    if source in {"timeout", "invoke_error", "script_error"}:
+    if installed is None or source in {"timeout", "invoke_error", "script_error"}:
         return "unreachable"
     if not installed or normalized_mode in {"", "unknown", "disabled", "observe", "manual", "local"}:
         return "unmanaged"
@@ -356,8 +366,13 @@ def build_mavlink_runtime_summary(repo_root: Path) -> Dict[str, Any]:
     repo_url = status.get("repo_url") or deployment_profile.mavlink_anywhere_repo_url_https
     ref = status.get("ref") or deployment_profile.mavlink_anywhere_ref
     install_dir = status.get("install_dir") or deployment_profile.mavlink_anywhere_install_dir
-    install_dir_present = Path(install_dir).is_dir()
-    runtime_present = as_bool(status.get("runtime_present"), default=Path(install_dir, ".git").is_dir())
+    reported_runtime = status.get("runtime_present")
+    runtime_present = (
+        as_bool(reported_runtime)
+        if reported_runtime is not None
+        else _directory_present(Path(install_dir, ".git"))
+    )
+    install_dir_present = runtime_present is True or _directory_present(Path(install_dir)) is True
     dashboard_listen = status.get("dashboard_listen") or deployment_profile.mavlink_anywhere_dashboard_listen
     dashboard_enabled = not as_bool(
         status.get("skip_dashboard"),
@@ -398,7 +413,7 @@ def build_mavlink_runtime_summary(repo_root: Path) -> Dict[str, Any]:
         "repo_web_url": normalize_github_repo_web_url(repo_url, ref),
         "install_dir": install_dir,
         "install_dir_present": install_dir_present,
-        "runtime_present": runtime_present,
+        "runtime_present": runtime_present is True,
         "runtime_head": status.get("runtime_head") or None,
         "router_binary_present": (
             status.get("router_binary") == "present"
@@ -435,7 +450,7 @@ def build_connectivity_runtime_summary(repo_root: Path) -> Dict[str, Any]:
     repo_url = status.get("repo_url") or deployment_profile.smart_wifi_manager_repo_url_https
     ref = status.get("ref") or deployment_profile.smart_wifi_manager_ref
     install_dir = status.get("install_dir") or deployment_profile.smart_wifi_manager_install_dir
-    install_dir_present = Path(install_dir).is_dir()
+    install_dir_present = _directory_present(Path(install_dir))
     profile_path = status.get("profile_path") or str(
         Path(deployment_profile.smart_wifi_manager_profile_path).resolve()
         if str(deployment_profile.smart_wifi_manager_profile_path or "").startswith("/")
@@ -480,7 +495,7 @@ def build_connectivity_runtime_summary(repo_root: Path) -> Dict[str, Any]:
         "dashboard_version": status.get("dashboard_version") or None,
         "repo_web_url": normalize_github_repo_web_url(repo_url, ref),
         "install_dir": install_dir,
-        "install_dir_present": install_dir_present,
+        "install_dir_present": install_dir_present is True,
         "mode": mode,
         "import_mode": deployment_profile.smart_wifi_manager_import_mode,
         "profile_path": profile_path,

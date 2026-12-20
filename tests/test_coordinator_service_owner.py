@@ -77,7 +77,8 @@ def test_converted_renderer_uses_canonical_fixed_entry_and_eligible_dmi(service,
     assert f'ExecStart={service.code}/venv/bin/python {service.code}/tools/run_companion.py\n' in unit
     credential = 'LoadCredential=mds-host-dmi-product-uuid:/sys/devices/virtual/dmi/id/product_uuid'
     assert (credential in unit) is (provider == 'dmi-product-uuid')
-    assert 'After=network-online.target git_sync_mds.service mavlink-router.service' in unit
+    after = next(line.removeprefix('After=').split() for line in unit.splitlines() if line.startswith('After='))
+    assert {'network-online.target', 'time-set.target', 'git_sync_mds.service', 'mavlink-router.service'} <= set(after)
 
 
 @pytest.mark.parametrize('damage', ['marker-lost', 'changed-identity', 'different-root', 'different-mode'])

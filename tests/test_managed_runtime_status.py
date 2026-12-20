@@ -1,3 +1,7 @@
+from pathlib import Path
+
+import pytest
+
 from src.managed_runtime_status import (
     build_connectivity_runtime_summary,
     build_mavlink_runtime_summary,
@@ -186,6 +190,72 @@ Port = 24550
     assert result["profile_summary"]["endpoint_count"] == 1
     assert [item["name"] for item in result["profile_summary"]["sources"]] == ["input", "px4"]
     assert result["profile_summary"]["endpoints"][0]["name"] == "gcs_vpn"
+
+
+@pytest.mark.parametrize(
+    ("reported_present", "expected_present", "expected_drift"),
+    [("true", True, "in_sync"), ("false", False, "unmanaged"), (None, False, "unreachable")],
+)
+def test_mavlink_runtime_status_with_unreadable_checkout(
+    monkeypatch, tmp_path, reported_present, expected_present, expected_drift
+):
+    install_dir = tmp_path / "mavlink-anywhere"
+    install_dir.mkdir()
+    checkout = install_dir / ".git"
+    status = {
+        "status_source": "script",
+        "mode": "fleet-merge",
+        "install_dir": str(install_dir),
+        "config_hash_match": "true",
+    }
+    if reported_present is not None:
+        status["runtime_present"] = reported_present
+    monkeypatch.setattr("src.managed_runtime_status.read_reconcile_status", lambda *_: status)
+    original_stat = Path.stat
+    checkout_probes = []
+
+    def stat_with_private_checkout(path, *args, **kwargs):
+        if path == checkout:
+            checkout_probes.append(path)
+            raise PermissionError(f"Cannot access {path}")
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat_with_private_checkout)
+
+    result = build_mavlink_runtime_summary(tmp_path)
+
+    assert result["install_dir_present"] is True
+    assert result["runtime_present"] is expected_present
+    assert result["drift_state"] == expected_drift
+    assert checkout_probes == ([checkout] if reported_present is None else [])
+
+
+def test_connectivity_runtime_status_with_unreadable_install_dir(monkeypatch, tmp_path):
+    install_dir = tmp_path / "smart-wifi-manager"
+    monkeypatch.setattr(
+        "src.managed_runtime_status.read_reconcile_status",
+        lambda *_: {
+            "status_source": "script",
+            "backend": "smart-wifi-manager",
+            "install_dir": str(install_dir),
+            "profile_path": str(tmp_path / "wifi-profile.json"),
+            "service_status": "active",
+        },
+    )
+    original_stat = Path.stat
+
+    def stat_with_private_install(path, *args, **kwargs):
+        if path == install_dir:
+            raise PermissionError(f"Cannot access {path}")
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat_with_private_install)
+
+    result = build_connectivity_runtime_summary(tmp_path)
+
+    assert result["install_dir_present"] is False
+    assert result["service_state"] == "active"
+    assert result["drift_state"] == "unreachable"
 
 
 def test_read_git_sync_runtime_summary_reads_local_state(monkeypatch, tmp_path):

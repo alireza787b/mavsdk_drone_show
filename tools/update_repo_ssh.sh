@@ -935,9 +935,6 @@ check_service_updates() {
     local component="SERVICE-UPDATE"
     local changed=false
     local services=("coordinator" "git_sync_mds" "led_indicator")
-    local mds_user="${MDS_USER:-$(id -un)}"
-    local mds_home="${MDS_HOME:-${HOME}}"
-    local mds_install_dir="${MDS_INSTALL_DIR:-${REPO_DIR}}"
     local -a staged_updated_units=()
     local -a staged_reenable_units=()
     local -a staged_restore_entries=()
@@ -956,34 +953,31 @@ check_service_updates() {
     fi
 
     for service in "${services[@]}"; do
-        local src_file repo_file
+        local src_file="${SYSTEMD_DIR}/${service}.service" repo_relative_path
         case $service in
             coordinator)
-                src_file="${SYSTEMD_DIR}/coordinator.service"
-                repo_file="$REPO_DIR/tools/coordinator.service"
+                repo_relative_path="tools/coordinator.service"
                 ;;
             git_sync_mds)
-                src_file="${SYSTEMD_DIR}/git_sync_mds.service"
-                repo_file="$REPO_DIR/tools/git_sync_mds/git_sync_mds.service"
+                repo_relative_path="tools/git_sync_mds/git_sync_mds.service"
                 ;;
             led_indicator)
-                src_file="${SYSTEMD_DIR}/led_indicator.service"
-                repo_file="$REPO_DIR/tools/led_indicator/led_indicator.service"
+                repo_relative_path="tools/led_indicator/led_indicator.service"
                 ;;
         esac
 
         # Atomic service file update (avoids TOCTOU race condition)
-        if [[ -f "$repo_file" ]]; then
+        if [[ -f "${REPO_DIR}/${repo_relative_path}" ]]; then
             local temp_file
             local previous_file=""
             local existed_before="false"
             local was_enabled="false"
             temp_file=$(mktemp --suffix=.service) || continue
-            sed \
-                -e "s|__MDS_USER__|${mds_user}|g" \
-                -e "s|__MDS_HOME__|${mds_home}|g" \
-                -e "s|__MDS_INSTALL_DIR__|${mds_install_dir}|g" \
-                "$repo_file" > "$temp_file" 2>/dev/null || { rm -f "$temp_file"; continue; }
+            if ! render_service_template_for_validation "$repo_relative_path" "$temp_file"; then
+                log_warn "$component" "Skipping ${service} unit update because its template could not be rendered"
+                rm -f "$temp_file"
+                continue
+            fi
 
             if ! cmp -s "$src_file" "$temp_file" 2>/dev/null; then
                 log_info "$component" "Service file changed: $service"

@@ -1,8 +1,15 @@
+import json
 import os
+import shlex
 import subprocess
+import sys
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
+
+from src.project_data.companion_commands import prepare_command_storage
+from src.project_data.paths import ProjectPaths
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -112,6 +119,48 @@ def test_repo_sync_defers_converted_coordinator(installed_unit, tmp_path, monkey
     calls = (tmp_path / "manager.log").read_text().splitlines()
     assert [call for call in calls if call.startswith(("restart ", "kill ")) or "MainPID" in call] == []
     assert result.stdout.splitlines() == ["false", f"coordinator.service:{deferred}"]
+
+
+def test_git_sync_renders_managed_units_from_prepared_binding(installed_unit, tmp_path):
+    code = tmp_path / "mds checkout"
+    bin_dir = tmp_path / "bin"
+    for relative in ("tools", "tools/git_sync_mds", "src/project_data", "venv/bin"):
+        (code / relative).mkdir(parents=True, exist_ok=True)
+    for relative in (
+        "tools/coordinator.service", "tools/git_sync_mds/git_sync_mds.service",
+        "tools/render_companion_service.py", "src/project_data/coordinator_service.py",
+    ):
+        target = code / relative
+        target.unlink(missing_ok=True)
+        target.symlink_to(REPO_ROOT / relative)
+    write_executable(code / "venv/bin/python", f'exec {shlex.quote(sys.executable)} "$@"\n')
+    write_executable(bin_dir / "systemd-analyze", '[[ "$1" == verify ]]\n')
+
+    identity = {"node_uuid": str(uuid4()), "hw_id": 4, "runtime_mode": "real"}
+    manifest = tmp_path / "identity.json"
+    manifest.write_text(json.dumps(identity))
+    paths = ProjectPaths(tmp_path / "instance-data", "real")
+    (tmp_path / "custom settings.env").write_text(
+        f'MDS_MODE=real\nMDS_DATA_ROOT="{paths.root}"\nMDS_NODE_IDENTITY_FILE="{manifest}"\n'
+    )
+    prepare_command_storage(paths, identity=identity, code_root=code, fresh=True, stopped=True, environ={})
+    git_unit = installed_unit.with_name("git_sync_mds.service")
+    git_unit.write_text(f'[Service]\nExecStart="{code}/tools/update_repo_ssh.sh" --station-approved\n')
+
+    result = run_bash(r'''
+        REPO_DIR="$MDS_INSTALL_DIR"
+        source tools/update_repo_ssh.sh
+        log_info() { :; }
+        log_warn() { :; }
+        logger() { :; }
+        check_service_updates
+        printf '%s\n' "${UPDATED_SYSTEMD_UNITS[@]}"
+    ''')
+
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert result.stdout.splitlines() == ["coordinator.service", "git_sync_mds.service"], result.stderr
+    assert f"ExecStart={code}/venv/bin/python {code}/tools/run_companion.py\n" in installed_unit.read_text()
+    assert f"ExecStart={code}/tools/update_repo_ssh.sh --station-approved\n" in git_unit.read_text()
 
 
 def test_installer_leaves_active_converted_coordinator_serving(installed_unit, tmp_path):
