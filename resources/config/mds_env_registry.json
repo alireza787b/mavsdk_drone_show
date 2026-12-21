@@ -20,6 +20,32 @@
   },
   "entries": [
     {
+      "name": "XDG_STATE_HOME",
+      "title": "XDG state directory",
+      "scope": "node",
+      "domain": "runtime",
+      "source_of_truth": "/etc/mds/local.env or process environment",
+      "value_type": "path",
+      "default": null,
+      "secret": false,
+      "editable": false,
+      "ui_visibility": "hidden",
+      "restart_required": "manual",
+      "apply_action": "manual",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": [
+        "src/params.py",
+        "src/settings/runtime.py",
+        "src/project_data/station_recovery_inventory.py"
+      ],
+      "notes": "Standard XDG installation path used for durable state discovery; installation-owned and never edited through Settings.",
+      "owner": "platform"
+    },
+    {
       "name": "MDS_QUICKSCOUT_DB_PATH",
       "title": "QuickScout database path",
       "scope": "gcs",
@@ -401,7 +427,7 @@
     {
       "name": "MDS_SMART_SWARM_MAX_ACCELERATION_M_S2",
       "params_attribute": "SMART_SWARM_MAX_ACCELERATION_M_S2",
-      "title": "Follower acceleration limit (m/s\u00b2)",
+      "title": "Follower acceleration limit (m/s²)",
       "scope": "node",
       "domain": "smart_swarm",
       "source_of_truth": "/etc/mds/local.env",
@@ -430,7 +456,7 @@
     {
       "name": "MDS_SMART_SWARM_MAX_JERK_M_S3",
       "params_attribute": "SMART_SWARM_MAX_JERK_M_S3",
-      "title": "Follower jerk limit (m/s\u00b3)",
+      "title": "Follower jerk limit (m/s³)",
       "scope": "node",
       "domain": "smart_swarm",
       "source_of_truth": "/etc/mds/local.env",
