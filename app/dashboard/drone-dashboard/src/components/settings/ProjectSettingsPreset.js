@@ -282,7 +282,10 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
               ))}
             </select>
             <button type="button" className="operator-button operator-button--ghost" aria-pressed={showAdvanced}
-              disabled={busy} onClick={() => setShowAdvanced(current => !current)}>Advanced</button>
+              disabled={busy} onClick={() => setShowAdvanced(current => !current)}>
+              Advanced{snapshot?.settings?.filter(entry => entry.ui_visibility === 'advanced').length
+                ? ` (${snapshot.settings.filter(entry => entry.ui_visibility === 'advanced').length})` : ''}
+            </button>
           </section>
           {!filterSettings(snapshot.settings, query, showAdvanced, domain).length &&
             <EmptyState icon={<FaSearch />} title="No matching settings" detail="Try another group, search or Advanced." />}

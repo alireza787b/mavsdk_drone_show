@@ -213,6 +213,10 @@ export default function StationRecovery() {
       {current?.phase === 'failed' && current?.stage && current?.detail && <span className="station-recovery__detail">{current.detail}</span>}
       {resource.error && <button type="button" className="operator-button" onClick={() => setEpoch(value => value + 1)}><FaRedo aria-hidden="true" /> Check again</button>}
     </div>
+    <p className="station-recovery__scope">
+      Station backup includes projects, assets, settings, accounts, history, logs and recovery data.
+      Aircraft-local Wi-Fi/MAVLink profiles and credentials are handled per aircraft in Enrollment.
+    </p>
     {notice && <OperatorNotice tone={uncertain ? 'warning' : 'danger'} title={notice.message}
       action={uncertain && <><button type="button" className="operator-button" onClick={() => setEpoch(value => value + 1)}>Check again</button>
         {retrySubmission.current && <button type="button" className="operator-button" disabled={active} onClick={() => {
