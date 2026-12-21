@@ -987,6 +987,10 @@ prevents oscillation; an active path failure still uses the normal fallback
 immediately. The GCS may remain on its remote VPN path while followers use a
 verified local peer path. The aircraft details view reports **Using LAN** or
 **Using VPN** only from accepted follower-path evidence.
+The advanced node setting `MDS_SMART_SWARM_PEER_PATH_QUALITY_ENABLED` controls
+this elective comparison. Turning it off leaves the configured backup path
+available for ordinary failover; it does not remove the address or disable
+leader motion transport.
 
 The default `hold_recover` policy keeps the assigned leader. The following
 times are measured from the last usable leader observation.

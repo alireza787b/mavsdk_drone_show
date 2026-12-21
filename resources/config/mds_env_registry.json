@@ -5784,6 +5784,35 @@
       "owner": "flight-runtime"
     },
     {
+      "name": "MDS_SMART_SWARM_PEER_PATH_QUALITY_ENABLED",
+      "params_attribute": "SMART_SWARM_PEER_PATH_QUALITY_ENABLED",
+      "title": "Peer path quality switching",
+      "scope": "node",
+      "domain": "smart_swarm",
+      "source_of_truth": "/etc/mds/local.env",
+      "value_type": "boolean",
+      "default": true,
+      "project_portable": true,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "node_service",
+      "apply_action": "restart_node_service",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/features/smart-swarm.md",
+      "consumers": [
+        "src/params.py",
+        "smart_swarm.py",
+        "smart_swarm_src/leader_transport.py",
+        "src/drone_api_server.py"
+      ],
+      "notes": "Allow bounded elective LAN/VPN path comparison when an approved backup address exists. Disabling this keeps normal failover available.",
+      "owner": "flight-runtime"
+    },
+    {
       "name": "MDS_SMART_SWARM_STATE_STREAM_RATE_HZ",
       "params_attribute": "SMART_SWARM_STATE_STREAM_RATE_HZ",
       "title": "Published state rate (Hz)",

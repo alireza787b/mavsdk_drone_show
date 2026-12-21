@@ -1287,6 +1287,7 @@ async def update_leader_state():
             backoff_max=float(Params.SMART_SWARM_STREAM_BACKOFF_MAX_SEC),
             stream_enabled=bool(Params.SMART_SWARM_USE_REALTIME_STREAM),
             http_enabled=bool(Params.SMART_SWARM_ENABLE_HTTP_FALLBACK),
+            quality_probe_enabled=bool(Params.SMART_SWARM_PEER_PATH_QUALITY_ENABLED),
         ),
         observe=LINK_EVIDENCE.transport_event if LINK_EVIDENCE is not None else None,
         endpoint_policy=(lambda hw: NATIVE_CONTEXT.peer_endpoint_policy(int(hw))) if NATIVE_CONTEXT is not None else None,

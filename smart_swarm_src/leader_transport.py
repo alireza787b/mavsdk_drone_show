@@ -32,6 +32,7 @@ class LeaderTransportPolicy:
     backoff_max: float
     stream_enabled: bool = True
     http_enabled: bool = True
+    quality_probe_enabled: bool = True
 
 
 class LeaderStateSupervisor:
@@ -366,7 +367,7 @@ class LeaderStateSupervisor:
                 tasks = [asyncio.create_task(self._wait_target_changed(target, approved))]
                 if self.policy.stream_enabled:
                     tasks.append(asyncio.create_task(self._watch(target, fallback_needed, paths)))
-                if paths is not None and self.policy.stream_enabled:
+                if paths is not None and self.policy.stream_enabled and self.policy.quality_probe_enabled:
                     tasks.append(asyncio.create_task(self._quality_probe(target, paths)))
                 if self.policy.http_enabled:
                     tasks.append(asyncio.create_task(self._http(target, fallback_needed, paths)))
