@@ -6,7 +6,7 @@ import { getDroneDisplayIdentity } from '../../utilities/dronePresentation';
 import { resolveCommonAltitude } from '../../utilities/telemetryAltitude';
 import { px4LandedState } from '../../utilities/px4LandedState';
 import { classifyNodeBootStatus } from '../../utilities/fleetOpsViewModel';
-import { getFlightModeName } from '../../constants/px4FlightModes';
+import { getFlightModeName, getSystemStatusName } from '../../constants/px4FlightModes';
 import { getCommandMetadata } from '../../constants/missionCatalog';
 import { getFriendlyMissionName } from '../../utilities/missionUtils';
 import { getAircraftAvailability } from './fleetAvailability';
@@ -47,6 +47,13 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
   const hasTelemetry = runtime.telemetryAgeSec !== null;
   const armed = current && typeof drone.is_armed === 'boolean' ? drone.is_armed : null;
   const flightState = current ? (FLIGHT_LABELS[px4LandedState(drone.landed_state)] || 'Unknown') : 'Unknown';
+  const nativeStatus = current && numberOrNull(drone.heartbeat_timestamp_ms) > 0
+    && sampleIsCurrent(drone, 'heartbeat', nowMs) ? numberOrNull(drone.system_status) : null;
+  const flightFault = [5, 6, 8].includes(nativeStatus); // MAV_STATE critical, emergency, flight termination.
+  const flightCondition = ['Airborne', 'Taking off', 'Landing'].includes(flightState) ? {
+    status: flightFault ? 'fault' : nativeStatus === 4 ? 'active' : 'unconfirmed',
+    label: `${flightFault || nativeStatus === 4 ? `PX4 ${getSystemStatusName(nativeStatus)}` : 'PX4 flight report unavailable'} · ${flightState}`,
+  } : null;
   const decodedMode = getFlightModeName(drone.flight_mode);
   const modeKnown = hasTelemetry && !/^(?:Unknown|No Data|Invalid Mode|Auto\.\d+)/.test(decodedMode);
   const missionMetadata = hasTelemetry ? getCommandMetadata(drone.mission) : null;
@@ -109,7 +116,7 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
   return {
     id, raw: drone, identity,
     label: identity.alias?.value || `Aircraft ${id}`,
-    runtime, availability, boot, current, armed, flightState,
+    runtime, availability, boot, current, armed, flightState, flightCondition,
     preflight,
     systemStatusCode: numberOrNull(drone.heartbeat_timestamp_ms) > 0 ? numberOrNull(drone.system_status) : null,
     flightMode: { label: modeKnown ? decodedMode : 'Unknown', known: modeKnown,
@@ -150,7 +157,7 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
       reason: positionCurrent ? null : drone.position_unavailable_reason || 'No current trusted position',
     },
     lastKnown: hasTelemetry && !current,
-    issues: distinctIssues, attention: distinctIssues.length > 0 || preflight?.can_arm === false,
+    issues: distinctIssues, attention: distinctIssues.length > 0 || preflight?.can_arm === false || flightCondition?.status === 'fault',
   };
 }
 

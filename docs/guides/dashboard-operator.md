@@ -66,10 +66,15 @@ which is in use. Missing evidence stays **Unknown**; stale transport is marked
 Unavailable card measurements use a dash, never an invented zero. Altitude
 precision adapts to scale. The hint and inspector retain one decimal place.
 Small badges on the schematic distinguish initialization from sustained flight
-telemetry loss. The card's left edge is green when PX4 reports that arming is
-allowed. Red covers a denial or an unavailable verdict. Open the aircraft to
-see which one applies. A briefly missing report keeps its last confirmed color
-for up to three seconds, within the report's validity. A severity-prioritized
+telemetry loss. On the ground, the card's left edge is green when PX4 reports
+that arming is allowed; red covers a denial or unavailable arming verdict.
+During takeoff, flight and landing, the edge instead follows the native
+heartbeat: green for PX4 Active, red for Critical, Emergency or Flight
+Termination. Missing flight evidence has a neutral edge, not a red pre-arm
+warning. Green reports the native state; it does not certify separation or
+tracking accuracy. Open the aircraft for details. A briefly missing report
+keeps its last confirmed presentation for up to three seconds, within the
+shared display grace. A severity-prioritized
 alert marker shows the condition count. Open it to see the full reasons near
 the top of the aircraft inspector. Viewing a condition does not clear it.
 

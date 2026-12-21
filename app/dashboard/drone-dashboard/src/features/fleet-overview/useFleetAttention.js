@@ -69,6 +69,8 @@ export function fleetAttentionSnapshot(previous, model, resources) {
     const presentation = retainedFlight || Object.keys(retained).length ? {
       ...item, ...retained, issues,
       flightState: retainedFlight ? lastDisplay.flightState : item.flightState,
+      flightCondition: retainedFlight && lastDisplay.flightCondition
+        ? { ...lastDisplay.flightCondition, retained: true } : item.flightCondition,
       current: item.current, armed: item.armed, runtime: item.runtime,
       availability: item.availability, network: item.network, position: item.position,
       preflight: item.preflight, linkAttention,
@@ -77,7 +79,7 @@ export function fleetAttentionSnapshot(previous, model, resources) {
     } : null;
     return { ...item, issues, rawIssues: item.issues,
       presentation,
-      linkAttention, attention: issues.length > 0 || item.preflight?.can_arm === false };
+      linkAttention, attention: issues.length > 0 || item.preflight?.can_arm === false || item.flightCondition?.status === 'fault' };
   });
   return { state: { at: now, telemetry, config, links }, telemetry, config,
     model: { ...model, aircraft, byId: new Map(aircraft.map(item => [item.id, item])),

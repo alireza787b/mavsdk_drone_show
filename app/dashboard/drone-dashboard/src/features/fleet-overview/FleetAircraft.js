@@ -99,7 +99,9 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
   item = item.presentation || item;
   const hintId = useId();
   const { verdict, retained } = usePx4Presentation(item.preflight, item.raw || null, item.id);
-  const armingLabel = verdict ? `${retained ? 'Last reported · ' : ''}${verdict.label} · ${verdict.mode}` : 'PX4 report unavailable';
+  const armingLabel = item.flightCondition
+    ? `${item.flightCondition.retained ? 'Last reported · ' : ''}${item.flightCondition.label}`
+    : verdict ? `${retained ? 'Last reported · ' : ''}${verdict.label} · ${verdict.mode}` : 'PX4 report unavailable';
   const issue = item.issues[0];
   const networkDetails = item.network.current ? ` · ${item.network.label}${item.network.percent !== null ? ` ${Math.round(item.network.percent)}%` : item.network.type === 'wifi' ? ' · signal unavailable' : ''}`
     : item.network.reportedPercent != null ? ` · Last reported Wi-Fi ${Math.round(item.network.reportedPercent)}%` : '';
@@ -112,7 +114,7 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
     : 'Battery unavailable';
   return <article className={`fleet-aircraft ${list ? 'fleet-aircraft--row' : ''} ${selected ? 'is-selected' : ''} ${inspected ? 'is-inspected' : ''}`}
     data-aircraft-id={item.id} data-current={observation.current} data-observed-availability={observation.availability.label.toLowerCase()} data-flight-state={item.flightState.toLowerCase()} data-readiness={item.readiness.status} data-availability={item.availability.label.toLowerCase()} data-link-attention={item.linkAttention}
-    data-px4-arming={verdict ? (verdict.can_arm ? 'allowed' : 'denied') : 'unconfirmed'}>
+    data-px4-arming={verdict ? (verdict.can_arm ? 'allowed' : 'denied') : 'unconfirmed'} data-px4-flight={item.flightCondition?.status}>
     <label className="fleet-aircraft__recipient" title={`${selected ? 'Remove from' : 'Add to'} command recipients`}>
       <input type="checkbox" checked={selected} disabled={selectionDisabled}
         aria-label={`Include ${item.label} (H${item.id})`} onChange={() => onToggle(item.id)} />

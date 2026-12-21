@@ -11,6 +11,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ### Fixed
 
+- Use native airborne state for aircraft card edges instead of expired or
+  missing ground arming probes; retain brief gaps and expose real native faults.
 - Retain Swarm Return planning rejection reasons and bounded native-state
   evidence in unified logs without logging credentials or transient wait polls.
 - Resolve the Smart Swarm SDK executable beside its installed mission script,

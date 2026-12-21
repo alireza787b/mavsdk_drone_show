@@ -29,6 +29,9 @@
 .fleet-aircraft { --fleet-px4-edge:var(--color-danger); position:relative; min-width:0; background:var(--color-bg-primary); box-shadow:inset -1px -1px var(--color-border-primary); border:2px solid transparent; border-left:3px solid var(--fleet-px4-edge); }
 .fleet-aircraft.is-inspected { border-color:var(--color-primary) var(--color-primary) var(--color-primary) var(--fleet-px4-edge); }
 .fleet-aircraft[data-px4-arming=allowed] { --fleet-px4-edge:var(--color-success); }
+.fleet-aircraft[data-px4-flight=active] { --fleet-px4-edge:var(--color-success); }
+.fleet-aircraft[data-px4-flight=fault] { --fleet-px4-edge:var(--color-danger); }
+.fleet-aircraft[data-px4-flight=unconfirmed] { --fleet-px4-edge:var(--color-border-primary); }
 .fleet-aircraft__recipient { position:absolute; z-index:1; top:.1rem; right:.15rem; width:44px; height:44px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--color-primary); }
 .fleet-aircraft__recipient input[type=checkbox] { width:20px; height:20px; min-height:20px; margin:0; accent-color:var(--color-primary); }
 .fleet-aircraft__recipient:has(input:disabled) { cursor:default; }

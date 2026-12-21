@@ -105,6 +105,13 @@ and missing telemetry does not prove disarmed or landed. Do not invent readings
 or duplicate native readiness/command policy in a view component. See the
 [Dashboard Operator Guide](dashboard-operator.md) for the complete operator flow.
 
+Aircraft edge meaning follows flight phase. Grounded aircraft use the native
+arming verdict. Taking off, airborne and landing aircraft use current native
+MAV_STATE: Active is green; Critical, Emergency and Flight Termination are red.
+Unavailable flight evidence is neutral after the shared brief-loss grace.
+Armed alone never proves phase or health. Keep the condition's meaning in its
+accessible hint and the inspector; no new permanent explanatory card text.
+
 ## Copy Standard
 
 Map and 3D aircraft details share `MapAircraftInspector`, with one bounded,
