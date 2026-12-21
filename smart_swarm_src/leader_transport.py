@@ -189,6 +189,12 @@ class LeaderStateSupervisor:
 
     async def _quality_probe(self, target, paths):
         """Observe the alternate approved WebSocket without touching motion state."""
+        try:
+            initial_stagger = (int(target[1]) % 10) * 3.0
+        except (TypeError, ValueError):
+            initial_stagger = 0.0
+        if initial_stagger:
+            await asyncio.sleep(initial_stagger)
         while True:
             await asyncio.sleep(30.0)
             now = time.monotonic()
