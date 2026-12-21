@@ -2605,6 +2605,14 @@ resubmitted. Recovery uses native status lookup only. Native restart/expiry or
 an unavailable endpoint remains unknown/unavailable, not another staging
 attempt. Historical acceptance does not prove a staged file still exists:
 continue normal `/ulog/downloads/{handle}` polling and explicit content save.
+For transfers created with `gcs_copy=true`, use that same query on
+`GET /ulog/downloads/{handle}` and `/ulog/downloads/{handle}/content`.
+The status route reads the existing GCS copy owner, reports copy/verification
+progress, and only returns ready after retained-copy verification. It neither
+polls the aircraft nor starts another transfer. Request-receipt lookup remains
+the recovery path after an uncertain create. A verified retained copy can be
+read while the aircraft is offline; actor, aircraft and expiry checks still apply.
+
 GCS/node receipt stores contain metadata only, capped at 16 MiB/1,024 identities
 with an 8 KiB envelope; capacity fails closed and preserves existing lookup
 identities rather than recycling them. No raw archive or node/root token is

@@ -1045,6 +1045,86 @@ async def test_leader_recovery_holds_without_rewriting_roles(swarm_runtime, monk
         assert 'waiting' in runtime.RUNTIME_DETAIL.lower() or 'stability' in runtime.RUNTIME_DETAIL
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize('during_entry', ['new_sample', 'expired', 'own_expired', 'takeover', 'assignment'])
+async def test_control_rechecks_inputs_after_offboard_entry(swarm_runtime, monkeypatch, during_entry):
+    runtime = swarm_runtime
+    clock = {'now': 100.0}
+    entered, recovered, sent, decisions = [], [], [], []
+    authority = ControlAuthority()
+    authority.follower_owned = True
+    authority.armed = True
+    authority.landed = 'IN_AIR'
+    authority.update_mode('OFFBOARD', leader=False, now=100)
+    monkeypatch.setattr(runtime, 'CONTROL_AUTHORITY', authority)
+    monkeypatch.setattr(runtime, 'LINK_EVIDENCE', None)
+    monkeypatch.setattr(runtime.time, 'monotonic', lambda: clock['now'])
+    monkeypatch.setattr(runtime.LEDController, 'get_instance', staticmethod(Mock))
+    runtime.OWN_STATE.update(pos_n=0., pos_e=0., pos_d=-5., vel_n=0., vel_e=0., vel_d=0.,
+                             updated_monotonic=100., yaw_deg=0., yaw_updated_monotonic=100.)
+    runtime.LEADER_STATE.update(pos_n=0., pos_e=0., pos_d=-5., vel_n=0., vel_e=0., vel_d=0.,
+                                update_time=90., attitude_update_time=90., yaw=0., stream_seq=1)
+    monkeypatch.setattr(runtime, 'OFFSETS', {'x': 0., 'y': 0., 'z': 0.})
+    monkeypatch.setattr(runtime, 'FRAME', 'ned')
+    factory = runtime._build_follower_motion_controller
+
+    def controller(seed):
+        value = factory(seed)
+        compute = value.compute
+        def capture(**kwargs):
+            decisions.append(kwargs)
+            return compute(**kwargs)
+        value.compute = capture
+        return value
+
+    async def recover(*_):
+        if recovered:
+            raise asyncio.CancelledError()
+        recovered.append(True)
+        runtime.LEADER_STATE.update(update_time=clock['now'], attitude_update_time=clock['now'])
+        return True
+
+    async def enter(*_):
+        entered.append(True)
+        clock['now'] += 6. if during_entry == 'expired' else .5
+        runtime.OWN_STATE.update(pos_n=10., updated_monotonic=clock['now'], yaw_updated_monotonic=clock['now'])
+        authority.update_mode('OFFBOARD', leader=False, now=clock['now'])
+        if during_entry == 'new_sample':
+            runtime.LEADER_STATE.update(pos_n=10., update_time=clock['now'],
+                                        attitude_update_time=clock['now'], stream_seq=2)
+        elif during_entry == 'own_expired':
+            runtime.OWN_STATE['updated_monotonic'] = 1.
+        elif during_entry == 'takeover':
+            authority.preserve_external('Pilot Return')
+        elif during_entry == 'assignment':
+            runtime.LEADER_STATE.clear()
+            runtime.bump_formation_config_version('test assignment during entry')
+        return True
+
+    async def sleep(_):
+        if entered and during_entry in {'own_expired', 'assignment'}:
+            raise asyncio.CancelledError()
+
+    async def send(command):
+        sent.append(command)
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(runtime, '_build_follower_motion_controller', controller)
+    monkeypatch.setattr(runtime, 'handle_leader_unavailability', recover)
+    monkeypatch.setattr(runtime, 'ensure_offboard_active_for_follower', enter)
+    monkeypatch.setattr(runtime.asyncio, 'sleep', sleep)
+    await runtime.control_loop(types.SimpleNamespace(offboard=types.SimpleNamespace(set_velocity_ned=send)))
+    assert entered
+    if during_entry == 'new_sample':
+        assert len(decisions) == 1
+        assert decisions[0]['own_position_ned'][0] == 10.
+        assert decisions[0]['now_s'] == 100.5
+        assert decisions[0]['desired_position_ned'][0] == 10.
+    else:
+        assert not decisions
+        assert not sent or all(command.north_m_s == command.east_m_s == command.down_m_s == 0 for command in sent)
+
+
 class _AwaitableTaskProbe:
     def __init__(self):
         self.cancel_count = 0

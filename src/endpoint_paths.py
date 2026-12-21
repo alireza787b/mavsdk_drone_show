@@ -61,6 +61,8 @@ class EndpointPaths:
     preferred_retry_at: float = 0.0
     last_accepted_at: float | None = None
     recovery_stamp: tuple | None = None
+    requested_address: str | None = None
+    quality_hold_until: float = 0.0
 
     def recent(self, address, now, idle_timeout):
         return (self.active_address == address and self.last_accepted_at is not None

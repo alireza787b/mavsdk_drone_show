@@ -48,6 +48,13 @@ def mode_name(state):
 
 def check_airborne(state, hw_id, flight_id, params):
     now = time.time() * 1000
+    return check_airborne_observation(
+        state, hw_id, flight_id, params, age_ms=lambda row, field: now - (row.get(field) or 0)
+    )
+
+
+def check_airborne_observation(state, hw_id, flight_id, params, *, age_ms):
+    """Apply the same flight evidence requirements in the caller's clock domain."""
     ref = state.get("launch_reference") or {}
     if (
         str(state.get("hw_id")) != hw_id
@@ -70,7 +77,7 @@ def check_airborne(state, hw_id, flight_id, params):
             if field == "global_position_timestamp_ms"
             else params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC
         )
-        if not 0 <= now - (state.get(field) or 0) <= limit * 1000:
+        if not 0 <= age_ms(state, field) <= limit * 1000:
             raise ValueError(f"H{hw_id} · flight data stale")
     return ref
 

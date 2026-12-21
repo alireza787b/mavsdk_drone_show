@@ -37,6 +37,7 @@ def fleet_telemetry_snapshot(deps):
     now_mono = monotonic_ms()
     for key, row in rows.items():
         row.pop('_observation_endpoint', None)
+        row.pop('_observation_clocks', None)
         hw_id = str(row.get('hw_id', key))
         if row.get('connection') is not None:
             policy = policies.get(hw_id)

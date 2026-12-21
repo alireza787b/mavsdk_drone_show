@@ -13,6 +13,8 @@ import math
 from typing import Any, Mapping, Sequence
 
 
+MAX_FUTURE_SKEW_SEC = 0.25
+
 GLOBAL_MOTION_FIELDS = (
     "position_lat",
     "position_long",
@@ -150,7 +152,7 @@ def validate_leader_motion_sample(
     use_local_ned: bool,
     now_epoch_ms: Any,
     max_source_age_sec: float,
-    max_future_skew_sec: float = 0.25,
+    max_future_skew_sec: float = MAX_FUTURE_SKEW_SEC,
 ) -> MotionStateValidity:
     """Validate a leader sample before it becomes a control-loop input.
 

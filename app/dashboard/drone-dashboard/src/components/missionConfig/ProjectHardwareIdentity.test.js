@@ -86,6 +86,7 @@ it('confirms the exact identity and changes the saved row, links and URL togethe
   expect(renamed).toHaveFocus();
   fireEvent.click(renamed);
   expect(screen.getByRole('link', { name: 'Enrollment' })).toHaveAttribute('href', '/fleet-enrollment?aircraft=7');
+  expect(screen.getByRole('link', { name: 'Manage connections' })).toHaveAttribute('href', '/fleet-ops?hw_id=7');
   expect(screen.getByTestId('location')).toHaveTextContent('?drone=7&view=compact');
 });
 

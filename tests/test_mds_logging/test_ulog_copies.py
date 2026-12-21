@@ -147,6 +147,8 @@ async def test_invalid_logs_are_never_served(gcs, monkeypatch, data, advertised,
         job, path = await prepare(client, copies, advertised)
         assert job["status"] == "failed"
         assert error in job["error"]
+        copy_status = await client.get(path + "?gcs_copy=true")
+        assert copy_status.status_code == 200 and copy_status.json()["job"]["status"] == "failed"
         assert (await client.get(path + "/content?gcs_copy=true")).status_code == 409
         assert not list(copies.root.glob("*.ulg"))
         assert not list(copies.root.glob("*.part"))
@@ -326,3 +328,51 @@ async def test_interrupted_queue_reuses_native_job_without_duplicate_create(gcs,
         await asyncio.wait_for(asyncio.gather(*copies.tasks.values()), 5)
         assert (await client.get(RECEIPT)).json()["job"]["status"] == "ready"
         assert calls == ["create", "content"]
+
+
+@pytest.mark.asyncio
+async def test_verified_status_observes_gcs_copy_not_native_ready(gcs, monkeypatch):
+    app, copies = gcs
+    calls = install_node(monkeypatch, VALID)
+    copying = asyncio.Event()
+    release = asyncio.Event()
+    original = log_proxy.open_drone_ulog_download_stream
+
+    async def blocked_content(*args, **kwargs):
+        copying.set()
+        await release.wait()
+        return await original(*args, **kwargs)
+
+    async def unexpected_native_status(*args, **kwargs):
+        pytest.fail('Verified status must not poll native-ready or depend on a live aircraft')
+
+    monkeypatch.setattr(log_proxy, 'open_drone_ulog_download_stream', blocked_content)
+    monkeypatch.setattr(log_proxy, 'fetch_drone_ulog_download_job', unexpected_native_status)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        accepted = await client.post(BASE + '/files/9/download',
+                                     params={'gcs_copy': 'true', 'expected_size': len(VALID)},
+                                     json={'request_id': 'test-copy'})
+        assert accepted.status_code == 200
+        path = BASE + '/downloads/' + accepted.json()['job']['job_id']
+        try:
+            await asyncio.wait_for(copying.wait(), 2)
+            status = await client.get(path + '?gcs_copy=true')
+            assert status.status_code == 200
+            assert status.json()['job']['status'] != 'ready'
+            assert (await client.get(path + '/content?gcs_copy=true')).status_code == 409
+            assert (await client.get(path + '?gcs_copy=true', headers={'test-actor': 'bob'})).status_code == 404
+            assert (await client.get(path + '?gcs_copy=true', headers={'test-role': 'viewer'})).status_code == 403
+        finally:
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*copies.tasks.values()), 5)
+        verified = await client.get(path + '?gcs_copy=true')
+        assert verified.status_code == 200
+        assert verified.json()['job']['phase'] == 'verified'
+        assert (await client.get(path + '/content?gcs_copy=true')).content == VALID
+        # Retained copy status survives cache-owner restart and an offline aircraft.
+        copy_path = BASE + '/downloads/' + verified.json()['job']['job_id']
+        monkeypatch.setattr(ulog_copies, 'get_ulog_copies', lambda: ulog_copies.GcsUlogCopies(copies.root))
+        monkeypatch.setattr(log_proxy, 'resolve_drone_ip', lambda _: None)
+        assert (await client.get(copy_path + '?gcs_copy=true')).json()['job']['phase'] == 'verified'
+        assert (await client.get(copy_path + '?gcs_copy=true', headers={'test-actor': 'bob'})).status_code == 404
+        assert calls == ['create', 'content']

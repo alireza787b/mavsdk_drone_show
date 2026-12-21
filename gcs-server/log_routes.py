@@ -442,7 +442,7 @@ def create_log_router(
         "/drone/{drone_id}/ulog/downloads/{job_id}",
         response_model=OnboardUlogDownloadJobResponse,
     )
-    async def get_drone_ulog_download_job(request: Request, drone_id: int, job_id: str):
+    async def get_drone_ulog_download_job(request: Request, drone_id: int, job_id: str, gcs_copy: bool = False):
         """Fetch status for a staged onboard ULog download job."""
         from log_proxy import (
             DroneProxyResponseError,
@@ -456,6 +456,9 @@ def create_log_router(
             resolve_ulog_job_handle,
         )
 
+        if gcs_copy:
+            copies, key, _ = _actor_ulog_copy(request, drone_id, job_id)
+            return {"job": copies.status(key), "timestamp": int(time.time() * 1000)}
         owner = require_raw_ulog_actor(request)
         resolved = resolve_ulog_job_handle(
             job_id,

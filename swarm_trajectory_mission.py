@@ -97,7 +97,7 @@ import requests
 import argparse
 from collections import namedtuple
 
-from src.mavsdk_runtime import udp_listen_url
+from src.mavsdk_runtime import installed_mavsdk_server_path, udp_listen_url
 from mavsdk_grpc import System
 import mavsdk_grpc as mavsdk
 from mavsdk_grpc.offboard import (
@@ -1810,14 +1810,8 @@ async def _wait_for_touchdown_and_disarm(drone: System, timeout: float):
 # ----------------------------- #
 
 def get_mavsdk_server_path():
-    """
-    Constructs the absolute path to the mavsdk_server executable.
-    (Identical to drone_show.py implementation)
-    """
-    home_dir = os.path.expanduser("~")
-    mavsdk_drone_show_dir = os.path.join(home_dir, "mavsdk_drone_show")
-    mavsdk_server_path = os.path.join(mavsdk_drone_show_dir, "mavsdk_server")
-    return mavsdk_server_path
+    """Locate the native server in this installed mission checkout."""
+    return installed_mavsdk_server_path(__file__)
 
 
 def start_mavsdk_server(udp_port: int):

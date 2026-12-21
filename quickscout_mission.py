@@ -23,7 +23,7 @@ import subprocess
 from contextlib import suppress
 
 import requests
-from src.mavsdk_runtime import udp_listen_url
+from src.mavsdk_runtime import installed_mavsdk_server_path, udp_listen_url
 from mavsdk_grpc import System
 from mavsdk_grpc.mission import MissionItem, MissionPlan
 
@@ -88,7 +88,7 @@ def find_mavsdk_server():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     candidates = [
         os.environ.get("MAVSDK_SERVER_PATH"),
-        os.path.join(script_dir, "mavsdk_server"),
+        installed_mavsdk_server_path(__file__),
         os.path.join(os.path.dirname(script_dir), "mavsdk_server"),
     ]
     for candidate in candidates:

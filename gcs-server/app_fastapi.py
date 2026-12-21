@@ -447,11 +447,10 @@ class BackgroundServices:
                     record['_observation_endpoint'] = address
                     if receipt:
                         record['ip'] = ip
-                    if existing:
-                        # The address is diagnostic. Samples from a verified pair
-                        # share one source even when the path changes.
-                        previous = {**existing, '_observation_endpoint': address}
-                        preserve_observation_order(record, previous, now_ms)
+                    # The address is diagnostic. Samples from a verified pair
+                    # share one source even when the path changes.
+                    previous = {**existing, '_observation_endpoint': address}
+                    preserve_observation_order(record, previous, now_ms)
                     _ensure_position_quality_fields(record, now_ms)
                     _ensure_altitude_policy_fields(record, now_ms, existing)
                 update_observed_rtk_fix(record, existing, now_ms)
@@ -851,7 +850,8 @@ def _build_background_unavailable_record(
         "telemetry_last_update_age_ms": None,
         "telemetry_stale_threshold_ms": stale_threshold_ms,
     }
-    for key in ('connection', '_observation_endpoint', '_px4_preflight_cache'):
+    for key in ('connection', '_observation_endpoint', '_px4_preflight_cache', '_observation_clocks',
+                'process_boot_id', 'node_uuid', 'runtime_mode'):
         if key in existing:
             record[key] = existing[key]
 

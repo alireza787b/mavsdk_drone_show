@@ -7,6 +7,7 @@ import aiohttp
 import pytest
 
 from smart_swarm_src.leader_transport import LeaderStateSupervisor, LeaderTransportPolicy
+from smart_swarm_src.path_quality import compare_paths, motion_frame_key
 
 
 def policy(**changes):
@@ -85,6 +86,23 @@ async def test_http_continues_during_stalled_upgrade_and_reconnect_backoff():
             assert any(start <= timestamp <= end for timestamp, _ in client.http_samples)
     finally:
         await stop(task)
+
+
+def test_path_quality_requires_sustained_same_frame_improvement():
+    samples = [
+        {"process_boot_id": "boot", "node_uuid": "node", "hw_id": 1,
+         "global_position_timestamp_ms": i, "attitude_timestamp_ms": i,
+         "stream_seq": i, "emitted_at_ms": i}
+        for i in range(1, 8)
+    ]
+    incumbent = {motion_frame_key(sample): float(i) for i, sample in enumerate(samples)}
+    candidate = {motion_frame_key(sample): float(i) - .1 for i, sample in enumerate(samples)}
+    result = compare_paths(incumbent, candidate)
+    assert result["qualified"]
+    candidate[samples[-1]["process_boot_id"], samples[-1]["node_uuid"], samples[-1]["hw_id"],
+              samples[-1]["global_position_timestamp_ms"], samples[-1]["attitude_timestamp_ms"],
+              samples[-1]["stream_seq"], samples[-1]["emitted_at_ms"]] = 100.0
+    assert not compare_paths(incumbent, candidate)["qualified"]
 
 
 @pytest.mark.asyncio

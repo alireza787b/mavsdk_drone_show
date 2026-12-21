@@ -19,6 +19,11 @@ import sys
 MANIFEST_PATH = Path(__file__).resolve().parents[1] / "config/mavsdk-runtime.json"
 
 
+def installed_mavsdk_server_path(entry_file: str | os.PathLike) -> str:
+    """Resolve the native server beside the installed mission, independent of HOME/cwd."""
+    return os.path.join(os.path.dirname(os.path.abspath(entry_file)), "mavsdk_server")
+
+
 def load_manifest(path: Path = MANIFEST_PATH) -> dict:
     data = json.loads(path.read_text())
     if data.get("schema_version") != 1:

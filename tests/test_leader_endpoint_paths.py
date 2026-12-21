@@ -20,7 +20,7 @@ TARGET = (17, 1, PREFERRED)
 
 def motion(sequence, *, address=PREFERRED, node='enrolled-1', boot='running-1'):
     return {'hw_id': 1, 'node_uuid': node, 'runtime_mode': 'real', 'process_boot_id': boot,
-            'sequence': sequence, 'address': address}
+            'sequence': sequence, 'address': address, 'global_position_timestamp_ms': sequence}
 
 
 class LoopbackClient:
@@ -292,3 +292,31 @@ async def test_backup_stream_survives_one_good_preferred_probe_and_failed_recove
             assert paths.active_address == BACKUP and paths.preferred_retry_at > time.monotonic()
             assert observed == ['path_backup']
     assert paths.active_address == PREFERRED and observed == ['path_backup', 'path_preferred']
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_preferred_probe_cannot_apply_motion_or_change_boot():
+    import time
+    paths = EndpointPaths(approval())
+    applied = []
+    owner = LeaderStateSupervisor(lambda: TARGET, asyncio.Event(),
+        lambda data, _: applied.append(data) or True, policy(), endpoint_policy=lambda _: approval(),
+        validate_sample=lambda data: data.get('valid') is True)
+    owner._stream_address = BACKUP
+    assert owner._offer(TARGET, motion(1, address=BACKUP), 'ws', paths, BACKUP)
+    response = {**motion(2, boot='new-process'), 'valid': True}
+    async def read(*_):
+        return response
+    owner._read_approved = read
+    paths.preferred_retry_at = time.monotonic() - .01
+    await owner._read_paths(TARGET, paths, recovering=True)
+    assert len(applied) == 1
+    assert owner._serving_boot == 'running-1'
+    assert not owner._retired_boots
+    assert paths.active_address == BACKUP
+    # An advancing but invalid probe cannot complete the recovery window.
+    response.update(global_position_timestamp_ms=3, valid=False)
+    paths.preferred_retry_at = time.monotonic() - .01
+    await owner._read_paths(TARGET, paths, recovering=True)
+    assert len(applied) == 1 and owner._serving_boot == 'running-1'
+    assert paths.active_address == BACKUP

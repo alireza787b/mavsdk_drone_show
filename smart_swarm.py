@@ -1290,6 +1290,10 @@ async def update_leader_state():
         ),
         observe=LINK_EVIDENCE.transport_event if LINK_EVIDENCE is not None else None,
         endpoint_policy=(lambda hw: NATIVE_CONTEXT.peer_endpoint_policy(int(hw))) if NATIVE_CONTEXT is not None else None,
+        validate_sample=lambda sample: validate_leader_motion_sample(
+            sample, expected_hw_id=LEADER_HW_ID,
+            use_local_ned=should_use_local_ned(sample), now_epoch_ms=int(time.time() * 1000),
+            max_source_age_sec=float(Params.SMART_SWARM_SOURCE_MAX_AGE_SEC)).valid,
     )
     await supervisor.run()
 
@@ -1609,14 +1613,29 @@ async def control_loop(drone: System):
     own_invalid_since = None
     leader_missing_since = None
     offboard_active = True
+    reset_controller_after_entry = False
 
-    async def send_decision(decision):
+    async def send_decision(decision, *, context=None):
         authority = CONTROL_AUTHORITY
         if authority is None:
-            return
+            return False
         async with authority.setpoint_lock:
-            if authority.releasing or not authority.owns_fresh_offboard():
-                return
+            if (authority is not CONTROL_AUTHORITY or authority.releasing
+                    or not authority.owns_fresh_offboard()):
+                return False
+            if context is not None:
+                expected_authority, expected_target, expected_version, leader, own = context
+                now = time.monotonic()
+                if (authority is not expected_authority or IS_LEADER
+                        or current_leader_stream_target() != expected_target
+                        or FORMATION_CONFIG_VERSION != expected_version
+                        or now - min(leader['update_time'], leader['attitude_update_time'])
+                           >= float(Params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC)
+                        or not validate_own_motion_state(own,
+                            updated_monotonic=own.get('updated_monotonic'), now_monotonic=now,
+                            max_age_sec=float(Params.SMART_SWARM_OWN_STATE_MAX_AGE_SEC)).valid
+                        or _fresh_own_yaw(own, now) is None):
+                    return False
             started = time.monotonic()
             await drone.offboard.set_velocity_ned(VelocityNedYaw(
                 float(decision.velocity_ned[0]),
@@ -1626,6 +1645,7 @@ async def control_loop(drone: System):
             ))
         if LINK_EVIDENCE is not None:
             LINK_EVIDENCE.setpoint_sent(time.monotonic() - started)
+        return True
 
     try:
         while True:
@@ -1750,7 +1770,18 @@ async def control_loop(drone: System):
                     await asyncio.sleep(loop_interval)
                     continue
                 offboard_active = True
+                reset_controller_after_entry = True
+                # Entry awaits SDK/mode observations. Re-read all motion and
+                # authority evidence on the next turn before computing motion.
+                continue
+
+            if reset_controller_after_entry:
                 controller.reset_after_offboard_hold(seed_yaw_deg=own_yaw)
+                reset_controller_after_entry = False
+
+            leader_snapshot = dict(LEADER_STATE)
+            decision_context = (CONTROL_AUTHORITY, current_leader_stream_target(),
+                                FORMATION_CONFIG_VERSION, leader_snapshot, own_snapshot)
 
             if state_gate_status is not None:
                 logger.info("Follower state lock acquired; beginning bounded formation capture.")
@@ -1765,7 +1796,7 @@ async def control_loop(drone: System):
                 )
 
             predicted_state = project_leader_motion(
-                LEADER_STATE, now_s=current_time,
+                leader_snapshot, now_s=current_time,
                 max_prediction_s=float(Params.SMART_SWARM_STREAM_PREDICT_GRACE_SEC))
             leader_n = predicted_state[0]
             leader_e = predicted_state[1]
@@ -1774,9 +1805,9 @@ async def control_loop(drone: System):
             leader_vel_e = predicted_state[4]
             leader_vel_d = predicted_state[5]
             leader_yaw = project_leader_heading(
-                LEADER_STATE, now_s=current_time,
+                leader_snapshot, now_s=current_time,
                 max_prediction_s=float(Params.SMART_SWARM_STREAM_PREDICT_GRACE_SEC))
-            leader_yaw_rate_deg_s = LEADER_STATE.get('yaw_rate_deg_s', 0.0)
+            leader_yaw_rate_deg_s = leader_snapshot.get('yaw_rate_deg_s', 0.0)
 
             if FRAME == "body":
                 offset_x_ned, offset_y_ned = transform_body_to_nea(OFFSETS['x'], OFFSETS['y'], leader_yaw)
@@ -1821,7 +1852,9 @@ async def control_loop(drone: System):
                 now_s=current_time,
             )
             send_started = time.monotonic()
-            await send_decision(decision)
+            if not await send_decision(decision, context=decision_context):
+                await asyncio.sleep(loop_interval)
+                continue
             send_duration = time.monotonic() - send_started
             RUNTIME_PHASE = ("tracking_degraded" if decision.confidence < 1.0 else decision.status) if decision.tracking_allowed else "holding"
             RUNTIME_DETAIL = ("Leader data delayed; slowing smoothly"
@@ -1847,14 +1880,14 @@ async def control_loop(drone: System):
                 decision.horizontal_error_m,
                 decision.vertical_error_m,
                 own_validity.age_sec,
-                max(0.0, current_time - LEADER_STATE.get('attitude_update_time', current_time)),
-                max(0.0, current_time - LEADER_STATE.get('received_monotonic', current_time)),
+                max(0.0, current_time - leader_snapshot.get('attitude_update_time', current_time)),
+                max(0.0, current_time - leader_snapshot.get('received_monotonic', current_time)),
                 dt,
                 send_duration,
                 ','.join(decision.limiting_factors) or 'none',
-                LEADER_STATE.get('transport', 'unknown'),
-                LEADER_STATE.get('stream_seq', 0),
-                LEADER_STATE.get('source_time_boot_ms', 0),
+                leader_snapshot.get('transport', 'unknown'),
+                leader_snapshot.get('stream_seq', 0),
+                leader_snapshot.get('source_time_boot_ms', 0),
             )
             await asyncio.sleep(loop_interval)
     except asyncio.CancelledError:

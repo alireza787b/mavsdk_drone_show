@@ -22,6 +22,7 @@ from sequential_return_service import command_failure_reason
 from swarm_return_plan import (
     ObservationGap,
     build_plan,
+    check_station_airborne,
     clear_leg,
     distance_to_leg,
     fleet_snapshot,
@@ -37,12 +38,13 @@ from swarm_return_plan import (
     transfer_paths,
     translated,
 )
+from telemetry_observation_order import observation_age_ms
 
 from mds_logging import get_logger
 from src.command_contract import normalize_explicit_target_hw_ids
 from src.enums import Mission
 from src.smart_swarm_contract import topology_revision
-from src.swarm_return_guard import check_airborne, mode_name, speed
+from src.swarm_return_guard import mode_name, speed
 
 logger = get_logger("swarm_return")
 ACTIVE = {"returning", "approaching", "landing", "fallback"}
@@ -156,7 +158,7 @@ class SwarmReturnService:
                     status == "landed"
                     or status.startswith("rtl_")
                     or not 0
-                    <= now_ms() - (row.get("heartbeat_timestamp_ms") or 0)
+                    <= observation_age_ms(row, "heartbeat_timestamp_ms")
                     <= self.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000
                 ):
                     continue
@@ -335,7 +337,7 @@ class SwarmReturnService:
                 and row.get("system_status") == 4
             ):
                 continue
-            check_airborne(row, hw, pad["flight_id"], self.params)
+            check_station_airborne(row, hw, pad["flight_id"], self.params)
             live[hw] = position(row, plan["origin"])
             if command and command["mission_type"] == Mission.PRECISION_MOVE.value:
                 transit = job["state"] == "returning"
@@ -414,7 +416,7 @@ class SwarmReturnService:
                 and row.get("last_control_command_id") == command["command_id"]
                 and row.get("is_armed") is True
                 and 0
-                <= now_ms() - (row.get("heartbeat_timestamp_ms") or 0)
+                <= observation_age_ms(row, "heartbeat_timestamp_ms")
                 <= self.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000
             ):
                 job["aircraft_states"][hw] = "landing"
@@ -435,14 +437,15 @@ class SwarmReturnService:
                 or row.get("is_armed") is not False
                 or row.get("landed_state") != 1
                 or any(
-                    not submitted_at <= (row.get(field) or 0) <= now_ms()
+                    observation_age_ms(row, field, since_ms=submitted_at)
+                    > self.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000
                     for field in (
                         "global_position_timestamp_ms",
                         "heartbeat_timestamp_ms",
                         "landed_state_timestamp_ms",
                     )
                 )
-                or now_ms() - row["global_position_timestamp_ms"]
+                or observation_age_ms(row, "global_position_timestamp_ms")
                 > self.params.SMART_SWARM_SOURCE_MAX_AGE_SEC * 1000
             ):
                 return False
@@ -496,7 +499,8 @@ class SwarmReturnService:
                 if done and all(
                     rows[hw].get("last_control_command_id") == command["command_id"]
                     and mode_name(rows[hw]) == "HOLD"
-                    and rows[hw]["heartbeat_timestamp_ms"] >= status["submitted_at"]
+                    and observation_age_ms(rows[hw], "heartbeat_timestamp_ms", since_ms=status["submitted_at"])
+                    <= self.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000
                     for hw in ids
                 ):
                     for hw in ids:
@@ -678,7 +682,7 @@ class SwarmReturnService:
                 continue
             row = rows.get(hw, {})
             try:
-                check_airborne(row, hw, pad["flight_id"], self.params)
+                check_station_airborne(row, hw, pad["flight_id"], self.params)
             except (TypeError, ValueError):
                 continue
             owner, mode = row.get("last_control_command_id"), mode_name(row)
@@ -765,8 +769,7 @@ class SwarmReturnService:
                 and row.get("last_control_command_id") == command["command_id"]
                 and mode_name(row) == "RETURN"
                 and row.get("is_armed") is True
-                and status["submitted_at"] <= row.get("heartbeat_timestamp_ms", 0) <= now_ms()
-                and now_ms() - row["heartbeat_timestamp_ms"]
+                and observation_age_ms(row, "heartbeat_timestamp_ms", since_ms=status["submitted_at"])
                 <= self.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000
             ):
                 outcome = "confirmed"

@@ -1250,3 +1250,44 @@ async def test_observation_wait_then_success_does_not_log_rejection(tmp_path, mo
         await asyncio.wait_for(pending, 0.3)
     assert not [record for record in caplog.records if getattr(record, "mds_extra", None)]
     assert not calls
+
+
+@pytest.mark.asyncio
+async def test_station_preview_tracks_advancing_skew_without_relaxing_native_guard(tmp_path, monkeypatch):
+    from telemetry_observation_order import preserve_observation_order
+    from src.swarm_return_guard import check_airborne
+
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    now = int(time.time() * 1000)
+    monkeypatch.setattr(time, "time", lambda: now / 1000)
+    for _ in range(10):
+        now += 67
+        for hw, row in rows.items():
+            current = dict(row)
+            for field in ("global_position_timestamp_ms", "attitude_timestamp_ms",
+                          "heartbeat_timestamp_ms", "landed_state_timestamp_ms"):
+                current[field] = now + 100
+            rows[hw] = preserve_observation_order(current, row, now)
+        with pytest.raises(ValueError, match="stale"):
+            check_airborne(rows["1"], "1", "flight1", service.params)
+        assert (await service.preview(ids))["target_drone_ids"] == ids
+    assert not calls
+
+
+def test_frozen_heading_reaches_hard_limit_while_position_advances(monkeypatch):
+    import telemetry_observation_order as observations
+    from swarm_return_plan import observation_gaps
+
+    params = SimpleNamespace(SMART_SWARM_SOURCE_MAX_AGE_SEC=1.5, SMART_SWARM_HARD_STALE_TIMEOUT_SEC=5)
+    tick = 0
+    monkeypatch.setattr(observations, "monotonic_ms", lambda: tick)
+    row = {}
+    for tick in (0, 1501, 5000):
+        data = dict(global_position_timestamp_ms=10_100 + tick, attitude_timestamp_ms=10_100)
+        row = observations.preserve_observation_order(data, row, 10_000 + tick)
+        assert not observation_gaps({"1": row}, params)
+        if tick == 5000:
+            with pytest.raises(ValueError, match="stale"):
+                observation_gaps({"1": row}, params, attitude_hw="1")
+        else:
+            assert bool(observation_gaps({"1": row}, params, attitude_hw="1")) == (tick > 1500)

@@ -976,6 +976,18 @@ ULog topics as well before diagnosing real aircraft dynamics.
 
 ### Leader-loss handling
 
+When an approved follower has both a LAN and VPN address, MDS keeps the current
+path while it measures the alternate path. It does not choose an address from a
+ping, an IP range, or the presence of a second radio. At a bounded interval it
+opens one temporary, read-only motion stream, matches advancing frames by
+aircraft/process/frame and source timestamps, and compares arrival time on the
+follower's monotonic clock. Sparse, tied, or identity-mismatched evidence keeps
+the incumbent path. A sustained improvement may switch once, then a hold-down
+prevents oscillation; an active path failure still uses the normal fallback
+immediately. The GCS may remain on its remote VPN path while followers use a
+verified local peer path. The aircraft details view reports **Using LAN** or
+**Using VPN** only from accepted follower-path evidence.
+
 The default `hold_recover` policy keeps the assigned leader. The following
 times are measured from the last usable leader observation.
 

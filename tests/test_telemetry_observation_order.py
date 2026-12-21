@@ -58,3 +58,57 @@ def test_observation_order_uses_configured_endpoint_even_when_reported_ip_change
         row = dict(ip='reported-two', _observation_endpoint=endpoint, global_position_timestamp_ms=1000, position_alt=17)
         preserve_observation_order(row, previous, 1100)
         assert row['position_alt'] == expected
+
+
+def _observe(stamp, previous, wall, **fields):
+    row = dict(ip='one', process_boot_id='p1', attitude_timestamp_ms=stamp)
+    row.update(fields)
+    return preserve_observation_order(row, previous, wall)
+
+
+@pytest.mark.parametrize('lead', [100, 250, 251])
+def test_first_receipt_survives_wall_jumps_repeats_and_missing_samples(monkeypatch, lead):
+    import telemetry_observation_order as observations
+
+    tick = 100
+    monkeypatch.setattr(observations, 'monotonic_ms', lambda: tick)
+    stamp = 10_000 + lead
+    row = _observe(stamp, {}, 10_000)
+
+    def age():
+        return observations.observation_age_ms(row, 'attitude_timestamp_ms')
+
+    assert age() == (0 if lead <= 250 else float('inf'))
+    for tick, wall in [(300, 9_000), (2000, 100_000)]:
+        row = _observe(None, row, wall)
+        row = _observe(stamp, row, wall)
+        assert age() == (tick - 100 if lead <= 250 else float('inf'))
+    row = _observe(100_001, row, 100_002)
+    assert age() == 1
+
+
+def test_reordered_heading_does_not_replace_first_receipt_or_cross_epochs(monkeypatch):
+    import telemetry_observation_order as observations
+
+    tick = 100
+    monkeypatch.setattr(observations, 'monotonic_ms', lambda: tick)
+    row = _observe(9_900, {}, 10_000)
+    tick += 500
+    old = _observe(9_800, row, 10_500)
+    assert observations.observation_age_ms(old, 'attitude_timestamp_ms') == float('inf')
+    repeated = _observe(9_900, old, 10_500)
+    assert observations.observation_age_ms(repeated, 'attitude_timestamp_ms') == 600
+    for change in ({'process_boot_id': 'p2'}, {'ip': 'two'}):
+        reset = _observe(9_800, repeated, 9_810, **change)
+        assert observations.observation_age_ms(reset, 'attitude_timestamp_ms') == 10
+
+
+def test_fast_source_cannot_promote_a_pre_command_receipt(monkeypatch):
+    import telemetry_observation_order as observations
+
+    monkeypatch.setattr(observations, 'monotonic_ms', lambda: 10)
+    row = _observe(10_100, {}, 10_000)
+    repeated = _observe(10_100, row, 10_060)
+    assert observations.observation_age_ms(repeated, 'attitude_timestamp_ms', since_ms=10_050) == float('inf')
+    advanced = _observe(10_160, repeated, 10_060)
+    assert observations.observation_age_ms(advanced, 'attitude_timestamp_ms', since_ms=10_050) == 0

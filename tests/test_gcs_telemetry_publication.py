@@ -38,19 +38,27 @@ async def test_application_publisher_keeps_one_source_history_and_fences_old_app
     async def transport(publish):
         nonlocal current
         first = sample(PREFERRED, wall - 100, wall - 150, 100)
+        first['_observation_clocks'] = {'global_position_timestamp_ms': 'untrusted'}
+        first.update(process_boot_id='p1', node_uuid='n1', runtime_mode='real')
         publish(TARGET, first, None)
+        anchor = rows['1']['_observation_clocks']['global_position_timestamp_ms']
+        assert anchor.stamp == wall - 150
         assert rows['1']['ip'] == PREFERRED and rows['1']['_observation_endpoint'] == PREFERRED
 
         backup = sample(BACKUP, wall - 80, wall - 600, 5)
+        backup.update(process_boot_id='p1', node_uuid='n1', runtime_mode='real')
         publish(TARGET, backup, None)
         seen = rows['1']
         assert seen['ip'] == PREFERRED and seen['_observation_endpoint'] == BACKUP
         assert seen['update_time'] == backup['update_time'] and seen['timestamp'] == backup['timestamp']
         assert seen['global_position_timestamp_ms'] == first['global_position_timestamp_ms']
         assert seen['altitude_display_m'] == 100
+        assert seen['_observation_clocks']['global_position_timestamp_ms'] is anchor
 
         publish(TARGET, None, 'injected outage')
         unavailable = fleet_telemetry_snapshot(app)['1']
+        assert '_observation_clocks' not in unavailable
+        assert rows['1']['_observation_clocks']['global_position_timestamp_ms'] is anchor
         assert unavailable['telemetry_available'] is False and unavailable['connection'] == backup['connection']
         assert unavailable['timestamp'] == backup['timestamp'] and unavailable['ip'] == PREFERRED
         # The public wire schema retains the station-stamped receipt.

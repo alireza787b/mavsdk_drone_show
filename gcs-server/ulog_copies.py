@@ -124,6 +124,17 @@ class GcsUlogCopies:
             updated_at=meta["verified_at"], expires_at=meta["expires_at"],
         )
 
+    def status(self, key: str) -> OnboardUlogDownloadJob:
+        """Observe an authorized copy without restarting work or polling the aircraft."""
+        self.sweep()
+        metadata = self.metadata(key)
+        if metadata and not metadata.get("deleted"):
+            return self._ready_job(key, metadata)
+        job = self.jobs.get(key)
+        if job is not None and job.status != "ready":
+            return job.model_copy(deep=True)
+        raise HTTPException(409, "The verified GCS copy is unavailable. Check the transfer status.")
+
     @contextmanager
     def lease(self, key: str):
         self.sweep()

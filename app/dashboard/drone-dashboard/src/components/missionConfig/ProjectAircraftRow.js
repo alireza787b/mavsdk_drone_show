@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { FaChevronRight, FaTrashAlt, FaLink, FaPen } from 'react-icons/fa';
+import { FaChevronRight, FaTrashAlt, FaLink, FaPen, FaNetworkWired } from 'react-icons/fa';
 import { Link } from 'react-router-dom';
 import { TbDrone } from 'react-icons/tb';
 import { SERIAL_PORT_OPTIONS } from '../../utilities/missionConfigFields';
@@ -183,12 +183,20 @@ export default function ProjectAircraftRow({
             </details>
             <div className="project-aircraft-tools">
               {!disabled && !disableMembership && (
-                <Link
-                  className="project-action"
-                  to={'/fleet-enrollment?aircraft=' + encodeURIComponent(row.hw_id)}
-                >
-                  <FaLink aria-hidden="true" /> Enrollment
-                </Link>
+                <>
+                  <Link
+                    className="project-action"
+                    to={'/fleet-ops?hw_id=' + encodeURIComponent(row.hw_id)}
+                  >
+                    <FaNetworkWired aria-hidden="true" /> Manage connections
+                  </Link>
+                  <Link
+                    className="project-action"
+                    to={'/fleet-enrollment?aircraft=' + encodeURIComponent(row.hw_id)}
+                  >
+                    <FaLink aria-hidden="true" /> Enrollment
+                  </Link>
+                </>
               )}
               <button
                 type="button"

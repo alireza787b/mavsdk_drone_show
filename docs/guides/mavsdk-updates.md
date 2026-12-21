@@ -20,6 +20,12 @@ The wrapper's [server-version pin](https://github.com/mavlink/MAVSDK-Python/blob
 is v4.0.5. Never fabricate a digest or infer the installed version from a requested
 tag, file name, or successful `--help` alone.
 
+Mission entry points resolve the native server beside their installed script through
+`src.mavsdk_runtime.installed_mavsdk_server_path`; they do not depend on the
+operator's home directory or the shell's working directory. Actions and
+QuickScout retain their existing explicit `MAVSDK_SERVER_PATH` override and
+parent-directory fallback.
+
 ## Operator update and rollback boundary
 
 Perform upgrades as grounded maintenance. First stop mission/controller/API

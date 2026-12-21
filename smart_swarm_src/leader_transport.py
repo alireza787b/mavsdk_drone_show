@@ -18,6 +18,7 @@ import aiohttp
 from src.drone_api_routes import DRONE_SWARM_STATE_ROUTE, DRONE_WS_SWARM_STATE_ROUTE
 from src.endpoint_paths import EndpointPaths, EndpointUnavailable, matches_payload, verified_read
 from src.network_address import host_address
+from smart_swarm_src.path_quality import PathQualityPolicy, compare_paths, motion_frame_key
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ class LeaderStateSupervisor:
 
     def __init__(self, current_target: Callable, target_changed: asyncio.Event,
                  apply_sample: Callable, policy: LeaderTransportPolicy, *, client=None, observe=None,
-                 endpoint_policy=None):
+                 endpoint_policy=None, validate_sample=None):
         self.current_target = current_target
         self.target_changed = target_changed
         self.apply_sample = apply_sample
@@ -51,9 +52,12 @@ class LeaderStateSupervisor:
         self.client = client
         self.observe = observe
         self.endpoint_policy = endpoint_policy
+        self.validate_sample = validate_sample
         self._stream_address = None
         self._serving_boot = None
         self._retired_boots = deque(maxlen=16)
+        self._arrivals = {"primary": {}, "backup": {}}
+        self._quality_policy = PathQualityPolicy()
         self.logger = logging.getLogger(__name__)
 
     def _record(self, target, reason):
@@ -88,19 +92,21 @@ class LeaderStateSupervisor:
         try:
             accepted = bool(self.apply_sample(data, source))
             if accepted and paths is not None:
+                key = motion_frame_key(data)
+                if key is not None and address in (paths.policy.primary_ip, paths.policy.backup_ip):
+                    arrivals = self._arrivals["primary" if address == paths.policy.primary_ip else "backup"]
+                    arrivals[key] = time.monotonic()
+                    if len(arrivals) > 512:
+                        for old_key, _ in sorted(arrivals.items(), key=lambda item: item[1])[:128]:
+                            arrivals.pop(old_key, None)
                 if self._serving_boot is not None and boot != self._serving_boot:
                     self._retired_boots.append(self._serving_boot)
                 self._serving_boot = boot
                 previous = paths.active_address
                 now = time.monotonic()
-                # apply_sample already proved strict motion-source advance.
-                # Only the probe spacing uses our monotonic receipt clock.
-                if (address == paths.policy.primary_ip and source == 'http-fallback'
-                        and (self._stream_address == paths.policy.backup_ip
-                             or paths.recent(paths.policy.backup_ip, now, self.policy.sample_idle_timeout))
-                        and not paths.confirm_preferred((now,), now, recheck_after=self.policy.backoff_max)):
-                    return True
                 paths.accepted(address, now, recheck_after=self.policy.backoff_max)
+                if paths.requested_address == address:
+                    paths.requested_address = None
                 if previous != address:
                     self._record(target, "path_" + paths.observation('leader')['path'])
             return accepted
@@ -147,13 +153,25 @@ class LeaderStateSupervisor:
 
         if recovering:
             accepted = False
+            observed = False
             try:
                 data = await asyncio.wait_for(self._read_approved(primary, self.policy.request_timeout, paths.policy),
                                               self.policy.request_timeout)
                 if current(paths.policy) and time.monotonic() < deadline:
-                    accepted = self._offer(target, data, 'http-fallback', paths, primary)
+                    # A standby read must not mutate native motion, boot tracking
+                    # or freshness until recovery has actually been confirmed.
+                    stamp = data.get('local_position_timestamp_ms' if data.get('source_frame') == 'local_ned'
+                                     else 'global_position_timestamp_ms')
+                    if (matches_payload(paths.policy, data)
+                            and data.get('process_boot_id') not in self._retired_boots
+                            and type(stamp) in (int, float) and stamp > 0
+                            and (self.validate_sample is None or self.validate_sample(data))):
+                        observed = True
+                        if paths.confirm_preferred((data['process_boot_id'], stamp), time.monotonic(),
+                                                   recheck_after=self.policy.backoff_max):
+                            accepted = self._offer(target, data, 'http-fallback', paths, primary)
             finally:
-                if not accepted and current(paths.policy):
+                if not accepted and not observed and current(paths.policy):
                     paths.failed(primary, time.monotonic(), recheck_after=self.policy.backoff_max)
             return
 
@@ -168,6 +186,57 @@ class LeaderStateSupervisor:
 
         await verified_read(paths, lambda ip, budget: self._read_approved(ip, budget, paths.policy),
             deadline=deadline, current=current, recheck_after=self.policy.backoff_max, admit=admit)
+
+    async def _quality_probe(self, target, paths):
+        """Observe the alternate approved WebSocket without touching motion state."""
+        while True:
+            await asyncio.sleep(30.0)
+            now = time.monotonic()
+            incumbent = paths.active_address or self._stream_address
+            if not incumbent or now < paths.quality_hold_until:
+                continue
+            candidate = paths.policy.backup_ip if incumbent == paths.policy.primary_ip else paths.policy.primary_ip
+            if not candidate or self._stream_address != incumbent or not self._path_current(target, paths):
+                continue
+            candidate_arrivals = {}
+            websocket = None
+            probe_started = time.monotonic()
+            try:
+                websocket = await asyncio.wait_for(
+                    self.client.ws_connect(self._url('ws', candidate, DRONE_WS_SWARM_STATE_ROUTE), heartbeat=15),
+                    timeout=self.policy.connect_timeout,
+                )
+                deadline = probe_started + 3.0
+                while time.monotonic() < deadline:
+                    message = await asyncio.wait_for(websocket.receive(), timeout=max(.01, deadline - time.monotonic()))
+                    if message.type != aiohttp.WSMsgType.TEXT:
+                        continue
+                    data = message.json()
+                    if not self._path_current(target, paths) or not matches_payload(paths.policy, data):
+                        continue
+                    if self.validate_sample is not None and not self.validate_sample(data):
+                        continue
+                    key = motion_frame_key(data)
+                    if key is not None:
+                        candidate_arrivals[key] = time.monotonic()
+                incumbent_history = self._arrivals["primary" if incumbent == paths.policy.primary_ip else "backup"]
+                incumbent_arrivals = {
+                    key: arrival for key, arrival in incumbent_history.items()
+                    if probe_started - .1 <= arrival <= deadline
+                }
+                result = compare_paths(incumbent_arrivals, candidate_arrivals, policy=self._quality_policy)
+                self._record(target, "path_quality_" + result["reason"])
+                if result["qualified"] and self._path_current(target, paths):
+                    paths.requested_address = candidate
+                    paths.quality_hold_until = time.monotonic() + 30.0
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError):
+                self._record(target, "path_quality_unavailable")
+            finally:
+                if websocket is not None:
+                    try:
+                        await websocket.close()
+                    except (aiohttp.ClientError, asyncio.TimeoutError):
+                        pass
 
     async def _http(self, target, fallback_needed, paths=None):
         url = self._url('http', target[2], DRONE_SWARM_STATE_ROUTE)
@@ -202,7 +271,8 @@ class LeaderStateSupervisor:
         while True:
             websocket = None
             switching_to_preferred = False
-            address = paths.candidates()[0] if paths is not None else target[2]
+            address = (paths.requested_address if paths is not None and paths.requested_address
+                       else paths.candidates()[0] if paths is not None else target[2])
             if paths and paths.recent(paths.policy.backup_ip, time.monotonic(), self.policy.sample_idle_timeout):
                 address = paths.policy.backup_ip
             url = self._url('ws', address, DRONE_WS_SWARM_STATE_ROUTE)
@@ -220,6 +290,9 @@ class LeaderStateSupervisor:
                     message = await asyncio.wait_for(websocket.receive(), timeout=remaining)
                     if not self._path_current(target, paths):
                         return
+                    if paths is not None and paths.requested_address and paths.requested_address != address:
+                        switching_to_preferred = True
+                        break
                     if (paths is not None and self._stream_address == address == paths.policy.backup_ip
                             and paths.active_address == paths.policy.primary_ip):
                         switching_to_preferred = True
@@ -286,6 +359,8 @@ class LeaderStateSupervisor:
                 tasks = [asyncio.create_task(self._wait_target_changed(target, approved))]
                 if self.policy.stream_enabled:
                     tasks.append(asyncio.create_task(self._watch(target, fallback_needed, paths)))
+                if paths is not None and self.policy.stream_enabled:
+                    tasks.append(asyncio.create_task(self._quality_probe(target, paths)))
                 if self.policy.http_enabled:
                     tasks.append(asyncio.create_task(self._http(target, fallback_needed, paths)))
                 try:

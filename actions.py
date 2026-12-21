@@ -41,7 +41,7 @@ import sys
 import time
 
 import psutil
-from src.mavsdk_runtime import udp_listen_url
+from src.mavsdk_runtime import installed_mavsdk_server_path, udp_listen_url
 from mavsdk_grpc import System, telemetry
 from mavsdk_grpc.action import ActionError
 from src.action_runners import (
@@ -368,7 +368,7 @@ def find_mavsdk_server():
 
     # 2. Check script directory (relative to __file__)
     script_dir = os.path.dirname(os.path.abspath(__file__))
-    mavsdk_server_path = os.path.join(script_dir, "mavsdk_server")
+    mavsdk_server_path = installed_mavsdk_server_path(__file__)
     if os.path.isfile(mavsdk_server_path):
         return mavsdk_server_path
 

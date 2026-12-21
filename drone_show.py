@@ -84,7 +84,7 @@ LED Status Indicators:
   • Red       — Error or disarmed  
 
 Notes:
-  • Ensure `mavsdk_server` is executable and located at `~/mavsdk_drone_show/mavsdk_server`.  
+  • Ensure `mavsdk_server` is executable and located beside the installed mission script.
   • Toggle `Params.USE_GLOBAL_SETPOINTS` to switch between local and global control modes.
 """
 
@@ -107,7 +107,7 @@ import pymap3d as pm
 
 from collections import namedtuple
 
-from src.mavsdk_runtime import udp_listen_url
+from src.mavsdk_runtime import installed_mavsdk_server_path, udp_listen_url
 from mavsdk_grpc import System
 import mavsdk_grpc as mavsdk
 from mavsdk_grpc.offboard import (
@@ -1607,14 +1607,8 @@ async def disarm_drone(drone: System):
 
 
 def get_mavsdk_server_path():
-    """
-    Constructs the absolute path to the mavsdk_server executable.
-
-    Returns:
-        str: Path to mavsdk_server.
-    """
-    project_root = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(project_root, "mavsdk_server")
+    """Locate the native server in this installed mission checkout."""
+    return installed_mavsdk_server_path(__file__)
 
 
 def start_mavsdk_server(udp_port: int):

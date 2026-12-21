@@ -10,11 +10,12 @@ import time
 
 from command_timeout_policy import estimate_command_tracking_timeout_ms
 from swarm_return_scope import omitted_followers
+from telemetry_observation_order import observation_age_ms
 
 from src.command_execution_contract import mission_is_recovery, mission_requires_launch_armability_probe
 from src.enums import Mission
 from src.smart_swarm_contract import resolve_clusters, topology_revision
-from src.swarm_return_guard import check_airborne, horizontal_offset, mode_name, speed
+from src.swarm_return_guard import check_airborne_observation, horizontal_offset, mode_name, speed
 
 
 def position(row, origin):
@@ -223,16 +224,22 @@ class ObservationGap(ValueError):
         self.deadline = time.monotonic() + remaining
 
 
+def check_station_airborne(row, hw, flight_id, params):
+    return check_airborne_observation(row, hw, flight_id, params, age_ms=observation_age_ms)
+
+
 def observation_gaps(rows, params, *, attitude_hw=None):
     """Age from the source clock, including the poller's unavailable placeholder."""
-    now = time.time() * 1000
     gaps = {}
     for hw, row in rows.items():
         unavailable = not row or row.get("telemetry_available") is False
         fields = ["global_position_timestamp_ms"]
         if hw == attitude_hw and not unavailable:
             fields.append("attitude_timestamp_ms")
-        ages = [(now - (row.get(field) or (now if unavailable else 0))) / 1000 for field in fields]
+        ages = [
+            0 if unavailable and not row.get(field) else observation_age_ms(row, field) / 1000
+            for field in fields
+        ]
         if not all(0 <= age < params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC for age in ages):
             raise ValueError(f"H{hw} · flight data stale")
         if unavailable or max(ages) > params.SMART_SWARM_SOURCE_MAX_AGE_SEC:
@@ -413,7 +420,7 @@ async def build_plan(deps, ids, *, reviewed_outside=()):
             raise ValueError(f"H{hw} · wait for stable formation flight and fresh control")
         if hw in gaps:
             continue
-        ref = check_airborne(row, hw, (row.get("launch_reference") or {}).get("flight_id"), params)
+        ref = check_station_airborne(row, hw, (row.get("launch_reference") or {}).get("flight_id"), params)
         if (
             ref.get("source") != "GLOBAL_POSITION_INT"
             or ref.get("datum") != "MSL"

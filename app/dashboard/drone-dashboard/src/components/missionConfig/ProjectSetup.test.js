@@ -399,6 +399,7 @@ it('keeps one expanded aircraft with grouped fields and a matching enrollment li
   fireEvent.click(screen.getByRole('button',{name:'Details for aircraft 2'}));
   expect(first).toHaveAttribute('aria-expanded','false');
   expect(screen.getByRole('link',{name:'Enrollment'})).toHaveAttribute('href','/fleet-enrollment?aircraft=2');
+  expect(screen.getByRole('link',{name:'Manage connections'})).toHaveAttribute('href','/fleet-ops?hw_id=2');
 });
 
 it('saves a new project member independently of enrollment',async()=>{
