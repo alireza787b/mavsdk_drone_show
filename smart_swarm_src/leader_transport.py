@@ -273,7 +273,8 @@ class LeaderStateSupervisor:
             switching_to_preferred = False
             address = (paths.requested_address if paths is not None and paths.requested_address
                        else paths.candidates()[0] if paths is not None else target[2])
-            if paths and paths.recent(paths.policy.backup_ip, time.monotonic(), self.policy.sample_idle_timeout):
+            if (paths and not paths.requested_address
+                    and paths.recent(paths.policy.backup_ip, time.monotonic(), self.policy.sample_idle_timeout)):
                 address = paths.policy.backup_ip
             url = self._url('ws', address, DRONE_WS_SWARM_STATE_ROUTE)
             try:
