@@ -196,6 +196,27 @@ async def request(service, ids):
 
 
 @pytest.mark.asyncio
+async def test_return_preserves_active_pair_in_larger_saved_cluster(tmp_path, monkeypatch):
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    selected = ['1', '3']
+    command = service.deps.get_command_tracker().get_active_commands.return_value[0]
+    command['target_drones'] = selected
+    rows['2'].update(is_armed=False, landed_state=1, smart_swarm_active=False)
+    preview = await service.preview(selected)
+    assert preview['target_drone_ids'] == selected
+    assert preview['leader_hw_id'] == '1'
+    assert {pad['hw_id'] for pad in preview['pads']} == set(selected)
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_partial_return_still_rejects_omitted_active_follower(tmp_path, monkeypatch):
+    service, *_ = make_service(tmp_path, monkeypatch)
+    with pytest.raises(HTTPException, match='Include active followers'):
+        await service.preview(['1', '3'])
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("transfer", [False, True])
 async def test_exact_pads_and_receipts(tmp_path, monkeypatch, transfer):
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch, transfer=transfer)

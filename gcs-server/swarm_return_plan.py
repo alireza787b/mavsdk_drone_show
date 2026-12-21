@@ -364,13 +364,15 @@ async def build_plan(deps, ids, *, reviewed_outside=()):
     params = deps.Params
     assignments = deps.load_swarm() or []
     revision = topology_revision(assignments)
+    selected = set(ids)
     cluster = next(
-        (c for c in resolve_clusters(assignments) if {m["hw_id"] for m in c["members"]} == set(ids)), None
+        (c for c in resolve_clusters(assignments)
+         if c["cluster_id"] in selected and selected <= {m["hw_id"] for m in c["members"]}), None
     )
-    if not cluster or not set(ids) <= {str(d["hw_id"]) for d in deps.load_config()}:
-        raise ValueError("Choose one complete saved cluster in To")
+    if not cluster or len(selected) < 2 or not selected <= {str(d["hw_id"]) for d in deps.load_config()}:
+        raise ValueError("Select the leader and its returning followers in To")
     leader = cluster["cluster_id"]
-    members = {m["hw_id"]: m for m in cluster["members"]}
+    members = {m["hw_id"]: m for m in cluster["members"] if m["hw_id"] in selected}
     followers = [m for m in members.values() if m["hw_id"] != leader]
     if len({m["frame"] for m in followers}) != 1 or any(
         m["follow"] != leader or m["offset_z"] != 0 for m in followers

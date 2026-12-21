@@ -11,6 +11,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ### Fixed
 
+- Resolve the Smart Swarm SDK executable beside its installed mission script,
+  including installations outside the default home-directory checkout.
+- Preserve the selected flying leader/follower subset for Swarm Return when
+  other saved formation members sit out; keep active-follower and native
+  authority checks without expanding command recipients.
 - Preserve the managed companion entry and station-approved software policy when
   startup Git sync reconciles installed service units.
 - Keep aircraft software status available when native-tool checkouts, profiles,

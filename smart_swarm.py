@@ -993,10 +993,8 @@ def get_mavsdk_server_path():
     Returns:
         str: Path to mavsdk_server.
     """
-    home_dir = os.path.expanduser("~")
-    mavsdk_drone_show_dir = os.path.join(home_dir, "mavsdk_drone_show")
-    mavsdk_server_path = os.path.join(mavsdk_drone_show_dir, "mavsdk_server")
-    return mavsdk_server_path
+    # Match the installer: the pinned server lives beside this mission script.
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "mavsdk_server")
 
 # ----------------------------- #
 #       MAVSDK Server Control   #

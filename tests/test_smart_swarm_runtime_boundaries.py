@@ -26,6 +26,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SIGNAL_HARNESS = REPO_ROOT / "tests" / "helpers" / "smart_swarm_signal_harness.py"
 
 
+def test_server_path_follows_installed_checkout_not_home(swarm_runtime, monkeypatch, tmp_path):
+    checkout = tmp_path / 'custom-installation' / 'software'
+    monkeypatch.setattr(swarm_runtime, '__file__', str(checkout / 'smart_swarm.py'))
+    monkeypatch.setenv('HOME', str(tmp_path / 'operator-home'))
+    assert swarm_runtime.get_mavsdk_server_path() == str(checkout / 'mavsdk_server')
+
+
 @pytest.mark.asyncio
 async def test_native_leader_reader_receives_numeric_closed_ledger_identity(swarm_runtime, monkeypatch):
     runtime = swarm_runtime

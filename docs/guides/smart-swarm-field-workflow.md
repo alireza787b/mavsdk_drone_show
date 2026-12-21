@@ -320,8 +320,11 @@ Selecting a row only opens its details. The target selection stays in **To**.
 
 ## Return and land
 
-For the formation to return together, select the complete formation in **To**
-and choose **Swarm Return**. Confirm the aircraft and their **Original launch
+For the formation to return together, keep its flying leader and followers in
+**To** and choose **Swarm Return**. The selection from Takeoff and Start is
+retained; saved aircraft sitting out the flight need not be added. If a follower
+is still tracking that leader, include it before returning. Confirm the exact
+aircraft and their **Original launch
 spots**. The review explains when a layout or launch record is unavailable.
 The aircraft confirm Hold first, then travel together and move as needed to
 their own spots for PX4 Land. Follow **Returning → Approaching → Landing** and
