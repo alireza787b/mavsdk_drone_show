@@ -160,9 +160,11 @@ preferred address.
    reported LAN and VPN addresses, or enter an assigned IPv4 address and choose
    **Verify address**. Direct verification means the station reached a service
    that identifies as this enrolled aircraft.
-2. Select the verified address, turn on **Use automatic backup**, and choose
-   **Save addresses**. The station rechecks the proof at save. Backup is off
-   by default. To keep the address as a hint, turn backup off and save. To
+2. Select the verified address and choose **Save addresses**. **Add backup**
+   prepares **Use automatic backup** as enabled; nothing changes until the
+   verified save. Existing Off choices remain Off when edited. The station
+   rechecks the proof at save. To keep the address only as a hint, turn backup
+   off and save; the confirmation explicitly says **Saved · Backup off**. To
    clear it, choose **Remove backup** and save.
 3. For a station-verified pair, check **Telemetry path** in the aircraft details. **Using preferred** or
    **Using backup** comes from current station telemetry. **Last observed** is

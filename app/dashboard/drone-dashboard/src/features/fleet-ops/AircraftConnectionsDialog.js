@@ -211,12 +211,15 @@ export default function AircraftConnectionsDialog({ candidateId, nodeUuid, hwId,
           <dd>{review.backup_ip && <code>{review.backup_ip}</code>}</dd></div>
         {review.enabled && review.proof_mode !== 'reported_peer' && <div><dt>Telemetry path</dt><dd>{path || 'Unknown'}</dd></div>}
       </dl>}
-      {saved && <p role="status"><FaCheck aria-hidden="true" /> Addresses saved</p>}
+      {saved && <p role="status"><FaCheck aria-hidden="true" /> {review?.backup_ip && !review.enabled ? 'Saved · Backup off' : 'Addresses saved'}</p>}
       {error && <p role="alert">{error}</p>}
       {(requiresRead || (!review && error)) && <button type="button" className="operator-button" disabled={pending === 'read'}
         onClick={reload}><FaRedo aria-hidden="true" /> Check saved addresses</button>}
       {review && !editing && <div className="aircraft-connections__actions">
-        <button type="button" className="operator-button" disabled={locked} onClick={() => { setEditing(true); setSaved(false); }}>
+        <button type="button" className="operator-button" disabled={locked} onClick={() => {
+          if (!address) setDraft({ ...draft, enabled: true });
+          setEditing(true); setSaved(false);
+        }}>
           {address ? 'Change backup' : 'Add backup'}
         </button>
         {address && <button type="button" className="operator-button operator-button--ghost" disabled={locked}

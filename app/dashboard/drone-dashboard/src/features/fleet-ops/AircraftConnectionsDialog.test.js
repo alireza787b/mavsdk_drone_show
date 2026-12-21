@@ -31,6 +31,38 @@ beforeEach(() => {
   readAircraftConnections.mockResolvedValue({ data: reported });
 });
 
+test('adding a backup prepares verified enablement instead of silently saving it off', async () => {
+  await open();
+  click('Add backup');
+  fireEvent.click(screen.getByRole('radio', { name: 'Custom address' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Custom IPv4 address' }), { target: { value: '192.0.2.42' } });
+  expect(screen.getByRole('checkbox', { name: 'Use automatic backup' })).toBeChecked();
+  expect(button('Save addresses')).toBeDisabled();
+  probeAircraftConnection.mockResolvedValueOnce(verified('192.0.2.42'));
+  click('Verify address');
+  await screen.findByText(/Verified enrolled board/);
+  saveAircraftConnections.mockResolvedValueOnce({ data: { ...reported, backup_ip: '192.0.2.42', enabled: true } });
+  click('Save addresses');
+  await screen.findByText('Addresses saved');
+  expect(saveAircraftConnections).toHaveBeenCalledWith(reported.candidate_id, payload('192.0.2.42', true), expect.any(AbortSignal));
+});
+
+test('an explicit off choice remains off and the save confirmation says so', async () => {
+  await open();
+  click('Add backup');
+  fireEvent.click(screen.getByRole('radio', { name: 'Custom address' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Custom IPv4 address' }), { target: { value: '192.0.2.42' } });
+  const enable = screen.getByRole('checkbox', { name: 'Use automatic backup' });
+  if (enable.checked) fireEvent.click(enable);
+  saveAircraftConnections.mockResolvedValueOnce({ data: { ...reported, backup_ip: '192.0.2.42', enabled: false } });
+  click('Save addresses');
+  expect(await screen.findByText('Saved · Backup off')).toBeVisible();
+  expect(saveAircraftConnections).toHaveBeenCalledWith(reported.candidate_id, payload('192.0.2.42', false), expect.any(AbortSignal));
+  click('Change backup');
+  expect(screen.getByRole('checkbox', { name: 'Use automatic backup' })).not.toBeChecked();
+  expect(probeAircraftConnection).not.toHaveBeenCalled();
+});
+
 test('prefers direct discovery and identifies a saved aircraft-only backup', async () => {
   const peer = { address: '192.0.2.41', verified: true, proof_mode: 'reported_peer',
     reason: 'Reported by the enrolled board for aircraft-to-aircraft use.' };
@@ -43,7 +75,7 @@ test('prefers direct discovery and identifies a saved aircraft-only backup', asy
   probeAircraftConnection.mockResolvedValueOnce({ data: peer });
   click('Verify address');
   expect(await screen.findByText(/Reported by the enrolled board for aircraft-to-aircraft use/)).toBeVisible();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Use automatic backup' }));
+  expect(screen.getByRole('checkbox', { name: 'Use automatic backup' })).toBeChecked();
   saveAircraftConnections.mockResolvedValue({ data: { ...reported, revision: '3'.repeat(64),
     backup_ip: peer.address, proof_mode: 'reported_peer', enabled: true } });
   click('Save addresses');
@@ -99,7 +131,7 @@ test('detected addresses are verified before recommendation, and only explicit s
   expect(vpn).not.toBeChecked();
   expect(button('Save addresses')).toBeDisabled();
   fireEvent.click(vpn);
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Use automatic backup' }));
+  expect(screen.getByRole('checkbox', { name: 'Use automatic backup' })).toBeChecked();
   saveAircraftConnections.mockResolvedValueOnce({ data: {
     ...reported, revision: '3'.repeat(64), backup_ip: '192.0.2.61', enabled: true,
   } });
@@ -124,7 +156,7 @@ test('rejects duplicate and invalid manual addresses, and discards a late probe 
   let finishProbe;
   probeAircraftConnection.mockImplementationOnce(() => new Promise(resolve => { finishProbe = resolve; }));
   fireEvent.change(input, { target: { value: '192.0.2.42' } });
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Use automatic backup' }));
+  expect(screen.getByRole('checkbox', { name: 'Use automatic backup' })).toBeChecked();
   click('Verify address');
   fireEvent.change(input, { target: { value: '192.0.2.43' } });
   expect(probeAircraftConnection.mock.calls[0][2].aborted).toBe(true);
@@ -150,7 +182,7 @@ test('leaving a known backup disabled keeps its address, and removal requires a 
   const disabled = { ...previous, enabled: false, revision: '3'.repeat(64) };
   saveAircraftConnections.mockResolvedValueOnce({ data: disabled });
   click('Save addresses');
-  await screen.findByText('Addresses saved');
+  await screen.findByText('Saved · Backup off');
   expect(saveAircraftConnections).toHaveBeenNthCalledWith(1, reported.candidate_id,
     payload('192.0.2.61', false), expect.any(AbortSignal));
 

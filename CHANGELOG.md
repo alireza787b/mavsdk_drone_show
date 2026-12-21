@@ -11,6 +11,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ### Fixed
 
+- Prepare verified enablement when adding an optional backup address, preserve
+  deliberate Off settings and clearly identify a saved but disabled backup.
 - Use native airborne state for aircraft card edges instead of expired or
   missing ground arming probes; retain brief gaps and expose real native faults.
 - Retain Swarm Return planning rejection reasons and bounded native-state
