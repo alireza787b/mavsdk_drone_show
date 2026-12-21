@@ -186,6 +186,23 @@ class SwarmReturnService:
                 except ObservationGap as gap:
                     deadline = await wait_for_observation(gap, deadline)
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            fields = (
+                "telemetry_available", "is_armed", "landed_state", "system_status",
+                "flight_mode", "smart_swarm_active", "follow_mode", "last_control_command_id",
+                "global_position_valid", "global_position_timestamp_ms", "heartbeat_timestamp_ms",
+                "attitude_timestamp_ms", "landed_state_timestamp_ms",
+            )
+            try:
+                rows = fleet_snapshot(self.deps)
+                evidence = {hw: {key: rows.get(hw, {}).get(key) for key in fields} for hw in ids}
+            except (AttributeError, KeyError, TypeError, ValueError):
+                # Malformed evidence must not hide the original admission failure.
+                evidence = None
+            logger.warning("Swarm Return plan rejected: %s", exc, extra={"mds_extra": {
+                "event": "plan_rejected", "stage": "start" if review_id is not None else "preview",
+                "target_drone_ids": ids, "reason": str(exc), "exception_type": type(exc).__name__,
+                "observed_at_ms": now_ms(), "aircraft": evidence,
+            }})
             raise HTTPException(409, str(exc)) from exc
 
     async def preview(self, ids):

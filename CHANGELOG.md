@@ -11,6 +11,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ### Fixed
 
+- Retain Swarm Return planning rejection reasons and bounded native-state
+  evidence in unified logs without logging credentials or transient wait polls.
 - Resolve the Smart Swarm SDK executable beside its installed mission script,
   including installations outside the default home-directory checkout.
 - Preserve the selected flying leader/follower subset for Swarm Return when

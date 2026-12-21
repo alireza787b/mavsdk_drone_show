@@ -1192,3 +1192,41 @@ async def test_gap_resets_settle_dwell(tmp_path, monkeypatch):
     freshen()
     await asyncio.wait_for(task, 0.2)
     assert waiting and not calls
+
+
+@pytest.mark.asyncio
+async def test_rejected_return_retains_reason_and_selected_evidence(tmp_path, monkeypatch, caplog):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    rows["2"].update(flight_mode="POSITION", access_token="never-log-this", position_lat=47.123)
+    with caplog.at_level("WARNING", logger=module.logger.name):
+        with pytest.raises(HTTPException) as rejection:
+            await service.preview(ids)
+    assert rejection.value.status_code == 409
+    assert rejection.value.detail == "H2 · wait for stable formation flight and fresh control"
+    records = [record for record in caplog.records if getattr(record, "mds_extra", None)]
+    assert len(records) == 1
+    event = records[0].mds_extra
+    assert event["event"] == "plan_rejected"
+    assert event["stage"] == "preview" and event["target_drone_ids"] == ids
+    assert event["reason"] == rejection.value.detail and event["exception_type"] == "ValueError"
+    assert event["observed_at_ms"] >= rows["2"]["global_position_timestamp_ms"]
+    assert event["aircraft"]["2"]["flight_mode"] == "POSITION"
+    assert event["aircraft"]["2"]["last_control_command_id"] == "session"
+    assert event["aircraft"]["2"]["global_position_timestamp_ms"] == rows["2"]["global_position_timestamp_ms"]
+    assert "access_token" not in event["aircraft"]["2"]
+    assert "position_lat" not in event["aircraft"]["2"]
+    assert not calls
+
+
+@pytest.mark.asyncio
+async def test_observation_wait_then_success_does_not_log_rejection(tmp_path, monkeypatch, caplog):
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    rows["2"]["global_position_timestamp_ms"] -= 2000
+    with caplog.at_level("WARNING", logger=module.logger.name):
+        pending = asyncio.create_task(service.preview(ids))
+        await asyncio.sleep(0.02)
+        assert not pending.done()
+        freshen()
+        await asyncio.wait_for(pending, 0.3)
+    assert not [record for record in caplog.records if getattr(record, "mds_extra", None)]
+    assert not calls
