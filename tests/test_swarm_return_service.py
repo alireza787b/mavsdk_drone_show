@@ -1195,19 +1195,23 @@ async def test_gap_resets_settle_dwell(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_rejected_return_retains_reason_and_selected_evidence(tmp_path, monkeypatch, caplog):
+@pytest.mark.parametrize("stage", ["preview", "start"])
+async def test_rejected_return_retains_reason_and_selected_evidence(tmp_path, monkeypatch, caplog, stage):
     service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
     rows["2"].update(flight_mode="POSITION", access_token="never-log-this", position_lat=47.123)
+    review_id = "review" if stage == "start" else None
+    if review_id:
+        service.reviews[review_id] = (time.monotonic() + 1, {"outside": []})
     with caplog.at_level("WARNING", logger=module.logger.name):
         with pytest.raises(HTTPException) as rejection:
-            await service.preview(ids)
+            await service._plan(ids, review_id=review_id)
     assert rejection.value.status_code == 409
     assert rejection.value.detail == "H2 · wait for stable formation flight and fresh control"
     records = [record for record in caplog.records if getattr(record, "mds_extra", None)]
     assert len(records) == 1
     event = records[0].mds_extra
     assert event["event"] == "plan_rejected"
-    assert event["stage"] == "preview" and event["target_drone_ids"] == ids
+    assert event["stage"] == stage and event["target_drone_ids"] == ids
     assert event["reason"] == rejection.value.detail and event["exception_type"] == "ValueError"
     assert event["observed_at_ms"] >= rows["2"]["global_position_timestamp_ms"]
     assert event["aircraft"]["2"]["flight_mode"] == "POSITION"
@@ -1215,6 +1219,22 @@ async def test_rejected_return_retains_reason_and_selected_evidence(tmp_path, mo
     assert event["aircraft"]["2"]["global_position_timestamp_ms"] == rows["2"]["global_position_timestamp_ms"]
     assert "access_token" not in event["aircraft"]["2"]
     assert "position_lat" not in event["aircraft"]["2"]
+    assert not calls
+
+
+@pytest.mark.asyncio
+async def test_malformed_return_evidence_still_retains_the_original_rejection(tmp_path, monkeypatch, caplog):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    rows["2"] = None
+    with caplog.at_level("WARNING", logger=module.logger.name):
+        with pytest.raises(HTTPException) as rejection:
+            await service.preview(ids)
+    assert rejection.value.status_code == 409
+    records = [record for record in caplog.records if getattr(record, "mds_extra", None)]
+    assert len(records) == 1
+    assert records[0].mds_extra["aircraft"] is None
+    assert records[0].mds_extra["exception_type"] == "TypeError"
+    assert records[0].mds_extra["reason"] == rejection.value.detail
     assert not calls
 
 

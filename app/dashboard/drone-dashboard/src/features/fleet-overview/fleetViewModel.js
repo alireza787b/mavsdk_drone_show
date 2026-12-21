@@ -46,11 +46,14 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
   const boot = classifyNodeBootStatus(drone.node_boot_status, getDroneReferenceNowMs(drone, nowMs));
   const hasTelemetry = runtime.telemetryAgeSec !== null;
   const armed = current && typeof drone.is_armed === 'boolean' ? drone.is_armed : null;
-  const flightState = current ? (FLIGHT_LABELS[px4LandedState(drone.landed_state)] || 'Unknown') : 'Unknown';
+  const phaseTimed = 'landed_state_timestamp_ms' in drone || 'landed_state_age_ms' in drone;
+  const phaseObserved = numberOrNull(drone.landed_state_timestamp_ms) > 0 || numberOrNull(drone.landed_state_age_ms) !== null;
+  const phaseCurrent = current && (!phaseTimed || (phaseObserved && sampleIsCurrent(drone, 'landed_state', nowMs)));
+  const flightState = phaseCurrent ? (FLIGHT_LABELS[px4LandedState(drone.landed_state)] || 'Unknown') : 'Unknown';
   const nativeStatus = current && numberOrNull(drone.heartbeat_timestamp_ms) > 0
     && sampleIsCurrent(drone, 'heartbeat', nowMs) ? numberOrNull(drone.system_status) : null;
   const flightFault = [5, 6, 8].includes(nativeStatus); // MAV_STATE critical, emergency, flight termination.
-  const flightCondition = ['Airborne', 'Taking off', 'Landing'].includes(flightState) ? {
+  const flightCondition = flightFault || ['Airborne', 'Taking off', 'Landing'].includes(flightState) ? {
     status: flightFault ? 'fault' : nativeStatus === 4 ? 'active' : 'unconfirmed',
     label: `${flightFault || nativeStatus === 4 ? `PX4 ${getSystemStatusName(nativeStatus)}` : 'PX4 flight report unavailable'} · ${flightState}`,
   } : null;
@@ -93,6 +96,7 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
   const positionCurrent = current && globalValid && altitude.report?.timing_status !== 'future' && sampleIsCurrent(drone, 'global_position', nowMs);
 
   const issues = [];
+  if (flightFault) issues.push({ key: 'native-flight', tone: 'danger', source: 'PX4', label: `PX4 ${getSystemStatusName(nativeStatus)}` });
   if (!current && boot.ageSec !== null && (boot.active || boot.state === 'error')) {
     issues.push({ key: 'boot', tone: boot.tone, label: boot.label });
   }
@@ -157,7 +161,7 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
       reason: positionCurrent ? null : drone.position_unavailable_reason || 'No current trusted position',
     },
     lastKnown: hasTelemetry && !current,
-    issues: distinctIssues, attention: distinctIssues.length > 0 || preflight?.can_arm === false || flightCondition?.status === 'fault',
+    issues: distinctIssues, attention: distinctIssues.length > 0 || preflight?.can_arm === false,
   };
 }
 

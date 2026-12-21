@@ -52,6 +52,9 @@ export function fleetAttentionSnapshot(previous, model, resources) {
     const issues = item.issues.filter(row => row.key !== 'telemetry' || link.active);
     if (link.phase === 'recovering') issues.push({ key: 'telemetry', tone: 'warning', label: 'Link recovering' });
     const retainedFlight = link.phase === 'pending' && lastDisplay;
+    if (retainedFlight && lastDisplay.flightCondition?.status === 'fault') {
+      issues.push(...lastDisplay.issues.filter(row => row.key === 'native-flight' && !issues.some(issue => issue.key === row.key)));
+    }
     const measurements = {};
     const retained = {};
     ['gps', 'altitude', 'battery'].forEach(field => {
@@ -79,7 +82,7 @@ export function fleetAttentionSnapshot(previous, model, resources) {
     } : null;
     return { ...item, issues, rawIssues: item.issues,
       presentation,
-      linkAttention, attention: issues.length > 0 || item.preflight?.can_arm === false || item.flightCondition?.status === 'fault' };
+      linkAttention, attention: issues.length > 0 || item.preflight?.can_arm === false };
   });
   return { state: { at: now, telemetry, config, links }, telemetry, config,
     model: { ...model, aircraft, byId: new Map(aircraft.map(item => [item.id, item])),

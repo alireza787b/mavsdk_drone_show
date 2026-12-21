@@ -306,6 +306,32 @@ test('brief flight-data loss retains the flight edge without concealing raw fres
   expect(fault.model.summary.attention).toBe(1);
 });
 
+test.each([NOW - 60000, NOW + 1000, 0, null])('an unavailable phase clock %s cannot create a green flight edge', timestamp => {
+  const { container } = tile(aircraft({ is_armed: true, landed_state: 2,
+    landed_state_timestamp_ms: timestamp, heartbeat_timestamp_ms: NOW, system_status: 4 }));
+  expect(container.querySelector('article')).not.toHaveAttribute('data-px4-flight', 'active');
+});
+
+test('a native critical report remains an inspectable alert with an unknown flight phase', () => {
+  const item = aircraft({ is_armed: true, landed_state: null, heartbeat_timestamp_ms: NOW, system_status: 5 });
+  const { container } = tile(item);
+  expect(container.querySelector('article')).toHaveAttribute('data-px4-flight', 'fault');
+  expect(item.issues).toContainEqual(expect.objectContaining({ key: 'native-flight', label: 'PX4 Critical' }));
+  expect(item.attention).toBe(true);
+  render(<MemoryRouter><AircraftInspector item={item} onClose={jest.fn()} /></MemoryRouter>);
+  expect(screen.getByText('PX4 Critical', { selector: 'li' })).toBeVisible();
+});
+
+test('a retained native fault keeps its alert and attention count during a brief gap', () => {
+  const resources = nowMs => ({ nowMs, telemetry: {}, config: {} });
+  const model = item => ({ aircraft: [item], summary: {} });
+  const normal = fleetAttentionSnapshot(null, model(aircraft({ is_armed: true, landed_state: 2,
+    system_status: 5, heartbeat_timestamp_ms: NOW })), resources(NOW));
+  const gap = fleetAttentionSnapshot(normal.state, model(aircraft({ telemetry_available: false }, NOW + 1000)), resources(NOW + 1000));
+  expect(gap.model.summary.attention).toBe(1);
+  expect(gap.model.aircraft[0].issues).toContainEqual(expect.objectContaining({ key: 'native-flight' }));
+});
+
 test('inspector uses current model identity for every action and retains decoded mode with raw code only in diagnostics', () => {
   const props = { item: aircraft({ landed_state: 2 }), onClose: jest.fn(), onAction: jest.fn(), onMove: jest.fn(), onMore: jest.fn() };
   const { rerender } = render(<MemoryRouter><AircraftInspector {...props} /></MemoryRouter>);
