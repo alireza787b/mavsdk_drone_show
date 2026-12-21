@@ -261,9 +261,9 @@ test('airborne glyph does not turn a native ground-preflight status into an over
 
 test.each([undefined, nativeArmingReportForFlight(false), nativeArmingReportForFlight(true)])(
   'airborne condition uses native flight status rather than a ground arming report', report => {
-    const { container } = tile(aircraft({ is_armed: true, landed_state: 2,
+    tile(aircraft({ is_armed: true, landed_state: 2,
       heartbeat_timestamp_ms: NOW, system_status: 4, px4_arming_report: report }));
-    expect(container.querySelector('article')).toHaveAttribute('data-px4-flight', 'active');
+    expect(screen.getByRole('article')).toHaveAttribute('data-px4-flight', 'active');
     expect(screen.getByRole('button', { name: 'Inspect Scout · H7' })).toHaveAttribute('title', 'PX4 Active · Airborne');
   });
 
@@ -274,18 +274,18 @@ function nativeArmingReportForFlight(canArm) {
 
 test.each([[5, 'Critical'], [6, 'Emergency'], [8, 'Flight Termination']])(
   'native airborne fault %s remains visible independently of pre-arm probes', (status, label) => {
-    const { container } = tile(aircraft({ is_armed: true, landed_state: 2,
+    tile(aircraft({ is_armed: true, landed_state: 2,
       heartbeat_timestamp_ms: NOW, system_status: status }));
-    expect(container.querySelector('article')).toHaveAttribute('data-px4-flight', 'fault');
+    expect(screen.getByRole('article')).toHaveAttribute('data-px4-flight', 'fault');
     expect(screen.getByRole('button', { name: 'Inspect Scout · H7' })).toHaveAttribute('title', `PX4 ${label} · Airborne`);
   });
 
 test('armed alone and stale native status cannot manufacture an active airborne condition', () => {
   const view = tile(aircraft({ is_armed: true, landed_state: null, heartbeat_timestamp_ms: NOW, system_status: 4 }));
-  expect(view.container.querySelector('article')).not.toHaveAttribute('data-px4-flight', 'active');
+  expect(screen.getByRole('article')).not.toHaveAttribute('data-px4-flight', 'active');
   view.rerender(<AircraftTile {...view.props} item={aircraft({ is_armed: true, landed_state: 2,
     heartbeat_timestamp_ms: NOW - 11000, system_status: 4 })} />);
-  expect(view.container.querySelector('article')).toHaveAttribute('data-px4-flight', 'unconfirmed');
+  expect(screen.getByRole('article')).toHaveAttribute('data-px4-flight', 'unconfirmed');
 });
 
 test('brief flight-data loss retains the flight edge without concealing raw freshness or a new native fault', () => {
@@ -297,25 +297,25 @@ test('brief flight-data loss retains the flight edge without concealing raw fres
   const view = tile(normal.model.aircraft[0]);
   const brief = step(normal, 1000, { telemetry_available: false });
   view.rerender(<AircraftTile {...view.props} item={brief.model.aircraft[0]} />);
-  expect(view.container.querySelector('article')).toHaveAttribute('data-px4-flight', 'active');
-  expect(view.container.querySelector('article')).toHaveAttribute('data-current', 'false');
+  expect(screen.getByRole('article')).toHaveAttribute('data-px4-flight', 'active');
+  expect(screen.getByRole('article')).toHaveAttribute('data-current', 'false');
   expect(screen.getByRole('button', { name: 'Inspect Scout · H7' })).toHaveAttribute('title', 'Last reported · PX4 Active · Airborne');
   const fault = step(brief, 1500, { system_status: 5 });
   view.rerender(<AircraftTile {...view.props} item={fault.model.aircraft[0]} />);
-  expect(view.container.querySelector('article')).toHaveAttribute('data-px4-flight', 'fault');
+  expect(screen.getByRole('article')).toHaveAttribute('data-px4-flight', 'fault');
   expect(fault.model.summary.attention).toBe(1);
 });
 
 test.each([NOW - 60000, NOW + 1000, 0, null])('an unavailable phase clock %s cannot create a green flight edge', timestamp => {
-  const { container } = tile(aircraft({ is_armed: true, landed_state: 2,
+  tile(aircraft({ is_armed: true, landed_state: 2,
     landed_state_timestamp_ms: timestamp, heartbeat_timestamp_ms: NOW, system_status: 4 }));
-  expect(container.querySelector('article')).not.toHaveAttribute('data-px4-flight', 'active');
+  expect(screen.getByRole('article')).not.toHaveAttribute('data-px4-flight', 'active');
 });
 
 test('a native critical report remains an inspectable alert with an unknown flight phase', () => {
   const item = aircraft({ is_armed: true, landed_state: null, heartbeat_timestamp_ms: NOW, system_status: 5 });
-  const { container } = tile(item);
-  expect(container.querySelector('article')).toHaveAttribute('data-px4-flight', 'fault');
+  tile(item);
+  expect(screen.getByRole('article')).toHaveAttribute('data-px4-flight', 'fault');
   expect(item.issues).toContainEqual(expect.objectContaining({ key: 'native-flight', label: 'PX4 Critical' }));
   expect(item.attention).toBe(true);
   render(<MemoryRouter><AircraftInspector item={item} onClose={jest.fn()} /></MemoryRouter>);
@@ -330,6 +330,14 @@ test('a retained native fault keeps its alert and attention count during a brief
   const gap = fleetAttentionSnapshot(normal.state, model(aircraft({ telemetry_available: false }, NOW + 1000)), resources(NOW + 1000));
   expect(gap.model.summary.attention).toBe(1);
   expect(gap.model.aircraft[0].issues).toContainEqual(expect.objectContaining({ key: 'native-flight' }));
+});
+
+test('airborne inspection explains native state instead of reporting a missing ground arming probe', () => {
+  const item = aircraft({ is_armed: true, landed_state: 2, system_status: 4, heartbeat_timestamp_ms: NOW });
+  render(<MemoryRouter><AircraftInspector item={item} onClose={jest.fn()} /></MemoryRouter>);
+  expect(screen.getByText('PX4 Active · Airborne')).toBeVisible();
+  expect(screen.queryByText('PX4 report unavailable')).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'PX4 arming report' })).not.toBeInTheDocument();
 });
 
 test('inspector uses current model identity for every action and retains decoded mode with raw code only in diagnostics', () => {

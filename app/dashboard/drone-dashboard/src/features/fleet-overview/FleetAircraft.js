@@ -182,10 +182,13 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore, ref
       {item.lastKnown && !item.presentation && <p className="fleet-inline-warning">Measurements below are last known, not current.</p>}
       {!!detailedIssues.length && <section aria-label="Aircraft alerts"><h3 className="fleet-inspector__alert-title">Aircraft alerts <small>{detailedIssues.length}</small></h3>
         <ul className="fleet-inspector__issues">{detailedIssues.map((issue) => <li className={`tone-${issue.tone}`} key={issue.key}><FaExclamationTriangle aria-hidden="true" />{issue.label}</li>)}</ul></section>}
-      <section className="fleet-inspector__px4" aria-label="PX4 arming report">
+      {!presentation.flightCondition && <section className="fleet-inspector__px4" aria-label="PX4 arming report">
         <Px4ArmingDetails hwId={item.id} verdict={item.preflight} observation={item.raw || null} refresh={refreshTelemetry} />
-      </section>
+      </section>}
       <dl className="fleet-inspector__facts">
+        {presentation.flightCondition && <><dt>PX4 state</dt><dd>
+          {presentation.flightCondition.retained ? 'Last reported · ' : ''}{presentation.flightCondition.label}
+        </dd></>}
         <dt>Configured IP</dt><dd><code>{normalizeRuntimeIp(item.raw.ip) || 'Unknown'}</code></dd>
         <dt>Telemetry age</dt><dd>{item.runtime.telemetryAgeSec == null ? 'Never seen' : `${item.runtime.telemetryAgeSec}s ago`}</dd>
         <dt>Heartbeat</dt><dd>{heartbeatText(item.availability)}</dd>
