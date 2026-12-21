@@ -226,6 +226,21 @@ normal freshness, Hold, newer-command and pilot-override rules. If the companion
 is enrolled against a new identity, review its addresses again. [Manage backup
 addresses](../guides/fleet-ops.md#aircraft-connections)
 
+The selected policy is local to the admitted consumer. It does not consult the
+cloud on every motion sample or expire because a station poll fails. That lets
+an existing follower use its reviewed LAN address during a station outage;
+the last formation remains in effect while configuration reconciliation retries.
+It does not relay new station commands or make a cloud-orchestrated recovery
+operation work without that station. Approve address changes before mission
+admission and check the receiver's running revision. Station-side revocation
+cannot instantly update an offline or immutable already-admitted consumer.
+
+UUID/HW/mode/process checks prevent ordinary address reuse and cross-aircraft
+mix-ups; they are not cryptographic authentication of arbitrary LAN traffic.
+Direct HTTP/WebSocket access retains the existing trusted-network deployment
+posture. Keep the existing VPN or deployment TLS/authentication controls where
+the underlying network is not trusted.
+
 ## Supervised mission inputs
 
 For explicitly managed action and Smart Swarm children, `DroneSetup` passes the

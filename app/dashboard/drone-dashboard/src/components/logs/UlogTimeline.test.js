@@ -7,7 +7,7 @@ const summary = { parsed: true, parser: { status: 'ok' }, timeline: { events: [
   { utc_ms: day + 1600, source: 'PX4 mode', label: 'Hold' },
   { utc_ms: null, elapsed_ms: 2000, source: 'PX4 mode', label: 'Offboard' },
 ], truncated: true }, companion_evidence: { status: 'partial', reason: 'Window ends early.', events: [
-  { utc_ms: day - 200, source: 'Smart Swarm', label: 'Updates delayed', metrics: { rejected: 0 } },
+  { utc_ms: day - 200, source: 'Smart Swarm', label: 'Updates delayed', metrics: { rejected: 0, connection_path: 'backup' } },
 ] } };
 test('chronology preserves UTC, separates unaligned events, and exposes missing coverage and zero counts', () => {
   render(<UlogSummary summary={summary} />);
@@ -18,6 +18,8 @@ test('chronology preserves UTC, separates unaligned events, and exposes missing 
   expect(utc[0].querySelector('time')).toHaveAttribute('datetime', '2026-01-01T23:59:59.800Z');
   fireEvent.click(within(utc[0]).getByText('Updates delayed'));
   expect(within(utc[0]).getByText('0')).toBeVisible();
+  expect(within(utc[0]).getByText('Leader path')).toBeVisible();
+  expect(within(utc[0]).getByText('backup')).toBeVisible();
   expect(screen.getByRole('list', { name: 'Elapsed events' })).toHaveTextContent('+2.000 sOffboard');
   expect(screen.getByText('Partial link record')).toBeVisible();
   expect(screen.getByText('Partial event list')).toBeVisible();

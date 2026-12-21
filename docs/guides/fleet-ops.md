@@ -188,6 +188,32 @@ reads use the policy selected by the companion. Check **Configuration** for
 desired, selected and running readbacks after changes. [Native configuration
 ownership](../reference/companion-instance-data.md#approved-peer-addresses)
 
+Configure and verify field addresses while the station and aircraft are
+connected, then confirm **Configuration → Running** before starting the mission.
+An address save does not replace the connection policy pinned by an already
+running mission. A router DHCP reservation keeps the reviewed address stable.
+If the address changes or identifies another aircraft, review it again; MDS
+does not guess a replacement or rewrite the preferred address.
+
+With an approved aircraft-only backup, a running Smart Swarm follower can read
+its leader directly over the shared LAN even while the remote station is
+unreachable. It retains the current formation; new station commands and edits
+still need a connection to that station. A GCS on the same LAN can also use a
+directly verified backup for its supported MDS operations. These are independent
+path choices: the station and follower need not use the same address.
+
+The pair is failover, not simultaneous traffic duplication or automatic
+lowest-latency selection. A healthy preferred path stays in use. A failed or
+wrong backup leaves the preferred path available; neither address is evidence
+of fresh motion by itself. Recurring motion/telemetry reads keep their original
+request timeout; a silent endpoint may use that budget before the next bounded
+poll tries the other address. A healthy backup stays in use while spaced,
+advancing preferred observations qualify recovery. A shared-radio failure can
+affect both addresses. In Smart Swarm's open aircraft inspector, **Leader path**
+identifies the selected preferred/backup path separately from the station's
+**Telemetry path**.
+The same observation is retained with the flight's companion link record.
+
 Supported MDS operations verify the peer before using its approved alternate
 address. Commands and settings writes keep their existing receipts and are
 submitted once. If a reply is unconfirmed, check that operation's receipt or

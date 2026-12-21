@@ -807,16 +807,16 @@ After installation, key configuration files are:
 | `/etc/mds/local.env` | Per-node runtime overrides (hardware ID, GCS routing, optional GCS API URL, repo/branch overrides, etc.) |
 | `/etc/mds/node_identity.json` | Structured machine-readable node manifest for automation, enrollment, and diagnostics |
 | `/var/lib/mds/init_state.json` | Installation state tracking |
-| `~/mavsdk_drone_show/config.json` | Active real-mode membership and per-node transport for file-based readers |
-| `~/mavsdk_drone_show/swarm.json` | Applied real-mode formation for file-based readers |
-| `~/mavsdk_drone_show/src/params.py` | Transitional code defaults and fallback values while the typed settings layer is rolled out |
+| `~/.local/share/mds/<mode>/node/config-cache.sqlite3` | Managed receiver selection and configuration receipts; follows `MDS_DATA_ROOT` / `XDG_DATA_HOME` when configured |
+| Managed external asset store under the same data root | Verified received fleet/formation, origin and mission objects; no repository data edits |
+| `src/params.py` and the typed release registry | Software-owned defaults and internal constants; use **Settings** for registered deployment overrides |
 
 ### Source Of Truth
 
 Use these ownership rules consistently:
 
 - **Mission Config** saves the current project’s planned roster, formation and origin in SQLite.
-- The station's active backend owns its membership and applied formation. File installations use `config.json` and `swarm.json` in REAL and their `_sitl.json` variants in SITL. A prepared SQLite installation uses the external active database for its mode.
+- The normal managed station owns membership and applied formation in its external mode-local database. Companion readers use their verified receiver projection. Legacy file installations retain `config.json` / `swarm.json` and SITL variants only for compatibility; these files are not the managed installation's data source.
 - **Fleet Enrollment** records physical enrollment and writes the active station backend on accept, replace or recover.
 - `/etc/mds/local.env`: node-local runtime identity and GCS routing source of truth on each companion computer
 - `src/params.py`: fallback defaults only; not the normal operator customization point for real hardware

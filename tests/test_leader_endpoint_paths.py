@@ -212,3 +212,83 @@ def test_native_boot_and_identity_are_shared_across_paths_without_admitting_reti
     assert not supervisor._offer(TARGET, motion(4), 'ws', paths, PREFERRED)
     assert [sample['sequence'] for sample in applied] == [1, 3]
     assert paths.active_address == BACKUP
+
+
+async def test_stalled_preferred_motion_yields_to_backup_without_probing_on_normal_duplicates():
+    paths = EndpointPaths(approval())
+    reads, applied = [], []
+
+    async def read(address, *_):
+        reads.append(address)
+        return motion(1 if address == PREFERRED else 2, address=address)
+
+    def accept(data, _):
+        if applied and data['sequence'] <= applied[-1]:
+            return False
+        applied.append(data['sequence'])
+        return True
+
+    owner = LeaderStateSupervisor(lambda: TARGET, asyncio.Event(), accept, policy(), endpoint_policy=lambda _: approval())
+    owner._read_approved = read
+    await owner._read_paths(TARGET, paths, False)
+    await owner._read_paths(TARGET, paths, False)
+    assert reads == [PREFERRED, PREFERRED]
+    await asyncio.sleep(owner.policy.sample_idle_timeout + .01)
+    await owner._read_paths(TARGET, paths, False)
+    assert reads == [PREFERRED, PREFERRED, PREFERRED, BACKUP]
+    assert applied == [1, 2] and paths.active_address == BACKUP
+
+
+async def test_preferred_failure_after_success_admits_first_backup_stream_without_redial_loop():
+    from tests.test_leader_transport import Client, Socket, message
+    accepted, dialled = [], []
+    primary, backup = Socket(), Socket()
+    primary.messages.put_nowait(message(motion(1)))
+    primary.messages.put_nowait(SimpleNamespace(type=aiohttp.WSMsgType.CLOSED))
+    backup.messages.put_nowait(message(motion(2, address=BACKUP)))
+
+    async def connect(url):
+        dialled.append(URL(url).host)
+        if len(dialled) > 2:
+            await asyncio.Event().wait()
+        return primary if dialled[-1] == PREFERRED else backup
+
+    owner = LeaderStateSupervisor(lambda: TARGET, asyncio.Event(), lambda data, _: accepted.append(data['address']) or True,
+        policy(http_enabled=False), client=Client(connect), endpoint_policy=lambda _: approval())
+    task = asyncio.create_task(owner.run())
+    try:
+        await until(lambda: len(accepted) == 2 or len(dialled) > 2)
+        assert accepted == dialled == [PREFERRED, BACKUP]
+    finally:
+        await stop(task)
+
+
+async def test_backup_stream_survives_one_good_preferred_probe_and_failed_recovery():
+    import time
+    from src.endpoint_paths import EndpointUnavailable
+    paths = EndpointPaths(approval())
+    observed = []
+    owner = LeaderStateSupervisor(lambda: TARGET, asyncio.Event(), lambda data, _: True, policy(),
+        endpoint_policy=lambda _: approval(), observe=observed.append)
+    owner._stream_address = BACKUP
+    assert owner._offer(TARGET, motion(1, address=BACKUP), 'ws', paths, BACKUP)
+    results = iter([motion(2), None, motion(4), motion(6)])
+
+    async def read(*_):
+        data = next(results)
+        if data is None:
+            raise EndpointUnavailable('intermittent preferred')
+        return data
+
+    owner._read_approved = read
+    for i in range(4):
+        paths.preferred_retry_at = time.monotonic() - .01
+        if i == 1:
+            with pytest.raises(EndpointUnavailable):
+                await owner._read_paths(TARGET, paths, True)
+        else:
+            await owner._read_paths(TARGET, paths, True)
+        if i < 3:
+            assert paths.active_address == BACKUP and paths.preferred_retry_at > time.monotonic()
+            assert observed == ['path_backup']
+    assert paths.active_address == PREFERRED and observed == ['path_backup', 'path_preferred']

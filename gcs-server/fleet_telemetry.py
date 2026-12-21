@@ -219,7 +219,24 @@ class FleetTelemetryPoller:
             recheck_after = self._retry_delay(max(1, failures), base=1.0) if paths else 0
 
             def fallback_superseded():
-                return not recovering and (state.stream_valid or revision != state.stream_revision)
+                if recovering:
+                    return not state.stream_valid or state.stream_address != paths.policy.backup_ip
+                return state.stream_valid or revision != state.stream_revision
+
+            def admit(candidate, sample):
+                now = time.monotonic()
+                try:
+                    if (candidate == paths.policy.primary_ip
+                            and (recovering or paths.recent(paths.policy.backup_ip, now, self.idle_timeout))
+                            and not paths.confirm_preferred(state.verify_source(sample), now, recheck_after=recheck_after)):
+                        return False
+                    state.accept_source(sample, candidate, recheck_after=recheck_after)
+                except _OlderTelemetry:
+                    if recovering or paths.recent(candidate, now, self.idle_timeout):
+                        raise
+                    paths.failed(candidate, now, recheck_after=recheck_after)
+                    return False
+                return True
 
             try:
                 async with self.slots:
@@ -228,19 +245,22 @@ class FleetTelemetryPoller:
                     started_ms = monotonic_ms()
                     if paths is None:
                         data = await self._read_http(address, key, state, self.request_timeout)
+                        state.accept_source(data, address, recheck_after=recheck_after)
                     elif recovering:
                         data = await self._read_http(address, key, state, self.request_timeout)
-                        if not self._current_policy(key, paths.policy):
+                        if fallback_superseded() or not self._current_policy(key, paths.policy):
                             raise EndpointChanged('Aircraft connection changed during the request')
+                        if not admit(address, data):
+                            continue
                     else:
                         address, data = await verified_read(
                             paths, lambda candidate, budget: self._read_http(candidate, key, state, budget),
                             deadline=time.monotonic() + self.request_timeout, recheck_after=recheck_after,
                             current=lambda policy: not fallback_superseded() and self._current_policy(key, policy),
+                            admit=admit,
                         )
                     if fallback_superseded():
                         continue
-                    state.accept_source(data, address, recheck_after=recheck_after)
                 failures = 0
             except EndpointChanged:
                 continue
@@ -284,6 +304,8 @@ class FleetTelemetryPoller:
             retry_delay = None
             paths = state.paths
             address = paths.candidates()[0] if paths else drone['ip']
+            if paths and paths.recent(paths.policy.backup_ip, time.monotonic(), self.idle_timeout):
+                address = paths.policy.backup_ip
             host = f'[{address}]' if ':' in address else address
             try:
                 async with self.probes:

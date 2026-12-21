@@ -13,7 +13,7 @@ const measurements = [
   ['hard_stale_ms', 'Update age limit', 'ms'],
   ['accepted', 'Accepted updates'], ['rejected', 'Rejected updates'],
   ['duplicate', 'Duplicate updates'], ['fallback_attempts', 'Fallback attempts'],
-  ['transport', 'Source'], ['last_rejection', 'Last rejection'],
+  ['transport', 'Source'], ['connection_path', 'Leader path'], ['last_rejection', 'Last rejection'],
   ['rx_bytes_per_s', 'Received', 'B/s'], ['tx_bytes_per_s', 'Sent', 'B/s'],
   ['rx_message_count_delta', 'Received messages'], ['rx_message_lost_count_delta', 'Missing messages'],
   ['rx_parse_errors_delta', 'Parse errors'], ['rx_buffer_overruns_delta', 'Receive overruns'],

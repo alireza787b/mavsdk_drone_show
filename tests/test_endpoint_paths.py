@@ -79,3 +79,93 @@ def test_wrong_board_or_unidentified_process_cannot_supply_a_verified_payload():
     assert not matches_payload(expected, {**payload, 'node_uuid': 'node-2'})
     assert not matches_payload(expected, {**payload, 'hw_id': True})
     assert not matches_payload(expected, {**payload, 'process_boot_id': None})
+
+
+def test_recovery_requires_spaced_advancing_probes_and_resets_after_duplicate_or_failure():
+    paths = EndpointPaths(policy())
+    primary, backup = paths.candidates()
+    paths.accepted(backup, 1, recheck_after=2)
+    assert not paths.confirm_preferred((100, 1), 3, recheck_after=2)
+    assert not paths.confirm_preferred((101, 2), 4, recheck_after=2)
+    assert not paths.confirm_preferred((100, 1), 5, recheck_after=2)
+    assert not paths.confirm_preferred((102, 3), 7, recheck_after=2)
+    paths.failed(primary, 9, recheck_after=2)
+    assert not paths.confirm_preferred((103, 4), 11, recheck_after=2)
+    assert paths.confirm_preferred((104, 5), 13, recheck_after=2)
+    assert paths.active_address == backup and paths.last_accepted_at == 1
+
+
+async def test_recurring_reader_keeps_slow_healthy_preferred_without_contacting_bad_backup():
+    paths = EndpointPaths(policy())
+    primary, backup = paths.candidates()
+    calls = []
+
+    async def read(address, remaining):
+        calls.append(address)
+        if address == backup:
+            raise EndpointUnavailable('unreachable backup')
+        await asyncio.sleep(.07)
+        return 'advancing'
+
+    def admit(address, data):
+        assert data == 'advancing'
+        paths.accepted(address, time.monotonic(), recheck_after=2)
+        return True
+
+    for _ in range(2):
+        await verified_read(paths, read, deadline=time.monotonic() + .1,
+                            current=lambda _: True, recheck_after=2, admit=admit)
+    assert calls == [primary, primary]
+
+
+async def test_recurring_reader_rotates_after_silence_without_extending_request_or_overlapping():
+    paths = EndpointPaths(policy())
+    primary, backup = paths.candidates()
+    silent = {primary}
+    calls = []
+    pending = set()
+
+    async def read(address, remaining):
+        assert not pending
+        calls.append(address)
+        pending.add(address)
+        try:
+            if address in silent:
+                await asyncio.Event().wait()
+            return 'advancing'
+        finally:
+            pending.remove(address)
+
+    def admit(address, data):
+        paths.accepted(address, time.monotonic(), recheck_after=2)
+        return True
+
+    async def poll():
+        return await verified_read(paths, read, deadline=time.monotonic() + .06,
+                                   current=lambda _: True, recheck_after=2, admit=admit)
+
+    for blocked, healthy in ((primary, backup), (backup, primary)):
+        silent = {blocked}
+        calls.clear()
+        with pytest.raises(EndpointUnavailable):
+            await poll()
+        assert calls == [blocked] and not pending
+        assert (await poll())[0] == healthy
+        assert calls == [blocked, healthy] and not pending
+
+
+async def test_generic_identity_probe_still_reserves_time_for_alternate():
+    paths = EndpointPaths(policy())
+    primary, backup = paths.candidates()
+    attempts = []
+
+    async def read(address, remaining):
+        attempts.append((address, remaining))
+        if address == primary:
+            await asyncio.Event().wait()
+        return 'verified'
+
+    address, _ = await verified_read(paths, read, deadline=time.monotonic() + .1,
+                                     current=lambda _: True, recheck_after=2)
+    assert address == backup and [item[0] for item in attempts] == [primary, backup]
+    assert attempts[0][1] <= .05

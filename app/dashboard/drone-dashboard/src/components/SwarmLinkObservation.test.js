@@ -40,6 +40,17 @@ test('current leader data and continued Hold are distinct observations', () => {
   expect(screen.getByText('Receiving updates')).toBeVisible();
 });
 
+test.each(['preferred', 'backup'])('the open inspector identifies the reported %s leader path', connectionPath => {
+  render(<LeaderLinkDetails follow="1" observation={{ ...follower.link_observation, connection_path: connectionPath }} />);
+  expect(screen.getByText('Leader path')).toBeVisible();
+  expect(screen.getByText(connectionPath === 'backup' ? 'Backup address' : 'Preferred address')).toBeVisible();
+});
+
+test('older observations do not imply a known leader address path', () => {
+  render(<LeaderLinkDetails follow="1" observation={follower.link_observation} />);
+  expect(screen.queryByText('Leader path')).not.toBeInTheDocument();
+});
+
 
 test('link detail retains brief unknown state, ages its original sample and expires once', () => {
   jest.useFakeTimers();

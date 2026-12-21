@@ -59,6 +59,25 @@ class EndpointPaths:
     policy: ControlPolicy
     active_address: str | None = None
     preferred_retry_at: float = 0.0
+    last_accepted_at: float | None = None
+    recovery_stamp: tuple | None = None
+
+    def recent(self, address, now, idle_timeout):
+        return (self.active_address == address and self.last_accepted_at is not None
+                and now - self.last_accepted_at < idle_timeout)
+
+    def confirm_preferred(self, stamp, now, *, recheck_after):
+        """A live backup stays in service through the first useful recovery probe."""
+        if now < self.preferred_retry_at:
+            return False
+        if self.recovery_stamp is None:
+            self.recovery_stamp = stamp
+        elif stamp > self.recovery_stamp:
+            return True
+        else:
+            self.recovery_stamp = None
+        self.preferred_retry_at = now + recheck_after
+        return False
 
     def candidates(self, now: float | None = None) -> tuple[str, str]:
         now = time.monotonic() if now is None else now
@@ -69,12 +88,17 @@ class EndpointPaths:
         if address not in (self.policy.primary_ip, self.policy.backup_ip):
             raise ValueError('Address is outside the approved connection')
         self.active_address = address
+        self.last_accepted_at = now
         if address == self.policy.primary_ip:
             self.preferred_retry_at = 0.0
+            self.recovery_stamp = None
         elif not self.preferred_retry_at:
             self.preferred_retry_at = now + recheck_after
 
     def failed(self, address: str, now: float, *, recheck_after: float):
+        self.recovery_stamp = None
+        if address == self.active_address:
+            self.last_accepted_at = None
         if address == self.policy.primary_ip:
             self.preferred_retry_at = now + recheck_after
 
@@ -86,12 +110,14 @@ class EndpointPaths:
 
 
 async def verified_read(paths: EndpointPaths, read, *, deadline: float, current,
-                        recheck_after: float):
+                        recheck_after: float, admit=None):
     """Sequential read-only attempts share one deadline, never a new timeout per path.
 
     ``read(address, remaining)`` validates the native service's identity and
     payload before returning. Only explicitly classified failures may try the
     other address; authorization failures, cancellation and writes never retry.
+    A synchronous stream owner may commit its own source ordering and path
+    after the final fences, returning False to try the remaining candidate.
     """
     choices = paths.candidates()
     last_error = None
@@ -101,17 +127,31 @@ async def verified_read(paths: EndpointPaths, read, *, deadline: float, current,
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
-        budget = remaining / (len(choices) - index)
+        # A recurring reader can start its next poll on the other address.
+        # One-shot reads and identity preflight must reserve time for both.
+        budget = remaining if admit is not None else remaining / (len(choices) - index)
         try:
             result = await asyncio.wait_for(read(address, budget), budget)
+            if admit is not None and time.monotonic() >= deadline:
+                raise TimeoutError('Sample arrived after its read deadline')
         except (EndpointUnavailable, TimeoutError) as exc:
+            if not current(paths.policy):
+                raise EndpointChanged('Aircraft connection changed during the request') from exc
             last_error = exc
             paths.failed(address, time.monotonic(), recheck_after=recheck_after)
+            if admit is not None and index == 0 and address == paths.policy.backup_ip:
+                paths.preferred_retry_at = 0.0
+            if admit is not None and isinstance(exc, TimeoutError):
+                # The event loop may fire the full-budget timer a tick early.
+                break
             continue
         if not current(paths.policy):
             raise EndpointChanged('Aircraft connection changed during the request')
         if time.monotonic() >= deadline:
             break
-        paths.accepted(address, time.monotonic(), recheck_after=recheck_after)
+        if admit is None:
+            paths.accepted(address, time.monotonic(), recheck_after=recheck_after)
+        elif not admit(address, result):
+            continue
         return address, result
     raise EndpointUnavailable('No approved address returned current aircraft data') from last_error

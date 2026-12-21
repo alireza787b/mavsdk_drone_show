@@ -159,6 +159,7 @@ async def test_backup_stream_keeps_publishing_during_preferred_recovery_probe(mo
     backup_stream, preferred_stream = StateSocket(), StateSocket()
     samples, reads, dialled = [], [], []
     permit_probe, probe_started, release = False, asyncio.Event(), asyncio.Event()
+    recovery_samples = []
     settings = params()
     settings.GCS_TELEMETRY_WS_IDLE_TIMEOUT_SEC = .5
     original_delay = FleetTelemetryPoller._retry_delay
@@ -180,7 +181,8 @@ async def test_backup_stream_keeps_publishing_during_preferred_recovery_probe(mo
             raise httpx.ConnectError('preferred unavailable')
         probe_started.set()
         await release.wait()
-        return httpx.Response(200, json=state(104, marker='preferred recovered'))
+        recovery_samples.append(103 if not recovery_samples else 104)
+        return httpx.Response(200, json=state(recovery_samples[-1], marker='preferred recovered'))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(request)) as client:
         owner = FleetTelemetryPoller(settings, lambda: [TARGET], lambda _, data, error: samples.append(data),
@@ -197,6 +199,7 @@ async def test_backup_stream_keeps_publishing_during_preferred_recovery_probe(mo
             assert not backup_stream.closed and reads.count(BACKUP) == before
             release.set()
             await until(lambda: any(row and row['marker'] == 'preferred recovered' for row in samples))
+            assert next(row['update_time'] for row in samples if row and row['marker'] == 'preferred recovered') == 104
             await backup_stream.messages.put(state(105, marker='old backup stream'))
             await until(lambda: backup_stream.closed and dialled[-1] == PREFERRED)
             await preferred_stream.messages.put(state(106, marker='preferred stream'))
@@ -207,3 +210,25 @@ async def test_backup_stream_keeps_publishing_during_preferred_recovery_probe(mo
     assert accepted['backup stream during probe'] == 'backup'
     assert accepted['preferred recovered'] == accepted['preferred stream'] == 'preferred'
     assert 'old backup stream' not in accepted
+
+
+async def test_http_frozen_preferred_telemetry_eventually_uses_advancing_backup_without_duplicate_fanout():
+    hosts, accepted = [], []
+    settings = params()
+    settings.GCS_TELEMETRY_WS_IDLE_TIMEOUT_SEC = .05
+
+    async def request(req):
+        hosts.append(req.url.host)
+        return httpx.Response(200, json=state(100 if req.url.host == PREFERRED else 101))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(request)) as client:
+        owner = FleetTelemetryPoller(settings, lambda: [TARGET], lambda _, data, error: accepted.append(data) if data else None,
+                                    policy_lookup=lambda *_: policy(), client=client, ws_connect=no_stream)
+        task = asyncio.create_task(owner.run())
+        try:
+            await until(lambda: len(accepted) == 2 or len(hosts) > 14)
+        finally:
+            await stop(task)
+    assert hosts[:2] == [PREFERRED, PREFERRED]
+    assert [row['connection']['path'] for row in accepted] == ['preferred', 'backup']
+    assert hosts.count(BACKUP) == 1

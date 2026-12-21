@@ -24,6 +24,7 @@ class SwarmLinkObservation(BaseModel):
     mode: str | None = None
     mode_age_ms: int | None = Field(default=None, ge=0)
     transport: Literal["ws", "http-fallback"] | None = None
+    connection_path: Literal["preferred", "backup"] | None = None
     last_accepted_at_ms: int | None = None
     position_age_ms: int | None = Field(default=None, ge=0)
     heading_age_ms: int | None = Field(default=None, ge=0)

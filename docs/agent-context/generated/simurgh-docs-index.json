@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1043,
+  "chunk_count": 1044,
   "chunks": [
     {
       "audience": "developer",
@@ -3386,7 +3386,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "5a69ff12c949ecb74f0366b6534370a61761b8fa57e258a3beaea89e52502970",
+      "content_hash": "6b03462dcd3b8b2fabb5baae22f8db991a78e3c0deb4e7eb9333ccb1e551a3cd",
       "heading": "Configuration Files",
       "id": "mds.init_setup:038-01-configuration-files",
       "links": [],
@@ -3400,13 +3400,13 @@
         "companion",
         "bootstrap"
       ],
-      "text": "## Configuration Files\n\nAfter installation, key configuration files are:\n\n| File | Purpose |\n|------|---------|\n| `/etc/mds/local.env` | Per-node runtime overrides (hardware ID, GCS routing, optional GCS API URL, repo/branch overrides, etc.) |\n| `/etc/mds/node_identity.json` | Structured machine-readable node manifest for automation, enrollment, and diagnostics |\n| `/var/lib/mds/init_state.json` | Installation state tracking |\n| `~/mavsdk_drone_show/config.json` | Active real-mode membership and per-node transport for file-based readers |\n| `~/mavsdk_drone_show/swarm.json` | Applied real-mode formation for file-based readers |\n| `~/mavsdk_drone_show/src/params.py` | Transitional code defaults and fallback values while the typed settings layer is rolled out |",
+      "text": "## Configuration Files\n\nAfter installation, key configuration files are:\n\n| File | Purpose |\n|------|---------|\n| `/etc/mds/local.env` | Per-node runtime overrides (hardware ID, GCS routing, optional GCS API URL, repo/branch overrides, etc.) |\n| `/etc/mds/node_identity.json` | Structured machine-readable node manifest for automation, enrollment, and diagnostics |\n| `/var/lib/mds/init_state.json` | Installation state tracking |\n| `~/.local/share/mds/<mode>/node/config-cache.sqlite3` | Managed receiver selection and configuration receipts; follows `MDS_DATA_ROOT` / `XDG_DATA_HOME` when configured |\n| Managed external asset store under the same data root | Verified received fleet/formation, origin and mission objects; no repository data edits |\n| `src/params.py` and the typed release registry | Software-owned defaults and internal constants; use **Settings** for registered deployment overrides |",
       "title": "MDS init setup"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "be0d52cdd91e65f196f19e7412bc594b59efcbdc28b63fde0a0060cf9a6b378e",
+      "content_hash": "0930cd1a0bfe190c100c5ecabb129332925edc3dcd4e1a96abb299632facd021",
       "heading": "Source Of Truth",
       "id": "mds.init_setup:039-01-source-of-truth",
       "links": [],
@@ -3420,7 +3420,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "### Source Of Truth\n\nUse these ownership rules consistently:\n\n- **Mission Config** saves the current project’s planned roster, formation and origin in SQLite.\n- The station's active backend owns its membership and applied formation. File installations use `config.json` and `swarm.json` in REAL and their `_sitl.json` variants in SITL. A prepared SQLite installation uses the external active database for its mode.\n- **Fleet Enrollment** records physical enrollment and writes the active station backend on accept, replace or recover.\n- `/etc/mds/local.env`: node-local runtime identity and GCS routing source of truth on each companion computer\n- `src/params.py`: fallback defaults only; not the normal operator customization point for real hardware\n- See [Runtime Config Sources](runtime-config-sources.md) for the full precedence table and ownership model.\n\nPractical consequence:\n\n- changing `MDS_GCS_IP` or `MDS_GCS_API_BASE_URL` belongs in `/etc/mds/local.env`\n- enrolling a new node belongs in **Fleet Enrollment**\n- replacing a failed airframe in **Fleet Enrollment** updates its active fleet row and the affected formation references\n- editing `src/params.py` should be reserved for code-level defaults that apply repo-wide, not for per-deployment runtime state",
+      "text": "### Source Of Truth\n\nUse these ownership rules consistently:\n\n- **Mission Config** saves the current project’s planned roster, formation and origin in SQLite.\n- The normal managed station owns membership and applied formation in its external mode-local database. Companion readers use their verified receiver projection. Legacy file installations retain `config.json` / `swarm.json` and SITL variants only for compatibility; these files are not the managed installation's data source.\n- **Fleet Enrollment** records physical enrollment and writes the active station backend on accept, replace or recover.\n- `/etc/mds/local.env`: node-local runtime identity and GCS routing source of truth on each companion computer\n- `src/params.py`: fallback defaults only; not the normal operator customization point for real hardware\n- See [Runtime Config Sources](runtime-config-sources.md) for the full precedence table and ownership model.\n\nPractical consequence:\n\n- changing `MDS_GCS_IP` or `MDS_GCS_API_BASE_URL` belongs in `/etc/mds/local.env`\n- enrolling a new node belongs in **Fleet Enrollment**\n- replacing a failed airframe in **Fleet Enrollment** updates its active fleet row and the affected formation references\n- editing `src/params.py` should be reserved for code-level defaults that apply repo-wide, not for per-deployment runtime state",
       "title": "MDS init setup"
     },
     {
@@ -3716,7 +3716,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "89679ff1a4d64076e83c796953a5f6ade57049aebae8ed463980aba76e9f8535",
+      "content_hash": "1ef83dbd6fe0451fd72f30f7c09bb2e735e9fd07e890e069cc062491931b766f",
       "heading": "Aircraft connections",
       "id": "mds.fleet_ops:009-02-aircraft-connections",
       "links": [],
@@ -3729,7 +3729,26 @@
         "fleet",
         "operations"
       ],
-      "text": "An address selects an existing route to the companion API. Set up NetBird or\nthe LAN separately, and change Wi-Fi adapter preference in its native manager.\nA project export can carry the backup address as a hint. The receiving station\nmust verify and approve the address for its enrollment and runtime mode. A\nprotected backup can preserve approval for the same installation. Native leader\nreads use the policy selected by the companion. Check **Configuration** for\ndesired, selected and running readbacks after changes. [Native configuration\nownership](../reference/companion-instance-data.md#approved-peer-addresses)\n\nSupported MDS operations verify the peer before using its approved alternate\naddress. Commands and settings writes keep their existing receipts and are\nsubmitted once. If a reply is unconfirmed, check that operation's receipt or\nreadback. An interrupted ULog transfer keeps its existing transfer recovery and\nintegrity checks. MAVLink to PX4 or QGC is configured separately. [MAVLink\nrouting setup](mavlink-routing-setup.md)",
+      "text": "An address selects an existing route to the companion API. Set up NetBird or\nthe LAN separately, and change Wi-Fi adapter preference in its native manager.\nA project export can carry the backup address as a hint. The receiving station\nmust verify and approve the address for its enrollment and runtime mode. A\nprotected backup can preserve approval for the same installation. Native leader\nreads use the policy selected by the companion. Check **Configuration** for\ndesired, selected and running readbacks after changes. [Native configuration\nownership](../reference/companion-instance-data.md#approved-peer-addresses)\n\nConfigure and verify field addresses while the station and aircraft are\nconnected, then confirm **Configuration → Running** before starting the mission.\nAn address save does not replace the connection policy pinned by an already\nrunning mission. A router DHCP reservation keeps the reviewed address stable.\nIf the address changes or identifies another aircraft, review it again; MDS\ndoes not guess a replacement or rewrite the preferred address.\n\nWith an approved aircraft-only backup, a running Smart Swarm follower can read\nits leader directly over the shared LAN even while the remote station is\nunreachable. It retains the current formation; new station commands and edits\nstill need a connection to that station. A GCS on the same LAN can also use a\ndirectly verified backup for its supported MDS operations. These are independent\npath choices: the station and follower need not use the same address.",
+      "title": "Fleet Ops guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
+      "content_hash": "3801e9349dc61745cc46f1b4fccb5bd7ffde5edf8dfef8c3e03853ae3ac9e692",
+      "heading": "Aircraft connections",
+      "id": "mds.fleet_ops:009-03-aircraft-connections",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/fleet-ops.md",
+      "resource_id": "mds.fleet_ops",
+      "route_hint": "/fleet-ops",
+      "summary": "Fleet operations, status, sync, and sidecar workflows.",
+      "tags": [
+        "fleet",
+        "operations"
+      ],
+      "text": "The pair is failover, not simultaneous traffic duplication or automatic\nlowest-latency selection. A healthy preferred path stays in use. A failed or\nwrong backup leaves the preferred path available; neither address is evidence\nof fresh motion by itself. Recurring motion/telemetry reads keep their original\nrequest timeout; a silent endpoint may use that budget before the next bounded\npoll tries the other address. A healthy backup stays in use while spaced,\nadvancing preferred observations qualify recovery. A shared-radio failure can\naffect both addresses. In Smart Swarm's open aircraft inspector, **Leader path**\nidentifies the selected preferred/backup path separately from the station's\n**Telemetry path**.\nThe same observation is retained with the flight's companion link record.\n\nSupported MDS operations verify the peer before using its approved alternate\naddress. Commands and settings writes keep their existing receipts and are\nsubmitted once. If a reply is unconfirmed, check that operation's receipt or\nreadback. An interrupted ULog transfer keeps its existing transfer recovery and\nintegrity checks. MAVLink to PX4 or QGC is configured separately. [MAVLink\nrouting setup](mavlink-routing-setup.md)",
       "title": "Fleet Ops guide"
     },
     {
@@ -20572,7 +20591,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 50,
-      "content_hash": "766f43596fc2ff71a20571679e70a92eb4c40a861ac6ecd78751bf9db6488d69",
+      "content_hash": "2ba6bec1bd47b7dc71894790f0a24823bcb83a7a98539a11df345fcfd147710e",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -20588,8 +20607,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "chunk_count": 16,
-      "content_hash": "6e24d43133b79a6eee5232f192930cd5d556416d750b773ff4525d644d1ba287",
+      "chunk_count": 17,
+      "content_hash": "ef1a6674a4d28838049593cf2071dab800887ea3c550f3607744d27e37fa49c3",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",

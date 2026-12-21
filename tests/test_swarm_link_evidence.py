@@ -29,6 +29,7 @@ def test_summary_uses_native_age_and_expires_without_updates(monkeypatch):
         observer.sample_accepted(42.0)
         observer.transport_event("fallback_attempt")
         observer.transport_event("ws_TimeoutError")
+        observer.transport_event("path_backup")
         observer.transport_event("malformed_sample")
         observer.setpoint_sent(.014)
         first = observer.summary(fields)
@@ -37,6 +38,7 @@ def test_summary_uses_native_age_and_expires_without_updates(monkeypatch):
         assert first["state"] == "fresh"
         assert first["accepted"] == 2 and first["rejected"] == 1
         assert first["fallback_attempts"] == 1 and first["last_transport_error"] == "ws_TimeoutError"
+        assert first["connection_path"] == "backup"
         assert first["max_gap_ms"] == 1200 and first["max_setpoint_send_ms"] == 14
         clock.now += 1
         observer.setpoint_sent(.080)
@@ -57,8 +59,12 @@ def test_summary_uses_native_age_and_expires_without_updates(monkeypatch):
             assert SwarmLinkObservation.current(second, **(fence | change)) is None
         assert TypeAdapter(OptionalSwarmLinkObservation).validate_python({**second, "schema_version": 8}) is None
         assert TypeAdapter(OptionalSwarmLinkObservation).validate_python(second).hw_id == "2"
+        assert TypeAdapter(OptionalSwarmLinkObservation).validate_python(second).connection_path == "backup"
+        observer.transport_event("path_preferred")
+        assert fields()["connection_path"] == "preferred"
         observer.reset_target()
         assert observer.latest is None and observer.accepted == 0 and observer.last_transport_error is None
+        assert fields()["connection_path"] is None
     finally:
         observer.close()
     assert [call.kwargs["extra"]["mds_extra"]["event_sequence"] for call in sink.info.call_args_list] == [1, 2]

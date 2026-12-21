@@ -22,7 +22,7 @@ _EVENT_LABELS = {
     "network_observation": "Aircraft Wi-Fi", "hold_decision": "Hold decision", "recovery": "Recovery", "coverage_gap": "Recording gap",
 }
 _METRICS = frozenset("""
-    state transport last_accepted_at_ms position_age_ms heading_age_ms own_position_age_ms own_heading_age_ms
+    state transport connection_path last_accepted_at_ms position_age_ms heading_age_ms own_position_age_ms own_heading_age_ms
     accepted rejected duplicate fallback_attempts max_gap_ms last_rejection max_setpoint_send_ms max_setpoint_gap_ms setpoint_count hard_stale_ms
     action reason outcome error mode armed dropped event_sequence dropped_before trigger_age_ms threshold_ms
     validation leader_hw_id last_transport_error wifi_signal_percent wifi_interface wifi_observed_at_ms wifi_status mode_age_ms

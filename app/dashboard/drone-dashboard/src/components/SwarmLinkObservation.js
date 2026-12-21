@@ -62,6 +62,9 @@ export function LeaderLinkDetails({ follow, observation: currentObservation, hol
       <dt>Heading age</dt><dd>{milliseconds(Number.isFinite(observation.heading_age_ms) ? observation.heading_age_ms + retainedElapsed : null)}</dd>
       <dt>Longest update gap</dt><dd>{milliseconds(observation.max_gap_ms)}</dd>
       <dt>Source</dt><dd>{{ ws: 'Live stream', 'http-fallback': 'HTTP fallback' }[observation.transport] || 'Unknown'}</dd>
+      {['preferred', 'backup'].includes(observation.connection_path) && <>
+        <dt>Leader path</dt><dd>{observation.connection_path === 'backup' ? 'Backup address' : 'Preferred address'}</dd>
+      </>}
     </dl>}
     {state !== 'unknown' && reportedCounters.length > 0 && <details>
       <summary>Session counts</summary><dl>{reportedCounters.map(([name, value]) =>

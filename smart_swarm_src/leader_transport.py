@@ -10,7 +10,7 @@ from collections import deque
 import logging
 import random
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Callable
 
 import aiohttp
@@ -92,7 +92,15 @@ class LeaderStateSupervisor:
                     self._retired_boots.append(self._serving_boot)
                 self._serving_boot = boot
                 previous = paths.active_address
-                paths.accepted(address, time.monotonic(), recheck_after=self.policy.backoff_max)
+                now = time.monotonic()
+                # apply_sample already proved strict motion-source advance.
+                # Only the probe spacing uses our monotonic receipt clock.
+                if (address == paths.policy.primary_ip and source == 'http-fallback'
+                        and (self._stream_address == paths.policy.backup_ip
+                             or paths.recent(paths.policy.backup_ip, now, self.policy.sample_idle_timeout))
+                        and not paths.confirm_preferred((now,), now, recheck_after=self.policy.backoff_max)):
+                    return True
+                paths.accepted(address, now, recheck_after=self.policy.backoff_max)
                 if previous != address:
                     self._record(target, "path_" + paths.observation('leader')['path'])
             return accepted
@@ -134,7 +142,8 @@ class LeaderStateSupervisor:
 
         def current(_):
             stream = self._stream_address
-            return (stream is None or recovering and stream != primary) and self._path_current(target, paths)
+            expected = paths.policy.backup_ip if recovering else None
+            return stream == expected and self._path_current(target, paths)
 
         if recovering:
             accepted = False
@@ -148,17 +157,17 @@ class LeaderStateSupervisor:
                     paths.failed(primary, time.monotonic(), recheck_after=self.policy.backoff_max)
             return
 
-        # A network reply is tentative until the owner checks the deadline,
-        # current approval and useful native motion in the supervising task.
-        attempt = replace(paths)
-        try:
-            address, data = await verified_read(attempt, lambda ip, budget: self._read_approved(ip, budget, paths.policy),
-                deadline=deadline, current=current, recheck_after=self.policy.backoff_max)
-            if current(paths.policy) and time.monotonic() < deadline:
-                self._offer(target, data, 'http-fallback', paths, address)
-        finally:
-            if current(paths.policy) and attempt.preferred_retry_at > paths.preferred_retry_at:
-                paths.preferred_retry_at = attempt.preferred_retry_at
+        def admit(address, data):
+            if self._offer(target, data, 'http-fallback', paths, address):
+                return True
+            now = time.monotonic()
+            if paths.recent(address, now, self.policy.sample_idle_timeout):
+                return True  # A duplicate between native updates needs no second read.
+            paths.failed(address, now, recheck_after=self.policy.backoff_max)
+            return False
+
+        await verified_read(paths, lambda ip, budget: self._read_approved(ip, budget, paths.policy),
+            deadline=deadline, current=current, recheck_after=self.policy.backoff_max, admit=admit)
 
     async def _http(self, target, fallback_needed, paths=None):
         url = self._url('http', target[2], DRONE_SWARM_STATE_ROUTE)
@@ -166,7 +175,8 @@ class LeaderStateSupervisor:
         while True:
             await fallback_needed.wait()
             recovering = paths is not None and self._stream_address == paths.policy.backup_ip
-            if recovering and time.monotonic() < paths.preferred_retry_at:
+            if recovering and (paths.active_address == paths.policy.primary_ip
+                               or time.monotonic() < paths.preferred_retry_at):
                 await asyncio.sleep(self.policy.poll_interval)
                 continue
             self._record(target, "fallback_attempt")
@@ -193,6 +203,8 @@ class LeaderStateSupervisor:
             websocket = None
             switching_to_preferred = False
             address = paths.candidates()[0] if paths is not None else target[2]
+            if paths and paths.recent(paths.policy.backup_ip, time.monotonic(), self.policy.sample_idle_timeout):
+                address = paths.policy.backup_ip
             url = self._url('ws', address, DRONE_WS_SWARM_STATE_ROUTE)
             try:
                 # sock_connect alone does not bound an HTTP upgrade handshake.
@@ -208,7 +220,8 @@ class LeaderStateSupervisor:
                     message = await asyncio.wait_for(websocket.receive(), timeout=remaining)
                     if not self._path_current(target, paths):
                         return
-                    if paths is not None and address == paths.policy.backup_ip and paths.active_address == paths.policy.primary_ip:
+                    if (paths is not None and self._stream_address == address == paths.policy.backup_ip
+                            and paths.active_address == paths.policy.primary_ip):
                         switching_to_preferred = True
                         break
                     if message.type == aiohttp.WSMsgType.TEXT:

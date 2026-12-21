@@ -129,6 +129,18 @@ def test_recovery_keeps_kill_switch_disarm_separate_from_a_completed_landing():
     assert recovery_observations(recording)['method'] == 'Method unknown'
 
 
+def test_retained_companion_sample_keeps_leader_path_separate_from_transport_error():
+    from ulog_companion_evidence import _event
+
+    row = {"component": "smart_swarm.link", "session_id": "recording", "extra": {
+        "schema_version": 1, "hw_id": "2", "event": "link_summary", "session_id": "command",
+        "observed_at_ms": 1000, "connection_path": "backup", "last_transport_error": "ws_TimeoutError",
+    }}
+    event = _event(row, "recording", "2", 1000, 2000)
+    assert event.metrics["connection_path"] == "backup"
+    assert event.metrics["last_transport_error"] == "ws_TimeoutError"
+
+
 def test_timeline_preserves_home_estimate_and_request_as_separate_sources():
     recording = SimpleNamespace(start_timestamp=1_000_000, msg_info_dict={}, data_list=[
         dataset('home_position', 0, [1_000_000, 2_000_000], alt=[150, 152], valid_alt=[1, 0]),
