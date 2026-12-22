@@ -346,7 +346,7 @@ export default function SwarmOperations() {
     const submitLock = confirmation.action === 'start' ? startSubmitting : submitting;
     if (submitLock.current) return;
     const checkingPending = pendingStart && !pendingStart.needsReview;
-    if (confirmation.action === 'start' && !checkingPending && !canAcceptStartAdvisories
+    if (confirmation.action === 'start' && !confirmation.rejoin && !checkingPending && !canAcceptStartAdvisories
         && !swarmStartReadiness([...confirmation.targets, ...(confirmation.references || [])], startCheck?.decisions, startCheck?.until || 0).ready) return;
     const reviewed = { ...confirmation, acceptAdvisories: canAcceptStartAdvisories };
     const startLabel = reviewed.rejoin ? 'Rejoin' : 'Start';
@@ -592,7 +592,7 @@ export default function SwarmOperations() {
         heightAdvisory={cluster?.altitude_warning} advisoryReceivedAtMs={preview?.receivedAtMs} aircraft={members} beforeSubmit={payload => freshReview({ ...confirmation, targets: payload.target_drone_ids })}
         onAccepted={payload => commandScope.choose(payload.target_drone_ids)} onClose={() => setConfirmation(null)} />
       <ConfirmDialog appearance="console" open={Boolean(confirmation) && confirmation.action !== 'takeoff'} title={confirmationLabel}
-        confirmDisabled={confirmation?.action === 'start' && (!pendingStart || pendingStart.needsReview) && !startReadiness.ready && !canAcceptStartAdvisories}
+        confirmDisabled={confirmation?.action === 'start' && !confirmation.rejoin && (!pendingStart || pendingStart.needsReview) && !startReadiness.ready && !canAcceptStartAdvisories}
         confirmLabel={confirmation?.action === 'start' && checkReceipt ? 'Check command' : confirmation ? `Confirm ${confirmationLabel}` : 'Confirm'} busy={busy}
         busyLabel={busyLabel} allowDismissWhileBusy
         cancelLabel={busy ? 'Close' : 'Cancel'}
@@ -609,8 +609,12 @@ export default function SwarmOperations() {
               {confirmation.targets.length}/{members.length} aircraft</small>
           </div>
           {confirmation.unchangedSelection?.length > 0 && <small>Unchanged · {aircraftNames(confirmation.unchangedSelection).join(' · ')}</small>}
-          {confirmation.action === 'start' && <SwarmHeightAdvisory warning={cluster?.altitude_warning} targetIds={confirmation.targets} referenceIds={confirmation.references || []} aircraft={members} receivedAtMs={preview?.receivedAtMs} />}
-          {confirmation.action === 'start' && <>
+          {confirmation.action === 'start' && confirmation.rejoin && <div className="swarm-ops__rejoin-summary">
+            <small>Will rejoin · {aircraftNames(confirmation.targets).join(' · ')}</small>
+            {((confirmation.references || []).length + (confirmation.unchangedSelection || []).length) > 0 && <small>Already following · {aircraftNames([...(confirmation.references || []), ...(confirmation.unchangedSelection || [])]).join(' · ')}</small>}
+          </div>}
+          {confirmation.action === 'start' && !confirmation.rejoin && <SwarmHeightAdvisory warning={cluster?.altitude_warning} targetIds={confirmation.targets} referenceIds={confirmation.references || []} aircraft={members} receivedAtMs={preview?.receivedAtMs} />}
+          {confirmation.action === 'start' && !confirmation.rejoin && <>
             <div className="swarm-ops__start-status">
               <StatusBadge tone={readyToStart ? 'success' : 'neutral'} icon={<StartStatusIcon />}>{startStatus}</StatusBadge>
               {startDetail && <span>{startDetail}</span>}

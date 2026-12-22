@@ -216,7 +216,9 @@ test('Rejoin reviews only selected followers that require it and preserves the o
   const dialog = within(screen.getByRole('dialog', { name: 'Rejoin' }));
   expect(dialog.getByText('Rejoin · Drone 2')).toBeVisible();
   expect(dialog.getByText('Unchanged · Drone 3')).toBeVisible();
-  expect(dialog.getByText('Leader reference: H1')).toBeVisible();
+  expect(dialog.getByText(/Already following · Drone 1 · Drone 3/)).toBeVisible();
+  expect(dialog.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
+  expect(dialog.queryByText('Spacing')).not.toBeInTheDocument();
   const confirm = dialog.getByRole('button', { name: 'Confirm Rejoin' });
   await waitFor(() => expect(confirm).toBeEnabled());
   fireEvent.click(confirm);
@@ -288,9 +290,7 @@ test('Rejoin reviews current readiness and checks ownership again before sending
   await mount();
   fireEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
   const confirm = screen.getByRole('button', { name: 'Confirm Rejoin' });
-  await screen.findByText('Rejoin evidence unavailable');
-  expect(confirm).toBeDisabled();
-  expect(screen.getByRole('checkbox', { name: /Continue with unverified MDS observations/ })).not.toBeChecked();
+  expect(confirm).toBeEnabled();
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   targetUnknown = false;
@@ -304,15 +304,13 @@ test('Rejoin reviews current readiness and checks ownership again before sending
 });
 
 
-test('accepting Rejoin observation advisories never bypasses its command ownership check', async () => {
+test('Rejoin native checks never bypass its command ownership check', async () => {
   setRejoinEvidence();
   targetUnknown = true;
   await mount();
   choose(['2']);
   fireEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
   const confirm = await screen.findByRole('button', { name: 'Confirm Rejoin' });
-  await screen.findByRole('checkbox', { name: /Continue with unverified MDS observations/ });
-  fireEvent.click(screen.getByRole('checkbox', { name: /Continue with unverified MDS observations/ }));
   expect(confirm).toBeEnabled();
   runtimeNodes = { ...runtimeNodes, '2': { ...runtimeNodes['2'], command_id: 'newer-override' } };
   fireEvent.click(confirm);
