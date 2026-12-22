@@ -39,6 +39,7 @@ from swarm_return_plan import (
     translated,
 )
 from telemetry_observation_order import observation_age_ms
+from swarm_return_scope import observed_control_commands
 
 from mds_logging import get_logger
 from src.command_contract import normalize_explicit_target_hw_ids
@@ -204,6 +205,7 @@ class SwarmReturnService:
                 "event": "plan_rejected", "stage": "start" if review_id is not None else "preview",
                 "target_drone_ids": ids, "reason": str(exc), "exception_type": type(exc).__name__,
                 "observed_at_ms": now_ms(), "aircraft": evidence,
+                "session_evidence": getattr(exc, 'evidence', None),
             }})
             raise HTTPException(409, str(exc)) from exc
 
@@ -305,7 +307,9 @@ class SwarmReturnService:
     async def _read(self, job, plan, *, command=None, points=None, attitude_hw=None):
         ids = plan["target_drone_ids"]
         commands = await self.deps.get_command_tracker().get_control_relevant_commands()
-        rows = return_observations(self.deps, ids, commands, reviewed_outside=plan["outside"])
+        rows = fleet_snapshot(self.deps)
+        commands = observed_control_commands(commands, rows, self.params)
+        rows = return_observations(self.deps, ids, commands, reviewed_outside=plan["outside"], rows=rows)
         gaps = observation_gaps(rows, self.params, attitude_hw=attitude_hw)
         outside = other_aircraft(rows, ids, plan["origin"], self.params, gaps)
         if rows.keys() - set(ids) != plan["outside"].keys() or any(

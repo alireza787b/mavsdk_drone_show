@@ -9,7 +9,7 @@ import math
 import time
 
 from command_timeout_policy import estimate_command_tracking_timeout_ms
-from swarm_return_scope import omitted_followers
+from swarm_return_scope import observed_control_commands, omitted_followers
 from telemetry_observation_order import observation_age_ms
 
 from src.command_execution_contract import mission_is_recovery, mission_requires_launch_armability_probe
@@ -178,9 +178,9 @@ def fleet_snapshot(deps):
         return {str(k): dict(v) for k, v in deps.telemetry_data_all_drones.items()}
 
 
-def return_observations(deps, ids, commands, *, reviewed_outside=()):
+def return_observations(deps, ids, commands, *, reviewed_outside=(), rows=None):
     """Keep selected aircraft, known obstacles and active flight targets in scope."""
-    rows = fleet_snapshot(deps)
+    rows = fleet_snapshot(deps) if rows is None else rows
     required = set(ids).union(reviewed_outside)
     for command in commands:
         mission = command["mission_type"]
@@ -271,8 +271,25 @@ def require_spacing(points, clearance):
             raise ValueError(f"H{a} and H{b} · insufficient horizontal separation")
 
 
+class SessionMismatch(ValueError):
+    """Bounded ownership diagnostics without coordinates or callback secrets."""
+
+    def __init__(self, hw, reason, command, report, revision):
+        super().__init__(f"H{hw} · wait for the saved formation to be tracking")
+        self.evidence = dict(hw_id=hw, reason=reason, command_id=command['command_id'],
+            phase=report.get('phase'), report_revision=report.get('revision'),
+            applied_revision=report.get('applied_revision'), expected_revision=revision,
+            received_at_ms=report.get('received_at_ms'))
+
+
 def session_evidence(commands, ids, revision, members, rows):
+    """Called only after native flight observations have passed their age checks."""
     sessions = {}
+    leader_jogs = {hw for command in commands
+        if command['mission_type'] == Mission.PRECISION_MOVE.value
+        for hw in set(command['target_drones']).intersection(ids)
+        if members[hw]['follow'] == '0'
+        and rows[hw].get('last_control_command_id') == command['command_id']}
     for command in commands:
         targets = set(command["target_drones"]).intersection(ids)
         if not targets:
@@ -290,28 +307,26 @@ def session_evidence(commands, ids, revision, members, rows):
             report = reports.get(hw, {})
             leader = members[hw]["follow"] == "0"
             report_revision = report.get("applied_revision") or report.get("revision")
-            # A brief station-report gap must not reject an otherwise live
-            # formation. The current command id and native Smart Swarm state
-            # are the same bounded evidence used by the command tracker; the
-            # later observation-gate still requires fresh position/attitude.
-            live_telemetry_fallback = (
-                rows.get(hw, {}).get("smart_swarm_active") is True
-                and rows.get(hw, {}).get("last_control_command_id") == command["command_id"]
-                and str(rows.get(hw, {}).get("follow_mode")) == members[hw]["follow"]
-                and rows.get(hw, {}).get("global_position_valid") is True
-                and (report_revision in (None, revision))
-            )
-            phase_ok = report.get("phase") in ({"active", "holding", "tracking_degraded"}
-                                                if leader else {"tracking", "tracking_degraded", "holding"})
-            if (
-                hw in sessions
-                or (not phase_ok and not live_telemetry_fallback)
-                or str(report.get("follow")) != members[hw]["follow"]
-                or (report_revision is not None and report_revision != revision)
-                or not 0 <= time.time() * 1000 - (report.get("received_at_ms") or 0) <= 15000
-            ):
-                if not live_telemetry_fallback:
-                    raise ValueError(f"H{hw} · wait for the saved formation to be tracking")
+            if hw in sessions:
+                raise SessionMismatch(hw, 'conflicting_commands', command, report, revision)
+            if rows[hw].get('last_control_command_id') != command['command_id'] and hw not in leader_jogs:
+                raise SessionMismatch(hw, 'owner_changed', command, report, revision)
+            phases = {'active', 'holding', 'tracking_degraded'} if leader else {'tracking', 'tracking_degraded', 'holding'}
+            if report and report.get('phase') not in phases:
+                raise SessionMismatch(hw, 'session_not_tracking', command, report, revision)
+            if report and (str(report.get('follow')) != members[hw]['follow'] or report_revision != revision):
+                raise SessionMismatch(hw, 'configuration_changed', command, report, revision)
+            if not report or not 0 <= time.time() * 1000 - (report.get('received_at_ms') or 0) <= 15000:
+                params = command.get('params') or {}
+                snapshot = params.get('smart_swarm') or {}
+                # Missing callbacks can use the engaged, pinned Start plus fresh
+                # native ownership. Never replace explicit takeover/end evidence.
+                if (params.get('_swarm_engaged') is not True
+                        or snapshot.get('revision') != revision
+                        or topology_revision(snapshot.get('assignments', [])) != revision
+                        or rows[hw].get('smart_swarm_active') is not True
+                        or str(rows[hw].get('follow_mode')) != members[hw]['follow']):
+                    raise SessionMismatch(hw, 'report_unconfirmed', command, report, revision)
             sessions[hw] = command["command_id"]
     for hw in ids:
         if hw not in sessions:
@@ -401,9 +416,11 @@ async def build_plan(deps, ids, *, reviewed_outside=()):
     ):
         raise ValueError("Choose a level formation with one leader and a single offset frame")
     commands = await deps.get_command_tracker().get_control_relevant_commands()
+    rows = fleet_snapshot(deps)
+    commands = observed_control_commands(commands, rows, params)
     if omitted_followers(commands, ids):
         raise ValueError("Include active followers in To")
-    rows = return_observations(deps, ids, commands, reviewed_outside=reviewed_outside)
+    rows = return_observations(deps, ids, commands, reviewed_outside=reviewed_outside, rows=rows)
     attitude_hw = leader if followers[0]["frame"] == "body" else None
     gaps = observation_gaps(rows, params, attitude_hw=attitude_hw)
     moving_leader = any(

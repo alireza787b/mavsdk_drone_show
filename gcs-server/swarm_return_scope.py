@@ -1,6 +1,38 @@
 """Return scope checks for tracked Smart Swarm producers, never extra targets."""
 from src.smart_swarm_contract import required_reference_ids
 from src.control_release_protocol import ControlReleaseResult
+from telemetry_observation_order import observation_age_ms
+
+
+def observed_control_commands(commands, rows, params):
+    """Project retained history onto fresh native ownership; never change receipts.
+
+    Keep the latest swarm reference when its leader is doing a tracked jog.
+    Pending commands and aircraft without fresh native ownership remain in scope.
+    """
+    by_id = {command['command_id']: command for command in commands}
+    fences = {}
+    for hw, row in rows.items():
+        current = by_id.get(row.get('last_control_command_id'))
+        if (not current or hw not in current['target_drones']
+                or row.get('telemetry_available') is False
+                or row.get('global_position_valid') is not True
+                or any(not 0 <= observation_age_ms(row, field)
+                       <= params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000
+                       for field in ('heartbeat_timestamp_ms', 'global_position_timestamp_ms'))):
+            continue
+        current_time = current.get('created_at', 0)
+        fences[hw] = max((command.get('created_at', 0) for command in commands
+            if command['mission_type'] == 2 and hw in command['target_drones']
+            and command.get('created_at', 0) <= current_time), default=0)
+    result = []
+    for command in commands:
+        targets = [hw for hw in command['target_drones']
+            if not (command.get('phase') == 'terminal'
+                    and command.get('created_at', 0) < fences.get(hw, 0))]
+        if targets:
+            result.append({**command, 'target_drones': targets})
+    return result
 
 
 def unresolved_swarm_targets(command):

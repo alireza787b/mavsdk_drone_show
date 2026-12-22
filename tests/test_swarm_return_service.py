@@ -39,8 +39,13 @@ def test_return_uses_live_formation_telemetry_when_station_ack_briefly_disappear
     command = {
         "command_id": "swarm-1", "target_drones": ids,
         "mission_type": Mission.SMART_SWARM.value, "swarm_runtime": {"nodes": {}},
+        "params": {"_swarm_engaged": True, "smart_swarm": {"assignments": [
+            {"hw_id": hw, "follow": members[hw]['follow']} for hw in ids
+        ]}},
     }
-    assert session_evidence([command], ids, "revision-1", members, rows) == {
+    revision = topology_revision(command['params']['smart_swarm']['assignments'])
+    command['params']['smart_swarm']['revision'] = revision
+    assert session_evidence([command], ids, revision, members, rows) == {
         hw: "swarm-1" for hw in ids
     }
 
@@ -356,7 +361,7 @@ async def test_relevant_outside_aircraft_still_block_preview(pair_with_unused_sl
         rows["3"] = parked_aircraft(rows, near=outside == "parked", moving=outside == "moving")
     elif outside == "active":
         active = service.deps.get_command_tracker().get_control_relevant_commands.return_value
-        active.append(dict(mission_type=10, target_drones=["3"]))
+        active.append(dict(command_id="outside-takeoff", mission_type=10, target_drones=["3"]))
     elif outside == "armed_history":
         rows["3"]["is_armed"] = True
     else:
@@ -427,7 +432,7 @@ async def test_execution_rechecks_outside_aircraft(pair_with_unused_slots, monke
                 rows["3"] = parked_aircraft(rows)
             elif change == "new_takeoff":
                 active = deps.get_command_tracker().get_control_relevant_commands.return_value
-                active.append(dict(mission_type=10, target_drones=["3"]))
+                active.append(dict(command_id="outside-takeoff", mission_type=10, target_drones=["3"]))
             else:
                 rows["3"]["position_lat"] += 0.001
         return result
