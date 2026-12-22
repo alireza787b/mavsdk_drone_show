@@ -657,6 +657,22 @@ describe('EnvironmentsPage', () => {
       await screen.findByRole('region', { name: 'Project settings preset' });
     }
 
+    test('shows the fleet-wide LAN/VPN path control without a second per-aircraft switch', async () => {
+      const name = 'MDS_SMART_SWARM_PEER_PATH_QUALITY_ENABLED';
+      mockGetProjectSettingsPreset.mockResolvedValue({ data: { ...baseline, settings: [...baseline.settings,
+        { name, title: 'LAN/VPN peer path', domain: 'smart_swarm', group_label: 'Smart Swarm',
+          value_type: 'boolean', default: true, allowed_values: ['true', 'false'],
+          ui_visibility: 'advanced', editable: true }] } });
+      await openPreset();
+      const policy = await screen.findByRole('region', { name: 'LAN and VPN peer path policy' });
+      expect(policy).toBeVisible();
+      expect(screen.getByText('Fleet-wide Smart Swarm setting')).toBeVisible();
+      expect(within(policy).getByRole('radio', { name: 'Inherited (Enabled)' })).toBeChecked();
+      expect(screen.queryByText('LAN/VPN peer path', { selector: 'h3' })).not.toBeInTheDocument();
+      fireEvent.click(within(policy).getByRole('radio', { name: 'Disabled' }));
+      expect(screen.getByRole('button', { name: 'Review changes' })).toBeVisible();
+    });
+
     function importPreset(profile) {
       fireEvent.change(screen.getByLabelText('Import project preset file'), {
         target: { files: [new File([typeof profile === 'string' ? profile : JSON.stringify(profile)], 'sample.json')] },

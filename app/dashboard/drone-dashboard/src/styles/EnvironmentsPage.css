@@ -610,6 +610,45 @@
   min-width: 0;
 }
 
+.environments-page__policy {
+  border-block: 1px solid var(--color-border-primary);
+  margin-block: var(--spacing-base);
+  padding-block: var(--spacing-md);
+}
+
+.environments-page__policy header {
+  align-items: baseline;
+  display: flex;
+  gap: var(--spacing-md);
+  justify-content: space-between;
+}
+
+.environments-page__policy h3 {
+  font-size: var(--font-size-base);
+  margin: 0;
+}
+
+.environments-page__policy header span,
+.environments-page__policy > small {
+  color: var(--color-text-secondary);
+}
+
+.environments-page__policy header strong {
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.environments-page__policy p {
+  color: var(--color-text-secondary);
+  margin: var(--spacing-xs) 0 var(--spacing-sm);
+}
+
+.environments-page__policy .environments-page__choices {
+  margin-block: var(--spacing-sm);
+}
+
 .environments-page__preset-edit-actions {
   background: var(--color-bg-primary);
   border-top: 1px solid var(--color-border-primary);

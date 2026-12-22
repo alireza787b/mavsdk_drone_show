@@ -10,6 +10,7 @@ import SettingsReview from './SettingsReview';
 
 const profileVersion = { node: 1, gcs: 2 };
 const preferenceLabel = { node: 'Aircraft preferences', gcs: 'Ground station preferences' };
+const PEER_PATH_SETTING = 'MDS_SMART_SWARM_PEER_PATH_QUALITY_ENABLED';
 
 function profileFor(scope, entries, reference) {
   return { kind: 'mds-env-profile', version: profileVersion[scope], scope, entries, ...(reference && {defaults_reference: reference}) };
@@ -133,6 +134,8 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
   }, [reload]);
 
   const changes = snapshot ? changesFrom(snapshot, draft) : [];
+  const peerPathEntry = snapshot?.settings?.find(entry => entry.name === PEER_PATH_SETTING) || null;
+  const browseableSettings = snapshot?.settings?.filter(entry => entry.name !== PEER_PATH_SETTING) || [];
   const dirty = changes.length > 0;
   const savedRestartPending = scope === 'gcs' && snapshot?.project_id && snapshot.settings.some(entry =>
     restartPending(snapshot, entry, snapshot.profile.entries[entry.name]));
@@ -269,6 +272,28 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
       {snapshot && !snapshot.project_id && <p>Set up or restore this station in <Link to="/mission-config">Mission Config</Link> to save a preset.</p>}
       {snapshot?.project_id && (
         <form onSubmit={event => { event.preventDefault(); if (!busy && dirty) startReview(changes); }}>
+          {scope === 'node' && peerPathEntry && <section className="environments-page__policy" aria-label="LAN and VPN peer path policy">
+            <header>
+              <div>
+                <h3>LAN / VPN peer path</h3>
+                <span>Fleet-wide Smart Swarm setting</span>
+              </div>
+              <strong>One control</strong>
+            </header>
+            <p>Use a verified LAN path when it is better than VPN. MDS keeps VPN as the fallback.</p>
+            <SettingField entry={peerPathEntry} label="Path selection" value={draft[peerPathEntry.name] ?? null}
+              inherit disabled={busy || !!snapshot.unverified_keys?.length}
+              onChange={value => {
+                setDraft(previous => {
+                  const next = { ...previous };
+                  if (value === null) delete next[peerPathEntry.name];
+                  else next[peerPathEntry.name] = value;
+                  return next;
+                });
+                setNotice(null);
+              }} />
+            <small>Address approval is handled per aircraft under Fleet Ops → Manage addresses.</small>
+          </section>}
           <section className="environments-page__toolbar" aria-label="Project settings filters">
             <label className="environments-page__search">
               <FaSearch aria-hidden="true" />
@@ -277,7 +302,7 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
             </label>
             <select aria-label="Project settings group" value={domain} disabled={busy} onChange={event => setDomain(event.target.value)}>
               <option value="all">All groups</option>
-              {Object.entries(groupSettings(snapshot.settings)).map(([key, entries]) => (
+              {Object.entries(groupSettings(browseableSettings)).map(([key, entries]) => (
                 <option key={key} value={key}>{groupLabel(entries[0])}</option>
               ))}
             </select>
@@ -287,9 +312,9 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
                 ? ` (${snapshot.settings.filter(entry => entry.ui_visibility === 'advanced').length})` : ''}
             </button>
           </section>
-          {!filterSettings(snapshot.settings, query, showAdvanced, domain).length &&
+          {!filterSettings(browseableSettings, query, showAdvanced, domain).length &&
             <EmptyState icon={<FaSearch />} title="No matching settings" detail="Try another group, search or Advanced." />}
-          {Object.entries(groupSettings(filterSettings(snapshot.settings, query, showAdvanced, domain))).map(([domain, entries]) => (
+          {Object.entries(groupSettings(filterSettings(browseableSettings, query, showAdvanced, domain))).map(([domain, entries]) => (
             <section key={domain} aria-label={groupLabel(entries[0])} className="environments-page__preset-group">
               <h3>{groupLabel(entries[0])}</h3>
               {entries.map(entry => (

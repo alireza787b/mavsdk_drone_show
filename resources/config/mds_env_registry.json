@@ -5815,7 +5815,7 @@
     {
       "name": "MDS_SMART_SWARM_PEER_PATH_QUALITY_ENABLED",
       "params_attribute": "SMART_SWARM_PEER_PATH_QUALITY_ENABLED",
-      "title": "Peer path quality switching",
+      "title": "LAN/VPN peer path",
       "scope": "node",
       "domain": "smart_swarm",
       "source_of_truth": "/etc/mds/local.env",
@@ -5838,7 +5838,7 @@
         "smart_swarm_src/leader_transport.py",
         "src/drone_api_server.py"
       ],
-      "notes": "Allow bounded elective LAN/VPN path comparison when an approved backup address exists. Disabling this keeps normal failover available.",
+      "notes": "Fleet-wide Smart Swarm control. Use an identity-verified LAN path when it is better than VPN; disabling this stops elective comparison and switching. Aircraft address approval remains in Fleet Ops.",
       "owner": "flight-runtime"
     },
     {
