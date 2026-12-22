@@ -311,7 +311,7 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
             while len(self._commands) > self.max_commands:
                 if not self._evict_oldest_terminal_command_locked():
                     raise CommandTrackerCapacityError(
-                        "Durable command history contains more active commands than configured capacity"
+                        "Durable command history contains more active or unreleased commands than configured capacity"
                     )
 
         logger.info(
@@ -675,13 +675,17 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                 f"idempotency_key '{idempotency_key}' is already bound to a different command payload"
             )
 
+    def _retains_swarm_custody(self, command: TrackedCommand) -> bool:
+        from swarm_return_scope import unresolved_swarm_targets
+        return command.mission_type == 2 and bool(unresolved_swarm_targets(self._command_to_dict(command)))
+
     def _evict_oldest_terminal_command_locked(self) -> bool:
         """Evict one terminal history record without ever dropping active work."""
         oldest_id = next(
             (
                 command_id
                 for command_id, command in self._commands.items()
-                if self._is_terminal(command)
+                if self._is_terminal(command) and not self._retains_swarm_custody(command)
             ),
             None,
         )
@@ -839,7 +843,7 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
             while len(self._commands) >= self.max_commands:
                 if not self._evict_oldest_terminal_command_locked():
                     raise CommandTrackerCapacityError(
-                        "Command tracker capacity is occupied by active commands; "
+                        "Command tracker capacity is occupied by active or unreleased commands; "
                         "no active command was evicted and no new command was created"
                     )
 
@@ -2472,13 +2476,12 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
 
     async def get_control_relevant_commands(self) -> List[Dict[str, Any]]:
         """Return scope retains unresolved native custody after tracking expires."""
-        from swarm_return_scope import unresolved_swarm_targets
         async with self._lock:
             result = []
             for command in self._commands.values():
                 if not self._is_terminal(command) or command.mission_type == 2:
                     view = self._command_to_dict(command)
-                    if not self._is_terminal(command) or unresolved_swarm_targets(view):
+                    if not self._is_terminal(command) or self._retains_swarm_custody(command):
                         result.append(view)
             return result
 

@@ -204,6 +204,7 @@ def reset_swarm_runtime_state(swarm_runtime, monkeypatch):
     swarm_runtime.FOLLOWER_TASKS.clear()
     monkeypatch.setattr(swarm_runtime, 'CONTROL_AUTHORITY', None)
     monkeypatch.setattr(swarm_runtime, 'RECOVERY_ENTRY_DEADLINE', None)
+    monkeypatch.setattr(swarm_runtime, 'RECOVERY_ENTRY_VERSION', None)
     monkeypatch.setattr(swarm_runtime, 'RUNTIME_PHASE', 'ready')
     monkeypatch.setattr(
         swarm_runtime.Params,
@@ -1641,6 +1642,7 @@ def test_heading_only_progress_keeps_original_position_age(swarm_runtime, monkey
 def test_freshness_after_offboard_wait_does_not_extend_rejoin_deadline(swarm_runtime, monkeypatch):
     runtime = swarm_runtime
     monkeypatch.setattr(runtime, 'RECOVERY_ENTRY_DEADLINE', 115.)
+    monkeypatch.setattr(runtime, 'RECOVERY_ENTRY_VERSION', runtime.FORMATION_CONFIG_VERSION)
     runtime.LEADER_STATE.update(update_time=114.9, attitude_update_time=114.9)
     runtime.LEADER_STATE.update(activity_received_monotonic=114.9, activity_received_epoch_ms=114900,
         capture_activity=dict(heartbeat_timestamp_ms=114900, landed_state_timestamp_ms=114900,
@@ -1649,3 +1651,54 @@ def test_freshness_after_offboard_wait_does_not_extend_rejoin_deadline(swarm_run
     assert not runtime._recovery_entry_current(115.)
     runtime.LEADER_STATE.update(update_time=100., attitude_update_time=100.)
     assert not runtime._recovery_entry_current(114.)
+
+
+@pytest.mark.asyncio
+async def test_offset_only_edit_during_qualified_reentry_requires_review(swarm_runtime, monkeypatch):
+    r=swarm_runtime
+    monkeypatch.setattr(r, "execute_failsafe", AsyncMock())
+    authority=ControlAuthority(); authority.follower_owned=True; authority.armed=True; authority.landed='IN_AIR'; authority.update_mode('OFFBOARD', leader=False)
+    monkeypatch.setattr(r, 'CONTROL_AUTHORITY', authority)
+    monkeypatch.setattr(r, 'LINK_EVIDENCE', None)
+    monkeypatch.setattr(r.LEDController, 'get_instance', staticmethod(Mock))
+    now=r.time.monotonic()
+    r.OWN_STATE.update(pos_n=0.,pos_e=0.,pos_d=-5.,vel_n=0.,vel_e=0.,vel_d=0.,updated_monotonic=now,yaw_deg=0.,yaw_updated_monotonic=now)
+    r.LEADER_STATE.update(pos_n=0.,pos_e=0.,pos_d=-5.,vel_n=0.,vel_e=0.,vel_d=0.,update_time=now-6,attitude_update_time=now-6,yaw=0.,stream_seq=1)
+    original=[{'hw_id':1,'follow':0},{'hw_id':2,'follow':1,'offset_x':0,'frame':'ned'}]
+    changed=[{'hw_id':1,'follow':0},{'hw_id':2,'follow':1,'offset_x':20,'frame':'ned'}]
+    r.replace_swarm_config(r.normalize_topology(original), 'review original')
+    monkeypatch.setattr(r, 'HW_ID', 2)
+    monkeypatch.setattr(r, 'DRONE_CONFIG', {'2':{'ip':'node2'}})
+    monkeypatch.setattr(r, 'OFFSETS', {'x':0.,'y':0.,'z':0.})
+    monkeypatch.setattr(r, 'FRAME', 'ned')
+    monkeypatch.setattr(r, 'RECOVERY_OVERRIDE', LocalRecoveryOverride())
+    monkeypatch.setattr(r, 'publish_runtime_assignment', Mock())
+    monkeypatch.setattr(r, 'LEADER_FAILOVER_IN_PROGRESS', False)
+    r.FOLLOWER_TASKS['control_task']=asyncio.current_task()
+    class Subscription:
+        def __init__(self,*args,**kwargs): pass
+        @asynccontextmanager
+        async def run(self): yield self
+        async def updates(self): yield changed
+    monkeypatch.setattr(r, 'FormationSubscription', Subscription)
+    async def recover(*args):
+        n=r.time.monotonic(); epoch=int(r.time.time()*1000)
+        r.LEADER_STATE.update(update_time=n,attitude_update_time=n,activity_received_monotonic=n,activity_received_epoch_ms=epoch,capture_activity=dict(heartbeat_timestamp_ms=epoch,landed_state_timestamp_ms=epoch,is_armed=True,landed_state=2,flight_mode=3<<16))
+        r.RECOVERY_ENTRY_DEADLINE=n+10
+        r.RECOVERY_ENTRY_VERSION=r.FORMATION_CONFIG_VERSION
+        r.RUNTIME_PHASE='acquiring'
+        return True
+    async def enter(*args):
+        await r.update_swarm_config_periodically(object())
+        assert r.OFFSETS['x']==0
+        assert not r._recovery_entry_current()
+        return True
+    sent=[]
+    async def send(command):
+        sent.append(command)
+        raise asyncio.CancelledError()
+    monkeypatch.setattr(r,'handle_leader_unavailability',recover)
+    monkeypatch.setattr(r,'ensure_offboard_active_for_follower',enter)
+    await r.control_loop(types.SimpleNamespace(offboard=types.SimpleNamespace(set_velocity_ned=send)))
+    assert not sent
+    assert r.RUNTIME_PHASE == 'review_required'

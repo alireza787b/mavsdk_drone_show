@@ -225,6 +225,7 @@ RUNTIME_DETAIL = ""
 CONFIG_REFRESH_ERROR = None
 LINK_EVIDENCE = None
 RECOVERY_ENTRY_DEADLINE = None
+RECOVERY_ENTRY_VERSION = None
 
 
 def _link_fields():
@@ -572,7 +573,8 @@ def _recovery_entry_current(now=None):
     if RECOVERY_ENTRY_DEADLINE is None:
         return True
     now = time.monotonic() if now is None else now
-    return (now < RECOVERY_ENTRY_DEADLINE
+    return (FORMATION_CONFIG_VERSION == RECOVERY_ENTRY_VERSION
+            and now < RECOVERY_ENTRY_DEADLINE
             and 0 <= now - min(LEADER_STATE.get('update_time', float('-inf')),
                               LEADER_STATE.get('attitude_update_time', float('-inf')))
                 <= float(Params.SMART_SWARM_SOURCE_MAX_AGE_SEC)
@@ -726,7 +728,7 @@ async def ensure_follower_runtime(drone: System, logger, reason: str) -> bool:
 
 async def handle_leader_unavailability(drone: System, logger, reason: str):
     """Hold and rejoin the same session on stable data; explicit overrides win."""
-    global LEADER_FAILOVER_IN_PROGRESS, RUNTIME_PHASE, RUNTIME_DETAIL, RECOVERY_ENTRY_DEADLINE
+    global LEADER_FAILOVER_IN_PROGRESS, RUNTIME_PHASE, RUNTIME_DETAIL, RECOVERY_ENTRY_DEADLINE, RECOVERY_ENTRY_VERSION
 
     if CONTROL_AUTHORITY is not None and CONTROL_AUTHORITY.takeover_reason:
         return False
@@ -800,6 +802,7 @@ async def handle_leader_unavailability(drone: System, logger, reason: str):
                 _record_link_event("recovery", reason=reason, outcome=outcome)
             if outcome == "recovered":
                 RECOVERY_ENTRY_DEADLINE = deadline
+                RECOVERY_ENTRY_VERSION = target_version
                 RUNTIME_PHASE, RUNTIME_DETAIL = "acquiring", "Leader data recovered — rejoining smoothly"
                 logger.info("Leader data stable again; retaining assigned leader %s.", LEADER_HW_ID)
                 return True
@@ -1242,7 +1245,7 @@ async def update_swarm_config_periodically(drone):
         async for entries in subscription.updates():
             try:
                 incoming = parse_swarm_entries(normalize_topology(entries))
-                if LEADER_FAILOVER_IN_PROGRESS or RUNTIME_PHASE == 'review_required':
+                if LEADER_FAILOVER_IN_PROGRESS or RECOVERY_ENTRY_DEADLINE is not None or RUNTIME_PHASE == 'review_required':
                     if _assignment_chain_revision(incoming) != _assignment_chain_revision(SWARM_CONFIG):
                         bump_formation_config_version('assignment changed during Hold')
                     continue
@@ -1728,6 +1731,11 @@ async def control_loop(drone: System):
             if CONTROL_AUTHORITY is not None and CONTROL_AUTHORITY.takeover_reason:
                 return
             current_time = time.monotonic()
+            if (RECOVERY_ENTRY_DEADLINE is not None
+                    and FORMATION_CONFIG_VERSION != RECOVERY_ENTRY_VERSION):
+                await execute_failsafe(drone, reason='assignment changed during rejoin')
+                RUNTIME_PHASE, RUNTIME_DETAIL = 'review_required', 'Formation changed — review before rejoining'
+                return
             if RECOVERY_ENTRY_DEADLINE is not None and current_time >= RECOVERY_ENTRY_DEADLINE:
                 await execute_failsafe(drone, reason='automatic rejoin deadline expired')
                 RUNTIME_PHASE, RUNTIME_DETAIL = 'review_required', 'Rejoin required — automatic recovery window ended'
