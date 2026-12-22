@@ -16,6 +16,9 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
   Preserve pending overrides and explicit takeover/end reports through callback
   gaps; wait within the existing freshness deadline for the heartbeat following
   a completed leader jog. Record the exact session rejection cause for diagnosis.
+- Match Return configuration evidence to the shared runtime view: a newly
+  received layout requires its installation acknowledgment; a legacy report
+  can confirm only its immutable Start revision.
 - Deliver shared aircraft preferences automatically with the verified receiver
   configuration, before parameter consumers start. Remove per-aircraft staging
   and the obsolete Settings batch preview. Preserve explicit local overrides.

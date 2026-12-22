@@ -304,6 +304,7 @@ async def pair_with_unused_slots(tmp_path, monkeypatch):
     active = service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]
     for report in active["swarm_runtime"]["nodes"].values():
         report["revision"] = topology_revision(assignments)
+        report["applied_revision"] = topology_revision(assignments)
     roster = [*ids, "3", "4", "5"]
     service.deps.load_config = lambda: [dict(hw_id=hw) for hw in roster]
     rows.update({hw: unused_slot() for hw in roster[2:]})
@@ -862,6 +863,7 @@ def rotated_pair(service):
         rows[hw].update(position_lat=lat, position_long=lon, yaw=116.52286331587744)
         rows[hw]["launch_reference"].update(latitude=pad_lat, longitude=pad_lon)
         active["swarm_runtime"]["nodes"][hw]["revision"] = topology_revision(assignments)
+        active["swarm_runtime"]["nodes"][hw]["applied_revision"] = topology_revision(assignments)
     return ids
 
 
@@ -1211,6 +1213,7 @@ async def test_only_body_leader_needs_attitude(tmp_path, monkeypatch, frame):
     reports = service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]["swarm_runtime"]["nodes"]
     for report in reports.values():
         report["revision"] = topology_revision(assignments)
+        report["applied_revision"] = topology_revision(assignments)
     for hw, row in rows.items():
         if hw != "1" or frame == "ned":
             row.pop("attitude_timestamp_ms")

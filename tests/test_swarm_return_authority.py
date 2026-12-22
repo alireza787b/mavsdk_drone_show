@@ -179,3 +179,25 @@ async def test_completed_jog_observation_wait_has_a_fixed_deadline(tmp_path, mon
     with pytest.raises(HTTPException, match='flight data stale'):
         await asyncio.wait_for(service.preview(ids), .3)
     assert not calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('installed', [False, True])
+async def test_live_formation_revision_requires_installation_acknowledgment(tmp_path, monkeypatch, caplog, installed):
+    from src.smart_swarm_contract import topology_revision
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    command = service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]
+    command['params']['smart_swarm'] = copy.deepcopy(command['params']['smart_swarm'])
+    assignments = service.deps.load_swarm()
+    assignments[0]['frame'] = 'body'
+    revision = topology_revision(assignments)
+    for report in command['swarm_runtime']['nodes'].values():
+        report.update(revision=revision, applied_revision=revision if installed else None)
+    if installed:
+        assert (await service.preview(ids))['target_drone_ids'] == ids
+    else:
+        with pytest.raises(HTTPException):
+            await service.preview(ids)
+        event = next(record.mds_extra for record in caplog.records if getattr(record, 'mds_extra', None))
+        assert event['session_evidence']['reason'] == 'configuration_changed'
+    assert not calls

@@ -302,11 +302,15 @@ def session_evidence(commands, ids, revision, members, rows):
             continue
         if command["mission_type"] != Mission.SMART_SWARM.value:
             raise ValueError("Another flight command is active. Wait for it to finish.")
+        params = command.get('params') or {}
+        snapshot = params.get('smart_swarm') or {}
         reports = (command.get("swarm_runtime") or {}).get("nodes") or {}
         for hw in targets:
             report = reports.get(hw, {})
             leader = members[hw]["follow"] == "0"
-            report_revision = report.get("applied_revision") or report.get("revision")
+            # Match the shared runtime view: receiving a new layout is not
+            # proof it was installed; legacy reports may use the pinned Start.
+            report_revision = report.get("applied_revision") or snapshot.get("revision")
             if hw in sessions:
                 raise SessionMismatch(hw, 'conflicting_commands', command, report, revision)
             if rows[hw].get('last_control_command_id') != command['command_id'] and hw not in leader_jogs:
@@ -314,11 +318,10 @@ def session_evidence(commands, ids, revision, members, rows):
             phases = {'active', 'holding', 'tracking_degraded'} if leader else {'tracking', 'tracking_degraded', 'holding'}
             if report and report.get('phase') not in phases:
                 raise SessionMismatch(hw, 'session_not_tracking', command, report, revision)
-            if report and (str(report.get('follow')) != members[hw]['follow'] or report_revision != revision):
+            if report and (str(report.get('follow')) != members[hw]['follow']
+                           or report.get('revision') != revision or report_revision != revision):
                 raise SessionMismatch(hw, 'configuration_changed', command, report, revision)
             if not report or not 0 <= time.time() * 1000 - (report.get('received_at_ms') or 0) <= 15000:
-                params = command.get('params') or {}
-                snapshot = params.get('smart_swarm') or {}
                 # Missing callbacks can use the engaged, pinned Start plus fresh
                 # native ownership. Never replace explicit takeover/end evidence.
                 if (params.get('_swarm_engaged') is not True
