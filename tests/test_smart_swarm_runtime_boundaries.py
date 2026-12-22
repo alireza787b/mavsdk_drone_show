@@ -733,6 +733,28 @@ async def test_handoff_brakes_then_requests_native_hold_once(swarm_runtime, monk
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode_age, preserved", [(0.01, True), (3.0, False)])
+async def test_expired_rejoin_shutdown_preserves_confirmed_hold_without_another_mode_request(
+    swarm_runtime, monkeypatch, mode_age, preserved,
+):
+    authority = ControlAuthority()
+    authority.update_armed(True)
+    authority.follower_owned = True
+    authority.expect("HOLD")
+    authority.update_mode("HOLD", leader=False, now=time.monotonic() - mode_age)
+    monkeypatch.setattr(swarm_runtime, "CONTROL_AUTHORITY", authority)
+    offboard = types.SimpleNamespace(set_velocity_body=AsyncMock(), stop=AsyncMock())
+    drone = types.SimpleNamespace(offboard=offboard, action=types.SimpleNamespace(hold=AsyncMock()))
+    result = await swarm_runtime.execute_failsafe(drone, operation_timeout_sec=0.01)
+    assert result.completed is preserved
+    assert result.control_preserved is preserved
+    assert authority.handoff_unconfirmed is (not preserved)
+    offboard.stop.assert_not_awaited()
+    offboard.set_velocity_body.assert_not_awaited()
+    drone.action.hold.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_ambiguous_stop_never_retries_hold_or_reenters(swarm_runtime, monkeypatch, reporting_aircraft):
     authority, mode = reporting_aircraft
     monkeypatch.setattr(swarm_runtime.LEDController, "get_instance", staticmethod(Mock))

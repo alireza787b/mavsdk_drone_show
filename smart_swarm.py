@@ -2026,7 +2026,10 @@ async def execute_failsafe(
         return VehicleHandoffResult(False, False, observed_mode=mode, control_preserved=(
             not authority.handoff_unconfirmed and mode is not None and mode != "OFFBOARD"))
 
-    if authority.takeover_reason or authority.never_requested_follower_control():
+    # Recovery already handed control to a freshly observed native Hold.
+    # Teardown must not wait for another heartbeat or request the mode again.
+    if (authority.takeover_reason or authority.never_requested_follower_control()
+            or (authority.internal_hold and authority.has_fresh_mode() and authority.mode == "HOLD")):
         return preserved()
     if authority.releasing:
         return VehicleHandoffResult(False, False)
