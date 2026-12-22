@@ -53,6 +53,8 @@ async def test_return_after_persisted_unreleased_previous_flight(tmp_path, monke
             await tracker.record_execution(jog, '1', success=True, callback_capability=capability)
             assert (await tracker.get_status(jog))['phase'] == 'terminal'
             rows['1']['last_control_command_id'] = jog
+            for row in rows.values():
+                row['heartbeat_timestamp_ms'] = int(time.time() * 1000)
         assert (await service.preview(ids))['target_drone_ids'] == ids
         assert await tracker.get_status(old) is not None
         assert not calls
@@ -144,3 +146,36 @@ async def test_three_aircraft_complete_return_with_fourth_saved_but_not_started(
     final = service.get(accepted['return_id'])
     assert final['state'] == 'completed' and set(final['landed_hw_ids']) == set(ids)
     assert all('4' not in call.target_drone_ids for call in calls)
+
+
+@pytest.mark.asyncio
+async def test_return_waits_for_the_heartbeat_after_a_completed_leader_jog(tmp_path, monkeypatch):
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    commands = service.deps.get_command_tracker().get_control_relevant_commands.return_value
+    completed = int(time.time() * 1000)
+    commands.append(dict(command_id='leader-jog', mission_type=112, target_drones=['1'],
+        phase='terminal', status='completed', created_at=completed-500, completed_at=completed))
+    rows['1'].update(last_control_command_id='leader-jog', flight_mode='OFFBOARD',
+                     heartbeat_timestamp_ms=completed-200)
+    pending = asyncio.create_task(service.preview(ids))
+    await asyncio.sleep(.02)
+    assert not pending.done() and not calls
+    rows['1']['flight_mode'] = 'HOLD'
+    freshen()
+    assert (await asyncio.wait_for(pending, .3))['target_drone_ids'] == ids
+    assert not calls
+
+
+@pytest.mark.asyncio
+async def test_completed_jog_observation_wait_has_a_fixed_deadline(tmp_path, monkeypatch):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    commands = service.deps.get_command_tracker().get_control_relevant_commands.return_value
+    completed = int(time.time() * 1000)
+    commands.append(dict(command_id='leader-jog', mission_type=112, target_drones=['1'],
+        phase='terminal', status='completed', created_at=completed-500, completed_at=completed))
+    rows['1'].update(last_control_command_id='leader-jog', flight_mode='OFFBOARD',
+                     heartbeat_timestamp_ms=completed-200)
+    service.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC = .06
+    with pytest.raises(HTTPException, match='flight data stale'):
+        await asyncio.wait_for(service.preview(ids), .3)
+    assert not calls

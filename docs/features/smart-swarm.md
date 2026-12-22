@@ -306,6 +306,9 @@ does not become another active controller. Aircraft whose ownership is still
 unknown remain in scope. A pending newer command, pilot takeover or an ended
 session cannot be overridden by a cached active flag. Brief callback gaps can
 use the engaged Start's unchanged configuration and fresh native flight data.
+After a leader jog completes, Return waits within the normal observation deadline
+for a heartbeat following that completion, rather than interpreting the cached
+Offboard mode as a new control conflict.
 Rejection logs include the command identity, report phase and configuration
 revisions so the cause can be distinguished from delayed telemetry.
 

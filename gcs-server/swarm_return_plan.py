@@ -428,6 +428,18 @@ async def build_plan(deps, ids, *, reviewed_outside=()):
         c["mission_type"] == Mission.PRECISION_MOVE.value and c.get('phase') != 'terminal'
         and leader in c["target_drones"] for c in commands
     )
+    completed_move = next((c for c in commands
+        if c['command_id'] == rows.get(leader, {}).get('last_control_command_id')
+        and c['mission_type'] == Mission.PRECISION_MOVE.value
+        and c.get('status') == 'completed' and c.get('completed_at')), None)
+    if completed_move and not math.isfinite(observation_age_ms(
+            rows[leader], 'heartbeat_timestamp_ms', since_ms=completed_move['completed_at'])):
+        # A completion receipt can precede the heartbeat observing its Hold.
+        remaining = params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC - max(
+            0, time.time() * 1000 - completed_move['completed_at']) / 1000
+        if remaining <= 0:
+            raise ValueError(f'H{leader} · flight data stale')
+        raise ObservationGap(leader, remaining)
     radius = params.SWARM_RETURN_PAD_RADIUS_M
     velocity = params.SWARM_RETURN_SPEED_M_S
     clearance = params.SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M
