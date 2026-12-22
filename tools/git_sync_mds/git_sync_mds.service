@@ -15,6 +15,8 @@ WorkingDirectory=__MDS_INSTALL_DIR__
 User=__MDS_USER__
 Group=__MDS_USER__
 TimeoutStartSec=600
+TimeoutStopSec=30
+KillMode=control-group
 
 # Source repo configuration. Canonical keys live in /etc/mds/*.env.
 # These files are optional (-) — service works with defaults if they don't exist

@@ -2010,6 +2010,7 @@ class RuntimeEnvEntryResponse(BaseModel):
     notes: str = Field("", description="Operational notes")
     effective_value: Optional[str] = Field(None, description="Value observed through the running consumer")
     effective_source: Optional[str] = Field(None, description="Origin reported by the running consumer")
+    inherited_value: Optional[str] = Field(None, description="Verified project baseline beneath an explicit local override")
 
 
 class GCSRuntimeEnvEntryResponse(RuntimeEnvEntryResponse):

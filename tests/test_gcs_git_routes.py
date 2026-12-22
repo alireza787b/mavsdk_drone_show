@@ -573,6 +573,70 @@ def test_managed_version_matches_the_running_process_even_behind_upstream(monkey
     assert client.get("/api/v1/fleet/git-sync").json()["rows"][0]["in_sync_with_gcs"] is False
 
 
+@pytest.mark.parametrize("change, expected", [
+    ("matching", "synced"),
+    ("running_commit", "behind"),
+    ("checkout_commit", "behind"),
+    ("running_branch", "behind"),
+    ("checkout_branch", "behind"),
+    ("running_repository", "behind"),
+    ("checkout_repository", "behind"),
+    ("dirty", "dirty"),
+    ("uncommitted_changes", "dirty"),
+    ("missing_running", "unknown"),
+    ("missing_approval", "unknown"),
+    ("undated", "unknown"),
+    ("stale", "unknown"),
+])
+def test_managed_status_and_counts_require_running_and_installed_approval(monkeypatch, tmp_path, change, expected):
+    deps, approval = _managed_deps(monkeypatch, tmp_path)
+    report = deps.git_status_data_all_drones["1"]
+    if change == "running_commit":
+        report["running_software"]["commit"] = "a" * 40
+    elif change == "checkout_commit":
+        report["commit"] = "a" * 40
+    elif change == "running_branch":
+        report["running_software"]["branch"] = "other"
+    elif change == "checkout_branch":
+        report["branch"] = "other"
+    elif change == "running_repository":
+        report["running_software"]["repository"] = "github.com/other/mds"
+    elif change == "checkout_repository":
+        report["remote_url"] = "https://github.com/other/mds.git"
+    elif change == "dirty":
+        report["status"] = "dirty"
+    elif change == "uncommitted_changes":
+        report["uncommitted_changes"] = [" M coordinator.py"]
+    elif change == "missing_running":
+        report.pop("running_software")
+    elif change == "missing_approval":
+        monkeypatch.setattr(git_routes, "read_station_software_approval", lambda params: None)
+    elif change == "undated":
+        report.pop("last_check")
+    elif change == "stale":
+        report["last_check"] -= 26_000
+
+    aggregate = git_routes._build_git_status_response(deps)
+    table = git_routes._build_fleet_git_sync_table(deps)
+    row = aggregate.git_status["1"]
+    assert row.status == table["rows"][0]["status"] == expected
+    assert row.in_sync_with_gcs == table["rows"][0]["in_sync_with_gcs"] == (change == "matching")
+    assert aggregate.synced_count == int(change == "matching")
+    assert aggregate.unknown_count == table["unknown_count"] == int(expected == "unknown")
+    assert aggregate.needs_sync_count == table["needs_sync_count"] == int(expected in {"behind", "dirty"})
+
+
+@pytest.mark.parametrize("changed_source", ["running_software", "checkout"])
+def test_managed_revision_mismatch_remains_available_for_update_review(monkeypatch, tmp_path, changed_source):
+    deps, approval = _managed_deps(monkeypatch, tmp_path)
+    report = deps.git_status_data_all_drones["1"]
+    (report["running_software"] if changed_source == "running_software" else report)["commit"] = "a" * 40
+    preview = _fleet_client(deps).post("/api/v1/fleet/git-sync/dry-run", json={"hw_ids": ["1"]})
+    assert preview.status_code == 200
+    assert [row["hw_id"] for row in preview.json()["targets"]] == ["1"]
+    assert preview.json()["target_commit"] == approval.commit
+
+
 def test_preview_excludes_unknown_and_offline_and_preserves_empty_scope(tmp_path):
     deps = _make_deps(tmp_path)
     deps.load_config = lambda: [{"hw_id": str(i), "pos_id": 10 + i, "ip": f"10.0.0.{i}"} for i in (1, 2, 3)]

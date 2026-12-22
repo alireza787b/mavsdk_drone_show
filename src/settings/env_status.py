@@ -157,6 +157,11 @@ def build_node_env_response(*, running_hw_id=None, running_params=None, include_
         build_env_value_payload(entry, values, group_label=registry.group_label(entry.domain))
         for entry in registry.list_entries(scope="node", include_hidden=include_hidden)
     ]
+    from src.project_data.companion_settings import project_baseline
+    baseline = project_baseline()
+    for entry in entries:
+        if entry['name'] in baseline:
+            entry['inherited_value'] = baseline[entry['name']]
     if binding:
         effective = {"MDS_LOG_LEVEL": running_console_log_level()}
         if running_params is not None:

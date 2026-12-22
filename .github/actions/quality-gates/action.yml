@@ -87,6 +87,13 @@ runs:
           tests/test_node_http*.py \
           tests/test_approved_administrative_paths.py \
           tests/test_normal_configuration_publication.py \
+          tests/test_automatic_node_settings.py \
+          tests/test_automatic_software_sync.py \
+          tests/test_node_env_install.py \
+          tests/test_installed_companion_entry.py \
+          tests/test_installed_idle_handover.py \
+          tests/test_idle_candidate_admission.py \
+          tests/test_idle_command_admission.py \
           tests/test_receiver_configuration*.py \
           tests/test_mds_logging/test_log_proxy_approved*.py \
           tests/test_mds_logging/test_log_proxy_reviewed*.py \

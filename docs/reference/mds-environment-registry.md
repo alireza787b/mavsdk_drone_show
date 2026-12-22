@@ -106,7 +106,7 @@ GCS-local mutation and single-node field repair are supported. Fleet nodes still
 report compact env posture through their canonical `GET /api/v1/git/status`
 payload, which the GCS already polls for Fleet Ops. `POST
 /api/v1/system/env/fleet/plan` validates node-scoped updates against the same
-registry and returns a per-node dry-run plan. Fleet-wide planning is a preview. The dashboard can stage project settings for one enrolled aircraft and save selected values after a live review.
+registry and returns a per-node dry-run plan. Fleet-wide planning remains a compatibility API preview. Shared project preferences are delivered automatically through the enrolled receiver configuration; the dashboard no longer requires per-aircraft staging.
 
 ### Review a GCS change through the API
 
@@ -147,7 +147,7 @@ A former public setting can remain in a transferred preset as inactive. The rece
 1. Open **Fleet → Settings → Project preset**. Choose **Aircraft preferences**. Under **Logging**, choose the console log level from the dropdown. Under **PX4**, use **Online parameter descriptions** to choose whether the companion may use documentation descriptions. **Inherited** follows the software default. Choosing **Enabled** or **Disabled** records an explicit preference.
 2. Under **PX4**, the project can also specify **Description cache age (days)** and **Cached description files**. Leave **Inherited** on to use the shipped defaults of 14 days and 4 files. Select **Review changes**, compare the saved, proposed and default values, then **Save preset** to write the selected changes to the current project's SQLite catalog.
 3. For the preset alone, choose **Export**. On the other station choose the same scope in **Project preset**, select **Import**, then select the JSON and review the changes. An omitted or unchecked setting keeps its destination value, including an explicit **Disabled**. A version 1 profile containing only the log level still works. If another operator saves first, reopen the comparison against the latest values.
-4. For a complete project, use **Mission Config → Backup**. Open **Project preset** on the destination to inspect the restored choices. Choose an enrolled aircraft on that station to apply the project preset. [Stage a preset for an aircraft](#stage-a-preset-for-an-aircraft)
+4. For a complete project, use **Mission Config → Backup**. Open **Project preset** on the destination to inspect the restored choices. Enrolled aircraft receive the restored preferences automatically after their station/project pairing is confirmed. [Automatic delivery](#stage-a-preset-for-an-aircraft)
 
 ### LAN/VPN peer path policy
 
@@ -158,13 +158,12 @@ only after sustained application-data evidence. Choose **Disabled** to stop
 elective comparison; the existing transport fallback remains available. Leave
 **Inherited** selected to use the shipped default.
 
-Saving this control changes the project preset only. To apply it to a companion,
-open **Fleet nodes**, select that aircraft, choose **Stage project preset**, then
-when it is online choose **Review staged preset → Save selected changes** and
-verify **Saved** and **Running**. The aircraft connection dialog is only for
-approving its alternate address; it has no second path-policy switch. A saved
-LAN address must be re-verified on the field router and is not assumed valid in
-the lab.
+Save this control once. Enrolled companions receive it with the current project
+configuration on startup or reconnect. There is no per-aircraft staging or
+second enable step. Explicit board-local overrides remain visible in the
+selected aircraft's settings. The connection dialog approves an alternate
+address; verify that address on the field router before relying on it. A lab
+network does not establish that the saved field address works.
 
 Under **Logging**, the **Raw ULog staged-job limit** controls how many staged
 downloads each aircraft retains. The default is eight. After applying the
@@ -198,17 +197,24 @@ For example, search for **staged-job** and open **Raw ULog staged-job limit**. T
 
 A single ground station edit uses the same review. The dashboard saves only the selected keys to the installation's GCS environment. Preserve the environment file in the installation backup. The service account needs permission to replace it atomically at its configured destination.
 
-### Stage a preset for an aircraft
+<a id="stage-a-preset-for-an-aircraft"></a>
 
-1. Open **Fleet → Settings → Fleet nodes** and select the aircraft. Choose **Stage project preset**. The station remembers the revision even if the aircraft is offline or the station restarts.
-2. When the aircraft is connected, choose **Review staged preset**. Compare its saved values with the proposed ones, select the changes you want, and choose **Save selected changes**.
-3. Check **Saved** and **Running** in the readback for the reviewed revision. A new preference can be saved before the service uses it. After the companion service restarts, select **Refresh settings** to read both values again.
+### Automatic aircraft preferences
 
-After a lost save reply, **Save unconfirmed** shows the result of one read from the selected receiver. **Saved values match the review** means its file contains the selected values. **Saved values differ from the review** means you should compare again before retrying. If the device identity cannot be verified or the read fails, the readback shows **Unavailable**. An already staged newer revision stays available for its own review. If the aircraft has moved to another address, open **Fleet → Enrollment → Review address**. [Example showing 8 saved and 4 running](../assets/operator-workspaces/staged-preset-readback.png)
+Save **Settings → Project preset → Aircraft preferences** once. The existing
+configuration owner publishes a validated, immutable baseline with fleet,
+formation and mission assets. Each enrolled aircraft pulls it on startup and
+reconnect. Offline aircraft need no staging. An idle companion loads a complete
+newer baseline before parameter consumers start. Active work retains its current
+inputs and reports the newer generation as pending. Clearing a project override
+removes it from the next baseline; release defaults then apply unless an explicit
+board-local or process override exists.
 
-If the project preset changes, stage its new revision for this aircraft. On reconnect, review it and save the selected changes. Choose **Remove staged preset** to withdraw a pending review, even while the aircraft is offline. Previously saved settings stay on the receiver. Use the receiver’s readback to check the outcome of a change that was already sent. To restore an earlier value, save it as a new project revision and review it on the receiver. A replacement aircraft requires its own enrollment review. The project backup carries the preferences. Each station keeps its own aircraft assignments.
-
-![Project preset staged for one offline aircraft with Review staged preset as the next action](../assets/operator-workspaces/node-project-preset.png)
+**Fleet nodes** shows deliberate local overrides and reported running values.
+It has no Single/Batch planner or project-preset review. Unregistered keys are
+available under collapsed diagnostics; actionable binding failures remain visible.
+The old receiver-staging API remains for older client compatibility and is not
+part of the normal workflow. [Startup ownership](../guides/mds-init-setup.md#maintenance-of-a-converted-companion)
 
 ### Review an aircraft settings profile
 

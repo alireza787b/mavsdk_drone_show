@@ -53,6 +53,7 @@ class DroneEnvEntryResponse(BaseModel):
     secret: bool
     secret_configured: bool = False
     default: Optional[Any] = None
+    inherited_value: str | None = None
     editable: bool
     ui_visibility: str
     restart_required: str

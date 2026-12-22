@@ -37,6 +37,7 @@ from .mission_assets import MissionAssets
 from .contracts import (MAX_PAYLOAD_BYTES, MAX_REVISION, RevisionConflict, SchemaVersionError,
                         canonical_bytes, digest as validate_digest, identifier, revision_number)
 from .paths import ProjectPaths
+from .settings_preset import PortableSettingsProfile
 from .resources import validate_configuration
 from .storage_identity import FileIdentity
 
@@ -106,7 +107,7 @@ def require_empty_unpaired_assets(paths):
             raise FileNotFoundError('Native artifacts exist without their configuration ledger; restore the installed data')
 
 
-def _body(payload: dict, schema_version: int = 1, mission_assets=None, endpoint_policies=None) -> dict:
+def _body(payload: dict, schema_version: int = 1, mission_assets=None, endpoint_policies=None, node_settings=None) -> dict:
     if type(schema_version) is not int or schema_version not in (1, 2):
         raise ValueError("Unsupported fleet-plan projection schema")
     if not isinstance(payload, dict) or set(payload) != {"fleet", "swarm", "origin"}:
@@ -120,6 +121,11 @@ def _body(payload: dict, schema_version: int = 1, mission_assets=None, endpoint_
     if mission_assets is not None:
         manifest = MissionAssets.model_validate(mission_assets)
         result['mission_assets'] = manifest.model_dump()
+    if node_settings is not None:
+        profile = PortableSettingsProfile.model_validate(node_settings)
+        if profile.scope != 'node':
+            raise ValueError('Receiver settings require node scope')
+        result['node_settings'] = profile.model_dump()
     return result
 
 
@@ -156,10 +162,13 @@ class FleetPlanProjection(_CachePairing):
     source_catalog_digest: str | None = None
     mission_assets: MissionAssets | None = None
     endpoint_policies: list[ControlPolicy] | None = None
+    node_settings: PortableSettingsProfile | None = None
 
     @model_validator(mode='before')
     @classmethod
     def explicit_manifest(cls, value):
+        if isinstance(value, dict) and 'node_settings' in value and value['node_settings'] is None:
+            raise ValueError('Omit absent node_settings')
         if isinstance(value, dict) and 'mission_assets' in value and value['mission_assets'] is None:
             raise ValueError('Omit legacy mission_assets or provide an explicit manifest')
         if isinstance(value, dict) and 'endpoint_policies' in value and not value['endpoint_policies']:
@@ -173,6 +182,8 @@ class FleetPlanProjection(_CachePairing):
             result.pop('mission_assets', None)
         if self.endpoint_policies is None:
             result.pop('endpoint_policies', None)
+        if self.node_settings is None:
+            result.pop('node_settings', None)
         return result
 
     @field_validator("digest", "source_catalog_digest")
@@ -182,7 +193,7 @@ class FleetPlanProjection(_CachePairing):
 
     @model_validator(mode="after")
     def complete_canonical_projection(self):
-        body = _body(self.payload, self.schema_version, self.mission_assets, self.endpoint_policies)
+        body = _body(self.payload, self.schema_version, self.mission_assets, self.endpoint_policies, self.node_settings)
         if self.endpoint_policies is not None:
             policies = canonical_endpoint_policies(self.endpoint_policies, self.payload['fleet'], runtime_mode=self.runtime_mode)
             if policies != [value.model_dump() for value in self.endpoint_policies]:
@@ -205,15 +216,16 @@ def build_projection(*, deployment_id: str, project_id: str, device_uuid: str,
                      revision: int, payload: dict,
                      schema_version: int = 1,
                      source_catalog_digest: str | None = None, mission_assets=None,
-                     endpoint_policies=None) -> FleetPlanProjection:
+                     endpoint_policies=None, node_settings=None) -> FleetPlanProjection:
     """Normalize a typed plan without I/O; this does not authorize its sender."""
-    body = _body(payload, schema_version, mission_assets, endpoint_policies)
+    body = _body(payload, schema_version, mission_assets, endpoint_policies, node_settings)
     return FleetPlanProjection(
         deployment_id=deployment_id, project_id=project_id, device_uuid=device_uuid,
         incarnation=incarnation, hw_id=hw_id, runtime_mode=runtime_mode,
         revision=revision, schema_version=schema_version,
         payload=body["data"], digest=hashlib.sha256(canonical_bytes(body)).hexdigest(),
         source_catalog_digest=source_catalog_digest,
+        **({'node_settings': body['node_settings']} if 'node_settings' in body else {}),
         **({'mission_assets': body['mission_assets']} if mission_assets is not None else {}),
         **({'endpoint_policies': body['endpoint_policies']} if 'endpoint_policies' in body else {}),
     )
@@ -231,11 +243,12 @@ def read_staged_projection(db, assets, scope, revision):
         encoded = source.read(MAX_PAYLOAD_BYTES + 1)
     body = json.loads(encoded)
     if (not isinstance(body, dict) or not {'schema_version', 'data'} <= body.keys()
-            or body.keys() - {'schema_version', 'data', 'mission_assets', 'endpoint_policies'}
+            or body.keys() - {'schema_version', 'data', 'mission_assets', 'endpoint_policies', 'node_settings'}
             or canonical_bytes(body) != encoded):
         raise ValueError('Stored fleet-plan projection is not a canonical schema envelope')
     return FleetPlanProjection(**scope, revision=revision, digest=row['digest'],
         schema_version=body['schema_version'], payload=body['data'], source_catalog_digest=row['source_catalog_digest'],
+        **({'node_settings': body['node_settings']} if 'node_settings' in body else {}),
         **({'mission_assets': body['mission_assets']} if 'mission_assets' in body else {}),
         **({'endpoint_policies': body['endpoint_policies']} if 'endpoint_policies' in body else {}))
 
@@ -471,7 +484,7 @@ class NodeConfigCache:
                     require_current()
                 return self._stage_retry(projection)
         encoded = canonical_bytes(_body(projection.payload, projection.schema_version, projection.mission_assets,
-                                       projection.endpoint_policies))
+                                       projection.endpoint_policies, projection.node_settings))
         stored = self.assets.put(encoded, max_bytes=MAX_PAYLOAD_BYTES)
         if not hmac.compare_digest(stored.sha256, projection.digest):
             raise ValueError("Stored projection differs from the validated configuration")

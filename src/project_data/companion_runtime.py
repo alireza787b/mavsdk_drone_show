@@ -14,6 +14,7 @@ from src.drone_config import DroneConfig
 from src.heartbeat_sender import HeartbeatSender
 from .companion_announce import ManagedSITLAnnounce
 from .companion_pull import CompanionConfigurationPull
+from .companion_software_sync import SoftwareCandidate, SoftwareConvergence, systemd_update_available
 
 _UNOBSERVED = object()
 
@@ -41,6 +42,7 @@ class CompanionRuntime:
         self.heartbeat = None
         self._poll_task = None
         self._announcement = ManagedSITLAnnounce.from_environment(identity)
+        self._software = None
 
     async def __aenter__(self):
         with self._lock:
@@ -50,6 +52,7 @@ class CompanionRuntime:
         try:
             paths, identity, process_boot_id = self._inputs
             self._pull = await CompanionConfigurationPull.create(paths, identity=identity, process_boot_id=process_boot_id)
+            self._software = await asyncio.to_thread(SoftwareConvergence)
             self.native_admission.stop = self._stop
             if self._stop is not None and self._stop.is_set():
                 return self
@@ -71,9 +74,11 @@ class CompanionRuntime:
             admission = self.native_admission
             with admission.lock:
                 running = admission.running
-                if (running is None or admission.fenced or admission._selected is None
-                        or admission._selected[1] == running.native_context.digest):
+                if running is None or admission.fenced or admission._selected is None:
                     return None
+                if admission._selected[1] == running.native_context.digest:
+                    candidate = self._software.candidate(running.native_context)
+                    return candidate if admission.matches_candidate_locked(self._configuration, candidate) else None
             self._require_active()
             context = self._pull.selected_context()
             if (context is not None and self._startup_failure is not None
@@ -86,9 +91,16 @@ class CompanionRuntime:
         return None
 
     def preflight_handover(self, candidate):
-        return self._pull.preflight_handover(candidate)
+        if isinstance(candidate, SoftwareCandidate) and not systemd_update_available():
+            return None
+        return self._pull.preflight_handover(candidate.context if isinstance(candidate, SoftwareCandidate) else candidate)
 
     def record_handover(self, candidate):
+        if isinstance(candidate, SoftwareCandidate):
+            # Software restarts the same verified configuration, not a new selection.
+            if self._pull.selected_context() != candidate.context:
+                raise ValueError('Selected configuration changed during software handover')
+            return {'receipt_id': None}
         return self._pull.record_handover(candidate)
 
     def choose_handover_boot(self, attempt_id):
@@ -238,6 +250,7 @@ class CompanionRuntime:
             constructed = {"revision": context.revision, "digest": context.digest} if context else None
             selected = result['selected']
             return {**result, "constructed": constructed, 'native_lifecycle': dict(self._native_lifecycle),
+                    'software_sync': self._software.status() if self._software else None,
                     **({'announcement': self._announcement.status} if self._announcement is not None else {}),
                     "native_started": bool(native), "pending_activation": bool(constructed and selected and
                     constructed["digest"] != selected["digest"])}
@@ -259,6 +272,7 @@ class CompanionRuntime:
                 if stop.is_set():
                     break
                 await self.refresh()
+                await self._software.refresh()
                 try:
                     await asyncio.wait_for(stop.wait(), timeout=interval)
                 except TimeoutError:

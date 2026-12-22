@@ -52,6 +52,10 @@ class SelectedNativeContext:
     def payload(self) -> dict:
         return deepcopy(self._projection.payload)
 
+    @property
+    def node_settings(self) -> dict:
+        return dict(self._projection.node_settings.entries) if self._projection.node_settings else {}
+
     def mission_asset(self, role: str) -> dict | None:
         """A detached descriptor, not evidence that the object is available."""
         manifest = self._projection.mission_assets

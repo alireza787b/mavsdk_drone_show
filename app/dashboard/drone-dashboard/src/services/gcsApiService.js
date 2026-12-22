@@ -586,20 +586,6 @@ export function saveProjectSettingsPreset(payload, signal, scope) {
   return putGcsResource(`${workspacePath}/settings-preset${suffix}`, payload, { signal, timeout: 12000 });
 }
 
-export function getReceiverSettingsPreset(hwId, signal) {
-  return fetchGcsResource(`${workspacePath}/settings-preset/receiver/${encodeURIComponent(hwId)}`, { signal, timeout: 8000 });
-}
-
-export function stageReceiverSettingsPreset(hwId, payload, signal) {
-  return putGcsResource(`${workspacePath}/settings-preset/receiver/${encodeURIComponent(hwId)}`, payload, { signal, timeout: 12000 });
-}
-
-export function removeReceiverSettingsPreset(hwId, stageId, signal) {
-  return deleteGcsResource(`${workspacePath}/settings-preset/receiver/${encodeURIComponent(hwId)}`, {
-    headers: { 'If-Match': `"${stageId}"` }, signal, timeout: 12000,
-  });
-}
-
 export function selectCurrentProject(projectId, tag, candidateTag, signal) {
   return putGcsResource(workspacePath, { project_id: projectId, ...(candidateTag && { candidate_etag: candidateTag }) }, {
     signal, headers: { 'If-Match': tag }, timeout: 12000,

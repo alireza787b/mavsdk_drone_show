@@ -86,6 +86,29 @@ the currently supported operational scope.
 
 ### Maintenance of a converted companion
 
+Normal startup and reconnect need no settings review on each aircraft. The
+companion pulls its enrolled station's fleet, mission assets and shared aircraft
+preferences into one verified configuration. It loads the preferences before
+starting parameter consumers. Explicit board-local overrides remain local.
+An idle companion activates a complete newer configuration automatically;
+active work keeps its current inputs and reports the newer revision as pending.
+
+When automatic software updates are enabled and the station was unavailable at
+boot, the existing configuration owner retries the approved software check at
+30-second intervals. Before the first mission/helper launch, fresh native
+disarm and landed evidence plus the scheduler's command fence allow an orderly
+software handover. The existing OS update service performs reconciliation, then
+the same companion entry starts the verified installed inputs. No update is
+injected into an airborne or unresolved native run. A pending update remains
+visible until running and installed revisions both match the station target.
+
+The installer prepares a private runtime-owned settings target, retaining
+`/etc/mds/local.env` as its stable binding. This allows atomic API edits without
+making `/etc/mds` writable. Bootstrap repair preserves the binding and values.
+Setup grants the runtime account only the fixed Git-sync unit restart through
+polkit; it retains the coordinator's `NoNewPrivileges` containment. Older
+installations need the normal setup/services repair once to install that rule.
+
 For a companion already using external project data, a software sync keeps a
 running coordinator in place. It reports `stopped_maintenance_required` instead
 of interrupting it. On a grounded installation, the explicit service-update

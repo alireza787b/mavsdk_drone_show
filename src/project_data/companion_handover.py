@@ -8,6 +8,7 @@ import sys
 import time
 
 from .pull_owner_lock import INHERITED_PULL_OWNER_FD_ENV, inherited_pull_owner_fd
+from .companion_software_sync import SoftwareCandidate, apply_software
 
 
 _ATTEMPT = "_MDS_HANDOVER_RECEIPT"
@@ -43,6 +44,8 @@ class IdleHandover:
         candidate = runtime.pending_candidate()
         if candidate is None:
             return
+        if isinstance(candidate, SoftwareCandidate):
+            self._next_check = now + 30
         lock_fd = await asyncio.to_thread(runtime.preflight_handover, candidate)
         if lock_fd is None:
             return
@@ -57,9 +60,13 @@ class IdleHandover:
                 os.close(lock_fd)
 
     def exec(self, *, recover=False):
+        from .companion_settings import exec_environment
         launcher = Path(__file__).resolve().parents[2] / "tools/run_companion.py"
-        env = {**os.environ, INHERITED_PULL_OWNER_FD_ENV: str(self.lock_fd)}
-        if not recover:
+        env = exec_environment()
+        if isinstance(self.candidate, SoftwareCandidate) and not recover:
+            apply_software(self.candidate, env)
+        env[INHERITED_PULL_OWNER_FD_ENV] = str(self.lock_fd)
+        if not recover and self.receipt_id is not None:
             env[_ATTEMPT] = str(self.receipt_id)
         try:
             os.set_inheritable(self.lock_fd, True)

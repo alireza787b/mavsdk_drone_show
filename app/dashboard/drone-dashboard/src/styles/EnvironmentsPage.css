@@ -4,6 +4,27 @@
   --settings-row-columns: minmax(0, 3fr) minmax(0, 2fr) 1.5rem;
 }
 
+.environments-page__node-status {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs) var(--spacing-md);
+  padding-block: var(--spacing-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.environments-page__diagnostics {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.environments-page__diagnostics summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+}
+
 .environments-page__header,
 .environments-page__actions,
 .environments-page__toolbar,

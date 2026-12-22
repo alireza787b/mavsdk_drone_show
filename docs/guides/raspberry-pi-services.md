@@ -80,8 +80,9 @@ key-only service account; do not distribute a shared password for it.
 - Reconciles the `mavlink-anywhere` runtime when the node uses a Fleet Ops
   policy mode such as `fleet-merge`
 - Checks and updates pip requirements if changed
-- Schedules a delayed coordinator restart only when the synced change affects
-  the live runtime
+- Converted companions defer runtime replacement to their verified idle
+  handover or stopped maintenance owner; legacy installations retain their
+  delayed restart behavior
 - Persists node-local sync state under `~/.local/state/mds/git-sync/`
 
 **Script:** `tools/update_repo_ssh.sh`
@@ -92,8 +93,16 @@ key-only service account; do not distribute a shared password for it.
 - changed `led_indicator.service` unit:
   - install if valid, reload systemd, apply on next boot
 - changed coordinator runtime code / unit / requirements:
-  - queue a delayed coordinator restart so the pull converges to the new runtime
+  - a converted companion reports pending activation until its verified
+    native handover or stopped maintenance completes
   - do not restart every service blindly
+
+If the approved station was unavailable at boot, the companion's existing pull
+owner retries the software check at bounded intervals. Before any mission or
+helper launch, an idle scheduler with fresh native ground evidence can fence
+new commands, drain and request a restart of this fixed updater unit. Its
+root-installed polkit rule permits that one unit/verb only. The updater runs
+outside the coordinator cgroup; systemd owns its timeout and child cleanup.
 
 ### 3. mavlink-router.service
 
@@ -128,9 +137,9 @@ sudo ./configure_mavlink_router.sh --install-dashboard \
 - Runs as droneshow user
 - Depends on git_sync_mds (soft dependency with Wants=)
 - Has restart limits (5 restarts per 10 minutes)
-- Security hardened (PrivateTmp only). `NoNewPrivileges` is intentionally not
-  set because the service performs controlled `sudo`-backed system reconcile
-  actions after sync.
+- Security hardened with PrivateTmp and `NoNewPrivileges`. It cannot run
+  privileged updater reconciliation directly. The separate Git-sync service
+  retains its existing controlled maintenance privileges.
 - Resource limits (512MB memory, 65536 file descriptors)
 
 ## Configuration Management

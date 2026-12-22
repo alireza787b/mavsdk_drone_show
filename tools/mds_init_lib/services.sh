@@ -149,6 +149,11 @@ configure_polkit() {
 // Allows ${MDS_USER} to reboot/poweroff without password
 
 polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "git_sync_mds.service" &&
+        action.lookup("verb") == "restart" && subject.user == "${MDS_USER}") {
+        return polkit.Result.YES;
+    }
     if ((action.id == "org.freedesktop.login1.reboot" ||
          action.id == "org.freedesktop.login1.reboot-multiple-sessions" ||
          action.id == "org.freedesktop.login1.power-off" ||
@@ -572,6 +577,13 @@ run_services_phase() {
     configure_gpio_access || log_warn "GPIO configuration failed"
 
     print_section "Service Installation"
+
+    # Atomic settings saves need a writable target directory, not just a readable file.
+    if [[ -f "${MDS_INSTALL_DIR}/src/settings/node_env_install.py" ]] && ! is_dry_run; then
+        PYTHONPATH="${MDS_INSTALL_DIR}" "${MDS_INSTALL_DIR}/venv/bin/python" \
+            -m src.settings.node_env_install --path "${MDS_LOCAL_ENV_FILE:-$MDS_LOCAL_ENV}" \
+            --home "${MDS_HOME}" --user "${MDS_USER}" || return 1
+    fi
 
     set_led_state "SERVICES_UPDATING"
 
