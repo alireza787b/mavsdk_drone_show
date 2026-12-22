@@ -1,7 +1,7 @@
-import useBriefLossGrace, { useBriefLossGraceByKey } from '../hooks/useBriefLossGrace';
+import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import SwarmHeightAdvisory from './SwarmHeightAdvisory';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FaArrowUp, FaPlay, FaPause, FaEllipsisH, FaLayerGroup, FaLink, FaChevronRight, FaClipboardList, FaRulerCombined, FaCheckCircle, FaRegClock, FaStopCircle } from 'react-icons/fa';
+import { FaArrowUp, FaPlay, FaRedoAlt, FaPause, FaEllipsisH, FaLayerGroup, FaLink, FaChevronRight, FaClipboardList, FaRulerCombined, FaCheckCircle, FaRegClock, FaStopCircle } from 'react-icons/fa';
 import { fetchGcsResource } from '../services/gcsApiService';
 import { isAmbiguousSubmissionTransportFailure } from '../services/droneApiService';
 import { getBackendURL } from '../config/apiConfig';
@@ -39,6 +39,8 @@ const TYPES = { takeoff: 10, start: 2, hold: 102, land: 101, rtl: 104 };
 const RUNTIME_LABELS = { starting: 'Starting', active: 'Following', acquiring: 'Joining formation', settling: 'Settling',
   holding: 'Holding', partial: 'Partial', tracking_degraded: 'Link delayed', degraded: 'Degraded',
   pilot_takeover: 'Pilot takeover', stopped: 'Stopped', unconfirmed: 'Unconfirmed' };
+const FOLLOWING_PHASES = new Set(['active', 'tracking']);
+const AIRBORNE_PHASES = new Set([...FOLLOWING_PHASES, 'acquiring', 'settling', 'tracking_degraded', 'holding', 'recovering']);
 const RETURN_NODE_LABELS = {
   holding: 'Holding', returning: 'Returning', approaching: 'Approaching', landing: 'Landing',
   takeover: 'Control changed', unconfirmed: 'Return unconfirmed',
@@ -46,6 +48,14 @@ const RETURN_NODE_LABELS = {
   rtl_unconfirmed: 'PX4 Return unconfirmed', rtl_rejected: 'PX4 Return rejected',
 };
 const RETURN_ATTENTION = new Set(['takeover', 'unconfirmed', 'rtl_unconfirmed', 'rtl_rejected']);
+const REJOIN_SCOPE_CHANGED = 'Rejoin targets changed. Review again.';
+
+function rejoinScopeCurrent(reviewed, data) {
+  return !reviewed.rejoin || Object.entries(reviewed.rejoin).every(([id, commandId]) => {
+    const node = data.runtime_nodes?.[id];
+    return node?.review_required && node.command_id === commandId;
+  });
+}
 
 export default function SwarmOperations() {
   const [preview, setPreview] = useState(null);
@@ -61,7 +71,7 @@ export default function SwarmOperations() {
   const busy = Boolean(busyLabel);
   const [holdReceipt, setHoldReceipt] = useState(null);
   const [advanced, setAdvanced] = useState(false);
-  const [sequentialToolbar, setSequentialToolbar] = useState(null);
+  const [secondaryToolbar, setSecondaryToolbar] = useState(null);
   const [choosingRecipients, setChoosingRecipients] = useState(false);
   const [inspectedId, setInspectedId] = useState(null);
   const [acceptStartAdvisories, setAcceptStartAdvisories] = useState(false);
@@ -73,6 +83,7 @@ export default function SwarmOperations() {
   const busyOwner = useRef(null);
   const holdSubmitting = useRef(false);
   const pendingHold = useRef(null);
+  const retainedFlightContext = useRef(null);
   const intentEpoch = useRef(0);
   const scope = useRef(null);
   const { commandLifecycleCallbacks, commandMonitors = [] } = useCommandActivity();
@@ -141,6 +152,11 @@ export default function SwarmOperations() {
           setLastStartCheck(null);
           return;
         }
+        if (!rejoinScopeCurrent(confirmation, data)) {
+          setStartCheck({ error: REJOIN_SCOPE_CHANGED });
+          setLastStartCheck(null);
+          return;
+        }
         const evidence = swarmReviewEvidence(confirmation, data, requestedAt, swarmStartValidUntil);
         setStartCheck(evidence || { error: 'Leader reference evidence changed. Review the formation.' });
         if (evidence) setLastStartCheck(evidence);
@@ -178,7 +194,8 @@ export default function SwarmOperations() {
     : cluster?.members || EMPTY_MEMBERS, [cluster, previewError]);
   const ids = members.map((m) => m.hw_id);
   const returnJob = returnObservation?.storageKey === returnStorageKey ? returnObservation.job : null;
-  const activeReturn = returnJob && returnJob.cluster_id === cluster?.cluster_id && returnJob.revision === preview?.revision
+  const returnInCluster = returnJob && returnJob.cluster_id === cluster?.cluster_id && returnJob.revision === preview?.revision;
+  const activeReturn = returnInCluster && !returnObservation.stale
     && returnJob.target_drone_ids.length === ids.length && ids.every(id => returnJob.target_drone_ids.includes(id))
     ? returnJob : null;
   const commandScope = useSwarmCommandScope(cluster && !auth.loading
@@ -202,18 +219,35 @@ export default function SwarmOperations() {
     : RUNTIME_LABELS[runtime.state]) : null;
   const evidenceNow = (preview?.observed_at_ms || Date.now()) + Math.max(0, Date.now() - (preview?.receivedAtMs || Date.now()));
   const now = useObservationClock();
-  const groundControls = useBriefLossGraceByKey(commandScope.ids.map(id => {
-    const member = members.find(item => item.hw_id === id);
+  const groundObservations = members.map(member => {
     const state = px4LandedState(member?.landed_state);
     const age = member?.landed_state_age_ms;
     const available = member?.available && !previewError;
     const observed = available && Number.isFinite(age) && age >= 0
       && age + Math.max(0, now - preview.receivedAtMs) < GROUND_OBSERVATION_MAX_AGE_MS;
     const onGround = available && (member.armed === false || (observed && state === 'ON_GROUND'));
-    return { key: id, value: Boolean(observed && member.armed === true && ['IN_AIR', 'LANDING'].includes(state)),
-      missing: !onGround && (!observed || state === 'UNDEFINED' || typeof member?.armed !== 'boolean') };
-  }), JSON.stringify([returnStorageKey, cluster?.cluster_id, commandScope.ids]));
-  const airborneTargets = canCommand && commandScope.ids.every(id => groundControls.get(id).value);
+    const inAir = observed && member.armed === true && ['IN_AIR', 'LANDING', 'TAKING_OFF'].includes(state);
+    return { key: member.hw_id, value: onGround ? 'grounded' : inAir ? 'airborne' : 'unknown' };
+  });
+  const flightContextKey = JSON.stringify([returnStorageKey, cluster?.cluster_id, preview?.revision]);
+  // Keep the command layout stable across missing observations without promoting them to current flight evidence.
+  const previousFlightContext = retainedFlightContext.current?.key === flightContextKey ? retainedFlightContext.current.rows : null;
+  const flightContext = Object.fromEntries(groundObservations.map(({ key, value }) => {
+    const evidence = preview?.runtime_nodes?.[key];
+    const previous = previousFlightContext?.[key];
+    const commandId = evidence ? evidence.command_id : previous?.commandId;
+    const retained = previous?.commandId === commandId ? previous : null;
+    const phase = !previewError && !evidence?.stale ? evidence?.report?.phase : null;
+    const state = value !== 'unknown' ? value : retained?.state === 'grounded' ? 'grounded'
+      : evidence?.review_required || AIRBORNE_PHASES.has(phase) ? 'airborne' : retained?.state || 'unknown';
+    const following = state === 'airborne' && !evidence?.review_required
+      && (phase ? FOLLOWING_PHASES.has(phase) : Boolean(retained?.following));
+    return [key, { commandId, state, following }];
+  }));
+  useEffect(() => { retainedFlightContext.current = { key: flightContextKey, rows: flightContext }; });
+  const selectedFlightStates = commandScope.ids.map(id => flightContext[id]?.state);
+  const airborneContext = canCommand && selectedFlightStates.includes('airborne') && !selectedFlightStates.includes('grounded');
+  const returnOwnsTargets = returnInCluster && commandScope.ids.some(id => returnJob.target_drone_ids.includes(id));
   const linkNow = Number.isFinite(preview?.observed_at_ms)
     ? preview.observed_at_ms + Math.max(0, now - preview.requestedAtMs) : null;
   const links = Object.fromEntries(members.map(member => [member.hw_id, readLeaderLink(
@@ -233,6 +267,7 @@ export default function SwarmOperations() {
     const evidence = preview?.runtime_nodes?.[member.hw_id];
     return [member.hw_id, evidence ? swarmNodeStatus(member, evidence.report, {
       stale: previewError || evidence.stale, hasSession: evidence.has_session, now: evidenceNow,
+      reviewRequired: evidence.review_required && flightContext[member.hw_id]?.state !== 'grounded',
     }) : swarmNodeStatus(member, runtime?.nodes?.[member.hw_id], { stale: !liveRuntime, hasSession: Boolean(monitor && !monitor.isTerminal) })];
   }));
   if (preview?.runtime_nodes && members.some(m => preview.runtime_nodes[m.hw_id]?.has_session)) {
@@ -257,6 +292,11 @@ export default function SwarmOperations() {
   const { value: displayStatus } = useBriefLossGrace({ status, warning: previewError || ((activeReturn || runtimeLabel) && runtimeAttention) },
     previewError || members.some(member => member.available === false), String(cluster?.cluster_id || ''));
   const displayNodes = { members, nodeStatuses };
+  const rejoinTargets = returnOwnsTargets || heldScope ? [] : commandScope.ids.filter(id => {
+    if (!nodeStatuses[id]?.reviewRequired) return false;
+    const references = swarmReferenceIds(members, [id]);
+    return references.length > 0 && references.every(reference => flightContext[reference]?.state !== 'grounded');
+  });
   useEffect(() => {
     if (holdReceipt && (newerMission || members.some((member) => ['Returning', 'Landing', 'Taking off'].includes(memberFlightState(member))))) {
       setHoldReceipt(null);
@@ -267,10 +307,15 @@ export default function SwarmOperations() {
     if (!cluster || busy) return;
     if (action === 'start' && pendingStart) { setConfirmation(pendingStart.reviewed); return; }
     if (!canCommand) return;
-    const targets = [...commandScope.ids];
+    const rejoining = action === 'start' && rejoinTargets.length > 0;
+    const targets = rejoining ? rejoinTargets : [...commandScope.ids];
     const references = action === 'start' ? swarmReferenceIds(members, targets) : [];
     setError('');
     setConfirmation({ action, targets, references, excluded: [], revision: preview.revision,
+      ...(rejoining && {
+        rejoin: Object.fromEntries(targets.map(id => [id, preview.runtime_nodes[id].command_id])),
+        unchangedSelection: commandScope.ids.filter(id => !targets.includes(id) && !references.includes(id)),
+      }),
       clusterId: cluster.cluster_id, key: `swarm-${Date.now()}-${Math.random().toString(16).slice(2)}` });
   };
   const freshReview = async (reviewed) => {
@@ -287,6 +332,7 @@ export default function SwarmOperations() {
       const targets = currentCluster.members.map((member) => member.hw_id);
       if (!reviewed.targets.every(id => targets.includes(id))) throw new Error('Formation changed. Review the targets again.');
     }
+    if (!rejoinScopeCurrent(reviewed, current)) throw new Error(REJOIN_SCOPE_CHANGED);
     if (reviewed.action === 'start' && !reviewed.acceptAdvisories) {
       const evidence = swarmReviewEvidence(reviewed, current, requestedAt, swarmStartValidUntil);
       const check = swarmStartReadiness([...reviewed.targets, ...(reviewed.references || [])], evidence?.decisions, evidence?.until || 0);
@@ -303,6 +349,7 @@ export default function SwarmOperations() {
     if (confirmation.action === 'start' && !checkingPending && !canAcceptStartAdvisories
         && !swarmStartReadiness([...confirmation.targets, ...(confirmation.references || [])], startCheck?.decisions, startCheck?.until || 0).ready) return;
     const reviewed = { ...confirmation, acceptAdvisories: canAcceptStartAdvisories };
+    const startLabel = reviewed.rejoin ? 'Rejoin' : 'Start';
     const sendEpoch = intentEpoch.current;
     const sendScope = pendingKey;
     const operation = {};
@@ -326,7 +373,7 @@ export default function SwarmOperations() {
       if (scope.current !== sendScope || intentEpoch.current !== sendEpoch) return;
       let command = { mission_type: TYPES[reviewed.action], trigger_time: 0,
         target_drone_ids: reviewed.targets, idempotency_key: reviewed.key,
-        uiMeta: { operatorLabel: LABELS[reviewed.action], targetLabel: `Cluster ${reviewed.clusterId}` } };
+        uiMeta: { operatorLabel: reviewed.rejoin ? 'Rejoin' : LABELS[reviewed.action], targetLabel: `Cluster ${reviewed.clusterId}` } };
       if (reviewed.action === 'start') command.smart_swarm_start = {
         cluster_id: reviewed.clusterId, revision: reviewed.revision,
         target_hw_ids: reviewed.targets, idempotency_key: reviewed.key,
@@ -350,7 +397,7 @@ export default function SwarmOperations() {
       if (reviewed.action === 'start' && checkingPending) {
         if (exc?.response?.status === 404) {
           rememberPending({ ...pendingStart, needsReview: true }, sendScope);
-          setError('Command not found. Review before confirming Start again.');
+          setError(`Command not found. Review before confirming ${startLabel} again.`);
         } else setError('Command status unavailable. Check again.');
         return;
       }
@@ -358,7 +405,7 @@ export default function SwarmOperations() {
       const uncertain = reviewed.action === 'start' && isAmbiguousSubmissionTransportFailure(exc);
       if (reviewed.action === 'start' && !uncertain && (posted || !pendingStart)) rememberPending(null, sendScope);
       if (busyOwner.current !== operation) return;
-      setError(uncertain ? 'Start status unconfirmed. Check the same command.'
+      setError(uncertain ? `${startLabel} status unconfirmed. Check the same command.`
         : typeof detail === 'string' ? detail : detail?.message || exc.message || 'Command not confirmed. Check aircraft status.');
     } finally {
       submitLock.current = false;
@@ -421,11 +468,18 @@ export default function SwarmOperations() {
   const readyToStart = !checkReceipt && startReadiness.ready;
   const StartStatusIcon = readyToStart ? FaCheckCircle
     : !checkReceipt && firstFinding?.status === 'blocked' ? FaStopCircle : FaRegClock;
-  const startStatus = checkReceipt ? (busy ? 'Start request pending' : 'Check command receipt')
-    : startReadiness.ready ? 'Ready to start'
-    : firstFinding?.status === 'blocked' ? 'Start blocked'
-    : firstFinding?.status === 'waiting' ? 'Start waiting'
-    : startCheck ? 'Start evidence unavailable' : 'Checking aircraft';
+  const startLabel = confirmation?.rejoin ? 'Rejoin' : 'Start';
+  const confirmationLabel = confirmation?.rejoin ? 'Rejoin' : LABELS[confirmation?.action] || 'Confirm';
+  const toolbarRejoining = pendingStart ? Boolean(pendingStart.reviewed.rejoin) : rejoinTargets.length > 0;
+  const toolbarOperation = toolbarRejoining ? 'Rejoin' : 'Start';
+  const toolbarLabel = pendingStart
+    ? (pendingStart.needsReview ? `Review ${toolbarOperation}` : `Check ${toolbarOperation} command`)
+    : toolbarRejoining ? 'Rejoin' : 'Start Swarm';
+  const startStatus = checkReceipt ? (busy ? `${startLabel} request pending` : 'Check command receipt')
+    : startReadiness.ready ? `Ready to ${startLabel.toLowerCase()}`
+    : firstFinding?.status === 'blocked' ? `${startLabel} blocked`
+    : firstFinding?.status === 'waiting' ? `${startLabel} waiting`
+    : startCheck ? `${startLabel} evidence unavailable` : 'Checking aircraft';
   const startDetail = !checkReceipt && !startReadiness.ready
     ? firstFinding ? `${memberLabel(members.find(member => String(member.hw_id) === firstFinding.hw_id) || firstFinding)} · ${firstFinding.message || 'Evidence unavailable'}`
       : startCheck?.error : null;
@@ -440,6 +494,12 @@ export default function SwarmOperations() {
   });
   const canOfferStartOverride = confirmation?.action === 'start' && referencesReady && !hasStartConflict;
   const canAcceptStartAdvisories = canOfferStartOverride && acceptStartAdvisories;
+  const StartActionIcon = toolbarRejoining ? FaRedoAlt : FaPlay;
+  const startInPrimary = pendingStart || rejoinTargets.length > 0 || !canCommand
+    || !commandScope.ids.every(id => flightContext[id]?.following);
+  const startAction = <button type="button" className="operator-button operator-button--ghost"
+    disabled={busy || (!canCommand && !pendingStart)} onClick={() => review('start')}><StartActionIcon aria-hidden="true" /> {toolbarLabel}</button>;
+  const aircraftNames = (aircraftIds) => aircraftIds.map(id => members.find(member => member.hw_id === id)?.callsign || `Drone ${id}`);
   const heightAdvisory = <SwarmHeightAdvisory warning={cluster?.altitude_warning} targetIds={commandScope.ids}
     aircraft={members} receivedAtMs={preview?.receivedAtMs} />;
 
@@ -464,17 +524,16 @@ export default function SwarmOperations() {
           disabled={!commandScope.initialized || Boolean(confirmation) || returnReviewOpen || busy}
           onOpen={() => setChoosingRecipients(true)} />
       </div>
-      {!airborneTargets && heightAdvisory}
+      {!airborneContext && !returnOwnsTargets && heightAdvisory}
       <div className="swarm-ops__actions">
-        {!airborneTargets && <button type="button" className="operator-button operator-button--ghost"
+        {!airborneContext && !returnOwnsTargets && <button type="button" className="operator-button operator-button--ghost"
           disabled={busy || !canCommand} onClick={() => review('takeoff')}><FaArrowUp aria-hidden="true" /> Takeoff</button>}
-        <button type="button" className="operator-button operator-button--ghost"
-          disabled={busy || (!canCommand && !pendingStart)} onClick={() => review('start')}><FaPlay aria-hidden="true" /> {pendingStart ? (pendingStart.needsReview ? 'Review Start' : 'Check Start command') : 'Start Swarm'}</button>
+        {startInPrimary && startAction}
         <button type="button" className="operator-button operator-button--ghost" disabled={Boolean(holdBusyLabel) || !cluster}
           title="Hold the entire displayed cluster, regardless of To" onClick={holdSwarm}><FaPause aria-hidden="true" /> {holdBusyLabel || 'Hold all'}</button>
         <SequentialReturnControl targetIds={commandScope.ids} targetNames={commandScope.ids.map(id => memberLabel(members.find(m => m.hw_id === id) || { hw_id: id }))}
           compact contextKey={contextKey} buttonLabel="Sequential RTL" disabled={!canCommand}
-          toolbarTarget={advanced ? sequentialToolbar : null}
+          toolbarTarget={advanced ? secondaryToolbar : null}
           onReviewImmediateReturn={() => review('rtl')}
           validateReview={async () => {
             const epoch = intentEpoch.current;
@@ -484,7 +543,8 @@ export default function SwarmOperations() {
           }} />
         <SwarmReturnControl key={returnStorageKey} storageKey={returnStorageKey} targetIds={commandScope.ids}
           members={members} clusterId={cluster?.cluster_id} revision={preview?.revision}
-          recoveryRevision={intentEpoch.current} disabled={!canCommand}
+          recoveryRevision={intentEpoch.current} disabled={!canCommand} primary={airborneContext}
+          toolbarTarget={advanced ? secondaryToolbar : null}
           onReviewChange={setReturnReviewOpen} onActiveReturnChange={setReturnObservation} />
       </div>
       <SwarmClusterDiagram members={displayNodes.members} links={links} selectedId={inspectedId} onSelect={setInspectedId}
@@ -505,7 +565,7 @@ export default function SwarmOperations() {
         <Px4ArmingDisclosure hwId={inspectedId} verdict={inspectedVerdict} observation={px4.rows[inspectedId] || null}
           refresh={px4.refresh} />
         {inspected.available && inspected.readiness_summary && <details><summary>MDS observation</summary><span>{inspected.readiness_summary}</span></details>}
-        {airborneTargets && heightAdvisory}
+        {(airborneContext || returnOwnsTargets) && heightAdvisory}
         <button type="button" className="operator-button operator-button--ghost" onClick={() => setInspectedId(null)}>Close details</button>
       </div>}
       <SwarmFormationSource
@@ -515,8 +575,9 @@ export default function SwarmOperations() {
 
       {advanced && <div className="swarm-ops__advanced">
         <a href="/globe-view">Globe</a>
+        {!startInPrimary && startAction}
         {['hold', 'land', 'rtl'].map((action) => <button className="operator-button operator-button--ghost" type="button" key={action} disabled={busy || !canCommand} onClick={() => review(action)}>{LABELS[action]}</button>)}
-        <div ref={setSequentialToolbar} />
+        <div className="swarm-ops__secondary-toolbar" ref={setSecondaryToolbar} />
       </div>}
       {!cluster && preview && <p role="status">{clusters.length ? 'Select a saved formation.' : <a href="/swarm-design?tab=formation">Create a formation</a>}</p>}
       {error && !confirmation && <p role="alert">{error}</p>}
@@ -530,9 +591,9 @@ export default function SwarmOperations() {
           uiMeta: { operatorLabel: 'Takeoff', targetLabel: `Cluster ${confirmation.clusterId}` } } : null}
         heightAdvisory={cluster?.altitude_warning} advisoryReceivedAtMs={preview?.receivedAtMs} aircraft={members} beforeSubmit={payload => freshReview({ ...confirmation, targets: payload.target_drone_ids })}
         onAccepted={payload => commandScope.choose(payload.target_drone_ids)} onClose={() => setConfirmation(null)} />
-      <ConfirmDialog appearance="console" open={Boolean(confirmation) && confirmation.action !== 'takeoff'} title={confirmation ? LABELS[confirmation.action] : 'Confirm'}
+      <ConfirmDialog appearance="console" open={Boolean(confirmation) && confirmation.action !== 'takeoff'} title={confirmationLabel}
         confirmDisabled={confirmation?.action === 'start' && (!pendingStart || pendingStart.needsReview) && !startReadiness.ready && !canAcceptStartAdvisories}
-        confirmLabel={confirmation?.action === 'start' && pendingStart && !pendingStart.needsReview ? 'Check command' : confirmation ? `Confirm ${LABELS[confirmation.action]}` : 'Confirm'} busy={busy}
+        confirmLabel={confirmation?.action === 'start' && checkReceipt ? 'Check command' : confirmation ? `Confirm ${confirmationLabel}` : 'Confirm'} busy={busy}
         busyLabel={busyLabel} allowDismissWhileBusy
         cancelLabel={busy ? 'Close' : 'Cancel'}
         onCancel={() => {
@@ -542,10 +603,12 @@ export default function SwarmOperations() {
         }} onConfirm={send}
         message={confirmation ? <div className="swarm-ops__confirmation">
           <div className="swarm-ops__review-targets">
-            <strong title={`${confirmation.targets.length} aircraft`}>{swarmNamesSummary(confirmation.targets.map((id) => members.find(member => member.hw_id === id)?.callsign || `Drone ${id}`))}</strong>
+            <strong title={`${confirmation.targets.length} aircraft`}>{confirmation.rejoin
+              ? `Rejoin · ${aircraftNames(confirmation.targets).join(' · ')}` : swarmNamesSummary(aircraftNames(confirmation.targets))}</strong>
             <small title={`Not commanded: ${swarmNamesSummary(members.filter(m => !confirmation.targets.includes(m.hw_id)).map(memberLabel)) || 'None'}`}>
               {confirmation.targets.length}/{members.length} aircraft</small>
           </div>
+          {confirmation.unchangedSelection?.length > 0 && <small>Unchanged · {aircraftNames(confirmation.unchangedSelection).join(' · ')}</small>}
           {confirmation.action === 'start' && <SwarmHeightAdvisory warning={cluster?.altitude_warning} targetIds={confirmation.targets} referenceIds={confirmation.references || []} aircraft={members} receivedAtMs={preview?.receivedAtMs} />}
           {confirmation.action === 'start' && <>
             <div className="swarm-ops__start-status">

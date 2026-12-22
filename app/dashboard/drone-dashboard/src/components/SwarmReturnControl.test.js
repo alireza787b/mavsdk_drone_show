@@ -135,8 +135,9 @@ test('a lost submit response is looked up after reload and never replayed', asyn
   fetchGcsResource.mockRejectedValueOnce({ response: { status: 404 } })
     .mockResolvedValueOnce({ data: { ...operation, idempotency_key: 'different-request' } })
     .mockResolvedValueOnce({ data: { ...operation, idempotency_key: request.idempotency_key } });
-  render(<SwarmReturnControl {...props} targetIds={['2', '3']} />);
+  render(<SwarmReturnControl {...props} targetIds={['2', '3']} primary={false} />);
   const check = screen.getByRole('button', { name: 'Check return receipt' });
+  expect(check).toHaveClass('operator-button--primary');
   await waitFor(() => expect(fetchGcsResource).toHaveBeenCalledWith(route,
     expect.objectContaining({ params: { idempotency_key: request.idempotency_key } })));
   fireEvent.click(check);
@@ -190,7 +191,7 @@ test.each([
     aircraft_states: { '2': 'takeover', '3': 'landed' }, message: 'H2 changed control.',
   } });
   render(<SwarmReturnControl {...props} />);
-  expect(await screen.findByRole('status')).toHaveTextContent(`${label} · Check H2`);
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(`${label} · Check H2`));
   expect(screen.getByText('1/3')).toBeVisible();
   fireEvent.click(screen.getByText('Aircraft details'));
   const evidence = within(screen.getByRole('list', { name: 'Aircraft return evidence' }));
@@ -238,4 +239,22 @@ test('cancel remaining addresses the operation rather than current To', async ()
   fireEvent.click(screen.getByRole('button', { name: 'Cancel remaining' }));
   await waitFor(() => expect(postGcsResource).toHaveBeenCalledWith(`${route}/return-1/cancel`, {}, expect.anything()));
   expect(await screen.findByRole('status')).toHaveTextContent('Return cancelled');
+});
+
+
+test('a known receipt stays actionable while its current job is unavailable', async () => {
+  sessionStorage.setItem(props.storageKey, JSON.stringify({
+    idempotency_key: 'known-request', plan_id: 'p1', return_id: 'known-return', target_drone_ids: ids,
+    cluster_id: '1', revision: 'r1',
+  }));
+  fetchGcsResource.mockRejectedValue(new Error('offline'));
+  render(<SwarmReturnControl {...props} primary={false} />);
+  const check = screen.getByRole('button', { name: 'Check return receipt' });
+  expect(check).toBeEnabled();
+  expect(check).toHaveClass('operator-button--primary');
+  fireEvent.click(check);
+  await waitFor(() => expect(check).toBeEnabled());
+  expect(fetchGcsResource).toHaveBeenCalledWith(route + '/known-return', expect.anything());
+  expect(postGcsResource).not.toHaveBeenCalled();
+  expect(screen.getByRole('status')).toHaveTextContent('Swarm Return unconfirmed');
 });

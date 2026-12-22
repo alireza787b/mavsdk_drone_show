@@ -1,8 +1,8 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import SwarmOperations from './SwarmOperations';
 import { fetchGcsResource, postGcsResource } from '../services/gcsApiService';
-import { submitCommandWithLifecycleFeedback } from '../utilities/commandLifecycleFeedback';
+import { submitCommandWithLifecycleFeedback, trackCommandReceipt } from '../utilities/commandLifecycleFeedback';
 let mockAirspace = {};
 jest.mock('./ui/Px4ArmingStatus', () => ({
   ...jest.requireActual('./ui/Px4ArmingStatus'),
@@ -23,19 +23,24 @@ const members=['1','2','3'].map(hw_id=>({hw_id,follow:hw_id==='1'?'0':'1',availa
 const ready=id=>({hw_id:id,status:'ready',valid_for_ms:10000,scoped_start_supported:true});
 let referenceBlocked;
 let targetUnknown;
+let runtimeNodes;
+let previewMembers;
 beforeEach(()=>{
   jest.clearAllMocks();sessionStorage.clear();mockMonitors.length=0;referenceBlocked=false;targetUnknown=false;
+  runtimeNodes = {};
+  previewMembers = members;
   submitCommandWithLifecycleFeedback.mockResolvedValue({command_id:'retry'});
   fetchGcsResource.mockImplementation((_path,options)=>{
+    if (_path === '/api/v1/commands/lookup') return Promise.resolve({ data: { command_id: 'recovered' } });
     if (_path.startsWith('/api/v1/commands/takeoff-readiness')) return Promise.resolve({data:{valid_for_ms:10000,
       targets:['1','2','3'].map(hw_id=>({hw_id,status:'ready',coordinated_takeoff_supported:true}))}});
     const targets=options?.params?.getAll?.('target_hw_ids') || ['1','2','3'];
     const references=targets.includes('1')?[]:['1'];
-    return Promise.resolve({data:{runtime_mode:'SITL',revision:'same',clusters:[{cluster_id:'1',members}],
+    return Promise.resolve({data:{runtime_mode:'SITL',revision:'same',clusters:[{cluster_id:'1',members:previewMembers}],
       start_admissions:Object.fromEntries(targets.map(id=>[id, id==='1' && mockMonitors.length
         ? {...ready(id),status:'blocked',message:'Another action is active'}
         : targetUnknown ? {...ready(id),status:'unknown',message:'Checking aircraft'} : ready(id)])),
-      reference_hw_ids:references,reference_admissions:{'1':referenceBlocked
+      runtime_nodes: runtimeNodes, reference_hw_ids:references,reference_admissions:{'1':referenceBlocked
         ? {...ready('1'),status:'blocked',message:'PX4 RTL active'}:ready('1')}}});
   });
 });
@@ -124,6 +129,7 @@ test('Swarm Return previews exact To and leaves ordinary recovery available if u
   postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'Select the complete formation.' } } });
   await mount();
   choose(['2']);
+  fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
   fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Select the complete formation.');
   expect(postGcsResource).toHaveBeenCalledWith('/api/v1/swarm/runtime/swarm-return/preview',
@@ -131,8 +137,6 @@ test('Swarm Return previews exact To and leaves ordinary recovery available if u
   expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toBeDisabled();
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close', exact: true }));
   expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toBeEnabled();
-  expect(screen.queryByRole('button', { name: 'Sequential RTL' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
   expect(screen.getByRole('button', { name: 'Sequential RTL' })).toHaveAttribute('data-targets', '2');
   fireEvent.click(screen.getByRole('button', { name: 'Immediate RTL' }));
   expect(within(screen.getByRole('dialog')).getByText('PX4 return destinations')).toBeVisible();
@@ -182,4 +186,136 @@ test('operator can explicitly accept a target readiness advisory for the exact S
       target_hw_ids: ['1', '2', '3'], accept_swarm_readiness_advisories: true,
     }) }), expect.anything(),
   ));
+});
+
+function setRejoinEvidence() {
+  const report = (phase, received_at_ms) => ({ phase, received_at_ms });
+  const now = Date.now();
+  runtimeNodes = {
+    '1': { has_session: true, command_id: 'original', stale: true, report: report('active', now - 20000) },
+    '2': { has_session: true, command_id: 'original', stale: true, review_required: true,
+      report: report('review_required', now - 20000) },
+    '3': { has_session: true, command_id: 'other', report: report('tracking', now) },
+  };
+}
+
+test('Rejoin reviews only selected followers that require it and preserves the other selections', async () => {
+  setRejoinEvidence();
+  await mount();
+  expect(screen.getByRole('button', { name: 'Drone 2' })).toHaveAccessibleDescription(expect.stringContaining('Rejoin required'));
+  expect(screen.getByRole('button', { name: 'Drone 1' })).toHaveAccessibleDescription(expect.stringContaining('Unconfirmed'));
+  choose(['3']);
+  expect(screen.queryByRole('button', { name: 'Rejoin' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Start Swarm' })).not.toBeInTheDocument();
+  const otherActions = screen.getByRole('button', { name: 'Other actions' });
+  fireEvent.click(otherActions);
+  expect(screen.getByRole('button', { name: 'Start Swarm' })).toBeVisible();
+  fireEvent.click(otherActions);
+  choose(['2', '3']);
+  fireEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Rejoin' }));
+  expect(dialog.getByText('Rejoin · Drone 2')).toBeVisible();
+  expect(dialog.getByText('Unchanged · Drone 3')).toBeVisible();
+  expect(dialog.getByText('Leader reference: H1')).toBeVisible();
+  const confirm = dialog.getByRole('button', { name: 'Confirm Rejoin' });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({
+    mission_type: 2, target_drone_ids: ['2'], smart_swarm_start: { target_hw_ids: ['2'] },
+  });
+  expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count', '2');
+});
+
+test('confirmed grounded aircraft show Start in place of Rejoin', async () => {
+  setRejoinEvidence();
+  previewMembers = members.map(member => ({ ...member, landed_state: 1, landed_state_age_ms: 0 }));
+  await mount();
+  expect(screen.queryByRole('button', { name: 'Rejoin' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Start Swarm' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Hold all' })).toBeEnabled();
+});
+
+test('Rejoin stays available through leader telemetry loss and leaves the rail when the leader lands', async () => {
+  jest.useFakeTimers();
+  try {
+    setRejoinEvidence();
+    previewMembers = members.map(member => ({ ...member, landed_state_age_ms: 0 }));
+    await mount();
+    choose(['2']);
+    expect(screen.getByRole('button', { name: 'Rejoin' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
+    previewMembers = previewMembers.map(member => ({ ...member, available: false }));
+    await act(async () => { jest.advanceTimersByTime(16000); });
+    expect(screen.getByRole('button', { name: 'Rejoin' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
+    previewMembers = previewMembers.map(member => member.hw_id === '1'
+      ? { ...member, available: true, landed_state: 1, armed: false } : member);
+    await act(async () => { jest.advanceTimersByTime(2000); });
+    expect(screen.queryByRole('button', { name: 'Rejoin' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Swarm' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Hold all' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count', '1');
+  } finally { jest.useRealTimers(); }
+});
+
+test('an unconfirmed Rejoin recovers the original receipt across remount without sending again', async () => {
+  setRejoinEvidence();
+  const instance = render(<SwarmOperations />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Rejoin' }));
+  const confirm = screen.getByRole('button', { name: 'Confirm Rejoin' });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  submitCommandWithLifecycleFeedback.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { request: {} }));
+  fireEvent.click(confirm);
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Rejoin status unconfirmed'));
+  const original = submitCommandWithLifecycleFeedback.mock.calls[0][0];
+  instance.unmount();
+  runtimeNodes = {};
+  await mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Check Rejoin command' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Check command' }));
+  await waitFor(() => expect(trackCommandReceipt).toHaveBeenCalledWith(original,
+    expect.objectContaining({ command_id: 'recovered' }), expect.anything()));
+  expect(fetchGcsResource).toHaveBeenCalledWith('/api/v1/commands/lookup', {
+    params: { idempotency_key: original.smart_swarm_start.idempotency_key },
+  });
+  expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
+});
+
+test('Rejoin reviews current readiness and checks ownership again before sending', async () => {
+  setRejoinEvidence();
+  targetUnknown = true;
+  await mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
+  const confirm = screen.getByRole('button', { name: 'Confirm Rejoin' });
+  await screen.findByText('Rejoin evidence unavailable');
+  expect(confirm).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: /Continue with unverified MDS observations/ })).not.toBeChecked();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  targetUnknown = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
+  const ready = screen.getByRole('button', { name: 'Confirm Rejoin' });
+  await waitFor(() => expect(ready).toBeEnabled());
+  runtimeNodes = { ...runtimeNodes, '2': { ...runtimeNodes['2'], command_id: 'newer' } };
+  fireEvent.click(ready);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Rejoin targets changed');
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+
+test('accepting Rejoin observation advisories never bypasses its command ownership check', async () => {
+  setRejoinEvidence();
+  targetUnknown = true;
+  await mount();
+  choose(['2']);
+  fireEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
+  const confirm = await screen.findByRole('button', { name: 'Confirm Rejoin' });
+  await screen.findByRole('checkbox', { name: /Continue with unverified MDS observations/ });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Continue with unverified MDS observations/ }));
+  expect(confirm).toBeEnabled();
+  runtimeNodes = { ...runtimeNodes, '2': { ...runtimeNodes['2'], command_id: 'newer-override' } };
+  fireEvent.click(confirm);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Rejoin targets changed');
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { FaArrowDown, FaArrowRight, FaCheck, FaLocationArrow, FaMapMarkerAlt, FaPlane } from 'react-icons/fa';
 import { ConfirmDialog } from './ui/OperatorPrimitives';
@@ -152,7 +153,7 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
 }
 
 export default function SwarmReturnControl({
-  targetIds, members, clusterId, revision, recoveryRevision, storageKey, disabled, onReviewChange, onActiveReturnChange,
+  targetIds, members, clusterId, revision, recoveryRevision, storageKey, disabled, primary = true, toolbarTarget, onReviewChange, onActiveReturnChange,
 }) {
   const [receipt, setReceipt] = useState(() => storedReceipt(storageKey));
   const receiptRef = useRef(receipt);
@@ -168,6 +169,9 @@ export default function SwarmReturnControl({
   const reviewOpen = Boolean(review);
   const unconfirmed = Boolean(receipt && !receipt.return_id);
   const active = ACTIVE.has(job?.state);
+  const awaitingReturn = Boolean(receipt?.return_id && !job);
+  const checkingReceipt = unconfirmed || awaitingReturn;
+  const showPrimary = primary || reviewOpen || checkingReceipt || busy || active;
   const currentReview = review && sameIds(review.targetIds, targetIds) && review.clusterId === clusterId
     && review.revision === revision && review.recoveryRevision === recoveryRevision;
 
@@ -176,7 +180,7 @@ export default function SwarmReturnControl({
     return () => onReviewChange(false);
   }, [onReviewChange, reviewOpen]);
   useEffect(() => {
-    onActiveReturnChange?.(active && !stale ? { storageKey, job } : null);
+    onActiveReturnChange?.(active ? { storageKey, job, stale } : null);
   }, [active, job, onActiveReturnChange, stale, storageKey]);
   useEffect(() => () => previewRequest.current?.abort(), []);
 
@@ -342,15 +346,16 @@ export default function SwarmReturnControl({
     } finally { submitLock.current = false; setBusy(null); }
   };
 
+  const trigger = <button type="button" className={`operator-button operator-button--${showPrimary ? 'primary' : 'ghost'}`}
+      disabled={Boolean(busy) || (!checkingReceipt && (disabled || !storageKey || active))}
+      onClick={checkingReceipt ? checkReceipt : openReview}>
+      <FaLocationArrow aria-hidden="true" />{checkingReceipt ? 'Check return receipt' : 'Swarm Return'}
+    </button>;
   return <>
-    <button type="button" className="operator-button operator-button--primary"
-      disabled={Boolean(busy) || (!unconfirmed && (disabled || !storageKey || active))}
-      onClick={unconfirmed ? checkReceipt : openReview}>
-      <FaLocationArrow aria-hidden="true" />{unconfirmed ? 'Check return receipt' : 'Swarm Return'}
-    </button>
+    {showPrimary ? trigger : toolbarTarget && createPortal(trigger, toolbarTarget)}
     {job && <ReturnProgress job={job} stale={active && stale} busy={busy}
       inScope={job.cluster_id === clusterId && sameIds(job.target_drone_ids, targetIds)} onCancel={cancel} />}
-    {unconfirmed && <p className="swarm-return-progress__notice" role="status">
+    {checkingReceipt && <p className="swarm-return-progress__notice" role="status">
       {busy === 'starting' ? 'Starting Swarm Return…' : busy === 'checking' ? 'Checking Swarm Return receipt…'
         : 'Swarm Return unconfirmed'} · {receipt.target_drone_ids.map(id => `H${id}`).join(', ')}
     </p>}
@@ -390,6 +395,8 @@ SwarmReturnControl.propTypes = {
   recoveryRevision: PropTypes.number.isRequired,
   storageKey: PropTypes.string,
   disabled: PropTypes.bool.isRequired,
+  primary: PropTypes.bool,
+  toolbarTarget: PropTypes.object,
   onReviewChange: PropTypes.func.isRequired,
   onActiveReturnChange: PropTypes.func,
 };

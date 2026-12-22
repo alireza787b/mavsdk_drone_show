@@ -46,11 +46,19 @@ test.each([
   ['tracking_degraded', 'Leader data delayed; slowing smoothly', 'Data delayed'],
   ['tracking_degraded', undefined, 'Data delayed'],
   ['holding', 'Waiting for fresh leader position', 'Paused'],
+  ['recovering', undefined, 'Joining'],
 ])('aircraft status distinguishes first acquisition from later loss', (phase, detail, label) => {
   const member = { hw_id: '2', follow: '1', available: true };
   expect(swarmNodeStatus(member, { phase, detail, received_at_ms: 1000 }, {
     hasSession: true, now: 1001,
   }).label).toBe(label);
+});
+
+test('a retained rejoin decision remains visible during an observation gap', () => {
+  const member = { hw_id: '2', follow: '1', available: false };
+  expect(swarmNodeStatus(member, null, { reviewRequired: true, stale: true })).toMatchObject({
+    label: 'Rejoin required', reviewRequired: true,
+  });
 });
 
 test('recovery distinguishes data restored from following without inferring movement', () => {

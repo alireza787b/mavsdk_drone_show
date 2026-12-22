@@ -49,9 +49,10 @@ test('default actions use the whole cluster and Start sends only after confirmat
   await mounted();
   expect(screen.queryByRole('combobox', { name: 'Swarm formation' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Return 1,2' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Swarm Return' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
   expect(screen.getByRole('button', { name: 'Return 1,2' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
   const dialog = screen.getByRole('dialog');
   expect(within(dialog).getByText('Drone 1 · Drone 2')).toBeInTheDocument();
@@ -83,7 +84,7 @@ test('Takeoff and the height strip follow exact To when the cluster has mixed or
   expect(screen.getByRole('button', { name: 'Takeoff' })).toBeVisible();
 });
 
-test('verified airborne aircraft keep controls stable through a short observation gap and expose heights on inspection', async () => {
+test('airborne controls survive sustained observation loss until confirmed landing', async () => {
   jest.useFakeTimers();
   try {
     const cluster = { ...preview.clusters[0], altitude_warning: { samples: [] } };
@@ -91,6 +92,8 @@ test('verified airborne aircraft keep controls stable through a short observatio
     const update = members => fetchGcsResource.mockResolvedValue({ data: { ...preview, clusters: [{ ...cluster, members }] } });
     update(airborne);
     await mounted();
+    const swarmReturn = screen.getByRole('button', { name: 'Swarm Return' });
+    expect(swarmReturn).toHaveClass('operator-button--primary');
     expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
     expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Drone 1' }));
@@ -99,6 +102,7 @@ test('verified airborne aircraft keep controls stable through a short observatio
 
     update([{ ...airborne[0], available: false }, airborne[1]]);
     await act(async () => { jest.advanceTimersByTime(2000); });
+    expect(swarmReturn).toHaveClass('operator-button--primary');
     expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
     await act(async () => { jest.advanceTimersByTime(1000); });
     expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
@@ -109,10 +113,19 @@ test('verified airborne aircraft keep controls stable through a short observatio
     fetchGcsResource.mockRejectedValue(new Error('Preview unavailable'));
     await act(async () => { jest.advanceTimersByTime(2000); });
     expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
-    await act(async () => { jest.advanceTimersByTime(3100); });
-    expect(screen.getByRole('button', { name: 'Takeoff' })).toBeVisible();
-    expect(screen.getByText('HEIGHT', { exact: true })).toBeVisible();
+    await act(async () => { jest.advanceTimersByTime(16000); });
+    expect(swarmReturn).toBeVisible();
+    expect(swarmReturn).toHaveClass('operator-button--primary');
+    expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
+    expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count', '2');
+    update(airborne.map(member => ({ ...member, landed_state: 1, armed: false })));
+    await act(async () => { jest.advanceTimersByTime(2000); });
+    expect(screen.getByRole('button', { name: 'Takeoff' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Swarm Return' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
+    expect(screen.getByRole('button', { name: 'Swarm Return' })).toHaveClass('operator-button--ghost');
+    expect(screen.getByRole('button', { name: 'Immediate RTL' })).toBeEnabled();
   } finally { jest.useRealTimers(); }
 });
 

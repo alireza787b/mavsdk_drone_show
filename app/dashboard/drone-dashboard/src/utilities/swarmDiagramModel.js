@@ -24,7 +24,9 @@ export function swarmDiagramRows(members) {
   return rows;
 }
 
-export function swarmNodeStatus(member, node, { stale = false, hasSession = false, now = Date.now() } = {}) {
+export function swarmNodeStatus(member, node, { stale = false, hasSession = false, reviewRequired = false, now = Date.now() } = {}) {
+  // The journal retains this decision independently of aircraft observation freshness.
+  if (reviewRequired) return { label: 'Rejoin required', tone: 'warning', symbol: '!', reviewRequired: true };
   // The cluster preview reports telemetry freshness, not aircraft power or
   // VPN reachability. A missing/stale sample cannot establish "Offline".
   if (!member.available) return { label: 'Telemetry delayed', tone: 'warning', symbol: '?' };
@@ -47,7 +49,7 @@ export function swarmNodeStatus(member, node, { stale = false, hasSession = fals
   }
   const phases = {
     active: ['Following', 'success', '✓'], tracking: ['Following', 'success', '✓'],
-    acquiring: ['Joining', 'info', '↗'], settling: ['Settling', 'info', '↗'],
+    acquiring: ['Joining', 'info', '↗'], recovering: ['Joining', 'info', '↗'], settling: ['Settling', 'info', '↗'],
     tracking_degraded: ['Data delayed', 'warning', '!'], holding: ['Paused', 'warning', 'Ⅱ'],
     takeover: ['Pilot control', 'info', 'Ⅱ'], stopped: ['Stopped', 'neutral', '—'],
     failed: ['Failed', 'danger', '!'],

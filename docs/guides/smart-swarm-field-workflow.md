@@ -186,7 +186,7 @@ there is no automatic inclusion or force bypass. Reference-based Start requires
 updated companion software. The same Start receipt is looked up if its result
 is uncertain; changing To does not replace that pending command.
 
-**To** controls Takeoff, Start, Swarm Return, Sequential RTL and individual **Other actions**.
+**To** controls Takeoff, Start, Rejoin, Swarm Return, Sequential RTL and individual **Other actions**.
 Deselecting an aircraft does not stop existing following or edit its role.
 **Hold all** alone recovers the entire displayed cluster, regardless of To.
 An accepted reduced Takeoff becomes the To choice for the next Start and Return;
@@ -287,19 +287,37 @@ remain authoritative. See [PX4 estimator documentation](https://docs.px4.io/main
 
 ## Automatic rejoin after leader-data loss
 
-When Smart Swarm itself requests protective Hold for stale leader data, its
-current session keeps waiting for the same leader, including after a longer
-interruption. It requires fresh own navigation, confirmed armed/airborne native
-Hold and one continuous second of fresh, advancing leader position and heading
-before bounded formation reacquisition. Intermittent/stale data resets that
-stability check. This does not change speeds, offsets or saved roles.
+By default, the follower requests protective Hold after 5 seconds without usable
+leader data. Automatic rejoin has a 15-second deadline measured from the last
+usable leader sample. Within that window, the follower needs fresh own
+navigation, confirmed armed and airborne native Hold, and a continuous second
+of fresh, advancing leader position and heading before it can rejoin. A data
+gap resets the stability check. **Data restored · Holding** means data is back
+while the follower is still holding. Changes to the node timing settings take
+effect after a grounded companion restart. Verify the running values on the node.
 
-**Hold all**, a newer local Hold/Land/Return, pilot takeover, disarm, landing or a
-changed formation cancels this automatic recovery. A stopped or cancelled
-session still needs an explicit new Start. Open the follower details to compare
-**Receiving updates** with actual **PX4 mode**. **Data restored · Holding** means
-data is back while following has not yet resumed. A mode transition alone does
-not prove tracking or physical movement.
+At the deadline, automatic recovery ends and the follower releases Smart Swarm
+control. Later leader updates alone cannot restart following. If an aircraft
+shows **Rejoin required**, include it in **To** and select **Rejoin**. The review
+names the selected aircraft that will rejoin, the already-following selections
+that stay in place, and the read-only leader references. Confirm after the
+native checks pass to start a new operation for only the named Rejoin targets.
+Your **To** selection carries forward. If receipt is unconfirmed, check the
+original Rejoin command.
+
+The action rail follows the selected aircraft. Takeoff is shown before flight;
+Swarm Return stays prominent while the selected flight is ongoing. Once the
+selected aircraft are already following, Start moves under **Other actions**.
+Rejoin is offered for interrupted followers while their leader remains in an
+ongoing flight context. Confirmed landing restores the normal Start action.
+Missing observations alone do not turn an ongoing flight into a ground setup.
+The inspector still shows current observation availability. Pending command and
+Return receipts stay accessible for checking, even if the current job is missing.
+
+**Hold all**, a newer local Hold/Land/Return, pilot takeover, disarm, landing or
+a changed formation cancels automatic recovery. Open the follower details to
+compare **Receiving updates** with **PX4 mode** and verify **Following** after
+rejoin.
 
 ## Inspect a follower’s link
 
