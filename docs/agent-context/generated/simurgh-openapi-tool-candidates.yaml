@@ -618,6 +618,14 @@ candidates:
     schema:
       title: Job Id
       type: string
+  - description: ''
+    in: query
+    name: gcs_copy
+    required: false
+    schema:
+      default: false
+      title: Gcs Copy
+      type: boolean
   promotion_contract:
     loaded_by_default_registry: false
     requires_docs: true
@@ -12299,7 +12307,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: d42dd41bb34cfb6fb1d5d613c2c39ac6c504e5e4979f0e46ad1d14fdca365a72
+  openapi_sha256: d1a68cd90392454d38cb1be735529affc7fb89661314db570b731d115caf5fb0
   title: GCS Server API
   version: '6.0'
 summary:
