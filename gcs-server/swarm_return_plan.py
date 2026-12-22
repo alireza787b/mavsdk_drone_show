@@ -289,14 +289,29 @@ def session_evidence(commands, ids, revision, members, rows):
         for hw in targets:
             report = reports.get(hw, {})
             leader = members[hw]["follow"] == "0"
+            report_revision = report.get("applied_revision") or report.get("revision")
+            # A brief station-report gap must not reject an otherwise live
+            # formation. The current command id and native Smart Swarm state
+            # are the same bounded evidence used by the command tracker; the
+            # later observation-gate still requires fresh position/attitude.
+            live_telemetry_fallback = (
+                rows.get(hw, {}).get("smart_swarm_active") is True
+                and rows.get(hw, {}).get("last_control_command_id") == command["command_id"]
+                and str(rows.get(hw, {}).get("follow_mode")) == members[hw]["follow"]
+                and rows.get(hw, {}).get("global_position_valid") is True
+                and (report_revision in (None, revision))
+            )
+            phase_ok = report.get("phase") in ({"active", "holding", "tracking_degraded"}
+                                                if leader else {"tracking", "tracking_degraded", "holding"})
             if (
                 hw in sessions
-                or report.get("phase") not in ({"active"} if leader else {"tracking"})
+                or (not phase_ok and not live_telemetry_fallback)
                 or str(report.get("follow")) != members[hw]["follow"]
-                or (report.get("applied_revision") or report.get("revision")) != revision
+                or (report_revision is not None and report_revision != revision)
                 or not 0 <= time.time() * 1000 - (report.get("received_at_ms") or 0) <= 15000
             ):
-                raise ValueError(f"H{hw} · wait for the saved formation to be tracking")
+                if not live_telemetry_fallback:
+                    raise ValueError(f"H{hw} · wait for the saved formation to be tracking")
             sessions[hw] = command["command_id"]
     for hw in ids:
         if hw not in sessions:

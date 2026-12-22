@@ -12,11 +12,50 @@ import swarm_return_service as module
 from api_routes.swarm_runtime import create_swarm_runtime_router
 from fastapi import FastAPI, HTTPException
 from pyproj import Geod
-from swarm_return_plan import clear_leg, distance_to_leg, pick_order, transfer_paths
+from swarm_return_plan import clear_leg, distance_to_leg, pick_order, session_evidence, transfer_paths
 from swarm_return_service import SwarmReturnRequest, SwarmReturnService
 
 from src.smart_swarm_contract import topology_revision
 from src.swarm_return_guard import horizontal_offset
+from src.enums import Mission
+
+
+def test_return_uses_live_formation_telemetry_when_station_ack_briefly_disappears():
+    now = int(time.time() * 1000)
+    ids = ["1", "2", "3"]
+    members = {"1": {"follow": "0"}, "2": {"follow": "1"}, "3": {"follow": "1"}}
+    rows = {
+        hw: {
+            "smart_swarm_active": True,
+            "last_control_command_id": "swarm-1",
+            "follow_mode": int(members[hw]["follow"]),
+            "global_position_valid": True,
+            "global_position_timestamp_ms": now,
+            "attitude_timestamp_ms": now,
+            "heartbeat_timestamp_ms": now,
+        }
+        for hw in ids
+    }
+    command = {
+        "command_id": "swarm-1", "target_drones": ids,
+        "mission_type": Mission.SMART_SWARM.value, "swarm_runtime": {"nodes": {}},
+    }
+    assert session_evidence([command], ids, "revision-1", members, rows) == {
+        hw: "swarm-1" for hw in ids
+    }
+
+
+def test_return_live_fallback_rejects_a_different_current_command():
+    now = int(time.time() * 1000)
+    members = {"1": {"follow": "0"}}
+    rows = {"1": {"smart_swarm_active": True, "last_control_command_id": "new-command",
+                   "follow_mode": 0, "global_position_valid": True,
+                   "global_position_timestamp_ms": now, "attitude_timestamp_ms": now,
+                   "heartbeat_timestamp_ms": now}}
+    command = {"command_id": "old-command", "target_drones": ["1"],
+               "mission_type": Mission.SMART_SWARM.value, "swarm_runtime": {"nodes": {}}}
+    with pytest.raises(ValueError, match="saved formation"):
+        session_evidence([command], ["1"], "revision-1", members, rows)
 
 
 def test_reorders_to_avoid_waiting_aircraft_and_rejects_swap():
