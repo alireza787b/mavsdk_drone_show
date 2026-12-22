@@ -300,6 +300,18 @@ aircraft with direct followers and verified, separate launch spots. The review
 shows missing launch records and known layout conflicts. Hold all and native
 recovery actions remain available.
 
+An incomplete receipt from an earlier flight stays in command history. Fresh
+native ownership identifies the current flight for Return; the old receipt
+does not become another active controller. Aircraft whose ownership is still
+unknown remain in scope. A pending newer command, pilot takeover or an ended
+session cannot be overridden by a cached active flag. Brief callback gaps can
+use the engaged Start's unchanged configuration and fresh native flight data.
+After a leader jog completes, Return waits within the normal observation deadline
+for a heartbeat following that completion, rather than interpreting the cached
+Offboard mode as a new control conflict.
+Rejection logs include the command identity, report phase and configuration
+revisions so the cause can be distinguished from delayed telemetry.
+
 The formation first confirms Hold and ends live following. For an owned
 Smart Swarm controller, the planned first Hold requests cooperative release
 through the existing supervised process channel. Scheduler checks yield while

@@ -9,7 +9,7 @@ import math
 import time
 
 from command_timeout_policy import estimate_command_tracking_timeout_ms
-from swarm_return_scope import omitted_followers
+from swarm_return_scope import observed_control_commands, omitted_followers
 from telemetry_observation_order import observation_age_ms
 
 from src.command_execution_contract import mission_is_recovery, mission_requires_launch_armability_probe
@@ -178,9 +178,9 @@ def fleet_snapshot(deps):
         return {str(k): dict(v) for k, v in deps.telemetry_data_all_drones.items()}
 
 
-def return_observations(deps, ids, commands, *, reviewed_outside=()):
+def return_observations(deps, ids, commands, *, reviewed_outside=(), rows=None):
     """Keep selected aircraft, known obstacles and active flight targets in scope."""
-    rows = fleet_snapshot(deps)
+    rows = fleet_snapshot(deps) if rows is None else rows
     required = set(ids).union(reviewed_outside)
     for command in commands:
         mission = command["mission_type"]
@@ -271,8 +271,25 @@ def require_spacing(points, clearance):
             raise ValueError(f"H{a} and H{b} · insufficient horizontal separation")
 
 
+class SessionMismatch(ValueError):
+    """Bounded ownership diagnostics without coordinates or callback secrets."""
+
+    def __init__(self, hw, reason, command, report, revision):
+        super().__init__(f"H{hw} · wait for the saved formation to be tracking")
+        self.evidence = dict(hw_id=hw, reason=reason, command_id=command['command_id'],
+            phase=report.get('phase'), report_revision=report.get('revision'),
+            applied_revision=report.get('applied_revision'), expected_revision=revision,
+            received_at_ms=report.get('received_at_ms'))
+
+
 def session_evidence(commands, ids, revision, members, rows):
+    """Called only after native flight observations have passed their age checks."""
     sessions = {}
+    leader_jogs = {hw for command in commands
+        if command['mission_type'] == Mission.PRECISION_MOVE.value
+        for hw in set(command['target_drones']).intersection(ids)
+        if members[hw]['follow'] == '0'
+        and rows[hw].get('last_control_command_id') == command['command_id']}
     for command in commands:
         targets = set(command["target_drones"]).intersection(ids)
         if not targets:
@@ -285,18 +302,34 @@ def session_evidence(commands, ids, revision, members, rows):
             continue
         if command["mission_type"] != Mission.SMART_SWARM.value:
             raise ValueError("Another flight command is active. Wait for it to finish.")
+        params = command.get('params') or {}
+        snapshot = params.get('smart_swarm') or {}
         reports = (command.get("swarm_runtime") or {}).get("nodes") or {}
         for hw in targets:
             report = reports.get(hw, {})
             leader = members[hw]["follow"] == "0"
-            if (
-                hw in sessions
-                or report.get("phase") not in ({"active"} if leader else {"tracking"})
-                or str(report.get("follow")) != members[hw]["follow"]
-                or (report.get("applied_revision") or report.get("revision")) != revision
-                or not 0 <= time.time() * 1000 - (report.get("received_at_ms") or 0) <= 15000
-            ):
-                raise ValueError(f"H{hw} · wait for the saved formation to be tracking")
+            # Match the shared runtime view: receiving a new layout is not
+            # proof it was installed; legacy reports may use the pinned Start.
+            report_revision = report.get("applied_revision") or snapshot.get("revision")
+            if hw in sessions:
+                raise SessionMismatch(hw, 'conflicting_commands', command, report, revision)
+            if rows[hw].get('last_control_command_id') != command['command_id'] and hw not in leader_jogs:
+                raise SessionMismatch(hw, 'owner_changed', command, report, revision)
+            phases = {'active', 'holding', 'tracking_degraded'} if leader else {'tracking', 'tracking_degraded', 'holding'}
+            if report and report.get('phase') not in phases:
+                raise SessionMismatch(hw, 'session_not_tracking', command, report, revision)
+            if report and (str(report.get('follow')) != members[hw]['follow']
+                           or report.get('revision') != revision or report_revision != revision):
+                raise SessionMismatch(hw, 'configuration_changed', command, report, revision)
+            if not report or not 0 <= time.time() * 1000 - (report.get('received_at_ms') or 0) <= 15000:
+                # Missing callbacks can use the engaged, pinned Start plus fresh
+                # native ownership. Never replace explicit takeover/end evidence.
+                if (params.get('_swarm_engaged') is not True
+                        or snapshot.get('revision') != revision
+                        or topology_revision(snapshot.get('assignments', [])) != revision
+                        or rows[hw].get('smart_swarm_active') is not True
+                        or str(rows[hw].get('follow_mode')) != members[hw]['follow']):
+                    raise SessionMismatch(hw, 'report_unconfirmed', command, report, revision)
             sessions[hw] = command["command_id"]
     for hw in ids:
         if hw not in sessions:
@@ -385,15 +418,31 @@ async def build_plan(deps, ids, *, reviewed_outside=()):
         m["follow"] != leader or m["offset_z"] != 0 for m in followers
     ):
         raise ValueError("Choose a level formation with one leader and a single offset frame")
-    commands = await deps.get_command_tracker().get_control_relevant_commands()
+    rows = fleet_snapshot(deps)
+    commands = await deps.get_command_tracker().get_control_relevant_commands(
+        native_owner_ids={row.get('last_control_command_id') for row in rows.values()})
+    commands = observed_control_commands(commands, rows, params)
     if omitted_followers(commands, ids):
         raise ValueError("Include active followers in To")
-    rows = return_observations(deps, ids, commands, reviewed_outside=reviewed_outside)
+    rows = return_observations(deps, ids, commands, reviewed_outside=reviewed_outside, rows=rows)
     attitude_hw = leader if followers[0]["frame"] == "body" else None
     gaps = observation_gaps(rows, params, attitude_hw=attitude_hw)
     moving_leader = any(
-        c["mission_type"] == Mission.PRECISION_MOVE.value and leader in c["target_drones"] for c in commands
+        c["mission_type"] == Mission.PRECISION_MOVE.value and c.get('phase') != 'terminal'
+        and leader in c["target_drones"] for c in commands
     )
+    completed_move = next((c for c in commands
+        if c['command_id'] == rows.get(leader, {}).get('last_control_command_id')
+        and c['mission_type'] == Mission.PRECISION_MOVE.value
+        and c.get('status') == 'completed' and c.get('completed_at')), None)
+    if completed_move and not math.isfinite(observation_age_ms(
+            rows[leader], 'heartbeat_timestamp_ms', since_ms=completed_move['completed_at'])):
+        # A completion receipt can precede the heartbeat observing its Hold.
+        remaining = params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC - max(
+            0, time.time() * 1000 - completed_move['completed_at']) / 1000
+        if remaining <= 0:
+            raise ValueError(f'H{leader} · flight data stale')
+        raise ObservationGap(leader, remaining)
     radius = params.SWARM_RETURN_PAD_RADIUS_M
     velocity = params.SWARM_RETURN_SPEED_M_S
     clearance = params.SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M

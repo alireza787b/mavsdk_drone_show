@@ -12,11 +12,55 @@ import swarm_return_service as module
 from api_routes.swarm_runtime import create_swarm_runtime_router
 from fastapi import FastAPI, HTTPException
 from pyproj import Geod
-from swarm_return_plan import clear_leg, distance_to_leg, pick_order, transfer_paths
+from swarm_return_plan import clear_leg, distance_to_leg, pick_order, session_evidence, transfer_paths
 from swarm_return_service import SwarmReturnRequest, SwarmReturnService
 
 from src.smart_swarm_contract import topology_revision
 from src.swarm_return_guard import horizontal_offset
+from src.enums import Mission
+
+
+def test_return_uses_live_formation_telemetry_when_station_ack_briefly_disappears():
+    now = int(time.time() * 1000)
+    ids = ["1", "2", "3"]
+    members = {"1": {"follow": "0"}, "2": {"follow": "1"}, "3": {"follow": "1"}}
+    rows = {
+        hw: {
+            "smart_swarm_active": True,
+            "last_control_command_id": "swarm-1",
+            "follow_mode": int(members[hw]["follow"]),
+            "global_position_valid": True,
+            "global_position_timestamp_ms": now,
+            "attitude_timestamp_ms": now,
+            "heartbeat_timestamp_ms": now,
+        }
+        for hw in ids
+    }
+    command = {
+        "command_id": "swarm-1", "target_drones": ids,
+        "mission_type": Mission.SMART_SWARM.value, "swarm_runtime": {"nodes": {}},
+        "params": {"_swarm_engaged": True, "smart_swarm": {"assignments": [
+            {"hw_id": hw, "follow": members[hw]['follow']} for hw in ids
+        ]}},
+    }
+    revision = topology_revision(command['params']['smart_swarm']['assignments'])
+    command['params']['smart_swarm']['revision'] = revision
+    assert session_evidence([command], ids, revision, members, rows) == {
+        hw: "swarm-1" for hw in ids
+    }
+
+
+def test_return_live_fallback_rejects_a_different_current_command():
+    now = int(time.time() * 1000)
+    members = {"1": {"follow": "0"}}
+    rows = {"1": {"smart_swarm_active": True, "last_control_command_id": "new-command",
+                   "follow_mode": 0, "global_position_valid": True,
+                   "global_position_timestamp_ms": now, "attitude_timestamp_ms": now,
+                   "heartbeat_timestamp_ms": now}}
+    command = {"command_id": "old-command", "target_drones": ["1"],
+               "mission_type": Mission.SMART_SWARM.value, "swarm_runtime": {"nodes": {}}}
+    with pytest.raises(ValueError, match="saved formation"):
+        session_evidence([command], ["1"], "revision-1", members, rows)
 
 
 def test_reorders_to_avoid_waiting_aircraft_and_rejects_swap():
@@ -260,6 +304,7 @@ async def pair_with_unused_slots(tmp_path, monkeypatch):
     active = service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]
     for report in active["swarm_runtime"]["nodes"].values():
         report["revision"] = topology_revision(assignments)
+        report["applied_revision"] = topology_revision(assignments)
     roster = [*ids, "3", "4", "5"]
     service.deps.load_config = lambda: [dict(hw_id=hw) for hw in roster]
     rows.update({hw: unused_slot() for hw in roster[2:]})
@@ -317,7 +362,7 @@ async def test_relevant_outside_aircraft_still_block_preview(pair_with_unused_sl
         rows["3"] = parked_aircraft(rows, near=outside == "parked", moving=outside == "moving")
     elif outside == "active":
         active = service.deps.get_command_tracker().get_control_relevant_commands.return_value
-        active.append(dict(mission_type=10, target_drones=["3"]))
+        active.append(dict(command_id="outside-takeoff", mission_type=10, target_drones=["3"]))
     elif outside == "armed_history":
         rows["3"]["is_armed"] = True
     else:
@@ -388,7 +433,7 @@ async def test_execution_rechecks_outside_aircraft(pair_with_unused_slots, monke
                 rows["3"] = parked_aircraft(rows)
             elif change == "new_takeoff":
                 active = deps.get_command_tracker().get_control_relevant_commands.return_value
-                active.append(dict(mission_type=10, target_drones=["3"]))
+                active.append(dict(command_id="outside-takeoff", mission_type=10, target_drones=["3"]))
             else:
                 rows["3"]["position_lat"] += 0.001
         return result
@@ -818,6 +863,7 @@ def rotated_pair(service):
         rows[hw].update(position_lat=lat, position_long=lon, yaw=116.52286331587744)
         rows[hw]["launch_reference"].update(latitude=pad_lat, longitude=pad_lon)
         active["swarm_runtime"]["nodes"][hw]["revision"] = topology_revision(assignments)
+        active["swarm_runtime"]["nodes"][hw]["applied_revision"] = topology_revision(assignments)
     return ids
 
 
@@ -1167,6 +1213,7 @@ async def test_only_body_leader_needs_attitude(tmp_path, monkeypatch, frame):
     reports = service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]["swarm_runtime"]["nodes"]
     for report in reports.values():
         report["revision"] = topology_revision(assignments)
+        report["applied_revision"] = topology_revision(assignments)
     for hw, row in rows.items():
         if hw != "1" or frame == "ned":
             row.pop("attitude_timestamp_ms")
