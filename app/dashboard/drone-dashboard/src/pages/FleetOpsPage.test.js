@@ -173,7 +173,7 @@ test('aircraft address management is inspect-only and preserves the explicit syn
   click('Inspect aircraft 2');
   btn('Manage addresses').focus();
   click('Manage addresses');
-  expect(await screen.findByText('Backup off')).toBeVisible();
+  expect(screen.queryByText('Backup off')).not.toBeInTheDocument();
   expect(screen.getByRole('dialog', { name: 'Aircraft H22 connection' })).toBeVisible();
   click('Cancel');
   expect(btn('Manage addresses')).toHaveFocus();
