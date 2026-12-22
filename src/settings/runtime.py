@@ -76,6 +76,15 @@ def reset_preloaded_local_env_state() -> None:
     _LOCAL_ENV_INJECTED_VALUES = {}
 
 
+def local_env_exec_environment() -> dict[str, str]:
+    """Reload file-owned values after exec without losing explicit process overrides."""
+    env = dict(os.environ)
+    for key, value in _LOCAL_ENV_INJECTED_VALUES.items():
+        if env.get(key) == value:
+            env.pop(key)
+    return env
+
+
 @dataclass(frozen=True)
 class RuntimeModeInfo:
     """Resolved runtime mode and its provenance."""

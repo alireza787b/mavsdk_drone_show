@@ -2066,6 +2066,31 @@
       "owner": "platform"
     },
     {
+      "name": "MDS_PYTHON_BIN",
+      "title": "Installed Python interpreter",
+      "scope": "bootstrap",
+      "domain": "system",
+      "source_of_truth": "installed service environment",
+      "value_type": "path",
+      "default": "",
+      "secret": false,
+      "editable": false,
+      "ui_visibility": "diagnostic",
+      "restart_required": "manual",
+      "apply_action": "manual",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/guides/runtime-config-sources.md",
+      "consumers": [
+        "tools/update_repo_ssh.sh",
+        "tools/run_gcs_dashboard_service.sh"
+      ],
+      "notes": "Installation-owned interpreter override shared by station and companion maintenance. It is not a portable aircraft preference.",
+      "owner": "platform"
+    },
+    {
       "name": "MDS_AUTH_ENABLED",
       "title": "Dashboard login enabled",
       "scope": "gcs",

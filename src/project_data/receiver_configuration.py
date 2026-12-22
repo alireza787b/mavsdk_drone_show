@@ -73,6 +73,8 @@ class ReceiverConfigurationStore:
             effective = {"schema_version": value.schema_version, "data": value.payload}
             if value.endpoint_policies:
                 effective['endpoint_policies'] = [policy.model_dump() for policy in value.endpoint_policies]
+            if value.node_settings is not None:
+                effective['node_settings'] = value.node_settings.model_dump()
             if effective_configuration_digest(effective) != pin:
                 raise ValueError("Receiver projection differs from its pinned effective configuration")
             self._receiver_row(target, effective)
@@ -95,7 +97,8 @@ class ReceiverConfigurationStore:
             incarnation=str(uuid5(NAMESPACE_URL, "mds-enrollment:" + target.candidate_id)),
             revision=assignment["generation"], payload=configuration["data"],
             schema_version=configuration["schema_version"], source_catalog_digest=record["digest"],
-            mission_assets=mission_assets, endpoint_policies=configuration.get('endpoint_policies'))
+            mission_assets=mission_assets, endpoint_policies=configuration.get('endpoint_policies'),
+            node_settings=configuration.get('node_settings'))
 
     @staticmethod
     def _receiver_row(target, configuration):
@@ -114,7 +117,7 @@ class ReceiverConfigurationStore:
 
     def _validate_effective_configuration(self, configuration):
         if (not isinstance(configuration, dict) or not {"schema_version", "data"} <= configuration.keys()
-                or configuration.keys() - {"schema_version", "data", "endpoint_policies"}):
+                or configuration.keys() - {"schema_version", "data", "endpoint_policies", "node_settings"}):
             raise ValueError("Effective configuration requires schema_version and data")
         version = configuration["schema_version"]
         data = self.service.validate_resource_payload("fleet-plan", configuration["data"], version)
@@ -122,6 +125,12 @@ class ReceiverConfigurationStore:
         policies = canonical_endpoint_policies(configuration.get('endpoint_policies'), data['fleet'])
         if policies:
             result['endpoint_policies'] = policies
+        if 'node_settings' in configuration:
+            from .settings_preset import PortableSettingsProfile
+            profile = PortableSettingsProfile.model_validate(configuration['node_settings'])
+            if profile.scope != 'node':
+                raise ValueError('Receiver settings require node scope')
+            result['node_settings'] = profile.model_dump()
         return result
 
     @contextmanager

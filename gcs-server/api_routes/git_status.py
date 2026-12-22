@@ -340,7 +340,9 @@ def _git_row_status(raw_data: dict[str, Any], gcs_status: dict[str, Any] | None,
             return GitStatus.DIRTY, False
         if raw_status != "clean":
             return GitStatus.UNKNOWN, False
-        return GitStatus.SYNCED, approval.matches_running_report(raw_data)
+        matches = approval.matches_running_report(raw_data)
+        # Managed alignment follows the approved target, not upstream ancestry.
+        return (GitStatus.SYNCED if matches else GitStatus.BEHIND), matches
     ahead = tracking_count(raw_data, "commits_ahead")
     behind = tracking_count(raw_data, "commits_behind")
     commit = raw_data.get("commit")

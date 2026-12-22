@@ -1210,6 +1210,13 @@ class DroneAPIServer:
             if (admission.fenced or stop_event.is_set() or admission.active or self.native_helper_spawn_attempted
                     or not admission.matches_candidate_locked(self.drone_config, candidate)):
                 return False
+            from src.project_data.companion_software_sync import SoftwareCandidate, automatic_policy, grounded_for_update
+            if isinstance(candidate, SoftwareCandidate):
+                # Raw FC evidence prevents a manually flown aircraft with an idle
+                # MDS scheduler from becoming a software maintenance candidate.
+                now = time.time_ns() // 1_000_000
+                if not automatic_policy() or not grounded_for_update(self.drone_config, now):
+                    return False
             self._launch_preparation_store.invalidate()
             admission.fenced = True
             return True

@@ -20,9 +20,7 @@ import {
   ConfirmDialog,
   DocsLink,
   EmptyState,
-  OperatorCard,
   OperatorNotice,
-  StatusBadge,
 } from '../components/ui';
 import {
   applyGcsEnvResponse,
@@ -30,13 +28,11 @@ import {
   getFleetNodeEnvResponse,
   getGcsEnvResponse,
   getUnifiedGitStatusResponse,
-  planFleetEnvResponse,
   patchFleetNodeEnvResponse,
   updateGcsEnvResponse,
 } from '../services/gcsApiService';
 import SettingsComparison from '../components/settings/SettingsComparison';
 import ProjectSettingsPreset from '../components/settings/ProjectSettingsPreset';
-import ReceiverSettingsPreset from '../components/settings/ReceiverSettingsPreset';
 import { listFleetCandidates } from '../services/fleetEnrollmentApiService';
 import SettingsReview, { RunningSetting } from '../components/settings/SettingsReview';
 import SettingField from '../components/settings/SettingField';
@@ -66,33 +62,16 @@ function valueTone(entry) {
   return 'neutral';
 }
 
-function matchesReceiver(receiver, snapshot) {
-  return typeof snapshot?.revision === 'string' && !!snapshot.revision &&
-    String(snapshot.hw_id) === String(receiver.hw_id) &&
-    snapshot.node_uuid === receiver.node_uuid &&
-    snapshot.summary?.runtime_mode === receiver.runtime_mode;
-}
-
-function presetReview(target, updates, reviewedEntries) {
-  return {
-    label: target.aircraftLabel, receiver: target.stagedPreset.receiver, revision: target.stagedPreset.revision,
-    choices: Object.entries(updates).map(([name, proposed]) => ({
-      name, proposed, entry: reviewedEntries.find(row => row.name === name),
-    })),
-  };
-}
-
-function presetValues(receipt, snapshot) {
-  const verified = matchesReceiver(receipt.receiver, snapshot) && Array.isArray(snapshot.values);
-  return receipt.choices.map(choice => {
-    const entry = verified && snapshot.values.find(row => row.name === choice.name && !row.secret);
-    return {
-      ...choice,
-      saved: entry && entry.value_present === true ? entry.value : null,
-      absent: entry && entry.value_present === false,
-      running: entry?.effective_value ?? null,
-    };
-  });
+function SettingsDiagnostics({ snapshot, warningTitle }) {
+  const warnings = (snapshot?.warnings || []).filter(warning => !/unregistered keys/i.test(warning));
+  const unknown = snapshot?.unknown_keys || [];
+  return <>
+    {warnings.length > 0 && <OperatorNotice tone="warning" title={warningTitle} icon={<FaExclamationTriangle />}>{warnings.join(' ')}</OperatorNotice>}
+    {unknown.length > 0 && <details className="environments-page__diagnostics">
+      <summary><FaInfoCircle aria-hidden="true" /> Unregistered keys ({unknown.length})</summary>
+      <ul>{unknown.map(key => <li key={key}><code>{key}</code></li>)}</ul>
+    </details>}
+  </>;
 }
 
 function normalizeError(error, fallback) {
@@ -152,6 +131,7 @@ function buildInitialDraft(entry) {
   if (entry.value_present && entry.value !== null && entry.value !== undefined) {
     return String(entry.value);
   }
+  if (entry.inherited_value != null) return String(entry.inherited_value);
   if (entry.default !== null && entry.default !== undefined) {
     return String(entry.default);
   }
@@ -165,13 +145,14 @@ function buildEnvEntryDocPath(entry) {
 
 function savedSetting(entry) {
   if (entry.secret) return displayValue(entry);
+  if (!entry.value_present && entry.inherited_value != null) return `Project: ${settingValue(entry.inherited_value, entry)}`;
   return entry.value_present ? settingValue(entry.value, entry) : 'Absent from file';
 }
 
 function SettingRow({ entry, targetScope, busy, readOnly = false, onOpen }) {
   const canEdit = !readOnly && entry.editable && !entry.secret && !entry.deprecated;
   const savedValue = savedSetting(entry);
-  const showEmpty = !entry.value_present && !entry.secret;
+  const showEmpty = !entry.value_present && entry.inherited_value == null && !entry.secret;
   return (
     <button
       type="button"
@@ -282,130 +263,6 @@ function EnvEntryDialog({ entry, configPath, readOnly, busy, onSave, onClose }) 
   );
 }
 
-function buildNodePlanDraft(entry) {
-  if (!entry) {
-    return '';
-  }
-  if (entry.default !== null && entry.default !== undefined && entry.default !== '') {
-    return String(entry.default);
-  }
-  if (entry.value_type === 'boolean') {
-    return 'true';
-  }
-  return '';
-}
-
-function NodeEnvPlanner({
-  entries,
-  rows,
-  query,
-  busy,
-  setBusy,
-  setNotice,
-}) {
-  const [keyName, setKeyName] = useState('');
-  const [draft, setDraft] = useState('');
-  const [targetMode, setTargetMode] = useState('all');
-  const [plan, setPlan] = useState(null);
-
-  const selectedEntry = useMemo(
-    () => entries.find((entry) => entry.name === keyName) || entries[0] || null,
-    [entries, keyName],
-  );
-
-  useEffect(() => {
-    if (!selectedEntry) {
-      setKeyName('');
-      setDraft('');
-      return;
-    }
-    if (keyName !== selectedEntry.name) {
-      setKeyName(selectedEntry.name);
-    }
-    setDraft(buildNodePlanDraft(selectedEntry));
-  }, [keyName, selectedEntry]);
-
-  if (!entries.length) {
-    return null;
-  }
-
-  const targetRows = targetMode === 'visible' ? rows : [];
-  const targetHwIds = targetRows
-    .map((row) => row.hw_id)
-    .filter((value) => value !== undefined && value !== null && String(value).trim());
-  const targetLabel = targetMode === 'visible'
-    ? `${targetHwIds.length} visible/reporting node(s)`
-    : 'all configured/reporting nodes';
-
-  const runPlan = async () => {
-    if (!selectedEntry) {
-      return;
-    }
-    setBusy(true);
-    setPlan(null);
-    try {
-      const payload = {
-        updates: { [selectedEntry.name]: draft },
-        target_hw_ids: targetMode === 'visible' ? targetHwIds : [],
-      };
-      const response = await planFleetEnvResponse(payload);
-      const data = response?.data || {};
-      setPlan(data);
-      setNotice({
-        tone: data.blocked_count ? 'warning' : 'info',
-        title: 'Fleet env dry-run complete',
-        detail: `${data.target_count || 0} target(s), ${data.blocked_count || 0} blocked. Mutation is intentionally disabled in this release.`,
-      });
-    } catch (error) {
-      setNotice({ tone: 'danger', title: 'Fleet env plan failed', detail: normalizeError(error, 'Could not validate fleet-node env plan.') });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <OperatorCard compact className="environments-page__node-planner" tone="info">
-      <div className="environments-page__node-planner-main">
-        <span><FaLayerGroup aria-hidden="true" /> Batch planner</span>
-        <strong>Validate only</strong>
-        <p>Preview one node-side env override across selected drones. Writes stay blocked until identity-safe fleet mutation is enabled.</p>
-      </div>
-      <div className="environments-page__node-planner-controls">
-        <label>
-          <span>Variable</span>
-          <select value={selectedEntry?.name || ''} onChange={(event) => setKeyName(event.target.value)}>
-            {entries.map((entry) => (
-              <option key={entry.name} value={entry.name}>{entry.title} ({entry.name})</option>
-            ))}
-          </select>
-        </label>
-        <SettingField entry={selectedEntry} label="Value" value={draft} onChange={setDraft} disabled={busy} />
-        <label>
-          <span>Targets</span>
-          <select value={targetMode} onChange={(event) => setTargetMode(event.target.value)}>
-            <option value="all">All reported</option>
-            <option value="visible">Visible filter</option>
-          </select>
-        </label>
-        <button type="button" className="operator-button operator-button--primary" onClick={runPlan} disabled={busy || (targetMode === 'visible' && !targetHwIds.length)}>
-          Plan
-        </button>
-      </div>
-      <small>
-        Target: {targetLabel}{query ? ` · filter "${query}"` : ''}
-      </small>
-      {plan ? (
-        <div className="environments-page__node-plan-result">
-          <StatusBadge tone={plan.blocked_count ? 'warning' : 'success'}>
-            {plan.target_count} target(s)
-          </StatusBadge>
-          <StatusBadge tone="muted">{plan.mutation_policy}</StatusBadge>
-        </div>
-      ) : null}
-    </OperatorCard>
-  );
-}
-
 export default function EnvironmentsPage() {
   const importInputRef = useRef(null);
   const nodeImportInputRef = useRef(null);
@@ -413,7 +270,6 @@ export default function EnvironmentsPage() {
   const [gcsEnv, setGcsEnv] = useState(null);
   const [fleetStatus, setFleetStatus] = useState(null);
   const [acceptedReceivers, setAcceptedReceivers] = useState([]);
-  const [presetReceipt, setPresetReceipt] = useState(null);
   const [selectedNodeKey, setSelectedNodeKey] = useState('');
   const [selectedNodeEnv, setSelectedNodeEnv] = useState(null);
   const [nodeEnvLoading, setNodeEnvLoading] = useState(false);
@@ -422,13 +278,11 @@ export default function EnvironmentsPage() {
   const [scope, setScope] = useState('gcs');
   const { response: fleetConfig } = useObservationResource(scope === 'nodes' ? 'config' : null);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [nodeWorkflow, setNodeWorkflow] = useState('single');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [editingEntry, setEditingEntry] = useState(null);
   const [review, setReview] = useState(null);
   const targetEpoch = useRef(0);
   const nodeRead = useRef(0);
-  const reviewedReceiver = useRef(null);
   const initiallySelectedNode = useRef(false);
   const [notice, setNotice] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -437,9 +291,7 @@ export default function EnvironmentsPage() {
   const resetTarget = useCallback(() => {
     targetEpoch.current += 1;
     nodeRead.current += 1;
-    reviewedReceiver.current = null;
     setReview(null);
-    setPresetReceipt(null);
     setEditingEntry(null);
     setNodeEnvLoading(false);
     setSelectedNodeEnv(null);
@@ -492,7 +344,7 @@ export default function EnvironmentsPage() {
   }, [refresh]);
 
   useEffect(() => {
-    if (scope !== 'nodes' || nodeWorkflow !== 'single') return;
+    if (scope !== 'nodes') return;
     let current = true;
     listFleetCandidates({ includeInactive: true }).then(response => {
       if (!current) return;
@@ -500,7 +352,7 @@ export default function EnvironmentsPage() {
         row.registration_state === 'accepted' && row.node_uuid && row.hw_id != null));
     }).catch(() => { if (current) setAcceptedReceivers([]); });
     return () => { current = false; };
-  }, [scope, nodeWorkflow]);
+  }, [scope]);
 
   const loadNodeEnv = useCallback(async (hwId, { preserveNotice = false } = {}) => {
     const request = ++nodeRead.current;
@@ -512,9 +364,6 @@ export default function EnvironmentsPage() {
       });
       if (request !== nodeRead.current) return;
       if (String(response?.data?.hw_id) !== hwId) throw new Error('The reply belongs to a different aircraft.');
-      if (reviewedReceiver.current && !matchesReceiver(reviewedReceiver.current, response.data)) {
-        throw new Error('The enrolled receiver could not be verified.');
-      }
       setSelectedNodeEnv(response.data);
       if (!preserveNotice) {
         setNotice(null);
@@ -559,42 +408,11 @@ export default function EnvironmentsPage() {
   const domains = useMemo(() => {
     return Object.entries(groupSettings(values)).sort(([first], [second]) => first.localeCompare(second));
   }, [values]);
-  const nodeEditableEntries = useMemo(() => {
-    const registryEntries = Array.isArray(registry?.entries) ? registry.entries : [];
-    return registryEntries
-      .filter((entry) => entry.scope === 'node' && entry.editable && !entry.secret && !entry.deprecated)
-      .sort((left, right) => {
-        const domainCompare = String(left.domain || '').localeCompare(String(right.domain || ''));
-        return domainCompare || String(left.title || left.name).localeCompare(String(right.title || right.name));
-      });
-  }, [registry]);
-
   const filteredValues = useMemo(() => filterSettings(values, query, showAdvanced, domain),
     [values, query, showAdvanced, domain]);
 
-  const filteredNodeRows = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    if (!normalizedQuery) {
-      return nodeRows;
-    }
-    const matches = nodeRows.filter((row) => [
-      row.label,
-      row.pos_id,
-      row.hw_id,
-      row.ip,
-      row.env_runtime?.runtime_mode,
-      row.env_runtime?.runtime_mode_source,
-      row.env_runtime?.registry_hash,
-      row.env_runtime?.local_env_path,
-      row.env_runtime?.node_identity_path,
-      ...(row.env_runtime?.unknown_keys || []),
-      ...(row.env_runtime?.deprecated_keys || []),
-    ].join(' ').toLowerCase().includes(normalizedQuery));
-    return matches.length ? matches : nodeRows;
-  }, [nodeRows, query]);
-
   useEffect(() => {
-    if (scope !== 'nodes' || nodeWorkflow !== 'single') return;
+    if (scope !== 'nodes') return;
     const available = nodeRows.map((row) => row.hw_id);
     if (selectedNodeKey && !available.includes(selectedNodeKey)) {
       selectNode('');
@@ -602,15 +420,15 @@ export default function EnvironmentsPage() {
       initiallySelectedNode.current = true;
       selectNode(available[0]);
     }
-  }, [nodeRows, nodeWorkflow, scope, selectNode, selectedNodeKey]);
+  }, [nodeRows, scope, selectNode, selectedNodeKey]);
 
   const selectedNode = nodeRows.find((row) => row.hw_id === selectedNodeKey);
   useEffect(() => {
-    if (scope === 'nodes' && nodeWorkflow === 'single' && selectedNodeKey) {
+    if (scope === 'nodes' && selectedNodeKey) {
       loadNodeEnv(selectedNodeKey);
     }
     return () => { nodeRead.current += 1; };
-  }, [loadNodeEnv, nodeWorkflow, scope, selectedNodeKey]);
+  }, [loadNodeEnv, scope, selectedNodeKey]);
 
   useEffect(() => () => { targetEpoch.current += 1; }, []);
 
@@ -619,9 +437,6 @@ export default function EnvironmentsPage() {
   const selectedNodeValues = useMemo(() => (
     String(selectedNodeEnv?.hw_id) === selectedNodeKey && Array.isArray(selectedNodeEnv?.values) ? selectedNodeEnv.values : []
   ), [selectedNodeEnv, selectedNodeKey]);
-  const readbackRows = useMemo(() => presetReceipt && !nodeEnvLoading
-    ? presetValues(presetReceipt, selectedNodeEnv) : null, [presetReceipt, selectedNodeEnv, nodeEnvLoading]);
-
   const verifiedNode = Boolean(selectedNode && String(selectedNodeEnv?.hw_id) === selectedNodeKey &&
     typeof selectedNodeEnv?.revision === 'string' && selectedNodeEnv.revision.length);
 
@@ -647,20 +462,8 @@ export default function EnvironmentsPage() {
 
   const checkUnconfirmedSave = async (target, updates) => {
     setReview(null);
-    if (target.stagedPreset) setPresetReceipt(null);
     const snapshot = await reloadTarget(target);
     if (target.epoch !== targetEpoch.current || snapshot === undefined) return;
-    if (target.stagedPreset) {
-      const receipt = presetReview(target, updates, target.changes.map(row => row.entry));
-      const rows = presetValues(receipt, snapshot);
-      setPresetReceipt(receipt);
-      const comparable = rows.every(row => row.saved != null || row.absent);
-      const matches = rows.every(row => row.saved != null && normalizeSettingValue(row.entry, row.saved) === normalizeSettingValue(row.entry, row.proposed));
-      const detail = !comparable ? 'Current saved values could not be verified.'
-        : matches ? 'Saved values match the review.' : 'Saved values differ from the review.';
-      setNotice({ tone: 'warning', title: 'Save unconfirmed', detail });
-      return;
-    }
     const rows = new Map((Array.isArray(snapshot?.values) ? snapshot.values : []).map((row) => [row.name, row]));
     const comparable = typeof snapshot?.revision === 'string' && snapshot.revision.trim() &&
       snapshot.config_path === target.path && Object.keys(updates).every((name) => {
@@ -685,9 +488,8 @@ export default function EnvironmentsPage() {
     if (target.epoch !== targetEpoch.current) return;
     setEditingEntry(null);
     setReview(null);
-    setPresetReceipt(null);
     if (error?.response?.status === 409) {
-      setNotice({ tone: 'warning', title: target.stagedPreset ? 'Project preset or receiver settings changed' : target.nodeKey ? `Settings changed for ${target.aircraftLabel}` : 'Ground station settings changed', detail: 'Review the latest saved values before saving again.' });
+      setNotice({ tone: 'warning', title: target.nodeKey ? `Settings changed for ${target.aircraftLabel}` : 'Ground station settings changed', detail: 'Review the latest saved values before saving again.' });
       await reloadTarget(target);
     } else {
       setNotice({ tone: 'danger', title: target.aircraftLabel ? `${title} for ${target.aircraftLabel}` : title, detail: normalizeError(error, 'Could not verify the settings.') });
@@ -695,17 +497,16 @@ export default function EnvironmentsPage() {
   };
 
   const updateSettings = (target, updates, dryRun = false) => {
-    const payload = { updates, expected_revision: target.revision, ...(dryRun && { dry_run: true }),
-      ...(target.stagedPreset && { staged_preset: target.stagedPreset }) };
+    const payload = { updates, expected_revision: target.revision, ...(dryRun && { dry_run: true }) };
     return target.nodeKey
       ? patchFleetNodeEnvResponse(target.nodeKey, { ...payload, expected_hw_id: target.nodeKey })
       : updateGcsEnvResponse(payload);
   };
 
-  const reviewUpdates = async (updates, target, latestNode = null) => {
+  const reviewUpdates = async (updates, target) => {
     if (target.epoch !== targetEpoch.current) return;
-    if (!target.revision || (target.nodeKey && !latestNode && !verifiedNode)) throw new Error('Reload settings from a target that supports change review.');
-    const entries = new Map((target.nodeKey ? (latestNode?.values || selectedNodeValues) : values).map((entry) => [entry.name, entry]));
+    if (!target.revision || (target.nodeKey && !verifiedNode)) throw new Error('Reload settings from a target that supports change review.');
+    const entries = new Map((target.nodeKey ? selectedNodeValues : values).map((entry) => [entry.name, entry]));
     for (const name of Object.keys(updates)) {
       const entry = entries.get(name);
       if (!entry?.editable || entry.secret || entry.deprecated || (target.nodeKey && NODE_IDENTITY_KEYS.has(name))) {
@@ -722,9 +523,7 @@ export default function EnvironmentsPage() {
     if (target.epoch !== targetEpoch.current) return;
     const data = response?.data;
     if (data?.dry_run !== true || data.revision !== target.revision || !Array.isArray(data.changes) ||
-        (target.nodeKey && String(data.hw_id) !== target.nodeKey) ||
-        (target.stagedPreset && (data.node_uuid !== target.stagedPreset.receiver.node_uuid ||
-          data.runtime_mode !== target.stagedPreset.receiver.runtime_mode))) {
+        (target.nodeKey && String(data.hw_id) !== target.nodeKey)) {
       throw new Error('The target returned an incomplete review. Reload settings and try again.');
     }
     const changes = data.changes.map((change) => {
@@ -734,15 +533,9 @@ export default function EnvironmentsPage() {
           (change.before_present ? typeof change.before !== 'string' : change.before !== null)) {
         throw new Error('The review contains an unrecognized change. Reload settings and try again.');
       }
-      if (target.stagedPreset && normalizeSettingValue(entry, change.after) !== normalizeSettingValue(entry, updates[change.name])) {
-        throw new Error('The review differs from the staged preference.');
-      }
       return { ...change, entry };
     });
     setEditingEntry(null);
-    if (target.stagedPreset) {
-      setPresetReceipt({ ...presetReview(target, updates, [...entries.values()]), compared: true });
-    }
     if (changes.length) {
       setReview({ ...target, changes, path: data.config_path || target.path, warnings: data.warnings });
       setNotice(null);
@@ -752,29 +545,6 @@ export default function EnvironmentsPage() {
         : target.projectPreferenceKeys?.length ? 'Import the same file in Project preset → Ground station preferences.'
         : target.retiredKeys?.length ? 'Current settings already match. Retired entries were skipped.'
           : 'The proposed values already match the saved settings.' });
-    }
-  };
-
-  const comparePreset = async (updates, stagedPreset, signal) => {
-    const target = { ...getTarget('node'), stagedPreset };
-    if (target.epoch !== targetEpoch.current || signal.aborted || busy || review || editingEntry) return false;
-    setBusy(true);
-    setPresetReceipt(null);
-    try {
-      reviewedReceiver.current = stagedPreset.receiver;
-      const latest = await loadNodeEnv(target.nodeKey);
-      if (signal.aborted || target.epoch !== targetEpoch.current) return;
-      if (!matchesReceiver(stagedPreset.receiver, latest) || !Array.isArray(latest.values)) {
-        setNotice({ tone: 'warning', title: 'Receiver not verified', detail: 'Connect the enrolled receiver and review again.' });
-        return;
-      }
-      const proposal = { ...target, revision: latest.revision, path: latest.config_path };
-      await reviewUpdates(updates, proposal, latest);
-    } catch (error) {
-      if (signal.aborted) return;
-      await handleReviewError(error, 'Preset review failed', target);
-    } finally {
-      if (target.epoch === targetEpoch.current && !signal.aborted) setBusy(false);
     }
   };
 
@@ -797,24 +567,12 @@ export default function EnvironmentsPage() {
       if (review.epoch !== targetEpoch.current) return;
       const data = response?.data;
       if (review.nodeKey && (data?.success !== true || data.dry_run !== false ||
-          String(data.hw_id) !== review.nodeKey || !data.revision ||
-          (review.stagedPreset && (data.node_uuid !== review.stagedPreset.receiver.node_uuid ||
-            data.runtime_mode !== review.stagedPreset.receiver.runtime_mode)))) {
+          String(data.hw_id) !== review.nodeKey || !data.revision)) {
         throw new Error('Save could not be confirmed. Reload the selected aircraft settings.');
       }
       setReview(null);
-      if (!review.stagedPreset) reportSaved(data, review.aircraftLabel);
-      else setPresetReceipt(null);
-      const latest = await reloadTarget(review);
-      if (review.epoch !== targetEpoch.current) return;
-      if (review.stagedPreset) {
-        const receipt = presetReview(review, updates, review.changes.map(row => row.entry));
-        const rows = presetValues(receipt, latest);
-        const matches = rows.every(row => row.saved != null && normalizeSettingValue(row.entry, row.saved) === normalizeSettingValue(row.entry, row.proposed));
-        setPresetReceipt(receipt);
-        setNotice(matches ? { tone: 'success', title: `Settings saved for ${review.aircraftLabel}` }
-          : { tone: 'warning', title: 'Saved receipt; current values not confirmed', detail: 'Check the receiver before saving again.' });
-      }
+      reportSaved(data, review.aircraftLabel);
+      await reloadTarget(review);
     } catch (error) {
       if (review.epoch !== targetEpoch.current) return;
       const status = error?.response?.status;
@@ -843,7 +601,6 @@ export default function EnvironmentsPage() {
 
   const openEntryEditor = (targetScope, entry) => {
     if (busy || loading || review) return;
-    setPresetReceipt(null);
     const readOnly = targetScope === 'node' && (!verifiedNode || NODE_IDENTITY_KEYS.has(entry.name));
     setEditingEntry({ target: getTarget(targetScope), entry, readOnly });
   };
@@ -891,7 +648,7 @@ export default function EnvironmentsPage() {
   const handleImportFile = (event, targetScope) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file || busy || loading || (targetScope === 'node' && (!verifiedNode || nodeWorkflow !== 'single'))) return;
+    if (!file || busy || loading || (targetScope === 'node' && (!verifiedNode))) return;
 
     const target = { ...getTarget(targetScope), stationProfile: targetScope === 'gcs' };
     setBusy(true);
@@ -949,11 +706,7 @@ export default function EnvironmentsPage() {
     resetTarget();
     setScope(next);
   };
-  const switchWorkflow = (next) => {
-    if (nodeWorkflow === next) return;
-    resetTarget();
-    setNodeWorkflow(next);
-  };
+
 
   return (
     <main className="operator-page-shell operator-console environments-page">
@@ -973,7 +726,7 @@ export default function EnvironmentsPage() {
         {scope !== 'project' && <div className="environments-page__actions" role="group" aria-label="Settings actions">
           <ActionIconButton icon={<FaSyncAlt />} label="Refresh environments" title="Refresh settings" onClick={() => {
             refresh();
-            if (scope === 'nodes' && nodeWorkflow === 'single' && selectedNodeKey) loadNodeEnv(selectedNodeKey);
+            if (scope === 'nodes' && selectedNodeKey) loadNodeEnv(selectedNodeKey);
           }} disabled={busy || loading || nodeEnvLoading} />
           {scope === 'gcs' ? (
             <>
@@ -981,7 +734,7 @@ export default function EnvironmentsPage() {
               <ActionIconButton icon={<FaDownload />} label="Export GCS env profile" onClick={exportGcsProfile} disabled={busy || loading || !values.length}>Export</ActionIconButton>
               <ActionIconButton icon={<FaRedoAlt />} label="Apply GCS environment restart" tone="warning" onClick={applyEnv} disabled={busy || loading}>Restart GCS</ActionIconButton>
             </>
-          ) : nodeWorkflow === 'single' && (
+          ) : (
             <>
               <ActionIconButton icon={<FaUpload />} label="Import selected drone env profile" onClick={() => nodeImportInputRef.current?.click()} disabled={busy || nodeEnvLoading || !verifiedNode}>Import</ActionIconButton>
               <ActionIconButton icon={<FaDownload />} label="Export selected drone env profile" onClick={exportNodeProfile} disabled={busy || nodeEnvLoading || !selectedNodeValues.length}>Export</ActionIconButton>
@@ -1002,7 +755,7 @@ export default function EnvironmentsPage() {
                 {scope === 'gcs' && gcsEnv?.deprecated_keys?.length > 0 &&
                   <div><dt>Retired settings</dt><dd>{gcsEnv.deprecated_keys.join(', ')}</dd></div>}
                 <div><dt>Station registry</dt><dd>v{registry?.version || gcsEnv?.registry_version || '?'} · {compactHash(registryHash)}</dd></div>
-                {scope === 'nodes' && nodeWorkflow === 'single' && selectedNode && (
+                {scope === 'nodes' && selectedNode && (
                   <>
                     <div><dt>Aircraft</dt><dd>{selectedNode.label}</dd></div>
                     <div><dt>Hardware ID</dt><dd>{selectedNodeKey}</dd></div>
@@ -1047,29 +800,10 @@ export default function EnvironmentsPage() {
         </OperatorNotice>
       ) : null}
 
-      {scope === 'gcs' && gcsEnv?.warnings?.length ? (
-        <OperatorNotice tone="warning" title="Registry warnings" icon={<FaExclamationTriangle />}>
-          <span>{gcsEnv.warnings.join(' ')}</span>
-          {gcsEnv.unknown_keys?.length ? (
-            <span className="environments-page__warning-keys">
-              {(gcsEnv.unknown_keys || []).map((key) => <StatusBadge key={`unknown-${key}`} tone="warning">{key}</StatusBadge>)}
-            </span>
-          ) : null}
-        </OperatorNotice>
-      ) : null}
+      {scope === 'gcs' && <SettingsDiagnostics snapshot={gcsEnv} warningTitle="Registry warnings" />}
 
       <section className="environments-page__toolbar" aria-label="Environment filters">
-        {scope === 'nodes' ? (
-          <div className="environments-page__scope-tabs" role="group" aria-label="Fleet node environment mode">
-            <button type="button" disabled={busy && nodeWorkflow === 'batch'} aria-pressed={nodeWorkflow === 'single'} onClick={() => switchWorkflow('single')}>
-              Single
-            </button>
-            <button type="button" aria-pressed={nodeWorkflow === 'batch'} onClick={() => switchWorkflow('batch')}>
-              Batch
-            </button>
-          </div>
-        ) : null}
-        {scope === 'nodes' && nodeWorkflow === 'single' && (
+        {scope === 'nodes' && (
           <select aria-label="Aircraft" value={selectedNodeKey} onChange={(event) => selectNode(event.target.value)}>
             <option value="">Select an aircraft</option>
             {nodeRows.map((row) => <option key={row.hw_id} value={row.hw_id}>{row.label}</option>)}
@@ -1122,35 +856,16 @@ export default function EnvironmentsPage() {
         </div>
       ) : null}
 
-      {!loading && scope === 'nodes' && nodeWorkflow === 'batch' ? (
-        <NodeEnvPlanner
-          entries={nodeEditableEntries}
-          rows={filteredNodeRows}
-          query={query}
-          busy={busy}
-          setBusy={setBusy}
-          setNotice={setNotice}
-        />
-      ) : null}
-
       {!loading && scope === 'nodes' && !nodeRows.length && (
         <EmptyState icon={<FaSearch />} title="No aircraft reported" />
       )}
 
-      {scope === 'nodes' && nodeWorkflow === 'single' && selectedNode && (
+      {scope === 'nodes' && selectedNode && (
         <section className="environments-page__groups" aria-label="Fleet node environment editor">
-          <ReceiverSettingsPreset key={selectedNodeKey} hwId={selectedNodeKey} label={selectedNode.label} connected={verifiedNode}
-            busy={busy || !!review || !!editingEntry} onCompare={comparePreset} />
-          {readbackRows && <section aria-label="Preset save result" className="environments-page__preset environments-page__review environments-page__receipt">
-            <header><h2>{presetReceipt.compared ? 'Compared' : 'Readback from'} {presetReceipt.label}</h2>
-              <small>Reviewed preset · Revision {presetReceipt.revision}</small></header>
-            {readbackRows.map(row => <section key={row.name} aria-label={row.entry.title}>
-              <h3>{row.entry.title}</h3>
-              <dl><div><dt>Saved</dt><dd>{row.absent ? 'Absent from file' : row.saved == null ? 'Unavailable' : settingValue(row.saved, row.entry)}</dd></div>
-                <div><dt>Running</dt><dd>{row.running == null ? 'Unavailable' : settingValue(row.running, row.entry)}</dd></div>
-                {presetReceipt.compared && <div><dt>Proposed</dt><dd>{settingValue(row.proposed, row.entry)}</dd></div>}</dl>
-            </section>)}
-          </section>}
+          <div className="environments-page__node-status" role="status">
+            <span>Board-local overrides</span>
+            <span>Running values · {nodeEnvLoading ? 'Checking' : verifiedNode && selectedNodeValues.some(entry => entry.effective_value != null) ? 'Reported' : 'Unavailable'}</span>
+          </div>
           {nodeEnvLoading && <EmptyState icon={<FaSlidersH />} title={`Loading settings for ${selectedNode.label}`} />}
           {!nodeEnvLoading && !selectedNodeEnv && (
             <button type="button" className="operator-button operator-button--ghost" onClick={() => loadNodeEnv(selectedNodeKey)}>
@@ -1160,7 +875,7 @@ export default function EnvironmentsPage() {
           {!nodeEnvLoading && selectedNodeEnv && (
             <>
               {!verifiedNode && <OperatorNotice tone="info" title="Read-only aircraft settings">This aircraft has not provided a verified settings revision.</OperatorNotice>}
-              {selectedNodeEnv.warnings?.length > 0 && <OperatorNotice tone="warning" title="Aircraft settings warnings">{selectedNodeEnv.warnings.join(' ')}</OperatorNotice>}
+              <SettingsDiagnostics snapshot={selectedNodeEnv} warningTitle="Aircraft settings warnings" />
               {!filteredSelectedNodeValues.length && <EmptyState icon={<FaSearch />} title="No matching settings" detail="Check the search or advanced filter." />}
               {Object.entries(groupedSelectedNodeValues).map(([groupDomain, entries]) => (
                 <section key={groupDomain} className="environments-page__group" aria-label={`${groupLabel(entries[0])} node environment variables`}>

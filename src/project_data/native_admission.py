@@ -3,6 +3,7 @@ import os
 import threading
 
 from .native_context import SelectedNativeContext
+from .companion_software_sync import SoftwareCandidate
 
 
 class NativeWorkAdmission:
@@ -40,11 +41,13 @@ class NativeWorkAdmission:
     def matches_candidate_locked(self, config, candidate):
         if self.process_boot_id is None:
             return candidate is None
+        software = isinstance(candidate, SoftwareCandidate)
+        context = candidate.context if software else candidate
         if (self._pid != os.getpid() or self.running is not config or config is None
-                or (self.stop is not None and self.stop.is_set()) or not isinstance(candidate, SelectedNativeContext)):
+                or (self.stop is not None and self.stop.is_set()) or not isinstance(context, SelectedNativeContext)):
             return False
         working = config.native_context
-        return (candidate.process_boot_id == self.process_boot_id == working.process_boot_id
-                and (candidate.hw_id, candidate.mode) == (working.hw_id, working.mode)
-                and (candidate.revision, candidate.digest) == self._selected
-                and candidate.digest != working.digest)
+        return (context.process_boot_id == self.process_boot_id == working.process_boot_id
+                and (context.hw_id, context.mode) == (working.hw_id, working.mode)
+                and (context.revision, context.digest) == self._selected
+                and (context == working if software else context.digest != working.digest))

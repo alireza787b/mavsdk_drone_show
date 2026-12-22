@@ -317,32 +317,36 @@ get_local_env_value() {
 update_local_env_value() {
     local key="$1"
     local value="$2"
+    local env_file
+    env_file="$(readlink -m -- "${MDS_LOCAL_ENV}")" || return 1
 
-    if [[ ! -f "${MDS_LOCAL_ENV}" ]]; then
-        echo "${key}=${value}" > "${MDS_LOCAL_ENV}"
+    if [[ ! -f "$env_file" ]]; then
+        echo "${key}=${value}" > "$env_file"
         return 0
     fi
 
-    if grep -q "^${key}=" "${MDS_LOCAL_ENV}"; then
-        sed -i "s|^${key}=.*|${key}=${value}|" "${MDS_LOCAL_ENV}"
+    if grep -q "^${key}=" "$env_file"; then
+        sed -i "s|^${key}=.*|${key}=${value}|" "$env_file"
     else
-        echo "${key}=${value}" >> "${MDS_LOCAL_ENV}"
+        echo "${key}=${value}" >> "$env_file"
     fi
 }
 
 remove_local_env_value() {
     local key="$1"
+    local env_file
+    env_file="$(readlink -m -- "${MDS_LOCAL_ENV}")" || return 1
 
-    if [[ ! -f "${MDS_LOCAL_ENV}" ]]; then
+    if [[ ! -f "$env_file" ]]; then
         return 0
     fi
 
     local tmp_file
-    tmp_file=$(mktemp "${MDS_LOCAL_ENV}.XXXXXX") || return 1
-    if ! awk -v key="$key" 'index($0, key "=") != 1' "${MDS_LOCAL_ENV}" > "$tmp_file" ||
-        ! chmod --reference="${MDS_LOCAL_ENV}" "$tmp_file" ||
-        ! chown --reference="${MDS_LOCAL_ENV}" "$tmp_file" ||
-        ! mv "$tmp_file" "${MDS_LOCAL_ENV}"; then
+    tmp_file=$(mktemp "${env_file}.XXXXXX") || return 1
+    if ! awk -v key="$key" 'index($0, key "=") != 1' "$env_file" > "$tmp_file" ||
+        ! chmod --reference="$env_file" "$tmp_file" ||
+        ! chown --reference="$env_file" "$tmp_file" ||
+        ! mv "$tmp_file" "$env_file"; then
         rm -f "$tmp_file"
         return 1
     fi

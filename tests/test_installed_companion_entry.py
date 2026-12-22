@@ -17,6 +17,7 @@ from uuid import uuid4
 import pytest
 
 from tests.test_companion_configuration_pull import endpoint, setup, projection
+from tests.helpers.companion_process import unmanaged_environment
 
 
 async def test_wait_for_selection_uses_single_native_poll_owner(setup, monkeypatch):
@@ -111,10 +112,13 @@ ConfigLoader.read_file = forbidden
         arguments = [sys.executable, '-c', program + f'\nrunpy.run_path({launcher!r}, run_name="__main__")']
     with (tmp_path / 'installed-process.log').open('w+') as output:
         child = subprocess.Popen(arguments, cwd=tmp_path,
-            env=environment, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+            env=unmanaged_environment(environment), stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
             start_new_session=True)
         try:
             yield child, api_port, output
+        except Exception as exc:
+            exc.add_note('Companion process output:\n' + failure_log(output))
+            raise
         finally:
             if child.poll() is None:
                 child.terminate()
@@ -138,10 +142,13 @@ def failure_log(output):
     return output.read()
 
 
-async def test_installed_entry_waits_unassigned_then_starts_once_from_selection(setup, tmp_path):
+async def test_installed_entry_waits_unassigned_then_starts_once_from_selection(setup, tmp_path, monkeypatch):
     paths, _, state = setup
     state['status'] = 404
-    with installed_process(setup, tmp_path) as (child, api, output):
+    # A CI runner can itself be a systemd service. This fixture is an unmanaged
+    # child, not that service's dedicated native entry.
+    monkeypatch.setenv('INVOCATION_ID', '1' * 32)
+    with installed_process(setup, tmp_path, before_entry="import os; assert 'INVOCATION_ID' not in os.environ") as (child, api, output):
         async with asyncio.timeout(7):
             while not any('body' in request for request in state['seen']):
                 assert child.poll() is None, failure_log(output)

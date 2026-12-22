@@ -126,7 +126,15 @@ async def run_installed(stop, *, handover=None, attempt_id=None):
                         raise RuntimeError('Configuration polling stopped before its owner')
                 if stop.is_set():
                     return
-                selected.result()
+                configuration = selected.result()
+                from src.project_data.companion_settings import baseline_matches
+                context = configuration.native_context
+                if handover is not None and not baseline_matches(context.node_settings):
+                    descriptor = await asyncio.to_thread(runtime.preflight_handover, context)
+                    if descriptor is None:
+                        raise ValueError('First selected settings changed before native startup')
+                    handover.candidate, handover.lock_fd = context, descriptor
+                    return
                 generation = runtime.status()['process_boot_id']
                 try:
                     claimed, previous = await _join_owned(asyncio.create_task(asyncio.to_thread(_claim_native, custody, generation, stop)))
@@ -191,7 +199,7 @@ async def _main():
     handover = IdleHandover()
     try:
         await run_installed(stop, handover=handover, attempt_id=receive_handover())
-        if handover.receipt_id is not None and not stop.is_set():
+        if handover.lock_fd is not None and not stop.is_set():
             try:
                 handover.exec()
             except OSError:

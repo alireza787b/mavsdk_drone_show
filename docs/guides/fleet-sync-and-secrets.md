@@ -298,6 +298,9 @@ Existing update/recovery receipts are preserved across ordinary restarts.
 Verification checks the companion's running-process revision as well as its
 checkout. A checkout change awaiting restart stays unconfirmed. A companion
 behind a newer upstream tip can still match the approved station revision.
+For managed companions, `synced` requires both running and installed software
+to match that approval. A clean mismatch reports `behind` the approved target,
+independently of upstream ancestry; missing or stale evidence stays `unknown`.
 An unavailable approval, incompatible companion installer or different software
 source appears in the existing update progress details.
 
@@ -317,6 +320,24 @@ management endpoint with the existing machine credential. The station request
 has a ten-second total limit. An unavailable or unconfirmed station version
 keeps the installed software and records a pending status. An updater re-entry
 retains the original approved target even if the station advances meanwhile.
+
+The installed companion also retries after delayed connectivity through its
+existing configuration polling owner, at most once per 30 seconds. An idle
+scheduler with fresh native grounded evidence closes command admission, drains
+its native resources and asks only `git_sync_mds.service` to restart through the
+installed polkit rule. systemd owns the updater's 600-second lifetime and its
+children. The companion retains its installation lock through the next entry.
+The runtime account does not gain arbitrary unit management or bypass
+`NoNewPrivileges`. A mission or helper that acquired native custody first leaves
+the software update pending for the next startup or verified maintenance.
+
+Shared aircraft preferences travel inside the same immutable receiver
+configuration as fleet/formation data and mission assets. A preference-only edit
+advances the configuration generation. Save the project preference once in GCS;
+each enrolled companion pulls it on startup/reconnect without staging or a
+per-aircraft review. The verified baseline loads before `Params` consumers.
+Removing a project override removes it from the next baseline. Explicit process
+and board-local overrides still take precedence and are visible in Settings.
 
 The node-local setting `MDS_SOFTWARE_UPDATE_POLICY` defaults to `automatic`.
 Set it to `manual` in `/etc/mds/local.env` to skip automatic software updates on

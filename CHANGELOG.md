@@ -11,6 +11,14 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ### Fixed
 
+- Deliver shared aircraft preferences automatically with the verified receiver
+  configuration, before parameter consumers start. Remove per-aircraft staging
+  and the obsolete Settings batch preview. Preserve explicit local overrides.
+- Retry approved software alignment after delayed startup connectivity through
+  the idle native handover and installed OS updater. Require both running and
+  installed software to match before reporting Synced.
+- Prepare runtime-owned atomic node settings storage while preserving the
+  installed environment binding; classify the installed Python path correctly.
 - Prepare verified enablement when adding an optional backup address, preserve
   deliberate Off settings and clearly identify a saved but disabled backup.
 - Use native airborne state for aircraft card edges instead of expired or

@@ -124,6 +124,20 @@ def fetch_station_approval(client):
     return SoftwareApproval.model_validate(payload) if payload is not None else None
 
 
+async def fetch_station_approval_async(client):
+    """Use the same authenticated contract under the runtime's total timeout."""
+    async with client.stream("GET", gcs_api_url("/api/v1/system/software-approval"),
+                             headers=gcs_auth_headers(), follow_redirects=False) as response:
+        response.raise_for_status()
+        body = bytearray()
+        async for chunk in response.aiter_bytes(chunk_size=4096):
+            body.extend(chunk)
+            if len(body) > 16_384:
+                raise ValueError("Station approval exceeds its size limit")
+    payload = json.loads(body)
+    return SoftwareApproval.model_validate(payload) if payload is not None else None
+
+
 def main():
     preload_local_env()
     try:

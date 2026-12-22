@@ -19,7 +19,7 @@ from .paths import ProjectPaths
 from .storage_identity import FileIdentity
 
 
-def load_standalone_inputs(code_root):
+def load_standalone_inputs(code_root, *, companion_start=False, allow_unselected=False):
     mode = resolve_runtime_mode().mode
     paths = ProjectPaths.resolve(code_root=code_root, mode=mode)
     path = paths.mode_root / 'node/config-cache.sqlite3'
@@ -30,7 +30,7 @@ def load_standalone_inputs(code_root):
     except FileNotFoundError:
         if load_node_identity() is not None or os.path.lexists(path.parent):
             require_empty_unpaired_assets(paths)
-        if os.path.lexists(path.parent):
+        if os.path.lexists(path.parent) and not allow_unselected:
             raise LookupError('Managed companion is awaiting installed configuration')
         other = paths.root / ('real' if mode == 'sitl' else 'sitl') / 'node'
         if os.path.lexists(other):
@@ -58,12 +58,26 @@ def load_standalone_inputs(code_root):
         inspect_node_schema(db)
         row = db.execute('SELECT * FROM cache_context WHERE singleton=1').fetchone()
         if row is None or row['selected_revision'] is None:
+            if allow_unselected:
+                return None
             raise LookupError('Managed companion is awaiting installed configuration')
         pairing = _CachePairing.model_validate({key: row[key] for key in _CachePairing.model_fields})
         if (pairing.device_uuid, pairing.hw_id, pairing.runtime_mode) != (
                 identity.node_uuid, int(identity.hw_id), identity.runtime_mode):
             raise ValueError('Installed selection belongs to a different companion identity')
-        selected = read_staged_projection(db, assets, pairing.model_dump(), row['selected_revision'])
+        revision = row['selected_revision']
+        if companion_start and '_MDS_HANDOVER_RECEIPT' not in os.environ:
+            attempt = db.execute('''SELECT attempt.* FROM cache_receipts attempt
+                JOIN staged_plans desired ON desired.revision=? AND desired.digest=attempt.digest
+                WHERE attempt.phase='handover' AND attempt.receipt_id > COALESCE(
+                    (SELECT MAX(receipt_id) FROM cache_receipts WHERE phase='running' AND digest=attempt.digest),0)
+                ORDER BY attempt.receipt_id DESC LIMIT 1''', (revision,)).fetchone()
+            if attempt is not None:
+                working = db.execute("SELECT * FROM cache_receipts WHERE phase='running' ORDER BY receipt_id DESC LIMIT 1").fetchone()
+                if working is None or working['digest'] == attempt['digest']:
+                    raise ValueError('Incomplete activation has no verified recovery configuration')
+                revision = working['revision']
+        selected = read_staged_projection(db, assets, pairing.model_dump(), revision)
         pin.require_current()
     if selected.mission_assets is not None:
         selected.mission_assets.verify_objects(assets)

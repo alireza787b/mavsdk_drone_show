@@ -25,6 +25,7 @@ export function settingDisplayValue(entry) {
     return entry.secret_configured ? 'Configured' : 'Unset';
   }
   if (!entry.value_present || entry.value === null || entry.value === undefined || entry.value === '') {
+    if (entry.inherited_value != null) return `Project: ${settingValue(entry.inherited_value, entry)}`;
     return entry.default === null || entry.default === undefined || entry.default === '' ? 'Unset' : `Default: ${settingValue(entry.default, entry)}`;
   }
   return settingValue(entry.value, entry);

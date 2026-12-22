@@ -155,8 +155,8 @@ for an accepted aircraft. Open **Fleet Ops**, inspect the aircraft, and choose
 **Manage addresses** under **Connection**. The accepted row in **Fleet →
 Enrollment** opens the same review. Enrollment's control address remains the
 preferred address. The fleet-wide **LAN/VPN peer path** setting is
-the only LAN/VPN path behavior switch; it is staged in the project preset and
-applied to the companions. The aircraft dialog only records and verifies an
+the only LAN/VPN path behavior switch; save it once in the project preferences
+for automatic delivery to enrolled companions. The aircraft dialog records and verifies an
 address for that aircraft. It does not add a second on/off switch.
 
 1. Choose **Add backup** or **Change backup**. Use **Find backup** to check

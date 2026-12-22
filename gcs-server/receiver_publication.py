@@ -19,6 +19,7 @@ from src.project_data.resources import (
 from src.project_data.station_mission_assets import installed_show_selection_digest
 from src.project_data.station_sources import normalize_legacy_fleet_transport
 from src.project_data.workspace import selection
+from src.project_data.settings_preset import read_profile_record, active_profile_entries, empty_settings_preset
 
 _PORTABLE_FIELDS = ("callsign", "color", "notes", "extensions")
 
@@ -127,6 +128,9 @@ def read_publication(service, station, candidate, configured, registry=None):
         policies = registry.control_policy_snapshot()
         if policies:
             effective['endpoint_policies'] = [policies[key].model_dump() for key in sorted(policies, key=int)]
+    preset_revision, profile = read_profile_record(service.catalog, project_id, 'node')
+    if preset_revision:
+        effective['node_settings'] = {**empty_settings_preset(), 'entries': active_profile_entries(profile)}
     effective_pin = effective_configuration_digest(effective)
     return ReceiverPublication(target, project_id, record["revision"], record["digest"],
                         installed_show_selection_digest(service), effective, effective_pin,

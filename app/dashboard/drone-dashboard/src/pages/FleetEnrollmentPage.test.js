@@ -381,7 +381,7 @@ describe('FleetEnrollmentPage', () => {
     renderPage('/fleet-enrollment?aircraft=101');
     expect(screen.queryByRole('button', { name: 'Review address' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Manage addresses' }));
-    expect(await screen.findByText('Backup off')).toBeVisible();
+    expect(screen.queryByText('Backup off')).not.toBeInTheDocument();
     expect(readAircraftConnections).toHaveBeenCalledWith(candidate.candidate_id, expect.any(AbortSignal));
     expect(recoverFleetCandidate).not.toHaveBeenCalled();
   });

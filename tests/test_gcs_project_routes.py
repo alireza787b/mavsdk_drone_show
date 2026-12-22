@@ -1372,6 +1372,14 @@ def test_related_swarm_preset_error_is_actionable_without_echoing_supplied_value
     assert '12' not in result.text
     assert client.get(_PRESET).json() == view
     entries['MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC'] = 15
+    # Resolving the election relationship must still respect the independent
+    # requirement that Hold + recovery stability fit inside automatic rejoin.
+    rejected = client.put(_PRESET, json=_preset_edit(view, entries))
+    assert rejected.status_code == 422
+    assert rejected.json()['detail']['settings_errors'] == [
+        'Auto-rejoin maximum age must exceed leader Hold age plus stable recovery time']
+    assert client.get(_PRESET).json() == view
+    entries['MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC'] = 20
     saved = client.put(_PRESET, json=_preset_edit(view, entries))
     assert saved.status_code == 200
     assert saved.json()['profile']['entries']['MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC'] == '15.0'
