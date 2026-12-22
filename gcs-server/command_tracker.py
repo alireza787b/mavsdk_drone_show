@@ -1562,12 +1562,28 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
             if command.mission_type != 2 or not snapshot:
                 return {"engage": False, "abort": True, "reason": "No tracked swarm session"}
             if self._is_terminal(command):
+                # Tracking expiry cannot recall native control. Reconcile only
+                # the original producer, without reopening or granting Start.
+                previous = command.params.get('_swarm_runtime', {}).get(report.hw_id)
+                if (command.params.get('_swarm_engaged') and previous
+                        and report.runtime_id and report.runtime_id == previous.get('runtime_id')
+                        and report.sequence > previous.get('sequence', -1)
+                        and report.phase != 'ready'):
+                    command.params['_swarm_runtime'][report.hw_id] = {
+                        **report.model_dump(exclude={'command_id', 'hw_id'}),
+                        'received_at_ms': int(time.time() * 1000),
+                    }
+                    await self._persist_command_locked(command, event_type='swarm_observed_after_timeout',
+                        hw_ids=[report.hw_id], event_data={'phase': report.phase})
+                    return {'engage': False, 'abort': False, 'observation_only': True}
                 return {"engage": False, "abort": True, "reason": "Session tracking ended"}
             if command.params.get("_swarm_stop_requested") and report.phase == "ready":
                 return {"engage": False, "abort": True, "reason": "A newer recovery stopped this swarm start"}
             now = int(time.time() * 1000)
             reports = command.params.setdefault("_swarm_runtime", {})
             previous = reports.get(report.hw_id, {})
+            if previous.get('runtime_id') and report.runtime_id != previous['runtime_id']:
+                return {'engage': False, 'abort': True, 'reason': 'Swarm producer changed'}
             failed_targets = [hw for hw in command.target_drones if (
                 hw in command.executions
                 or reports.get(hw, {}).get("phase") in {"takeover", "stopped", "failed"}
@@ -2453,6 +2469,18 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
             ]
 
         return [self._command_to_dict(c) for c in active]
+
+    async def get_control_relevant_commands(self) -> List[Dict[str, Any]]:
+        """Return scope retains unresolved native custody after tracking expires."""
+        from swarm_return_scope import unresolved_swarm_targets
+        async with self._lock:
+            result = []
+            for command in self._commands.values():
+                if not self._is_terminal(command) or command.mission_type == 2:
+                    view = self._command_to_dict(command)
+                    if not self._is_terminal(command) or unresolved_swarm_targets(view):
+                        result.append(view)
+            return result
 
     def _build_result_summary(self, command: TrackedCommand) -> str:
         """Build human-readable result summary like '1 accepted, 4 offline'"""

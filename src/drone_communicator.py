@@ -85,6 +85,10 @@ class DroneCommunicator:
 
     def _refresh_runtime_swarm_assignment(self):
         try:
+            retained = read_runtime_swarm_assignment() or {}
+            self._retained_rejoin = (retained if retained.get('active') is False
+                and retained.get('phase') == 'review_required' and retained.get('ended_at_ms')
+                and safe_int(retained.get('hw_id')) == safe_int(self.drone_config.hw_id) else None)
             runtime = read_runtime_swarm_assignment(active_only=True)
             if not isinstance(runtime, dict) or safe_int(runtime.get("hw_id")) != safe_int(self.drone_config.hw_id):
                 runtime = None
@@ -889,6 +893,12 @@ class DroneCommunicator:
             ),
             "follow_mode": safe_int(safe_get(live_swarm, 'follow')),  # Follow mode in swarm operation
             "smart_swarm_active": live_swarm.get('active') is True,
+            "smart_swarm_rejoin": ({key: getattr(self, '_retained_rejoin', {})[key]
+                for key in ('session_id', 'runtime_id', 'configuration_revision', 'detail')
+                if key in getattr(self, '_retained_rejoin', {})}
+                if getattr(self, '_retained_rejoin', None)
+                and self._retained_rejoin.get('session_id') == getattr(self.drone_config, 'last_control_command_id', None)
+                else None),
             "link_observation": SwarmLinkObservation.current(
                 live_swarm.get("link_observation"), hw_id=self.drone_config.hw_id,
                 follow=live_swarm.get("follow"), now_ms=now_ms,

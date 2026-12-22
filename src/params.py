@@ -296,6 +296,7 @@ class Params:
     SMART_SWARM_LEADER_LOSS_STRATEGY = _swarm_settings['MDS_SMART_SWARM_LEADER_LOSS_STRATEGY']
     SMART_SWARM_LEADER_RECOVERY_WAIT_SEC = float(_swarm_settings['MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC'])
     SMART_SWARM_LEADER_RECOVERY_STABLE_SEC = float(_swarm_settings['MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC'])
+    SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC = float(_swarm_settings['MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC'])
 
     csv_dt = 0.05                     # default step time of the processed CSV file to generate (s)
 

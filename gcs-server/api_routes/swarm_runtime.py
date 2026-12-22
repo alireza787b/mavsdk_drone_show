@@ -10,6 +10,7 @@ from swarm_recovery_service import apply_session_recovery
 from sequential_return_service import SequentialReturnRequest
 from swarm_return_service import SwarmReturnPreview, SwarmReturnRequest
 from swarm_start_readiness import read_start_admissions, read_reference_admissions
+from swarm_node_evidence import reconcile_retained_rejoin
 
 
 def create_swarm_runtime_router(deps):
@@ -24,6 +25,9 @@ def create_swarm_runtime_router(deps):
             if hasattr(deps, 'get_command_tracker'):
                 result['runtime_nodes'] = await deps.get_command_tracker().swarm_node_evidence(
                     [m['hw_id'] for c in result['clusters'] for m in c['members']], result['revision'])
+                with deps.telemetry_lock:
+                    native = {hw: dict(row) for hw, row in deps.telemetry_data_all_drones.items()}
+                reconcile_retained_rejoin(result['runtime_nodes'], native, result['revision'])
                 for cluster in result['clusters']:
                     apply_formation_evidence(cluster['altitude_warning'], result['runtime_nodes'])
             if check_start:

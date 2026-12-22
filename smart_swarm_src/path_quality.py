@@ -17,22 +17,20 @@ class PathQualityPolicy:
     advantage_share: float = 0.80
 
 
-def motion_frame_key(sample: dict) -> tuple | None:
+def motion_frame_key(sample: dict, *, use_local_ned: bool = False) -> tuple | None:
     """Return a stable key for one advancing position/heading frame."""
     if not isinstance(sample, dict):
         return None
     identity = (sample.get("process_boot_id"), sample.get("node_uuid"), sample.get("hw_id"))
-    position = sample.get("local_position_timestamp_ms") or sample.get("global_position_timestamp_ms")
+    position = sample.get("local_position_timestamp_ms" if use_local_ned else "global_position_timestamp_ms")
     heading = sample.get("attitude_timestamp_ms")
-    sequence = sample.get("stream_seq")
-    emitted = sample.get("emitted_at_ms")
     if not identity[0] or position is None or heading is None:
         return None
-    return identity + (position, heading, sequence, emitted)
+    return identity + ("local" if use_local_ned else "global", position)
 
 
 def compare_paths(incumbent: dict[tuple, float], candidate: dict[tuple, float],
-                  *, policy: PathQualityPolicy = PathQualityPolicy()) -> dict:
+                  *, policy: PathQualityPolicy = PathQualityPolicy(), window: tuple[float, float] | None = None) -> dict:
     """Compare only matching frames and return an explainable qualification result."""
     common = set(incumbent).intersection(candidate)
     if not common:
@@ -42,8 +40,8 @@ def compare_paths(incumbent: dict[tuple, float], candidate: dict[tuple, float],
     candidate_count = len(candidate)
     improvements = [old - new for old, new in pairs]
     useful = [value for value in improvements if value >= policy.advantage_sec]
-    incumbent_gaps = _worst_gap(incumbent)
-    candidate_gaps = _worst_gap(candidate)
+    incumbent_gaps = _worst_gap(incumbent, window)
+    candidate_gaps = _worst_gap(candidate, window)
     qualified = (
         len(common) >= policy.min_matches
         and len(common) / max(1, incumbent_count) >= policy.min_incumbent_coverage
@@ -60,8 +58,11 @@ def compare_paths(incumbent: dict[tuple, float], candidate: dict[tuple, float],
     }
 
 
-def _worst_gap(arrivals: dict[tuple, float]) -> float:
+def _worst_gap(arrivals: dict[tuple, float], window=None) -> float:
     values = sorted(arrivals.values())
+    if window is not None:
+        start, end = window
+        values = [start, *(value for value in values if start <= value <= end), end]
     if len(values) < 2:
         return float("inf")
     return max(b - a for a, b in zip(values, values[1:]))

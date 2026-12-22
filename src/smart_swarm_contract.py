@@ -198,7 +198,8 @@ class SwarmRuntimeReport(BaseModel):
     follow: str
     revision: str
     applied_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
-    phase: Literal["ready", "active", "acquiring", "settling", "tracking", "tracking_degraded", "holding", "takeover", "stopped", "failed"]
+    runtime_id: str | None = Field(default=None, min_length=1, max_length=80)
+    phase: Literal["ready", "active", "acquiring", "settling", "tracking", "tracking_degraded", "holding", "recovering", "review_required", "takeover", "stopped", "failed"]
     detail: str = Field(default="", max_length=500)
 
 

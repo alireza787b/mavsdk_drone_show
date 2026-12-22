@@ -203,6 +203,8 @@ def reset_swarm_runtime_state(swarm_runtime, monkeypatch):
     swarm_runtime.OWN_STATE.clear()
     swarm_runtime.FOLLOWER_TASKS.clear()
     monkeypatch.setattr(swarm_runtime, 'CONTROL_AUTHORITY', None)
+    monkeypatch.setattr(swarm_runtime, 'RECOVERY_ENTRY_DEADLINE', None)
+    monkeypatch.setattr(swarm_runtime, 'RUNTIME_PHASE', 'ready')
     monkeypatch.setattr(
         swarm_runtime.Params,
         "SMART_SWARM_USE_LOCAL_NED_WHEN_VALID",
@@ -990,7 +992,7 @@ async def test_control_loop_fails_over_when_initial_leader_lock_never_arrives(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('scenario', ['recover', 'lost', 'own_stale', 'takeover', 'changed_mode', 'election', 'late_recover', 'flapping', 'override'])
+@pytest.mark.parametrize('scenario', ['recover', 'lost', 'own_stale', 'takeover', 'changed_mode', 'election', 'late_recover', 'flapping', 'override', 'minute_loss', 'leader_landed', 'frozen_heading'])
 async def test_leader_recovery_holds_without_rewriting_roles(swarm_runtime, monkeypatch, scenario):
     runtime = swarm_runtime
     clock = {'now': 100.0}
@@ -1011,16 +1013,24 @@ async def test_leader_recovery_holds_without_rewriting_roles(swarm_runtime, monk
     hold, elect = AsyncMock(), AsyncMock()
     monkeypatch.setattr(runtime, 'execute_failsafe', hold)
     monkeypatch.setattr(runtime, 'elect_new_leader', elect)
+    runtime.LEADER_STATE.update(update_time=95., attitude_update_time=95.,
+        motion_source_timestamp_ms=95000, attitude_timestamp_ms=95000)
     def samples():
         now = clock['now']
+        runtime.LEADER_STATE.update(activity_received_monotonic=now, activity_received_epoch_ms=now*1000,
+            capture_activity=dict(heartbeat_timestamp_ms=now*1000, landed_state_timestamp_ms=now*1000,
+                is_armed=True, landed_state=1 if scenario == 'leader_landed' else 2, flight_mode=3 << 16))
         runtime.OWN_STATE.update(pos_n=0, pos_e=0, pos_d=-5,
             vel_n=0, vel_e=0, vel_d=0, yaw_deg=0,
             updated_monotonic=0 if scenario == 'own_stale' else now,
             yaw_updated_monotonic=now)
         authority.update_mode('HOLD', leader=False, now=now)
-        if now >= (104 if scenario in {'late_recover', 'flapping', 'override'} else 100.5) and scenario not in {'lost', 'election'}:
+        if now >= (104 if scenario in {'late_recover', 'flapping', 'override'} else 100.5) and scenario not in {'lost', 'election', 'minute_loss'}:
             runtime.LEADER_STATE['update_time'] = now
             runtime.LEADER_STATE['attitude_update_time'] = now
+            runtime.LEADER_STATE['motion_source_timestamp_ms'] = now*1000
+            if scenario != 'frozen_heading':
+                runtime.LEADER_STATE['attitude_timestamp_ms'] = now*1000
         if scenario == 'flapping' and 104.5 <= now < 106:
             runtime.LEADER_STATE['update_time'] = 0
         if now >= 104 and scenario in {'lost', 'own_stale', 'override'}:
@@ -1040,6 +1050,9 @@ async def test_leader_recovery_holds_without_rewriting_roles(swarm_runtime, monk
     assert runtime.LEADER_HW_ID == '1'
     assert runtime.IS_LEADER is False
     assert not runtime.LEADER_FAILOVER_IN_PROGRESS
+    if scenario in {'minute_loss', 'leader_landed', 'frozen_heading'}:
+        assert runtime.RUNTIME_PHASE == 'review_required'
+        assert clock['now'] <= 110.2
     if scenario in {'lost', 'own_stale'}:
         assert runtime.RUNTIME_PHASE == 'holding'
         assert 'waiting' in runtime.RUNTIME_DETAIL.lower() or 'stability' in runtime.RUNTIME_DETAIL
@@ -1584,3 +1597,33 @@ def test_real_sender_stop_failure_remains_unconfirmed_and_waits_are_bounded(swar
     if failure == "kill_wait":
         assert server.wait.call_count == 2
         assert all(call.kwargs["timeout"] == .1 for call in server.wait.call_args_list)
+
+
+def test_heading_only_progress_keeps_original_position_age(swarm_runtime, monkeypatch):
+    runtime = swarm_runtime
+    stamp = 1800000000000
+    clock = {'epoch': stamp, 'mono': 100.}
+    monkeypatch.setattr(runtime, 'time', types.SimpleNamespace(time=lambda: clock['epoch']/1000,
+                                                            monotonic=lambda: clock['mono']))
+    first = _valid_global_sample(stamp)
+    assert runtime.apply_leader_state_sample(first, 'ws')
+    position_clock = runtime.LEADER_STATE['update_time']
+    clock.update(epoch=stamp+200, mono=100.2)
+    assert runtime.apply_leader_state_sample({**first, 'attitude_timestamp_ms': stamp+200,
+        'yaw_deg': 20, 'stream_seq': 8, 'telemetry_timestamp_ms': stamp+200}, 'ws')
+    assert runtime.LEADER_STATE['update_time'] == position_clock
+    assert runtime.LEADER_STATE['attitude_update_time'] == 100.2
+    assert runtime.LEADER_STATE['yaw'] == 20
+
+
+def test_freshness_after_offboard_wait_does_not_extend_rejoin_deadline(swarm_runtime, monkeypatch):
+    runtime = swarm_runtime
+    monkeypatch.setattr(runtime, 'RECOVERY_ENTRY_DEADLINE', 115.)
+    runtime.LEADER_STATE.update(update_time=114.9, attitude_update_time=114.9)
+    runtime.LEADER_STATE.update(activity_received_monotonic=114.9, activity_received_epoch_ms=114900,
+        capture_activity=dict(heartbeat_timestamp_ms=114900, landed_state_timestamp_ms=114900,
+                              is_armed=True, landed_state=2, flight_mode=3 << 16))
+    assert runtime._recovery_entry_current(114.99)
+    assert not runtime._recovery_entry_current(115.)
+    runtime.LEADER_STATE.update(update_time=100., attitude_update_time=100.)
+    assert not runtime._recovery_entry_current(114.)

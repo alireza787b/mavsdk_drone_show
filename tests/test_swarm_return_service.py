@@ -132,7 +132,7 @@ def make_service(tmp_path, monkeypatch, *, transfer=False):
         )
     ]
     tracker = SimpleNamespace(
-        get_active_commands=AsyncMock(return_value=active),
+        get_control_relevant_commands=AsyncMock(return_value=active),
         get_recovery_progress=AsyncMock(side_effect=lambda cid, **kw: (statuses.get(cid), {})),
         get_return_results=AsyncMock(side_effect=lambda entries: {e["hw_id"]: "landed" for e in entries}),
     )
@@ -199,7 +199,7 @@ async def request(service, ids):
 async def test_return_preserves_active_pair_in_larger_saved_cluster(tmp_path, monkeypatch):
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
     selected = ['1', '3']
-    command = service.deps.get_command_tracker().get_active_commands.return_value[0]
+    command = service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]
     command['target_drones'] = selected
     rows['2'].update(is_armed=False, landed_state=1, smart_swarm_active=False)
     preview = await service.preview(selected)
@@ -257,7 +257,7 @@ async def pair_with_unused_slots(tmp_path, monkeypatch):
     ids.remove("3")
     assignments = service.deps.load_swarm()
     assignments[2].update(follow="0")
-    active = service.deps.get_command_tracker().get_active_commands.return_value[0]
+    active = service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]
     for report in active["swarm_runtime"]["nodes"].values():
         report["revision"] = topology_revision(assignments)
     roster = [*ids, "3", "4", "5"]
@@ -316,7 +316,7 @@ async def test_relevant_outside_aircraft_still_block_preview(pair_with_unused_sl
     if outside in {"parked", "moving"}:
         rows["3"] = parked_aircraft(rows, near=outside == "parked", moving=outside == "moving")
     elif outside == "active":
-        active = service.deps.get_command_tracker().get_active_commands.return_value
+        active = service.deps.get_command_tracker().get_control_relevant_commands.return_value
         active.append(dict(mission_type=10, target_drones=["3"]))
     elif outside == "armed_history":
         rows["3"]["is_armed"] = True
@@ -331,7 +331,7 @@ async def test_relevant_outside_aircraft_still_block_preview(pair_with_unused_sl
 @pytest.mark.asyncio
 async def test_pending_omitted_follower_blocks_return_without_a_sample(pair_with_unused_slots):
     service, calls, _, ids = pair_with_unused_slots
-    active = service.deps.get_command_tracker().get_active_commands.return_value
+    active = service.deps.get_command_tracker().get_control_relevant_commands.return_value
     assignments = [
         {**member, "follow": "1"} if member["hw_id"] == "3" else member
         for member in service.deps.load_swarm()
@@ -387,7 +387,7 @@ async def test_execution_rechecks_outside_aircraft(pair_with_unused_slots, monke
             elif change == "new_observation":
                 rows["3"] = parked_aircraft(rows)
             elif change == "new_takeoff":
-                active = deps.get_command_tracker().get_active_commands.return_value
+                active = deps.get_command_tracker().get_control_relevant_commands.return_value
                 active.append(dict(mission_type=10, target_drones=["3"]))
             else:
                 rows["3"]["position_lat"] += 0.001
@@ -447,7 +447,7 @@ def scout(service, distance=3.0):
     rows = deps.telemetry_data_all_drones
     assignments = deps.load_swarm()
     assignments.clear()
-    active = deps.get_command_tracker().get_active_commands.return_value[0]
+    active = deps.get_command_tracker().get_control_relevant_commands.return_value[0]
     reports = active["swarm_runtime"]["nodes"]
     rows["4"] = dict(
         rows["1"],
@@ -809,7 +809,7 @@ def rotated_pair(service):
         {"hw_id": "1", "follow": "0"},
         {"hw_id": "2", "follow": "1", "offset_x": -5, "frame": "body"},
     ]
-    active = deps.get_command_tracker().get_active_commands.return_value[0]
+    active = deps.get_command_tracker().get_control_relevant_commands.return_value[0]
     active["target_drones"] = ids
     for hw, lat, lon, pad_lat, pad_lon in [
         ("1", 37.427599, -122.1696671, 37.4275997, -122.1696999),
@@ -1164,7 +1164,7 @@ async def test_only_body_leader_needs_attitude(tmp_path, monkeypatch, frame):
     assignments = service.deps.load_swarm()
     for member in assignments[1:]:
         member["frame"] = frame
-    reports = service.deps.get_command_tracker().get_active_commands.return_value[0]["swarm_runtime"]["nodes"]
+    reports = service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]["swarm_runtime"]["nodes"]
     for report in reports.values():
         report["revision"] = topology_revision(assignments)
     for hw, row in rows.items():

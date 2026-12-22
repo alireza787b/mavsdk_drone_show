@@ -572,6 +572,7 @@ class DroneTelemetry(BaseModel):
     follow_mode: Any = Field(..., description="Current follow mode value")
     link_observation: OptionalSwarmLinkObservation = None
     smart_swarm_active: Optional[bool] = None
+    smart_swarm_rejoin: Optional[Dict[str, Any]] = None
     launch_reference: Optional[Dict[str, Any]] = None
     attitude_timestamp_ms: int = 0
     horizontal_accuracy_m: Optional[float] = None

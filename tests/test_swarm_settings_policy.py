@@ -67,3 +67,15 @@ def test_policy_respects_registries_without_this_group(tmp_path):
     path = tmp_path / 'old.json'
     path.write_text(json.dumps({'version': 1, 'entries': [row]}))
     assert resolve_swarm_settings({}, load_env_registry(path)) == {}
+
+
+def test_auto_rejoin_cutoff_is_portable_and_separate_from_election_wait():
+    values = resolve_swarm_settings({})
+    assert float(values['MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC']) == 15
+    values = resolve_swarm_settings({'MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC': 30})
+    assert float(values['MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC']) == 10
+    profile = validate_settings_preset({**empty_settings_preset(), 'entries': {
+        'MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC': 30}})
+    assert float(profile['entries']['MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC']) == 30
+    with pytest.raises(EnvRegistryError):
+        resolve_swarm_settings({'MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC': 6})

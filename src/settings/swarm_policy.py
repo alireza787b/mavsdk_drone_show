@@ -43,6 +43,9 @@ def resolve_swarm_settings(overrides, registry=None, *, fallback=False, warn=Non
     require_order(('LEADER_RECOVERY_STABLE_SEC', 'LEADER_RECOVERY_WAIT_SEC'),
                   lambda stable, wait: stable < wait,
                   'Stable recovery time must be shorter than the election wait')
+    require_order(('HARD_STALE_TIMEOUT_SEC', 'LEADER_RECOVERY_STABLE_SEC', 'AUTO_REJOIN_MAX_AGE_SEC'),
+                  lambda hard, stable, maximum: hard + stable < maximum,
+                  'Auto-rejoin maximum age must exceed leader Hold age plus stable recovery time')
     require_order(('STREAM_BACKOFF_INITIAL_SEC', 'STREAM_BACKOFF_MAX_SEC'),
                   lambda initial, maximum: initial <= maximum,
                   'Initial reconnect delay must not exceed the maximum reconnect delay')

@@ -258,7 +258,7 @@ class SequentialReturnService:
         return receipt.command_id
 
     async def _check_followers(self, targets):
-        commands = await self.deps.get_command_tracker().get_active_commands()
+        commands = await self.deps.get_command_tracker().get_control_relevant_commands()
         missing = omitted_followers(commands, targets)
         if missing:
             names = ', '.join(missing[:3]) + (f' +{len(missing)-3}' if len(missing) > 3 else '')

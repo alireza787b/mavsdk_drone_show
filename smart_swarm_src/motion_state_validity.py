@@ -317,3 +317,28 @@ def validate_own_motion_state(
             age_sec=age_sec,
         )
     return _decision(True, "ok", "Own motion state is fresh.", source, age_sec=age_sec)
+
+
+def validate_recovery_source_activity(state, *, now_monotonic, max_age_sec):
+    """Ordinary Follow may reacquire a manual airborne source, never its landing."""
+    from src.px4_flight_modes import describe_px4_custom_mode
+    activity = state.get('capture_activity') or {}
+    try:
+        elapsed = now_monotonic - float(state['activity_received_monotonic'])
+        received_ms = float(state['activity_received_epoch_ms'])
+        stamps = [float(activity[key]) for key in ('heartbeat_timestamp_ms', 'landed_state_timestamp_ms')]
+        ages = [elapsed + (received_ms - stamp) / 1000 for stamp in stamps]
+        if (elapsed < 0 or any(not math.isfinite(age) or age < -MAX_FUTURE_SKEW_SEC
+                               or age > max_age_sec for age in ages)
+                or any(stamp <= 0 for stamp in stamps)):
+            raise ValueError('Activity is stale')
+        mode = describe_px4_custom_mode(activity.get('flight_mode'))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return _decision(False, 'activity_unavailable', 'Waiting for leader flight state', 'activity')
+    landed = activity.get('landed_state')
+    if (activity.get('is_armed') is False or landed in (1, 3, 4, 'ON_GROUND', 'TAKING_OFF', 'LANDING')
+            or mode in ('Return', 'Land', 'Precision Land', 'Descend', 'Termination')):
+        return _decision(False, 'source_inactive', 'Leader is no longer available for following', 'activity')
+    if activity.get('is_armed') is not True or landed not in (2, 'IN_AIR'):
+        return _decision(False, 'activity_unavailable', 'Waiting for leader flight state', 'activity')
+    return _decision(True, 'ok', 'Leader is airborne', 'activity')

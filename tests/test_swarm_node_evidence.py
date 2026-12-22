@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 import pytest
 from swarm_node_evidence import swarm_node_evidence
+from swarm_node_evidence import reconcile_retained_rejoin
 
 
 def command(cid, created, targets, phase='active', mission=2):
@@ -25,6 +26,37 @@ def test_new_recovery_or_stale_data_does_not_keep_claiming_old_following():
     assert result['2']['stale'] and result['2']['report'] is None and result['2']['has_session']
     assert swarm_node_evidence([old],['1'],'same',30000)['1']['stale']
     assert swarm_node_evidence([old],['1'],'changed',1001)['1']['stale']
+
+
+def test_rejoin_requirement_is_durable_without_claiming_fresh_telemetry():
+    old = command('old', 100, ['2'], phase='review_required')
+    evidence = swarm_node_evidence([old], ['2'], 'same', 90000)['2']
+    assert evidence['stale'] and evidence['review_required']
+    assert not swarm_node_evidence([old], ['2'], 'changed', 90000)['2']['review_required']
+    newer = command('new', 200, ['2'], mission=104)
+    assert not swarm_node_evidence([old, newer], ['2'], 'same', 90000)['2']['review_required']
+
+
+def test_native_retained_marker_recovers_missed_final_report_without_replaying_command():
+    old = command('old', 100, ['2'], phase='holding')
+    old.params['_swarm_runtime']['2']['runtime_id'] = 'producer'
+    evidence = swarm_node_evidence([old], ['2'], 'same', 90000)
+    native = {'2': {'last_control_command_id': 'old', 'smart_swarm_rejoin': {
+        'session_id': 'old', 'runtime_id': 'producer', 'configuration_revision': 'same',
+        'detail': 'Automatic recovery window ended'}}}
+    reconcile_retained_rejoin(evidence, native, 'same')
+    assert evidence['2']['review_required'] and evidence['2']['stale']
+    assert evidence['2']['report']['phase'] == 'review_required'
+    assert old.params['_swarm_runtime']['2']['phase'] == 'holding'
+    # A newer local command or another producer cannot make this marker current.
+    for field in ('last_control_command_id', 'runtime_id'):
+        evidence = swarm_node_evidence([old], ['2'], 'same', 90000)
+        if field == 'runtime_id':
+            native['2']['smart_swarm_rejoin'][field] = 'other'
+        else:
+            native['2'][field] = 'new'
+        reconcile_retained_rejoin(evidence, native, 'same')
+        assert not evidence['2']['review_required']
 
 
 @pytest.mark.parametrize("current, reported, applied, now, stale", [

@@ -55,7 +55,7 @@ from src.action_safety import (
     observe_authoritative_vehicle_state,
 )
 from src.swarm_runtime_state import build_runtime_swarm_assignment, write_runtime_swarm_assignment, clear_runtime_swarm_assignment
-from src.smart_swarm_contract import normalize_topology, topology_revision
+from src.smart_swarm_contract import normalize_topology, topology_revision, required_reference_ids
 from smart_swarm_src.control_authority import MODE_OBSERVATION_TIMEOUT_SEC, ControlAuthority
 from smart_swarm_src.link_evidence import LinkEvidence
 from smart_swarm_src.session_runtime import SwarmSessionRuntime
@@ -76,6 +76,7 @@ from smart_swarm_src.follower_controller import FollowerMotionController
 from smart_swarm_src.formation_guard import FormationGuard
 from smart_swarm_src.motion_state_validity import (
     validate_leader_motion_sample,
+    validate_recovery_source_activity,
     validate_own_motion_state,
 )
 from smart_swarm_src.runtime_shutdown import (
@@ -223,6 +224,7 @@ RUNTIME_PHASE = "ready"
 RUNTIME_DETAIL = ""
 CONFIG_REFRESH_ERROR = None
 LINK_EVIDENCE = None
+RECOVERY_ENTRY_DEADLINE = None
 
 
 def _link_fields():
@@ -280,6 +282,8 @@ def publish_runtime_assignment(entry=None, *, force_follow=None, active=True):
             active=active,
         )
         payload.update(phase=RUNTIME_PHASE, detail=RUNTIME_DETAIL)
+        payload.update(runtime_id=getattr(RUNTIME_SESSION, 'runtime_id', None),
+                       configuration_revision=topology_revision(list(SWARM_CONFIG.values())))
         if LINK_EVIDENCE is not None and active and LEADER_HW_ID and not IS_LEADER:
             payload["link_observation"] = LINK_EVIDENCE.summary(_link_fields)
         write_runtime_swarm_assignment(payload)
@@ -379,10 +383,11 @@ def apply_leader_state_sample(sample: dict, source: str) -> bool:
     previous_motion_source_timestamp_ms = int(
         LEADER_STATE.get('motion_source_timestamp_ms', 0) or 0
     )
-    if (
-        previous_motion_source_timestamp_ms
-        and motion_source_timestamp_ms <= previous_motion_source_timestamp_ms
-    ):
+    position_advanced = motion_source_timestamp_ms > previous_motion_source_timestamp_ms
+    attitude_timestamp_ms = int(sample['attitude_timestamp_ms'])
+    heading_advanced = attitude_timestamp_ms > int(LEADER_STATE.get('attitude_timestamp_ms', 0))
+    if (motion_source_timestamp_ms < previous_motion_source_timestamp_ms
+            or not position_advanced and not heading_advanced):
         if LINK_EVIDENCE is not None:
             LINK_EVIDENCE.duplicate += 1
         logger.debug(
@@ -441,18 +446,22 @@ def apply_leader_state_sample(sample: dict, source: str) -> bool:
     sample_age_ms = max(0, received_at_ms - int(sample.get('emitted_at_ms', received_at_ms) or received_at_ms))
 
     LEADER_STATE.update({
-        **measurement,
-        'yaw': yaw_deg,
-        'yaw_rate_deg_s': yaw_rate_deg_s,
-        'attitude_timestamp_ms': int(sample['attitude_timestamp_ms']),
-        'attitude_update_time': received_monotonic - max(
-            0.0, (received_at_ms - int(sample['attitude_timestamp_ms'])) / 1000.0),
-        'update_time': source_update_monotonic,
+        **(measurement if position_advanced else {}),
+        'yaw': yaw_deg if heading_advanced else LEADER_STATE['yaw'],
+        'yaw_rate_deg_s': yaw_rate_deg_s if heading_advanced else LEADER_STATE['yaw_rate_deg_s'],
+        'attitude_timestamp_ms': attitude_timestamp_ms if heading_advanced else LEADER_STATE['attitude_timestamp_ms'],
+        'attitude_update_time': (received_monotonic - max(
+            0.0, (received_at_ms - attitude_timestamp_ms) / 1000.0)) if heading_advanced else LEADER_STATE['attitude_update_time'],
+        'update_time': source_update_monotonic if position_advanced else LEADER_STATE['update_time'],
         'received_monotonic': received_monotonic,
         'stream_seq': stream_seq,
         'telemetry_timestamp_ms': telemetry_timestamp_ms,
         'received_at_ms': received_at_ms,
         'emitted_at_ms': int(sample.get('emitted_at_ms', received_at_ms) or received_at_ms),
+        'process_boot_id': sample.get('process_boot_id'),
+        'capture_activity': dict(sample.get('capture_activity') or {}),
+        'activity_received_monotonic': received_monotonic,
+        'activity_received_epoch_ms': received_at_ms,
         'sample_age_ms': sample_age_ms,
         'source_time_boot_ms': source_time_boot_ms,
         'motion_source_timestamp_ms': motion_source_timestamp_ms,
@@ -555,7 +564,26 @@ def _follower_task_missing(task_name: str) -> bool:
 
 
 def _swarm_reentry_allowed():
-    return RUNTIME_SESSION is None or RUNTIME_SESSION.allows_reentry()
+    return (RUNTIME_PHASE != 'review_required'
+            and (RUNTIME_SESSION is None or RUNTIME_SESSION.allows_reentry()))
+
+
+def _recovery_entry_current(now=None):
+    if RECOVERY_ENTRY_DEADLINE is None:
+        return True
+    now = time.monotonic() if now is None else now
+    return (now < RECOVERY_ENTRY_DEADLINE
+            and 0 <= now - min(LEADER_STATE.get('update_time', float('-inf')),
+                              LEADER_STATE.get('attitude_update_time', float('-inf')))
+                <= float(Params.SMART_SWARM_SOURCE_MAX_AGE_SEC)
+            and validate_recovery_source_activity(LEADER_STATE, now_monotonic=now,
+                        max_age_sec=MODE_OBSERVATION_TIMEOUT_SEC).valid)
+
+
+def _assignment_chain_revision(entries):
+    normalized = normalize_topology(list(entries.values()))
+    wanted = {str(HW_ID), *required_reference_ids(normalized, [str(HW_ID)])}
+    return topology_revision([row for row in normalized if str(row['hw_id']) in wanted])
 
 
 async def ensure_offboard_active_for_follower(drone: System, logger, reason: str) -> bool:
@@ -566,7 +594,7 @@ async def ensure_offboard_active_for_follower(drone: System, logger, reason: str
     authority = CONTROL_AUTHORITY
     if authority is None or authority.releasing or authority.takeover_reason:
         return False
-    if not _swarm_reentry_allowed():
+    if not _swarm_reentry_allowed() or not _recovery_entry_current():
         return False
     if FOLLOWER_MOTION_LEASE is None:
         FOLLOWER_MOTION_LEASE = MotionControlLease.acquire(Params.DEFAULT_GRPC_PORT)
@@ -589,7 +617,7 @@ async def ensure_offboard_active_for_follower(drone: System, logger, reason: str
         if authority.mode_changes != origin:
             authority.preserve_external("PX4 mode changed while preparing follower entry")
             return False
-        if not _swarm_reentry_allowed():
+        if not _swarm_reentry_allowed() or not _recovery_entry_current():
             return False
         if not authority.can_request_offboard() or not authority.expect("OFFBOARD"):
             return False
@@ -601,7 +629,7 @@ async def ensure_offboard_active_for_follower(drone: System, logger, reason: str
         async def start_if_current():
             nonlocal dispatched
             # The task can first run after the caller yields to a due override.
-            if not _swarm_reentry_allowed() or authority.takeover_reason:
+            if not _swarm_reentry_allowed() or not _recovery_entry_current() or authority.takeover_reason:
                 return False
             if time.monotonic() >= deadline:
                 raise asyncio.TimeoutError
@@ -633,6 +661,8 @@ async def ensure_offboard_active_for_follower(drone: System, logger, reason: str
         if not _swarm_reentry_allowed():
             authority.relinquish_unconfirmed(superseded)
             return False
+        if not _recovery_entry_current():
+            return False
         if not authority.accept_offboard_request():
             return False
         while not authority.owns_fresh_offboard():
@@ -645,6 +675,8 @@ async def ensure_offboard_active_for_follower(drone: System, logger, reason: str
             await asyncio.sleep(0.05)
         if not _swarm_reentry_allowed():
             authority.relinquish_unconfirmed(superseded)
+            return False
+        if not _recovery_entry_current():
             return False
         logger.info("Follower offboard control active (%s).", reason)
         return True
@@ -664,15 +696,29 @@ async def ensure_offboard_active_for_follower(drone: System, logger, reason: str
 
 async def ensure_follower_runtime(drone: System, logger, reason: str) -> bool:
     """Ensure the follower control runtime is fully active and recover crashed tasks."""
-    if not await ensure_offboard_active_for_follower(drone, logger, reason):
-        return False
-
     if _follower_task_missing('leader_update_task'):
         FOLLOWER_TASKS['leader_update_task'] = asyncio.create_task(update_leader_state())
     if _follower_task_missing('own_state_task'):
         FOLLOWER_TASKS['own_state_task'] = asyncio.create_task(update_own_state(drone))
     if _follower_task_missing('own_attitude_task'):
         FOLLOWER_TASKS['own_attitude_task'] = asyncio.create_task(update_own_attitude(drone))
+    deadline = time.monotonic() + float(Params.SMART_SWARM_LEADER_RECOVERY_WAIT_SEC)
+    while True:
+        now = time.monotonic()
+        own = dict(OWN_STATE)
+        if (validate_own_motion_state(own, updated_monotonic=own.get('updated_monotonic'), now_monotonic=now,
+                max_age_sec=float(Params.SMART_SWARM_OWN_STATE_MAX_AGE_SEC)).valid
+                and _fresh_own_yaw(own, now) is not None
+                and 0 <= now-min(LEADER_STATE.get('update_time', float('-inf')),
+                                 LEADER_STATE.get('attitude_update_time', float('-inf')))
+                        <= float(Params.SMART_SWARM_SOURCE_MAX_AGE_SEC)):
+            break
+        if now >= deadline or not _swarm_reentry_allowed() or CONTROL_AUTHORITY.takeover_reason:
+            logger.warning('Follower entry did not acquire current navigation evidence')
+            return False
+        await asyncio.sleep(.05)
+    if not await ensure_offboard_active_for_follower(drone, logger, reason):
+        return False
     if _follower_task_missing('control_task'):
         FOLLOWER_TASKS['control_task'] = asyncio.create_task(control_loop(drone))
     return True
@@ -680,7 +726,7 @@ async def ensure_follower_runtime(drone: System, logger, reason: str) -> bool:
 
 async def handle_leader_unavailability(drone: System, logger, reason: str):
     """Hold and rejoin the same session on stable data; explicit overrides win."""
-    global LEADER_FAILOVER_IN_PROGRESS, RUNTIME_PHASE, RUNTIME_DETAIL
+    global LEADER_FAILOVER_IN_PROGRESS, RUNTIME_PHASE, RUNTIME_DETAIL, RECOVERY_ENTRY_DEADLINE
 
     if CONTROL_AUTHORITY is not None and CONTROL_AUTHORITY.takeover_reason:
         return False
@@ -691,14 +737,24 @@ async def handle_leader_unavailability(drone: System, logger, reason: str):
     LEADER_FAILOVER_IN_PROGRESS = True
     RUNTIME_PHASE, RUNTIME_DETAIL = "holding", "Holding — waiting for fresh leader data"
     try:
+        started = time.monotonic()
+        source_time = min(LEADER_STATE.get('update_time', started),
+                          LEADER_STATE.get('attitude_update_time', started))
+        if not math.isfinite(source_time):
+            source_time = started - float(Params.SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC)
+        deadline = source_time + float(Params.SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC)
+        if RECOVERY_ENTRY_DEADLINE is not None:
+            deadline = min(deadline, RECOVERY_ENTRY_DEADLINE)
+        original_boot = LEADER_STATE.get('process_boot_id')
         window = LeaderRecoveryWindow(
-            started_at=time.monotonic(),
+            started_at=started,
             wait_sec=float(Params.SMART_SWARM_LEADER_RECOVERY_WAIT_SEC),
             stable_sec=float(Params.SMART_SWARM_LEADER_RECOVERY_STABLE_SEC),
             keep_waiting=Params.SMART_SWARM_LEADER_LOSS_STRATEGY == "hold_recover",
+            auto_rejoin_deadline=deadline if Params.SMART_SWARM_LEADER_LOSS_STRATEGY == 'hold_recover' else None,
         )
-        await execute_failsafe(drone, reason=reason, operation_timeout_sec=2.0)
         target_version = FORMATION_CONFIG_VERSION
+        await execute_failsafe(drone, reason=reason, operation_timeout_sec=2.0)
         while True:
             if not _swarm_reentry_allowed():
                 _record_link_event("recovery", reason="superseded by newer local flight command", outcome="cancelled")
@@ -720,6 +776,11 @@ async def handle_leader_unavailability(drone: System, logger, reason: str):
                 and authority.armed is True and authority.landed == "IN_AIR"
             )
             source_fresh = 0 <= leader_age <= float(Params.SMART_SWARM_SOURCE_MAX_AGE_SEC)
+            activity = validate_recovery_source_activity(LEADER_STATE, now_monotonic=now,
+                                                        max_age_sec=MODE_OBSERVATION_TIMEOUT_SEC)
+            if activity.code == 'source_inactive' or LEADER_STATE.get('process_boot_id') != original_boot:
+                RUNTIME_PHASE, RUNTIME_DETAIL = 'review_required', 'Leader changed — review before rejoining'
+                return False
             detail = ("Leader data restored — holding while checking stability" if source_fresh
                       else "Holding — waiting for fresh leader data; automatic rejoin armed")
             if RUNTIME_DETAIL != detail:
@@ -728,8 +789,8 @@ async def handle_leader_unavailability(drone: System, logger, reason: str):
             outcome = window.observe(
                 now=now,
                 ready=(hold_confirmed and own_valid
-                       and source_fresh),
-                sample_time=(LEADER_STATE.get("update_time"), LEADER_STATE.get("attitude_update_time")),
+                       and source_fresh and activity.valid),
+                sample_time=(LEADER_STATE.get('motion_source_timestamp_ms'), LEADER_STATE.get('attitude_timestamp_ms')),
                 cancelled=bool(
                     authority is None or authority.takeover_reason
                     or FORMATION_CONFIG_VERSION != target_version
@@ -738,19 +799,22 @@ async def handle_leader_unavailability(drone: System, logger, reason: str):
             if outcome != "waiting":
                 _record_link_event("recovery", reason=reason, outcome=outcome)
             if outcome == "recovered":
+                RECOVERY_ENTRY_DEADLINE = deadline
                 RUNTIME_PHASE, RUNTIME_DETAIL = "acquiring", "Leader data recovered — rejoining smoothly"
                 logger.info("Leader data stable again; retaining assigned leader %s.", LEADER_HW_ID)
                 return True
             if outcome == "cancelled":
+                if authority is not None and not authority.takeover_reason and _swarm_reentry_allowed():
+                    RUNTIME_PHASE, RUNTIME_DETAIL = 'review_required', 'Formation changed — review before rejoining'
                 return False
-            if outcome == "expired":
+            if outcome in {"expired", 'review_required'}:
                 break
             await asyncio.sleep(0.1)
         if Params.SMART_SWARM_LEADER_LOSS_STRATEGY != "hold_recover":
             await elect_new_leader()
             return True
-        RUNTIME_PHASE = "holding"
-        RUNTIME_DETAIL = "Paused — leader unavailable. Stop Swarm, then Start to retry. Formation unchanged."
+        RUNTIME_PHASE = "review_required"
+        RUNTIME_DETAIL = "Rejoin required — automatic recovery window ended"
         logger.warning("Leader recovery window expired; follower paused, saved formation unchanged.")
         return False
     finally:
@@ -1177,10 +1241,11 @@ async def update_swarm_config_periodically(drone):
     async with subscription.run():
         async for entries in subscription.updates():
             try:
-                if LEADER_FAILOVER_IN_PROGRESS:
-                    await asyncio.sleep(0.25)
-                    continue
                 incoming = parse_swarm_entries(normalize_topology(entries))
+                if LEADER_FAILOVER_IN_PROGRESS or RUNTIME_PHASE == 'review_required':
+                    if _assignment_chain_revision(incoming) != _assignment_chain_revision(SWARM_CONFIG):
+                        bump_formation_config_version('assignment changed during Hold')
+                    continue
                 if RECOVERY_OVERRIDE.assignment is not None and str_hw_id in incoming:
                     incoming[str_hw_id] = RECOVERY_OVERRIDE.resolve(incoming[str_hw_id])
                 replace_swarm_config(list(incoming.values()), "GCS formation subscription")
@@ -1290,6 +1355,7 @@ async def update_leader_state():
             quality_probe_enabled=bool(Params.SMART_SWARM_PEER_PATH_QUALITY_ENABLED),
         ),
         observe=LINK_EVIDENCE.transport_event if LINK_EVIDENCE is not None else None,
+        follower_id=HW_ID, use_local_ned=should_use_local_ned,
         endpoint_policy=(lambda hw: NATIVE_CONTEXT.peer_endpoint_policy(int(hw))) if NATIVE_CONTEXT is not None else None,
         validate_sample=lambda sample: validate_leader_motion_sample(
             sample, expected_hw_id=LEADER_HW_ID,
@@ -1601,7 +1667,7 @@ async def control_loop(drone: System):
         drone (System): MAVSDK drone system instance.
     """
     logger = logging.getLogger(__name__)
-    global RUNTIME_PHASE, RUNTIME_DETAIL
+    global RUNTIME_PHASE, RUNTIME_DETAIL, RECOVERY_ENTRY_DEADLINE
     loop_interval = 1 / float(Params.SMART_SWARM_CONTROL_RATE_HZ)
     led_controller = LEDController.get_instance()
     led_controller.set_color(0, 255, 0)  # Green to indicate control loop started
@@ -1615,6 +1681,15 @@ async def control_loop(drone: System):
     leader_missing_since = None
     offboard_active = True
     reset_controller_after_entry = False
+    next_tick = time.monotonic()
+
+    async def wait_tick():
+        nonlocal next_tick
+        now = time.monotonic()
+        next_tick += loop_interval
+        if next_tick <= now:
+            next_tick = now + loop_interval
+        await asyncio.sleep(max(0.0, next_tick - now))
 
     async def send_decision(decision, *, context=None):
         authority = CONTROL_AUTHORITY
@@ -1638,12 +1713,12 @@ async def control_loop(drone: System):
                         or _fresh_own_yaw(own, now) is None):
                     return False
             started = time.monotonic()
-            await drone.offboard.set_velocity_ned(VelocityNedYaw(
+            await asyncio.wait_for(drone.offboard.set_velocity_ned(VelocityNedYaw(
                 float(decision.velocity_ned[0]),
                 float(decision.velocity_ned[1]),
                 float(decision.velocity_ned[2]),
                 float(decision.yaw_deg),
-            ))
+            )), timeout=MODE_OBSERVATION_TIMEOUT_SEC)
         if LINK_EVIDENCE is not None:
             LINK_EVIDENCE.setpoint_sent(time.monotonic() - started)
         return True
@@ -1653,6 +1728,10 @@ async def control_loop(drone: System):
             if CONTROL_AUTHORITY is not None and CONTROL_AUTHORITY.takeover_reason:
                 return
             current_time = time.monotonic()
+            if RECOVERY_ENTRY_DEADLINE is not None and current_time >= RECOVERY_ENTRY_DEADLINE:
+                await execute_failsafe(drone, reason='automatic rejoin deadline expired')
+                RUNTIME_PHASE, RUNTIME_DETAIL = 'review_required', 'Rejoin required — automatic recovery window ended'
+                return
             dt = max(1e-3, current_time - previous_time) if previous_time else loop_interval
             previous_time = current_time
 
@@ -1694,7 +1773,7 @@ async def control_loop(drone: System):
                     )
                     await execute_failsafe(drone, reason="own motion state remained stale")
                     offboard_active = False
-                await asyncio.sleep(loop_interval)
+                await wait_tick()
                 continue
 
             own_invalid_since = None
@@ -1733,10 +1812,12 @@ async def control_loop(drone: System):
                     if IS_LEADER:
                         return
                     if not recovered:
+                        if RUNTIME_PHASE == 'review_required':
+                            return
                         await asyncio.Event().wait()
                     leader_missing_since = current_time
                     offboard_active = False
-                await asyncio.sleep(loop_interval)
+                await wait_tick()
                 continue
 
             leader_age = current_time - min(
@@ -1756,19 +1837,27 @@ async def control_loop(drone: System):
                 if IS_LEADER:
                     return
                 if not recovered:
+                    if RUNTIME_PHASE == 'review_required':
+                        return
                     await asyncio.Event().wait()
                 offboard_active = False
-                await asyncio.sleep(loop_interval)
+                await wait_tick()
                 continue
 
             leader_missing_since = None
+            source_activity = validate_recovery_source_activity(LEADER_STATE,
+                now_monotonic=current_time, max_age_sec=MODE_OBSERVATION_TIMEOUT_SEC)
+            if source_activity.code == 'source_inactive':
+                await execute_failsafe(drone, reason='leader ended ordinary following')
+                RUNTIME_PHASE, RUNTIME_DETAIL = 'review_required', source_activity.reason
+                return
             if not offboard_active:
                 if not await ensure_offboard_active_for_follower(
                     drone,
                     logger,
                     "fresh motion evidence recovered",
                 ):
-                    await asyncio.sleep(loop_interval)
+                    await wait_tick()
                     continue
                 offboard_active = True
                 reset_controller_after_entry = True
@@ -1853,10 +1942,17 @@ async def control_loop(drone: System):
                 now_s=current_time,
             )
             send_started = time.monotonic()
+            if RECOVERY_ENTRY_DEADLINE is not None and not _recovery_entry_current(send_started):
+                recovered = await handle_leader_unavailability(drone, logger, 'leader changed during rejoin')
+                if not recovered:
+                    return
+                offboard_active = False
+                continue
             if not await send_decision(decision, context=decision_context):
-                await asyncio.sleep(loop_interval)
+                await wait_tick()
                 continue
             send_duration = time.monotonic() - send_started
+            RECOVERY_ENTRY_DEADLINE = None
             RUNTIME_PHASE = ("tracking_degraded" if decision.confidence < 1.0 else decision.status) if decision.tracking_allowed else "holding"
             RUNTIME_DETAIL = ("Leader data delayed; slowing smoothly"
                               if RUNTIME_PHASE == "tracking_degraded" else decision.detail)
@@ -1890,24 +1986,24 @@ async def control_loop(drone: System):
                 leader_snapshot.get('stream_seq', 0),
                 leader_snapshot.get('source_time_boot_ms', 0),
             )
-            await asyncio.sleep(loop_interval)
+            await wait_tick()
     except asyncio.CancelledError:
         logger.info("Control loop cancelled.")
     except OffboardError as e:
         logger.error(f"Offboard error in control loop: {e}")
-        RUNTIME_PHASE, RUNTIME_DETAIL = "holding", "Paused: Offboard command failed; restart following when ready."
+        RUNTIME_PHASE, RUNTIME_DETAIL = "failed", "Offboard command failed — review before restarting"
         await execute_failsafe(drone, reason="offboard error in control loop")
-        await asyncio.Event().wait()
+        return
     except (ValueError, VelocityCommandShapeError) as exc:
         logger.error("Smart Swarm motion policy rejected a command: %s", exc)
-        RUNTIME_PHASE, RUNTIME_DETAIL = "holding", f"Paused: motion controller error ({exc}); restart following when ready."
+        RUNTIME_PHASE, RUNTIME_DETAIL = "failed", f"Motion controller error ({exc}) — review before restarting"
         await execute_failsafe(drone, reason="motion policy rejection")
-        await asyncio.Event().wait()
+        return
     except Exception:
         logger.exception("Unexpected error in control loop")
-        RUNTIME_PHASE, RUNTIME_DETAIL = "holding", "Paused: internal controller error; restart following when ready."
+        RUNTIME_PHASE, RUNTIME_DETAIL = "failed", "Controller error — review before restarting"
         await execute_failsafe(drone, reason="unexpected control-loop error")
-        await asyncio.Event().wait()
+        return
 
 # ----------------------------- #
 #         Failsafe Function     #
@@ -2085,7 +2181,13 @@ async def run_smart_swarm(lifecycle: SmartSwarmRuntimeLifecycle):
 
     # Read hardware ID from the canonical runtime identity model
     HW_ID = NATIVE_CONTEXT.hw_id if NATIVE_CONTEXT is not None else ConfigLoader.get_hw_id()
-    _record_link_event("session_start")
+    from src.settings.env_registry import load_env_registry
+    from src.project_data.contracts import content_digest
+    policy = {entry.name: getattr(Params, entry.params_attribute, None)
+              for entry in load_env_registry().entries.values()
+              if entry.domain == 'smart_swarm' and entry.params_attribute}
+    _record_link_event("session_start", effective_policy=policy,
+                       effective_policy_digest=content_digest(policy, ()))
     if HW_ID is None:
         logger.error("Hardware ID not found.")
         sys.exit(1)
@@ -2212,14 +2314,17 @@ async def run_smart_swarm(lifecycle: SmartSwarmRuntimeLifecycle):
     # --------------------------- #
 
     while True:
+        if RUNTIME_PHASE == 'review_required':
+            break
         if CONTROL_AUTHORITY is not None and CONTROL_AUTHORITY.takeover_reason:
             RUNTIME_PHASE = "failed" if CONTROL_AUTHORITY.handoff_unconfirmed else "takeover"
             RUNTIME_DETAIL = CONTROL_AUTHORITY.takeover_reason
             break
         for task_name, task in list(FOLLOWER_TASKS.items()):
             if task.done() and not IS_LEADER and not LEADER_FAILOVER_IN_PROGRESS:
-                raise RuntimeError(f"Follower task ended unexpectedly: {task_name}")
-        publish_runtime_assignment()
+                raise RuntimeError(RUNTIME_DETAIL if RUNTIME_PHASE == 'failed'
+                                   else f"Follower task ended unexpectedly: {task_name}")
+        await asyncio.to_thread(publish_runtime_assignment)
         if RUNTIME_SESSION:
             RUNTIME_SESSION.phase = "active" if IS_LEADER else RUNTIME_PHASE
             RUNTIME_SESSION.detail = RUNTIME_DETAIL
@@ -2327,16 +2432,17 @@ async def run_smart_swarm_process(logger) -> bool:
         shutdown_completed = await lifecycle.shutdown(reason)
         if CONTROL_AUTHORITY is not None and CONTROL_AUTHORITY.takeover_reason:
             RUNTIME_PHASE = "failed" if CONTROL_AUTHORITY.handoff_unconfirmed else "takeover"
-        elif RUNTIME_PHASE != "failed":
+        elif RUNTIME_PHASE not in {"failed", 'review_required'}:
             RUNTIME_PHASE = "stopped"
         if LINK_EVIDENCE is not None:
             _record_link_event("session_end", reason=reason, outcome=RUNTIME_PHASE)
             LINK_EVIDENCE.close()
             LINK_EVIDENCE = None
         RUNTIME_SESSION.close_reentry_context()
-        clear_runtime_swarm_assignment(session_id=RUNTIME_SESSION.command_id, phase=RUNTIME_PHASE)
+        clear_runtime_swarm_assignment(session_id=RUNTIME_SESSION.command_id, phase=RUNTIME_PHASE,
+                                       detail=RUNTIME_DETAIL)
         RUNTIME_SESSION.phase = RUNTIME_PHASE
-        RUNTIME_SESSION.detail = (CONTROL_AUTHORITY.takeover_reason if CONTROL_AUTHORITY else None) or (RUNTIME_DETAIL if RUNTIME_PHASE == "failed" else reason)
+        RUNTIME_SESSION.detail = (CONTROL_AUTHORITY.takeover_reason if CONTROL_AUTHORITY else None) or (RUNTIME_DETAIL if RUNTIME_PHASE in {"failed", 'review_required'} else reason)
         if HW_ID is not None and SWARM_CONFIG:
             await RUNTIME_SESSION.report(HW_ID, 0 if IS_LEADER else (LEADER_HW_ID or 0),
                                          topology_revision(list(SWARM_CONFIG.values())))

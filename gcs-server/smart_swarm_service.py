@@ -168,6 +168,8 @@ def runtime_summary(params, targets, *, now_ms=None, terminal=False):
                  "acquiring" if "acquiring" in phases else
                  "settling" if "settling" in phases else
                  "partial" if snapshot.get("excluded_hw_ids") else "active")
+    elif any(reports.get(i, {}).get('phase') == 'review_required' for i in targets):
+        state = 'review_required'
     elif takeover:
         state = "pilot_takeover"
     elif active or any(r.get("phase") in {"active", "holding", "stopped", "failed"} for r in reports.values()):

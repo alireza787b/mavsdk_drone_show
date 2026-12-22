@@ -276,6 +276,35 @@
       "exclusive_minimum": 0
     },
     {
+      "name": "MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC",
+      "title": "Automatic rejoin window (s)",
+      "scope": "node",
+      "domain": "smart_swarm",
+      "source_of_truth": "/etc/mds/local.env",
+      "value_type": "float",
+      "default": 15.0,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "node_service",
+      "apply_action": "restart_node_service",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/features/smart-swarm.md",
+      "consumers": [
+        "src/params.py",
+        "smart_swarm.py",
+        "src/drone_api_server.py"
+      ],
+      "notes": "Maximum age from the last usable leader source sample for automatic rejoin. After expiry Hold requires an explicit reviewed Rejoin. Must exceed Hold age plus stable recovery time.",
+      "owner": "flight-runtime",
+      "params_attribute": "SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC",
+      "project_portable": true,
+      "exclusive_minimum": 0
+    },
+    {
       "name": "MDS_SMART_SWARM_LEADER_LOSS_STRATEGY",
       "title": "Leader-loss response",
       "scope": "node",
@@ -427,7 +456,7 @@
     {
       "name": "MDS_SMART_SWARM_MAX_ACCELERATION_M_S2",
       "params_attribute": "SMART_SWARM_MAX_ACCELERATION_M_S2",
-      "title": "Follower acceleration limit (m/s²)",
+      "title": "Follower acceleration limit (m/s\u00b2)",
       "scope": "node",
       "domain": "smart_swarm",
       "source_of_truth": "/etc/mds/local.env",
@@ -456,7 +485,7 @@
     {
       "name": "MDS_SMART_SWARM_MAX_JERK_M_S3",
       "params_attribute": "SMART_SWARM_MAX_JERK_M_S3",
-      "title": "Follower jerk limit (m/s³)",
+      "title": "Follower jerk limit (m/s\u00b3)",
       "scope": "node",
       "domain": "smart_swarm",
       "source_of_truth": "/etc/mds/local.env",

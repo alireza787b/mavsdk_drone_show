@@ -99,9 +99,7 @@ def test_path_quality_requires_sustained_same_frame_improvement():
     candidate = {motion_frame_key(sample): float(i) - .1 for i, sample in enumerate(samples)}
     result = compare_paths(incumbent, candidate)
     assert result["qualified"]
-    candidate[samples[-1]["process_boot_id"], samples[-1]["node_uuid"], samples[-1]["hw_id"],
-              samples[-1]["global_position_timestamp_ms"], samples[-1]["attitude_timestamp_ms"],
-              samples[-1]["stream_seq"], samples[-1]["emitted_at_ms"]] = 100.0
+    candidate[motion_frame_key(samples[-1])] = 100.0
     assert not compare_paths(incumbent, candidate)["qualified"]
 
 
@@ -216,3 +214,21 @@ async def test_cancellation_drains_http_probe_and_receive_tasks():
     count = len(client.http_samples)
     await asyncio.sleep(0.02)
     assert len(client.http_samples) == count
+
+
+def test_quality_identity_uses_selected_position_progress_not_envelope_or_heading():
+    s = dict(process_boot_id='p', node_uuid='n', hw_id=1, global_position_timestamp_ms=100,
+             local_position_timestamp_ms=500, attitude_timestamp_ms=100, stream_seq=1, emitted_at_ms=100)
+    key = motion_frame_key(s)
+    assert key == motion_frame_key({**s, 'stream_seq': 9, 'emitted_at_ms': 999, 'attitude_timestamp_ms': 999})
+    assert key != motion_frame_key(s, use_local_ned=True)
+    assert key != motion_frame_key({**s, 'global_position_timestamp_ms': 101})
+
+
+def test_quality_window_counts_initial_and_trailing_silence():
+    old = {(i,): .5+i*.2 for i in range(7)}
+    new = {(i,): .4+i*.2 for i in range(7)}
+    assert compare_paths(old, new)['qualified']
+    # Faster arrivals, but a worse trailing silence over the complete window.
+    result = compare_paths(old, new, window=(0, 3))
+    assert not result['qualified']

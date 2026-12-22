@@ -27,6 +27,7 @@ class SwarmSessionRuntime:
         self._reentry_file = os.fdopen(fd, "rb", buffering=0) if fd is not None else None
         self._reentry_superseded = False
         self.command_id = context.get("command_id") or str(uuid.uuid4())
+        self.runtime_id = str(uuid.uuid4())
         self.capability = context.get("capability")
         snapshot = context.get("session")
         self.snapshot = SmartSwarmSession.model_validate(snapshot) if snapshot else None
@@ -51,6 +52,7 @@ class SwarmSessionRuntime:
             return {"engage": True, "abort": False}  # legacy/manual diagnostic runner
         self.sequence += 1
         payload = {"command_id": self.command_id, "hw_id": str(hw_id),
+                   "runtime_id": self.runtime_id,
                    "sequence": self.sequence, "role": "leader" if int(follow) == 0 else "follower",
                    "follow": str(follow), "revision": revision,
                    "phase": self.phase, "detail": self.detail[:500]}

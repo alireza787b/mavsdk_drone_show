@@ -36,7 +36,7 @@ def make_service(tmp_path, monkeypatch, *, fail_hold=False):
 
     monkeypatch.setattr(module, "submit_tracked_command", submit)
     tracker = SimpleNamespace(get_status=AsyncMock(side_effect=lambda key: statuses[key]),
-                              get_active_commands=AsyncMock(return_value=[]),
+                              get_control_relevant_commands=AsyncMock(return_value=[]),
                               lookup_command_by_idempotency_key=AsyncMock(return_value=None))
 
     async def get_recovery_progress(command_id, *, idempotency_key=None, dispatch_ids=()):
@@ -144,7 +144,7 @@ def test_offline_return_target_is_named_without_implying_any_rtl_was_sent():
 @pytest.mark.asyncio
 async def test_omitted_active_follower_is_rejected_before_any_hold(tmp_path, monkeypatch):
     service, calls, deps = make_service(tmp_path, monkeypatch)
-    deps.get_command_tracker().get_active_commands.return_value = [{
+    deps.get_command_tracker().get_control_relevant_commands.return_value = [{
         'command_id': 'swarm', 'mission_type': 2, 'target_drones': ['1','2'],
         'params': {'smart_swarm': {'assignments': [{'hw_id':'1','follow':'0'}, {'hw_id':'2','follow':'1'}]}},
     }]
@@ -375,7 +375,7 @@ async def test_new_following_work_during_hold_blocks_before_first_rtl(tmp_path, 
     service, calls, deps = make_service(tmp_path, monkeypatch)
     follower = {'command_id':'new-follow', 'mission_type':2, 'target_drones':['3'],
                 'params':{'smart_swarm':{'assignments':[{'hw_id':'1','follow':'0'},{'hw_id':'3','follow':'1'}]}}}
-    deps.get_command_tracker().get_active_commands.side_effect = [[], [follower]]
+    deps.get_command_tracker().get_control_relevant_commands.side_effect = [[], [follower]]
     await service.start(request())
     await service.task
     assert len(calls) == 1 and calls[0][0].mission_type == 102

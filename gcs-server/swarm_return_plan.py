@@ -385,7 +385,7 @@ async def build_plan(deps, ids, *, reviewed_outside=()):
         m["follow"] != leader or m["offset_z"] != 0 for m in followers
     ):
         raise ValueError("Choose a level formation with one leader and a single offset frame")
-    commands = await deps.get_command_tracker().get_active_commands()
+    commands = await deps.get_command_tracker().get_control_relevant_commands()
     if omitted_followers(commands, ids):
         raise ValueError("Include active followers in To")
     rows = return_observations(deps, ids, commands, reviewed_outside=reviewed_outside)

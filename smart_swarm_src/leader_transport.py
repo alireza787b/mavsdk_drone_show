@@ -45,7 +45,7 @@ class LeaderStateSupervisor:
 
     def __init__(self, current_target: Callable, target_changed: asyncio.Event,
                  apply_sample: Callable, policy: LeaderTransportPolicy, *, client=None, observe=None,
-                 endpoint_policy=None, validate_sample=None):
+                 endpoint_policy=None, validate_sample=None, follower_id=None, use_local_ned=None):
         self.current_target = current_target
         self.target_changed = target_changed
         self.apply_sample = apply_sample
@@ -54,6 +54,9 @@ class LeaderStateSupervisor:
         self.observe = observe
         self.endpoint_policy = endpoint_policy
         self.validate_sample = validate_sample
+        self.follower_id = follower_id
+        self.use_local_ned = use_local_ned or (lambda _sample: False)
+        self._elective_address = None
         self._stream_address = None
         self._serving_boot = None
         self._retired_boots = deque(maxlen=16)
@@ -93,10 +96,10 @@ class LeaderStateSupervisor:
         try:
             accepted = bool(self.apply_sample(data, source))
             if accepted and paths is not None:
-                key = motion_frame_key(data)
+                key = motion_frame_key(data, use_local_ned=bool(self.use_local_ned(data)))
                 if key is not None and address in (paths.policy.primary_ip, paths.policy.backup_ip):
                     arrivals = self._arrivals["primary" if address == paths.policy.primary_ip else "backup"]
-                    arrivals[key] = time.monotonic()
+                    arrivals.setdefault(key, time.monotonic())
                     if len(arrivals) > 512:
                         for old_key, _ in sorted(arrivals.items(), key=lambda item: item[1])[:128]:
                             arrivals.pop(old_key, None)
@@ -153,6 +156,10 @@ class LeaderStateSupervisor:
             return stream == expected and self._path_current(target, paths)
 
         if recovering:
+            # Elective choices reverse only on equivalent application evidence.
+            # Loss of the active stream still enables normal failure fallback.
+            if self.policy.quality_probe_enabled and self._elective_address == paths.policy.backup_ip:
+                return
             accepted = False
             observed = False
             try:
@@ -161,7 +168,7 @@ class LeaderStateSupervisor:
                 if current(paths.policy) and time.monotonic() < deadline:
                     # A standby read must not mutate native motion, boot tracking
                     # or freshness until recovery has actually been confirmed.
-                    stamp = data.get('local_position_timestamp_ms' if data.get('source_frame') == 'local_ned'
+                    stamp = data.get('local_position_timestamp_ms' if self.use_local_ned(data)
                                      else 'global_position_timestamp_ms')
                     if (matches_payload(paths.policy, data)
                             and data.get('process_boot_id') not in self._retired_boots
@@ -188,62 +195,87 @@ class LeaderStateSupervisor:
         await verified_read(paths, lambda ip, budget: self._read_approved(ip, budget, paths.policy),
             deadline=deadline, current=current, recheck_after=self.policy.backoff_max, admit=admit)
 
-    async def _quality_probe(self, target, paths):
-        """Observe the alternate approved WebSocket without touching motion state."""
+    def _probe_stagger(self):
+        # Consumer identity, not the common leader, spreads a reconnect wave.
+        import hashlib
+        identity = str(self.follower_id) if self.follower_id is not None else str(id(self))
+        fraction = int.from_bytes(hashlib.blake2s(identity.encode(), digest_size=4).digest(), 'big') / 2**32
+        return fraction * 30.0
+
+    async def _observe_candidate(self, target, paths):
+        incumbent = paths.active_address or self._stream_address
+        if (not incumbent or time.monotonic() < paths.quality_hold_until
+                or self._stream_address != incumbent or not self._path_current(target, paths)):
+            return
+        candidate = paths.policy.backup_ip if incumbent == paths.policy.primary_ip else paths.policy.primary_ip
+        if not candidate:
+            return
+        websocket = None
         try:
-            initial_stagger = (int(target[1]) % 10) * 3.0
-        except (TypeError, ValueError):
-            initial_stagger = 0.0
-        if initial_stagger:
-            await asyncio.sleep(initial_stagger)
-        while True:
-            await asyncio.sleep(30.0)
-            now = time.monotonic()
-            incumbent = paths.active_address or self._stream_address
-            if not incumbent or now < paths.quality_hold_until:
-                continue
-            candidate = paths.policy.backup_ip if incumbent == paths.policy.primary_ip else paths.policy.primary_ip
-            if not candidate or self._stream_address != incumbent or not self._path_current(target, paths):
-                continue
-            candidate_arrivals = {}
-            websocket = None
-            probe_started = time.monotonic()
-            try:
-                websocket = await asyncio.wait_for(
-                    self.client.ws_connect(self._url('ws', candidate, DRONE_WS_SWARM_STATE_ROUTE), heartbeat=15),
-                    timeout=self.policy.connect_timeout,
-                )
-                deadline = probe_started + 3.0
-                while time.monotonic() < deadline:
-                    message = await asyncio.wait_for(websocket.receive(), timeout=max(.01, deadline - time.monotonic()))
-                    if message.type != aiohttp.WSMsgType.TEXT:
-                        continue
-                    data = message.json()
-                    if not self._path_current(target, paths) or not matches_payload(paths.policy, data):
-                        continue
-                    if self.validate_sample is not None and not self.validate_sample(data):
-                        continue
-                    key = motion_frame_key(data)
-                    if key is not None:
-                        candidate_arrivals[key] = time.monotonic()
-                incumbent_history = self._arrivals["primary" if incumbent == paths.policy.primary_ip else "backup"]
-                incumbent_arrivals = {
-                    key: arrival for key, arrival in incumbent_history.items()
-                    if probe_started - .1 <= arrival <= deadline
-                }
-                result = compare_paths(incumbent_arrivals, candidate_arrivals, policy=self._quality_policy)
-                self._record(target, "path_quality_" + result["reason"])
-                if result["qualified"] and self._path_current(target, paths):
+            websocket = await asyncio.wait_for(
+                self.client.ws_connect(self._url('ws', candidate, DRONE_WS_SWARM_STATE_ROUTE), heartbeat=15),
+                timeout=self.policy.connect_timeout)
+            started = time.monotonic()
+            deadline = started + 3.0
+            arrivals = {}
+            while time.monotonic() < deadline:
+                try:
+                    frame = await asyncio.wait_for(websocket.receive(), max(.001, deadline-time.monotonic()))
+                except asyncio.TimeoutError:
+                    break  # Completing the observation window is normal.
+                if frame.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                    return
+                if frame.type != aiohttp.WSMsgType.TEXT:
+                    continue
+                data = frame.json()
+                if (not self._path_current(target, paths) or not matches_payload(paths.policy, data)
+                        or data.get('process_boot_id') in self._retired_boots
+                        or self.validate_sample is not None and not self.validate_sample(data)):
+                    continue
+                key = motion_frame_key(data, use_local_ned=bool(self.use_local_ned(data)))
+                if key is not None:
+                    arrivals.setdefault(key, time.monotonic())
+            history = self._arrivals['primary' if incumbent == paths.policy.primary_ip else 'backup']
+            incumbent_arrivals = {key: at for key, at in history.items() if started <= at <= deadline}
+            result = compare_paths(incumbent_arrivals, arrivals, policy=self._quality_policy,
+                                   window=(started, deadline))
+            self._record(target, 'path_quality_' + result['reason'])
+            if not result['qualified']:
+                return
+            # The incumbent stays open until a new admissible candidate sample
+            # is actually committed. Continue candidate acquisition during the
+            # replacement watcher's bounded connection/readback interval.
+            handoff_deadline = time.monotonic() + 2 * self.policy.connect_timeout
+            committed = False
+            while time.monotonic() < handoff_deadline and self._path_current(target, paths):
+                if committed and self._stream_address == candidate:
+                    return
+                try:
+                    frame = await asyncio.wait_for(websocket.receive(), max(.001, handoff_deadline-time.monotonic()))
+                except asyncio.TimeoutError:
+                    return
+                if frame.type != aiohttp.WSMsgType.TEXT:
+                    continue
+                if self._offer(target, frame.json(), 'ws', paths, candidate) and not committed:
+                    committed = True
+                    self._elective_address = candidate
                     paths.requested_address = candidate
                     paths.quality_hold_until = time.monotonic() + 30.0
-            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError):
-                self._record(target, "path_quality_unavailable")
-            finally:
-                if websocket is not None:
-                    try:
-                        await websocket.close()
-                    except (aiohttp.ClientError, asyncio.TimeoutError):
-                        pass
+                    self._record(target, 'path_quality_committed')
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError):
+            self._record(target, 'path_quality_unavailable')
+        finally:
+            if websocket is not None:
+                try:
+                    await asyncio.wait_for(websocket.close(), timeout=min(1., self.policy.connect_timeout))
+                except (aiohttp.ClientError, asyncio.TimeoutError):
+                    pass
+
+    async def _quality_probe(self, target, paths):
+        await asyncio.sleep(self._probe_stagger())
+        while True:
+            await asyncio.sleep(30.0)
+            await self._observe_candidate(target, paths)
 
     async def _http(self, target, fallback_needed, paths=None):
         url = self._url('http', target[2], DRONE_SWARM_STATE_ROUTE)
@@ -353,6 +385,8 @@ class LeaderStateSupervisor:
                 if target != previous_target:
                     self._serving_boot = None
                     self._retired_boots.clear()
+                    self._elective_address = None
+                    self._arrivals = {"primary": {}, "backup": {}}
                     previous_target = target
                 if not target[2]:
                     await self._wait_target_changed(target)

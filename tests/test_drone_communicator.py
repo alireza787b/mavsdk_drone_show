@@ -248,3 +248,18 @@ def test_ground_test_install_publishes_only_validated_acknowledgement(tmp_path):
         }
     )
     assert drone_config.ground_test_request_file is None
+
+
+def test_inactive_rejoin_requirement_survives_cloud_loss_but_not_newer_local_command(monkeypatch):
+    retained = dict(hw_id=3, follow=1, active=False, phase='review_required', ended_at_ms=123,
+        session_id='old', runtime_id='runtime', configuration_revision='a'*64, detail='Rejoin required')
+    monkeypatch.setattr('src.drone_communicator.read_runtime_swarm_assignment',
+                        lambda **kw: None if kw.get('active_only') else retained)
+    config = build_drone_config()
+    config.last_control_command_id = 'old'
+    communicator = DroneCommunicator(config, SimpleNamespace(enable_default_subscriptions=False), {})
+    state = communicator.get_drone_state()
+    assert state['smart_swarm_rejoin']['session_id'] == 'old'
+    assert state['smart_swarm_active'] is False
+    config.last_control_command_id = 'new'
+    assert communicator.get_drone_state()['smart_swarm_rejoin'] is None

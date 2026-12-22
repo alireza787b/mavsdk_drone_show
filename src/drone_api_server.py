@@ -270,6 +270,7 @@ class DroneStateResponse(BaseModel):
     smart_swarm_start_admission: Optional[SmartSwarmStartAdmission] = None
     smart_swarm_reference_admission: Optional[SmartSwarmStartAdmission] = None
     smart_swarm_active: Optional[bool] = None
+    smart_swarm_rejoin: Optional[Dict[str, Any]] = None
     link_observation: OptionalSwarmLinkObservation = None
     launch_reference: Optional[Dict[str, Any]] = None
     attitude_timestamp_ms: int = 0

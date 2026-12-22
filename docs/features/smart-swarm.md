@@ -70,8 +70,10 @@ native review/restart path. Their release defaults are unchanged:
 | Stable recovery / optional election wait | 1 / 10 s |
 
 The prediction horizon and freshness threshold do not extend the hard-stale
-age. With `hold_recover`, election wait does not expire same-leader recovery;
-existing session and pilot-override rules still govern rejoin. This settings
+age. With `hold_recover`, automatic rejoin expires at
+`MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC` (15 s from the last usable leader
+source sample). The separate election wait does not extend that permission.
+Existing session and pilot-override rules still govern rejoin. This settings
 migration does not change the controller, estimator or those authority rules.
 
 The shared validator checks related values when loading a preset or saving
@@ -999,12 +1001,13 @@ times are measured from the last usable leader observation.
 |---|---|
 | Up to 2.5 s | Keeps full confidence in the last accepted observation. Position and heading prediction is capped at 2.5 s from that sample. An observation older than 1.5 s is not newly accepted, but the retained sample continues to drive motion without an age slowdown. |
 | 2.5 s to 5.0 s | Holds the same predicted target while scaling the complete requested motion linearly to zero. The aircraft still needs time to brake; this is not a guarantee of separation. |
-| At 5.0 s | Requests PX4 Hold and waits for stable data from the same assigned leader. Default recovery does not expire after 10 s. |
+| At 5.0 s | Requests PX4 Hold and waits for stable data from the same assigned leader. Automatic recovery remains eligible until the 15 s source-age deadline. |
+| At 15.0 s | Automatic rejoin ends. Hold is retained; select **Rejoin** to review a new operation. |
 
 To resume automatically, PX4 must confirm the follower is airborne, armed
 and in the Hold that MDS requested. The same leader's position and heading
 and the follower's own motion data must be fresh for one continuous second
-with advancing position and heading samples. A single cached packet cannot restart following. Default recovery keeps waiting beyond the configured election wait, including after a long interruption.
+with advancing position and heading samples. A single cached packet cannot restart following. Fresh arrivals do not extend the fixed 15-second permission window. Re-entry and the first motion command must occur before it expires; otherwise a new reviewed Rejoin is required. The setting is portable and editable in the same Advanced Smart Swarm group. The final requirement is retained locally so it can be shown when GCS connectivity returns.
 
 A due flight-control override accepted by the aircraft, including Hold,
 Return or Land, cancels recovery of that session. A dashboard submission
@@ -1032,7 +1035,7 @@ Under **Advanced**, choose **Leader-loss response**. Save the preset,
 review and apply it to the intended aircraft, then restart each companion
 while grounded. The available policies are
 
-- `hold_recover` - default, stable-data rejoin in the same session without a time cutoff or promotion
+- `hold_recover` - default, stable-data rejoin in the same operation before the automatic-rejoin deadline; after expiry retain Hold and require explicit Rejoin, without promotion
 - `upstream_or_hold` - opt-in ancestor recovery with composed NED offsets;
   if no usable upstream leader exists, self-promote locally and Hold
 - `hold` - advanced compatibility mode that self-promotes and holds without automatic rejoin
