@@ -2474,14 +2474,16 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
 
         return [self._command_to_dict(c) for c in active]
 
-    async def get_control_relevant_commands(self) -> List[Dict[str, Any]]:
+    async def get_control_relevant_commands(self, *, native_owner_ids=()) -> List[Dict[str, Any]]:
         """Return scope retains unresolved native custody after tracking expires."""
+        native_owner_ids = set(native_owner_ids)
         async with self._lock:
             result = []
             for command in self._commands.values():
-                if not self._is_terminal(command) or command.mission_type == 2:
+                if not self._is_terminal(command) or command.mission_type == 2 or command.command_id in native_owner_ids:
                     view = self._command_to_dict(command)
-                    if not self._is_terminal(command) or self._retains_swarm_custody(command):
+                    if (not self._is_terminal(command) or self._retains_swarm_custody(command)
+                            or command.command_id in native_owner_ids):
                         result.append(view)
             return result
 

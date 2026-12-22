@@ -415,8 +415,9 @@ async def build_plan(deps, ids, *, reviewed_outside=()):
         m["follow"] != leader or m["offset_z"] != 0 for m in followers
     ):
         raise ValueError("Choose a level formation with one leader and a single offset frame")
-    commands = await deps.get_command_tracker().get_control_relevant_commands()
     rows = fleet_snapshot(deps)
+    commands = await deps.get_command_tracker().get_control_relevant_commands(
+        native_owner_ids={row.get('last_control_command_id') for row in rows.values()})
     commands = observed_control_commands(commands, rows, params)
     if omitted_followers(commands, ids):
         raise ValueError("Include active followers in To")
@@ -424,7 +425,8 @@ async def build_plan(deps, ids, *, reviewed_outside=()):
     attitude_hw = leader if followers[0]["frame"] == "body" else None
     gaps = observation_gaps(rows, params, attitude_hw=attitude_hw)
     moving_leader = any(
-        c["mission_type"] == Mission.PRECISION_MOVE.value and leader in c["target_drones"] for c in commands
+        c["mission_type"] == Mission.PRECISION_MOVE.value and c.get('phase') != 'terminal'
+        and leader in c["target_drones"] for c in commands
     )
     radius = params.SWARM_RETURN_PAD_RADIUS_M
     velocity = params.SWARM_RETURN_SPEED_M_S

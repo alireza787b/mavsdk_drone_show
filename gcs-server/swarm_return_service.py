@@ -306,8 +306,9 @@ class SwarmReturnService:
 
     async def _read(self, job, plan, *, command=None, points=None, attitude_hw=None):
         ids = plan["target_drone_ids"]
-        commands = await self.deps.get_command_tracker().get_control_relevant_commands()
         rows = fleet_snapshot(self.deps)
+        commands = await self.deps.get_command_tracker().get_control_relevant_commands(
+            native_owner_ids={row.get('last_control_command_id') for row in rows.values()})
         commands = observed_control_commands(commands, rows, self.params)
         rows = return_observations(self.deps, ids, commands, reviewed_outside=plan["outside"], rows=rows)
         gaps = observation_gaps(rows, self.params, attitude_hw=attitude_hw)

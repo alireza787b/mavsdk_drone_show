@@ -12,7 +12,8 @@ from tests.test_swarm_return_service import make_service, request
 
 
 @pytest.mark.asyncio
-async def test_return_after_persisted_unreleased_previous_flight(tmp_path, monkeypatch):
+@pytest.mark.parametrize('leader_jog', [False, True])
+async def test_return_after_persisted_unreleased_previous_flight(tmp_path, monkeypatch, leader_jog):
     service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
     snapshot = copy.deepcopy(service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]['params']['smart_swarm'])
     tracker = CommandTracker(state_dir=str(tmp_path / 'journal'))
@@ -44,6 +45,14 @@ async def test_return_after_persisted_unreleased_previous_flight(tmp_path, monke
             rows[hw]['last_control_command_id'] = current
         service.deps.get_command_tracker().get_control_relevant_commands.side_effect = tracker.get_control_relevant_commands
         assert {c['command_id'] for c in await tracker.get_control_relevant_commands()} == {old, current}
+        if leader_jog:
+            jog = await tracker.create_command(112, ['1'], {})
+            await tracker.mark_submitted(jog)
+            capability = (await tracker.get_callback_capabilities(jog))['1']
+            await tracker.record_ack(jog, '1', category='accepted')
+            await tracker.record_execution(jog, '1', success=True, callback_capability=capability)
+            assert (await tracker.get_status(jog))['phase'] == 'terminal'
+            rows['1']['last_control_command_id'] = jog
         assert (await service.preview(ids))['target_drone_ids'] == ids
         assert await tracker.get_status(old) is not None
         assert not calls
