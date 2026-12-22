@@ -150,22 +150,24 @@ its listener, not a missing router; use the central profile details and controls
 
 ### Aircraft connections
 
-On the modernization candidate, an administrator can opt into one backup IP
+On the modernization candidate, an administrator can approve one alternate IP
 for an accepted aircraft. Open **Fleet Ops**, inspect the aircraft, and choose
 **Manage addresses** under **Connection**. The accepted row in **Fleet →
 Enrollment** opens the same review. Enrollment's control address remains the
-preferred address.
+preferred address. The fleet-wide **Peer path quality switching** setting is
+the only LAN/VPN path behavior switch; it is staged in the project preset and
+applied to the companions. The aircraft dialog only records and verifies an
+address for that aircraft. It does not add a second on/off switch.
 
 1. Choose **Add backup** or **Change backup**. Use **Find backup** to check
    reported LAN and VPN addresses, or enter an assigned IPv4 address and choose
    **Verify address**. Direct verification means the station reached a service
    that identifies as this enrolled aircraft.
-2. Select the verified address and choose **Save addresses**. **Add backup**
-   prepares **Use automatic backup** as enabled; nothing changes until the
-   verified save. Existing Off choices remain Off when edited. The station
-   rechecks the proof at save. To keep the address only as a hint, turn backup
-   off and save; the confirmation explicitly says **Saved · Backup off**. To
-   clear it, choose **Remove backup** and save.
+2. Select the verified address and choose **Save addresses**. The station
+   rechecks the proof at save, then approves that address for the fleet-wide
+   path policy. To exclude one aircraft, choose **Remove backup** and save.
+   Older records that were saved with approval off are shown as **Needs
+   verification** and must be checked once before they can be used.
 3. For a station-verified pair, check **Telemetry path** in the aircraft details. **Using preferred** or
    **Using backup** comes from current station telemetry. **Last observed** is
    an earlier receipt. **Unknown** means the station lacks a confirmed path.
@@ -183,12 +185,13 @@ can reach and directly verify the backup. A manual address needs direct proof.
 
 An address selects an existing route to the companion API. Set up NetBird or
 the LAN separately, and change Wi-Fi adapter preference in its native manager.
-A project export can carry the backup address as a hint. The receiving station
-must verify and approve the address for its enrollment and runtime mode. A
-protected backup can preserve approval for the same installation. Native leader
-reads use the policy selected by the companion. Check **Configuration** for
-desired, selected and running readbacks after changes. [Native configuration
-ownership](../reference/companion-instance-data.md#approved-peer-addresses)
+The saved LAN address belongs to the field router and its DHCP reservation; it
+is not valid just because the same aircraft is powered in a lab. A project
+export can carry the address as a hint, but the receiving station must verify
+and approve it again for its enrollment and runtime mode. A protected backup
+can preserve approval for the same installation. Native leader reads use the
+policy selected by the companion. Check **Configuration** for desired,
+selected and running readbacks after changes. [Native configuration ownership](../reference/companion-instance-data.md#approved-peer-addresses)
 
 Configure and verify field addresses while the station and aircraft are
 connected, then confirm **Configuration → Running** before starting the mission.

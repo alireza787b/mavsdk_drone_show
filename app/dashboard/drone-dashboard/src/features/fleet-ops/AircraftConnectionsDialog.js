@@ -207,17 +207,20 @@ export default function AircraftConnectionsDialog({ candidateId, nodeUuid, hwId,
         <div><dt>{review.proof_mode === 'reported_peer' ? <>
           <span>Aircraft-only backup</span><InfoHint hoverable label="About aircraft-only backup"
             content="Aircraft-to-aircraft backup. The station uses the preferred address." />
-        </> : `Backup ${review.enabled ? 'enabled' : 'off'}`}</dt>
+        </> : 'Alternate address'}</dt>
           <dd>{review.backup_ip && <code>{review.backup_ip}</code>}</dd></div>
+        {review.backup_ip && review.proof_mode !== 'reported_peer' && <div><dt>Approval</dt>
+          <dd>{review.enabled ? 'Verified' : 'Needs verification'}</dd></div>}
         {review.enabled && review.proof_mode !== 'reported_peer' && <div><dt>Telemetry path</dt><dd>{path || 'Unknown'}</dd></div>}
       </dl>}
-      {saved && <p role="status"><FaCheck aria-hidden="true" /> {review?.backup_ip && !review.enabled ? 'Saved · Backup off' : 'Addresses saved'}</p>}
+      {saved && <p role="status"><FaCheck aria-hidden="true" /> {review?.backup_ip && !review.enabled
+        ? 'Saved · verify address' : 'Addresses saved'}</p>}
       {error && <p role="alert">{error}</p>}
       {(requiresRead || (!review && error)) && <button type="button" className="operator-button" disabled={pending === 'read'}
         onClick={reload}><FaRedo aria-hidden="true" /> Check saved addresses</button>}
       {review && !editing && <div className="aircraft-connections__actions">
         <button type="button" className="operator-button" disabled={locked} onClick={() => {
-          if (!address) setDraft({ ...draft, enabled: true });
+          setDraft({ ...draft, enabled: true });
           setEditing(true); setSaved(false);
         }}>
           {address ? 'Change backup' : 'Add backup'}
@@ -244,11 +247,9 @@ export default function AircraftConnectionsDialog({ candidateId, nodeUuid, hwId,
           {pending === 'probe' ? 'Checking address…' : proof && (proof.recommended && proof.proof_mode !== 'reported_peer'
             ? `Recommended backup · ${proof.address}` : `${proof.address} · ${proof.reason}`)}
         </p>
-        <label className="aircraft-connections__enable"><input type="checkbox" checked={draft.enabled}
-          disabled={locked || !valid} onChange={event => {
-            setDraft({ ...draft, enabled: event.target.checked });
-            setSaved(false);
-          }} /> Use automatic backup</label>
+        <p className="aircraft-connections__policy" role="note">
+          A verified address follows the fleet LAN/VPN policy. Remove the address to exclude this aircraft.
+        </p>
       </>}
       {review && !editing && draft.choice === 'remove' && <p role="status">Save addresses to remove the backup.</p>}
     </div>} />;

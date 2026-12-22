@@ -17,8 +17,11 @@
 .aircraft-connections__enable { min-height: 44px; }
 .aircraft-connections .fleet-address-choice input:not([type=radio]) { border-radius: var(--console-corner); }
 .aircraft-connections__proof { min-height: 1.4em; }
-.aircraft-connections .aircraft-connections__enable { display: flex; align-items: center; gap: var(--spacing-sm); }
-.aircraft-connections__enable input[type=checkbox] { flex: none; margin: 0; }
+.aircraft-connections__policy {
+  margin: var(--spacing-sm) 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.9rem;
+}
 
 .aircraft-connections__repair { white-space: pre-wrap; overflow-wrap: anywhere; }
 

@@ -1,10 +1,10 @@
 {
-  "chunk_count": 1045,
+  "chunk_count": 1049,
   "chunks": [
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.mavsdk_maintenance/markdown",
-      "content_hash": "287d9e1f1b472c42389659ca005e4331e57f4b2d690e72e818e030fba7626e81",
+      "content_hash": "cc94ef9a5cb74b9945793e0a9ce1add334b23fbb77932b1352598c8e2f57cbf1",
       "heading": "MAVSDK client/server updates",
       "id": "mds.mavsdk_maintenance:001-01-mavsdk-client-server-updates",
       "links": [
@@ -23,7 +23,7 @@
         "maintenance",
         "sitl"
       ],
-      "text": "# MAVSDK client/server updates\n\nMDS uses the maintained **gRPC** wrapper, `mavsdk-grpc==4.0.5`, imported as\n`mavsdk_grpc`, with **mavsdk_server v4.0.5**. This is not the new native Python\n`mavsdk` v4 API. Do not replace one package with the other or restore the retired\nvendored `mavsdk/` tree. See the [official migration guide](https://mavsdk.mavlink.io/v4/en/python/migration.html).\n\n`config/mavsdk-runtime.json` is the compatibility/artifact contract. Both\nrequirements files must match its Python pins; the focused contract test enforces\nthis. `grpcio==1.75.1` and `protobuf==6.33.5` are deliberate: the 4.0.5 wheel's\ndeclared gRPC minimum is lower than the minimum actually required by its generated\nPython code. Protobuf 6.33.5 also includes the upstream\n[CVE-2026-0994 fix](https://github.com/advisories/GHSA-7gcm-g887-7qv7);\nthe generated-code minimum 6.32.1 is not the chosen security baseline.\nA successful pip resolver is not an import test.\n\nThe server digests are the published SHA256 values on the\n[v4.0.5 release assets](https://github.com/mavlink/MAVSDK/releases/tag/v4.0.5).\nThe wrapper's [server-version pin](https://github.com/mavlink/MAVSDK-Python/blob/4.0.5/MAVSDK_SERVER_VERSION)\nis v4.0.5. Never fabricate a digest or infer the installed version from a requested\ntag, file name, or successful `--help` alone.",
+      "text": "# MAVSDK client/server updates\n\nMDS uses the maintained **gRPC** wrapper, `mavsdk-grpc==4.0.5`, imported as\n`mavsdk_grpc`, with **mavsdk_server v4.0.5**. This is not the new native Python\n`mavsdk` v4 API. Do not replace one package with the other or restore the retired\nvendored `mavsdk/` tree. See the [official migration guide](https://mavsdk.mavlink.io/v4/en/python/migration.html).\n\n`config/mavsdk-runtime.json` is the compatibility/artifact contract. Both\nrequirements files must match its Python pins; the focused contract test enforces\nthis. `grpcio==1.75.1` and `protobuf==6.33.5` are deliberate: the 4.0.5 wheel's\ndeclared gRPC minimum is lower than the minimum actually required by its generated\nPython code. Protobuf 6.33.5 also includes the upstream\n[CVE-2026-0994 fix](https://github.com/advisories/GHSA-7gcm-g887-7qv7);\nthe generated-code minimum 6.32.1 is not the chosen security baseline.\nA successful pip resolver is not an import test.\n\nThe server digests are the published SHA256 values on the\n[v4.0.5 release assets](https://github.com/mavlink/MAVSDK/releases/tag/v4.0.5).\nThe wrapper's [server-version pin](https://github.com/mavlink/MAVSDK-Python/blob/4.0.5/MAVSDK_SERVER_VERSION)\nis v4.0.5. Never fabricate a digest or infer the installed version from a requested\ntag, file name, or successful `--help` alone.\n\nMission entry points resolve the native server beside their installed script through\n`src.mavsdk_runtime.installed_mavsdk_server_path`; they do not depend on the\noperator's home directory or the shell's working directory. Actions and\nQuickScout retain their existing explicit `MAVSDK_SERVER_PATH` override and\nparent-directory fallback.",
       "title": "MAVSDK runtime maintenance"
     },
     {
@@ -2280,7 +2280,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "1ff0647a5c31e44c801e8219b5ec938f3eafaf2edf92ab780e87c2101819ee91",
+      "content_hash": "23a5a87d13572158cece1f59bed585378ddff96558d370631be241c4e2d60778",
       "heading": "Command a subset or retry one follower",
       "id": "mds.smart_swarm_operator_workflow:007-01-command-a-subset-or-retry-one-follower",
       "links": [],
@@ -2295,7 +2295,7 @@
         "formation",
         "capture"
       ],
-      "text": "### Command a subset or retry one follower\n\n1. Open **To**, select the intended aircraft and choose **Use N aircraft**.\n **Cluster** restores the full displayed formation. Cancel changes nothing.\n2. Select **Start Swarm**. For a follower-only Start, the review identifies its\n required **Leader reference**; no Start is sent to that source aircraft.\n The review leads with the most urgent current issue. Expand **Aircraft checks**\n to see per-aircraft reasons. During a link interruption, open reasons stay\n under **Last reported checks**.\n3. Confirm when ready, then verify the selected follower reports Following.\n An already-running selected follower must first be stopped with\n **Other actions → Stop following**, or finish its previous action.\n\n![To stages an exact recipient choice on a phone](../assets/smart-swarm/operate-recipient-picker.png)\n\n![Follower-only Start identifies its read-only leader reference; synthetic SITL review](../assets/smart-swarm/operate-selected-follower.png)\n\nSources may be flying manually or already leading. They must have fresh native\nairborne evidence and not be taking off, returning or landing. An active relay\nmust have applied the saved follow relationship. Resolve any named issue;\nthere is no automatic inclusion or force bypass. Reference-based Start requires\nupdated companion software. The same Start receipt is looked up if its result\nis uncertain; changing To does not replace that pending command.\n\n**To** controls Takeoff, Start, Swarm Return, Sequential RTL and individual **Other actions**.\nDeselecting an aircraft does not stop existing following or edit its role.\n**Hold all** alone recovers the entire displayed cluster, regardless of To.\nAn accepted reduced Takeoff becomes the To choice for the next Start and Return;\ncancelling the Takeoff review leaves To unchanged. Choices are remembered for\neach cluster/operator/runtime in this browser session. A first visit selects\nthe full cluster; polls, reconnects and new members never silently add targets.\n\n![One recipient choice across launch, following and return](../assets/smart-swarm/command-scope.svg)",
+      "text": "### Command a subset or retry one follower\n\n1. Open **To**, select the intended aircraft and choose **Use N aircraft**.\n **Cluster** restores the full displayed formation. Cancel changes nothing.\n2. Select **Start Swarm**. For a follower-only Start, the review identifies its\n required **Leader reference**; no Start is sent to that source aircraft.\n The review leads with the most urgent current issue. Expand **Aircraft checks**\n to see per-aircraft reasons. During a link interruption, open reasons stay\n under **Last reported checks**.\n3. Confirm when ready, then verify the selected follower reports Following.\n An already-running selected follower must first be stopped with\n **Other actions → Stop following**, or finish its previous action.\n\n![To stages an exact recipient choice on a phone](../assets/smart-swarm/operate-recipient-picker.png)\n\n![Follower-only Start identifies its read-only leader reference; synthetic SITL review](../assets/smart-swarm/operate-selected-follower.png)\n\nSources may be flying manually or already leading. They must have fresh native\nairborne evidence and not be taking off, returning or landing. An active relay\nmust have applied the saved follow relationship. Resolve any named issue;\nthere is no automatic inclusion or force bypass. Reference-based Start requires\nupdated companion software. The same Start receipt is looked up if its result\nis uncertain; changing To does not replace that pending command.\n\n**To** controls Takeoff, Start, Rejoin, Swarm Return, Sequential RTL and individual **Other actions**.\nDeselecting an aircraft does not stop existing following or edit its role.\n**Hold all** alone recovers the entire displayed cluster, regardless of To.\nAn accepted reduced Takeoff becomes the To choice for the next Start and Return;\ncancelling the Takeoff review leaves To unchanged. Choices are remembered for\neach cluster/operator/runtime in this browser session. A first visit selects\nthe full cluster; polls, reconnects and new members never silently add targets.\n\n![One recipient choice across launch, following and return](../assets/smart-swarm/command-scope.svg)",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2411,7 +2411,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "48aecf42fbfb0a8da52ea2e177a4ab47ddbded67ce432b1dfc34c0831e4d9e3f",
+      "content_hash": "7212465bc272d8462f584ec34e422407e92af4f8eddedf71f4b3ffa6d73cb569",
       "heading": "Automatic rejoin after leader-data loss",
       "id": "mds.smart_swarm_operator_workflow:012-01-automatic-rejoin-after-leader-data-loss",
       "links": [],
@@ -2426,7 +2426,7 @@
         "formation",
         "capture"
       ],
-      "text": "## Automatic rejoin after leader-data loss\n\nWhen Smart Swarm itself requests protective Hold for stale leader data, its\ncurrent session keeps waiting for the same leader, including after a longer\ninterruption. It requires fresh own navigation, confirmed armed/airborne native\nHold and one continuous second of fresh, advancing leader position and heading\nbefore bounded formation reacquisition. Intermittent/stale data resets that\nstability check. This does not change speeds, offsets or saved roles.\n\n**Hold all**, a newer local Hold/Land/Return, pilot takeover, disarm, landing or a\nchanged formation cancels this automatic recovery. A stopped or cancelled\nsession still needs an explicit new Start. Open the follower details to compare\n**Receiving updates** with actual **PX4 mode**. **Data restored · Holding** means\ndata is back while following has not yet resumed. A mode transition alone does\nnot prove tracking or physical movement.",
+      "text": "## Automatic rejoin after leader-data loss\n\nBy default, the follower requests protective Hold after 5 seconds without usable\nleader data. Automatic rejoin has a 15-second deadline measured from the last\nusable leader sample. Within that window, the follower needs fresh own\nnavigation, confirmed armed and airborne native Hold, and a continuous second\nof fresh, advancing leader position and heading before it can rejoin. A data\ngap resets the stability check. **Data restored · Holding** means data is back\nwhile the follower is still holding. Changes to the node timing settings take\neffect after a grounded companion restart. Verify the running values on the node.\n\nAt the deadline, automatic recovery ends and the follower releases Smart Swarm\ncontrol. Later leader updates alone cannot restart following. If an aircraft\nshows **Rejoin required**, include it in **To** and select **Rejoin**. The review\nnames the selected aircraft that will rejoin, the already-following selections\nthat stay in place, and the read-only leader references. Confirm after the\nnative checks pass to start a new operation for only the named Rejoin targets.\nYour **To** selection carries forward. If receipt is unconfirmed, check the\noriginal Rejoin command.\n\nThe action rail follows the selected aircraft. Takeoff is shown before flight;\nSwarm Return stays prominent while the selected flight is ongoing. Once the\nselected aircraft are already following, Start moves under **Other actions**.\nRejoin is offered for interrupted followers while their leader remains in an\nongoing flight context. Confirmed landing restores the normal Start action.\nMissing observations alone do not turn an ongoing flight into a ground setup.\nThe inspector still shows current observation availability. Pending command and\nReturn receipts stay accessible for checking, even if the current job is missing.\n\n**Hold all**, a newer local Hold/Land/Return, pilot takeover, disarm, landing or\na changed formation cancels automatic recovery. Open the follower details to\ncompare **Receiving updates** with **PX4 mode** and verify **Following** after\nrejoin.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2456,7 +2456,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "85500d274fa5758a8de22ec80f7717b9914a663953140e75f82c60cb5b37c97c",
+      "content_hash": "18c466cea1b1edfe7e2fbbdb3bafd45af7ff1cde24fd9731bdbcbcbcee1f01e4",
       "heading": "Return and land",
       "id": "mds.smart_swarm_operator_workflow:014-01-return-and-land",
       "links": [],
@@ -2471,13 +2471,13 @@
         "formation",
         "capture"
       ],
-      "text": "## Return and land\n\nFor the formation to return together, select the complete formation in **To**\nand choose **Swarm Return**. Confirm the aircraft and their **Original launch\nspots**. The review explains when a layout or launch record is unavailable.\nThe aircraft confirm Hold first, then travel together and move as needed to\ntheir own spots for PX4 Land. Follow **Returning → Approaching → Landing** and\nthe **Landed** count. If a step fails, aircraft still under confirmed MDS control\ncan receive PX4 Return, which can choose home, rally or mission landing. Check\nthe **PX4 Return** count and **Aircraft details** for each outcome. **Cancel\nremaining** stops later steps without triggering fallback. Previously issued\ncommands continue. If the receipt is unconfirmed after a disconnect or\nrefresh, choose **Check return receipt**.\n\nFor independent aircraft, check **To** on **Smart Swarm -> Operate**, then open\n**Sequential RTL** for those aircraft.\nReview aircraft order and the interval, then confirm. It requests Hold and submits\nnative RTL commands one by one. The default interval is **10 seconds between\nsubmissions**, not between landings. Watch each aircraft's result.\n\nIf returning a leader would leave a tracked active or pending follower behind,\ninclude the named follower in To or use **Hold all** first. Targets are never\nexpanded automatically. If initial Hold fails, the queue names the unavailable\naircraft and confirms that no RTL commands were sent; inspect the result before\nretrying. The result shows **RTL dispatches started** when the dispatch count\nis available; legacy results show **RTL commands tracked** instead. It also\nshows the Hold receipts known at the stop. Later Hold receipts update the evidence but do not\nrestart the stopped queue. An unconfirmed RTL submission must be checked in the\ncommand result. A request receipt alone is not a completed Hold or Return.\n\nWhen a return is active or stopped, **Review Immediate RTL for current To** opens\nthe normal Immediate RTL review for the currently selected aircraft. Opening the\nreview sends nothing; verify the listed targets before confirming.",
+      "text": "## Return and land\n\nFor the formation to return together, keep its flying leader and followers in\n**To** and choose **Swarm Return**. The selection from Takeoff and Start is\nretained; saved aircraft sitting out the flight need not be added. If a follower\nis still tracking that leader, include it before returning. Confirm the exact\naircraft and their **Original launch\nspots**. The review explains when a layout or launch record is unavailable.\nThe aircraft confirm Hold first, then travel together and move as needed to\ntheir own spots for PX4 Land. Follow **Returning → Approaching → Landing** and\nthe **Landed** count. If a step fails, aircraft still under confirmed MDS control\ncan receive PX4 Return, which can choose home, rally or mission landing. Check\nthe **PX4 Return** count and **Aircraft details** for each outcome. **Cancel\nremaining** stops later steps without triggering fallback. Previously issued\ncommands continue. If the receipt is unconfirmed after a disconnect or\nrefresh, choose **Check return receipt**.\n\nFor independent aircraft, check **To** on **Smart Swarm -> Operate**, then open\n**Sequential RTL** for those aircraft.\nReview aircraft order and the interval, then confirm. It requests Hold and submits\nnative RTL commands one by one. The default interval is **10 seconds between\nsubmissions**, not between landings. Watch each aircraft's result.\n\nIf returning a leader would leave a tracked active or pending follower behind,\ninclude the named follower in To or use **Hold all** first. Targets are never\nexpanded automatically. If initial Hold fails, the queue names the unavailable\naircraft and confirms that no RTL commands were sent; inspect the result before\nretrying. The result shows **RTL dispatches started** when the dispatch count\nis available; legacy results show **RTL commands tracked** instead. It also\nshows the Hold receipts known at the stop. Later Hold receipts update the evidence but do not\nrestart the stopped queue. An unconfirmed RTL submission must be checked in the\ncommand result. A request receipt alone is not a completed Hold or Return.",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "bdc4f1ae66e4cc207fc6659237533416e1f1eaca25d457fe13e2946d8b22df5f",
+      "content_hash": "adcfed8fea8a708ccc805aae02c1902bf7de0b357a82bd0786fde0a8628389a0",
       "heading": "Return and land",
       "id": "mds.smart_swarm_operator_workflow:014-02-return-and-land",
       "links": [
@@ -2494,7 +2494,7 @@
         "formation",
         "capture"
       ],
-      "text": "Overview **Return** submits an immediate native return request to its reviewed\ntargets.\n\n![Return review showing aircraft order and command interval](../assets/smart-swarm/capture-05-return.png)\n\nImmediate RTL and Sequential RTL use each aircraft's PX4 return settings.\nPX4 can choose home, a rally point or a mission landing. Paths may cross.\nSee [PX4 Return mode](https://docs.px4.io/main/en/flight_modes/return) for native\nbehavior. A physically attached net needs a separate loaded-flight and recovery\nprocedure before use.\n\nFor **Immediate RTL** or **Land here**, first check **To**, then open\n**Other actions**. These commands address To, not unselected aircraft.\nLand here descends at the current location; RTL follows PX4's return procedure.",
+      "text": "When a return is active or stopped, **Review Immediate RTL for current To** opens\nthe normal Immediate RTL review for the currently selected aircraft. Opening the\nreview sends nothing; verify the listed targets before confirming.\n\nOverview **Return** submits an immediate native return request to its reviewed\ntargets.\n\n![Return review showing aircraft order and command interval](../assets/smart-swarm/capture-05-return.png)\n\nImmediate RTL and Sequential RTL use each aircraft's PX4 return settings.\nPX4 can choose home, a rally point or a mission landing. Paths may cross.\nSee [PX4 Return mode](https://docs.px4.io/main/en/flight_modes/return) for native\nbehavior. A physically attached net needs a separate loaded-flight and recovery\nprocedure before use.\n\nFor **Immediate RTL** or **Land here**, first check **To**, then open\n**Other actions**. These commands address To, not unselected aircraft.\nLand here descends at the current location; RTL follows PX4's return procedure.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -3697,7 +3697,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "5d1be6e8bb076f2a07ecd26300e52adab75c36f9d95ac5a238eb3d45bce762fc",
+      "content_hash": "23544cb56e73faffe2816dcc59b725ebcdfc95560e844b54c6c0a7b264a270cb",
       "heading": "Aircraft connections",
       "id": "mds.fleet_ops:009-01-aircraft-connections",
       "links": [],
@@ -3710,13 +3710,13 @@
         "fleet",
         "operations"
       ],
-      "text": "### Aircraft connections\n\nOn the modernization candidate, an administrator can opt into one backup IP\nfor an accepted aircraft. Open **Fleet Ops**, inspect the aircraft, and choose\n**Manage addresses** under **Connection**. The accepted row in **Fleet →\nEnrollment** opens the same review. Enrollment's control address remains the\npreferred address.\n\n1. Choose **Add backup** or **Change backup**. Use **Find backup** to check\n reported LAN and VPN addresses, or enter an assigned IPv4 address and choose\n **Verify address**. Direct verification means the station reached a service\n that identifies as this enrolled aircraft.\n2. Select the verified address, turn on **Use automatic backup**, and choose\n **Save addresses**. The station rechecks the proof at save. Backup is off\n by default. To keep the address as a hint, turn backup off and save. To\n clear it, choose **Remove backup** and save.\n3. For a station-verified pair, check **Telemetry path** in the aircraft details. **Using preferred** or\n **Using backup** comes from current station telemetry. **Last observed** is\n an earlier receipt. **Unknown** means the station lacks a confirmed path.\n\n![Aircraft H81 connection showing the preferred address, enabled backup and current telemetry path](../images/mds6-modernization/aircraft-backup-enabled.png)\n\n*This simulator has an enabled backup. Telemetry is still arriving on the preferred address.*\n\nA cloud station can approve a reported private address as an **Aircraft-only\nbackup** when it can verify the preferred address and the same enrolled board\nsent a recent report using its dedicated authenticated machine credential.\nAircraft can try that address after accepting the new configuration. Station\ntelemetry and Settings continue using the preferred address unless the station\ncan reach and directly verify the backup. A manual address needs direct proof.",
+      "text": "### Aircraft connections\n\nOn the modernization candidate, an administrator can approve one alternate IP\nfor an accepted aircraft. Open **Fleet Ops**, inspect the aircraft, and choose\n**Manage addresses** under **Connection**. The accepted row in **Fleet →\nEnrollment** opens the same review. Enrollment's control address remains the\npreferred address. The fleet-wide **Peer path quality switching** setting is\nthe only LAN/VPN path behavior switch; it is staged in the project preset and\napplied to the companions. The aircraft dialog only records and verifies an\naddress for that aircraft. It does not add a second on/off switch.\n\n1. Choose **Add backup** or **Change backup**. Use **Find backup** to check\n reported LAN and VPN addresses, or enter an assigned IPv4 address and choose\n **Verify address**. Direct verification means the station reached a service\n that identifies as this enrolled aircraft.\n2. Select the verified address and choose **Save addresses**. The station\n rechecks the proof at save, then approves that address for the fleet-wide\n path policy. To exclude one aircraft, choose **Remove backup** and save.\n Older records that were saved with approval off are shown as **Needs\n verification** and must be checked once before they can be used.\n3. For a station-verified pair, check **Telemetry path** in the aircraft details. **Using preferred** or\n **Using backup** comes from current station telemetry. **Last observed** is\n an earlier receipt. **Unknown** means the station lacks a confirmed path.\n\n![Aircraft H81 connection showing the preferred address, enabled backup and current telemetry path](../images/mds6-modernization/aircraft-backup-enabled.png)\n\n*This simulator has an enabled backup. Telemetry is still arriving on the preferred address.*",
       "title": "Fleet Ops guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "1ef83dbd6fe0451fd72f30f7c09bb2e735e9fd07e890e069cc062491931b766f",
+      "content_hash": "056008164f8b590a852126dea14eb70b0882a4caa3757921fe35845c6b356d56",
       "heading": "Aircraft connections",
       "id": "mds.fleet_ops:009-02-aircraft-connections",
       "links": [],
@@ -3729,7 +3729,7 @@
         "fleet",
         "operations"
       ],
-      "text": "An address selects an existing route to the companion API. Set up NetBird or\nthe LAN separately, and change Wi-Fi adapter preference in its native manager.\nA project export can carry the backup address as a hint. The receiving station\nmust verify and approve the address for its enrollment and runtime mode. A\nprotected backup can preserve approval for the same installation. Native leader\nreads use the policy selected by the companion. Check **Configuration** for\ndesired, selected and running readbacks after changes. [Native configuration\nownership](../reference/companion-instance-data.md#approved-peer-addresses)\n\nConfigure and verify field addresses while the station and aircraft are\nconnected, then confirm **Configuration → Running** before starting the mission.\nAn address save does not replace the connection policy pinned by an already\nrunning mission. A router DHCP reservation keeps the reviewed address stable.\nIf the address changes or identifies another aircraft, review it again; MDS\ndoes not guess a replacement or rewrite the preferred address.\n\nWith an approved aircraft-only backup, a running Smart Swarm follower can read\nits leader directly over the shared LAN even while the remote station is\nunreachable. It retains the current formation; new station commands and edits\nstill need a connection to that station. A GCS on the same LAN can also use a\ndirectly verified backup for its supported MDS operations. These are independent\npath choices: the station and follower need not use the same address.",
+      "text": "A cloud station can approve a reported private address as an **Aircraft-only\nbackup** when it can verify the preferred address and the same enrolled board\nsent a recent report using its dedicated authenticated machine credential.\nAircraft can try that address after accepting the new configuration. Station\ntelemetry and Settings continue using the preferred address unless the station\ncan reach and directly verify the backup. A manual address needs direct proof.\n\nAn address selects an existing route to the companion API. Set up NetBird or\nthe LAN separately, and change Wi-Fi adapter preference in its native manager.\nThe saved LAN address belongs to the field router and its DHCP reservation; it\nis not valid just because the same aircraft is powered in a lab. A project\nexport can carry the address as a hint, but the receiving station must verify\nand approve it again for its enrollment and runtime mode. A protected backup\ncan preserve approval for the same installation. Native leader reads use the\npolicy selected by the companion. Check **Configuration** for desired,\nselected and running readbacks after changes. [Native configuration ownership](../reference/companion-instance-data.md#approved-peer-addresses)\n\nConfigure and verify field addresses while the station and aircraft are\nconnected, then confirm **Configuration → Running** before starting the mission.\nAn address save does not replace the connection policy pinned by an already\nrunning mission. A router DHCP reservation keeps the reviewed address stable.\nIf the address changes or identifies another aircraft, review it again; MDS\ndoes not guess a replacement or rewrite the preferred address.\n\nWith an approved aircraft-only backup, a running Smart Swarm follower can read\nits leader directly over the shared LAN even while the remote station is\nunreachable. It retains the current formation; new station commands and edits\nstill need a connection to that station. A GCS on the same LAN can also use a\ndirectly verified backup for its supported MDS operations. These are independent\npath choices: the station and follower need not use the same address.",
       "title": "Fleet Ops guide"
     },
     {
@@ -7561,7 +7561,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "9f8a424e26005d3bd0e89473ddd7b95b26a86fac3ced6de67771c5bca05717b2",
+      "content_hash": "bb90268c1b5470a614eadaa3fbff40e71f9bdc9a67b807e3771b812162428b05",
       "heading": "Check the aircraft",
       "id": "mds.dashboard_operator:002-02-check-the-aircraft",
       "links": [],
@@ -7575,13 +7575,13 @@
         "operations",
         "selection"
       ],
-      "text": "Battery percentage remains readable inside the smaller gauge. Exact\nheartbeat age and Fresh/Stale labels remain in the link hint and inspector\ndiagnostics. The card uses measured Wi-Fi strength arcs, or the actual Ethernet/\nUSB transport symbol. No percentage is permanently repeated beside Wi-Fi.\nThe battery outline fills to PX4's reported percentage, shown inside; a bolt\nmeans current, fault-free charging evidence. Unknown charge is a dash, not an\nempty battery or a voltage-based estimate. Hover the instruments for voltage,\nSSID and reported signal. Keyboard focus announces phase, readiness, the first\nissue, altitude, battery and link. Enter opens full details. Focus never puts a tooltip\nover aircraft warnings. Tap the card for details on touch devices. Cached\nmeasurements have a dotted underline and the shared stale/link marker; their\nhints and inspection retain explicit last-known provenance.\nThe inspector also shows the **Configured IP**; this is an address\nfrom the shared fleet model, not proof that the aircraft is reachable. The\ncurrent state/mode and any active mission appear below. Only actual issues add\nwarning text. Tap/click the card for satellites, voltage and full measurements.\nThe **Network** detail names the companion-reported primary transport: Wi-Fi,\nEthernet, cellular or USB network. Its icon matches the transport; only current\nWi-Fi evidence shows a signal percentage. Older companions without a primary\nlink show their single known transport or **Multiple links** rather than guessing\nwhich is in use. Missing evidence stays **Unknown**; stale transport is marked\n**last known**. This is not proof of Internet latency or the VPN's route.\nUnavailable card measurements use a dash, never an invented zero. Altitude\nprecision adapts to scale. The hint and inspector retain one decimal place.\nSmall badges on the schematic distinguish initialization from sustained flight\ntelemetry loss. The card's left edge is green when PX4 reports that arming is\nallowed. Red covers a denial or an unavailable verdict. Open the aircraft to\nsee which one applies. A briefly missing report keeps its last confirmed color\nfor up to three seconds, within the report's validity.",
+      "text": "Battery percentage remains readable inside the smaller gauge. Exact\nheartbeat age and Fresh/Stale labels remain in the link hint and inspector\ndiagnostics. The card uses measured Wi-Fi strength arcs, or the actual Ethernet/\nUSB transport symbol. No percentage is permanently repeated beside Wi-Fi.\nThe battery outline fills to PX4's reported percentage, shown inside; a bolt\nmeans current, fault-free charging evidence. Unknown charge is a dash, not an\nempty battery or a voltage-based estimate. Hover the instruments for voltage,\nSSID and reported signal. Keyboard focus announces phase, readiness, the first\nissue, altitude, battery and link. Enter opens full details. Focus never puts a tooltip\nover aircraft warnings. Tap the card for details on touch devices. Cached\nmeasurements have a dotted underline and the shared stale/link marker; their\nhints and inspection retain explicit last-known provenance.\nThe inspector also shows the **Configured IP**; this is an address\nfrom the shared fleet model, not proof that the aircraft is reachable. The\ncurrent state/mode and any active mission appear below. Only actual issues add\nwarning text. Tap/click the card for satellites, voltage and full measurements.\nThe **Network** detail names the companion-reported primary transport: Wi-Fi,\nEthernet, cellular or USB network. Its icon matches the transport; only current\nWi-Fi evidence shows a signal percentage. Older companions without a primary\nlink show their single known transport or **Multiple links** rather than guessing\nwhich is in use. Missing evidence stays **Unknown**; stale transport is marked\n**last known**. This is not proof of Internet latency or the VPN's route.\nUnavailable card measurements use a dash, never an invented zero. Altitude\nprecision adapts to scale. The hint and inspector retain one decimal place.\nSmall badges on the schematic distinguish initialization from sustained flight\ntelemetry loss. On the ground, the card's left edge is green when PX4 reports\nthat arming is allowed; red covers a denial or unavailable arming verdict.\nDuring takeoff, flight and landing, the edge instead follows the native\nheartbeat: green for PX4 Active, red for Critical, Emergency or",
       "title": "Overview operator guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "cc7954ca60d0ddc8b1eee40b3253d3374c7392aff6f50f49e7fd912257e3dba9",
+      "content_hash": "0fd726b33265acd814bf2cb027ad89216c94bd8f8a90297cbdae46a907e64654",
       "heading": "Check the aircraft",
       "id": "mds.dashboard_operator:002-03-check-the-aircraft",
       "links": [],
@@ -7595,13 +7595,13 @@
         "operations",
         "selection"
       ],
-      "text": "en PX4 reports that arming is\nallowed. Red covers a denial or an unavailable verdict. Open the aircraft to\nsee which one applies. A briefly missing report keeps its last confirmed color\nfor up to three seconds, within the report's validity. A severity-prioritized\nalert marker shows the condition count. Open it to see the full reasons near\nthe top of the aircraft inspector. Viewing a condition does not clear it.\n\n![Aircraft state and alert badges, shown using synthetic examples](../assets/operator-overview/state-gallery-dark.png)\n\n![Aircraft alert reasons remain in the identity-scoped inspector](../assets/operator-overview/aircraft-alerts-dark.png)\nFlight modes use names; raw codes remain in inspection diagnostics. Wi-Fi signal\nuses the aircraft’s reported measurement, never inferred radio range, packet\ndelivery or end-to-end latency. Its last reading and transport symbol stay\nvisible through heartbeat gaps; details identify the reading as last reported.\nA question mark on Wi-Fi marks unknown strength.\n\nA brief refresh/link failure immediately ages the underlying evidence. During\nthe three-second display grace, the previous flight phase can remain visible\nwith **Last known · reconnecting** in the inspector. Missing GNSS, altitude and\nbattery reports can retain their last measured values for up to three seconds\nfrom the sample time, marked **last known**. Local altitude uses one decimal.\nNew receiver observations, native flight-state changes and urgent conditions\nappear immediately. Routine link attention requires three seconds of persistence,\nthen two seconds of stable recovery to clear. A stale heartbeat alone keeps its\nage and status in aircraft details while flight telemetry is current. Already-offline\nevidence, native PX4 conditions and urgent battery alerts appear immediately. Raw facts remain in\naircraft details throughout. These presentation delays do not extend the\n10-second stale/60-second Available windows or relax any command/flight checks.\nFailed configuration refresh is not labelled a telemetry outage. With a cached\nroster, a lone failed configuration refresh stays quiet; repeated failures warn.",
+      "text": "dge is green when PX4 reports\nthat arming is allowed; red covers a denial or unavailable arming verdict.\nDuring takeoff, flight and landing, the edge instead follows the native\nheartbeat: green for PX4 Active, red for Critical, Emergency or Flight\nTermination. Missing flight evidence has a neutral edge, not a red pre-arm\nwarning. Green reports the native state; it does not certify separation or\ntracking accuracy. Open the aircraft for details. A briefly missing report\nkeeps its last confirmed presentation for up to three seconds, within the\nshared display grace. A severity-prioritized\nalert marker shows the condition count. Open it to see the full reasons near\nthe top of the aircraft inspector. Viewing a condition does not clear it.\n\n![Aircraft state and alert badges, shown using synthetic examples](../assets/operator-overview/state-gallery-dark.png)\n\n![Aircraft alert reasons remain in the identity-scoped inspector](../assets/operator-overview/aircraft-alerts-dark.png)\nFlight modes use names; raw codes remain in inspection diagnostics. Wi-Fi signal\nuses the aircraft’s reported measurement, never inferred radio range, packet\ndelivery or end-to-end latency. Its last reading and transport symbol stay\nvisible through heartbeat gaps; details identify the reading as last reported.\nA question mark on Wi-Fi marks unknown strength.",
       "title": "Overview operator guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "54ffceb3733dc3f1ed1d4fdf112fccfa681b57c16d5c59650bb5aad9a15a5ad1",
+      "content_hash": "04b2e19390a172aa3db53b83054d7ce4d8be33207b0f7b9dc49c8842d6abbd2c",
       "heading": "Check the aircraft",
       "id": "mds.dashboard_operator:002-04-check-the-aircraft",
       "links": [],
@@ -7615,7 +7615,27 @@
         "operations",
         "selection"
       ],
-      "text": "The compact **Software differs** notice compares source revisions with the GCS;\nit is not a flight-health warning. **Version unavailable** is unconfirmed evidence,\nnot proof that an update is required. **Review** opens Fleet operations without\npreparing or sending an update. Source updates belong to grounded maintenance.\nBrief refresh failures keep the existing surface and measurements; older software\nevidence becomes explicitly unavailable. No reconnect changes command targets.\nKnown source attention remains during the Available window instead of disappearing\nand reappearing on a brief aircraft link loss. This is display continuity only;\nFleet operations still requires fresh evidence before an update.\n\n![Compact source-review notice and symbolic link state, using synthetic SITL aircraft](../assets/operator-overview/software-review-desktop-dark.png)\n\n[Phone view of the same workflow](../assets/operator-overview/software-review-phone-dark.png).\n\nFleet Map's 2D and 3D aircraft popups use the same transport labels and console\ntheme. **Details** reveals the configured IP, reported network/interface and last\ntelemetry time. Selecting another aircraft closes its previous action/jog review;\nit cannot inherit a reviewed target. Source coordinates and map positioning are\nnot changed by this presentation update. A single bounded inspector serves the\n2D map providers and 3D scene: right-side on desktop, bottom sheet on phones.\nExpanded details scroll inside it instead of clipping behind the map boundary.\n\n![Bounded aircraft inspector, using synthetic aircraft and an offline grid rather than a surveyed basemap](../assets/operator-overview/map-inspector-desktop-dark.png)\n\nOverview Map fits the first available positions. Pan or zoom freely as updates\narrive. **Fit aircraft** frames the current positions again. **3D / Globe**\nopens the existing view in a separate tab and keeps your Overview selections.",
+      "text": "A brief refresh/link failure immediately ages the underlying evidence. During\nthe three-second display grace, the previous flight phase can remain visible\nwith **Last known · reconnecting** in the inspector. Missing GNSS, altitude and\nbattery reports can retain their last measured values for up to three seconds\nfrom the sample time, marked **last known**. Local altitude uses one decimal.\nNew receiver observations, native flight-state changes and urgent conditions\nappear immediately. Routine link attention requires three seconds of persistence,\nthen two seconds of stable recovery to clear. A stale heartbeat alone keeps its\nage and status in aircraft details while flight telemetry is current. Already-offline\nevidence, native PX4 conditions and urgent battery alerts appear immediately. Raw facts remain in\naircraft details throughout. These presentation delays do not extend the\n10-second stale/60-second Available windows or relax any command/flight checks.\nFailed configuration refresh is not labelled a telemetry outage. With a cached\nroster, a lone failed configuration refresh stays quiet; repeated failures warn.\n\nThe compact **Software differs** notice compares source revisions with the GCS;\nit is not a flight-health warning. **Version unavailable** is unconfirmed evidence,\nnot proof that an update is required. **Review** opens Fleet operations without\npreparing or sending an update. Source updates belong to grounded maintenance.\nBrief refresh failures keep the existing surface and measurements; older software\nevidence becomes explicitly unavailable. No reconnect changes command targets.\nKnown source attention remains during the Available window instead of disappearing\nand reappearing on a brief aircraft link loss. This is display continuity only;\nFleet operations still requires fresh evidence before an update.\n\n![Compact source-review notice and symbolic link state, using synthetic SITL aircraft](../assets/operator-overview/software-review-desktop-dark.png)\n\n[Phone view of the same workflow](../assets/operator-overview/software-review-phone-dark.png).",
+      "title": "Overview operator guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
+      "content_hash": "d97d157bec32f626f71fff651734407173cc0a1940a64ea8d081dd834d6f196c",
+      "heading": "Check the aircraft",
+      "id": "mds.dashboard_operator:002-05-check-the-aircraft",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/dashboard-operator.md",
+      "resource_id": "mds.dashboard_operator",
+      "route_hint": "/",
+      "summary": "Fleet inspection, explicit targets, general commands, alerts and mission navigation.",
+      "tags": [
+        "dashboard",
+        "operations",
+        "selection"
+      ],
+      "text": "Fleet Map's 2D and 3D aircraft popups use the same transport labels and console\ntheme. **Details** reveals the configured IP, reported network/interface and last\ntelemetry time. Selecting another aircraft closes its previous action/jog review;\nit cannot inherit a reviewed target. Source coordinates and map positioning are\nnot changed by this presentation update. A single bounded inspector serves the\n2D map providers and 3D scene: right-side on desktop, bottom sheet on phones.\nExpanded details scroll inside it instead of clipping behind the map boundary.\n\n![Bounded aircraft inspector, using synthetic aircraft and an offline grid rather than a surveyed basemap](../assets/operator-overview/map-inspector-desktop-dark.png)\n\nOverview Map fits the first available positions. Pan or zoom freely as updates\narrive. **Fit aircraft** frames the current positions again. **3D / Globe**\nopens the existing view in a separate tab and keeps your Overview selections.",
       "title": "Overview operator guide"
     },
     {
@@ -10728,7 +10748,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "12a13b3605a9410b6c2a8428f5678ff7e90c755f345d17687c1e8bab28db0cfa",
+      "content_hash": "74580351941e3a15f9c27539381f93c6293695ee7a09f315842936fd1890fc6d",
       "heading": "Logging API: bounded sessions, exports and ULog requests",
       "id": "mds.gcs_api:138-03-logging-api-bounded-sessions-exports-and-ulog-requests",
       "links": [],
@@ -10741,7 +10761,7 @@
         "api",
         "gcs"
       ],
-      "text": "The GCS commits bounded request metadata before calling the node. Duplicate\nknown requests return the same job; uncertain requests are never silently\nresubmitted. Recovery uses native status lookup only. Native restart/expiry or\nan unavailable endpoint remains unknown/unavailable, not another staging\nattempt. Historical acceptance does not prove a staged file still exists:\ncontinue normal `/ulog/downloads/{handle}` polling and explicit content save.\nGCS/node receipt stores contain metadata only, capped at 16 MiB/1,024 identities\nwith an 8 KiB envelope; capacity fails closed and preserves existing lookup\nidentities rather than recycling them. No raw archive or node/root token is\npersisted in GCS request receipts.\n\nRaw transfer creation, request recovery, handles/content, staged-copy deletion\nand erase-all are excluded from model/MCP tools. Approved ULog inventory and\nderived-summary tools are unchanged. See the [logging guide](../guides/logging-system.md)\nfor policy, roles, upload summaries and operator behavior.",
+      "text": "The GCS commits bounded request metadata before calling the node. Duplicate\nknown requests return the same job; uncertain requests are never silently\nresubmitted. Recovery uses native status lookup only. Native restart/expiry or\nan unavailable endpoint remains unknown/unavailable, not another staging\nattempt. Historical acceptance does not prove a staged file still exists:\ncontinue normal `/ulog/downloads/{handle}` polling and explicit content save.\nFor transfers created with `gcs_copy=true`, use that same query on\n`GET /ulog/downloads/{handle}` and `/ulog/downloads/{handle}/content`.\nThe status route reads the existing GCS copy owner, reports copy/verification\nprogress, and only returns ready after retained-copy verification. It neither\npolls the aircraft nor starts another transfer. Request-receipt lookup remains\nthe recovery path after an uncertain create. A verified retained copy can be\nread while the aircraft is offline; actor, aircraft and expiry checks still apply.\n\nGCS/node receipt stores contain metadata only, capped at 16 MiB/1,024 identities\nwith an 8 KiB envelope; capacity fails closed and preserves existing lookup\nidentities rather than recycling them. No raw archive or node/root token is\npersisted in GCS request receipts.\n\nRaw transfer creation, request recovery, handles/content, staged-copy deletion\nand erase-all are excluded from model/MCP tools. Approved ULog inventory and\nderived-summary tools are unchanged. See the [logging guide](../guides/logging-system.md)\nfor policy, roles, upload summaries and operator behavior.",
       "title": "GCS API server guide"
     },
     {
@@ -13040,7 +13060,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "0559773439cf80f7b0a1079b9c1e954f04b5fbe4224fe75f82623bbf1c52eaa1",
+      "content_hash": "480a88ab43e5f370d4c89a6946bb1e7144002c4ebc5f1a910334716285b868c6",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-01-generated-mds-environment-registry",
       "links": [],
@@ -13053,7 +13073,7 @@
         "environment",
         "config"
       ],
-      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `bde893bb4f05c1e75bf7b47e27fe3188474813ed49a2a279e467af0f25a9107c`",
+      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `d4b70898d9c2222498e154d1c0493a5432753eeefdc4e92f9f4a6efa608437d6`",
       "title": "MDS environment registry reference"
     },
     {
@@ -13503,7 +13523,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "65a789194900182d2daad81bdb6c2ee53ceaf56aba6cf532b12f807b804070a8",
+      "content_hash": "8512c9aa6d594f65c2d065d994780f52c2807967c486cb759b9b82da005f8921",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-25-generated-mds-environment-registry",
       "links": [],
@@ -13516,13 +13536,13 @@
         "environment",
         "config"
       ],
-      "text": "guides/runtime-config-sources.md) |\n| [`MDS_HW_ID`](#env-mds-hw-id) | node | runtime | integer | - | no | node_service | /etc/mds/local.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_LOCAL_ENV_FILE`](#env-mds-local-env-file) | node | runtime | path | `/etc/mds/local.env` | no | node_service | process env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_NODE_IDENTITY_FILE`](#env-mds-node-identity-file) | node | runtime | path | `/etc/mds/node_identity.json` | no | node_service | process env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_POS_ID`](#env-mds-pos-id) | node | runtime | integer | - | no | node_service | /etc/mds/local.env | [guide](../guides/runtime-config-sources.md) |\n| [`XDG_STATE_HOME`](#env-xdg-state-home) | node | runtime | path | - | no | manual | /etc/mds/local.env or process environment | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_SMART_SWARM_CAPTURE_HORIZONTAL_M`](#env-mds-smart-swarm-capture-horizontal-m) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CAPTURE_STABLE_SEC`](#env-mds-smart-swarm-capture-stable-sec) | node | smart_swarm | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CAPTURE_VERTICAL_M`](#env-mds-smart-swarm-capture-vertical-m) | node | smart_swarm | float | `1.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CONFIG_BACKOFF_MAX_SEC`](#env-mds-smart-swarm-config-backoff-max-sec) | node | smart_swarm | float | `15.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CONFIG_RECONCILE_INTERVAL_SEC`](#env-mds-smart-swarm-config-reconcile-interval-sec) | node | smart_swarm | float | `30.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CONFIG_REFRESH_INTERVAL_SEC`](#env-mds-smart-swarm-config-refresh-interval-sec) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n|",
+      "text": "guides/runtime-config-sources.md) |\n| [`MDS_HW_ID`](#env-mds-hw-id) | node | runtime | integer | - | no | node_service | /etc/mds/local.env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_LOCAL_ENV_FILE`](#env-mds-local-env-file) | node | runtime | path | `/etc/mds/local.env` | no | node_service | process env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_NODE_IDENTITY_FILE`](#env-mds-node-identity-file) | node | runtime | path | `/etc/mds/node_identity.json` | no | node_service | process env | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_POS_ID`](#env-mds-pos-id) | node | runtime | integer | - | no | node_service | /etc/mds/local.env | [guide](../guides/runtime-config-sources.md) |\n| [`XDG_STATE_HOME`](#env-xdg-state-home) | node | runtime | path | - | no | manual | /etc/mds/local.env or process environment | [guide](../guides/runtime-config-sources.md) |\n| [`MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC`](#env-mds-smart-swarm-auto-rejoin-max-age-sec) | node | smart_swarm | float | `15.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CAPTURE_HORIZONTAL_M`](#env-mds-smart-swarm-capture-horizontal-m) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CAPTURE_STABLE_SEC`](#env-mds-smart-swarm-capture-stable-sec) | node | smart_swarm | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CAPTURE_VERTICAL_M`](#env-mds-smart-swarm-capture-vertical-m) | node | smart_swarm | float | `1.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CONFIG_BACKOFF_MAX_SEC`](#env-mds-smart-swarm-config-backoff-max-sec) | node | smart_swarm | float | `15.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CONFIG_RECONCILE_INTERVAL_SEC`](#env-mds-smart-swarm-config-reconcile-interval-sec) | node | smart_swarm | float | `30.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n|",
       "title": "MDS environment registry reference"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "c73d621ee6f27e08bbb41219565258a59a25697f1b943ee17b9a371d058451d0",
+      "content_hash": "f646c0b4fbf99faa9f4ad8359e36e18b0fc8bacc2f63a5f76bbd2013cfc2b095",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-26-generated-mds-environment-registry",
       "links": [],
@@ -13535,13 +13555,13 @@
         "environment",
         "config"
       ],
-      "text": "s/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CONFIG_REFRESH_INTERVAL_SEC`](#env-mds-smart-swarm-config-refresh-interval-sec) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CONTROL_RATE_HZ`](#env-mds-smart-swarm-control-rate-hz) | node | smart_swarm | float | `15.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_ENABLE_HTTP_FALLBACK`](#env-mds-smart-swarm-enable-http-fallback) | node | smart_swarm | boolean | `True` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_GCS_CONFIG_TIMEOUT_SEC`](#env-mds-smart-swarm-gcs-config-timeout-sec) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_GCS_NOTIFY_TIMEOUT_SEC`](#env-mds-smart-swarm-gcs-notify-timeout-sec) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_HARD_STALE_TIMEOUT_SEC`](#env-mds-smart-swarm-hard-stale-timeout-sec) | node | smart_swarm | float | `5.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_HTTP_FALLBACK_RATE_HZ`](#env-mds-smart-swarm-http-fallback-rate-hz) | node | smart_swarm | float | `3.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_ELECTION_COOLDOWN_SEC`](#env-mds-smart-swarm-leader-election-cooldown-sec) | node | smart_swarm | float | `30.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_LOSS_STRATEGY`](#env-mds-smart-swarm-leader-loss-strategy) | node | smart_swarm | string | `hold_recover` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC`](#env-mds-smart-swarm-leader-recovery-stable-sec) | node | smart_swarm | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n|",
+      "text": "rt-swarm.md) |\n| [`MDS_SMART_SWARM_CONFIG_RECONCILE_INTERVAL_SEC`](#env-mds-smart-swarm-config-reconcile-interval-sec) | node | smart_swarm | float | `30.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CONFIG_REFRESH_INTERVAL_SEC`](#env-mds-smart-swarm-config-refresh-interval-sec) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_CONTROL_RATE_HZ`](#env-mds-smart-swarm-control-rate-hz) | node | smart_swarm | float | `15.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_ENABLE_HTTP_FALLBACK`](#env-mds-smart-swarm-enable-http-fallback) | node | smart_swarm | boolean | `True` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_GCS_CONFIG_TIMEOUT_SEC`](#env-mds-smart-swarm-gcs-config-timeout-sec) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_GCS_NOTIFY_TIMEOUT_SEC`](#env-mds-smart-swarm-gcs-notify-timeout-sec) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_HARD_STALE_TIMEOUT_SEC`](#env-mds-smart-swarm-hard-stale-timeout-sec) | node | smart_swarm | float | `5.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_HTTP_FALLBACK_RATE_HZ`](#env-mds-smart-swarm-http-fallback-rate-hz) | node | smart_swarm | float | `3.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_ELECTION_COOLDOWN_SEC`](#env-mds-smart-swarm-leader-election-cooldown-sec) | node | smart_swarm | float | `30.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_LOSS_STRATEGY`](#env-mds-smart-swarm-leader-loss-strategy) | node | smart_swarm | string | `hold_recover` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n|",
       "title": "MDS environment registry reference"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "21d0ddaf2774329d44e708b86de82e1257e33442786c9cead5c5eb08baad29fb",
+      "content_hash": "adbff2b33d949f9556fcf08c7ee4a450f9e0f86f5924ed95477d7b070a89f596",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-27-generated-mds-environment-registry",
       "links": [],
@@ -13554,13 +13574,13 @@
         "environment",
         "config"
       ],
-      "text": "res/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC`](#env-mds-smart-swarm-leader-recovery-stable-sec) | node | smart_swarm | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC`](#env-mds-smart-swarm-leader-recovery-wait-sec) | node | smart_swarm | float | `10.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_STATE_TIMEOUT_SEC`](#env-mds-smart-swarm-leader-state-timeout-sec) | node | smart_swarm | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD`](#env-mds-smart-swarm-leader-velocity-feedforward) | node | smart_swarm | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MAX_ACCELERATION_M_S2`](#env-mds-smart-swarm-max-acceleration-m-s2) | node | smart_swarm | float | `1` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S`](#env-mds-smart-swarm-max-horizontal-speed-m-s) | node | smart_swarm | float | `5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MAX_JERK_M_S3`](#env-mds-smart-swarm-max-jerk-m-s3) | node | smart_swarm | float | `2` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MAX_VERTICAL_SPEED_M_S`](#env-mds-smart-swarm-max-vertical-speed-m-s) | node | smart_swarm | float | `0.75` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MAX_YAW_RATE_DEG_S`](#env-mds-smart-swarm-max-yaw-rate-deg-s) | node | smart_swarm | float | `30.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MOTION_CONFIDENCE_FULL_SEC`](#env-mds-smart-swarm-motion-confidence-full-sec) | node | smart_swarm | float | `2.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n|",
+      "text": "tures/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_LOSS_STRATEGY`](#env-mds-smart-swarm-leader-loss-strategy) | node | smart_swarm | string | `hold_recover` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC`](#env-mds-smart-swarm-leader-recovery-stable-sec) | node | smart_swarm | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC`](#env-mds-smart-swarm-leader-recovery-wait-sec) | node | smart_swarm | float | `10.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_STATE_TIMEOUT_SEC`](#env-mds-smart-swarm-leader-state-timeout-sec) | node | smart_swarm | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD`](#env-mds-smart-swarm-leader-velocity-feedforward) | node | smart_swarm | float | `1.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MAX_ACCELERATION_M_S2`](#env-mds-smart-swarm-max-acceleration-m-s2) | node | smart_swarm | float | `1` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S`](#env-mds-smart-swarm-max-horizontal-speed-m-s) | node | smart_swarm | float | `5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MAX_JERK_M_S3`](#env-mds-smart-swarm-max-jerk-m-s3) | node | smart_swarm | float | `2` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MAX_VERTICAL_SPEED_M_S`](#env-mds-smart-swarm-max-vertical-speed-m-s) | node | smart_swarm | float | `0.75` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MAX_YAW_RATE_DEG_S`](#env-mds-smart-swarm-max-yaw-rate-deg-s) | node | smart_swarm | float | `30.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n|",
       "title": "MDS environment registry reference"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "566d97cda0cb2b5819fc1554e770aceb2f7895f9e0324fed94517edffc456f22",
+      "content_hash": "379074a0e3ea35c53c14e9d91471b2df396ae98a120317b3852eb162dfd19dfa",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-28-generated-mds-environment-registry",
       "links": [],
@@ -13573,13 +13593,13 @@
         "environment",
         "config"
       ],
-      "text": "res/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MOTION_CONFIDENCE_FULL_SEC`](#env-mds-smart-swarm-motion-confidence-full-sec) | node | smart_swarm | float | `2.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_OWN_STATE_HARD_STALE_TIMEOUT_SEC`](#env-mds-smart-swarm-own-state-hard-stale-timeout-sec) | node | smart_swarm | float | `2.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_OWN_STATE_MAX_AGE_SEC`](#env-mds-smart-swarm-own-state-max-age-sec) | node | smart_swarm | float | `0.75` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_POSITION_DEADBAND_M`](#env-mds-smart-swarm-position-deadband-m) | node | smart_swarm | float | `0.12` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_POSITION_FILTER_TIME_CONSTANT_SEC`](#env-mds-smart-swarm-position-filter-time-constant-sec) | node | smart_swarm | float | `0.35` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_POSITION_GAIN`](#env-mds-smart-swarm-position-gain) | node | smart_swarm | float | `0.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_POSITION_SOFTENING_M`](#env-mds-smart-swarm-position-softening-m) | node | smart_swarm | float | `4.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_SOURCE_MAX_AGE_SEC`](#env-mds-smart-swarm-source-max-age-sec) | node | smart_swarm | float | `1.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_STATE_STREAM_RATE_HZ`](#env-mds-smart-swarm-state-stream-rate-hz) | node | smart_swarm | integer | `15` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_STREAM_BACKOFF_INITIAL_SEC`](#env-mds-smart-swarm-stream-backoff-initial-sec) | node | smart_swarm | float | `0.25` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n|",
+      "text": "guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MAX_YAW_RATE_DEG_S`](#env-mds-smart-swarm-max-yaw-rate-deg-s) | node | smart_swarm | float | `30.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_MOTION_CONFIDENCE_FULL_SEC`](#env-mds-smart-swarm-motion-confidence-full-sec) | node | smart_swarm | float | `2.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_OWN_STATE_HARD_STALE_TIMEOUT_SEC`](#env-mds-smart-swarm-own-state-hard-stale-timeout-sec) | node | smart_swarm | float | `2.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_OWN_STATE_MAX_AGE_SEC`](#env-mds-smart-swarm-own-state-max-age-sec) | node | smart_swarm | float | `0.75` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_PEER_PATH_QUALITY_ENABLED`](#env-mds-smart-swarm-peer-path-quality-enabled) | node | smart_swarm | boolean | `True` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_POSITION_DEADBAND_M`](#env-mds-smart-swarm-position-deadband-m) | node | smart_swarm | float | `0.12` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_POSITION_FILTER_TIME_CONSTANT_SEC`](#env-mds-smart-swarm-position-filter-time-constant-sec) | node | smart_swarm | float | `0.35` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_POSITION_GAIN`](#env-mds-smart-swarm-position-gain) | node | smart_swarm | float | `0.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_POSITION_SOFTENING_M`](#env-mds-smart-swarm-position-softening-m) | node | smart_swarm | float | `4.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_SOURCE_MAX_AGE_SEC`](#env-mds-smart-swarm-source-max-age-sec) | node | smart_swarm | float | `1.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n|",
       "title": "MDS environment registry reference"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "610b93535366572dfdff4e5e14044a862a46c94b450f3571f699eebe76c3adc3",
+      "content_hash": "786ed4597606317573c925677640968e10fa54419d35fb578c2902aa36f07f8f",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-29-generated-mds-environment-registry",
       "links": [],
@@ -13592,7 +13612,26 @@
         "environment",
         "config"
       ],
-      "text": "es/smart-swarm.md) |\n| [`MDS_SMART_SWARM_STREAM_BACKOFF_INITIAL_SEC`](#env-mds-smart-swarm-stream-backoff-initial-sec) | node | smart_swarm | float | `0.25` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_STREAM_BACKOFF_MAX_SEC`](#env-mds-smart-swarm-stream-backoff-max-sec) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_STREAM_CONNECT_TIMEOUT_SEC`](#env-mds-smart-swarm-stream-connect-timeout-sec) | node | smart_swarm | float | `3.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_STREAM_PREDICT_GRACE_SEC`](#env-mds-smart-swarm-stream-predict-grace-sec) | node | smart_swarm | float | `2.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_TRACKING_HORIZONTAL_M`](#env-mds-smart-swarm-tracking-horizontal-m) | node | smart_swarm | float | `6.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_TRACKING_VERTICAL_M`](#env-mds-smart-swarm-tracking-vertical-m) | node | smart_swarm | float | `3.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_USE_REALTIME_STREAM`](#env-mds-smart-swarm-use-realtime-stream) | node | smart_swarm | boolean | `True` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_VELOCITY_GAIN`](#env-mds-smart-swarm-velocity-gain) | node | smart_swarm | float | `0.35` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_VERTICAL_DEADBAND_M`](#env-mds-smart-swarm-vertical-deadband-m) | node | smart_swarm | float | `0.1` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_VERTICAL_SOFTENING_M`](#env-mds-smart-swarm-vertical-softening-m) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |",
+      "text": "[guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_SOURCE_MAX_AGE_SEC`](#env-mds-smart-swarm-source-max-age-sec) | node | smart_swarm | float | `1.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_STATE_STREAM_RATE_HZ`](#env-mds-smart-swarm-state-stream-rate-hz) | node | smart_swarm | integer | `15` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_STREAM_BACKOFF_INITIAL_SEC`](#env-mds-smart-swarm-stream-backoff-initial-sec) | node | smart_swarm | float | `0.25` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_STREAM_BACKOFF_MAX_SEC`](#env-mds-smart-swarm-stream-backoff-max-sec) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_STREAM_CONNECT_TIMEOUT_SEC`](#env-mds-smart-swarm-stream-connect-timeout-sec) | node | smart_swarm | float | `3.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_STREAM_PREDICT_GRACE_SEC`](#env-mds-smart-swarm-stream-predict-grace-sec) | node | smart_swarm | float | `2.5` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_TRACKING_HORIZONTAL_M`](#env-mds-smart-swarm-tracking-horizontal-m) | node | smart_swarm | float | `6.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_TRACKING_VERTICAL_M`](#env-mds-smart-swarm-tracking-vertical-m) | node | smart_swarm | float | `3.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_USE_REALTIME_STREAM`](#env-mds-smart-swarm-use-realtime-stream) | node | smart_swarm | boolean | `True` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_VELOCITY_GAIN`](#env-mds-smart-swarm-velocity-gain) | node | smart_swarm | float | `0.35` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_VERTICAL_DEADBAND_M`](#env-mds-smart-swarm-vertical-deadband-m) |",
+      "title": "MDS environment registry reference"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
+      "content_hash": "7b60dbf3d5b0ef765f2b38963a4dc83e4c04cf403b9bd946e0ad83307eaef336",
+      "heading": "Generated MDS Environment Registry",
+      "id": "mds.environment_registry:001-30-generated-mds-environment-registry",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/reference/mds-environment-registry.generated.md",
+      "resource_id": "mds.environment_registry",
+      "route_hint": "/environments",
+      "summary": "Generated environment registry reference.",
+      "tags": [
+        "environment",
+        "config"
+      ],
+      "text": "env-mds-smart-swarm-velocity-gain) | node | smart_swarm | float | `0.35` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_VERTICAL_DEADBAND_M`](#env-mds-smart-swarm-vertical-deadband-m) | node | smart_swarm | float | `0.1` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |\n| [`MDS_SMART_SWARM_VERTICAL_SOFTENING_M`](#env-mds-smart-swarm-vertical-softening-m) | node | smart_swarm | float | `2.0` | yes | node_service | /etc/mds/local.env | [guide](../features/smart-swarm.md) |",
       "title": "MDS environment registry reference"
     },
     {
@@ -17917,7 +17956,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "c8643b4f2b1f19e674df026c31ad4b592cb3ca4c53a4ce190f742d1122d1c830",
+      "content_hash": "4510f384b94496b5f5d13ae8b5d0feceebf4215453e8f384666997224a13e0a3",
       "heading": "`XDG_STATE_HOME`",
       "id": "mds.environment_registry:229-01-xdg-state-home",
       "links": [],
@@ -17930,7 +17969,26 @@
         "environment",
         "config"
       ],
-      "text": "### `XDG_STATE_HOME`\n\n- Title: XDG state directory\n- Scope: `node`\n- Domain: `runtime`\n- Type: `path`\n- Default: `-`\n- Editable: no\n- Restart: `manual`\n- Source of truth: `/etc/mds/local.env or process environment`\n- Apply action: `manual`\n- Docs: [guide](../guides/runtime-config-sources.md)\n- Notes: Standard XDG installation path used for durable state discovery; installation-owned and never edited through Settings.\n\n<a id=\"env-mds-smart-swarm-capture-horizontal-m\"></a>",
+      "text": "### `XDG_STATE_HOME`\n\n- Title: XDG state directory\n- Scope: `node`\n- Domain: `runtime`\n- Type: `path`\n- Default: `-`\n- Editable: no\n- Restart: `manual`\n- Source of truth: `/etc/mds/local.env or process environment`\n- Apply action: `manual`\n- Docs: [guide](../guides/runtime-config-sources.md)\n- Notes: Standard XDG installation path used for durable state discovery; installation-owned and never edited through Settings.\n\n<a id=\"env-mds-smart-swarm-auto-rejoin-max-age-sec\"></a>",
+      "title": "MDS environment registry reference"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
+      "content_hash": "1a6f88687f2bf1d273dfe2e3807a0733693fb33214411431eb646ddeac1795bd",
+      "heading": "`MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC`",
+      "id": "mds.environment_registry:230-01-mds-smart-swarm-auto-rejoin-max-age-sec",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/reference/mds-environment-registry.generated.md",
+      "resource_id": "mds.environment_registry",
+      "route_hint": "/environments",
+      "summary": "Generated environment registry reference.",
+      "tags": [
+        "environment",
+        "config"
+      ],
+      "text": "### `MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC`\n\n- Title: Automatic rejoin window (s)\n- Scope: `node`\n- Domain: `smart_swarm`\n- Type: `float`\n- Default: `15.0`\n- Editable: yes\n- Restart: `node_service`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `restart_node_service`\n- Docs: [guide](../features/smart-swarm.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC`\n- Values must be greater than `0`.\n- Notes: Maximum age from the last usable leader source sample for automatic rejoin. After expiry Hold requires an explicit reviewed Rejoin. Must exceed Hold age plus stable recovery time.\n\n<a id=\"env-mds-smart-swarm-capture-horizontal-m\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -17938,7 +17996,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "ee1d044108f0a89bc24335b6b88a4a5be165c4ab105611c27229e583fff0c7eb",
       "heading": "`MDS_SMART_SWARM_CAPTURE_HORIZONTAL_M`",
-      "id": "mds.environment_registry:230-01-mds-smart-swarm-capture-horizontal-m",
+      "id": "mds.environment_registry:231-01-mds-smart-swarm-capture-horizontal-m",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -17957,7 +18015,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "9046fa47897e65b305592543e99fb51277d3d2fdc0ac80bcaa06ab5550679980",
       "heading": "`MDS_SMART_SWARM_CAPTURE_STABLE_SEC`",
-      "id": "mds.environment_registry:231-01-mds-smart-swarm-capture-stable-sec",
+      "id": "mds.environment_registry:232-01-mds-smart-swarm-capture-stable-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -17976,7 +18034,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "6f3ea284d484d474f555d5398f91d4bfe544425f0fdc70df336b57fc2a9654e9",
       "heading": "`MDS_SMART_SWARM_CAPTURE_VERTICAL_M`",
-      "id": "mds.environment_registry:232-01-mds-smart-swarm-capture-vertical-m",
+      "id": "mds.environment_registry:233-01-mds-smart-swarm-capture-vertical-m",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -17995,7 +18053,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "5ea0ddcf46e1c481ec0c2c18864c98081a0dac829aaa384594f1da1dd044f786",
       "heading": "`MDS_SMART_SWARM_CONFIG_BACKOFF_MAX_SEC`",
-      "id": "mds.environment_registry:233-01-mds-smart-swarm-config-backoff-max-sec",
+      "id": "mds.environment_registry:234-01-mds-smart-swarm-config-backoff-max-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18014,7 +18072,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "a5331fa00e3ec94b8d734fda39f6560ced40ced9ab178c08920cb34da1a8c8b8",
       "heading": "`MDS_SMART_SWARM_CONFIG_RECONCILE_INTERVAL_SEC`",
-      "id": "mds.environment_registry:234-01-mds-smart-swarm-config-reconcile-interval-sec",
+      "id": "mds.environment_registry:235-01-mds-smart-swarm-config-reconcile-interval-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18033,7 +18091,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "1afc8127037e3524d86eb8b94e3fc01ca55f85bda1406e833eeb4ba070ca7226",
       "heading": "`MDS_SMART_SWARM_CONFIG_REFRESH_INTERVAL_SEC`",
-      "id": "mds.environment_registry:235-01-mds-smart-swarm-config-refresh-interval-sec",
+      "id": "mds.environment_registry:236-01-mds-smart-swarm-config-refresh-interval-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18052,7 +18110,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "bd9e9a4e0924eb2cc5eb2386ded3634f4b32d73d57220d791f1d0f3d12f00811",
       "heading": "`MDS_SMART_SWARM_CONTROL_RATE_HZ`",
-      "id": "mds.environment_registry:236-01-mds-smart-swarm-control-rate-hz",
+      "id": "mds.environment_registry:237-01-mds-smart-swarm-control-rate-hz",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18071,7 +18129,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "b3897fb5c52388b075f864b07429d8e2ca05cf7a29e1bf72161ecbd9a8e6d687",
       "heading": "`MDS_SMART_SWARM_ENABLE_HTTP_FALLBACK`",
-      "id": "mds.environment_registry:237-01-mds-smart-swarm-enable-http-fallback",
+      "id": "mds.environment_registry:238-01-mds-smart-swarm-enable-http-fallback",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18090,7 +18148,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "714ddcca9826a1940fb1b20a41770e6492a252492faf14e836e5e8225e748e8a",
       "heading": "`MDS_SMART_SWARM_GCS_CONFIG_TIMEOUT_SEC`",
-      "id": "mds.environment_registry:238-01-mds-smart-swarm-gcs-config-timeout-sec",
+      "id": "mds.environment_registry:239-01-mds-smart-swarm-gcs-config-timeout-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18109,7 +18167,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "439ef857c1ec2d8cae9631414b203679dce1f83df110706347ab299b732ebc46",
       "heading": "`MDS_SMART_SWARM_GCS_NOTIFY_TIMEOUT_SEC`",
-      "id": "mds.environment_registry:239-01-mds-smart-swarm-gcs-notify-timeout-sec",
+      "id": "mds.environment_registry:240-01-mds-smart-swarm-gcs-notify-timeout-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18128,7 +18186,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "1756273112839d7fae970163e546fb03767d568ca8c8c0f7c20148c1bca72c59",
       "heading": "`MDS_SMART_SWARM_HARD_STALE_TIMEOUT_SEC`",
-      "id": "mds.environment_registry:240-01-mds-smart-swarm-hard-stale-timeout-sec",
+      "id": "mds.environment_registry:241-01-mds-smart-swarm-hard-stale-timeout-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18147,7 +18205,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "a8749d0edf52ef7830b3a8c5d986e03fb762ecd3466f835a7dd6e69757c55e2d",
       "heading": "`MDS_SMART_SWARM_HTTP_FALLBACK_RATE_HZ`",
-      "id": "mds.environment_registry:241-01-mds-smart-swarm-http-fallback-rate-hz",
+      "id": "mds.environment_registry:242-01-mds-smart-swarm-http-fallback-rate-hz",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18166,7 +18224,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "4cf727fe1d1ebf8ad87f7c7e3211552bf8b802b77ca2e3a2aab525e7327b61be",
       "heading": "`MDS_SMART_SWARM_LEADER_ELECTION_COOLDOWN_SEC`",
-      "id": "mds.environment_registry:242-01-mds-smart-swarm-leader-election-cooldown-sec",
+      "id": "mds.environment_registry:243-01-mds-smart-swarm-leader-election-cooldown-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18185,7 +18243,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "a7ce96b96d8926a6032830278d622e747377fd9e7ccf4b00ec008cfa3fd11081",
       "heading": "`MDS_SMART_SWARM_LEADER_LOSS_STRATEGY`",
-      "id": "mds.environment_registry:243-01-mds-smart-swarm-leader-loss-strategy",
+      "id": "mds.environment_registry:244-01-mds-smart-swarm-leader-loss-strategy",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18204,7 +18262,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "89e0441ed7eba9432036cbc152f51e1bbb7c40ce4a4ef0be4f816325409a8952",
       "heading": "`MDS_SMART_SWARM_LEADER_RECOVERY_STABLE_SEC`",
-      "id": "mds.environment_registry:244-01-mds-smart-swarm-leader-recovery-stable-sec",
+      "id": "mds.environment_registry:245-01-mds-smart-swarm-leader-recovery-stable-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18223,7 +18281,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "a87bb751d20eda4b2d11248271ac8d261c6898935c71557e14a573354fd6bc9e",
       "heading": "`MDS_SMART_SWARM_LEADER_RECOVERY_WAIT_SEC`",
-      "id": "mds.environment_registry:245-01-mds-smart-swarm-leader-recovery-wait-sec",
+      "id": "mds.environment_registry:246-01-mds-smart-swarm-leader-recovery-wait-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18242,7 +18300,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "8408fea393a00990ce607aebc32c07af2800e437adb81e84f7d89b020d559e3d",
       "heading": "`MDS_SMART_SWARM_LEADER_STATE_TIMEOUT_SEC`",
-      "id": "mds.environment_registry:246-01-mds-smart-swarm-leader-state-timeout-sec",
+      "id": "mds.environment_registry:247-01-mds-smart-swarm-leader-state-timeout-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18261,7 +18319,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "2aecb013e97bce6bfe2edb73287d537373678a668e828a93859eb974b1df97dc",
       "heading": "`MDS_SMART_SWARM_LEADER_VELOCITY_FEEDFORWARD`",
-      "id": "mds.environment_registry:247-01-mds-smart-swarm-leader-velocity-feedforward",
+      "id": "mds.environment_registry:248-01-mds-smart-swarm-leader-velocity-feedforward",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18280,7 +18338,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "0f42790e9f2d29908455c7d72378b60f617ddf2fba50477b041c74f328bf93f1",
       "heading": "`MDS_SMART_SWARM_MAX_ACCELERATION_M_S2`",
-      "id": "mds.environment_registry:248-01-mds-smart-swarm-max-acceleration-m-s2",
+      "id": "mds.environment_registry:249-01-mds-smart-swarm-max-acceleration-m-s2",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18299,7 +18357,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "35c677c73b57c1ebc55f38c9b77fa7eb4c2ec38f58e559d58d04b6692bed8fc1",
       "heading": "`MDS_SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S`",
-      "id": "mds.environment_registry:249-01-mds-smart-swarm-max-horizontal-speed-m-s",
+      "id": "mds.environment_registry:250-01-mds-smart-swarm-max-horizontal-speed-m-s",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18318,7 +18376,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "f9d1f8e7e73d9a226826ca122017c2bbc7b1ebefec82b2dc2e1956a38b42f34c",
       "heading": "`MDS_SMART_SWARM_MAX_JERK_M_S3`",
-      "id": "mds.environment_registry:250-01-mds-smart-swarm-max-jerk-m-s3",
+      "id": "mds.environment_registry:251-01-mds-smart-swarm-max-jerk-m-s3",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18337,7 +18395,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "5429ff81489960a07862d00b4225493785b56585d0f87efcc651a32e597b0586",
       "heading": "`MDS_SMART_SWARM_MAX_VERTICAL_SPEED_M_S`",
-      "id": "mds.environment_registry:251-01-mds-smart-swarm-max-vertical-speed-m-s",
+      "id": "mds.environment_registry:252-01-mds-smart-swarm-max-vertical-speed-m-s",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18356,7 +18414,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "b50584ca057d6a95caadfcf947f4661b0762cf762cdcb61ec404d5b02d486f95",
       "heading": "`MDS_SMART_SWARM_MAX_YAW_RATE_DEG_S`",
-      "id": "mds.environment_registry:252-01-mds-smart-swarm-max-yaw-rate-deg-s",
+      "id": "mds.environment_registry:253-01-mds-smart-swarm-max-yaw-rate-deg-s",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18375,7 +18433,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "06dfb04f16d5595e1da5a9f66b2912a60c2169577338c621e85760ddd4ab1530",
       "heading": "`MDS_SMART_SWARM_MOTION_CONFIDENCE_FULL_SEC`",
-      "id": "mds.environment_registry:253-01-mds-smart-swarm-motion-confidence-full-sec",
+      "id": "mds.environment_registry:254-01-mds-smart-swarm-motion-confidence-full-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18394,7 +18452,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "d8b2e4ccc44c3bb20beec40dfd9e79ee94e6c05333e8c46bc53fc0b7d98ba465",
       "heading": "`MDS_SMART_SWARM_OWN_STATE_HARD_STALE_TIMEOUT_SEC`",
-      "id": "mds.environment_registry:254-01-mds-smart-swarm-own-state-hard-stale-timeout-sec",
+      "id": "mds.environment_registry:255-01-mds-smart-swarm-own-state-hard-stale-timeout-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18411,9 +18469,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "7e8ef77da12e0044b773583af19d59c2dd9e0b618efe3776d51bd55e62f30079",
+      "content_hash": "ebbae0d09540bf57bd49e50b423924d1a330309b9439bfbe8c5c1a791ce71997",
       "heading": "`MDS_SMART_SWARM_OWN_STATE_MAX_AGE_SEC`",
-      "id": "mds.environment_registry:255-01-mds-smart-swarm-own-state-max-age-sec",
+      "id": "mds.environment_registry:256-01-mds-smart-swarm-own-state-max-age-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18424,7 +18482,26 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_SMART_SWARM_OWN_STATE_MAX_AGE_SEC`\n\n- Title: Own-state freshness age (s)\n- Scope: `node`\n- Domain: `smart_swarm`\n- Type: `float`\n- Default: `0.75`\n- Editable: yes\n- Restart: `node_service`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `restart_node_service`\n- Docs: [guide](../features/smart-swarm.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.SMART_SWARM_OWN_STATE_MAX_AGE_SEC`\n- Values must be greater than `0`.\n- Notes: Native follower state age used by motion admission.\n\n<a id=\"env-mds-smart-swarm-position-deadband-m\"></a>",
+      "text": "### `MDS_SMART_SWARM_OWN_STATE_MAX_AGE_SEC`\n\n- Title: Own-state freshness age (s)\n- Scope: `node`\n- Domain: `smart_swarm`\n- Type: `float`\n- Default: `0.75`\n- Editable: yes\n- Restart: `node_service`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `restart_node_service`\n- Docs: [guide](../features/smart-swarm.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.SMART_SWARM_OWN_STATE_MAX_AGE_SEC`\n- Values must be greater than `0`.\n- Notes: Native follower state age used by motion admission.\n\n<a id=\"env-mds-smart-swarm-peer-path-quality-enabled\"></a>",
+      "title": "MDS environment registry reference"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
+      "content_hash": "840ddc5d9d47f4339c2d3fce7f346eb7f4896a21dece0361fb5ff1bc68d3a3ad",
+      "heading": "`MDS_SMART_SWARM_PEER_PATH_QUALITY_ENABLED`",
+      "id": "mds.environment_registry:257-01-mds-smart-swarm-peer-path-quality-enabled",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/reference/mds-environment-registry.generated.md",
+      "resource_id": "mds.environment_registry",
+      "route_hint": "/environments",
+      "summary": "Generated environment registry reference.",
+      "tags": [
+        "environment",
+        "config"
+      ],
+      "text": "### `MDS_SMART_SWARM_PEER_PATH_QUALITY_ENABLED`\n\n- Title: Peer path quality switching\n- Scope: `node`\n- Domain: `smart_swarm`\n- Type: `boolean`\n- Default: `True`\n- Editable: yes\n- Restart: `node_service`\n- Source of truth: `/etc/mds/local.env`\n- Apply action: `restart_node_service`\n- Docs: [guide](../features/smart-swarm.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.SMART_SWARM_PEER_PATH_QUALITY_ENABLED`\n- Notes: Allow bounded elective LAN/VPN path comparison when an approved backup address exists. Disabling this keeps normal failover available.\n\n<a id=\"env-mds-smart-swarm-position-deadband-m\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -18432,7 +18509,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "538d31a099c1d863b3926398e6e8c864e630944c39e015f5e84766df2d5f1d7c",
       "heading": "`MDS_SMART_SWARM_POSITION_DEADBAND_M`",
-      "id": "mds.environment_registry:256-01-mds-smart-swarm-position-deadband-m",
+      "id": "mds.environment_registry:258-01-mds-smart-swarm-position-deadband-m",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18451,7 +18528,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "48168d1cc8c38157cd63ff9d03060994889d62278f5dc5d9274178a22904be95",
       "heading": "`MDS_SMART_SWARM_POSITION_FILTER_TIME_CONSTANT_SEC`",
-      "id": "mds.environment_registry:257-01-mds-smart-swarm-position-filter-time-constant-sec",
+      "id": "mds.environment_registry:259-01-mds-smart-swarm-position-filter-time-constant-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18470,7 +18547,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "adf8c840b616ba3a8bea96c58ecd4820e436710cbc7642f39d50c7848a75bd6f",
       "heading": "`MDS_SMART_SWARM_POSITION_GAIN`",
-      "id": "mds.environment_registry:258-01-mds-smart-swarm-position-gain",
+      "id": "mds.environment_registry:260-01-mds-smart-swarm-position-gain",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18489,7 +18566,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "0bfd32961a74964b87ececa365f5e038b711d832a405300d392e8a802a1e1c15",
       "heading": "`MDS_SMART_SWARM_POSITION_SOFTENING_M`",
-      "id": "mds.environment_registry:259-01-mds-smart-swarm-position-softening-m",
+      "id": "mds.environment_registry:261-01-mds-smart-swarm-position-softening-m",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18508,7 +18585,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "7b56ab5916e3e44125c98f62a4ac97ca811dc0a1d94e20aa483514e030f70757",
       "heading": "`MDS_SMART_SWARM_SOURCE_MAX_AGE_SEC`",
-      "id": "mds.environment_registry:260-01-mds-smart-swarm-source-max-age-sec",
+      "id": "mds.environment_registry:262-01-mds-smart-swarm-source-max-age-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18527,7 +18604,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "1c4d197fb63a53d61cd55c71a86943dcdbd639a85b8e5fc2035ef6ca4fba7af5",
       "heading": "`MDS_SMART_SWARM_STATE_STREAM_RATE_HZ`",
-      "id": "mds.environment_registry:261-01-mds-smart-swarm-state-stream-rate-hz",
+      "id": "mds.environment_registry:263-01-mds-smart-swarm-state-stream-rate-hz",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18546,7 +18623,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "75b5a7ea2b91b124e52c0763d043e96c20a4902f215a4414b9a35985469917dc",
       "heading": "`MDS_SMART_SWARM_STREAM_BACKOFF_INITIAL_SEC`",
-      "id": "mds.environment_registry:262-01-mds-smart-swarm-stream-backoff-initial-sec",
+      "id": "mds.environment_registry:264-01-mds-smart-swarm-stream-backoff-initial-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18565,7 +18642,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "bb56bc86357ebc3d96309afdc51ae32ecbd9f372a24895da30c57847843a1827",
       "heading": "`MDS_SMART_SWARM_STREAM_BACKOFF_MAX_SEC`",
-      "id": "mds.environment_registry:263-01-mds-smart-swarm-stream-backoff-max-sec",
+      "id": "mds.environment_registry:265-01-mds-smart-swarm-stream-backoff-max-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18584,7 +18661,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "7db06718faab92c6b3e956ac93625b4526cf28f464ef60254d8104b87f051815",
       "heading": "`MDS_SMART_SWARM_STREAM_CONNECT_TIMEOUT_SEC`",
-      "id": "mds.environment_registry:264-01-mds-smart-swarm-stream-connect-timeout-sec",
+      "id": "mds.environment_registry:266-01-mds-smart-swarm-stream-connect-timeout-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18603,7 +18680,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "47ed8cf93234a3eccb5758b901678a8662282642bb62efa845a630d30b4e2334",
       "heading": "`MDS_SMART_SWARM_STREAM_PREDICT_GRACE_SEC`",
-      "id": "mds.environment_registry:265-01-mds-smart-swarm-stream-predict-grace-sec",
+      "id": "mds.environment_registry:267-01-mds-smart-swarm-stream-predict-grace-sec",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18622,7 +18699,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "bb59caf75802b978ccc7ec88341c8aa5d7d03a972d8d9ef9f0fdc78af5461309",
       "heading": "`MDS_SMART_SWARM_TRACKING_HORIZONTAL_M`",
-      "id": "mds.environment_registry:266-01-mds-smart-swarm-tracking-horizontal-m",
+      "id": "mds.environment_registry:268-01-mds-smart-swarm-tracking-horizontal-m",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18641,7 +18718,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "ef11fbe622bcffed583474d5cf3fc3cbb17dfbe610d4dcf9c7c02e5e7b6d5115",
       "heading": "`MDS_SMART_SWARM_TRACKING_VERTICAL_M`",
-      "id": "mds.environment_registry:267-01-mds-smart-swarm-tracking-vertical-m",
+      "id": "mds.environment_registry:269-01-mds-smart-swarm-tracking-vertical-m",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18660,7 +18737,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "b708cb080bc03e3231003cf6c51441392e48e671cb7e9de77c3f6ba60db4468d",
       "heading": "`MDS_SMART_SWARM_USE_REALTIME_STREAM`",
-      "id": "mds.environment_registry:268-01-mds-smart-swarm-use-realtime-stream",
+      "id": "mds.environment_registry:270-01-mds-smart-swarm-use-realtime-stream",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18679,7 +18756,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "4318e597dee4193fb7dc6db06463a57d478994831ef8cc4d42363a6108b58237",
       "heading": "`MDS_SMART_SWARM_VELOCITY_GAIN`",
-      "id": "mds.environment_registry:269-01-mds-smart-swarm-velocity-gain",
+      "id": "mds.environment_registry:271-01-mds-smart-swarm-velocity-gain",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18698,7 +18775,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "a911c677f6c20fbfbd9cda943da0b367a14b0426394b73836bec1cfd83c002a9",
       "heading": "`MDS_SMART_SWARM_VERTICAL_DEADBAND_M`",
-      "id": "mds.environment_registry:270-01-mds-smart-swarm-vertical-deadband-m",
+      "id": "mds.environment_registry:272-01-mds-smart-swarm-vertical-deadband-m",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -18717,7 +18794,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "content_hash": "1297c26f6659c4596ccfbfd954427827e9d720f8815ca435b29bd75c58d5b3a0",
       "heading": "`MDS_SMART_SWARM_VERTICAL_SOFTENING_M`",
-      "id": "mds.environment_registry:271-01-mds-smart-swarm-vertical-softening-m",
+      "id": "mds.environment_registry:273-01-mds-smart-swarm-vertical-softening-m",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -19133,7 +19210,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.logging_system/markdown",
-      "content_hash": "3b010359adb16b1a92425f4057ac11418de8f8f2826abfc93a74cb416af4a8e1",
+      "content_hash": "aefba170fc88e2fa09ec7371bc674a0c263dd0ec2cb4575d143bde4c0f587951",
       "heading": "GCS-Side Endpoints",
       "id": "mds.logging_system:022-01-gcs-side-endpoints",
       "links": [],
@@ -19146,7 +19223,7 @@
         "logs",
         "diagnostics"
       ],
-      "text": "### GCS-Side Endpoints\n\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| `/api/logs/sources` | GET | List registered log components |\n| `/api/logs/sessions` | GET | List GCS sessions |\n| `/api/logs/sessions/{session_id}` | GET | Retrieve GCS session content |\n| `/api/logs/stream` | GET (SSE) | Real-time GCS log stream via SSE |\n| `/api/logs/drone/{drone_id}/sessions` | GET | List sessions on a drone (proxied) |\n| `/api/logs/drone/{drone_id}/sessions/{session_id}` | GET | Retrieve drone session content (proxied) |\n| `/api/logs/drone/{drone_id}/stream` | GET (SSE) | Proxy real-time drone log stream |\n| `/api/logs/drone/{drone_id}/ulog/policy` | GET | Onboard ULog maintenance policy and capability summary |\n| `/api/logs/drone/{drone_id}/ulog/files` | GET | List file-backed onboard PX4 ULogs |\n| `/api/logs/drone/{drone_id}/ulog/files/{log_id}/summary` | GET | Return a derived local PX4 ULog summary without returning raw ULog content |\n| `/api/logs/drone/{drone_id}/ulog/files/{log_id}/download` | POST | Create a staged browser-download job for one onboard ULog |\n| `/api/logs/drone/{drone_id}/ulog/download-requests/{request_id}` | GET | Recover creation acceptance by actor-bound UUID without replay |\n| `/api/logs/drone/{drone_id}/ulog/downloads/{job_id}` | GET | Poll staged onboard-ULog download job state |\n| `/api/logs/drone/{drone_id}/ulog/downloads/{job_id}` | DELETE | Drop a staged onboard-ULog download job |\n| `/api/logs/drone/{drone_id}/ulog/downloads/{job_id}/content` | GET | Stream staged onboard-ULog content to the browser |\n| `/api/logs/drone/{drone_id}/ulog/erase-all` | POST | Erase all file-backed onboard PX4 ULogs on the target drone |\n| `/api/logs/ulog/summary` | POST | Summarize one uploaded PX4 ULog locally without storing or returning raw content |\n| `/api/logs/frontend` | POST | Receive frontend error reports |\n| `/api/logs/export` | POST | Export sessions as JSONL or ZIP |\n| `/api/logs/config` | POST | Toggle background pull at runtime |",
+      "text": "### GCS-Side Endpoints\n\n| Endpoint | Method | Description |\n|----------|--------|-------------|\n| `/api/logs/sources` | GET | List registered log components |\n| `/api/logs/sessions` | GET | List GCS sessions |\n| `/api/logs/sessions/{session_id}` | GET | Retrieve GCS session content |\n| `/api/logs/stream` | GET (SSE) | Real-time GCS log stream via SSE |\n| `/api/logs/drone/{drone_id}/sessions` | GET | List sessions on a drone (proxied) |\n| `/api/logs/drone/{drone_id}/sessions/{session_id}` | GET | Retrieve drone session content (proxied) |\n| `/api/logs/drone/{drone_id}/stream` | GET (SSE) | Proxy real-time drone log stream |\n| `/api/logs/drone/{drone_id}/ulog/policy` | GET | Onboard ULog maintenance policy and capability summary |\n| `/api/logs/drone/{drone_id}/ulog/files` | GET | List file-backed onboard PX4 ULogs |\n| `/api/logs/drone/{drone_id}/ulog/files/{log_id}/summary` | GET | Return a derived local PX4 ULog summary without returning raw ULog content |\n| `/api/logs/drone/{drone_id}/ulog/files/{log_id}/download` | POST | Create a staged browser-download job for one onboard ULog |\n| `/api/logs/drone/{drone_id}/ulog/download-requests/{request_id}` | GET | Recover creation acceptance by actor-bound UUID without replay |\n| `/api/logs/drone/{drone_id}/ulog/downloads/{job_id}` | GET | Poll onboard job state; `gcs_copy=true` observes GCS copy verification |\n| `/api/logs/drone/{drone_id}/ulog/downloads/{job_id}` | DELETE | Drop a staged onboard-ULog download job |\n| `/api/logs/drone/{drone_id}/ulog/downloads/{job_id}/content` | GET | Stream staged onboard-ULog content to the browser |\n| `/api/logs/drone/{drone_id}/ulog/erase-all` | POST | Erase all file-backed onboard PX4 ULogs on the target drone |\n| `/api/logs/ulog/summary` | POST | Summarize one uploaded PX4 ULog locally without storing or returning raw content |\n| `/api/logs/frontend` | POST | Receive frontend error reports |\n| `/api/logs/export` | POST | Export sessions as JSONL or ZIP |\n| `/api/logs/config` | POST | Toggle background pull at runtime |",
       "title": "MDS logging system guide"
     },
     {
@@ -20473,7 +20550,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.mavsdk_maintenance/markdown",
       "chunk_count": 10,
-      "content_hash": "2e5b6de81af739d9b96f13c1f2ce4ff7585ed630c15d3b9df79c6959baf8ee76",
+      "content_hash": "0fc22bab5b27187b9ce085aab704138fab26d62548ea1f8575e1aff28076dd41",
       "id": "mds.mavsdk_maintenance",
       "mime_type": "text/markdown",
       "path": "docs/guides/mavsdk-updates.md",
@@ -20592,7 +20669,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "chunk_count": 19,
-      "content_hash": "ab4324127f2262e1d89a087b33ba05b33b58a8e8ecb7eccb35207d01911920dc",
+      "content_hash": "846f9668876f5559a74d7767787ea17e4fdf65b9ef495d1742bf0b51e81ecca0",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -20627,7 +20704,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "chunk_count": 17,
-      "content_hash": "ef1a6674a4d28838049593cf2071dab800887ea3c550f3607744d27e37fa49c3",
+      "content_hash": "0f46c165cc27de301cc0dbd65b4d3347925bab5dd4a344dbd08b70dbaa42184a",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -20723,8 +20800,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "chunk_count": 15,
-      "content_hash": "d33c48c3fba286810839df4bc3748867b457407a115291836838986384569727",
+      "chunk_count": 16,
+      "content_hash": "ec279a1e2c2e13512b9ee0dc2cde3063a018c30b59f938ac6980a8b1c9d0ca48",
       "id": "mds.dashboard_operator",
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -20741,7 +20818,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 181,
-      "content_hash": "39002bcd92c7ecf1ec7093e44f55fce6b17f730d7d5c464544feb881199fffe4",
+      "content_hash": "5b9b863e67f3160f341f29a374e3d4f440047b6d38034cd9dc4b1df594901100",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",
@@ -20848,8 +20925,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "chunk_count": 299,
-      "content_hash": "241e8c81a72ae6521079918e972541d657d1948f2874123a577a8331225dc6ef",
+      "chunk_count": 302,
+      "content_hash": "3210affc4bb1fc991b90e155f473ce0af8e91dafeffea4189a7d3c26d5beca88",
       "id": "mds.environment_registry",
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",
@@ -20865,7 +20942,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.logging_system/markdown",
       "chunk_count": 43,
-      "content_hash": "6defafe2c79d4667cb7d8aeb242a36bfe216749bbe9a091e3dc36e0ebd5d442f",
+      "content_hash": "02e96aeadc6151e4f2d34962eb7fb26a6ed6df09c2788aaf3da97a8b3a0a02e7",
       "id": "mds.logging_system",
       "mime_type": "text/markdown",
       "path": "docs/guides/logging-system.md",
