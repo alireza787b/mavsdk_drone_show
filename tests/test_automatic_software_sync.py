@@ -15,6 +15,7 @@ from src.project_data.native_admission import NativeWorkAdmission
 from src.software_approval import SoftwareApproval
 from tests.test_project_node_cache import _plan, SCOPE
 from src.project_data.node_cache import build_projection
+from tests.helpers.companion_process import unmanaged_environment
 
 
 def approved(commit='b' * 40):
@@ -211,7 +212,11 @@ raise SystemExit(service.main())
         'MDS_DATA_ROOT':str(paths.root),'MDS_NODE_IDENTITY_FILE':str(manifest),'MDS_LOCAL_ENV_FILE':str(local),
         'MDS_MODE':'sitl','MDS_HW_ID':'1','MDS_LOG_DIR':str(tmp_path/'logs')}
     env.pop('_MDS_INHERITED_PULL_OWNER_FD',None)
-    result=subprocess.run([sys.executable,str(script)],env=env,capture_output=True,text=True,timeout=20)
+    try:
+        result=subprocess.run([sys.executable,str(script)],env=unmanaged_environment(env),
+                              capture_output=True,text=True,timeout=20)
+    except subprocess.TimeoutExpired as exc:
+        pytest.fail(f'Companion did not complete: {exc.stdout!r}\n{exc.stderr!r}')
     assert result.returncode==0,result.stdout+result.stderr
     rows=[json.loads(line) for line in events.read_text().splitlines()]
     assert [row['stage'] for row in rows]==['first-native','os-update-boundary','second-native']

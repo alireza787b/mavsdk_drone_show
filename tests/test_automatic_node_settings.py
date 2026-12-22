@@ -6,6 +6,7 @@ import pytest
 from tests.test_normal_configuration_publication import api, fetch, prepared  # noqa: F401
 from tests.test_project_node_cache import _plan, SCOPE
 from src.project_data.node_cache import build_projection, FleetPlanProjection
+from tests.helpers.companion_process import unmanaged_environment
 
 KEY = 'MDS_SMART_SWARM_STATE_STREAM_RATE_HZ'
 
@@ -180,7 +181,11 @@ raise SystemExit(service.main())
            'MDS_DATA_ROOT': str(paths.root), 'MDS_LOG_DIR': str(tmp_path / 'logs')}
     env.pop(KEY, None)
     env.pop('_MDS_INHERITED_PULL_OWNER_FD', None)
-    result = subprocess.run([sys.executable, str(script)], env=env, text=True, capture_output=True, timeout=20)
+    try:
+        result = subprocess.run([sys.executable, str(script)], env=unmanaged_environment(env),
+                                text=True, capture_output=True, timeout=20)
+    except subprocess.TimeoutExpired as exc:
+        pytest.fail(f'Companion did not complete: {exc.stdout!r}\n{exc.stderr!r}')
     assert marker.exists(), result.stderr + result.stdout
     assert json.loads(marker.read_text()) == {'value': 5, 'exec': '1', 'selected': {KEY: '5'}}
     assert result.returncode == 0, result.stderr + result.stdout
