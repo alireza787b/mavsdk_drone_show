@@ -149,6 +149,23 @@ A former public setting can remain in a transferred preset as inactive. The rece
 3. For the preset alone, choose **Export**. On the other station choose the same scope in **Project preset**, select **Import**, then select the JSON and review the changes. An omitted or unchecked setting keeps its destination value, including an explicit **Disabled**. A version 1 profile containing only the log level still works. If another operator saves first, reopen the comparison against the latest values.
 4. For a complete project, use **Mission Config → Backup**. Open **Project preset** on the destination to inspect the restored choices. Choose an enrolled aircraft on that station to apply the project preset. [Stage a preset for an aircraft](#stage-a-preset-for-an-aircraft)
 
+### LAN/VPN peer path policy
+
+The single fleet-wide control is visible at **Fleet → Settings → Project
+preset → Aircraft preferences → LAN / VPN peer path**. Choose **Enabled** to
+allow Smart Swarm to compare an identity-verified LAN path with VPN and switch
+only after sustained application-data evidence. Choose **Disabled** to stop
+elective comparison; the existing transport fallback remains available. Leave
+**Inherited** selected to use the shipped default.
+
+Saving this control changes the project preset only. To apply it to a companion,
+open **Fleet nodes**, select that aircraft, choose **Stage project preset**, then
+when it is online choose **Review staged preset → Save selected changes** and
+verify **Saved** and **Running**. The aircraft connection dialog is only for
+approving its alternate address; it has no second path-policy switch. A saved
+LAN address must be re-verified on the field router and is not assumed valid in
+the lab.
+
 Under **Logging**, the **Raw ULog staged-job limit** controls how many staged
 downloads each aircraft retains. The default is eight. After applying the
 preset and restarting the companion service, compare **Saved** with **Running**

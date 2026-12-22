@@ -3697,7 +3697,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "23544cb56e73faffe2816dcc59b725ebcdfc95560e844b54c6c0a7b264a270cb",
+      "content_hash": "71e2e2bb2bee20ba0c1a687a8231463ec46d0b4ced7df8ee25b1436f84385872",
       "heading": "Aircraft connections",
       "id": "mds.fleet_ops:009-01-aircraft-connections",
       "links": [],
@@ -3710,7 +3710,7 @@
         "fleet",
         "operations"
       ],
-      "text": "### Aircraft connections\n\nOn the modernization candidate, an administrator can approve one alternate IP\nfor an accepted aircraft. Open **Fleet Ops**, inspect the aircraft, and choose\n**Manage addresses** under **Connection**. The accepted row in **Fleet →\nEnrollment** opens the same review. Enrollment's control address remains the\npreferred address. The fleet-wide **Peer path quality switching** setting is\nthe only LAN/VPN path behavior switch; it is staged in the project preset and\napplied to the companions. The aircraft dialog only records and verifies an\naddress for that aircraft. It does not add a second on/off switch.\n\n1. Choose **Add backup** or **Change backup**. Use **Find backup** to check\n reported LAN and VPN addresses, or enter an assigned IPv4 address and choose\n **Verify address**. Direct verification means the station reached a service\n that identifies as this enrolled aircraft.\n2. Select the verified address and choose **Save addresses**. The station\n rechecks the proof at save, then approves that address for the fleet-wide\n path policy. To exclude one aircraft, choose **Remove backup** and save.\n Older records that were saved with approval off are shown as **Needs\n verification** and must be checked once before they can be used.\n3. For a station-verified pair, check **Telemetry path** in the aircraft details. **Using preferred** or\n **Using backup** comes from current station telemetry. **Last observed** is\n an earlier receipt. **Unknown** means the station lacks a confirmed path.\n\n![Aircraft H81 connection showing the preferred address, enabled backup and current telemetry path](../images/mds6-modernization/aircraft-backup-enabled.png)\n\n*This simulator has an enabled backup. Telemetry is still arriving on the preferred address.*",
+      "text": "### Aircraft connections\n\nOn the modernization candidate, an administrator can approve one alternate IP\nfor an accepted aircraft. Open **Fleet Ops**, inspect the aircraft, and choose\n**Manage addresses** under **Connection**. The accepted row in **Fleet →\nEnrollment** opens the same review. Enrollment's control address remains the\npreferred address. The fleet-wide **LAN/VPN peer path** setting is\nthe only LAN/VPN path behavior switch; it is staged in the project preset and\napplied to the companions. The aircraft dialog only records and verifies an\naddress for that aircraft. It does not add a second on/off switch.\n\n1. Choose **Add backup** or **Change backup**. Use **Find backup** to check\n reported LAN and VPN addresses, or enter an assigned IPv4 address and choose\n **Verify address**. Direct verification means the station reached a service\n that identifies as this enrolled aircraft.\n2. Select the verified address and choose **Save addresses**. The station\n rechecks the proof at save, then approves that address for the fleet-wide\n path policy. To exclude one aircraft, choose **Remove backup** and save.\n Older records that were saved with approval off are shown as **Needs\n verification** and must be checked once before they can be used.\n3. For a station-verified pair, check **Telemetry path** in the aircraft details. **Using preferred** or\n **Using backup** comes from current station telemetry. **Last observed** is\n an earlier receipt. **Unknown** means the station lacks a confirmed path.\n\n![Aircraft H81 connection showing the preferred address, enabled backup and current telemetry path](../images/mds6-modernization/aircraft-backup-enabled.png)\n\n*This simulator has an enabled backup. Telemetry is still arriving on the preferred address.*",
       "title": "Fleet Ops guide"
     },
     {
@@ -20704,7 +20704,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "chunk_count": 17,
-      "content_hash": "0f46c165cc27de301cc0dbd65b4d3347925bab5dd4a344dbd08b70dbaa42184a",
+      "content_hash": "7a686f4c941481477e9bfaf6523b32c6e75f54ea3f713412fc9aa35ba23a0a43",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
