@@ -66,3 +66,5 @@
   .capture-height-choices__check { position:absolute; top:4px; right:4px; }
   .swarm-capture__adjust summary>span { display:block; margin:0; }
 }
+
+.swarm-capture__unchanged .info-hint__button { color:var(--color-warning); }

@@ -50,12 +50,13 @@ export default function SwarmTrajectoryWorkspace() {
   const recoveryIds = operation?.operation_target_ids?.length && (active || fleet.some((d) => d.armed === true))
     ? operation.operation_target_ids.map(String) : ids;
   const connected = !workspaceState.error && !operationState.error && workspace && operation;
-  const snapshotsFresh = () => performance.now() - operationState.receivedAt < 5000
-    && performance.now() - workspaceState.receivedAt < 20000;
   const aircraftReady = selected.length > 0 && selected.every((d) => d?.telemetry_fresh
     && d.armed === false && d.landed_state === 1);
-  const ready = connected && snapshotsFresh() && workspace.validation?.ready === true && workspace.launch_identity
-    && aircraftReady && !active && Number(delay) >= 10 && Number(delay) <= 3600;
+  // Package/timeline identity is a real contract. Cached aircraft observations
+  // are not admission: the shared command-bound native preparation repeats it.
+  const ready = workspace?.validation?.ready === true && workspace?.launch_identity
+    && ids.length > 0 && ids.every(id => workspace.launch_identity.files?.[id])
+    && !active && Number(delay) >= 10 && Number(delay) <= 3600;
   const mode = workspace?.simulation_mode ? 'SITL' : 'REAL';
   const pendingKey = `${mode}.start`;
   const pendingStart = pending[pendingKey];
@@ -72,7 +73,7 @@ export default function SwarmTrajectoryWorkspace() {
     const action = recover ? 'start' : review?.action;
     if (!action || busy) return;
     const checkingSaved = recover || review?.recovering;
-    if (!recover && (review.scopeKey !== scopeKey || (!checkingSaved && action === 'start' && (!ready || !snapshotsFresh())))) {
+    if (!recover && (review.scopeKey !== scopeKey || (!checkingSaved && action === 'start' && !ready))) {
       setReview(null); setError('Mission or aircraft state changed. Review again.'); return;
     }
     setBusy(true); setError(''); setNotice('');
@@ -89,7 +90,7 @@ export default function SwarmTrajectoryWorkspace() {
       } else {
         if (checkingSaved) throw new Error('No saved receipt to check.');
         const targetIds = review.ids;
-        const referenceMs = operation.timestamp + performance.now() - operationState.receivedAt;
+        const referenceMs = operation?.timestamp + performance.now() - operationState.receivedAt;
         const command = { mission_type: action === 'start' ? 4 : action === 'hold'
           ? DRONE_ACTION_TYPES.HOLD : DRONE_ACTION_TYPES.RETURN_RTL,
         target_drone_ids: targetIds, trigger_time: action === 'start'
@@ -111,6 +112,13 @@ export default function SwarmTrajectoryWorkspace() {
       setReview(null); setRevision((r) => r + 1);
       setNotice('Command accepted. Aircraft execution is monitored below.');
     } catch (e) {
+      const status = e.response?.status;
+      if (!checkingSaved && status >= 400 && status < 500 && status !== 408) {
+        const next = { ...readPending() };
+        delete next[key];
+        sessionStorage.setItem(STORE, JSON.stringify(next));
+        setPending(next);
+      }
       setError(e.response?.data?.detail || e.message || 'Command unconfirmed. Check aircraft status.');
     } finally { setBusy(false); setCheckingReceipt(false); }
   };
@@ -125,7 +133,7 @@ export default function SwarmTrajectoryWorkspace() {
       readOnly={active} onSaved={() => setRevision((r) => r + 1)} />
       <SwarmTrajectory key={workspace?.formation?.revision} embedded fleet={fleet}
         formationAssignments={workspace?.formation?.assignments || []} /></> : <>
-      {(!connected && !workspaceState.loading) && <OperatorNotice tone="warning" title="Connection unavailable">Refresh mission and aircraft state before starting.</OperatorNotice>}
+      {(!connected && !workspaceState.loading) && <OperatorNotice tone="warning" title="Connection unavailable">Commands check current aircraft state before launch.</OperatorNotice>}
       {error && <OperatorNotice tone="warning" title="Check command status">{error}</OperatorNotice>}
       {notice && <p className="trajectory-console__notice" role="status">{notice}</p>}
       {pendingStart && <OperatorNotice tone="warning" title={checkingReceipt ? "Checking receipt…" : "Start receipt unconfirmed"}

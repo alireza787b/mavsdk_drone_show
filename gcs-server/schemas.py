@@ -168,6 +168,17 @@ class SwarmCapturePreviewRequest(BaseModel):
     frame: Literal['ned', 'body'] = 'ned'
     height_mode: Literal['keep', 'level', 'current'] = 'keep'
     leader_hw_id: Optional[str] = Field(None, pattern=r'^[1-9][0-9]*$')
+    target_hw_ids: Optional[List[str]] = Field(None, min_length=1,
+        description="Editable capture members; omitted preserves full-cluster capture")
+
+    @field_validator('target_hw_ids')
+    @classmethod
+    def validate_capture_ids(cls, values):
+        if values is None:
+            return None
+        if any(not hw.isdecimal() or int(hw) <= 0 or str(int(hw)) != hw for hw in values):
+            raise ValueError('Capture targets require canonical positive hardware IDs')
+        return sorted(set(values), key=int)
 
 
 class SwarmCapturePreviewResponse(BaseModel):
@@ -176,6 +187,9 @@ class SwarmCapturePreviewResponse(BaseModel):
     revision: str
     cluster_id: str
     assignments: List[SwarmAssignment]
+    captured_hw_ids: List[str]
+    reference_hw_ids: List[str]
+    unchanged_hw_ids: List[str]
     headings: Dict[str, float]
     observations: Dict[str, Dict[str, Any]]
     reference: Dict[str, float]

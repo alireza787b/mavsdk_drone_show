@@ -66,25 +66,21 @@ test('a known rejection never tells the workspace that a different scope was acc
   expect(onAccepted).not.toHaveBeenCalled();
 });
 
-test('clicking during loss gives feedback, and reconnecting never sends the earlier click', async () => {
-  jest.useFakeTimers();
-  try {
-    const props = { open: true, command, aircraft, onClose: jest.fn() };
-    const view = render(<TakeoffDialog {...props} />);
-    await act(async () => {});
-    expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
-    mockRows = {};
-    view.rerender(<TakeoffDialog {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
-    expect(screen.getByRole('button', { name: 'Checking connection…' })).toBeEnabled();
-    await act(async () => { jest.advanceTimersByTime(1900); });
-    mockReceivedAt = Date.now();
-    mockRows = { 1: { ...ground }, 2: { ...ground } };
-    view.rerender(<TakeoffDialog {...props} />);
-    expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
-    expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
-    view.unmount();
-  } finally { jest.useRealTimers(); }
+test('clicking through a brief observation loss sends one owned preparation; reconnect never resends', async () => {
+  let finish;
+  submitCommandWithLifecycleFeedback.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const props = { open: true, command, aircraft, onClose: jest.fn() };
+  const view = render(<TakeoffDialog {...props} />);
+  mockRows = {};
+  view.rerender(<TakeoffDialog {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  mockReceivedAt = Date.now(); mockRows = { 1: { ...ground }, 2: { ...ground } };
+  view.rerender(<TakeoffDialog {...props} />);
+  expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
+  await act(async () => finish({ command_id: 'launch-1', accepted_for_tracking: true }));
+  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0].target_drone_ids).toEqual(['1', '2']);
 });
 
 test('review is read-only and multi-aircraft defaults to the armed barrier', async () => {
@@ -110,14 +106,14 @@ test('blocked aircraft remains visible and prevents group confirmation', async (
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
-test('unavailable observations offer a read-only connection check', async () => {
+test('unavailable ground observations submit through command-bound native preparation', async () => {
   mockRows = {};
   render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
   expect(fetchGcsResource).not.toHaveBeenCalled();
   expect(screen.getAllByText('Ground state unavailable')).toHaveLength(2);
-  fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
-  expect(screen.getByRole('button', { name: 'Checking connection…' })).toBeEnabled();
-  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({ takeoff_mode: 'coordinated', target_drone_ids: ['1', '2'] });
 });
 
 test('Recheck reads shared telemetry and preserves the selected aircraft and height', async () => {
@@ -138,12 +134,11 @@ test('independent mode is explicit and does not hide a member', async () => {
   expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toEqual(expect.objectContaining({ takeoff_mode: 'independent', target_drone_ids: ['1', '2'] }));
 });
 
-test('independent launch can explicitly continue with missing ground observations but stops on current unsafe state', async () => {
+test('independent launch delegates missing ground observations but preserves current unsafe state', async () => {
   mockRows = { 1: { ...ground } };
   const props = { open: true, command, aircraft, onClose: jest.fn() };
   const view = render(<TakeoffDialog {...props} />);
   fireEvent.click(screen.getByRole('radio', { name: 'Independent' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Continue with unverified MDS observations' }));
   expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
 
   mockRows['2'] = { ...ground, landed_state: 2 };
@@ -271,11 +266,10 @@ test('short native lease does not flicker review; stalled preview still expires'
     expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
     expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
     await act(async () => { jest.advanceTimersByTime(3100); });
-    const check = screen.getByRole('button', { name: /^(Arm & take off|Check connection)/ });
-    expect(check).toBeEnabled();
-    fireEvent.click(check);
-    expect(screen.getByRole('button', { name: 'Checking connection…' })).toBeEnabled();
-    expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+    const launch = screen.getByRole('button', { name: /^Arm & take off/ });
+    expect(launch).toBeEnabled();
+    await act(async () => fireEvent.click(launch));
+    expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Ready')).not.toBeInTheDocument();
   } finally { jest.useRealTimers(); }
 });
@@ -474,7 +468,7 @@ test('an unanswered initial ground check becomes unavailable while leaving the r
     act(() => jest.advanceTimersByTime(2100));
     expect(screen.getAllByText('Ground state unavailable')).toHaveLength(2);
     expect(screen.getByRole('spinbutton', { name: 'Takeoff height' })).toHaveValue(10);
-    expect(screen.getByRole('button', { name: 'Check connection' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
   } finally { jest.useRealTimers(); }
 });
 

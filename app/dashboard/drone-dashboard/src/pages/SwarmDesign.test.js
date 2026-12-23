@@ -67,6 +67,7 @@ beforeEach(() => {
   getCurrentProject.mockResolvedValue({data:{project:{project_id:'station'}}});
   getSavedConfiguration.mockResolvedValue(configResponse(initialAssignments));
   saveProjectConfiguration.mockImplementation(async (id, data) => configResponse(data.swarm));
+  fetchGcsResource.mockResolvedValue({ data: { runtime_mode: 'sitl' } });
   getSwarmDesignStatusResponse.mockResolvedValue({ data: { revision: 'revision-1', nodes: [] } });
   saveSwarmConfigResponse.mockImplementation(async (assignments) => {
     server = { version: 1, revision: 'revision-2', assignments };
@@ -75,7 +76,8 @@ beforeEach(() => {
   previewSwarmCaptureResponse.mockResolvedValue({ data: {
     capture_id: 'capture-1', captured_at_ms: 1794052800000, revision: 'revision-1', cluster_id: '1',
     flight_state: 'grounded', recommended_height_mode: 'level',
-    saved: false, commands_sent: false, height_mode: 'keep', headings: { 1: 90, 2: 0 },
+    saved: false, commands_sent: false, height_mode: 'keep',
+    captured_hw_ids: ['1', '2'], reference_hw_ids: [], unchanged_hw_ids: [], headings: { 1: 90, 2: 0 },
     assignments: initialAssignments,
     observations: { 1: { north_m: 0, east_m: 0, planned_up_m: 0, heading_deg: 90 },
       2: { north_m: 9, east_m: 2, planned_up_m: 0, heading_deg: 0 } },
@@ -404,7 +406,8 @@ test('planning and capture do not implicitly revert the current draft', async ()
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(9);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   fireEvent.click(within(source).getByRole('button', { name: 'Capture positions' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Capture current spacing' });
+  await waitFor(() => expect(previewSwarmCaptureResponse).toHaveBeenCalled());
+  const dialog = screen.getByRole('dialog', { name: 'Capture current spacing' });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(9);
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
@@ -453,7 +456,8 @@ test('missing names use hardware IDs and never invent a position ID', async () =
 test('Capture is frozen, local, undoable and guards the later explicit Apply', async () => {
   renderPage(); await selectFollower();
   fireEvent.click(screen.getByRole('button', { name: 'Capture positions' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Capture current spacing' });
+  await waitFor(() => expect(previewSwarmCaptureResponse).toHaveBeenCalled());
+  const dialog = screen.getByRole('dialog', { name: 'Capture current spacing' });
   await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Use capture' })).toBeEnabled());
   expect(previewSwarmCaptureResponse).toHaveBeenCalledTimes(1);
   fireEvent.click(within(dialog).getByText('Adjust formation'));
@@ -479,7 +483,8 @@ test('Capture errors preserve the existing draft and Refresh is explicit', async
   previewSwarmCaptureResponse.mockRejectedValueOnce({ response: { data: { detail: { code: 'position_stale', hw_id: '2', message: 'Position is stale.' } } } });
   renderPage(); await editNorth('8');
   fireEvent.click(screen.getByRole('button', { name: 'Capture positions' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Capture current spacing' });
+  await waitFor(() => expect(previewSwarmCaptureResponse).toHaveBeenCalled());
+  const dialog = screen.getByRole('dialog', { name: 'Capture current spacing' });
   await within(dialog).findByText('H2: Position is stale.');
   expect(within(dialog).getByRole('button', { name: 'Use capture' })).toBeDisabled();
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(8);
@@ -494,7 +499,8 @@ test('Capture errors preserve the existing draft and Refresh is explicit', async
 test('captured draft recovery preserves the inactive guard and headings', async () => {
   const first = renderPage(); await selectFollower();
   fireEvent.click(screen.getByRole('button', { name: 'Capture positions' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Capture current spacing' });
+  await waitFor(() => expect(previewSwarmCaptureResponse).toHaveBeenCalled());
+  const dialog = screen.getByRole('dialog', { name: 'Capture current spacing' });
   await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Use capture' })).toBeEnabled());
   fireEvent.click(within(dialog).getByRole('button', { name: 'Use capture' }));
   first.unmount();
@@ -514,7 +520,8 @@ test('changing frozen NED capture to Body rejects missing heading without resamp
   } });
   renderPage(); await selectFollower();
   fireEvent.click(screen.getByRole('button', { name: 'Capture positions' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Capture current spacing' });
+  await waitFor(() => expect(previewSwarmCaptureResponse).toHaveBeenCalled());
+  const dialog = screen.getByRole('dialog', { name: 'Capture current spacing' });
   await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Use capture' })).toBeEnabled());
   fireEvent.click(within(dialog).getByText('Adjust formation'));
   fireEvent.click(within(dialog).getByRole('radio', { name: 'Leader-relative' }));
@@ -533,9 +540,46 @@ test('a partial observation response cannot be used as a full cluster capture', 
   } });
   renderPage(); await editNorth('8');
   fireEvent.click(screen.getByRole('button', { name: 'Capture positions' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Capture current spacing' });
-  await within(dialog).findByText('The complete formation was not captured. Refresh before using it.');
+  await waitFor(() => expect(previewSwarmCaptureResponse).toHaveBeenCalled());
+  const dialog = screen.getByRole('dialog', { name: 'Capture current spacing' });
+  await within(dialog).findByText('Selected aircraft and their references were not captured. Refresh before using it.');
   expect(within(dialog).getByRole('button', { name: 'Use capture' })).toBeDisabled();
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(8);
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
+});
+
+test('partial To Capture updates three rows, preserves the fourth and restores the same partial draft', async () => {
+  const four = [...initialAssignments,
+    { ...initialAssignments[1], hw_id: 3, offset_x: -6 },
+    { ...initialAssignments[1], hw_id: 4, offset_x: -10, extension: { zero: 0, enabled: false, absent: null } }];
+  const fleet = four.map(row => ({ hw_id: row.hw_id, pos_id: row.hw_id, callsign: `Aircraft ${row.hw_id}` }));
+  server.assignments = four;
+  getFleetConfigResponse.mockResolvedValue({ data: fleet });
+  getSavedConfiguration.mockResolvedValue(projectConfig(fleet, four));
+  previewSwarmCaptureResponse.mockResolvedValue({ data: {
+    capture_id: 'partial-capture', captured_at_ms: Date.now(), revision: 'revision-1', cluster_id: '1',
+    saved: false, commands_sent: false, recommended_height_mode: 'level', flight_state: 'grounded',
+    captured_hw_ids: ['1', '2', '3'], reference_hw_ids: [], unchanged_hw_ids: ['4'],
+    observations: Object.fromEntries(['1', '2', '3'].map((id, index) => [id, {
+      north_m: index * 8, east_m: index * 3, planned_up_m: 0, heading_deg: 90,
+    }])),
+  } });
+  const page = renderPage('/swarm-design?capture=1&drone=1&capture_targets=1&target_hw_ids=1&target_hw_ids=2&target_hw_ids=3');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Use capture' })).toBeEnabled());
+  expect(previewSwarmCaptureResponse.mock.calls[0][0].target_hw_ids).toEqual(['1', '2', '3']);
+  expect(screen.getByRole('button', { name: 'Aircraft 4 unchanged' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Use capture' }));
+  const draft = JSON.parse(localStorage.getItem('mds-swarm-design-draft'));
+  // Read the stored draft independently of the visible success feedback.
+  const stored = draft || Object.keys(localStorage).map(key => JSON.parse(localStorage.getItem(key))).find(value => value.capture?.captureId === 'partial-capture');
+  expect(stored.capture.hwIds).toEqual(['1', '2', '3']);
+  expect(stored.assignments[3]).toMatchObject({ hw_id: '4', follow: '1', offset_x: -10, extension: four[3].extension });
+  page.unmount();
+  renderPage();
+  await screen.findByText(/Draft capture/);
+  await confirmApply();
+  const [saved, options] = saveSwarmConfigResponse.mock.calls[0];
+  expect(saved[3]).toEqual(four[3]);
+  expect(saved[1]).toMatchObject({ hw_id: 2, offset_x: 8, offset_y: 3 });
+  expect(options.requireInactiveHwIds).toEqual(['1', '2', '3']);
 });

@@ -8,7 +8,7 @@ import { sendDroneCommand } from '../services/droneApiService';
 
 jest.mock('../hooks/useGcsResourcePolling');
 jest.mock('../services/gcsApiService', () => ({ ...jest.requireActual('../services/gcsApiService'), fetchGcsResource: jest.fn() }));
-jest.mock('../services/droneApiService', () => ({ sendDroneCommand: jest.fn(), createCommandIdempotencyKey: () => 'request-123' }));
+jest.mock('../services/droneApiService', () => ({ ...jest.requireActual('../services/droneApiService'), sendDroneCommand: jest.fn(), createCommandIdempotencyKey: () => 'request-123' }));
 jest.mock('./SwarmTrajectory', () => () => <div>Route editor</div>);
 jest.mock('../components/trajectory/TrajectoryRouteReview', () => (props) => <div data-testid="mission-map"
   data-prefer-3d={String(props.prefer3D)} data-route-count={props.preview.drones.length} />);
@@ -84,4 +84,41 @@ test('Plan does not dispatch and Hold describes terminal route behavior', () => 
   first.unmount(); mount();
   fireEvent.click(screen.getByRole('button', { name: 'Hold' }));
   expect(within(screen.getByRole('dialog')).getByText(/ends the current route/)).toBeInTheDocument();
+});
+
+
+test('stale selected observations defer to command-bound native preparation, not cached admission', async () => {
+  operation.fleet.forEach(row => { row.telemetry_fresh = false; row.armed = null; row.landed_state = null; });
+  operation.fleet.push({ hw_id: '4', name: 'Parked aircraft', telemetry_fresh: false });
+  useGcsResourcePolling.mockImplementation(route => ({ data: route.endsWith('workspace') ? workspace : operation,
+    loading: false, error: new Error('Brief gap'), receivedAt: performance.now() - 6000 }));
+  mount();
+  expect(screen.getByRole('button', { name: 'Start mission' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Start mission' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Start mission' }));
+  await waitFor(() => expect(sendDroneCommand).toHaveBeenCalledTimes(1));
+  expect(sendDroneCommand.mock.calls[0][0].target_drone_ids).toEqual(['1', '2']);
+});
+
+
+test('native recovery needs target identity, not an available mission observation or clock', async () => {
+  operation = null;
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Immediate Return' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Immediate Return' }));
+  await waitFor(() => expect(sendDroneCommand).toHaveBeenCalledTimes(1));
+  expect(sendDroneCommand.mock.calls[0][0]).toMatchObject({ trigger_time: 0, target_drone_ids: ['1', '2'] });
+});
+
+test('a definite package rejection releases the unsent Start journal for a new reviewed attempt', async () => {
+  sendDroneCommand.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'Package changed; review again' } } });
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Start mission' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Start mission' }));
+  await screen.findByText('Package changed; review again');
+  expect(screen.queryByText('Start receipt unconfirmed')).not.toBeInTheDocument();
+  expect(JSON.parse(sessionStorage.getItem('mds.trajectory.pending.v1'))['SITL.start']).toBeUndefined();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('button', { name: 'Start mission' })).toBeEnabled();
+  expect(sendDroneCommand).toHaveBeenCalledTimes(1);
 });

@@ -65,10 +65,11 @@ def _deps(monkeypatch, *, mutate=None, commands=None):
         {'hw_id': str(m['hw_id']), 'ip': '127.0.0.1'} for m in assignments],
         get_command_tracker=lambda: tracker, get_fleet_rpc_service=lambda: rpc,
         save_swarm=Mock(), git_operations=Mock(), log_system_event=Mock(),
-        Params=SimpleNamespace(GIT_AUTO_PUSH=False), BASE_DIR='/tmp/capture-unit',
+        Params=SimpleNamespace(GIT_AUTO_PUSH=False, SWARM_CAPTURE_ACQUISITION_TIMEOUT_SEC=.02,
+            SWARM_CAPTURE_MAX_SOURCE_AGE_SEC=3, SWARM_CAPTURE_MAX_SKEW_SEC=2), BASE_DIR='/tmp/capture-unit',
         telemetry_data_all_drones={str(m['hw_id']): {'telemetry_available': True,
             'telemetry_timestamp_ms': int(time.time() * 1000)} for m in assignments})
-    monkeypatch.setattr('swarm_capture_service.CAPTURE_DWELL_SEC', 0)
+    monkeypatch.setattr('swarm_capture_service.CAPTURE_SAMPLE_POLL_SEC', 0)
     return deps, rpc, tracker
 
 
@@ -207,8 +208,8 @@ async def test_grounded_recommendation_does_not_misclassify_armed_ground_as_airb
 @pytest.mark.parametrize('field,value,code', [
     ('global_position_timestamp_ms', 0, 'capture_timestamp_invalid'),
     ('global_position_timestamp_ms', 9999999, 'capture_timestamp_invalid'),
-    ('global_position_timestamp_ms', 998000, 'capture_position_stale'),
-    ('attitude_timestamp_ms', 998000, 'capture_heading_stale'),
+    ('global_position_timestamp_ms', 996000, 'capture_position_stale'),
+    ('attitude_timestamp_ms', 996000, 'capture_heading_stale'),
     ('global_position_valid', False, 'capture_position_invalid'),
     ('position_source', 'gps_raw', 'capture_position_invalid'),
     ('gps_fix_type', 2, 'capture_position_invalid'),
@@ -253,7 +254,7 @@ async def test_capture_uses_current_activity_not_saved_follow_mode(monkeypatch, 
 @pytest.mark.asyncio
 async def test_capture_checks_position_dwell_and_sample_coherence(monkeypatch):
     def skew(records, index):
-        records['2']['received_monotonic'] -= .6
+        records['2']['received_monotonic'] -= 2.1
     deps, _, _ = _deps(monkeypatch, mutate=skew)
     with pytest.raises(HTTPException) as error:
         await capture_preview(deps, _request(deps))
@@ -271,9 +272,7 @@ async def test_capture_checks_position_dwell_and_sample_coherence(monkeypatch):
 @pytest.mark.asyncio
 async def test_capture_rejects_repeated_position_and_turning_during_dwell(monkeypatch):
     def repeat(records, index):
-        records['2']['sample']['global_position_timestamp_ms'] = records['2']['sample']['emitted_at_ms']
-        if index:
-            records['2']['sample']['global_position_timestamp_ms'] -= 1000
+        records['2']['sample']['global_position_timestamp_ms'] = 1_000_000
     deps, _, _ = _deps(monkeypatch, mutate=repeat)
     with pytest.raises(HTTPException) as error:
         await capture_preview(deps, _request(deps))
@@ -491,3 +490,139 @@ def test_native_capture_activity_uses_existing_lifetime_not_subsecond_pose_limit
     assert typed['attitude_timestamp_ms'] == 1_000_000
     validate_inactive_sample({'sample': typed, 'round_trip_ms': 1, 'received_monotonic': time.monotonic()}, '1')
     assert communicator._build_swarm_state({'follow': 2, 'active': True}, 1_000_000)['capture_activity']['swarm_active']
+
+
+@pytest.mark.asyncio
+async def test_partial_capture_does_not_read_or_change_unselected_offline_aircraft(monkeypatch):
+    deps, rpc, _ = _deps(monkeypatch)
+    deps.load_swarm()[3].update(custom={'zero': 0, 'disabled': False, 'empty': None})
+    original = deepcopy(deps.load_swarm())
+    result = await capture_preview(deps, _request(deps, target_hw_ids=['1', '2', '3']))
+    assert result['captured_hw_ids'] == ['1', '2', '3']
+    assert result['reference_hw_ids'] == []
+    assert result['unchanged_hw_ids'] == ['4']
+    assert result['assignments'][3:] == original[3:]
+    assert all({str(d['hw_id']) for d in call.args[0]} == {'1', '2', '3'}
+               for call in rpc.read_swarm_samples.call_args_list)
+
+
+@pytest.mark.asyncio
+async def test_partial_capture_reads_upstream_without_editing_reference(monkeypatch):
+    deps, _, _ = _deps(monkeypatch)
+    original = deepcopy(deps.load_swarm())
+    result = await capture_preview(deps, _request(deps, target_hw_ids=['3']))
+    assert result['captured_hw_ids'] == ['3']
+    assert result['reference_hw_ids'] == ['1', '2']
+    assert result['unchanged_hw_ids'] == ['1', '2', '4']
+    assert set(result['observations']) == {'1', '2', '3'}
+    assert result['assignments'][:2] == original[:2]
+    assert result['assignments'][3:] == original[3:]
+
+
+@pytest.mark.asyncio
+async def test_capture_waits_for_advancing_one_hz_native_samples_with_two_second_transport(monkeypatch):
+    def delayed(records, index):
+        received = time.monotonic()
+        for hw, record in records.items():
+            source = _record(hw, index // 3, north=(int(hw) - 1) * 5., east=(int(hw) - 1) * 2.)
+            record['sample'] = source['sample']
+            record['round_trip_ms'] = 2000
+            record['received_monotonic'] = received
+    deps, rpc, _ = _deps(monkeypatch, mutate=delayed)
+    result = await capture_preview(deps, _request(deps))
+    assert len(result['observations']) == 4
+    assert rpc.read_swarm_samples.await_count == 4
+
+
+@pytest.mark.asyncio
+async def test_capture_retries_transient_missing_sample_without_writing(monkeypatch):
+    def gap(records, index):
+        if index == 1:
+            records['2'] = {'sample': {}, 'error': 'Temporary link gap'}
+    deps, rpc, _ = _deps(monkeypatch, mutate=gap)
+    result = await capture_preview(deps, _request(deps))
+    assert result['saved'] is False
+    assert rpc.read_swarm_samples.await_count == 3
+    deps.save_swarm.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_partial_capture_cannot_reroot_unselected_reference(monkeypatch):
+    deps, rpc, _ = _deps(monkeypatch)
+    with pytest.raises(HTTPException) as error:
+        await capture_preview(deps, _request(deps, target_hw_ids=['2', '3'], leader_hw_id='3'))
+    assert error.value.detail['code'] == 'capture_leader_invalid'
+    rpc.read_swarm_samples.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_partial_capture_leader_change_preserves_unselected_child_fields(monkeypatch):
+    deps, _, _ = _deps(monkeypatch)
+    original = deepcopy(deps.load_swarm())
+    result = await capture_preview(deps, _request(deps, target_hw_ids=['1', '2', '3'], leader_hw_id='3'))
+    assert result['cluster_id'] == '3'
+    assert result['assignments'][3:] == original[3:]
+    assert result['assignments'][3]['follow'] == 1
+    assert result['captured_hw_ids'] == ['1', '2', '3']
+
+
+@pytest.mark.asyncio
+async def test_capture_uses_real_one_hz_source_epochs_not_http_read_count(monkeypatch):
+    started = time.monotonic()
+    def one_hz(records, index):
+        epoch = int(time.monotonic() - started)
+        for hw, record in records.items():
+            record['sample'] = _record(hw, epoch, north=(int(hw) - 1) * 5., east=(int(hw) - 1) * 2.)['sample']
+    deps, rpc, _ = _deps(monkeypatch, mutate=one_hz)
+    deps.Params.SWARM_CAPTURE_ACQUISITION_TIMEOUT_SEC = 2
+    monkeypatch.setattr('swarm_capture_service.CAPTURE_SAMPLE_POLL_SEC', .1)
+    result = await capture_preview(deps, _request(deps))
+    assert result['observations']['1']['position_timestamp_ms'] == 1_001_000
+    assert rpc.read_swarm_samples.await_count > 2
+    assert 1 <= time.monotonic() - started < 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('field', ['process_boot_id', 'node_uuid', 'runtime_mode'])
+async def test_capture_rejects_native_epoch_or_identity_changes(monkeypatch, field):
+    def changed(records, index):
+        records['2']['sample'][field] = 'first' if index == 0 else 'second'
+    deps, _, _ = _deps(monkeypatch, mutate=changed)
+    with pytest.raises(HTTPException) as error:
+        await capture_preview(deps, _request(deps))
+    assert error.value.detail['code'] == 'capture_epoch_changed'
+    deps.save_swarm.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_capture_bounds_interrupted_read_and_cancels_without_commands(monkeypatch):
+    deps, rpc, _ = _deps(monkeypatch)
+    interrupted = asyncio.Event()
+    async def stalled(drones):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            interrupted.set()
+    rpc.read_swarm_samples.side_effect = stalled
+    started = time.monotonic()
+    with pytest.raises(HTTPException) as error:
+        await capture_preview(deps, _request(deps))
+    assert error.value.detail['code'] == 'capture_telemetry_unavailable'
+    assert time.monotonic() - started < .5
+    assert interrupted.is_set()
+    deps.save_swarm.assert_not_called()
+    rpc.dispatch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_capture_http_response_retains_unchanged_custom_fields_and_scope(monkeypatch):
+    deps, _, _ = _deps(monkeypatch)
+    deps.load_swarm()[3].update(custom={'zero': 0, 'disabled': False, 'empty': None})
+    app = FastAPI()
+    app.include_router(create_swarm_router(deps))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        response = await client.post('/api/v1/config/swarm/capture-preview',
+            json=_request(deps, target_hw_ids=['1', '2', '3']).model_dump())
+    assert response.status_code == 200
+    assert response.json()['assignments'][3] == deps.load_swarm()[3]
+    assert response.json()['unchanged_hw_ids'] == ['4']

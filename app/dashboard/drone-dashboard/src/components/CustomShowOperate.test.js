@@ -37,11 +37,11 @@ test('launch reviews exact selected targets and uses native local-only type 3', 
     idempotency_key: expect.any(String) });
 });
 
-test('stale evidence disables launch but retains selection and unknown runtime cannot submit', () => {
+test('stale observations retain launch access and selection; unknown runtime cannot submit', () => {
   const snapshot = { data: { fleet, state: 'idle', timestamp: Date.now() }, receivedAt: performance.now() - 6000 };
   useGcsResourcePolling.mockReturnValue(snapshot);
   const view = render(<CustomShowOperate infoState={info()} runtimeMode="sitl" />);
-  expect(screen.getByRole('button', { name: 'Launch Custom CSV' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Launch Custom CSV' })).toBeEnabled();
   expect(screen.getAllByRole('checkbox').every(input => input.checked)).toBe(true);
   useGcsResourcePolling.mockReturnValue({ ...snapshot, receivedAt: performance.now() });
   view.rerender(<CustomShowOperate infoState={info()} runtimeMode="unknown" />);

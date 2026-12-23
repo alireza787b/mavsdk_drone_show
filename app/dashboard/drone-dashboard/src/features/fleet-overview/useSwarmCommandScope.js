@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
 import { parseTargetSelection, serializeTargetSelection, uniqueTargetIds } from './targetSelection';
 
+export const swarmCommandScopeContext = (stationKey, clusterId, operatorId) => JSON.stringify([stationKey, clusterId, operatorId]);
+
+/** Read the same explicit To snapshot for non-command planning entry points. */
+export function readSwarmCommandScope(context, configuredIds) {
+  let saved = null;
+  try { saved = parseTargetSelection(sessionStorage.getItem(`mds:swarm-targets:v1:${context}`)); } catch (_) { /* storage is optional */ }
+  return uniqueTargetIds(saved ? saved.ids : configuredIds);
+}
+
 function remember(context, ids) {
   try { sessionStorage.setItem(`mds:swarm-targets:v1:${context}`,
     serializeTargetSelection({ initialized: true, ids })); } catch (_) { /* storage is optional */ }
@@ -11,10 +20,8 @@ export default function useSwarmCommandScope(context, configuredIds) {
   const [selection, setSelection] = useState({ context: null, ids: [] });
   useEffect(() => {
     if (!context || context === selection.context) return;
-    let saved = null;
-    try { saved = parseTargetSelection(sessionStorage.getItem(`mds:swarm-targets:v1:${context}`)); } catch (_) { /* storage is optional */ }
     // A malformed or empty saved choice must never silently widen to All.
-    const ids = uniqueTargetIds(saved ? saved.ids : configuredIds);
+    const ids = readSwarmCommandScope(context, configuredIds);
     setSelection({ context, ids });
     remember(context, ids);
   }, [context, configuredIds, selection.context]);

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog, OperatorNotice } from './ui/OperatorPrimitives';
 import InfoHint from './InfoHint';
-import { FaCheck, FaCrosshairs, FaGlobe, FaLayerGroup, FaSlidersH } from 'react-icons/fa';
+import { FaCheck, FaCrosshairs, FaGlobe, FaLayerGroup, FaSlidersH, FaExclamationTriangle } from 'react-icons/fa';
 import { previewSwarmCaptureResponse } from '../services/gcsApiService';
 import { buildAircraftLabels, formationReferenceLabel } from '../utilities/swarmDesignPresentation';
 import { deriveSwarmCaptureDraft, swarmCaptureError } from '../utilities/swarmCaptureDraft';
@@ -40,7 +40,8 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
       const current = settingsRef.current;
       const { data } = await previewSwarmCaptureResponse({ revision: request.revision,
         assignments: request.assignments, cluster_id: request.clusterId,
-        frame: current.frame, height_mode: 'keep', leader_hw_id: current.leaderId },
+        frame: current.frame, height_mode: 'keep', leader_hw_id: current.leaderId,
+        ...(request.targetHwIds !== undefined ? { target_hw_ids: request.targetHwIds } : {}) },
         { signal: controller.current.signal });
       if (sequence.current !== attempt) return;
       if (data?.revision !== request.revision || data?.saved !== false || data?.commands_sent !== false
@@ -49,7 +50,16 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
       }
       const observedIds = Object.keys(data.observations || {});
       if (observedIds.length !== request.hwIds.length || request.hwIds.some((id) => !observedIds.includes(id))) {
-        throw new Error('The complete formation was not captured. Refresh before using it.');
+        throw new Error('Selected aircraft and their references were not captured. Refresh before using it.');
+      }
+      if (request.targetHwIds !== undefined) {
+        const sameIds = (actual, expected) => Array.isArray(actual) && actual.length === expected.length
+          && new Set(actual.map(String)).size === expected.length && expected.every(id => actual.map(String).includes(id));
+        if (!sameIds(data.captured_hw_ids, request.targetHwIds)
+          || !sameIds(data.reference_hw_ids, request.hwIds.filter(id => !request.targetHwIds.includes(id)))
+          || !sameIds(data.unchanged_hw_ids, request.unchangedHwIds)) {
+          throw new Error('Capture scope changed. Refresh before using it.');
+        }
       }
       setSnapshot(data);
       if (!heightExplicit.current) setSettings(value => ({ ...value,
@@ -72,7 +82,8 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
     if (field === 'heightMode') heightExplicit.current = true;
     setSettings((current) => ({ ...current, [field]: value }));
   };
-  const ids = request.hwIds;
+  const ids = request.targetHwIds || request.hwIds;
+  const unchanged = request.unchangedHwIds || [];
   const close = () => { sequence.current += 1; controller.current?.abort(); onClose(); };
   const ready = verified && settings.heightMode && candidate && !candidate.error && !error && !busy;
   const capturedTime = snapshot ? new Date(snapshot.captured_at_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
@@ -84,9 +95,13 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
       {scopeControl}
       <div className="swarm-capture__status" role="status">
         <strong><FaLayerGroup aria-hidden="true" /> {ids.length} aircraft</strong>
-        <span>{busy ? 'Checking…' : error ? 'Refresh needed' : snapshot?.flight_state === 'grounded' ? 'Grounded'
+        {unchanged.length > 0 && <InfoHint className="swarm-capture__unchanged" hoverable
+          icon={<FaExclamationTriangle aria-hidden="true" />}
+          label={unchanged.map(id => labels[id] || `Aircraft ${id}`).join(', ') + ' unchanged'}
+          content={unchanged.map(id => labels[id] || `Aircraft ${id}`).join(', ') + ' unchanged'} />}
+        <span>{busy ? 'Collecting samples…' : error ? 'Refresh needed' : snapshot?.flight_state === 'grounded' ? 'Grounded'
           : snapshot?.flight_state === 'airborne' ? 'Airborne' : 'Review height'}</span>
-        <InfoHint label="Capture status help" content={snapshot ? `Captured ${capturedTime}. Use capture changes the draft only; Apply plan is separate.` : 'Reading current aircraft positions. No flight commands.'} />
+        <InfoHint label="Capture status help" content={snapshot ? `Captured ${capturedTime}. Use capture changes the draft only; Apply plan is separate.` : 'Collecting two advancing native position samples. No flight commands. Collection is bounded; delayed aircraft can be refreshed.'} />
         <button type="button" className="operator-button operator-button--ghost" disabled={busy} onClick={refresh}><FaCrosshairs aria-hidden="true" /> Refresh</button>
       </div>
       <div className="swarm-capture__body">
@@ -109,7 +124,7 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
       <fieldset disabled={busy} className="swarm-capture__settings">
         <label htmlFor="capture-leader">Leader <InfoHint label="Capture leader help" content="Changing leader reverses its path to the previous leader. Other relay branches stay linked. Review the resulting roles below." /></label>
         <select id="capture-leader" value={settings.leaderId} onChange={(event) => change('leaderId', event.target.value)}>
-          {ids.map((id) => <option key={id} value={id}>{labels[id] || `H${id}`}</option>)}
+          {request.hwIds.map((id) => <option key={id} value={id}>{labels[id] || `H${id}`}</option>)}
         </select>
         <fieldset><legend>Reference <InfoHint content="Geographic (NED) keeps North/East spacing. Leader-relative (Body) rotates spacing with the followed aircraft’s heading. This preview uses captured headings; turning before Start can change target positions." label="Capture reference help" /></legend>
           <label><input type="radio" name="capture-frame" value="ned" checked={settings.frame === 'ned'} onChange={() => change('frame', 'ned')} /> <FaGlobe aria-hidden="true" /> Geographic</label>
@@ -123,20 +138,24 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
 
 /** One-cluster use has no scope selection; multi-cluster capture never merges roots. */
 export default function SwarmCaptureDialog({ request, configData, onUse, onClose }) {
-  const scopes = request.clusters;
+  const scopes = request.clusters || [];
   const labels = useMemo(() => buildAircraftLabels(configData), [configData]);
   const [scopeId, setScopeId] = useState(request.clusterId || (scopes.length === 1 ? scopes[0].clusterId : ''));
-  const scope = scopes.find(item => item.clusterId === scopeId);
+  const selectedScopeId = scopeId || request.clusterId || (scopes.length === 1 ? scopes[0].clusterId : '');
+  const scope = scopes.find(item => item.clusterId === selectedScopeId);
   const control = scopes.length > 1 ? <label className="swarm-capture__scope">Formation
-    <select aria-label="Capture formation" value={scopeId} onChange={event => setScopeId(event.target.value)}>
+    <select aria-label="Capture formation" value={selectedScopeId} onChange={event => setScopeId(event.target.value)}>
       <option value="" disabled>Select formation</option>
       {scopes.map(item => <option key={item.clusterId} value={item.clusterId}>
         {labels[item.clusterId] || `H${item.clusterId}`} · {item.hwIds.length} aircraft</option>)}
     </select>
   </label> : null;
-  if (!scope) return <ConfirmDialog open appearance="console" title="Capture current spacing"
+  if (request.pending || request.error) return <ConfirmDialog open appearance="console" size="wide" title="Capture current spacing"
+    confirmLabel="Use capture" confirmDisabled busy={request.pending} allowDismissWhileBusy onCancel={onClose} onConfirm={() => {}}
+    message={<div className="swarm-capture__status" role="status">{request.pending ? 'Checking selection…' : request.error}</div>} />;
+  if (!scope || scope.targetHwIds?.length === 0) return <ConfirmDialog open appearance="console" title="Capture current spacing"
     confirmLabel="Use capture" confirmDisabled onCancel={onClose} onConfirm={() => {}}
-    message={control || <p>No formation with followers is available.</p>} />;
+    message={<>{control}<p>{scope ? 'Choose aircraft in To before Capture.' : 'No formation with followers is available.'}</p></>} />;
   return <CaptureCluster key={scope.clusterId} request={{ ...request, ...scope }} configData={configData}
     scopeControl={control} onUse={onUse} onClose={onClose} />;
 }

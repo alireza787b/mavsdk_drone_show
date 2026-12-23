@@ -4,6 +4,7 @@ import {
   buildWorkingSwarmAssignments,
   calculateClusterPlotData,
   getDirtyAssignmentIds,
+  normalizeSwarmAssignment, toSwarmApiPayload,
   resolveRelativeOffset,
 } from './swarmDesignUtils';
 
@@ -177,4 +178,16 @@ describe('swarmDesignUtils', () => {
 
     expect(getDirtyAssignmentIds(current, baseline)).toEqual(['2']);
   });
+});
+
+
+test('normalization and the complete save payload retain custom data including false, zero and null', () => {
+  const row = { hw_id: 4, follow: 1, frame: 'body', offset_x: '-5', offset_y: '0', offset_z: '1',
+    extension: { enabled: false, value: 0, optional: null }, label: 'Tail' };
+  const normalized = normalizeSwarmAssignment(row);
+  expect(normalized).toEqual({ ...row, hw_id: '4', follow: '1', offset_x: -5, offset_y: 0, offset_z: 1 });
+  expect(toSwarmApiPayload([normalized])[0]).toEqual({ ...row, offset_x: -5, offset_y: 0, offset_z: 1 });
+  const reordered = { ...row, extension: { optional: null, value: 0, enabled: false } };
+  expect(getDirtyAssignmentIds([row], [reordered])).toEqual([]);
+  expect(getDirtyAssignmentIds([{ ...row, extension: { value: 1 } }], [row])).toEqual(['4']);
 });

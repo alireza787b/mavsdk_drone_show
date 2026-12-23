@@ -390,6 +390,9 @@ class Params:
 
     max_takeoff_alt = 100          # Maximum allowable takeoff altitude
     default_takeoff_alt = 10       # Default takeoff altitude
+    SWARM_CAPTURE_ACQUISITION_TIMEOUT_SEC = _registered_env_number("MDS_SWARM_CAPTURE_ACQUISITION_TIMEOUT_SEC", _safe_float)
+    SWARM_CAPTURE_MAX_SOURCE_AGE_SEC = _registered_env_number("MDS_SWARM_CAPTURE_MAX_SOURCE_AGE_SEC", _safe_float)
+    SWARM_CAPTURE_MAX_SKEW_SEC = _registered_env_number("MDS_SWARM_CAPTURE_MAX_SKEW_SEC", _safe_float)
     SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M = _registered_env_number("MDS_SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M", _safe_float)
     SWARM_RETURN_PAD_RADIUS_M = _registered_env_number("MDS_SWARM_RETURN_PAD_RADIUS_M", _safe_float)
     SWARM_RETURN_MAX_DURATION_SEC = _registered_env_number("MDS_SWARM_RETURN_MAX_DURATION_SEC", _safe_int)

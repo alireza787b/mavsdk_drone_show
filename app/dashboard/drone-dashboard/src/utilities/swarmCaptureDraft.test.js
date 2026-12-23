@@ -72,3 +72,27 @@ test('sole cluster needs no selection; multiple clusters preserve context, never
   expect(createSwarmCaptureRequest({ clusters: [a, b] }, assignments, 'r', '4').clusterId).toBe('4');
   expect(createSwarmCaptureRequest({ clusters: [] }, assignments, 'r')).toBeNull();
 });
+
+
+test('partial capture freezes To and reads only upstream references without widening edits', () => {
+  const model = { clusters: [{ id: '1', drones: [
+    ...assignments.slice(0, 3), { ...assignments[3], follow: '1' },
+  ] }] };
+  const selected = ['2', '3'];
+  const request = createSwarmCaptureRequest(model, model.clusters[0].drones, 'r', '1', selected);
+  selected.push('4');
+  expect(request.clusters[0]).toMatchObject({ targetHwIds: ['2', '3'], hwIds: ['1', '2', '3'], unchangedHwIds: ['1', '4'] });
+  const source = model.clusters[0].drones.map(row => ({ ...row, custom: { zero: 0, enabled: false } }));
+  const captured = { ...snapshot, captured_hw_ids: ['2', '3'], reference_hw_ids: ['1'], unchanged_hw_ids: ['1', '4'] };
+  const result = deriveSwarmCaptureDraft(source, captured, { leaderId: '1', frame: 'ned', heightMode: 'level' });
+  expect(result.hwIds).toEqual(['2', '3']);
+  expect(result.assignments[0]).toEqual(source[0]);
+  expect(result.assignments[3]).toEqual(source[3]);
+  expect(result.assignments[1]).toMatchObject({ follow: '1', offset_y: 2, offset_z: 0, custom: { zero: 0, enabled: false } });
+  expect(() => deriveSwarmCaptureDraft(source, captured, { leaderId: '3', frame: 'ned', heightMode: 'keep' })).toThrow(/unselected/);
+});
+
+test('an explicit empty To never becomes a whole-formation capture', () => {
+  const result = createSwarmCaptureRequest({ clusters: [{ id: '1', drones: assignments.slice(0, 3) }] }, assignments, 'r', '1', []);
+  expect(result.clusters[0].targetHwIds).toEqual([]);
+});

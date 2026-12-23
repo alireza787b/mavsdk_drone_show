@@ -21,7 +21,7 @@ import { Px4ArmingDisclosure, Px4MissionIndicators, usePx4Fleet } from './ui/Px4
 import { px4ArmingVerdict } from '../utilities/px4Arming';
 import CommandAircraftControl from '../features/fleet-overview/CommandAircraftControl';
 import CommandAircraftPicker from '../features/fleet-overview/CommandAircraftPicker';
-import useSwarmCommandScope from '../features/fleet-overview/useSwarmCommandScope';
+import useSwarmCommandScope, { swarmCommandScopeContext } from '../features/fleet-overview/useSwarmCommandScope';
 import { swarmReferenceIds, swarmStartQuery, swarmReviewEvidence, swarmNamesSummary } from '../utilities/swarmCommandScope';
 import { getFlightModeName } from '../constants/px4FlightModes';
 import { swarmNodeStatus } from '../utilities/swarmDiagramModel';
@@ -199,7 +199,7 @@ export default function SwarmOperations() {
     && returnJob.target_drone_ids.length === ids.length && ids.every(id => returnJob.target_drone_ids.includes(id))
     ? returnJob : null;
   const commandScope = useSwarmCommandScope(cluster && !auth.loading
-    ? JSON.stringify([storageKey, cluster.cluster_id, operatorId]) : null, ids);
+    ? swarmCommandScopeContext(storageKey, cluster.cluster_id, operatorId) : null, ids);
   const canCommand = commandScope.initialized && commandScope.ids.length > 0 && !commandScope.missing.length;
   const pickerAircraft = members.map(member => ({ id: member.hw_id, label: member.callsign || `Drone ${member.hw_id}`,
     raw: member, identity: { posId: member.pos_id }, availability: { available: member.available, label: member.available ? 'Available' : 'Telemetry delayed' } }));
@@ -570,7 +570,7 @@ export default function SwarmOperations() {
       </div>}
       <SwarmFormationSource
         planHref={`/swarm-design?tab=formation${cluster ? `&drone=${encodeURIComponent(cluster.cluster_id)}` : ''}`}
-        captureHref={`/swarm-design?tab=formation&capture=1${cluster ? `&drone=${encodeURIComponent(cluster.cluster_id)}` : ''}`}
+        captureHref={`/swarm-design?tab=formation&capture=1${cluster ? `&drone=${encodeURIComponent(cluster.cluster_id)}` : ''}&capture_targets=1${commandScope.ids.map(id => `&target_hw_ids=${encodeURIComponent(id)}`).join('')}`}
         disabled={busy} captureDisabled={!cluster || members.length < 2} />
 
       {advanced && <div className="swarm-ops__advanced">

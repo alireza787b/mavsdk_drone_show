@@ -9,7 +9,18 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+## [6.1] - 2026-12-23
+
 ### Fixed
+
+- Capture only the explicitly selected aircraft, preserve unselected assignments
+  and custom fields, and acquire advancing native samples within configurable
+  station timing bounds.
+- Keep launch and native recovery controls usable across cached observation gaps;
+  backend preparation still owns live admission and synchronized package checks.
+- Preserve Trajectory recovery without a cached operation clock and release a
+  definitively rejected unsent Start receipt for a new review.
+
 
 - Resolve Swarm Return against fresh native command ownership, retaining old
   unresolved receipts as history rather than treating them as today's formation.

@@ -85,8 +85,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
   const recoveryNames = recoveryIds.map((id) => fleet.find((d) => d.hw_id === id)?.name || `HW ${id}`);
   const readiness = showReadiness({ workspace, operation, mode, origin: originState.data, deviations: geometryState.data, targetIds });
   const active = operation?.state === 'active';
-  const recoverable = active || fleet.some((d) => d.armed === true);
-  const recoveryDisabled = action => !recoverable || busy || !dispatch.enabled || !recoveryIds.length || Boolean(dispatch.pending[action]);
+  const recoveryDisabled = action => busy || !dispatch.enabled || !recoveryIds.length || Boolean(dispatch.pending[action]);
   const referenceNowMs = Number(operation?.timestamp) + now - operationState.receivedAt;
   const operationFresh = !operationState.error && now - operationState.receivedAt < 5000;
   const display = useShowObservationPresentation(operation, operationFresh, runtimeMode, operationState.error);
@@ -97,6 +96,10 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
     && (mode !== 'global-auto' || (!originState.error && now - originState.receivedAt < 20000
       && !geometryState.error && now - geometryState.receivedAt < 8000));
   const ready = readiness.ready && !active && fresh && !dispatch.pending.launch && ['real', 'sitl'].includes(runtimeMode);
+  // Cached observations inform the review. The command-bound node preparation
+  // owns live admission; a poll gap must not turn a launch into a dead control.
+  const canLaunch = readiness.packageReady && readiness.mappingReady && readiness.originReady
+    && readiness.analysisReady && !active && dispatch.enabled && !dispatch.pending.launch;
   const startStatus = formatShowOperationStart(operation, referenceNowMs, operationFresh);
   const packageInfo = workspace?.package || {};
   const metrics = workspace?.metrics?.metrics || {};
@@ -114,7 +117,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
   };
   const execute = async () => {
     if (!review || busy) return;
-    if (review.scopeKey !== scopeKey || (review.action === 'launch' && !ready)) {
+    if (review.scopeKey !== scopeKey || (review.action === 'launch' && !canLaunch)) {
       setReview(null); setError('Readiness or selection changed. Review again.'); return;
     }
     if (await dispatch.submit(review.action, review.command)) setReview(null);
@@ -128,7 +131,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
         className={tab === key ? 'is-active' : ''} onClick={() => setParams({ tab: key })}>
         {key === 'operate' ? 'Operate' : 'Design / Setup'}</button>)}
     </div>
-    {tab === 'operate' && (workspaceState.error || (operationState.error && !display.retained)) && <OperatorNotice tone="warning" title="Connection unavailable">Launch disabled. Last flight outcome may be unconfirmed.</OperatorNotice>}
+    {tab === 'operate' && (workspaceState.error || (operationState.error && !display.retained)) && <OperatorNotice tone="warning" title="Connection unavailable">Live observations unavailable. Commands check current aircraft state.</OperatorNotice>}
     {error && <OperatorNotice tone="warning" title="Check command status">{error}</OperatorNotice>}
     <ShowReceiptRecovery dispatch={dispatch} />
     {tab === 'operate' && <div className="drone-show-workspace__summary">
@@ -154,7 +157,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
             </select></label>
             <ShowScheduleFields value={schedule} onChange={setSchedule} referenceNowMs={referenceNowMs} disabled={active || busy} />
             <div className="drone-show-workspace__action-grid">
-              <button type="button" className="drone-show-workspace__action drone-show-workspace__action--launch" disabled={!ready || busy} onClick={() => openReview('launch')}><MdFlightTakeoff />Launch show</button>
+              <button type="button" className="drone-show-workspace__action drone-show-workspace__action--launch" disabled={!canLaunch || busy} onClick={() => openReview('launch')}><MdFlightTakeoff />Launch show</button>
               <button type="button" className="drone-show-workspace__action drone-show-workspace__action--hold" disabled={recoveryDisabled('hold')} onClick={() => openReview('hold')}><MdPauseCircleOutline />Hold</button>
               <button type="button" className="drone-show-workspace__action drone-show-workspace__action--return" disabled={recoveryDisabled('rtl')} onClick={() => openReview('rtl')}><MdHome />Immediate RTL</button>
             </div>
@@ -229,7 +232,7 @@ export default function DroneShowWorkspace({ runtimeMode = 'unknown' }) {
     </section>
     <ConfirmDialog appearance="console" open={Boolean(review)} title={ACTIONS[review?.action] || 'Review command'}
       confirmLabel={ACTIONS[review?.action] || 'Confirm'} busyLabel={dispatch.checkingAction ? 'Checking receipt…' : undefined} busy={busy} onCancel={() => setReview(null)} onConfirm={execute}
-      confirmDisabled={!review || review.scopeKey !== scopeKey || Boolean(dispatch.pending[review?.action]) || !dispatch.enabled || (review.action === 'launch' && !ready)}
+      confirmDisabled={!review || review.scopeKey !== scopeKey || Boolean(dispatch.pending[review?.action]) || !dispatch.enabled || (review.action === 'launch' && !canLaunch)}
       message={review ? <div className="swarm-confirm-summary"><p>{review.ids.map((id) => fleet.find((d) => d.hw_id === id)?.name || `HW ${id}`).join(' · ')}</p>
         {review.action === 'launch' ? <><Px4MissionIndicators ids={review.ids} rows={px4.rows} now={px4.now} refresh={px4.refresh} /><p>{selectedMode.label} · {formatShowStart(review.command.trigger_time)}</p>
           <p>{getMissionExecutionPolicy(1, { isImmediate: review.command.trigger_time === 0 })}</p></>

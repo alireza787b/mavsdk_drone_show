@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Papa from 'papaparse';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -16,6 +16,8 @@ import SwarmDesignWorkspace from '../components/SwarmDesignWorkspace';
 import SwarmCaptureDialog from '../components/SwarmCaptureDialog';
 import { createSwarmCaptureRequest } from '../utilities/swarmCaptureDraft';
 import { preservePositionPatch } from '../utilities/swarmFormationGeometry';
+import { useAuth } from '../contexts/AuthContext';
+import { readSwarmCommandScope, swarmCommandScopeContext } from '../features/fleet-overview/useSwarmCommandScope';
 import { getBackendURL } from '../config/apiConfig';
 import useSwarmDesignDraft from '../hooks/useSwarmDesignDraft';
 import { readProjectConfiguration } from '../components/missionConfig/projectAircraftFields';
@@ -30,7 +32,7 @@ import {
 } from '../components/ui/OperatorPrimitives';
 import '../styles/SwarmDesign.css';
 import {
-  getFleetConfigResponse,
+  fetchGcsResource, getFleetConfigResponse,
   getSwarmConfigResponse,
   getCurrentProject, getSavedConfiguration, saveProjectConfiguration, saveSwarmConfigResponse,
   getSwarmDesignStatusResponse,
@@ -67,6 +69,9 @@ function hasIncompleteNumericValue(value) {
 
 function SwarmDesign() {
   const [searchParams] = useSearchParams();
+  const auth = useAuth();
+  const captureSequence = useRef(0);
+  useEffect(() => () => { captureSequence.current += 1; }, []);
   const preferSavedPlanRef = useRef(searchParams.get('plan') === 'saved');
   const [tab, setTab] = useState(searchParams.get('tab') === 'formation' || searchParams.get('tab') === 'design' || searchParams.get('drone') || searchParams.get('capture') === '1' ? 'formation' : 'operate');
   const draftHistory = useSwarmDesignDraft();
@@ -251,19 +256,41 @@ function SwarmDesign() {
     }
   }, [requestedDroneId, selectedDroneId, viewModel.drones, viewModel.dronesById]);
 
+
+  const openCapture = useCallback(async (clusterId, explicitTargets) => {
+    if (auth.loading || !stationCompatible || !serverSwarmRevision || hasBlockingIssues || hasIncompleteInputs || saving) return;
+    const attempt = ++captureSequence.current;
+    const frozen = createSwarmCaptureRequest(viewModel, toSwarmApiPayload(workingRef.current), serverSwarmRevision, clusterId, explicitTargets);
+    if (!frozen) return;
+    if (frozen.error) { setCaptureRequest(frozen); return; }
+    if (explicitTargets !== undefined) { setCaptureRequest(frozen); return; }
+    setCaptureRequest({ pending: true });
+    try {
+      const { data } = await fetchGcsResource('/api/v1/swarm/runtime/preview', { timeout: 5000 });
+      if (!['real', 'sitl'].includes(data?.runtime_mode)) throw new Error('Station mode unavailable. Refresh Capture.');
+      const stationKey = `mds-swarm:${getBackendURL()}:${data.runtime_mode}`;
+      const operatorId = auth.user?.username || auth.user?.id || 'trusted-session';
+      const clusters = frozen.clusters.map(scope => {
+        const targets = readSwarmCommandScope(swarmCommandScopeContext(stationKey, scope.clusterId, operatorId), scope.clusterHwIds);
+        if (targets.some(id => !scope.clusterHwIds.includes(id))) throw new Error('Selected aircraft changed. Review To before Capture.');
+        return createSwarmCaptureRequest(viewModel, frozen.assignments, frozen.revision, scope.clusterId, targets)
+          .clusters.find(item => item.clusterId === scope.clusterId);
+      });
+      if (captureSequence.current === attempt) setCaptureRequest({ ...frozen, clusters });
+    } catch (failure) {
+      if (captureSequence.current === attempt) setCaptureRequest({ error: failure.message || 'Selection unavailable. Try Capture again.' });
+    }
+  }, [auth.loading, auth.user, stationCompatible, serverSwarmRevision, hasBlockingIssues, hasIncompleteInputs,
+    saving, viewModel, workingRef]);
+
   useEffect(() => {
-    if (handledCaptureRouteRef.current || searchParams.get('capture') !== '1'
+    if (auth.loading || handledCaptureRouteRef.current || searchParams.get('capture') !== '1'
       || !serverSwarmRevision || !stationCompatible || hasBlockingIssues || hasIncompleteInputs) return;
     handledCaptureRouteRef.current = true;
-    setCaptureRequest(createSwarmCaptureRequest(viewModel, toSwarmApiPayload(workingAssignments),
-      serverSwarmRevision, viewModel.dronesById[requestedDroneId]?.clusterRootId));
+    openCapture(viewModel.dronesById[requestedDroneId]?.clusterRootId,
+      searchParams.get('capture_targets') === '1' ? searchParams.getAll('target_hw_ids') : undefined);
   }, [searchParams, serverSwarmRevision, workingAssignments, stationCompatible, hasBlockingIssues, hasIncompleteInputs,
-    requestedDroneId, viewModel]);
-
-  const openCapture = (clusterId) => {
-    if (!stationCompatible || !serverSwarmRevision || hasBlockingIssues || hasIncompleteInputs || saving) return;
-    setCaptureRequest(createSwarmCaptureRequest(viewModel, toSwarmApiPayload(workingRef.current), serverSwarmRevision, clusterId));
-  };
+    requestedDroneId, viewModel, auth.loading, openCapture]);
 
   const handleUseCapture = (candidate, snapshot, settings) => {
     // Snapshot and draft must still belong to the reviewed revision.
@@ -698,14 +725,14 @@ function SwarmDesign() {
         onChange={handleAssignmentChange} onEditBegin={beginEdit} onEditEnd={endEdit}
         onUndo={undoEdit} onRedo={redoEdit} canUndo={draftHistory.canUndo} canRedo={draftHistory.canRedo}
         onReset={handleRevert} canReset={hasStagedChanges}
-        onCapture={openCapture} captureDisabled={!stationCompatible || hasBlockingIssues || hasIncompleteInputs || !serverSwarmRevision}
+        onCapture={openCapture} captureDisabled={auth.loading || !stationCompatible || hasBlockingIssues || hasIncompleteInputs || !serverSwarmRevision}
         previewHeadings={previewHeadings} onHeadingChange={(id, value) => draftHistory.replace(workingRef.current,
           { ...draftHistory.metadataRef.current, previewHeadings: { ...previewHeadings, [id]: value } })}
         disabled={saving} />
 
       </section>
       {captureRequest && <SwarmCaptureDialog request={captureRequest} configData={configData}
-        onUse={handleUseCapture} onClose={() => setCaptureRequest(null)} />}
+        onUse={handleUseCapture} onClose={() => { captureSequence.current += 1; setCaptureRequest(null); }} />}
       <ConfirmDialog
         open={Boolean(confirmDialog)}
         title={confirmDialog?.title || 'Confirm Smart Swarm action'}

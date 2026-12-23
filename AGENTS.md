@@ -61,7 +61,7 @@ Do not assume the environment. Detect it first.
   data, never saved geometry or proof of capture authority; only the explicit
   native capture bundle may feed a captured draft. Relative heights require a
   common altitude datum, not subtraction of separate above-home/local origins.
-- Capture UI height defaults must come from the native bundle's whole-cluster,
+- Capture UI height defaults must come from the native bundle's selected/reference-scope,
   two-epoch recommendation. Never infer grounded/airborne from armed alone or
   silently zero mixed/unknown aircraft heights. Preserve deliberate operator
   choices on Refresh; camera gestures never edit capture geometry.

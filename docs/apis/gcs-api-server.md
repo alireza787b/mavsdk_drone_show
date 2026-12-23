@@ -172,8 +172,11 @@ Example reconcile request:
 
 #### Capture current formation
 
-`POST /api/v1/config/swarm/capture-preview` reads a complete settled cluster into
-an unsaved candidate. It sends no flight commands and writes neither the GCS
+`POST /api/v1/config/swarm/capture-preview` reads a settled capture scope into
+an unsaved candidate. Optional `target_hw_ids` selects editable aircraft within
+`cluster_id`; omission preserves full-cluster behavior. Required upstream
+ancestors are sampled read-only. Excluded assignment rows, including extension
+fields, remain unchanged; rerooting cannot rewrite an excluded ancestor. It sends no flight commands and writes neither the GCS
 configuration nor Git. It uses native estimator positions, independently dated
 headings and activity evidence; a successful HTTP connection alone is not valid
 capture evidence. Both grounded and settled airborne aircraft are supported;
@@ -194,19 +197,28 @@ new root; off-path relay branches and unrelated clusters remain intact.
 The response contains `capture_id`, `captured_at_ms`, base `revision`, resulting
 `cluster_id`, complete candidate `assignments`, sampled `headings`, frozen
 `observations`, temporary projection `reference`, `current_heights_available`,
-`current_heights_reason`, and explicit `saved:false`,
+`current_heights_reason`, `captured_hw_ids`, `reference_hw_ids`,
+`unchanged_hw_ids`, and explicit `saved:false`,
 `commands_sent:false`. The temporary reference is not a PX4 home or saved show
 origin. The browser may rederive candidate roles/frame/heights from these frozen
 observations; only explicit Refresh takes new measurements.
 
-`flight_state` is `grounded`, `airborne`, or `mixed`, based on the whole cluster
-across both native epochs. Grounded includes an armed aircraft confirmed ON_GROUND;
+`flight_state` is `grounded`, `airborne`, or `mixed`, based on selected aircraft
+and required read-only references across both native epochs. Grounded includes an armed aircraft confirmed ON_GROUND;
 arming alone is not flight. Airborne requires armed plus IN_AIR throughout.
 `recommended_height_mode` is `level` for grounded, `current` for airborne with
 Current capability, otherwise `null`. It is UI advice, not an implicit API mutation;
 request default `keep` is unchanged for compatibility. The UI initializes from the
 recommendation, preserves explicit choices, and requires a choice when none is
 recommended. Clients must not use cached live markers to select these defaults.
+
+Acquisition waits for two advancing native sample epochs within a fixed overall
+deadline. The portable advanced GCS defaults are
+`MDS_SWARM_CAPTURE_ACQUISITION_TIMEOUT_SEC=10`,
+`MDS_SWARM_CAPTURE_MAX_SOURCE_AGE_SEC=3` and
+`MDS_SWARM_CAPTURE_MAX_SKEW_SEC=2`. These affect Capture only. Identity/boot fences,
+activity and stationary geometry checks still apply; delayed or repeated packets
+do not extend the deadline.
 
 Each observation contains `planned_up_m` and `current_up_m`. The latter is its
 estimated MSL height minus the frozen reference height, not a local-down or
