@@ -237,3 +237,128 @@ def test_older_nmcli_reads_each_connected_wifi_device_separately(monkeypatch):
         ('wlan0', 'Onboard'), ('wlan1', 'USB'),
     ]
     assert report['primary_link']['signal_strength_percent'] == 46
+
+
+def test_env_float_rejects_non_finite(monkeypatch):
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "nan")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 1.5) == 1.5
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "inf")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 2.0, minimum=0.2) == 2.0
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "-inf")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 3.0, minimum=1.0) == 3.0
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "0.05")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 1.0, minimum=0.2) == 0.2
+
+
+def test_env_int_rejects_non_finite_and_overflow(monkeypatch):
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "nan")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 7) == 7
+
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "inf")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 8, minimum=1) == 8
+
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "4.2")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 0, minimum=1) == 4
+
+
+def test_env_float_rejects_non_finite(monkeypatch):
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "nan")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 1.5) == 1.5
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "inf")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 2.0, minimum=0.2) == 2.0
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "-inf")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 3.0, minimum=1.0) == 3.0
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "0.05")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 1.0, minimum=0.2) == 0.2
+
+
+def test_env_int_rejects_non_finite_and_overflow(monkeypatch):
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "nan")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 7) == 7
+
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "inf")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 8, minimum=1) == 8
+
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "4.2")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 0, minimum=1) == 4
+
+
+def test_env_float_rejects_non_finite(monkeypatch):
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "nan")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 1.5) == 1.5
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "inf")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 2.0, minimum=0.2) == 2.0
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "-inf")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 3.0, minimum=1.0) == 3.0
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "0.05")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 1.0, minimum=0.2) == 0.2
+
+
+def test_env_int_rejects_non_finite_and_overflow(monkeypatch):
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "nan")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 7) == 7
+
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "inf")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 8, minimum=1) == 8
+
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "4.2")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 0, minimum=1) == 4
+
+
+def test_env_float_rejects_non_finite(monkeypatch):
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "nan")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 1.5) == 1.5
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "inf")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 2.0, minimum=0.2) == 2.0
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "-inf")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 3.0, minimum=1.0) == 3.0
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "0.05")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 1.0, minimum=0.2) == 0.2
+
+
+def test_env_int_rejects_non_finite_and_overflow(monkeypatch):
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "nan")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 7) == 7
+
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "inf")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 8, minimum=1) == 8
+
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "4.2")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 0, minimum=1) == 4
+
+
+def test_env_float_rejects_non_finite(monkeypatch):
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "nan")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 1.5) == 1.5
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "inf")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 2.0, minimum=0.2) == 2.0
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "-inf")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 3.0, minimum=1.0) == 3.0
+
+    monkeypatch.setenv("MDS_TEST_ENV_FLOAT", "0.05")
+    assert network_status._env_float("MDS_TEST_ENV_FLOAT", 1.0, minimum=0.2) == 0.2
+
+
+def test_env_int_rejects_non_finite_and_overflow(monkeypatch):
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "nan")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 7) == 7
+
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "inf")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 8, minimum=1) == 8
+
+    monkeypatch.setenv("MDS_TEST_ENV_INT", "4.2")
+    assert network_status._env_int("MDS_TEST_ENV_INT", 0, minimum=1) == 4
