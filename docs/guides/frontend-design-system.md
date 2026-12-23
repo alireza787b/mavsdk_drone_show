@@ -92,7 +92,10 @@ is explicitly whole-cluster. Persist exact choices in their browser-session,
 operator, runtime and cluster context. Carry forward only the accepted Takeoff
 payload, never cancelled edits or the pre-review roster. Show the selected/total
 count beside controls and retain named blocked/unavailable evidence while
-refreshing; only fresh native readiness may enable Start.
+refreshing. Cached observations never replace command-bound native preparation:
+keep the review available through gaps, then report preparation and its result.
+Package, target identity, synchronized timing and native flight requirements
+still apply.
 The eye-marked **Show** tools affect visibility only. Hidden-recipient counts
 use actual rendered identities, including Map's current-position restriction.
 Keep essential command labels and identities visible; use symbols and hover/tap

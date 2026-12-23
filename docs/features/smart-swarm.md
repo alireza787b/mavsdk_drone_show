@@ -19,10 +19,12 @@ softened position-error correction. Velocity correction gain
 velocity error; leader feedforward is separate. Both accept finite non-negative
 numbers, including zero to disable the corresponding feedback term.
 
-Save, compare and transfer these values using the existing project settings
-workflow. Review/apply them to the intended aircraft and restart its companion
-through the existing maintenance workflow. Saved values and running values stay
-separate until that restart. This is not live in-flight tuning. Leaving a value
+Save, compare and transfer these values using the project settings workflow.
+Shared aircraft preferences arrive automatically in the verified receiver
+configuration at startup/reconnect. Restart-required consumers activate through
+the existing idle handover; saved, selected and running values remain distinct.
+Explicit per-aircraft overrides remain visible separately. This is not live
+in-flight tuning. Leaving a value
 inherited, including in an older backup, retains the release default. The Python
 attributes `SMART_SWARM_POSITION_GAIN` and `SMART_SWARM_KV` remain compatible;
 their defaults now come from the registry rather than duplicate Python literals.
@@ -58,7 +60,7 @@ frame switch remains with the separately qualified altitude/frame policy; it
 is not an independent editable tuning control.
 
 Transport, sample-age and recovery settings use the same portable preset and
-native review/restart path. Their release defaults are unchanged:
+automatic verified delivery/idle activation path. Their release defaults are unchanged:
 
 | Policy | Release default |
 | --- | --- |
