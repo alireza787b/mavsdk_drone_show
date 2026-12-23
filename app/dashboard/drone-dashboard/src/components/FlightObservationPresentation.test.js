@@ -60,7 +60,7 @@ test('a short missing PX4 sample keeps the prior verdict last reported and an ex
   expect(lastReported()).not.toBeInTheDocument();
 });
 
-test('Standard Show keeps its last observed phase through a short gap while disabling launch', () => {
+test('Standard Show retains observed phase through a gap while native preparation owns launch', () => {
   const aircraft = { hw_id: '1', name: 'Scout', pos_id: '1', state: 'Hold', telemetry_fresh: true, armed: false };
   let operationMissing = false;
   useGcsResourcePolling.mockImplementation(key => {
@@ -81,7 +81,7 @@ test('Standard Show keeps its last observed phase through a short gap while disa
   expect(launch()).toBeEnabled();
   operationMissing = true;
   rerender(show());
-  expect(launch()).toBeDisabled();
+  expect(launch()).toBeEnabled();
   expect(screen.queryByText('Outcome unconfirmed')).not.toBeInTheDocument();
   act(() => jest.advanceTimersByTime(2000));
   expect(screen.queryByText('Outcome unconfirmed')).not.toBeInTheDocument();
@@ -92,7 +92,7 @@ test('Standard Show keeps its last observed phase through a short gap while disa
   rerender(show());
   act(() => jest.advanceTimersByTime(3100));
   expect(screen.getByText('Outcome unconfirmed')).toBeVisible();
-  expect(launch()).toBeDisabled();
+  expect(launch()).toBeEnabled();
 });
 
 test('QuickScout displays fresh armed evidence immediately during another aircraft gap', () => {
@@ -122,7 +122,7 @@ test('QuickScout displays fresh armed evidence immediately during another aircra
   expect(link()).toHaveClass('command-preflight__metric--danger');
 });
 
-test('Custom Show keeps aircraft state last known during a short gap while launch stays disabled', () => {
+test('Custom Show retains last-known state through a gap while native preparation owns launch', () => {
   const fleet = ['1', '2', '3'].map(hw_id => ({ hw_id, name: `Aircraft ${hw_id}`, pos_id: hw_id,
     telemetry_fresh: true, armed: false }));
   const current = () => ({ data: { fleet, state: 'idle', timestamp: Date.now() }, receivedAt: performance.now() });
@@ -138,7 +138,7 @@ test('Custom Show keeps aircraft state last known during a short gap while launc
   rerender(show());
   expect(screen.getByText('3/3 last known')).toBeVisible();
   expect(screen.getAllByTitle('Disarmed · last known')).toHaveLength(3);
-  expect(launch()).toBeDisabled();
+  expect(launch()).toBeEnabled();
   act(() => jest.advanceTimersByTime(2000));
   expect(screen.getByText('3/3 last known')).toBeVisible();
   useGcsResourcePolling.mockReturnValue(current());
@@ -150,5 +150,5 @@ test('Custom Show keeps aircraft state last known during a short gap while launc
   act(() => jest.advanceTimersByTime(3100));
   expect(screen.getByText('0/3 current')).toBeVisible();
   expect(screen.getAllByText('Unavailable')).toHaveLength(3);
-  expect(launch()).toBeDisabled();
+  expect(launch()).toBeEnabled();
 });
