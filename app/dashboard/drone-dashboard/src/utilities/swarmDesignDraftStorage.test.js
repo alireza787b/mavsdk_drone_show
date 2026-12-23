@@ -34,3 +34,13 @@ test.each([null, {}, { assignments: [] }, { assignments: [null] }, { assignments
     expect(readSwarmDesignDraft(value, plan)).toBeNull();
   }
 );
+
+
+test('partial captured drafts restore only their selected guard and retain all unselected custom data', () => {
+  const base = [...plan, { ...plan[1], hw_id: '4', extra: { zero: 0, enabled: false, absent: null } }];
+  const captured = base.map(row => row.hw_id === '2' ? { ...row, offset_x: 10 } : row);
+  const capture = { hwIds: ['2'], captureId: 'native-partial', heightMode: 'keep' };
+  const recovered = readSwarmDesignDraft(JSON.parse(JSON.stringify({ base, assignments: captured, capture })), base);
+  expect(recovered).toMatchObject({ automatic: true, changed: true, assignments: captured, metadata: { capture } });
+  expect(recovered.assignments[2]).toEqual(base[2]);
+});

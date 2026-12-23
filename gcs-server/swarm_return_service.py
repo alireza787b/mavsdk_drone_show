@@ -228,9 +228,11 @@ class SwarmReturnService:
                 return copy.deepcopy(job)
         if any(job["state"] in ACTIVE for job in self.jobs.values()):
             raise HTTPException(409, "Swarm Return is already running")
-        expires, _ = self.reviews.get(request.plan_id, (0, None))
+        expires, reviewed = self.reviews.get(request.plan_id, (0, None))
         if expires <= time.monotonic():
             raise HTTPException(409, "Return review expired. Review the current aircraft again.")
+        if reviewed["target_drone_ids"] != request.target_drone_ids:
+            raise HTTPException(409, "Return selection changed. Review the current aircraft again.")
         return None
 
     async def start(self, request):
@@ -239,14 +241,14 @@ class SwarmReturnService:
             return prior
         # A concurrent pilot command must be able to invalidate this review
         # while telemetry is unavailable. Recheck idempotency under the lock.
+        _, reviewed = self.reviews[request.plan_id]
         plan = await self._plan(request.target_drone_ids, review_id=request.plan_id)
+        if reviewed["plan_id"] != plan["plan_id"]:
+            raise HTTPException(409, "Aircraft or approach changed. Review Swarm Return again.")
         async with self.lock:
             prior = self._prior_job(request)
             if prior:
                 return prior
-            _, reviewed = self.reviews[request.plan_id]
-            if reviewed["plan_id"] != plan["plan_id"]:
-                raise HTTPException(409, "Aircraft or approach changed. Review Swarm Return again.")
             plan["plan_id"] = request.plan_id
             self.reviews.pop(request.plan_id)
             job = dict(
@@ -668,8 +670,8 @@ class SwarmReturnService:
                     job["aircraft_states"][hw] = "rtl_unconfirmed"
             self._stop(job, "stopped", reason)
 
-    async def _fallback(self, job, plan, reason):
-        """One conditional RTL attempt. No retries, retargeting or inferred ownership."""
+    async def _fallback_guards(self, job, plan):
+        """Same current custody proof before the first step and during execution."""
         tracker = self.deps.get_command_tracker()
         history = {}
         for step in job["commands"]:
@@ -679,6 +681,9 @@ class SwarmReturnService:
             if status:
                 history[status["command_id"]] = (step, status)
         rows = fleet_snapshot(self.deps)
+        commands = await tracker.get_control_relevant_commands(
+            native_owner_ids={row.get("last_control_command_id") for row in rows.values()})
+        commands = observed_control_commands(commands, rows, self.params)
         guards = {}
         for pad in job["pads"]:
             hw = pad["hw_id"]
@@ -694,7 +699,13 @@ class SwarmReturnService:
             if mode not in {"HOLD", "OFFBOARD"}:
                 continue
             if owner == plan["sessions"][hw]:
-                if row.get("smart_swarm_active") is not True or mode != "OFFBOARD":
+                if any(command["command_id"] == owner and
+                       ((command.get("swarm_runtime") or {}).get("nodes") or {}).get(hw, {}).get("phase")
+                       in {"takeover", "stopped", "failed", "review_required"} for command in commands):
+                    continue
+                if row.get("smart_swarm_active") is not True or (
+                    mode != "OFFBOARD" and hw != plan["leader_hw_id"]
+                ):
                     continue
             elif owner in history:
                 step, status = history[owner]
@@ -721,6 +732,11 @@ class SwarmReturnService:
                 radius_m=plan["radius_m"],
                 fallback=True,
             )
+        return guards
+
+    async def _fallback(self, job, plan, reason):
+        """One conditional RTL attempt. No retries, retargeting or inferred ownership."""
+        guards = await self._fallback_guards(job, plan)
         if not guards:
             return
         ids = list(guards)

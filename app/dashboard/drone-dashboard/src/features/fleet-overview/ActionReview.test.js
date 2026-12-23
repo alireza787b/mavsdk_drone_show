@@ -20,6 +20,8 @@ function setup(overrides = {}, strict = false) {
   const element = <ActionReview {...props} />;
   return { ...render(strict ? <React.StrictMode>{element}</React.StrictMode> : element), props };
 }
+// Non-recovery actions retain their explicit unavailable-target review.
+const guardedSetup = overrides => setup({ intent: { ...intent(), mission_type: DRONE_ACTION_TYPES.TEST_LED }, ...overrides });
 const confirm = () => fireEvent.click(screen.getByRole('button', { name: /^Confirm/ }));
 beforeEach(() => {
   jest.restoreAllMocks(); jest.clearAllMocks(); sessionStorage.clear();
@@ -287,7 +289,7 @@ test.each([
   [{ id: '7', label: 'Scout' }],
   [null],
 ])('offline, unknown or missing targets require an explicit attempt without dropping IDs: %p', async (unavailable) => {
-  setup({ aircraft: [availableAircraft()[0], ...(unavailable ? [unavailable] : [])] });
+  guardedSetup({ aircraft: [availableAircraft()[0], ...(unavailable ? [unavailable] : [])] });
   expect(screen.getByText('1 unavailable')).toBeInTheDocument();
   expect(screen.getByText(/One bounded attempt.*No guaranteed delivery/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^Confirm/ })).toBeDisabled();
@@ -301,7 +303,7 @@ test.each([
 
 test('changing the unavailable identity set invalidates acknowledgment, including returning to an earlier set', () => {
   const offline = (id) => availableAircraft().map((row) => ({ ...row, availability: { available: row.id !== id } }));
-  const view = setup({ aircraft: offline('2') });
+  const view = guardedSetup({ aircraft: offline('2') });
   fireEvent.click(screen.getByLabelText('Attempt unavailable aircraft'));
   expect(screen.getByRole('button', { name: /^Confirm/ })).toBeEnabled();
   view.rerender(<ActionReview {...view.props} aircraft={offline('7')} />);
@@ -315,7 +317,7 @@ test('changing the unavailable identity set invalidates acknowledgment, includin
 
 test('submit checks current availability again instead of relying on the enabled button', async () => {
   const aircraft = availableAircraft();
-  setup({ aircraft });
+  guardedSetup({ aircraft });
   expect(screen.getByRole('button', { name: /^Confirm/ })).toBeEnabled();
   // A shared-model update can occur before React has painted a disabled button.
   aircraft[1].availability.available = false;
@@ -333,7 +335,7 @@ test('availability is rechecked immediately before POST even if it changes while
     setItem.call(this, key, value);
     aircraft[1].availability.available = false;
   });
-  setup({ aircraft });
+  guardedSetup({ aircraft });
   confirm();
   expect(await screen.findByRole('alert')).toHaveTextContent('aircraft availability changed');
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
@@ -343,7 +345,7 @@ test('availability is rechecked immediately before POST even if it changes while
 test('explicit removal delegates a new target review before submission and never edits the mounted command', async () => {
   const onRemoveUnavailable = jest.fn();
   const original = { ...intent(), precision_move: { north: 2 } };
-  setup({ intent: original, aircraft: [availableAircraft()[0]], onRemoveUnavailable });
+  guardedSetup({ intent: original, aircraft: [availableAircraft()[0]], onRemoveUnavailable });
   fireEvent.click(screen.getByRole('button', { name: 'Remove unavailable' }));
   expect(onRemoveUnavailable).toHaveBeenCalledTimes(1);
   const removed = onRemoveUnavailable.mock.calls[0][0];
@@ -365,7 +367,7 @@ test('explicit removal delegates a new target review before submission and never
 
 test('removing every target is disabled instead of opening an empty command review', () => {
   const onRemoveUnavailable = jest.fn();
-  setup({ aircraft: [], onRemoveUnavailable });
+  guardedSetup({ aircraft: [], onRemoveUnavailable });
   expect(screen.getByRole('button', { name: 'Remove unavailable' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Remove unavailable' }));
   expect(onRemoveUnavailable).not.toHaveBeenCalled();
@@ -376,7 +378,7 @@ test('removal is disabled while busy and after the first POST, even after a defi
   let rejectSubmission;
   submitCommandWithLifecycleFeedback.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSubmission = reject; }));
   const onRemoveUnavailable = jest.fn();
-  setup({ aircraft: [availableAircraft()[0]], onRemoveUnavailable });
+  guardedSetup({ aircraft: [availableAircraft()[0]], onRemoveUnavailable });
   fireEvent.click(screen.getByLabelText('Attempt unavailable aircraft'));
   confirm();
   expect(screen.getByRole('button', { name: 'Remove unavailable' })).toBeDisabled();
@@ -433,3 +435,15 @@ test('concurrent uncertain receipt also prevents removal from an already-open re
   expect(onRemoveUnavailable).not.toHaveBeenCalled();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
+
+
+test.each([DRONE_ACTION_TYPES.HOLD, DRONE_ACTION_TYPES.LAND, DRONE_ACTION_TYPES.RETURN_RTL])(
+  'native recovery %s remains sendable through missing cached observations without retargeting', async mission_type => {
+    setup({ intent: { ...intent(), mission_type }, aircraft: [availableAircraft()[0]] });
+    expect(screen.getByText('1 unavailable')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Attempt unavailable aircraft')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Confirm/ })).toBeEnabled();
+    confirm();
+    await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+    expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({ mission_type, target_drone_ids: ['2', '7'] });
+  });

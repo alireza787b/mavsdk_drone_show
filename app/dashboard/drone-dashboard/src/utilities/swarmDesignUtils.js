@@ -1,3 +1,4 @@
+import isEqual from 'lodash/isEqual';
 import { getPromotedMissionConfigField } from './missionConfigFields';
 import { relativeToWorld } from './swarmFormationGeometry';
 import { formatCompactDroneIdentity, formatDroneLabel, formatShowSlotLabel } from './missionIdentityUtils';
@@ -76,6 +77,7 @@ export function normalizeSwarmAssignment(entry = {}, fallbackHwId = '') {
   const frame = VALID_FRAMES.has(String(entry.frame).trim()) ? String(entry.frame).trim() : 'ned';
 
   return {
+    ...entry,
     hw_id: hwId,
     follow,
     offset_x: normalizeOffset(entry.offset_x),
@@ -83,15 +85,6 @@ export function normalizeSwarmAssignment(entry = {}, fallbackHwId = '') {
     offset_z: normalizeOffset(entry.offset_z),
     frame,
   };
-}
-
-function assignmentToComparableString(assignment) {
-  const normalized = normalizeSwarmAssignment(assignment);
-  if (!normalized) {
-    return '';
-  }
-
-  return JSON.stringify(normalized);
 }
 
 function buildFollowerMap(assignments) {
@@ -385,13 +378,13 @@ export function getDirtyAssignmentIds(currentAssignments = [], baselineAssignmen
     baselineAssignments
       .map((assignment) => normalizeSwarmAssignment(assignment))
       .filter(Boolean)
-      .map((assignment) => [assignment.hw_id, assignmentToComparableString(assignment)])
+      .map((assignment) => [assignment.hw_id, assignment])
   );
 
   return currentAssignments
     .map((assignment) => normalizeSwarmAssignment(assignment))
     .filter(Boolean)
-    .filter((assignment) => baselineMap.get(assignment.hw_id) !== assignmentToComparableString(assignment))
+    .filter((assignment) => !isEqual(baselineMap.get(assignment.hw_id), assignment))
     .map((assignment) => assignment.hw_id);
 }
 
@@ -763,6 +756,7 @@ export function toSwarmApiPayload(assignments = []) {
     .map((assignment) => normalizeSwarmAssignment(assignment))
     .filter(Boolean)
     .map((assignment) => ({
+      ...assignment,
       hw_id: Number.parseInt(assignment.hw_id, 10),
       follow: Number.parseInt(assignment.follow, 10),
       offset_x: assignment.offset_x,

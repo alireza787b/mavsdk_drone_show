@@ -16,7 +16,8 @@
     "gcs_transport": "Station links",
     "precision_move": "Precision Move",
     "swarm_return": "Swarm Return",
-    "drone_show": "Drone Show"
+    "drone_show": "Drone Show",
+    "swarm_capture": "Formation Capture"
   },
   "entries": [
     {
@@ -7016,6 +7017,90 @@
         "gcs-server/api_routes/commands.py"
       ],
       "notes": "Native Precision Move policy for this aircraft. The GCS policy is a station default; Fleet Nodes readback is authoritative for the selected aircraft.",
+      "owner": "flight-runtime",
+      "project_portable": true,
+      "exclusive_minimum": 0
+    },
+    {
+      "name": "MDS_SWARM_CAPTURE_ACQUISITION_TIMEOUT_SEC",
+      "params_attribute": "SWARM_CAPTURE_ACQUISITION_TIMEOUT_SEC",
+      "title": "Capture acquisition deadline (s)",
+      "scope": "gcs",
+      "domain": "swarm_capture",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
+      "value_type": "float",
+      "default": 10.0,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "gcs",
+      "apply_action": "restart_gcs",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/features/smart-swarm.md",
+      "consumers": [
+        "src/params.py",
+        "gcs-server/swarm_capture_service.py"
+      ],
+      "notes": "Fixed overall deadline to acquire two advancing native observation epochs. Repeated or delayed packets do not extend it.",
+      "owner": "flight-runtime",
+      "project_portable": true,
+      "exclusive_minimum": 0
+    },
+    {
+      "name": "MDS_SWARM_CAPTURE_MAX_SOURCE_AGE_SEC",
+      "params_attribute": "SWARM_CAPTURE_MAX_SOURCE_AGE_SEC",
+      "title": "Capture observation age limit (s)",
+      "scope": "gcs",
+      "domain": "swarm_capture",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
+      "value_type": "float",
+      "default": 3.0,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "gcs",
+      "apply_action": "restart_gcs",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/features/smart-swarm.md",
+      "consumers": [
+        "src/params.py",
+        "gcs-server/swarm_capture_service.py"
+      ],
+      "notes": "Maximum native observation age accepted for Capture; this is not a flight-control freshness setting.",
+      "owner": "flight-runtime",
+      "project_portable": true,
+      "exclusive_minimum": 0
+    },
+    {
+      "name": "MDS_SWARM_CAPTURE_MAX_SKEW_SEC",
+      "params_attribute": "SWARM_CAPTURE_MAX_SKEW_SEC",
+      "title": "Capture inter-aircraft sample skew (s)",
+      "scope": "gcs",
+      "domain": "swarm_capture",
+      "source_of_truth": "Current project settings preset (deployment fallback)",
+      "value_type": "float",
+      "default": 2.0,
+      "secret": false,
+      "editable": true,
+      "ui_visibility": "advanced",
+      "restart_required": "gcs",
+      "apply_action": "restart_gcs",
+      "allowed_values": [],
+      "aliases": [],
+      "deprecated": false,
+      "replacement": null,
+      "docs": "docs/features/smart-swarm.md",
+      "consumers": [
+        "src/params.py",
+        "gcs-server/swarm_capture_service.py"
+      ],
+      "notes": "Maximum difference between native observation times in a Capture epoch. Identity, epoch and stationary-geometry checks still apply.",
       "owner": "flight-runtime",
       "project_portable": true,
       "exclusive_minimum": 0

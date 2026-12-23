@@ -203,6 +203,15 @@ Delayed or nonadvancing samples are marked, including during successful but
 frozen HTTP responses. Live data cannot edit an assignment or satisfy capture
 authority. Changing cluster cancels/ignores the old capture request.
 
+Capture accepts the explicit **To** subset. Selected aircraft are edited; any
+upstream aircraft used only to resolve a follower reference are read-only, and
+unselected rows remain unchanged. The review identifies selected, reference and
+unchanged aircraft; the latter is available from the compact info affordance.
+Capture acquires two advancing native position epochs inside one fixed deadline.
+The portable advanced defaults are 10 seconds overall, 3 seconds maximum source
+age and 2 seconds maximum inter-aircraft sample skew. These settings affect
+capture evidence only; they do not alter PX4 admission or flight commands.
+
 Height defaults come from both native capture epochs: a whole grounded cluster
 selects Same height; a fully airborne settled cluster with valid Current capability
 selects Current. Mixed/inconsistent evidence or unstable airborne height recommends

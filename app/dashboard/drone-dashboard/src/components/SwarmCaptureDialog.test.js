@@ -102,3 +102,44 @@ test('All clusters asks for scope; changing it cannot accept an old in-flight re
   expect(onUse.mock.calls[0][0].hwIds).toEqual(['3', '4']);
   expect(onUse.mock.calls[0][0].assignments.slice(0, 2)).toEqual(assignments.slice(0, 2));
 });
+
+
+test('partial capture sends only To, preserves the fourth aircraft and exposes one quiet unchanged hint', async () => {
+  const source = [assignments[0], assignments[1], { ...assignments[1], hw_id: '3' },
+    { ...assignments[1], hw_id: '4', offset_x: -9, custom: { zero: 0, enabled: false } }];
+  const scope = { clusterId: '1', hwIds: ['1', '2', '3'], targetHwIds: ['1', '2', '3'],
+    clusterHwIds: ['1', '2', '3', '4'], unchangedHwIds: ['4'], frame: 'ned' };
+  previewSwarmCaptureResponse.mockResolvedValue({ data: { ...snapshot(['1', '2', '3']),
+    captured_hw_ids: ['1', '2', '3'], reference_hw_ids: [], unchanged_hw_ids: ['4'] } });
+  const { onUse } = open({ request: { ...request, assignments: source, clusters: [scope] } }); await ready();
+  expect(previewSwarmCaptureResponse.mock.calls[0][0].target_hw_ids).toEqual(['1', '2', '3']);
+  const unchanged = screen.getByRole('button', { name: 'Aircraft 4 unchanged' });
+  expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  fireEvent.focus(unchanged);
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Aircraft 4 unchanged');
+  fireEvent.blur(unchanged); fireEvent.click(unchanged);
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Aircraft 4 unchanged');
+  fireEvent.click(screen.getByRole('button', { name: 'Use capture' }));
+  expect(onUse.mock.calls[0][0].hwIds).toEqual(['1', '2', '3']);
+  expect(onUse.mock.calls[0][0].assignments[3]).toEqual(source[3]);
+});
+
+test('references remain readonly and a mismatched scope cannot be used', async () => {
+  const scope = { ...clusters[0], targetHwIds: ['2'], unchangedHwIds: ['1'] };
+  previewSwarmCaptureResponse.mockResolvedValue({ data: { ...snapshot(),
+    captured_hw_ids: ['1', '2'], reference_hw_ids: [], unchanged_hw_ids: [] } });
+  const { onUse } = open({ request: { ...request, clusters: [scope] } });
+  await screen.findByText('Capture scope changed. Refresh before using it.');
+  expect(screen.getByRole('button', { name: 'Use capture' })).toBeDisabled();
+  expect(onUse).not.toHaveBeenCalled();
+});
+
+test('bounded collection failure offers Refresh without mutating or inventing a capture', async () => {
+  previewSwarmCaptureResponse.mockRejectedValue({ response: { data: { detail: {
+    code: 'capture_timeout', message: 'Position samples did not advance before the collection deadline.' } } } });
+  const { onUse } = open();
+  await screen.findByText('Position samples did not advance before the collection deadline.');
+  expect(screen.getByRole('button', { name: 'Use capture' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  expect(onUse).not.toHaveBeenCalled();
+});

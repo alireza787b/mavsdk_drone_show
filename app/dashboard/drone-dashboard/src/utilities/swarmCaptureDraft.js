@@ -1,3 +1,4 @@
+import { swarmReferenceIds } from './swarmCommandScope';
 import { worldToRelative } from './swarmFormationGeometry';
 
 const finite = (value, field, id) => {
@@ -7,14 +8,25 @@ const finite = (value, field, id) => {
   return Number(value);
 };
 
-export function createSwarmCaptureRequest(model, assignments, revision, clusterId = null) {
-  const clusters = model.clusters.filter(item => item.drones.length > 1).map(item => ({
-    clusterId: item.id, hwIds: item.drones.map(drone => String(drone.hw_id)),
-    frame: item.drones.filter(drone => drone.follow !== '0').every(drone => drone.frame === 'body') ? 'body' : 'ned',
-  }));
+export function createSwarmCaptureRequest(model, assignments, revision, clusterId = null, targetHwIds) {
+  const targets = targetHwIds === undefined ? null : new Set(targetHwIds.map(String));
+  const clusters = model.clusters.filter(item => item.drones.length > 1).map(item => {
+    const clusterHwIds = item.drones.map(drone => String(drone.hw_id));
+    const selected = targets ? clusterHwIds.filter(id => targets.has(id)) : clusterHwIds;
+    const references = swarmReferenceIds(assignments, selected);
+    const required = new Set([...selected, ...references]);
+    return { clusterId: item.id,
+      hwIds: clusterHwIds.filter(id => required.has(id)), clusterHwIds,
+      ...(targets ? { targetHwIds: selected } : {}),
+      unchangedHwIds: clusterHwIds.filter(id => !selected.includes(id)),
+      frame: item.drones.filter(drone => drone.follow !== '0').every(drone => drone.frame === 'body') ? 'body' : 'ned' };
+  });
   if (!clusters.length) return null;
   const selected = clusters.find(item => item.clusterId === String(clusterId));
-  return { assignments, revision, clusters,
+  const knownIds = new Set(assignments.map(row => String(row.hw_id)));
+  const missing = targets ? [...targets].filter(id => !knownIds.has(id)) : [];
+  return { assignments: assignments.map(row => ({ ...row })), revision, clusters,
+    ...(missing.length ? { error: `Selected aircraft ${missing.join(', ')} unavailable. Review To before Capture.` } : {}),
     clusterId: selected?.clusterId || (clusters.length === 1 ? clusters[0].clusterId : null) };
 }
 
@@ -27,19 +39,22 @@ export function deriveSwarmCaptureDraft(assignments, snapshot, { leaderId, frame
   if (heightMode === 'current' && snapshot?.current_heights_available !== true) {
     throw new Error(snapshot?.current_heights_reason || 'Current heights require a settled airborne capture. Refresh capture.');
   }
-  const ids = Object.keys(observations);
+  const observationIds = Object.keys(observations);
+  const ids = snapshot?.captured_hw_ids?.map(String) || observationIds;
   const scope = new Set(ids);
   const leader = String(leaderId);
-  if (!scope.has(leader) || ids.length < 2) throw new Error('Choose a captured formation leader.');
+  if (!observations[leader] || !ids.length || observationIds.length < 2) throw new Error('Choose a captured formation leader.');
   const byId = new Map(assignments.map((entry) => [String(entry.hw_id), entry]));
-  const parents = new Map(ids.map((id) => [id, String(byId.get(id)?.follow)]));
+  const parents = new Map(observationIds.map((id) => [id, String(byId.get(id)?.follow)]));
   // Reverse only the old root-to-new-root path. All other relay branches survive.
   let child = leader;
   let parent = parents.get(child);
+  if (parent !== '0' && !scope.has(child)) throw new Error('Changing leader would edit an unselected aircraft.');
   parents.set(child, '0');
   const visited = new Set([child]);
   while (parent !== '0') {
-    if (!scope.has(parent) || visited.has(parent)) throw new Error('Review the complete follow chain before capture.');
+    if (!scope.has(parent)) throw new Error('Changing leader would edit an unselected aircraft.');
+    if (visited.has(parent)) throw new Error('Review the complete follow chain before capture.');
     visited.add(parent);
     const next = parents.get(parent);
     parents.set(parent, child);
@@ -65,7 +80,7 @@ export function deriveSwarmCaptureDraft(assignments, snapshot, { leaderId, frame
     return { ...entry, follow, frame, ...worldToRelative(delta, frame, heading) };
   });
   return { assignments: candidate, clusterId: leader, hwIds: ids,
-    headings: Object.fromEntries(ids.filter((id) => Number.isFinite(observations[id]?.heading_deg))
+    headings: Object.fromEntries(observationIds.filter((id) => Number.isFinite(observations[id]?.heading_deg))
       .map((id) => [id, observations[id].heading_deg])) };
 }
 

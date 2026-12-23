@@ -96,6 +96,10 @@ export default function ActionReview({ intent, storageKey, aircraft = [], runtim
   const modeKnown = ['real', 'sitl'].includes(reviewContext.runtimeMode);
   const contextMatches = reviewContext.runtimeMode === runtimeMode && reviewContext.storageKey === storageKey;
   const realTest = test && reviewContext.runtimeMode === 'real';
+  // Cached availability is a presentation observation, never admission for an
+  // immediate native recovery request. Precision moves still own their review.
+  const nativeRecovery = !command.precision_move && [DRONE_ACTION_TYPES.HOLD,
+    DRONE_ACTION_TYPES.LAND, DRONE_ACTION_TYPES.RETURN_RTL].includes(command.mission_type);
   const safety = !realTest || ['props', 'secured', 'area'].every((key) => ack[key]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const describeTarget = (id) => `${aircraft.find((row) => row.id === id)?.label || `Aircraft ${id}`} · H${id}`;
@@ -105,7 +109,7 @@ export default function ActionReview({ intent, storageKey, aircraft = [], runtim
   useEffect(() => { setUnavailableAck(null); }, [unavailableSignature]);
   const availabilityAcknowledged = () => {
     const currentIds = unavailableTargetIds(command, liveAircraft.current);
-    return !currentIds.length || unavailableAck === JSON.stringify(currentIds);
+    return nativeRecovery || !currentIds.length || unavailableAck === JSON.stringify(currentIds);
   };
   const submit = async () => {
     if (!mounted.current || lock.current || settled.current || !contextMatches || !modeKnown || !validTargets(command)) return;
@@ -188,7 +192,7 @@ export default function ActionReview({ intent, storageKey, aircraft = [], runtim
       <ul className="fleet-review-targets">{names.map((name, index) => <li key={command.target_drone_ids[index]}>{name}</li>)}</ul>
       {unavailableIds.length > 0 && <section className="fleet-review-unavailable" aria-label="Unavailable targets">
         <p><strong>{unavailableIds.length} unavailable</strong> · {unavailableIds.map(describeTarget).join(', ')}</p>
-        {!uncertain && <>
+        {!uncertain && !nativeRecovery && <>
           <p>One bounded attempt. No guaranteed delivery or automatic replay on reconnect.</p>
           <label><input type="checkbox" checked={unavailableAck === unavailableSignature} disabled={busy || attempted.current}
             onChange={(event) => setUnavailableAck(event.target.checked ? unavailableSignature : null)} />Attempt unavailable aircraft</label>

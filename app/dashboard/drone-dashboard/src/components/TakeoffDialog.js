@@ -1,4 +1,3 @@
-import useConnectionCheck from '../hooks/useConnectionCheck';
 import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import SwarmHeightAdvisory from './SwarmHeightAdvisory';
 import { FaCheck, FaHourglassHalf, FaLayerGroup, FaRedo, FaRegClock, FaStopCircle, FaTimes, FaArrowUp } from 'react-icons/fa';
@@ -52,7 +51,6 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
   const [openedAt] = useState(Date.now);
   const [reportAircraft, setReportAircraft] = useState(null);
   const reportPanelId = useId();
-  const [acceptUnverifiedGround, setAcceptUnverifiedGround] = useState(false);
   const [submitted, setSubmitted] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
   const [coordination, setCoordination] = useState(null);
@@ -95,21 +93,15 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
       reason: unsupported ? 'Software update required for coordinated takeoff' : unsafeState ? 'Aircraft must be disarmed and on the ground' : null,
       px4Report: px4ArmingVerdict(native, fleet.now, true) };
   });
-  const { value: displayRows, retained: holdingRows } = useBriefLossGrace(rows,
+  const { value: displayRows } = useBriefLossGrace(rows,
     rows.some(row => ['unavailable', 'checking'].includes(row.status)) && !rows.some(row => row.status === 'blocked'),
     JSON.stringify([roster, targets, waitForAll]));
   const selectedRows = rows.filter(row => row.selected);
-  const observationsReady = selectedRows.every(row => row.status === 'ready');
-  const canRecheckGround = selectedRows.length > 0 && !selectedRows.some(row => row.status === 'blocked');
-  const canAcceptUnverifiedGround = !coordinated && canRecheckGround && !observationsReady;
-  const ready = targets.length > 0 && (observationsReady || (canAcceptUnverifiedGround && acceptUnverifiedGround));
+  // Missing/stale observations are not negative native evidence. Submit this
+  // exact intent to the shared command preparation owner; it performs the live
+  // ground/arming checks and reports progress without a second operator click.
+  const ready = targets.length > 0 && !selectedRows.some(row => row.status === 'blocked');
   const inProgress = Boolean(attemptStarted || submitted || uncertain);
-  const canCheckConnection = !inProgress && validHeight && !ready && canRecheckGround;
-  const connection = useConnectionCheck(canCheckConnection, JSON.stringify([targets, waitForAll]), fleet.refresh);
-  const checkLabel = connection.state === 'checking' ? 'Checking connection…'
-    : connection.state === 'expired' ? 'Check again'
-      : canCheckConnection && !(holdingRows && displayRows.filter(row => row.selected).every(row => row.status === 'ready'))
-        ? 'Check connection' : null;
   const phase = coordination?.phase;
   // An abort is a decision, not proof that motor/flight cleanup finished.
   const terminal = snapshot?.isTerminal === true;
@@ -118,14 +110,12 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
   const selectTargets = (next) => {
     if (inProgress || submitLock.current) return;
     setTargets(roster.filter((id) => next.includes(id)));
-    setAcceptUnverifiedGround(false);
     setError('');
   };
 
   const selectLaunchMode = (next) => {
     if (submitLock.current) return;
     setWaitForAll(next);
-    setAcceptUnverifiedGround(false);
   };
 
   const rememberPending = (payload) => {
@@ -217,14 +207,11 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
   const progressCount = phase === 'arming' ? ` ${coordination.armed_count ?? 0}/${coordination.total ?? targets.length}` : '';
   const unresolved = uncertain && !checkingReceipt ? 'unconfirmed' : 'checking';
   return <ConfirmDialog open appearance="console" title="Takeoff"
-    confirmLabel={uncertain ? 'Check command' : !inProgress ? (checkLabel || `Arm & take off · ${targets.length} aircraft`) : terminal ? 'Done' : canCancel ? 'Cancel launch' : progress}
-    confirmDisabled={(!inProgress && ((!ready && !canCheckConnection) || !validHeight)) || (inProgress && !uncertain && !terminal && !canCancel)} busy={busy} busyLabel={checkingReceipt ? 'Checking receipt…' : attemptStarted && !submitted ? 'Sending…' : undefined} allowDismissWhileBusy
+    confirmLabel={uncertain ? 'Check command' : !inProgress ? `Arm & take off · ${targets.length} aircraft` : terminal ? 'Done' : canCancel ? 'Cancel launch' : progress}
+    confirmDisabled={(!inProgress && (!ready || !validHeight)) || (inProgress && !uncertain && !terminal && !canCancel)} busy={busy} busyLabel={checkingReceipt ? 'Checking receipt…' : attemptStarted && !submitted ? 'Sending…' : undefined} allowDismissWhileBusy
     cancelLabel={inProgress ? 'Close' : 'Cancel'} onCancel={onClose}
-    onConfirm={canCheckConnection ? connection.start : inProgress && !uncertain ? (canCancel ? cancelLaunch : onClose) : submit}
+    onConfirm={inProgress && !uncertain ? (canCancel ? cancelLaunch : onClose) : submit}
     message={<div className="takeoff-review">
-      <div role="status" className={connection.state === 'expired' ? undefined : 'takeoff-review__announcement'}>
-        {connection.state === 'checking' ? 'Checking connection' : connection.state === 'expired' ? 'No current response' : ''}
-      </div>
       {!inProgress ? <div className="takeoff-review__settings">
         <label className="takeoff-review__height"><span><FaArrowUp aria-hidden="true" /> Takeoff height</span> <span><input aria-label="Takeoff height" type="number" min="0.1" step="1"
           value={height} onChange={(event) => setHeight(event.target.value)} disabled={busy} /> m</span></label>
@@ -296,10 +283,6 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
         })}
       </ul>
 
-      {!inProgress && canAcceptUnverifiedGround && <label className="takeoff-review__advisory">
-        <input type="checkbox" checked={acceptUnverifiedGround} onChange={(event) => setAcceptUnverifiedGround(event.target.checked)} />
-        Continue with unverified MDS observations
-      </label>}
       {partialLaunch && <p role="status">Check each aircraft's reported state.</p>}
       {!partialLaunch && coordination?.reason && coordination.reason !== progress && <p role="status">{coordination.reason}</p>}
       {error && <p role="alert">{typeof error === 'string' ? error : 'Takeoff unavailable. Check aircraft status.'}</p>}

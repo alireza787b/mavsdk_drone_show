@@ -14,12 +14,11 @@ from src.smart_swarm_contract import normalize_topology, resolve_clusters, topol
 from src.px4_flight_modes import decode_px4_custom_mode, describe_px4_custom_mode
 from swarm_configuration_guard import configuration_lock, require_no_pending_swarm
 from swarm_design_service import changed_formation_ids
+from swarm_capture_policy import CaptureTiming
 
 
 # Capture confidence limits, not PX4 preflight/arming or flight-controller gates.
-CAPTURE_DWELL_SEC = 0.5
-CAPTURE_MAX_SOURCE_AGE_MS = 750
-CAPTURE_MAX_SKEW_MS = 500
+CAPTURE_SAMPLE_POLL_SEC = 0.25
 CAPTURE_MAX_SPEED_M_S = 0.5
 CAPTURE_MAX_DRIFT_M = 0.35
 CAPTURE_MAX_YAW_RATE_DEG_S = 5.0
@@ -100,16 +99,16 @@ def validate_inactive_sample(record, hw):
     return sample
 
 
-def validate_position_sample(record, hw, *, require_heading):
+def validate_position_sample(record, hw, *, require_heading, max_age_ms):
     sample = validate_inactive_sample(record, hw)
     elapsed = observation_age_ms(record)
     position_age = _source_age(sample, 'global_position_timestamp_ms', hw)
-    if position_age + elapsed > CAPTURE_MAX_SOURCE_AGE_MS:
+    if position_age + elapsed > max_age_ms:
         reject('capture_position_stale', 'Current PX4 global position is delayed. Refresh before capturing.', hw)
     try:
         position = validate_fresh_global_position(
             {**sample, 'hw_id': hw, 'telemetry_available': True}, hw_id=hw,
-            now_ms=int(sample['emitted_at_ms']), max_age_ms=CAPTURE_MAX_SOURCE_AGE_MS,
+            now_ms=int(sample['emitted_at_ms']), max_age_ms=max_age_ms,
             require_disarmed=False,
         )
     except OriginReferenceError as exc:
@@ -123,7 +122,7 @@ def validate_position_sample(record, hw, *, require_heading):
     heading_time = _finite(sample.get('attitude_timestamp_ms'))
     emitted = float(sample['emitted_at_ms'])
     heading_fresh = (heading is not None and heading_time is not None and heading_time > 0
-                     and 0 <= emitted - heading_time + elapsed <= CAPTURE_MAX_SOURCE_AGE_MS
+                     and 0 <= emitted - heading_time + elapsed <= max_age_ms
                      and emitted >= heading_time)
     if require_heading and not heading_fresh:
         reject('capture_heading_stale', 'Body capture requires a fresh independent heading sample on every aircraft.', hw)
@@ -172,6 +171,94 @@ def reroot_members(members, leader_hw_id):
         previous, current = current, parent
 
 
+def capture_scope(members, target_hw_ids, leader_hw_id):
+    """Editable recipients and read-only ancestors are separate scopes."""
+    by_id = {m['hw_id']: m for m in normalize_topology(members)}
+    selected = set(by_id) if target_hw_ids is None else set(target_hw_ids)
+    if not selected or not selected <= by_id.keys():
+        reject('capture_targets_invalid', 'Select aircraft from this saved formation.')
+    if leader_hw_id not in by_id:
+        reject('capture_leader_invalid', 'The selected leader must belong to the captured cluster.', leader_hw_id)
+    # Changing the root reverses only this path. An omitted row is immutable.
+    path, current = [], leader_hw_id
+    while current != '0':
+        path.append(current)
+        current = by_id[current]['follow']
+    if len(path) > 1 and not set(path) <= selected:
+        reject('capture_leader_invalid', 'Select the current leader and its path before changing the leader.', leader_hw_id)
+    required = selected | set(path)
+    for hw in selected:
+        current = by_id[hw]['follow']
+        while current != '0':
+            required.add(current)
+            current = by_id[current]['follow']
+    return sorted(selected, key=int), sorted(required - selected, key=int)
+
+
+def validate_sample_coherence(records, hw_ids, max_skew_ms):
+    earliest, latest = [], []
+    for hw in hw_ids:
+        record = records[hw]
+        received = record['received_monotonic'] * 1000
+        source_age = _source_age(record['sample'], 'global_position_timestamp_ms', hw)
+        earliest.append(received - source_age - record['round_trip_ms'])
+        latest.append(received - source_age)
+    if max(latest) - min(earliest) > max_skew_ms:
+        reject('capture_samples_incoherent', 'Aircraft samples are too far apart in time. Refresh after links settle.')
+
+
+async def acquire_capture_samples(deps, targets, timing, *, require_heading):
+    """Wait for two useful advancing native epochs within one fixed deadline.
+
+    Repeated HTTP reads do not imply a new PX4 sample. Transient missing/stale
+    observations retry; actual motion, action conflicts and identity changes do not.
+    """
+    ids = [str(d['hw_id']) for d in targets]
+    deadline = time.monotonic() + timing.acquisition_sec
+    first = first_positions = None
+    last_error = HTTPException(409, detail={'code': 'capture_telemetry_unavailable',
+        'message': 'Aircraft telemetry did not arrive before the capture deadline. Retry capture.'})
+    retry_codes = {'capture_position_stale', 'capture_heading_stale', 'capture_activity_stale',
+                   'capture_samples_incoherent', 'capture_position_not_advancing', 'capture_heading_not_advancing'}
+    while time.monotonic() < deadline:
+        await require_no_pending_swarm(deps, ids)
+        try:
+            records = await asyncio.wait_for(deps.get_fleet_rpc_service().read_swarm_samples(targets),
+                                             timeout=max(0.001, deadline - time.monotonic()))
+            for hw in ids:
+                if not (records.get(hw) or {}).get('sample'):
+                    reject('capture_position_stale', 'Waiting for native aircraft telemetry. Retry if the link remains unavailable.', hw)
+            positions = {hw: validate_position_sample(records[hw], hw, require_heading=require_heading,
+                         max_age_ms=timing.max_source_age_ms) for hw in ids}
+            validate_sample_coherence(records, ids, timing.max_skew_ms)
+            if first is None:
+                first, first_positions = records, positions
+            else:
+                for hw in ids:
+                    before, after = first[hw]['sample'], records[hw]['sample']
+                    for field in ('node_uuid', 'process_boot_id', 'runtime_mode'):
+                        if before.get(field) != after.get(field):
+                            reject('capture_epoch_changed', 'Aircraft identity or runtime changed during capture. Refresh.', hw)
+                    if positions[hw]['position_timestamp_ms'] < first_positions[hw]['position_timestamp_ms']:
+                        reject('capture_epoch_changed', 'Native position clock restarted during capture. Refresh.', hw)
+                    if positions[hw]['position_timestamp_ms'] == first_positions[hw]['position_timestamp_ms']:
+                        reject('capture_position_not_advancing', 'Waiting for advancing native position samples.', hw)
+                    if (positions[hw]['heading_deg'] is not None and first_positions[hw]['heading_deg'] is not None
+                            and positions[hw]['attitude_timestamp_ms'] <= first_positions[hw]['attitude_timestamp_ms']):
+                        reject('capture_heading_not_advancing', 'Waiting for advancing native heading samples.', hw)
+                return first, first_positions, records, positions
+        except asyncio.TimeoutError:
+            break
+        except HTTPException as exc:
+            if not isinstance(exc.detail, dict) or exc.detail.get('code') not in retry_codes:
+                raise
+            last_error = exc
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            await asyncio.sleep(min(CAPTURE_SAMPLE_POLL_SEC, remaining))
+    raise last_error
+
+
 def planned_heights(members):
     by_id = {m['hw_id']: m for m in normalize_topology(members)}
     heights = {}
@@ -211,7 +298,9 @@ def captured_assignments(draft, observations, cluster_hw_ids, leader_hw_id, fram
     candidate = [dict(member) for member in draft]
     ids = set(cluster_hw_ids)
     selected = [m for m in candidate if str(m['hw_id']) in ids]
-    reroot_members(selected, leader_hw_id)
+    capture_scope(draft, cluster_hw_ids, leader_hw_id)
+    if any(str(m['hw_id']) == leader_hw_id and str(m['follow']) != '0' for m in selected):
+        reroot_members(selected, leader_hw_id)
     for member in selected:
         hw, parent = str(member['hw_id']), str(member['follow'])
         member['frame'] = frame
@@ -238,7 +327,7 @@ def captured_assignments(draft, observations, cluster_hw_ids, leader_hw_id, fram
 
 async def capture_preview(deps, request):
     try:
-        draft = [m.model_dump(exclude_none=True) for m in request.assignments]
+        draft = [m.model_dump() for m in request.assignments]
         clusters = resolve_clusters(draft)
         saved = normalize_topology(deps.load_swarm() or [])
         current_revision = topology_revision(saved)
@@ -253,26 +342,20 @@ async def capture_preview(deps, request):
     cluster = next((c for c in clusters if c['cluster_id'] == request.cluster_id), None)
     if cluster is None:
         reject('capture_cluster_invalid', 'Select a complete draft cluster to capture.')
-    ids = [m['hw_id'] for m in cluster['members']]
     leader = request.leader_hw_id or request.cluster_id
-    if leader not in ids:
-        reject('capture_leader_invalid', 'The selected leader must belong to the captured cluster.', leader)
+    captured_ids, reference_ids = capture_scope(cluster['members'], request.target_hw_ids, leader)
+    ids = sorted(set(captured_ids) | set(reference_ids), key=int)
+    unchanged_ids = sorted({m['hw_id'] for m in cluster['members']} - set(captured_ids), key=int)
     heights = planned_heights(cluster['members'])
     targets = configured_targets(deps, ids)
-    await require_no_pending_swarm(deps, ids)
-    rpc = deps.get_fleet_rpc_service()
-    first = await rpc.read_swarm_samples(targets)
-    first_positions = {hw: validate_position_sample(first.get(hw, {}), hw,
-                         require_heading=request.frame == 'body') for hw in ids}
-    await asyncio.sleep(CAPTURE_DWELL_SEC)
-    second = await rpc.read_swarm_samples(targets)
-    positions = {hw: validate_position_sample(second.get(hw, {}), hw,
-                    require_heading=request.frame == 'body') for hw in ids}
+    timing = CaptureTiming.from_params(deps.Params)
+    first, first_positions, second, positions = await acquire_capture_samples(
+        deps, targets, timing, require_heading=request.frame == 'body')
     # One immutable tangent reference for the entire snapshot. It is never
     # written to the mission origin, PX4 home, or the assignment resource.
     reference_position = positions[request.cluster_id]
     reference = (reference_position['latitude'], reference_position['longitude'], reference_position['altitude_msl'])
-    observations, earliest, latest = {}, [], []
+    observations = {}
     current_heights_reason = None
     for hw in ids:
         position, prior = positions[hw], first_positions[hw]
@@ -289,8 +372,6 @@ async def capture_preview(deps, request):
             height_reason = f'H{hw}: Height changed during capture. Let the aircraft settle and Refresh.'
         if current_heights_reason is None and height_reason:
             current_heights_reason = height_reason
-        if position['position_timestamp_ms'] <= prior['position_timestamp_ms']:
-            reject('capture_position_not_advancing', 'Position samples did not advance during capture. Refresh telemetry.', hw)
         north, east, down = navpy.lla2ned(position['latitude'], position['longitude'], position['altitude_msl'],
                                          *reference, latlon_unit='deg', alt_unit='m', model='wgs84')
         drift = navpy.lla2ned(position['latitude'], position['longitude'], position['altitude_msl'],
@@ -300,32 +381,25 @@ async def capture_preview(deps, request):
             reject('capture_aircraft_moving', 'Aircraft position changed during capture. Let the formation settle.', hw)
         heading, old_heading = position['heading_deg'], prior['heading_deg']
         if heading is not None and old_heading is not None:
-            if position['attitude_timestamp_ms'] <= prior['attitude_timestamp_ms']:
-                reject('capture_heading_not_advancing', 'Heading samples did not advance during capture.', hw)
             if abs((heading - old_heading + 180) % 360 - 180) > CAPTURE_MAX_YAW_CHANGE_DEG:
                 reject('capture_aircraft_turning', 'Aircraft heading changed during capture. Let the formation settle.', hw)
-        received = second[hw]['received_monotonic'] * 1000
-        source_age = _source_age(second[hw]['sample'], 'global_position_timestamp_ms', hw)
-        earliest.append(received - source_age - second[hw]['round_trip_ms'])
-        latest.append(received - source_age)
         observations[hw] = {**position, 'altitude_msl_m': position['altitude_msl'],
             'north_m': float(north), 'east_m': float(east), 'planned_up_m': heights[hw],
             'current_up_m': position['altitude_msl'] - reference[2],
             'received_at_ms': second[hw]['received_at_ms'], 'round_trip_ms': second[hw]['round_trip_ms']}
-    if max(latest) - min(earliest) > CAPTURE_MAX_SKEW_MS:
-        reject('capture_samples_incoherent', 'Aircraft samples are too far apart in time. Refresh after links settle.')
     if request.height_mode == 'current' and current_heights_reason:
         reject('capture_current_heights_unavailable', current_heights_reason)
     flight_state = capture_flight_state(first, second, ids)
     recommended_height_mode = ('level' if flight_state == 'grounded' else
                                'current' if flight_state == 'airborne' and current_heights_reason is None else None)
-    candidate = captured_assignments(draft, observations, ids, leader, request.frame, request.height_mode)
+    candidate = captured_assignments(draft, observations, captured_ids, leader, request.frame, request.height_mode)
     async with configuration_lock(deps):
         if topology_revision(deps.load_swarm() or []) != current_revision:
             reject('capture_revision_conflict', 'The saved formation changed during capture. Review it before retrying.')
         await recheck_inactive_scope(deps, ids, second)
     return {'capture_id': str(uuid.uuid4()), 'captured_at_ms': int(time.time() * 1000),
             'revision': current_revision, 'cluster_id': leader, 'assignments': candidate,
+            'captured_hw_ids': captured_ids, 'reference_hw_ids': reference_ids, 'unchanged_hw_ids': unchanged_ids,
             'headings': {hw: p['heading_deg'] for hw, p in positions.items() if p['heading_deg'] is not None},
             'observations': observations, 'height_mode': request.height_mode,
             'current_heights_available': current_heights_reason is None,

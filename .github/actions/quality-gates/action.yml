@@ -165,6 +165,7 @@ runs:
           tests/test_planned_swarm_handoff.py \
           tests/test_swarm_return_service.py \
           tests/test_swarm_return_settings.py \
+          tests/test_swarm_capture_settings.py \
           tests/test_validate_swarm_return_runtime.py \
           tests/test_precision_move_runner.py \
           tests/test_swarm_trajectory_mission.py \

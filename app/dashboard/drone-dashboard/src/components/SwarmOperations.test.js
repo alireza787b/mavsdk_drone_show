@@ -170,7 +170,7 @@ test('formation setup links are visible, scoped and never dispatch a command', a
   expect(within(source).getByRole('link', { name: 'Edit layout' }))
     .toHaveAttribute('href', '/swarm-design?tab=formation&drone=1');
   expect(within(source).getByRole('link', { name: 'Capture positions' }))
-    .toHaveAttribute('href', '/swarm-design?tab=formation&capture=1&drone=1');
+    .toHaveAttribute('href', '/swarm-design?tab=formation&capture=1&drone=1&capture_targets=1&target_hw_ids=1&target_hw_ids=2');
   expect(screen.queryByRole('link', { name: 'Capture spacing' })).not.toBeInTheDocument();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });

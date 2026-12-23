@@ -603,3 +603,30 @@ async def test_generic_swarm_start_rechecks_revision_inside_shared_apply_lock():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         await coordinator.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mission", [Mission.TAKE_OFF, Mission.LAND, Mission.RETURN_RTL])
+async def test_selected_three_of_four_do_not_wait_for_cached_presence_or_unselected_aircraft(mission):
+    deps, tracker, coordinator = _submission_deps(
+        fleet_config=[dict(hw_id=str(i), pos_id=i, ip="127.0.0.1") for i in (1, 2, 3, 4)],
+    )
+    # No selected or unselected telemetry is cached on the station. Actual node
+    # preparation/dispatch remains authoritative and gets only the reviewed IDs.
+    assert deps.telemetry_data_all_drones == {}
+    await coordinator.start()
+    try:
+        response = await submit_tracked_command(deps, SubmitCommandRequest(
+            mission_type=mission.value, trigger_time=0, target_drone_ids=["1", "2", "3"],
+            idempotency_key=f"selected-three-cached-gap-{mission.value}",
+        ))
+        status = await _wait_for_phase(tracker, response.command_id, CommandPhase.PENDING_EXECUTION.value)
+        rpc = deps.get_fleet_rpc_service()
+        assert len(rpc.dispatch_calls) == 1
+        assert [row["hw_id"] for row in rpc.dispatch_calls[0]["drones"]] == ["1", "2", "3"]
+        assert status["acks"]["accepted"] == 3
+        assert len(rpc.preparation_calls) == (1 if mission is Mission.TAKE_OFF else 0)
+        if rpc.preparation_calls:
+            assert [row["hw_id"] for row in rpc.preparation_calls[0]["drones"]] == ["1", "2", "3"]
+    finally:
+        await coordinator.stop()

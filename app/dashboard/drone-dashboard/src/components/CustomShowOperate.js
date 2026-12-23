@@ -35,9 +35,10 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
   const fresh = !operationState.error && Number.isFinite(referenceNowMs) && now - operationState.receivedAt < 5000;
   const metadataFresh = !infoState.error && now - infoState.receivedAt < 20000;
   const display = useShowObservationPresentation(operation, fresh, runtimeMode, operationState.error);
-  const ready = ['real', 'sitl'].includes(runtimeMode) && fresh && metadataFresh && infoState.data?.exists && infoState.data?.sha256
-    && !active && !dispatch.pending.launch && ids.length > 0
-    && currentAircraft.length === ids.length;
+  // The installed CSV identity and explicit targets belong to this review.
+  // Live native admission is acquired by the shared command preparation owner.
+  const ready = dispatch.enabled && infoState.data?.exists && infoState.data?.sha256
+    && !active && !dispatch.pending.launch && ids.length > 0;
   const recoveryIds = operation?.operation_target_ids?.length ? operation.operation_target_ids.map(String) : ids;
   const identity = infoState.data?.sha256;
   const startStatus = formatShowOperationStart(operation, referenceNowMs, fresh);
@@ -64,7 +65,7 @@ export default function CustomShowOperate({ infoState, runtimeMode, onSetup }) {
   return <section className="custom-show-operate" aria-label="Custom CSV operations">
     {infoState.data?.exists && <ShowMetrics custom={infoState.data} selectedCount={fresh ? ids.length : null} />}
     {active && <section className="custom-show-operate__progress" aria-label="Custom CSV progress">{progress}</section>}
-    {((!fresh && !display.retained) || (!metadataFresh && infoState.data?.exists)) && <OperatorNotice tone="warning" title="Live review unavailable">Launch waits for current aircraft and CSV information.</OperatorNotice>}
+    {((!fresh && !display.retained) || (!metadataFresh && infoState.data?.exists)) && <OperatorNotice tone="warning" title="Live review unavailable">Commands check current aircraft state before launch.</OperatorNotice>}
     <ShowReceiptRecovery dispatch={dispatch} />
     {reviewError && <OperatorNotice tone="warning" title="Review timing">{reviewError}</OperatorNotice>}
     {(infoState.data?.exists === false || infoState.error?.response?.status === 404) && <div className="custom-show-operate__empty"><strong>No CSV installed on this station</strong>{onSetup && <button type="button" className="operator-button operator-button--primary" onClick={onSetup}>Design / Setup →</button>}</div>}
