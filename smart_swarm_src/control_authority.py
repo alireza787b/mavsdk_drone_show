@@ -20,7 +20,7 @@ def mode_name(value):
 
 
 class ControlAuthority:
-    def __init__(self, stop_setpoint_sender=None):
+    def __init__(self, stop_setpoint_sender=None, *, publish_owned_mode=None):
         self.mode = None
         self.mode_at = 0.0
         self.mode_changes = 0
@@ -35,12 +35,31 @@ class ControlAuthority:
         self._entry_observed = False
         self.takeover_reason = None
         self.handoff_unconfirmed = False
-        self.releasing = False
+        self._releasing = False
+        self._publish_owned_mode = publish_owned_mode
         self._stop_setpoint_sender = stop_setpoint_sender
         self._sender_primed = False
         self._sender_stopped = False
         self._mode_updated = asyncio.Event()
         self.setpoint_lock = asyncio.Lock()
+
+    @property
+    def releasing(self):
+        return self._releasing
+
+    @releasing.setter
+    def releasing(self, value):
+        self._releasing = value
+        self._publish_ownership()
+
+    def _publish_ownership(self):
+        """Only settled native follower control may authorize a group landing."""
+        if self._publish_owned_mode is None:
+            return
+        owned = (self.follower_owned and not self.takeover_reason and not self.releasing
+                 and not self.pending_mode and self.armed is True and self.landed == "IN_AIR"
+                 and self.has_fresh_mode() and self.mode == ("HOLD" if self.internal_hold else "OFFBOARD"))
+        self._publish_owned_mode(self.mode if owned else None, self.mode_at)
 
     def relinquish_unconfirmed(self, reason):
         if not self.takeover_reason:
@@ -49,6 +68,7 @@ class ControlAuthority:
             self.follower_owned = self.internal_hold = False
             self.handoff_unconfirmed = True
             self.takeover_reason = reason
+            self._publish_ownership()
             self._stop_sender()
         self._mode_updated.set()
 
@@ -99,6 +119,7 @@ class ControlAuthority:
             self.follower_owned = False
         if mode == "HOLD":
             self.internal_hold = True
+        self._publish_ownership()
         return True
 
     def accept_offboard_request(self, *, now=None):
@@ -110,6 +131,7 @@ class ControlAuthority:
             return False
         self._entry_accepted = True
         self._claim_confirmed_entry()
+        self._publish_ownership()
         return True
 
     def _claim_confirmed_entry(self):
@@ -123,6 +145,7 @@ class ControlAuthority:
         self.pending_mode = None
         self.follower_owned = self.internal_hold = False
         self.takeover_reason = self.takeover_reason or reason
+        self._publish_ownership()
         self._mode_updated.set()
         self._stop_sender()
 
@@ -170,17 +193,22 @@ class ControlAuthority:
                 self.pending_mode = None
         elif self.follower_owned:
             self.preserve_external(f"Pilot/autopilot changed follower mode to {self.mode}")
+        self._publish_ownership()
         return self.takeover_reason
 
     def update_armed(self, armed):
         self.armed = bool(armed)
         if not self.armed:
             self.preserve_external("PX4 disarmed")
+        else:
+            self._publish_ownership()
 
     def update_landed(self, landed):
         self.landed = mode_name(landed)
         if self.landed in {"ON_GROUND", "LANDING"}:
             self.preserve_external(f"PX4 {self.landed}")
+        else:
+            self._publish_ownership()
 
     def owns_fresh_offboard(self, *, now=None):
         now = time.monotonic() if now is None else now

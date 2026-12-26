@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import math
 import time
+import asyncio
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pyproj import Geod
 
-from src.px4_flight_modes import describe_px4_custom_mode
+from src.px4_flight_modes import canonical_px4_mode_name, describe_px4_custom_mode
 
 _WGS84 = Geod(ellps="WGS84")
 
@@ -54,7 +55,7 @@ def mode_name(state):
     try:
         return describe_px4_custom_mode(int(mode)).upper()
     except (TypeError, ValueError):
-        return str(mode).upper()
+        return canonical_px4_mode_name(mode)
 
 
 def check_airborne(state, hw_id, flight_id, params):
@@ -136,3 +137,77 @@ def require_control(state, hw_id, guard, *, command_id=None, modes=None):
         <= guard.radius_m
     ):
         raise ValueError(f"H{hw_id} · aircraft moved outside its reviewed hold")
+
+
+def admit_return_guard(state, hw_id, guard, *, records=()):
+    """Bind follower Land to its current native controller, not an earlier station mode.
+
+    This returns a local execution guard. The received command and its
+    idempotency hash stay unchanged. A leader or legacy step retains its
+    original mode check.
+    """
+    if guard.formation_phase != "land":
+        require_control(state, hw_id, guard)
+        return guard
+    # The station stamps OFFBOARD for follower Land. Leader Land follows the
+    # completed home move in Hold, or its reviewed Position/Hold at home.
+    if guard.expected_mode != "OFFBOARD":
+        if str(state.get("follow_mode")) != "0":
+            raise ValueError(f"H{hw_id} · leader role changed")
+        require_control(state, hw_id, guard)
+        return guard
+    from src.swarm_runtime_state import owned_swarm_follower_mode
+
+    if mode_name(state) not in {"OFFBOARD", "HOLD"}:
+        raise ValueError(f"H{hw_id} · flight control changed")
+    modes = [mode for record in records if (mode := owned_swarm_follower_mode(
+        record, command_id=guard.expected_control_command_id,
+        hw_id=hw_id, follow=state.get("follow_mode"))) is not None]
+    if len(modes) != 1:
+        raise ValueError(f"H{hw_id} · current follower control unconfirmed")
+    admitted = guard.model_copy(update={"expected_mode": modes[0]})
+    # The private controller observation can be newer than the parent's 1 Hz
+    # heartbeat during a normal internal Hold/rejoin transition. Foreign modes
+    # were rejected above; identity, flight, owner and expiry still apply.
+    require_control({**state, "flight_mode": modes[0]}, hw_id, admitted)
+    return admitted
+
+
+async def settle_follower_land_guard(guard, hw_id, read_state, read_records):
+    """Allow an in-progress native mode transition before taking the command lock.
+
+    Admission still rechecks the live owner inside the normal transaction.
+    No permission is retained from this bounded, read-only wait.
+    """
+    if guard.formation_phase != "land" or guard.expected_mode != "OFFBOARD":
+        return
+    from smart_swarm_src.control_authority import MODE_OBSERVATION_TIMEOUT_SEC
+
+    remaining = max(0., guard.expires_at_ms / 1000 - time.time())
+    deadline = time.monotonic() + min(MODE_OBSERVATION_TIMEOUT_SEC, remaining)
+    while True:
+        state = read_state()
+        if mode_name(state) not in {"OFFBOARD", "HOLD"}:
+            return
+        try:
+            # Validate stable identity/expiry without assuming the station's
+            # mode is still current during the follower's own transition.
+            require_control({**state, "flight_mode": guard.expected_mode}, hw_id, guard)
+        except (ValueError, KeyError, TypeError):
+            return
+        records = read_records()
+        if not any(getattr(record, "command_id", None) == guard.expected_control_command_id
+                   and getattr(record, "superseded", True) is False
+                   and getattr(getattr(record, "process", None), "returncode", 0) is None
+                   and getattr(record, "swarm_reentry_context", None) is not None
+                   and getattr(record, "control_release", None) is None for record in records):
+            return
+        try:
+            admit_return_guard(state, hw_id, guard, records=records)
+            return
+        except (ValueError, KeyError, TypeError):
+            pass
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        await asyncio.sleep(min(.05, remaining))
