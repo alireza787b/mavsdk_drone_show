@@ -175,3 +175,17 @@ cmp '{users}' '{tmp_path}/before-rerun.json'
     service = AuthService(AuthSettings.from_env())
     assert service.store.authenticate_user('admin', 'fixture-tty-password')
     assert service.store.authenticate_user('admin', 'do-not-reset-existing-account') is None
+
+
+def test_missing_required_gcs_imports_cannot_pass_verification(tmp_path):
+    binary = tmp_path / 'bin/python'
+    binary.parent.mkdir()
+    binary.write_text('#!/bin/bash\nif [[ "$1" == --version ]]; then echo "Python 3.13.1"; else exit 1; fi\n')
+    binary.chmod(0o755)
+    result = shell(f"""
+get_venv_path() {{ echo '{tmp_path}'; }}
+verify_python_env
+""")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'Missing:' in result.stdout
+    assert 'Python environment verified' not in result.stdout

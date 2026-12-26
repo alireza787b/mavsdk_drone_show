@@ -129,4 +129,3 @@ same aircraft UUID/slot in Enrollment rather than adding a duplicate. Announceme
 does not prove a working FC stream. For a site with an overlay, provision a destination
 the companion can reach from that overlay. Check enrollment and heartbeat
 separately when validating a new installation. [CLI settings](mds-init-cli-reference.md)
-

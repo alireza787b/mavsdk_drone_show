@@ -138,7 +138,9 @@ verify_python_env() {
     if [[ ${#missing_packages[@]} -eq 0 ]]; then
         echo -e "    Packages: ${GREEN}All critical packages installed${NC}"
     else
-        echo -e "    Packages: ${YELLOW}Missing: ${missing_packages[*]}${NC}"
+        echo -e "    Packages: ${RED}Missing: ${missing_packages[*]}${NC}"
+        log_error "Required GCS Python dependencies are missing or broken. Rerun dependency setup before starting GCS."
+        return 1
     fi
 
     log_success "Python environment verified"

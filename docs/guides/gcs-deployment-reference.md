@@ -268,4 +268,3 @@ When using the constrained GCS self-update path:
     `pyproject.toml`
 - GCS Runtime will refuse those blocked updates and tell the operator to use
   the manual update workflow instead
-
