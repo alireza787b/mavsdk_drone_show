@@ -54,6 +54,7 @@ test('Current heights require native capability and use estimated shared Up, not
   const captured = { ...snapshot, current_heights_available: true, observations: Object.fromEntries(
     Object.entries(snapshot.observations).map(([id, observation]) => [id, { ...observation, current_up_m: Number(id) * .5 }])) };
   const result = deriveSwarmCaptureDraft(assignments, captured, { leaderId: '3', frame: 'body', heightMode: 'current' });
+  expect(result.assignments[2]).toMatchObject({ follow: '0', frame: 'body' });
   expect(result.assignments[0].offset_z).toBe(-.5);
   expect(result.assignments[1].offset_z).toBe(-.5);
   expect(result.assignments[3]).toEqual(assignments[3]);
@@ -90,6 +91,20 @@ test('partial capture freezes To and reads only upstream references without wide
   expect(result.assignments[3]).toEqual(source[3]);
   expect(result.assignments[1]).toMatchObject({ follow: '1', offset_y: 2, offset_z: 0, custom: { zero: 0, enabled: false } });
   expect(() => deriveSwarmCaptureDraft(source, captured, { leaderId: '3', frame: 'ned', heightMode: 'keep' })).toThrow(/unselected/);
+});
+
+test('ground pair capture retains the existing leader frame and omitted siblings', () => {
+  const members = assignments.map((row, i) => i ? { ...row, frame: 'body', follow: '1' } : row);
+  const scope = createSwarmCaptureRequest({ clusters: [{ id: '1', drones: members }] },
+    members, 'r', '1', ['1', '2']).clusters[0];
+  const captured = { captured_hw_ids: scope.targetHwIds,
+    observations: { 1: snapshot.observations[1], 2: snapshot.observations[2] } };
+  const draft = deriveSwarmCaptureDraft(members, captured, {
+    leaderId: '1', frame: scope.frame, heightMode: 'level',
+  });
+  expect(draft.assignments[0]).toEqual(members[0]);
+  expect(draft.assignments[1]).toMatchObject({ frame: 'body', offset_z: 0 });
+  expect(draft.assignments.slice(2)).toEqual(members.slice(2));
 });
 
 test('an explicit empty To never becomes a whole-formation capture', () => {

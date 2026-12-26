@@ -6,7 +6,7 @@ import math
 import time
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pyproj import Geod
 
 from src.px4_flight_modes import describe_px4_custom_mode
@@ -16,17 +16,28 @@ _WGS84 = Geod(ellps="WGS84")
 
 class ReturnGuard(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    flight_id: str = Field(min_length=1)
+    flight_id: str | None = Field(default=None, min_length=1)
     expected_control_command_id: str = Field(min_length=1)
     expected_mode: Literal["HOLD", "POSITION", "OFFBOARD"]
     expires_at_ms: int = Field(gt=0)
-    latitude: float = Field(ge=-90, le=90)
-    longitude: float = Field(ge=-180, le=180)
-    radius_m: float = Field(gt=0)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    radius_m: float | None = Field(default=None, gt=0)
     launch_north_m: float = 0.0
     launch_east_m: float = 0.0
     fallback: bool = False
     initial_hold: bool = False
+    formation_phase: Literal["leader_home", "land"] | None = None
+
+    @model_validator(mode="after")
+    def require_phase_evidence(self):
+        if self.formation_phase and (self.initial_hold or self.fallback):
+            raise ValueError("Formation steps cannot also be hold or fallback steps")
+        if self.formation_phase != "land" and any(
+            value is None for value in (self.flight_id, self.latitude, self.longitude, self.radius_m)
+        ):
+            raise ValueError("Return motion requires a launch reference and reviewed position")
+        return self
 
 
 def horizontal_offset(latitude, longitude, origin_lat, origin_lon):
@@ -90,13 +101,26 @@ def require_control(state, hw_id, guard, *, command_id=None, modes=None):
     """Check predecessor at admission and the installed command just before actuation."""
     from src.params import Params
 
-    check_airborne(state, hw_id, guard.flight_id, Params)
+    if guard.formation_phase == "land":
+        # Automatic landing yields to a newer pilot/command without requiring
+        # GNSS, follower position or a cached station readiness verdict.
+        if str(state.get("hw_id")) != hw_id or (guard.flight_id and
+                (state.get("launch_reference") or {}).get("flight_id") != guard.flight_id):
+            raise ValueError(f"H{hw_id} · aircraft or flight changed")
+    else:
+        check_airborne(state, hw_id, guard.flight_id, Params)
     if time.time() * 1000 > guard.expires_at_ms:
         raise ValueError("Swarm Return step expired")
     if state.get("last_control_command_id") != (command_id or guard.expected_control_command_id) or mode_name(
         state
     ) not in (modes or {guard.expected_mode}):
         raise ValueError(f"H{hw_id} · flight control changed")
+    if guard.formation_phase == "land":
+        return
+    if guard.formation_phase == "leader_home":
+        if str(state.get("follow_mode")) != "0":
+            raise ValueError(f"H{hw_id} · leader role changed")
+        return
     if guard.fallback:
         if guard.expected_mode not in {"HOLD", "OFFBOARD"}:
             raise ValueError(f"H{hw_id} · native control is not available for fallback")

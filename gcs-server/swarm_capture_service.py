@@ -299,11 +299,14 @@ def captured_assignments(draft, observations, cluster_hw_ids, leader_hw_id, fram
     ids = set(cluster_hw_ids)
     selected = [m for m in candidate if str(m['hw_id']) in ids]
     capture_scope(draft, cluster_hw_ids, leader_hw_id)
-    if any(str(m['hw_id']) == leader_hw_id and str(m['follow']) != '0' for m in selected):
+    reroot = any(str(m['hw_id']) == leader_hw_id and str(m['follow']) != '0' for m in selected)
+    if reroot:
         reroot_members(selected, leader_hw_id)
     for member in selected:
         hw, parent = str(member['hw_id']), str(member['follow'])
-        member['frame'] = frame
+        # Changing an existing root's unused frame would invalidate every sibling at Apply.
+        if parent != '0' or reroot:
+            member['frame'] = frame
         if parent == '0':
             member.update(offset_x=0.0, offset_y=0.0, offset_z=0.0)
             continue

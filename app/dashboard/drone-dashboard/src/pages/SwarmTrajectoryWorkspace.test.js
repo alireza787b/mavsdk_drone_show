@@ -122,3 +122,27 @@ test('a definite package rejection releases the unsent Start journal for a new r
   expect(screen.getByRole('button', { name: 'Start mission' })).toBeEnabled();
   expect(sendDroneCommand).toHaveBeenCalledTimes(1);
 });
+
+test.each(['Hold', 'Immediate Return'])('idle %s follows the chosen cluster despite an unrelated armed aircraft', async action => {
+  workspace.status.clusters.push({ leader_id: 3, follower_ids: [5] });
+  operation.operation_target_ids = ['1', '2'];
+  operation.fleet.push({ hw_id: '4', armed: true });
+  mount();
+  fireEvent.change(screen.getByLabelText('Mission cluster'), { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: action }));
+  const review = within(screen.getByRole('dialog'));
+  expect(review.getByText('H3 · H5')).toBeInTheDocument();
+  fireEvent.click(review.getByRole('button', { name: action }));
+  await waitFor(() => expect(sendDroneCommand).toHaveBeenCalledTimes(1));
+  expect(sendDroneCommand.mock.calls[0][0].target_drone_ids).toEqual(['3', '5']);
+});
+
+test('active recovery keeps the mission recipients despite missing observations', async () => {
+  operation.state = 'active';
+  operation.operation_target_ids = ['3', '5'];
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Hold' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hold' }));
+  await waitFor(() => expect(sendDroneCommand).toHaveBeenCalledTimes(1));
+  expect(sendDroneCommand.mock.calls[0][0].target_drone_ids).toEqual(['3', '5']);
+});

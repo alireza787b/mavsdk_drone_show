@@ -16,14 +16,4 @@ def resolve_swarm_return_settings(overrides, registry=None, *, fallback=False, w
             values[key] = coerce_value(entry, entry.default, canonical_choices=True)
             if warn:
                 warn(f"Invalid inherited GCS setting {key}; using the release default")
-    radius = "MDS_SWARM_RETURN_PAD_RADIUS_M"
-    clearance = "MDS_SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M"
-    if radius in values and clearance in values and 2 * float(values[radius]) >= float(values[clearance]):
-        message = "Swarm Return landing tolerance must be less than half its horizontal clearance"
-        if not fallback:
-            raise EnvRegistryError(message)
-        for key in (radius, clearance):
-            values[key] = coerce_value(entries[key], entries[key].default, canonical_choices=True)
-        if warn:
-            warn(message + "; using release defaults for this group")
     return values

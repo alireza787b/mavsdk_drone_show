@@ -263,7 +263,10 @@ async def verify_return_step(step, *, releasing=False):
 
 def _launch_snapshot(state, step):
     ref = check_airborne(state, step["hw_id"], step["guard"]["flight_id"], Params)
-    if state.get("last_control_command_id") != step["command_id"] or state.get("smart_swarm_active") is not False:
+    preserves_leader = (step["guard"].get("formation_phase") == "leader_home"
+                        and str(state.get("follow_mode")) == "0")
+    if (state.get("last_control_command_id") != step["command_id"]
+            or (not preserves_leader and state.get("smart_swarm_active") is not False)):
         raise ValueError("Swarm Return command superseded")
     for field in ("local_position_timestamp_ms", "attitude_timestamp_ms"):
         if not 0 <= time.time()*1000 - (state.get(field) or 0) <= Params.SMART_SWARM_SOURCE_MAX_AGE_SEC*1000:
