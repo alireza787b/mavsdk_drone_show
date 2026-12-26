@@ -247,9 +247,11 @@ The project ZIP carries the camera request and any HTTPS port override.
 The station creates and maintains its read-only credential after approval.
 When moving a project to another station, approve that station on PixEagle.
 
-Use **Reconnect** when the saved approval needs a fresh credential. Use
-**Disconnect** to end station access. If the companion is offline, MDS blocks
-access immediately and sends the removal when it can reach the same companion.
+Use **Reconnect** when the saved approval needs a fresh credential. If PixEagle
+needs a new approval, **Reconnect** requests a fresh code. Compare the code on
+both dashboards and approve it on PixEagle. Use **Disconnect** to end station
+access. If the companion is offline, MDS blocks access immediately and sends the
+removal when it can reach the same companion.
 
 ### Connectivity
 

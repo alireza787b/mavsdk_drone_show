@@ -349,6 +349,10 @@ class CameraStationStore:
             expected = proposal["expected_revision"]
             if result["operation_id"] != proposal["operation_id"]:
                 raise CameraReviewChanged("The camera operation receipt changed")
+            if operation == "stage" and proposal["kind"] == "rotate" and result["state"] == "approval_required":
+                # The enrolled companion confirmed that the previous grant is gone.
+                records[scope.key] = {"scope": scope.authority(), "state": "reapprove"}
+                return None
             if result["state"] in {"expired", "declined"} or (row["state"] == "readback" and result["state"] == "unknown"):
                 row.update(state="renew" if row.get("secret") else result["state"],
                            revision=result["revision"], work=None)

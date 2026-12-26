@@ -6,7 +6,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import usePollingResource from '../../hooks/usePollingResource';
 import { fetchGcsResource, postGcsResource } from '../../services/gcsApiService';
 
-const unfinished = new Set(['describe', 'stage', 'approve', 'verify', 'confirm', 'disconnect']);
+const unfinished = new Set(['describe', 'stage', 'approve', 'verify', 'confirm', 'readback', 'disconnect']);
 const messages = {
   off: 'Camera off. Connect this station for viewing only.',
   describe: 'Checking the camera on this aircraft…',
@@ -14,11 +14,13 @@ const messages = {
   approve: 'Approve only if this code matches in PixEagle.',
   verify: 'Verifying camera access…',
   confirm: 'Confirming camera access…',
+  readback: 'Checking whether PixEagle restored camera access…',
   connected: 'Camera connected · View only',
   disconnect: 'Waiting for PixEagle to confirm disconnection…',
   expired: 'Request expired. Connect again for a new code.',
   declined: 'PixEagle declined this request.',
   renew: 'Reconnect to renew camera access.',
+  reapprove: 'PixEagle needs a new approval. Select Reconnect for a fresh code.',
   review_device: 'The device changed. Disconnect the previous camera before connecting again.',
   review_port: 'The HTTPS port does not match PixEagle. Check it or clear it for automatic setup.',
   unavailable: 'Camera status unavailable. Check the station and aircraft connection.',
@@ -65,7 +67,7 @@ function CameraDialog({ hwId, runtimeMode, onClose }) {
   useEffect(() => () => request.current?.abort(), []);
 
   const canConnect = !offline && ['off', 'expired', 'declined', 'review_port'].includes(state);
-  const canRenew = !offline && (state === 'renew' || state === 'connected');
+  const canRenew = !offline && ['renew', 'connected', 'reapprove'].includes(state);
   const canRemove = status && !['disconnect', 'unavailable'].includes(state)
     && (status.preference?.enabled || state !== 'off');
   const message = offline && !['disconnect', 'review_device'].includes(state)

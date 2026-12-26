@@ -64,7 +64,8 @@ def test_only_interactive_admin_can_connect_and_only_matching_receiver_gets_work
     assert work.json()["request"] == {"version": 1, "operation": "describe"}
 
 
-def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, monkeypatch, tmp_path):
+@pytest.mark.parametrize("approval_lost", [False, True])
+def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, monkeypatch, tmp_path, approval_lost):
     client = _client(api, monkeypatch, tmp_path)
     browser = _login(client)
     machine = headers(api.drone)
@@ -130,6 +131,34 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
     assert status["state"] == "connected"
     assert contexts == ["camera.test:8443"]
     assert "pixcam_" not in str(status)
+
+    if approval_lost:
+        repair = {"action": "reconnect", "https_port": 8443, "expected_revision": status["preference_revision"],
+                  "review": status["review"]}
+        assert client.post(CAMERA, headers=browser, json=repair).json()["state"] == "stage"
+        rotation = next_work()
+        operation = rotation["request"]["proposal"]["operation_id"]
+        respond(rotation, {"operation_id": operation, "state": "approval_required", "revision": 0})
+        needs_approval = client.get(CAMERA).json()
+        assert needs_approval["state"] == "reapprove"
+        assert needs_approval["preference"] == status["preference"]
+        assert "camera_origin" not in needs_approval
+        assert "pixcam_" not in (tmp_path / "pixeagle-pairings.json").read_text()
+        assert client.get(CAMERA_RECEIVER_ROUTE, params=api.query, headers=machine).status_code == 204
+        assert client.post(CAMERA, headers=browser, json=repair).status_code == 409
+        repair["review"] = needs_approval["review"]
+        assert client.post(CAMERA, headers=browser, json=repair).json()["state"] == "describe"
+        respond(next_work(), {"instance_id": instance, "camera_origin": "https://camera.test:8443", "revision": 0})
+        fresh = next_work()
+        fresh_proposal = fresh["request"]["proposal"]
+        assert fresh_proposal["kind"] == "connect"
+        assert fresh_proposal["binding"]["pairing_id"] != proposal["binding"]["pairing_id"]
+        consent = {"operation_id": fresh_proposal["operation_id"], "state": "pending", "revision": 0}
+        respond(fresh, consent)
+        assert client.get(CAMERA).json()["state"] == "approve"
+        respond(next_work(), {**consent, "state": "approved", "revision": 1})
+        status = client.get(CAMERA).json()
+        assert status["state"] == "connected"
 
     assert client.post("/api/v1/auth/logout",
                        headers={"X-MDS-CSRF-Token": browser["X-MDS-CSRF-Token"]}).status_code == 403

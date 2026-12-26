@@ -331,13 +331,14 @@ def create_pixeagle_router(deps):
                 store.disconnect(scope, review=data.review)
             elif not _available(deps, hw_id):
                 raise HTTPException(409, "The camera companion is unavailable.", headers=_NO_STORE)
-            elif (current_state in {"describe", "stage", "approve", "verify", "confirm", "connected", "renew"}
+            elif (current_state in {"describe", "stage", "approve", "verify", "confirm", "readback", "connected", "renew",
+                                    "reapprove"}
                     and (current_preference or {}).get("https_port") != data.https_port):
                 raise HTTPException(409, "Disconnect the camera before changing its HTTPS port.", headers=_NO_STORE)
             _save_preference(service, scope, data, context["username"])
-            if data.action == "connect":
+            if data.action == "connect" or (data.action == "reconnect" and current_state == "reapprove"):
                 store.begin(scope, https_port=data.https_port, review=data.review)
-            if data.action == "reconnect":
+            elif data.action == "reconnect":
                 store.rotate(scope, review=data.review)
             revision, _, preference = _preferences(service, scope)
             return {**store.inspect(scope), "available": _available(deps, hw_id),

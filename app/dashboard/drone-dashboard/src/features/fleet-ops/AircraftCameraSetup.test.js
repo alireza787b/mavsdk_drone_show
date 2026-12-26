@@ -144,6 +144,20 @@ test('renewal preserves the port and review revision, then stops checking when c
   expect(axios.get).toHaveBeenCalledTimes(2);
 });
 
+test('a lost approval gives Reconnect one action to request a fresh code', async () => {
+  const reapprove = { ...connected, review: 'c'.repeat(64), state: 'reapprove' };
+  axios.get.mockResolvedValueOnce({ data: reapprove }).mockResolvedValueOnce({ data: approval });
+  axios.post.mockResolvedValueOnce({ data: { ...reapprove, state: 'describe' } });
+  inspect();
+  click('Camera');
+  await screen.findByText(/needs a new approval/);
+  expect(axios.post).not.toHaveBeenCalled();
+  click('Reconnect');
+  expect(await screen.findByText('A592B4')).toBeVisible();
+  expect(axios.post).toHaveBeenCalledWith(route,
+    { action: 'reconnect', review: reapprove.review, expected_revision: 3, https_port: 8443 }, expect.anything());
+});
+
 test('confirms removal, then reads through a conflict without replaying the change', async () => {
   axios.get.mockResolvedValueOnce({ data: connected }).mockResolvedValueOnce({ data: off });
   axios.post.mockRejectedValueOnce({ response: { status: 409 } });
