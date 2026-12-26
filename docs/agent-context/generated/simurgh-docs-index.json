@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1021,
+  "chunk_count": 1022,
   "chunks": [
     {
       "audience": "developer",
@@ -2661,9 +2661,29 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
+      "content_hash": "e3b8f9d9cc13213b4bf54bfc6553ace76b5101001bf699490636656780a89331",
+      "heading": "A companion with PixEagle installed",
+      "id": "mds.init_setup:008-01-a-companion-with-pixeagle-installed",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/mds-init-setup.md",
+      "resource_id": "mds.init_setup",
+      "route_hint": "/fleet-enrollment",
+      "summary": "Setup workflow for MDS nodes and companion computers.",
+      "tags": [
+        "setup",
+        "companion",
+        "bootstrap"
+      ],
+      "text": "## A companion with PixEagle installed\n\nIf the installer reports **pending PixEagle camera-only setup**, the normal\ncandidate announcement can still complete. Check the aircraft identity on the\nstation. Router, firewall, and service activation wait while the existing\nPixEagle installation holds aircraft access.\n\n![Enrollment shows a simulated aircraft awaiting PixEagle camera setup](../assets/fleet-ops/enrollment-camera-pending.png)\n\nOn the grounded companion, stop the PixEagle runtime and choose camera-only\noperation in PixEagle setup. Then rerun the MDS installer with `--resume`.\nDeferred routing and service choices carry forward. If setup asks for the\nrouter repository option again, use the same protected Git configuration.\nThe station receives a fresh announcement after activation. Review the\ninstalled services and FC telemetry before using the companion.\n\nPixEagle camera-only setup uses the existing camera and browser services. It\nrequires no additional MAVLink route from MDS.",
+      "title": "MDS init setup"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "81a285efd5b487df54995a660341260d8ff0052ddd87b2db130fce3bdab8e9ac",
       "heading": "Maintenance of a converted companion",
-      "id": "mds.init_setup:008-01-maintenance-of-a-converted-companion",
+      "id": "mds.init_setup:009-01-maintenance-of-a-converted-companion",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -2683,7 +2703,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "21c6b0697ad0403e7385642fa1f8cc5a6da2ae4121c67156fc59aed66de9fde2",
       "heading": "Recover a managed configuration",
-      "id": "mds.init_setup:009-01-recover-a-managed-configuration",
+      "id": "mds.init_setup:010-01-recover-a-managed-configuration",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -2703,7 +2723,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "3136f1bbd0076a55be8825d7e5451c9329554659e88cb57969f7c6a18f0f2131",
       "heading": "Station address during provisioning",
-      "id": "mds.init_setup:010-01-station-address-during-provisioning",
+      "id": "mds.init_setup:011-01-station-address-during-provisioning",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -2723,7 +2743,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "content_hash": "75ccd3f3cefecba146abd8eb20a8a973781512c36e165efc66ea01af253dbc99",
       "heading": "References",
-      "id": "mds.init_setup:011-01-references",
+      "id": "mds.init_setup:012-01-references",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -20088,8 +20108,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "chunk_count": 11,
-      "content_hash": "f194ba950d364c51e83986f3949b0f7c97f9ab4532ee9e2de517f3f51f72634a",
+      "chunk_count": 12,
+      "content_hash": "d5fb70b26217fa943729ace543d6a423390afd1f5de23e269b14873361c4d38c",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",

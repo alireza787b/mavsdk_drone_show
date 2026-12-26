@@ -316,7 +316,28 @@ main() {
     load_runtime_env
 
     case "${command}" in
-        apply) apply_runtime ;;
+        apply)
+            local guard="${BASH_SOURCE[0]%/*}/mds_init_lib/companion_install_guard.py"
+            local acquired lock_output
+            coproc RUNTIME_SETUP_LOCK { exec python3 "$guard" --hold-setup; }
+            local lock_pid="${RUNTIME_SETUP_LOCK_PID:-0}"
+            lock_output="${RUNTIME_SETUP_LOCK[0]:-}"
+            if [[ -z "$lock_output" ]] || ! read -r -t 10 acquired <&"$lock_output" || [[ "$acquired" != "locked" ]]; then
+                log ERROR "Companion setup is busy. Retry MAVLink reconciliation after it finishes."
+                return 1
+            fi
+            local owner
+            owner="$(python3 "$guard" --status)" || return 1
+            if [[ "$owner" == "pending_pixeagle" ]]; then
+                log ERROR "MAVLink reconciliation is pending PixEagle camera-only setup."
+                return 1
+            fi
+            if ! python3 "$guard" --held-by "$lock_pid"; then
+                log ERROR "Lost the companion setup lock before MAVLink reconciliation."
+                return 1
+            fi
+            apply_runtime
+            ;;
         status) show_status ;;
         *) log ERROR "Unknown command: ${command}"; usage; exit 1 ;;
     esac

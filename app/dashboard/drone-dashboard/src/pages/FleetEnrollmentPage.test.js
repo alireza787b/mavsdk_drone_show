@@ -161,6 +161,16 @@ describe('FleetEnrollmentPage', () => {
     else expect(payload).not.toHaveProperty('callsign');
   });
 
+  test('shows a pending PixEagle setup without blocking enrollment', () => {
+    const candidate = { ...interfaceCandidate, endpoint_report: undefined, endpoint_observation_supported: false,
+      primary_control_ip: '192.0.2.101', bootstrap_status: 'pending_pixeagle' };
+    mockFetch({ candidates: [candidate], config: [] });
+    renderPage();
+    fireEvent.click(screen.getByText('Identification & network'));
+    expect(screen.getByText('Awaiting PixEagle camera setup')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Enroll aircraft' })).toBeEnabled();
+  });
+
   test.each([
     ['0', '0', '1', [], 1],
     ['0', '8', '1', [], 8],

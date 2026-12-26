@@ -34,6 +34,7 @@ IFS=$'\n\t'
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB_DIR="${SCRIPT_DIR}/mds_init_lib"
+COMPANION_INSTALL_GUARD="${LIB_DIR}/companion_install_guard.py"
 
 # =============================================================================
 # SOURCE LIBRARIES
@@ -638,9 +639,95 @@ declare -a PHASES=(
 
 MDS_TOTAL_PHASES="${#PHASES[@]}"
 
+declare -a COMPANION_SETUP_OPTIONS=(
+    SKIP_SERVICES SKIP_FIREWALL MAVLINK_AUTO MAVLINK_SKIP MAVLINK_UART MAVLINK_BAUD MAVLINK_ENDPOINTS
+    MAVLINK_PUSH_ENDPOINT MAVLINK_INPUT_TYPE MAVLINK_INPUT_PORT MAVLINK_MANAGEMENT_MODE
+    MAVLINK_ANYWHERE_REPO_URL MAVLINK_ANYWHERE_REF MAVLINK_ANYWHERE_INSTALL_DIR MAVLINK_ANYWHERE_DIR
+    MAVLINK_ANYWHERE_DASHBOARD_LISTEN MAVLINK_ANYWHERE_SKIP_DASHBOARD MAVLINK_ANYWHERE_REPO_URL_EXPLICIT
+    MAVLINK_ANYWHERE_REF_EXPLICIT MAVLINK_MANAGEMENT_SELECTION_EXPLICIT
+)
+
+apply_companion_setup_request() {
+    local old_activation key arg fields
+    local -A overrides=()
+    old_activation=$(state_get_value companion_activation "")
+    if [[ "$RESUME" == true && "$old_activation" == "pending_pixeagle" ]]; then
+        for arg in "${COMPANION_SETUP_ARGS[@]}"; do
+            case "${arg%%=*}" in
+                --mavlink-auto|--mavlink-skip) fields="MAVLINK_AUTO MAVLINK_SKIP" ;;
+                --mavlink-uart) fields=MAVLINK_UART ;;
+                --mavlink-baud) fields=MAVLINK_BAUD ;;
+                --mavlink-endpoints) fields=MAVLINK_ENDPOINTS ;;
+                --mavlink-push-endpoint) fields=MAVLINK_PUSH_ENDPOINT ;;
+                --mavlink-input) fields=MAVLINK_INPUT_TYPE ;;
+                --mavlink-input-port) fields=MAVLINK_INPUT_PORT ;;
+                --mavlink-repo-url) fields="MAVLINK_ANYWHERE_REPO_URL MAVLINK_ANYWHERE_REPO_URL_EXPLICIT MAVLINK_MANAGEMENT_MODE MAVLINK_MANAGEMENT_SELECTION_EXPLICIT" ;;
+                --mavlink-ref) fields="MAVLINK_ANYWHERE_REF MAVLINK_ANYWHERE_REF_EXPLICIT MAVLINK_MANAGEMENT_MODE MAVLINK_MANAGEMENT_SELECTION_EXPLICIT" ;;
+                --mavlink-install-dir) fields="MAVLINK_ANYWHERE_DIR MAVLINK_ANYWHERE_INSTALL_DIR MAVLINK_MANAGEMENT_MODE MAVLINK_MANAGEMENT_SELECTION_EXPLICIT" ;;
+                --mavlink-dashboard) fields="MAVLINK_ANYWHERE_DASHBOARD_LISTEN MAVLINK_MANAGEMENT_MODE MAVLINK_MANAGEMENT_SELECTION_EXPLICIT" ;;
+                --skip-mavlink-dashboard) fields="MAVLINK_ANYWHERE_SKIP_DASHBOARD MAVLINK_MANAGEMENT_MODE MAVLINK_MANAGEMENT_SELECTION_EXPLICIT" ;;
+                --skip-services) fields=SKIP_SERVICES ;;
+                --skip-firewall) fields=SKIP_FIREWALL ;;
+                *) continue ;;
+            esac
+            local -a changed
+            IFS=' ' read -r -a changed <<< "$fields"
+            for key in "${changed[@]}"; do overrides["$key"]=true; done
+        done
+        if [[ "$(state_get_value companion_repo_url_reentry false)" == true &&
+              -z "${overrides[MAVLINK_ANYWHERE_REPO_URL]:-}" ]]; then
+            log_error "Repeat the explicit router repository option to resume the deferred setup."
+            return 1
+        fi
+        for key in "${COMPANION_SETUP_OPTIONS[@]}"; do
+            [[ -z "${overrides[$key]:-}" ]] || continue
+            printf -v "$key" '%s' "$(state_get_value "companion_setup_$key" "${!key}")"
+        done
+    fi
+    if [[ "$RESUME" == true && "$old_activation" != "$COMPANION_ACTIVATION" ]] &&
+        [[ "$old_activation" == "pending_pixeagle" || "$COMPANION_ACTIVATION" == "pending_pixeagle" ]]; then
+        state_set_phase candidate_announce pending
+    fi
+    if is_dry_run; then
+        return 0
+    fi
+    if [[ "$COMPANION_ACTIVATION" == "pending_pixeagle" || "$old_activation" == "pending_pixeagle" ]]; then
+        local repo_url_reentry=false
+        case "$MAVLINK_ANYWHERE_REPO_URL" in *://*@*|*\?*|*\#*) repo_url_reentry=true ;; esac
+        for key in "${COMPANION_SETUP_OPTIONS[@]}"; do
+            if [[ "$key" == "MAVLINK_ANYWHERE_REPO_URL" && "$repo_url_reentry" == true ]]; then
+                state_set_value "companion_setup_$key" ""
+                continue
+            fi
+            state_set_value "companion_setup_$key" "${!key}"
+        done
+        state_set_value companion_repo_url_reentry "$repo_url_reentry"
+        state_set_value companion_activation pending_pixeagle
+    fi
+}
+
 # Run a specific phase
 run_phase() {
     local phase="$1"
+
+    case "$phase" in
+        mavlink_setup|firewall|services)
+            if ! python3 "$COMPANION_INSTALL_GUARD" --held-by "$COMPANION_LOCK_PID"; then
+                log_error "Lost the companion setup lock before ${phase}"
+                return 1
+            fi
+            ;;
+    esac
+
+    if [[ "${COMPANION_ACTIVATION:-standalone}" == "pending_pixeagle" ]]; then
+        case "$phase" in
+            mavlink_setup|firewall|services)
+                log_info "Deferring ${phase} until PixEagle camera-only setup is confirmed"
+                state_set_phase "$phase" "deferred"
+                return 0
+                ;;
+        esac
+    fi
 
     if [[ "$phase" == mavlink_setup || "$phase" == identity ]]; then
         prepare_hostname_request || return 1
@@ -728,10 +815,27 @@ run_phase() {
 }
 
 # Run all phases
+acquire_companion_setup_lock() {
+    coproc COMPANION_SETUP_LOCK { exec python3 "$COMPANION_INSTALL_GUARD" --hold-setup; }
+    COMPANION_LOCK_PID="${COMPANION_SETUP_LOCK_PID:-0}"
+    local acquired lock_output="${COMPANION_SETUP_LOCK[0]:-}"
+    if [[ -z "$lock_output" ]] || ! read -r -t 10 acquired <&"$lock_output" || [[ "$acquired" != "locked" ]]; then
+        log_error "Companion setup is busy. Resume after the other setup operation finishes."
+        return 1
+    fi
+}
+
 run_all_phases() {
     local failed=0
+    run_phase prereqs || return 1
+    COMPANION_ACTIVATION="$(python3 "$COMPANION_INSTALL_GUARD" --status)" || return 1
+    apply_companion_setup_request || return 1
+    if [[ "$COMPANION_ACTIVATION" == "pending_pixeagle" ]]; then
+        log_warn "Review local PixEagle aircraft access. Complete camera-only setup and rerun MDS setup with --resume."
+    fi
 
     for phase in "${PHASES[@]}"; do
+        [[ "$phase" != prereqs ]] || continue
         if ! run_phase "$phase"; then
             log_error "Phase failed: $phase"
 
@@ -763,6 +867,7 @@ run_all_phases() {
 main() {
     _MDS_COMPLETED=false
     # Parse command line arguments
+    COMPANION_SETUP_ARGS=("$@")
     parse_args "$@"
     enable_non_interactive_without_tty
 
@@ -779,8 +884,13 @@ main() {
         exit 1
     fi
 
+    acquire_companion_setup_lock || exit 1
+
     # Initialize state
-    state_init
+    if ! is_dry_run; then
+        state_init
+    fi
+    COMPANION_ACTIVATION=standalone
     # A previous successful install cannot certify a recovery still in progress.
     if ! is_dry_run; then
         state_set_phase "completed" "in_progress"
@@ -817,7 +927,6 @@ main() {
     # Log start
     log_info "MDS initialization started"
     log_info "Script version: ${MDS_VERSION}"
-    log_info "Arguments: $*"
 
     # Give the OS time service a head start before HTTPS and service startup.
     if [[ "$SKIP_NTP" != true ]] && ! is_dry_run; then
@@ -836,16 +945,25 @@ main() {
     if [[ $exit_code -ne 0 ]] && ! is_dry_run; then
         state_set_phase "completed" "failed"
     fi
-    if [[ $exit_code -eq 0 ]]; then
+    if [[ $exit_code -eq 0 && "$COMPANION_ACTIVATION" == "pending_pixeagle" ]]; then
+        write_node_identity_manifest "${DRONE_ID:-$(state_get_value hw_id "")}" "pending_pixeagle" || true
+    elif [[ $exit_code -eq 0 ]]; then
         write_node_identity_manifest "${DRONE_ID:-$(state_get_value hw_id "")}" "completed" || true
     else
         write_node_identity_manifest "${DRONE_ID:-$(state_get_value hw_id "")}" "completed_with_errors" || true
     fi
     write_bootstrap_report "$exit_code" || true
 
-    if [[ $exit_code -eq 0 ]]; then
+    if [[ $exit_code -eq 0 && "$COMPANION_ACTIVATION" == "pending_pixeagle" ]]; then
+        _MDS_COMPLETED=true
+        state_set_phase "completed" "deferred"
+        log_info "Companion setup saved. Service activation is pending PixEagle camera-only setup."
+    elif [[ $exit_code -eq 0 ]]; then
         _MDS_COMPLETED=true
         state_set_phase "completed" "completed"
+        if ! is_dry_run && [[ "$(state_get_value companion_activation "")" == "pending_pixeagle" ]]; then
+            state_set_value companion_activation "$COMPANION_ACTIVATION"
+        fi
         log_success "MDS initialization completed successfully!"
         set_led_state "STARTUP_COMPLETE"
     else
