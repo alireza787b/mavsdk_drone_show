@@ -254,10 +254,12 @@ async def test_return_preserves_active_pair_in_larger_saved_cluster(tmp_path, mo
 
 
 @pytest.mark.asyncio
-async def test_partial_return_still_rejects_omitted_active_follower(tmp_path, monkeypatch):
-    service, *_ = make_service(tmp_path, monkeypatch)
-    with pytest.raises(HTTPException, match='Include active followers'):
-        await service.preview(['1', '3'])
+async def test_partial_return_reports_omitted_follower_without_retargeting(tmp_path, monkeypatch):
+    service, calls, *_ = make_service(tmp_path, monkeypatch)
+    preview = await service.preview(['1', '3'])
+    assert preview["omitted_follower_ids"] == ["2"]
+    assert preview["target_drone_ids"] == ["1", "3"]
+    assert not calls
 
 
 @pytest.mark.asyncio
@@ -346,35 +348,60 @@ async def test_unused_roster_slots_do_not_block_return(pair_with_unused_slots):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("outside", "message"),
-    [
-        ("parked", "insufficient horizontal separation"),
-        ("moving", "H3 · outside aircraft moving"),
-        ("active", "H3 · flight data stale"),
-        ("armed_history", "H3 · flight data stale"),
-        ("position_history", "H3 · flight data stale"),
-    ],
-)
-async def test_relevant_outside_aircraft_still_block_preview(pair_with_unused_slots, outside, message):
+@pytest.mark.parametrize("moving", [False, True])
+async def test_fresh_outside_obstacles_still_require_spacing(pair_with_unused_slots, moving):
     service, calls, rows, ids = pair_with_unused_slots
-    if outside in {"parked", "moving"}:
-        rows["3"] = parked_aircraft(rows, near=outside == "parked", moving=outside == "moving")
-    elif outside == "active":
-        active = service.deps.get_command_tracker().get_control_relevant_commands.return_value
-        active.append(dict(command_id="outside-takeoff", mission_type=10, target_drones=["3"]))
-    elif outside == "armed_history":
-        rows["3"]["is_armed"] = True
-    else:
-        rows["3"]["global_position_timestamp_ms"] = 1
-    service.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC = 0.25
-    with pytest.raises(HTTPException, match=message):
+    rows["3"] = parked_aircraft(rows, near=True, moving=moving)
+    with pytest.raises(HTTPException, match="insufficient horizontal separation"):
         await service.preview(ids)
     assert not calls
 
 
 @pytest.mark.asyncio
-async def test_pending_omitted_follower_blocks_return_without_a_sample(pair_with_unused_slots):
+@pytest.mark.parametrize("missing_speed", [False, True])
+async def test_outside_velocity_is_not_a_return_prerequisite(pair_with_unused_slots, missing_speed):
+    service, calls, rows, ids = pair_with_unused_slots
+    rows["3"] = parked_aircraft(rows, moving=True)
+    if missing_speed:
+        del rows["3"]["velocity_east"]
+    plan = await service._plan(ids)
+    assert "3" in plan["outside"]
+    assert plan["target_drone_ids"] == ids
+    assert not calls
+
+
+def test_only_selected_rows_require_freshness_after_the_obstacle_snapshot():
+    from swarm_return_plan import observation_gaps, return_observations
+    params = SimpleNamespace(SMART_SWARM_SOURCE_MAX_AGE_SEC=1.5, SMART_SWARM_HARD_STALE_TIMEOUT_SEC=5)
+    row = dict(global_position_timestamp_ms=time.time()*1000, global_position_valid=True,
+               position_lat=47, position_long=8)
+    rows = return_observations(SimpleNamespace(Params=params), ["1"], rows={
+        "1": row, "2": dict(row, position_lat=None), "3": dict(row),
+    })
+    assert set(rows) == {"1", "3"}
+    rows["3"]["global_position_timestamp_ms"] = 1
+    assert not observation_gaps(rows, params, required=["1"])
+    with pytest.raises(ValueError, match="H3 · flight data stale"):
+        observation_gaps(rows, params, required=["1", "3"])
+
+
+@pytest.mark.asyncio
+async def test_selected_pair_ignores_stale_h3_and_absent_h4_after_restart(pair_with_unused_slots):
+    service, calls, rows, ids = pair_with_unused_slots
+    rows["3"].update(is_armed=True, global_position_valid=True, global_position_timestamp_ms=1)
+    del rows["4"]
+    commands = service.deps.get_command_tracker().get_control_relevant_commands.return_value
+    commands.append(dict(command_id="old", mission_type=2, phase="terminal", target_drones=["3","4"]))
+    req = await asyncio.wait_for(request(service, ids), 0.3)
+    job = await service.start(req)
+    await asyncio.wait_for(service.task, 1)
+    assert service.get(job["return_id"])["state"] == "completed"
+    assert job["omitted_follower_ids"] == ["3", "4"]
+    assert [(c.mission_type, c.target_drone_ids) for c in calls] == [(102, ids), (112, ids), (101, ids)]
+
+
+@pytest.mark.asyncio
+async def test_pending_omitted_follower_is_advisory_without_a_sample(pair_with_unused_slots):
     service, calls, _, ids = pair_with_unused_slots
     active = service.deps.get_command_tracker().get_control_relevant_commands.return_value
     assignments = [
@@ -387,28 +414,26 @@ async def test_pending_omitted_follower_blocks_return_without_a_sample(pair_with
         target_drones=["3"],
         params=dict(smart_swarm=dict(assignments=assignments)),
     ))
-    with pytest.raises(HTTPException, match="Include active followers in To"):
-        await asyncio.wait_for(service.preview(ids), 0.3)
+    preview = await asyncio.wait_for(service.preview(ids), 0.3)
+    assert preview["omitted_follower_ids"] == ["3"]
+    assert preview["target_drone_ids"] == ids
     assert not calls
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("missing", [False, True])
-async def test_reviewed_outside_aircraft_waits_for_observation_at_start(pair_with_unused_slots, missing):
+async def test_unavailable_outside_aircraft_does_not_delay_start(pair_with_unused_slots, missing):
     service, calls, rows, ids = pair_with_unused_slots
-    saved = rows["3"] = parked_aircraft(rows)
+    rows["3"] = parked_aircraft(rows)
     req = await request(service, ids)
     if missing:
         del rows["3"]
     else:
         rows["3"] = unused_slot()
-    pending = asyncio.create_task(service.start(req))
-    await asyncio.sleep(0.02)
-    waiting = not pending.done() and not calls
-    rows["3"] = saved
-    job = await asyncio.wait_for(pending, 0.3)
+    job = await asyncio.wait_for(service.start(req), 0.3)
     await asyncio.wait_for(service.task, 1)
-    assert waiting and service.get(job["return_id"])["state"] == "completed"
+    assert service.get(job["return_id"])["state"] == "completed"
+    assert all(c.target_drone_ids == ids for c in calls)
 
 
 @pytest.mark.asyncio
@@ -435,16 +460,19 @@ async def test_execution_rechecks_outside_aircraft(pair_with_unused_slots, monke
                 active = deps.get_command_tracker().get_control_relevant_commands.return_value
                 active.append(dict(command_id="outside-takeoff", mission_type=10, target_drones=["3"]))
             else:
-                rows["3"]["position_lat"] += 0.001
+                rows["3"] = parked_aircraft(rows, near=True)
         return result
 
     monkeypatch.setattr(module, "submit_tracked_command", dispatch)
     job = await service.start(req)
     await asyncio.wait_for(service.task, 1)
     final = service.get(job["return_id"])
+    if change != "movement":
+        assert final["state"] == "completed"
+        assert all(c.target_drone_ids == ids for c in calls)
+        return
     assert final["state"] == "stopped"
-    expected = "H3 · flight data stale" if change in {"placeholder", "missing"} else "Nearby aircraft changed"
-    assert expected in final["message"]
+    assert "insufficient horizontal separation" in final["message"]
     assert [(c.mission_type, c.target_drone_ids) for c in calls] == [(102, ids)]
 
 
@@ -480,7 +508,10 @@ async def test_review_is_frozen_and_http_recovery(tmp_path, monkeypatch):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         assert (await client.get(base)).json() is None
         assert (await client.get(base + "?idempotency_key=unknown")).status_code == 404
-        assert (await client.post(base + "/preview", json={"target_drone_ids": ids[:2]})).status_code == 409
+        preview = await client.post(base + "/preview", json={"target_drone_ids": ids[:2]})
+        assert preview.status_code == 200
+        assert preview.json()["target_drone_ids"] == ids[:2]
+        assert preview.json()["omitted_follower_ids"] == ["3"]
         req = await request(service, ids)
         rows["2"]["launch_reference"]["flight_id"] = "new"
         assert (await client.post(base, json=req.model_dump())).status_code == 409

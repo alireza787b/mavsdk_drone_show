@@ -545,7 +545,16 @@ export default function SwarmOperations() {
           members={members} clusterId={cluster?.cluster_id} revision={preview?.revision}
           recoveryRevision={intentEpoch.current} disabled={!canCommand} primary={airborneContext}
           toolbarTarget={advanced ? secondaryToolbar : null}
-          onReviewChange={setReturnReviewOpen} onActiveReturnChange={setReturnObservation} />
+          onReviewChange={setReturnReviewOpen} onActiveReturnChange={setReturnObservation}
+          commandLifecycleCallbacks={commandLifecycleCallbacks}
+          onBeforeNativeReturn={() => {
+            intentEpoch.current += 1;
+            busyOwner.current = null;
+            setBusyLabel('');
+            setConfirmation(null);
+            rememberPending(null, pendingKey);
+            setHoldReceipt(null);
+          }} />
       </div>
       <SwarmClusterDiagram members={displayNodes.members} links={links} selectedId={inspectedId} onSelect={setInspectedId}
         heightWarning={cluster?.altitude_warning} heightIds={commandScope.ids} heightReceivedAtMs={preview?.receivedAtMs}

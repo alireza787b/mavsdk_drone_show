@@ -86,11 +86,12 @@ function TakeoffReview({ command, aircraft, heightAdvisory, advisoryReceivedAtMs
     const currentGround = currentHeartbeat && native.is_armed === false && currentLandedState && native.landed_state === 1;
     const unsafeState = (currentHeartbeat && native.is_armed === true)
       || (currentLandedState && [2, 3, 4].includes(native.landed_state));
-    const unsupported = coordinated && native?.coordinated_takeoff_supported === false;
+    // Only command-bound preparation can confirm capability for this launch.
+    const checkSupport = coordinated && native?.coordinated_takeoff_supported === false;
     const pending = fleet.loading && fleet.now - openedAt < INITIAL_GROUND_WAIT_MS;
-    const status = unsupported || unsafeState ? 'blocked' : currentGround ? 'ready' : pending ? 'checking' : 'unavailable';
+    const status = unsafeState ? 'blocked' : currentGround ? 'ready' : pending ? 'checking' : 'unavailable';
     return { id, name, selected, status,
-      reason: unsupported ? 'Software update required for coordinated takeoff' : unsafeState ? 'Aircraft must be disarmed and on the ground' : null,
+      reason: unsafeState ? 'Aircraft must be disarmed and on the ground' : checkSupport ? 'Coordinated support unconfirmed' : null,
       px4Report: px4ArmingVerdict(native, fleet.now, true) };
   });
   const { value: displayRows } = useBriefLossGrace(rows,

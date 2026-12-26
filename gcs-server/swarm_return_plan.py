@@ -12,7 +12,6 @@ from command_timeout_policy import estimate_command_tracking_timeout_ms
 from swarm_return_scope import observed_control_commands, omitted_followers
 from telemetry_observation_order import observation_age_ms
 
-from src.command_execution_contract import mission_is_recovery, mission_requires_launch_armability_probe
 from src.enums import Mission
 from src.smart_swarm_contract import resolve_clusters, topology_revision
 from src.swarm_return_guard import check_airborne_observation, horizontal_offset, mode_name, speed
@@ -178,42 +177,21 @@ def fleet_snapshot(deps):
         return {str(k): dict(v) for k, v in deps.telemetry_data_all_drones.items()}
 
 
-def return_observations(deps, ids, commands, *, reviewed_outside=(), rows=None):
-    """Keep selected aircraft, known obstacles and active flight targets in scope."""
+def return_observations(deps, ids, *, rows=None):
+    """Require the selected aircraft. Only fresh outside fixes can add obstacles."""
     rows = fleet_snapshot(deps) if rows is None else rows
-    required = set(ids).union(reviewed_outside)
-    for command in commands:
-        mission = command["mission_type"]
-        if (
-            mission in {Mission.SMART_SWARM.value, Mission.PRECISION_MOVE.value}
-            or mission_requires_launch_armability_probe(mission)
-            or mission_is_recovery(mission)
-        ):
-            required.update(command["target_drones"])
-    # The poller sets a receipt timestamp and is_armed=False before any native sample.
-    native_fields = (
-        "update_time",
-        "global_position_timestamp_ms",
-        "local_position_timestamp_ms",
-        "gps_raw_timestamp_ms",
-        "baro_timestamp_ms",
-        "attitude_timestamp_ms",
-        "heartbeat_timestamp_ms",
-        "landed_state_timestamp_ms",
-        "landed_state",
-        "launch_reference",
-    )
-    required.update(
-        hw
-        for hw, row in rows.items()
-        if (
-            (row and row.get("telemetry_available") is not False)
-            or row.get("is_armed") is True
-            or row.get("global_position_valid") is True
-            or any(row.get(field) for field in native_fields)
-        )
-    )
-    return {hw: rows.get(hw, {}) for hw in required}
+    observed = {hw: rows.get(hw, {}) for hw in ids}
+    max_age_ms = deps.Params.SMART_SWARM_SOURCE_MAX_AGE_SEC * 1000
+    for hw, row in rows.items():
+        if hw in observed or row.get("telemetry_available") is False:
+            continue
+        lat, lon = row.get("position_lat"), row.get("position_long")
+        if (row.get("global_position_valid") is True
+                and type(lat) in (float, int) and -90 <= lat <= 90
+                and type(lon) in (float, int) and -180 <= lon <= 180
+                and 0 <= observation_age_ms(row, "global_position_timestamp_ms") <= max_age_ms):
+            observed[hw] = row
+    return observed
 
 
 class ObservationGap(ValueError):
@@ -228,10 +206,11 @@ def check_station_airborne(row, hw, flight_id, params):
     return check_airborne_observation(row, hw, flight_id, params, age_ms=observation_age_ms)
 
 
-def observation_gaps(rows, params, *, attitude_hw=None):
+def observation_gaps(rows, params, *, attitude_hw=None, required=None):
     """Age from the source clock, including the poller's unavailable placeholder."""
     gaps = {}
-    for hw, row in rows.items():
+    for hw in rows if required is None else required:
+        row = rows.get(hw, {})
         unavailable = not row or row.get("telemetry_available") is False
         fields = ["global_position_timestamp_ms"]
         if hw == attitude_hw and not unavailable:
@@ -252,17 +231,9 @@ def require_observations(gaps):
         raise min(gaps.values(), key=lambda gap: gap.deadline)
 
 
-def other_aircraft(rows, ids, origin, params, gaps):
-    obstacles = {}
-    for hw, row in rows.items():
-        if hw in ids or hw in gaps:
-            continue
-        if row.get("global_position_valid") is not True:
-            raise ValueError(f"H{hw} · outside aircraft position unknown")
-        if not speed(row) <= params.PRECISION_MOVE_SETTLE_SPEED_MPS:
-            raise ValueError(f"H{hw} · outside aircraft moving")
-        obstacles[hw] = position(row, origin)
-    return obstacles
+def other_aircraft(rows, ids, origin):
+    """Reserve each fresh bystander fix from return_observations for geometry checks."""
+    return {hw: position(row, origin) for hw, row in rows.items() if hw not in ids}
 
 
 def require_spacing(points, clearance):
@@ -422,11 +393,9 @@ async def build_plan(deps, ids, *, reviewed_outside=()):
     commands = await deps.get_command_tracker().get_control_relevant_commands(
         native_owner_ids={row.get('last_control_command_id') for row in rows.values()})
     commands = observed_control_commands(commands, rows, params)
-    if omitted_followers(commands, ids):
-        raise ValueError("Include active followers in To")
-    rows = return_observations(deps, ids, commands, reviewed_outside=reviewed_outside, rows=rows)
+    rows = return_observations(deps, ids, rows=rows)
     attitude_hw = leader if followers[0]["frame"] == "body" else None
-    gaps = observation_gaps(rows, params, attitude_hw=attitude_hw)
+    gaps = observation_gaps(rows, params, attitude_hw=attitude_hw, required=ids)
     moving_leader = any(
         c["mission_type"] == Mission.PRECISION_MOVE.value and c.get('phase') != 'terminal'
         and leader in c["target_drones"] for c in commands
@@ -506,7 +475,9 @@ async def build_plan(deps, ids, *, reviewed_outside=()):
     sessions = session_evidence(commands, ids, revision, members, rows)
     origin = (pads[leader]["latitude"], pads[leader]["longitude"])
     here = {hw: position(rows[hw], origin) for hw in ids}
-    outside = other_aircraft(rows, ids, origin, params, gaps)
+    # Keep reviewed space reserved without treating old positions as live telemetry.
+    outside = dict(reviewed_outside)
+    outside.update(other_aircraft(rows, ids, origin))
     locations = {hw: horizontal_offset(p["latitude"], p["longitude"], *origin) for hw, p in pads.items()}
     require_spacing({**here, **outside}, clearance)
     require_spacing({**locations, **outside}, margin)
@@ -532,6 +503,7 @@ async def build_plan(deps, ids, *, reviewed_outside=()):
     digest = hashlib.sha256(json.dumps(plan, sort_keys=True, allow_nan=False).encode()).hexdigest()
     plan.update(
         plan_id=digest,
+        omitted_follower_ids=omitted_followers(commands, ids),
         origin=origin,
         locations=locations,
         outside=outside,

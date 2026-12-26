@@ -336,11 +336,10 @@ MDS tries a direct approach first. When a rotated formation would take a
 follower too close to a waiting aircraft, MDS can use short straight legs
 around the leader’s launch spot in either direction. Each leg ends in Hold.
 Keep the entire approach area clear, including the space around the leader.
-MDS checks observed aircraft outside the formation, including parked aircraft,
-and requires current observations for aircraft with tracked flight commands.
-An unavailable roster placeholder without native evidence or active flight
-work is excluded from these checks. If a reviewed aircraft loses its observation, it
-must recover within the source freshness limits for the approach to continue. MDS cannot
+Return requires current observations only from the selected aircraft. Fresh
+positions from other aircraft may reserve space in the route, but old command
+history and stale/offline bystanders do not add readiness requirements or targets.
+A lost bystander observation retains its already reviewed reserved space. MDS cannot
 detect trees, terrain or other obstacles. A blocked route or a move that would
 exceed the available time stops the approach. Once each aircraft is settled
 above its own spot, PX4 Land descends at that spot.
@@ -394,9 +393,9 @@ Takeoff, Start Swarm, Swarm Return and Sequential RTL share the exact **To** cho
 reduced Takeoff targets carry forward; cancelled edits do not. Choices survive
 navigation in the same browser session/operator/runtime/cluster. A new cluster
 defaults to its full roster; reconnects never add targets. **Hold all** is the
-explicit whole-cluster exception. Before returning a source, MDS checks for
-omitted tracked pending/active followers; include them or stop them explicitly.
-This check repeats before each RTL and does not replace flight-path separation.
+explicit whole-cluster exception. Omitted followers are reported as an advisory;
+the operator's selected targets remain unchanged. Returning their source can
+interrupt their following and does not provide flight-path separation.
 
 ![Measured two-aircraft SITL return at a 10-second command interval](../assets/smart-swarm/sequential-return-sitl.png)
 
@@ -1222,3 +1221,27 @@ paused leader resumes telemetry after unpause.
   parent-first activation and durable recovery evidence; the current role-change
   path is not a validated continuous moving handover
 - UI playback and incident review tied to unified logging
+
+
+### Return a selected subset
+
+Return uses the aircraft explicitly selected in **To**. Unselected offline or
+stale aircraft do not need to reconnect before those aircraft can return. Their
+old command history does not add recipients. Available nearby positions may
+inform the planned route; loss of that observation retains its reserved space.
+
+If formation Return cannot proceed, select **Return without formation**, review
+the same aircraft and confirm. This sends native PX4 RTL through the normal
+command tracker. PX4 chooses home or a rally destination according to its
+settings; formation spacing and individual-launch-spot routing are not used.
+The same option works for one aircraft. A missing receipt is checked against
+the original request rather than resending a new command.
+
+Across command reviews, MDS advisories inform the operator and do not replace
+the operator's decision. Required mission inputs and PX4 responses remain
+explicit: an override cannot manufacture missing show data, a route or an
+aircraft acknowledgement. Native Hold, Land and Return use the reviewed targets
+and remain independent of cached mission-readiness summaries.
+
+[PX4 Return behavior](https://docs.px4.io/main/en/flight_modes_mc/return) ·
+[MAVLink command acknowledgements](https://mavlink.io/en/services/command.html)

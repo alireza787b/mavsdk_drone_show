@@ -1,7 +1,10 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import SwarmReturnControl from './SwarmReturnControl';
+import { submitCommandWithLifecycleFeedback, trackCommandReceipt } from '../utilities/commandLifecycleFeedback';
 import { fetchGcsResource, postGcsResource } from '../services/gcsApiService';
+
+jest.mock('../utilities/commandLifecycleFeedback', () => ({ submitCommandWithLifecycleFeedback: jest.fn(), trackCommandReceipt: jest.fn() }));
 
 jest.mock('../services/gcsApiService', () => ({
   fetchGcsResource: jest.fn(), postGcsResource: jest.fn(), COMMAND_SUBMIT_TIMEOUT_MS: 12000,
@@ -34,6 +37,7 @@ const operation = {
 beforeEach(() => {
   jest.clearAllMocks();
   sessionStorage.clear();
+  submitCommandWithLifecycleFeedback.mockResolvedValue({ command_id: 'native-1', accepted_for_tracking: true });
   fetchGcsResource.mockResolvedValue({ data: null });
   postGcsResource.mockImplementation((path, payload) => Promise.resolve({ data: path.endsWith('/preview')
     ? plan : { ...operation, idempotency_key: payload.idempotency_key } }));
@@ -83,20 +87,20 @@ test('a preview cannot widen To or replace verified launch pads', async () => {
   render(<SwarmReturnControl {...props} targetIds={['2', '3']} />);
   fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Formation or landing spots changed');
-  expect(screen.getByRole('button', { name: 'Start Swarm Return' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /^Return [0-9]+$/ })).toBeDisabled();
   expect(postGcsResource).toHaveBeenCalledWith(`${route}/preview`, { target_drone_ids: ['2', '3'] }, expect.anything());
   expect(postGcsResource).toHaveBeenCalledTimes(1);
 });
 
 test.each([
   [409, 'H3 original launch spot unavailable.', 'H3 original launch spot unavailable.'],
-  [422, [], 'Choose a complete formation of 2 to 4 aircraft in To.'],
+  [422, [], 'Formation return unavailable for this selection.'],
 ])('an unavailable maneuver (%i) shows the reason in review', async (status, detail, reason) => {
   postGcsResource.mockRejectedValueOnce({ response: { status, data: { detail } } });
   render(<SwarmReturnControl {...props} />);
   fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(reason);
-  expect(screen.getByRole('button', { name: 'Start Swarm Return' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /^Return [0-9]+$/ })).toBeDisabled();
   expect(postGcsResource).toHaveBeenCalledTimes(1);
 });
 
@@ -212,7 +216,7 @@ test('fallback reports native return confirmation and keeps those landings separ
         fallback_results: { ...stopped.fallback_results, '1': 'landed' } } });
     render(<SwarmReturnControl {...props} />);
     expect(await screen.findByRole('status')).toHaveTextContent('PX4 Return · 0/3 confirmed');
-    expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeEnabled();
     fireEvent.click(screen.getByText('Aircraft details'));
     const detail = within(screen.getByRole('list', { name: 'Aircraft return evidence' }));
     expect(detail.getAllByText(/PX4 Return requested/)).toHaveLength(2);
@@ -257,4 +261,67 @@ test('a known receipt stays actionable while its current job is unavailable', as
   expect(fetchGcsResource).toHaveBeenCalledWith(route + '/known-return', expect.anything());
   expect(postGcsResource).not.toHaveBeenCalled();
   expect(screen.getByRole('status')).toHaveTextContent('Swarm Return unconfirmed');
+});
+
+test.each([[['1']], [['1', '2']], [['1', '2', '3', '4', '5']]])('native recovery retains exact recipients %j and requires confirmation', async (selected) => {
+  postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'H3 position stale.' } } });
+  render(<SwarmReturnControl {...props} targetIds={selected} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
+  const option = await screen.findByRole('checkbox', { name: 'Return without formation' });
+  const confirm = await screen.findByRole('button', { name: `Return ${selected.length}` });
+  expect(confirm).toBeDisabled();
+  fireEvent.click(option);
+  expect(confirm).toBeEnabled();
+  expect(screen.getByText(/PX4 may choose home or rally; formation spacing is not maintained/)).toBeVisible();
+  fireEvent.click(confirm); fireEvent.click(confirm);
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({ mission_type: 104, target_drone_ids: selected });
+  expect(postGcsResource.mock.calls.filter(([path]) => path === route)).toHaveLength(0);
+});
+
+test('native choice with a valid plan bypasses formation actuation', async () => {
+  render(<SwarmReturnControl {...props} />); await review();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Return without formation' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Return 3' }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  expect(postGcsResource).toHaveBeenCalledTimes(1);
+});
+
+test('changed To invalidates native review rather than silently retargeting', async () => {
+  const { rerender } = render(<SwarmReturnControl {...props} targetIds={['1']} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Return without formation' }));
+  rerender(<SwarmReturnControl {...props} targetIds={['2']} />);
+  expect(screen.getByRole('button', { name: 'Return 1' })).toBeDisabled();
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test.each([Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }), new Error('Unconfirmed receipt')])('uncertain native receipt survives remount and only checks the original command: %s', async error => {
+  submitCommandWithLifecycleFeedback.mockRejectedValueOnce(error);
+  const { unmount } = render(<SwarmReturnControl {...props} targetIds={['1']} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Return without formation' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Return 1' }));
+  await screen.findByText('PX4 Return unconfirmed. Check receipt.');
+  const pending = JSON.parse(sessionStorage.getItem('return-test-scope:native-rtl'));
+  expect(pending.target_drone_ids).toEqual(['1']);
+  unmount(); render(<SwarmReturnControl {...props} targetIds={['2', '3']} />);
+  fetchGcsResource.mockImplementation(path => Promise.resolve({ data: path === '/api/v1/commands/lookup'
+    ? { accepted_for_tracking: true, command_id: 'native-recovered' } : null }));
+  fireEvent.click(screen.getByRole('button', { name: 'Check return receipt' }));
+  await waitFor(() => expect(trackCommandReceipt).toHaveBeenCalledWith(pending,
+    { accepted_for_tracking: true, command_id: 'native-recovered' }, expect.anything()));
+  expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
+});
+
+
+test('omitted follower advisory stays behind a compact accessible hint and never expands Return', async () => {
+  postGcsResource.mockResolvedValueOnce({ data: { ...plan, omitted_follower_ids: ['4'] } });
+  render(<SwarmReturnControl {...props} />); const { start } = await review();
+  expect(start).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Unselected followers' }));
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Not commanded: H4. These aircraft may still be following.');
+  fireEvent.click(start);
+  await waitFor(() => expect(postGcsResource).toHaveBeenCalledWith(route,
+    expect.objectContaining({ target_drone_ids: ids }), expect.anything()));
 });

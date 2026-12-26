@@ -125,15 +125,15 @@ test('empty To stays explicit for Return too; Hold all keeps its named full-clus
   expect(submitCommandWithLifecycleFeedback.mock.calls[0][0].target_drone_ids).toEqual(['1','2','3']);
 });
 
-test('Swarm Return previews exact To and leaves ordinary recovery available if unsupported', async () => {
+test('single-aircraft Swarm Return offers native recovery and leaves ordinary recovery available', async () => {
   postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'Select the complete formation.' } } });
   await mount();
   choose(['2']);
   fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
   fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Select the complete formation.');
-  expect(postGcsResource).toHaveBeenCalledWith('/api/v1/swarm/runtime/swarm-return/preview',
-    { target_drone_ids: ['2'] }, expect.anything());
+  expect(await screen.findByRole('alert')).toHaveTextContent('Use PX4 Return for this selection.');
+  expect(postGcsResource).not.toHaveBeenCalled();
+  expect(screen.getByRole('checkbox', { name: 'Return without formation' })).toBeVisible();
   expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toBeDisabled();
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close', exact: true }));
   expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toBeEnabled();
@@ -316,4 +316,17 @@ test('Rejoin native checks never bypass its command ownership check', async () =
   fireEvent.click(confirm);
   expect(await screen.findByRole('alert')).toHaveTextContent('Rejoin targets changed');
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test('failed formation Return permits explicitly confirmed native RTL only to the same two selected aircraft', async () => {
+  postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'H3 position stale.' } } });
+  await mount(); choose(['1', '2']);
+  fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('H3 position stale.');
+  expect(screen.getByRole('button', { name: 'Return 2' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Return without formation' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Return 2' }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({ mission_type: 104, target_drone_ids: ['1', '2'] });
 });

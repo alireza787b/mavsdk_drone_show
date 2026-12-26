@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
-import { FaArrowDown, FaArrowRight, FaCheck, FaLocationArrow, FaMapMarkerAlt, FaPlane } from 'react-icons/fa';
+import { FaArrowDown, FaArrowRight, FaCheck, FaLocationArrow, FaMapMarkerAlt, FaPlane, FaExclamationTriangle } from 'react-icons/fa';
+import InfoHint from './InfoHint';
 import { ConfirmDialog } from './ui/OperatorPrimitives';
 import { createCommandIdempotencyKey } from '../services/droneApiService';
 import { COMMAND_SUBMIT_TIMEOUT_MS, fetchGcsResource, postGcsResource } from '../services/gcsApiService';
 import { memberLabel } from '../utilities/swarmOperationModel';
+import useNativeReturnRecovery from '../hooks/useNativeReturnRecovery';
 import { OBSERVATION_LOSS_GRACE_MS } from '../hooks/useBriefLossGrace';
 
 const ROUTE = '/api/v1/swarm/runtime/swarm-return';
@@ -153,8 +155,10 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
 }
 
 export default function SwarmReturnControl({
-  targetIds, members, clusterId, revision, recoveryRevision, storageKey, disabled, primary = true, toolbarTarget, onReviewChange, onActiveReturnChange,
+  targetIds, members, clusterId, revision, recoveryRevision, storageKey, disabled, primary = true, toolbarTarget, onReviewChange, onActiveReturnChange, commandLifecycleCallbacks, onBeforeNativeReturn,
 }) {
+  const nativeReturn = useNativeReturnRecovery(storageKey, commandLifecycleCallbacks);
+  const [nativeConfirmed, setNativeConfirmed] = useState(false);
   const [receipt, setReceipt] = useState(() => storedReceipt(storageKey));
   const receiptRef = useRef(receipt);
   const [job, setJob] = useState(null);
@@ -170,8 +174,10 @@ export default function SwarmReturnControl({
   const unconfirmed = Boolean(receipt && !receipt.return_id);
   const active = ACTIVE.has(job?.state);
   const awaitingReturn = Boolean(receipt?.return_id && !job);
-  const checkingReceipt = unconfirmed || awaitingReturn;
+  const checkingReceipt = unconfirmed || awaitingReturn || Boolean(nativeReturn.pending);
   const showPrimary = primary || reviewOpen || checkingReceipt || busy || active;
+  const nativeReviewCurrent = review && sameIds(review.targetIds, targetIds) && review.clusterId === clusterId
+    && review.recoveryRevision === recoveryRevision;
   const currentReview = review && sameIds(review.targetIds, targetIds) && review.clusterId === clusterId
     && review.revision === revision && review.recoveryRevision === recoveryRevision;
 
@@ -259,15 +265,21 @@ export default function SwarmReturnControl({
     previewRequest.current?.abort();
     previewRequest.current = null;
     setReview(null);
+    setNativeConfirmed(false);
   };
 
   const openReview = async () => {
-    if (disabled || active || submitLock.current || (receiptRef.current && !receiptRef.current.return_id)) return;
+    if (!validIds(targetIds) || disabled || nativeReturn.busy || submitLock.current || (receiptRef.current && !receiptRef.current.return_id)) return;
     const target = { targetIds: [...targetIds], clusterId, revision, recoveryRevision, members };
     const controller = new AbortController();
     previewRequest.current?.abort();
     previewRequest.current = controller;
     setError('');
+    setNativeConfirmed(false);
+    if (target.targetIds.length === 1 || target.targetIds.length > 4 || active) {
+      setReview({ ...target, problem: active ? 'Formation return is active.' : 'Use PX4 Return for this selection.' });
+      return;
+    }
     setReview(target);
     try {
       const { data } = await postGcsResource(`${ROUTE}/preview`, { target_drone_ids: target.targetIds },
@@ -286,7 +298,7 @@ export default function SwarmReturnControl({
       setReview({ ...target, plan: data });
     } catch (error) {
       if (!controller.signal.aborted) {
-        const fallback = error?.response?.status === 422 ? 'Choose a complete formation of 2 to 4 aircraft in To.'
+        const fallback = error?.response?.status === 422 ? 'Formation return unavailable for this selection.'
           : 'Swarm Return preview unavailable.';
         setReview({ ...target, problem: apiMessage(error, fallback) });
       }
@@ -347,33 +359,46 @@ export default function SwarmReturnControl({
   };
 
   const trigger = <button type="button" className={`operator-button operator-button--${showPrimary ? 'primary' : 'ghost'}`}
-      disabled={Boolean(busy) || (!checkingReceipt && (disabled || !storageKey || active))}
-      onClick={checkingReceipt ? checkReceipt : openReview}>
-      <FaLocationArrow aria-hidden="true" />{checkingReceipt ? 'Check return receipt' : 'Swarm Return'}
+      disabled={Boolean(busy || nativeReturn.busy) || (!checkingReceipt && (disabled || !storageKey))}
+      onClick={nativeReturn.pending ? nativeReturn.check : checkingReceipt ? checkReceipt : openReview}>
+      <FaLocationArrow aria-hidden="true" />{nativeReturn.busy || (checkingReceipt ? 'Check return receipt' : 'Swarm Return')}
     </button>;
   return <>
     {showPrimary ? trigger : toolbarTarget && createPortal(trigger, toolbarTarget)}
     {job && <ReturnProgress job={job} stale={active && stale} busy={busy}
       inScope={job.cluster_id === clusterId && sameIds(job.target_drone_ids, targetIds)} onCancel={cancel} />}
-    {checkingReceipt && <p className="swarm-return-progress__notice" role="status">
+    {checkingReceipt && !nativeReturn.pending && <p className="swarm-return-progress__notice" role="status">
       {busy === 'starting' ? 'Starting Swarm Return…' : busy === 'checking' ? 'Checking Swarm Return receipt…'
         : 'Swarm Return unconfirmed'} · {receipt.target_drone_ids.map(id => `H${id}`).join(', ')}
     </p>}
+    {nativeReturn.pending && !nativeReturn.status && <p className="swarm-return-progress__notice" role="status">{nativeReturn.busy || 'PX4 Return unconfirmed'} · {nativeReturn.pending.target_drone_ids.map(id => `H${id}`).join(', ')}</p>}
+    {nativeReturn.status && <p className="swarm-return-progress__notice" role="status">{nativeReturn.status}</p>}
     {error && <p className="swarm-return-progress__notice" role="alert">{error}</p>}
     {active && job.return_id === unconfirmedCancel && <p className="swarm-return-progress__notice" role="alert">
       Cancellation unconfirmed. Check the return status.
     </p>}
-    <ConfirmDialog appearance="console" open={reviewOpen} title="Swarm Return" confirmLabel="Start Swarm Return"
-      cancelLabel={review?.problem ? 'Close' : 'Cancel'} onCancel={closeReview} onConfirm={start}
-      confirmDisabled={!review?.plan || !currentReview || disabled || active}
+    <ConfirmDialog appearance="console" open={reviewOpen} title="Swarm Return" confirmLabel={review?.problem || nativeConfirmed ? `Return ${review?.targetIds.length || 0}` : 'Start Swarm Return'}
+      cancelLabel={review?.problem ? 'Close' : 'Cancel'} onCancel={closeReview} onConfirm={() => {
+        if (!review?.problem && !nativeConfirmed) { start(); return; }
+        if (!nativeConfirmed || !nativeReviewCurrent || disabled || nativeReturn.pending) return;
+        const targets = [...review.targetIds];
+        closeReview();
+        onBeforeNativeReturn?.();
+        nativeReturn.send(targets);
+      }}
+      confirmDisabled={disabled || (review?.problem || nativeConfirmed ? !nativeConfirmed || !nativeReviewCurrent || Boolean(nativeReturn.pending) : !review?.plan || !currentReview || active)}
       message={review ? <div className="swarm-confirm-summary">
         <div className="swarm-return-review__targets">
-          <strong>{review.targetIds.length} aircraft</strong>
+          <strong>{review.targetIds.length} aircraft
+          {review.plan?.omitted_follower_ids?.length > 0 && <InfoHint hoverable label="Unselected followers"
+            icon={<FaExclamationTriangle aria-hidden="true" />} content={`Not commanded: ${review.plan.omitted_follower_ids.map(id => `H${id}`).join(', ')}. These aircraft may still be following.`} />}</strong>
           <span>{review.targetIds.map(id => memberLabel(review.members.find(member => member.hw_id === id) || { hw_id: id })).join(', ')}</span>
         </div>
-        {!currentReview ? <p role="alert">Selection or formation changed. Review again.</p>
-          : review.problem ? <p role="alert">{review.problem}</p>
-            : review.plan ? <>
+        {!(review.problem || nativeConfirmed ? nativeReviewCurrent : currentReview) ? <p role="alert">Selection or formation changed. Review again.</p>
+          : review.problem ? <>
+            <p role="alert">{review.problem}</p>
+          </>
+            : review.plan && !nativeConfirmed ? <>
               <ReturnDiagram plan={review.plan} members={review.members} />
               <p className="swarm-return-note">Hold, return together, then PX4 lands each aircraft at its spot.</p>
               <details>
@@ -382,7 +407,12 @@ export default function SwarmReturnControl({
                   PX4 can choose home, a rally point or a mission landing.</p>
               </details>
             </>
-              : <p role="status">Checking original launch spots…</p>}
+              : !nativeConfirmed && <p role="status">Checking original launch spots…</p>}
+        {nativeReviewCurrent && <>
+          <label className="swarm-return-native-choice"><input type="checkbox" checked={nativeConfirmed}
+            onChange={event => setNativeConfirmed(event.target.checked)} /> Return without formation</label>
+          {nativeConfirmed && <p className="swarm-return-note">Each aircraft uses native PX4 Return. PX4 may choose home or rally; formation spacing is not maintained.</p>}
+        </>}
       </div> : ''} />
   </>;
 }
@@ -399,4 +429,6 @@ SwarmReturnControl.propTypes = {
   toolbarTarget: PropTypes.object,
   onReviewChange: PropTypes.func.isRequired,
   onActiveReturnChange: PropTypes.func,
+  commandLifecycleCallbacks: PropTypes.object,
+  onBeforeNativeReturn: PropTypes.func,
 };

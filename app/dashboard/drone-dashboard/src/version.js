@@ -10,8 +10,8 @@
  * 3. Rebuild the frontend: npm run build
  */
 
-const DEFAULT_VERSION = '6.2';
-const DEFAULT_GIT_COMMIT = '927f552f';
+const DEFAULT_VERSION = '6.3';
+const DEFAULT_GIT_COMMIT = '0b829f9c';
 const DEFAULT_GIT_BRANCH = 'feat/portable-project-editor-local';
 const DEFAULT_GIT_REPO = 'alireza787b/mavsdk_drone_show';
 

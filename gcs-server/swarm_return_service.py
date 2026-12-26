@@ -78,7 +78,7 @@ async def wait_for_observation(gap, deadline):
 
 
 def public_plan(plan):
-    return {
+    result = {
         key: plan[key]
         for key in (
             "target_drone_ids",
@@ -98,6 +98,8 @@ def public_plan(plan):
             "max_duration_sec",
         )
     }
+    result["omitted_follower_ids"] = plan.get("omitted_follower_ids", [])
+    return result
 
 
 class SwarmReturnService:
@@ -309,17 +311,13 @@ class SwarmReturnService:
     async def _read(self, job, plan, *, command=None, points=None, attitude_hw=None):
         ids = plan["target_drone_ids"]
         rows = fleet_snapshot(self.deps)
-        commands = await self.deps.get_command_tracker().get_control_relevant_commands(
-            native_owner_ids={row.get('last_control_command_id') for row in rows.values()})
-        commands = observed_control_commands(commands, rows, self.params)
-        rows = return_observations(self.deps, ids, commands, reviewed_outside=plan["outside"], rows=rows)
-        gaps = observation_gaps(rows, self.params, attitude_hw=attitude_hw)
-        outside = other_aircraft(rows, ids, plan["origin"], self.params, gaps)
-        if rows.keys() - set(ids) != plan["outside"].keys() or any(
-            math.dist(point, plan["outside"][hw]) > plan["radius_m"] for hw, point in outside.items()
-        ):
-            raise ValueError("Nearby aircraft changed. Check the return area.")
-        live = outside.copy()
+        rows = return_observations(self.deps, ids, rows=rows)
+        gaps = observation_gaps(rows, self.params, attitude_hw=attitude_hw, required=ids)
+        outside = other_aircraft(rows, ids, plan["origin"])
+        # Lost bystander telemetry retains its reviewed reserved space; it does
+        # not become a new prerequisite for the selected aircraft's return.
+        plan["outside"].update(outside)
+        live = plan["outside"].copy()
         for pad in plan["pads"]:
             hw = pad["hw_id"]
             row = rows.get(hw, {})

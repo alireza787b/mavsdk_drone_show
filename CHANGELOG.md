@@ -7,6 +7,31 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ---
 
+## [6.3] - 2026-12-26
+
+### Fixed
+
+- Return plans require observations only from selected aircraft; cached stale
+  bystanders and retained earlier-flight targets no longer block a subset return.
+- Keep reviewed space reserved through lost bystander observations, without
+  treating bystander presence as an execution prerequisite.
+- Report omitted followers as an advisory in formation and sequential Return,
+  preserving the operator's exact selected targets.
+
+### Added
+
+- Explicit **Return without formation** confirmation using native PX4 RTL for
+  the reviewed aircraft, including single-aircraft selections and failed plans.
+- Persist and check uncertain native Return receipts without reposting, and
+  invalidate an older pending Start when the operator chooses native Return.
+
+### Documentation
+
+- Clarify selected-only Return, operator advisory overrides and the difference
+  between formation Return and PX4 home/rally behavior.
+
+---
+
 ## [Unreleased]
 
 ## [6.2] - 2026-12-26

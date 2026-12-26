@@ -908,7 +908,7 @@ describe('QuickScoutPage', () => {
     await waitFor(() => expect(sarApi.cancelPlanningJob).toHaveBeenCalledWith('job-running'));
   });
 
-  it('opens a centered launch review before dispatching the computed package', async () => {
+  it.each(['current', 'missing'])('reviews the saved mission with %s cached telemetry before dispatch', async (state) => {
     getFleetConfigResponse.mockResolvedValue({
       data: [{ hw_id: '1', pos_id: 1 }],
     });
@@ -935,6 +935,7 @@ describe('QuickScoutPage', () => {
         },
       },
     });
+    if (state === 'missing') getFleetTelemetryResponse.mockResolvedValue({ data: {} });
     unwrapFleetTelemetryPayload.mockImplementation((payload) => payload);
     sarApi.listMissions.mockResolvedValue({ missions: [], count: 0 });
     sarApi.createPlanningJob.mockResolvedValue({

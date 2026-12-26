@@ -168,6 +168,7 @@ runs:
           tests/test_swarm_retained_custody.py \
           tests/test_planned_swarm_handoff.py \
           tests/test_swarm_return_service.py \
+          tests/test_swarm_return_bystander_read.py \
           tests/test_swarm_return_settings.py \
           tests/test_swarm_capture_settings.py \
           tests/test_swarm_capture.py \

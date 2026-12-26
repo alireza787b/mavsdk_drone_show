@@ -149,13 +149,23 @@ test('independent launch delegates missing ground observations but preserves cur
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
-test('older software cannot silently fall back to independent launch', async () => {
-  Object.values(mockRows).forEach(row => { row.coordinated_takeoff_supported = false; });
+test.each([true, false])('cached capability cannot change coordinated intent (visible %s)', async (visible) => {
+  mockRows['2'] = { ...ground, telemetry_available: visible, coordinated_takeoff_supported: false };
   render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
-  await screen.findAllByText('Software update required for coordinated takeoff');
-  expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
-  fireEvent.click(screen.getByRole('radio', { name: 'Independent' }));
   expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
+  expect(screen.getByText('Coordinated support unconfirmed')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({
+    target_drone_ids: ['1', '2'], takeoff_mode: 'coordinated',
+  });
+});
+
+test('current airborne evidence takes priority over cached capability', () => {
+  mockRows['2'] = { ...ground, landed_state: 2, coordinated_takeoff_supported: false };
+  render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
+  expect(screen.getByText('Aircraft must be disarmed and on the ground')).toBeVisible();
+  expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
 });
 
 test('single-aircraft dialog uses the same height review without the checkbox', async () => {
