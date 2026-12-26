@@ -156,3 +156,49 @@ def supersede_swarm_reentry(file, effective_at):
             # Short/empty contexts are conservative at the reader. The new
             # command still follows its normal scheduling and custody transfer.
             os.ftruncate(file.fileno(), 0)
+
+
+# The parent owns the deadline at offset 0. Only its Start child writes this
+# second, fixed-size slot. One positional write publishes or revokes the proof.
+_FOLLOWER_MODE = struct.Struct("!IQQd8s")
+
+
+def publish_swarm_follower_mode(fd, *, hw_id, follow, mode, observed_at):
+    """Publish the actual PX4 observation time, never the time of this write."""
+    try:
+        data = bytes(_FOLLOWER_MODE.size)
+        if mode in ("HOLD", "OFFBOARD") and observed_at > 0:
+            data = _FOLLOWER_MODE.pack(os.getpid(), int(hw_id), int(follow), observed_at, mode.encode("ascii"))
+        if os.pwrite(fd, data, _REENTRY_DEADLINE.size) == len(data):
+            return
+    except (OSError, ValueError, TypeError, OverflowError, struct.error):
+        pass
+    # A short or invalid update must not leave the previous mode readable.
+    try:
+        os.ftruncate(fd, _REENTRY_DEADLINE.size)
+    except (OSError, TypeError, ValueError, OverflowError):
+        logger.warning("Follower ownership slot unavailable")
+
+
+def owned_swarm_follower_mode(record, *, command_id, hw_id, follow):
+    """Return only the current, still supervised Start child's settled mode."""
+    from smart_swarm_src.control_authority import MODE_OBSERVATION_TIMEOUT_SEC
+    from src.enums import Mission
+
+    try:
+        if (not command_id or record.command_id != command_id
+                or record.mission_type != Mission.SMART_SWARM.value or record.superseded
+                or record.control_release is not None or record.process.returncode is not None
+                or record.swarm_reentry_context is None):
+            return None
+        fd = record.swarm_reentry_context.fileno()
+        pid, hw, leader, observed_at, mode = _FOLLOWER_MODE.unpack(
+            os.pread(fd, _FOLLOWER_MODE.size, _REENTRY_DEADLINE.size))
+        if (pid == record.process.pid and hw > 0 and str(hw) == str(hw_id)
+                and leader > 0 and leader != hw and str(leader) == str(follow)
+                and observed_at > 0 and 0 <= time.monotonic() - observed_at <= MODE_OBSERVATION_TIMEOUT_SEC
+                and swarm_reentry_allowed(fd)):
+            return {b"HOLD": "HOLD", b"OFFBOARD": "OFFBOARD"}.get(mode.rstrip(b"\0"))
+    except (AttributeError, OSError, TypeError, ValueError, OverflowError, struct.error):
+        pass
+    return None

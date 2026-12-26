@@ -11,7 +11,7 @@ import aiohttp
 
 from src.gcs_auth_client import gcs_auth_headers
 from src.gcs_api_routes import GCS_COMMAND_REPORT_CAPABILITY_HEADER
-from src.swarm_runtime_state import swarm_reentry_allowed
+from src.swarm_runtime_state import publish_swarm_follower_mode, swarm_reentry_allowed
 from src.smart_swarm_contract import SmartSwarmSession
 
 
@@ -24,7 +24,7 @@ class SwarmSessionRuntime:
             with os.fdopen(int(raw_fd), "r") as stream:
                 context = json.load(stream)
         fd = context.get("reentry_fd")
-        self._reentry_file = os.fdopen(fd, "rb", buffering=0) if fd is not None else None
+        self._reentry_file = os.fdopen(fd, "r+b", buffering=0) if fd is not None else None
         self._reentry_superseded = False
         self.command_id = context.get("command_id") or str(uuid.uuid4())
         self.runtime_id = str(uuid.uuid4())
@@ -43,8 +43,14 @@ class SwarmSessionRuntime:
             )
         return not self._reentry_superseded
 
+    def publish_owned_mode(self, hw_id, follow, mode, observed_at):
+        if self._reentry_file is not None and not self._reentry_file.closed:
+            publish_swarm_follower_mode(self._reentry_file.fileno(), hw_id=hw_id, follow=follow,
+                                        mode=mode, observed_at=observed_at)
+
     def close_reentry_context(self):
         if self._reentry_file is not None:
+            self.publish_owned_mode(None, None, None, 0)
             self._reentry_file.close()
 
     async def report(self, hw_id, follow, revision, *, applied_revision=None):

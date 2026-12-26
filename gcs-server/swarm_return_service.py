@@ -285,10 +285,10 @@ class SwarmReturnService:
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
 
-    def _read(self, job, plan, *, command=None):
+    def _read(self, job, plan, *, command=None, rows=None):
         """Only the leader navigates. A gap on a follower never delays the leader."""
         hw = plan["leader_hw_id"]
-        rows = fleet_snapshot(self.deps)
+        rows = fleet_snapshot(self.deps) if rows is None else rows
         for follower in plan["target_drone_ids"]:
             if follower == hw:
                 continue
@@ -430,7 +430,8 @@ class SwarmReturnService:
         if topology_revision(self.deps.load_swarm() or []) != plan["revision"]:
             raise ValueError("Formation revision changed")
         leader = plan["leader_hw_id"]
-        row = self._read(job, plan)
+        rows = fleet_snapshot(self.deps)
+        row = self._read(job, plan, rows=rows)
         mission = Mission.PRECISION_MOVE if move else Mission.LAND
         ids = [leader] if move else plan["target_drone_ids"]
         expires = now_ms() + int(min(remaining, self.params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC) * 1000)
