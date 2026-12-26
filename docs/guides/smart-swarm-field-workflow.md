@@ -64,15 +64,14 @@ the applied plan does not raise a recovery notice.
 
 ## Capture the spacing already on the field
 
-Use capture while all aircraft in the selected cluster are stationary on the
-ground, or settled in flight with Smart Swarm stopped. It is not moving-flight
-capture. Leave room for independent aircraft operation; the following procedure
-does not control cable tension or a shared suspended load.
+Capture stationary aircraft on the ground or in a settled hover with following
+stopped. Use independent aircraft without a shared load.
 
-1. Place the aircraft, or establish a stable hover using the normal pilot controls.
-2. In **Design**, select **Capture positions**. With one cluster it opens automatically;
-   there is no extra aircraft or cluster selection.
-   The same **Capture positions** shortcut is visible directly in Operate.
+1. Place the aircraft. In **Operate → To**, select the leader and the followers
+   you want to measure. Leave unused aircraft out.
+2. Choose **Capture positions** in **Operate** or **Design**. The preview
+   measures the selected aircraft and any leaders needed as references.
+   Unselected aircraft keep their saved assignments.
 3. Inspect the **3D** formation. Drag to orbit; right-drag or Shift-drag to pan.
    On touch, one finger orbits, two fingers pan and pinch zooms. Fit restores
    the whole view. **Top / Front / Side** give flat views without changing spacing.
@@ -87,7 +86,8 @@ does not control cable tension or a shared suspended load.
    Capture obtains new measurements. Changing leader, frame or height choice in
    the capture dialog recalculates from the same frozen measurements. A failed
    refresh retains the drawing but disables Use until a complete refresh succeeds.
-7. Review the draft and choose **Save** to store the formation in the project. **Apply plan** updates the active station formation.
+7. Review the draft and choose **Apply to station** to use the formation for
+   this flight. **Save to project** stores it with the project for later use.
 
 ![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)
 
@@ -119,7 +119,7 @@ grid is a reference plane, not terrain. The read-only 3D scene also works withou
 Capture keeps the cluster selected in Design or Operate. Its **Formation** selector
 appears only when there are multiple formations with followers. From **All clusters**,
 choose the intended formation first; capture does not silently choose or combine
-independent leaders. Each capture replaces only that cluster's draft spacing.
+independent leaders. Each capture updates only the selected aircraft’s spacing.
 Capture another cluster if needed, then review and Apply the complete draft;
 Undo reverses one capture at a time. Single-aircraft independent leaders have no
 relative spacing to capture. Roles, heights and spacing of other clusters stay intact.
@@ -131,8 +131,8 @@ Current is selected, including the automatic settled-airborne selection.
 Turning the leader after a Leader-relative capture
 rotates its future targets. Review again if positions or heading have changed.
 
-Capture never drops an unavailable member and never silently stops a running
-controller. Resolve the named issue and refresh. If following is running, use
+Capture requires the selected aircraft and their upstream references. It never
+silently stops a running controller. If following is running, use
 **Hold all**, confirm the aircraft have stopped following, then capture.
 Applying a captured draft repeats the inactive-state check; a concurrent Start
 does not turn a pre-start capture into an unnoticed active update.

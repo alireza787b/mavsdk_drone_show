@@ -13,16 +13,17 @@ async function main() {
     args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const results = [];
   try {
-    for (const width of [1440, 390]) for (const scenario of ['advisory', 'single', 'valid', 'uncertain']) {
+    for (const width of [1440, 390]) for (const scenario of ['capture', 'advisory', 'single', 'valid', 'uncertain']) {
       const context = await browser.newContext({ viewport: { width, height: 960 }, hasTouch: width < 500 });
       const page = await context.newPage();
       const writes = [], errors = [], lookups = [];
       const selected = scenario === 'single' ? ['1'] : ['1', '2'];
       const assignments = ['1', '2', '3', '4'].map(hw_id => ({ hw_id, follow: hw_id === '1' ? '0' : '1',
-        frame: 'body', offset_x: hw_id === '1' ? 0 : -5, offset_y: hw_id === '3' ? 5 : -5, offset_z: 0 }));
-      const members = assignments.map(row => ({ ...row, callsign: `AIRCRAFT-${row.hw_id}`,
+        ...(hw_id === '4' ? { extension: { zero: 0, enabled: false } } : {}),
+        frame: hw_id === '1' ? 'ned' : 'body', offset_x: hw_id === '1' ? 0 : -5, offset_y: hw_id === '1' ? 0 : hw_id === '3' ? 5 : -5, offset_z: 0 }));
+      const members = assignments.map(row => ({ ...row, pos_id: row.hw_id, callsign: `AIRCRAFT-${row.hw_id}`,
         available: ['1', '2'].includes(row.hw_id),
-        ...(['1', '2', '3'].includes(row.hw_id) ? { armed: true, landed_state: 2, flight_mode: 393216 } : {}),
+        ...(['1', '2', '3'].includes(row.hw_id) ? { armed: scenario !== 'capture', landed_state: scenario === 'capture' ? 1 : 2, flight_mode: 393216 } : {}),
         ...(row.hw_id === '3' ? { telemetry_stale: true } : {}),
       }));
       let command;
@@ -43,10 +44,22 @@ async function main() {
         const reply = (json, status = 200) => route.fulfill({ status, json, headers: {
           'access-control-allow-origin': base, 'access-control-allow-credentials': 'true',
           'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-headers': 'Content-Type',
+          'etag': '"fixture-project"', 'access-control-expose-headers': 'etag',
         } });
         if (method === 'OPTIONS') return reply({});
         if (!['GET', 'HEAD'].includes(method)) {
           const body = request.postDataJSON(); writes.push({ path: url.pathname, body });
+          if (url.pathname === '/api/v1/config/swarm/capture-preview') {
+            assert.deepEqual(body.target_hw_ids, selected);
+            return reply({ capture_id: 'fixture-ground-capture', captured_at_ms: Date.now(), revision,
+              saved: false, commands_sent: false, flight_state: 'grounded', recommended_height_mode: 'level',
+              current_heights_available: false, current_heights_reason: 'Current heights require settled airborne aircraft.',
+              captured_hw_ids: selected, reference_hw_ids: [], unchanged_hw_ids: ['3', '4'],
+              reference: { latitude: 47, longitude: 8, altitude_msl_m: 400 },
+              observations: Object.fromEntries(selected.map((id, i) => [id, {
+                north_m: i * 6, east_m: i * 2, planned_up_m: 0, current_up_m: 0, heading_deg: 90,
+              }])), assignments: body.assignments });
+          }
           if (url.pathname === '/api/v1/swarm/runtime/swarm-return/preview') return scenario === 'single'
             ? reply({ detail: 'Select the leader and its returning followers in To' }, 409) : reply(plan());
           if (url.pathname === '/api/v1/swarm/runtime/swarm-return') {
@@ -61,6 +74,11 @@ async function main() {
           return route.abort();
         }
         if (url.pathname.includes('/auth')) return reply({ dashboard_auth_enabled: false, api_auth_enabled: false, authenticated: true });
+        if (url.pathname === '/api/v1/system/projects/current') return reply({ project: { project_id: 'fixture' } });
+        if (url.pathname === '/api/v1/system/projects/fixture/configuration') return reply({
+          metadata: { project_id: 'fixture', desired_revision: 1, desired_digest: revision }, operational_adoption: false,
+          configuration: { payload: { schema_version: 1, data: { fleet: members.map(row => ({ hw_id: row.hw_id, pos_id: row.pos_id, callsign: row.callsign })), swarm: assignments, origin: null } } },
+        });
         if (url.pathname === '/api/v1/config/fleet') return reply(members);
         if (url.pathname === '/api/v1/config/swarm') return reply({ version: 1, revision, assignments });
         if (url.pathname === '/api/v1/swarm/runtime/preview') return reply({ runtime_mode: 'SITL', revision,
@@ -88,6 +106,36 @@ async function main() {
       await picker.getByRole('button', { name: 'Clear command aircraft' }).click();
       for (const id of selected) await picker.getByRole('checkbox', { name: `Include AIRCRAFT-${id} (H${id})` }).check();
       await picker.getByRole('button', { name: `Use ${selected.length} aircraft` }).click();
+      if (scenario === 'capture') {
+        await page.getByRole('link', { name: 'Capture positions', exact: true }).click();
+        const capture = page.getByRole('dialog', { name: 'Capture current spacing', exact: true });
+        const use = capture.getByRole('button', { name: 'Use capture', exact: true });
+        await use.waitFor(); await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(button => button.textContent === 'Use capture' && !button.disabled));
+        assert(await capture.getByRole('radio', { name: 'Same height', exact: true }).isChecked());
+        const unchanged = capture.getByRole('button', { name: 'AIRCRAFT-3, AIRCRAFT-4 unchanged', exact: true });
+        await unchanged.click();
+        assert((await capture.getByRole('tooltip').innerText()).includes('AIRCRAFT-4 unchanged'));
+        await page.screenshot({ path: path.join(output, `01-${width}-capture-unchanged.png`), fullPage: true });
+        await unchanged.click();
+        await page.screenshot({ path: path.join(output, `02-${width}-capture-review.png`), fullPage: true });
+        await use.click();
+        await capture.waitFor({ state: 'hidden' });
+        const stored = await page.evaluate(() => Object.keys(localStorage).map(key => {
+          try { return JSON.parse(localStorage.getItem(key)); } catch (_) { return null; }
+        }).find(value => value?.capture?.captureId === 'fixture-ground-capture'));
+        assert.deepEqual(stored.capture.hwIds, selected);
+        assert.deepEqual(stored.assignments.find(row => row.hw_id === '1'), assignments[0], 'Root frame remains ned while captured followers use body');
+        for (const id of ['3', '4']) {
+          const original = assignments.find(row => row.hw_id === id);
+          assert.deepEqual(stored.assignments.find(row => row.hw_id === id), original, 'Unselected row preserved including custom fields');
+        }
+        assert.equal(writes.length, 1, 'Capture review is readonly; Use edits only browser draft');
+        assert.equal(writes[0].path, '/api/v1/config/swarm/capture-preview');
+        assert.deepEqual(errors, []);
+        await page.screenshot({ path: path.join(output, `03-${width}-capture-draft.png`), fullPage: true });
+        results.push({ width, scenario, selected, stale_hw_ids: ['3'], absent_hw_ids: ['4'], preserved_hw_ids: ['3','4'], writes, lookups, errors });
+        await context.close(); continue;
+      }
       const overflow = page.getByRole('button', { name: 'Other actions', exact: true });
       if (await overflow.count()) await overflow.click();
       await page.getByRole('button', { name: 'Swarm Return', exact: true }).click();

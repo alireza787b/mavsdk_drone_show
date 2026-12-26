@@ -214,14 +214,16 @@ The portable advanced defaults are 10 seconds overall, 3 seconds maximum source
 age and 2 seconds maximum inter-aircraft sample skew. These settings affect
 capture evidence only; they do not alter PX4 admission or flight commands.
 
-Height defaults come from both native capture epochs: a whole grounded cluster
-selects Same height; a fully airborne settled cluster with valid Current capability
-selects Current. Mixed/inconsistent evidence or unstable airborne height recommends
-nothing; the operator must explicitly choose an available option. Explicit choices
-survive Refresh; otherwise a new capture updates the recommendation. Same height
-zeroes relative heights; Current copies estimated common-MSL differences. This
-does not calibrate independent altitude estimates. Leader/reference settings are
-collapsed under Adjust formation and never implicitly changed.
+Both samples must agree on the state of the selected aircraft and their
+references. Grounded aircraft default to **Same height**, setting relative
+heights to zero. Settled airborne aircraft default to **Current** when the
+estimated MSL differences are available. Mixed or unstable evidence requires
+a deliberate choice. Explicit choices survive **Refresh**. The height setting
+does not calibrate independent altitude estimates.
+
+**Adjust formation** holds the leader and reference choices. Changing a
+follower’s reference frame leaves an unchanged leader’s frame intact, so
+unrelated offline siblings do not need to reconnect for **Apply to station**.
 Current's availability and reason come from the backend's frozen observations,
 not separate UI thresholds. A captured draft still requires inactive, revision-aware
 Apply; other clusters and existing in-flight edit behavior remain unchanged.

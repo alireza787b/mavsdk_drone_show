@@ -2196,7 +2196,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "161202e6ca7ccb0fe03e5f5365c9480c4f4b011de1bc25149fc01ce7bca77a53",
+      "content_hash": "7674445bc7189eebc8d51b0882d3ac68107c3ec933fd14f71c88bdaafa616d10",
       "heading": "Capture the spacing already on the field",
       "id": "mds.smart_swarm_operator_workflow:004-01-capture-the-spacing-already-on-the-field",
       "links": [],
@@ -2211,7 +2211,7 @@
         "formation",
         "capture"
       ],
-      "text": "## Capture the spacing already on the field\n\nUse capture while all aircraft in the selected cluster are stationary on the\nground, or settled in flight with Smart Swarm stopped. It is not moving-flight\ncapture. Leave room for independent aircraft operation; the following procedure\ndoes not control cable tension or a shared suspended load.\n\n1. Place the aircraft, or establish a stable hover using the normal pilot controls.\n2. In **Design**, select **Capture positions**. With one cluster it opens automatically;\n there is no extra aircraft or cluster selection.\n The same **Capture positions** shortcut is visible directly in Operate.\n3. Inspect the **3D** formation. Drag to orbit; right-drag or Shift-drag to pan.\n On touch, one finger orbits, two fingers pan and pinch zooms. Fit restores\n the whole view. **Top / Front / Side** give flat views without changing spacing.\n Solid aircraft show the frozen **Capture**; ghost outlines show **Live**\n aircraft estimates. A star marks the leader. Dashed/dim outlines and **Delayed**\n mean the live feed is not current. Live positions never move the captured draft.\n4. Check **Height**: grounded defaults to **Same height**; settled airborne defaults\n to **Current**. Leave the selected choice for the usual workflow. To change\n leader or reference, expand **Adjust formation**; these remain as planned by default.\n5. Choose **Use capture**. This changes the draft only.\n6. Review the linked plots. **Undo** restores the previous edit; **Refresh** in\n Capture obtains new measurements. Changing leader, frame or height choice in\n the capture dialog recalculates from the same frozen measurements. A failed\n refresh retains the drawing but disables Use until a complete refresh succeeds.\n7. Review the draft and choose **Save** to store the formation in the project. **Apply plan** updates the active station formation.\n\n![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)\n\n![Captured spacing in the linked formation views](../assets/smart-swarm/capture-02-design.png)",
+      "text": "## Capture the spacing already on the field\n\nCapture stationary aircraft on the ground or in a settled hover with following\nstopped. Use independent aircraft without a shared load.\n\n1. Place the aircraft. In **Operate → To**, select the leader and the followers\n you want to measure. Leave unused aircraft out.\n2. Choose **Capture positions** in **Operate** or **Design**. The preview\n measures the selected aircraft and any leaders needed as references.\n Unselected aircraft keep their saved assignments.\n3. Inspect the **3D** formation. Drag to orbit; right-drag or Shift-drag to pan.\n On touch, one finger orbits, two fingers pan and pinch zooms. Fit restores\n the whole view. **Top / Front / Side** give flat views without changing spacing.\n Solid aircraft show the frozen **Capture**; ghost outlines show **Live**\n aircraft estimates. A star marks the leader. Dashed/dim outlines and **Delayed**\n mean the live feed is not current. Live positions never move the captured draft.\n4. Check **Height**: grounded defaults to **Same height**; settled airborne defaults\n to **Current**. Leave the selected choice for the usual workflow. To change\n leader or reference, expand **Adjust formation**; these remain as planned by default.\n5. Choose **Use capture**. This changes the draft only.\n6. Review the linked plots. **Undo** restores the previous edit; **Refresh** in\n Capture obtains new measurements. Changing leader, frame or height choice in\n the capture dialog recalculates from the same frozen measurements. A failed\n refresh retains the drawing but disables Use until a complete refresh succeeds.\n7. Review the draft and choose **Apply to station** to use the formation for\n this flight. **Save to project** stores it with the project for later use.\n\n![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)\n\n![Captured spacing in the linked formation views](../assets/smart-swarm/capture-02-design.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2238,7 +2238,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "c76693342195b8abf1e328f2744358a6d01e4f25323b792d63dd3d6d67dc7543",
+      "content_hash": "cd6ab0d55fd563dd0e3c6570585fd9c161419e81b55b7c856e120edc4175dd8c",
       "heading": "More than one cluster",
       "id": "mds.smart_swarm_operator_workflow:005-01-more-than-one-cluster",
       "links": [],
@@ -2253,7 +2253,7 @@
         "formation",
         "capture"
       ],
-      "text": "### More than one cluster\n\nCapture keeps the cluster selected in Design or Operate. Its **Formation** selector\nappears only when there are multiple formations with followers. From **All clusters**,\nchoose the intended formation first; capture does not silently choose or combine\nindependent leaders. Each capture replaces only that cluster's draft spacing.\nCapture another cluster if needed, then review and Apply the complete draft;\nUndo reverses one capture at a time. Single-aircraft independent leaders have no\nrelative spacing to capture. Roles, heights and spacing of other clusters stay intact.\n\nCapture records PX4's estimated horizontal spacing, not surveyed physical\nspacing. It does not calibrate GNSS, heading, home or altitude. Planned heights\nfollow the visible Height choice; estimated height differences are copied when\nCurrent is selected, including the automatic settled-airborne selection.\nTurning the leader after a Leader-relative capture\nrotates its future targets. Review again if positions or heading have changed.\n\nCapture never drops an unavailable member and never silently stops a running\ncontroller. Resolve the named issue and refresh. If following is running, use\n**Hold all**, confirm the aircraft have stopped following, then capture.\nApplying a captured draft repeats the inactive-state check; a concurrent Start\ndoes not turn a pre-start capture into an unnoticed active update.",
+      "text": "### More than one cluster\n\nCapture keeps the cluster selected in Design or Operate. Its **Formation** selector\nappears only when there are multiple formations with followers. From **All clusters**,\nchoose the intended formation first; capture does not silently choose or combine\nindependent leaders. Each capture updates only the selected aircraft’s spacing.\nCapture another cluster if needed, then review and Apply the complete draft;\nUndo reverses one capture at a time. Single-aircraft independent leaders have no\nrelative spacing to capture. Roles, heights and spacing of other clusters stay intact.\n\nCapture records PX4's estimated horizontal spacing, not surveyed physical\nspacing. It does not calibrate GNSS, heading, home or altitude. Planned heights\nfollow the visible Height choice; estimated height differences are copied when\nCurrent is selected, including the automatic settled-airborne selection.\nTurning the leader after a Leader-relative capture\nrotates its future targets. Review again if positions or heading have changed.\n\nCapture requires the selected aircraft and their upstream references. It never\nsilently stops a running controller. If following is running, use\n**Hold all**, confirm the aircraft have stopped following, then capture.\nApplying a captured draft repeats the inactive-state check; a concurrent Start\ndoes not turn a pre-start capture into an unnoticed active update.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -20092,7 +20092,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "chunk_count": 20,
-      "content_hash": "f49e9bed2e7e78d01bbf8154af8f3eff8da572c0ee6e075dc1059bee22e8ec18",
+      "content_hash": "8808c488da49628c5f6c02e404bc2ab1c9f722e5f48c4fa92f78be48427ba789",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",

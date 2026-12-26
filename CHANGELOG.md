@@ -19,6 +19,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
   land the selected group at formation positions with native PX4 Land.
 - Keep automatic landing bound to the current command and pilot control mode,
   including the controller's normal transition from Offboard to Hold.
+- Preserve an unchanged leader's coordinate frame during selected ground
+  Capture, so applying two aircraft does not require offline siblings.
 
 ### Added
 
