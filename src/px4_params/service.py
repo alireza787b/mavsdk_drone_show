@@ -9,12 +9,12 @@ import math
 import os
 from pathlib import Path
 import re
-import struct
 import time
 import uuid
 from typing import Any, Dict, Iterable, Optional
 
-from pymavlink import mavutil
+from grpc import StatusCode
+from grpc.aio import AioRpcError
 
 from src.px4_param_models import (
     Px4ParamMetadataSource,
@@ -81,7 +81,7 @@ class Px4ParamService:
                 base_url=docs_base,
             ),
             metadata=Px4ParamPolicyMetadata(
-                runtime_values="mavsdk_param_or_mavlink_param_protocol",
+                runtime_values="mavsdk_param",
                 float_metadata=(
                     "vehicle_component_information_if_available_otherwise_reference_only_"
                     "px4_catalog_or_docs_cache_with_raw_value_fallback"
@@ -135,25 +135,19 @@ class Px4ParamService:
         float_metadata: Dict[str, Any],
         catalog_metadata: Dict[str, Px4ParamCatalogEntry],
     ) -> list[Px4ParamRow]:
+        timeout = self._safe_float("PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC", 45.0)
         try:
-            all_params = await drone.param.get_all_params()
-        except Exception as bulk_exc:
-            try:
-                entries = await asyncio.to_thread(
-                    self._collect_mavlink_param_entries_blocking,
-                    component_id,
-                )
-            except Exception as fallback_exc:
+            all_params = await asyncio.wait_for(drone.param.get_all_params(), timeout=timeout)
+        except TimeoutError as exc:
+            raise TimeoutError(f"PX4 parameter refresh timed out after {timeout:g} seconds") from exc
+        except AioRpcError as exc:
+            code = exc.code()
+            if code == StatusCode.UNIMPLEMENTED:
                 raise RuntimeError(
-                    "PX4 parameter snapshot failed via MAVSDK bulk listing "
-                    f"({bulk_exc}); MAVLink fallback also failed ({fallback_exc})"
-                ) from fallback_exc
-            return self._build_rows_from_entries(
-                entries=entries,
-                component_id=component_id,
-                float_metadata=float_metadata,
-                catalog_metadata=catalog_metadata,
-            )
+                    "PX4 parameter refresh requires the supported MAVSDK server with bulk reads. "
+                    "Verify the companion's installed MAVSDK client and server versions."
+                ) from exc
+            raise RuntimeError(f"PX4 parameter refresh failed over MAVSDK ({code.name})") from exc
 
         rows = []
         rows.extend(
@@ -183,6 +177,10 @@ class Px4ParamService:
                 catalog_metadata=catalog_metadata,
             )
         )
+        if not rows:
+            raise RuntimeError("MAVSDK returned no parameters. Check the aircraft connection and retry.")
+        if len({row.name for row in rows}) != len(rows):
+            raise RuntimeError("MAVSDK returned duplicate parameter names. Retry the snapshot read.")
         return rows
 
     async def get_param_value(
@@ -430,33 +428,6 @@ class Px4ParamService:
             )
         return rows
 
-    def _build_rows_from_entries(
-        self,
-        *,
-        entries: Iterable[dict[str, Any]],
-        component_id: int,
-        float_metadata: Dict[str, Any],
-        catalog_metadata: Dict[str, Px4ParamCatalogEntry],
-    ) -> list[Px4ParamRow]:
-        rows = []
-        for entry in entries:
-            name = self._normalize_name(entry.get("name", ""))
-            value_type = entry.get("value_type")
-            if not isinstance(value_type, Px4ParamValueType):
-                value_type = Px4ParamValueType(str(value_type))
-            float_meta = float_metadata.get(name) if value_type == Px4ParamValueType.FLOAT else None
-            rows.append(
-                self._compose_row(
-                    component_id=component_id,
-                    name=name,
-                    value_type=value_type,
-                    value=entry.get("value"),
-                    float_meta=float_meta,
-                    catalog_entry=catalog_metadata.get(name),
-                )
-            )
-        return rows
-
     def _load_catalog_metadata(self) -> Dict[str, Px4ParamCatalogEntry]:
         return load_px4_param_catalog_index(self.params)
 
@@ -622,121 +593,6 @@ class Px4ParamService:
                 return value
         return None
 
-    def _collect_mavlink_param_entries_blocking(self, component_id: int) -> list[dict[str, Any]]:
-        mavlink_port = self._safe_int("local_mavlink2rest_port", 14569)
-        heartbeat_timeout = self._safe_float("PX4_PARAMETER_MAVLINK_HEARTBEAT_TIMEOUT_SEC", 5.0)
-        snapshot_timeout = self._safe_float("PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC", 45.0)
-        idle_timeout = self._safe_float("PX4_PARAMETER_MAVLINK_IDLE_TIMEOUT_SEC", 1.5)
-        connection = mavutil.mavlink_connection(
-            f"udpin:127.0.0.1:{mavlink_port}",
-            source_system=255,
-            source_component=190,
-        )
-        try:
-            heartbeat = connection.wait_heartbeat(timeout=heartbeat_timeout)
-            if heartbeat is None:
-                raise RuntimeError("No MAVLink heartbeat received for PX4 parameter snapshot fallback")
-
-            connection.target_system = int(getattr(heartbeat, "srcSystem", connection.target_system) or connection.target_system)
-            connection.target_component = int(component_id or getattr(heartbeat, "srcComponent", 1) or 1)
-            connection.param_fetch_all()
-
-            entries: dict[str, dict[str, Any]] = {}
-            expected_count: int | None = None
-            deadline = time.time() + snapshot_timeout
-
-            while time.time() < deadline:
-                message = connection.recv_match(type="PARAM_VALUE", blocking=True, timeout=idle_timeout)
-                if message is None:
-                    if expected_count is not None and len(entries) >= expected_count:
-                        break
-                    continue
-
-                name = self._normalize_param_id(getattr(message, "param_id", ""))
-                value_type, decoded_value = self._decode_mavlink_param_value(
-                    getattr(message, "param_type", None),
-                    getattr(message, "param_value", None),
-                )
-                entries[name] = {
-                    "name": name,
-                    "value_type": value_type,
-                    "value": decoded_value,
-                }
-
-                raw_expected_count = getattr(message, "param_count", None)
-                if raw_expected_count is not None:
-                    expected_count = max(int(raw_expected_count), expected_count or 0)
-
-                if expected_count is not None and len(entries) >= expected_count:
-                    drain_deadline = time.time() + idle_timeout
-                    while time.time() < drain_deadline:
-                        extra = connection.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.2)
-                        if extra is None:
-                            break
-                        name = self._normalize_param_id(getattr(extra, "param_id", ""))
-                        value_type, decoded_value = self._decode_mavlink_param_value(
-                            getattr(extra, "param_type", None),
-                            getattr(extra, "param_value", None),
-                        )
-                        entries[name] = {
-                            "name": name,
-                            "value_type": value_type,
-                            "value": decoded_value,
-                        }
-                    break
-
-            if not entries:
-                raise RuntimeError("MAVLink fallback did not receive any PARAM_VALUE messages")
-
-            if expected_count is not None and len(entries) < expected_count:
-                raise RuntimeError(
-                    f"MAVLink fallback received only {len(entries)} of {expected_count} PX4 parameters"
-                )
-
-            return list(entries.values())
-        finally:
-            try:
-                connection.close()
-            except Exception:
-                pass
-
-    @staticmethod
-    def _normalize_param_id(raw_name: Any) -> str:
-        if isinstance(raw_name, bytes):
-            decoded = raw_name.decode("utf-8", errors="ignore")
-        else:
-            decoded = str(raw_name or "")
-        return decoded.split("\x00", 1)[0].strip().upper()
-
-    @staticmethod
-    def _decode_mavlink_param_value(
-        param_type: Any,
-        raw_value: Any,
-    ) -> tuple[Px4ParamValueType, int | float]:
-        type_id = int(param_type)
-        float_value = float(raw_value)
-        packed = struct.pack(">f", float_value)
-        mavlink = mavutil.mavlink
-
-        integer_unpackers = {
-            mavlink.MAV_PARAM_TYPE_UINT8: ">xxxB",
-            mavlink.MAV_PARAM_TYPE_INT8: ">xxxb",
-            mavlink.MAV_PARAM_TYPE_UINT16: ">xxH",
-            mavlink.MAV_PARAM_TYPE_INT16: ">xxh",
-            mavlink.MAV_PARAM_TYPE_UINT32: ">I",
-            mavlink.MAV_PARAM_TYPE_INT32: ">i",
-        }
-        if type_id in integer_unpackers:
-            return Px4ParamValueType.INT, int(struct.unpack(integer_unpackers[type_id], packed)[0])
-
-        if type_id in {
-            mavlink.MAV_PARAM_TYPE_REAL32,
-            getattr(mavlink, "MAV_PARAM_TYPE_REAL64", mavlink.MAV_PARAM_TYPE_REAL32),
-        }:
-            return Px4ParamValueType.FLOAT, float_value
-
-        raise RuntimeError(f"Unsupported MAVLink PX4 parameter type {type_id}")
-
     @staticmethod
     def _normalize_name(name: Any) -> str:
         normalized = str(name).strip().upper()
@@ -783,13 +639,6 @@ class Px4ParamService:
             return numeric if math.isfinite(numeric) else float(default)
         except (TypeError, ValueError, OverflowError):
             return float(default)
-
-    def _safe_int(self, attribute: str, default: int) -> int:
-        raw_value = getattr(self.params, attribute, default)
-        try:
-            return int(raw_value)
-        except (TypeError, ValueError):
-            return int(default)
 
     def _safe_bool(self, attribute: str, default: bool) -> bool:
         raw_value = getattr(self.params, attribute, default)

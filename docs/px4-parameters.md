@@ -10,10 +10,8 @@ Design rules:
 
 - dashboard talks only to GCS
 - GCS orchestrates snapshots, diffs, imports, and tracked patch jobs
-- drone-local vehicle access stays drone-owned: targeted read/write operations
-  use MAVSDK, while bulk snapshot enumeration may fall back to the local
-  MAVLink parameter microservice when MAVSDK bulk listing is unavailable in the
-  runtime
+- the companion uses its MAVSDK connection for snapshots and individual
+  parameter reads and writes
 - QGroundControl `.params` interoperability is supported, but MDS keeps a typed
   internal patch format for automation and future MCP workflows
 - operator-authored profiles live in the current project's SQLite catalog and travel with a project backup
@@ -26,14 +24,12 @@ Design rules:
 Use **Settings → Project preset → Aircraft preferences → PX4** to transfer the
 parameter-access policy with the project. These are MDS read/metadata timings,
 not PX4 flight-controller parameters. The shared editor uses seconds and keeps
-these controls in Advanced. Existing defaults are unchanged:
+these controls in Advanced.
 
 | Preference | Default | Native consumer |
 |---|---:|---|
 | Snapshot review age | 60 s | Age attached to a parameter snapshot |
-| Parameter heartbeat timeout | 5 s | Local MAVLink fallback heartbeat wait |
-| Parameter read timeout | 45 s | Local fallback snapshot collection deadline |
-| Parameter receive wait | 1.5 s | Local fallback message/quiet-period wait |
+| Parameter read timeout | 45 s | Companion MAVSDK bulk-read deadline |
 | Description fetch timeout | 2.5 s | Optional online parameter descriptions |
 
 All values must be finite and positive; description fetching has its existing
@@ -43,6 +39,17 @@ imports validate the same metadata; malformed startup overrides use the shipped
 default with a diagnostic. Inherited values are omitted from the portable file.
 Identity, access credentials, mutation/disarm policy and exact binary32 readback
 comparison retain their existing owners and do not change with these timings.
+
+The legacy heartbeat and receive-wait values still travel with existing presets
+for older companions. Current companions use the saved parameter read timeout
+for MAVSDK and the SDK handles the underlying transfer. The GCS request defaults
+to a 20-second wait and can expire before the companion's bulk-read deadline.
+Optional mavlink2rest
+deployments may continue using their existing UDP endpoint.
+An older companion can try to open UDP 14569 during a snapshot read. If you
+roll back to that code and a service already owns the port, keep the affected
+snapshot operation paused until you verify an isolated route or restore a
+supported companion revision.
 
 ## Operator Workspace
 
@@ -152,9 +159,11 @@ MDS does not hardcode parameter metadata to one firmware snapshot.
 
 - live single-parameter reads/writes come from the drone through MAVSDK param
   APIs
-- bulk snapshot refresh prefers MAVSDK bulk listing and falls back to the local
-  MAVLink parameter protocol on the routed `14569` endpoint when the runtime
-  does not implement MAVSDK `GetAllParams`
+- snapshot refresh uses the supported MAVSDK client's bulk RPC. An empty result
+  fails the refresh. If the companion reports that bulk reads are unsupported,
+  check its installed client and server against the
+  [MAVSDK runtime contract](guides/mavsdk-updates.md). Older or custom SDK pairs
+  without bulk reads require a supported pair for this workspace.
 - vehicle/component-information fields exposed through MAVSDK take precedence
   for float-parameter hints; their confirmed field authority is recorded
 - a generated PX4 parameter catalog (`parameters.json`) supplies additional

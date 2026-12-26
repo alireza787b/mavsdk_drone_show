@@ -2,7 +2,9 @@ import asyncio
 import json
 import struct
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
+import grpc
 import pytest
 from pymavlink import mavutil
 from mavsdk_grpc.param import AllParams, CustomParam, FloatParam, IntParam
@@ -91,12 +93,9 @@ def _build_service(*, state_dir=None):
         PX4_PARAMETER_MUTATION_REQUIRE_DISARMED=True,
         PX4_PARAMETER_SNAPSHOT_MAX_AGE_SEC=60.0,
         PX4_PARAMETER_FLOAT_VERIFY_TOLERANCE=1e-6,
-        PX4_PARAMETER_MAVLINK_HEARTBEAT_TIMEOUT_SEC=5.0,
         PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC=45.0,
-        PX4_PARAMETER_MAVLINK_IDLE_TIMEOUT_SEC=1.5,
         PX4_PARAMETER_METADATA_CATALOG_PATHS="",
         PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED=False,
-        local_mavlink2rest_port=14569,
     )
     if state_dir is not None:
         params.PX4_PARAMETER_OPERATION_STATE_DIR = state_dir
@@ -126,6 +125,27 @@ async def test_build_snapshot_returns_sorted_rows_with_docs_and_float_metadata()
     assert float_row.default_value == 5.0
     assert float_row.min_value == 0.0
     assert float_row.max_value == 20.0
+
+
+@pytest.mark.parametrize("code", [grpc.StatusCode.UNIMPLEMENTED, grpc.StatusCode.UNAVAILABLE])
+async def test_bulk_rpc_failure_uses_no_secondary_transport(monkeypatch, code):
+    service, drone = _build_service(), _build_drone()
+    raw_socket = Mock(side_effect=AssertionError("Unexpected competing MAVLink listener"))
+    monkeypatch.setattr(mavutil, "mavlink_connection", raw_socket)
+    drone.param.get_all_params = AsyncMock(side_effect=grpc.aio.AioRpcError(code, None, None))
+
+    with pytest.raises(RuntimeError, match="requires the supported MAVSDK" if code == grpc.StatusCode.UNIMPLEMENTED else "UNAVAILABLE"):
+        await service.build_snapshot(drone)
+
+    raw_socket.assert_not_called()
+
+
+async def test_empty_bulk_response_fails_refresh():
+    service, drone = _build_service(), _build_drone()
+    drone.param.get_all_params = AsyncMock(return_value=AllParams([], [], []))
+
+    with pytest.raises(RuntimeError, match="returned no parameters"):
+        await service.build_snapshot(drone)
 
 
 async def test_build_snapshot_uses_catalog_metadata_for_non_float_rows(tmp_path):
@@ -190,63 +210,16 @@ async def test_build_snapshot_labels_docs_cache_metadata(monkeypatch):
     assert "px4_docs_cache" in mav_sys_id.metadata_sources
 
 
-async def test_build_snapshot_falls_back_to_mavlink_listing_when_bulk_rpc_is_unavailable():
-    service = _build_service()
-
-    class _UnavailableBulkParamPlugin:
-        async def get_all_params(self):
-            raise RuntimeError("GetAllParams unimplemented")
-
-    drone = SimpleNamespace(
-        param=_UnavailableBulkParamPlugin(),
-        component_information=FakeComponentInformation(),
-    )
-
-    service._collect_mavlink_param_entries_blocking = lambda component_id: [
-        {
-            "name": "MAV_SYS_ID",
-            "value_type": Px4ParamValueType.INT,
-            "value": 7,
-        },
-        {
-            "name": "MPC_XY_CRUISE",
-            "value_type": Px4ParamValueType.FLOAT,
-            "value": 4.5,
-        },
-    ]
-
-    snapshot = await service.build_snapshot(drone)
-
-    assert snapshot.snapshot.total_params == 2
-    assert [row.name for row in snapshot.rows] == ["MAV_SYS_ID", "MPC_XY_CRUISE"]
-    assert next(row for row in snapshot.rows if row.name == "MPC_XY_CRUISE").default_value == 5.0
-
-
 async def test_build_snapshot_treats_component_information_failures_as_best_effort():
     service = _build_service()
 
-    class _UnavailableBulkParamPlugin:
-        async def get_all_params(self):
-            raise RuntimeError("GetAllParams unimplemented")
-
-    drone = SimpleNamespace(
-        param=_UnavailableBulkParamPlugin(),
-        component_information=BrokenComponentInformation(),
-    )
-
-    service._collect_mavlink_param_entries_blocking = lambda component_id: [
-        {
-            "name": "MAV_SYS_ID",
-            "value_type": Px4ParamValueType.INT,
-            "value": 7,
-        }
-    ]
+    drone = _build_drone()
+    drone.component_information = BrokenComponentInformation()
 
     snapshot = await service.build_snapshot(drone)
 
-    assert snapshot.snapshot.total_params == 1
-    row = snapshot.rows[0]
-    assert row.name == "MAV_SYS_ID"
+    assert snapshot.snapshot.total_params == 3
+    row = next(row for row in snapshot.rows if row.name == "MPC_XY_CRUISE")
     assert row.short_description is None
 
 
@@ -311,25 +284,6 @@ async def test_apply_patch_reports_partial_failures():
     assert response.verified_count == 1
     assert response.results[0].applied is True
     assert response.results[1].applied is False
-
-
-def test_decode_mavlink_param_value_handles_integer_and_float_payloads():
-    service = _build_service()
-
-    encoded_int = struct.unpack(">f", struct.pack(">i", 42))[0]
-    int_type, int_value = service._decode_mavlink_param_value(
-        mavutil.mavlink.MAV_PARAM_TYPE_INT32,
-        encoded_int,
-    )
-    float_type, float_value = service._decode_mavlink_param_value(
-        mavutil.mavlink.MAV_PARAM_TYPE_REAL32,
-        12.75,
-    )
-
-    assert int_type == Px4ParamValueType.INT
-    assert int_value == 42
-    assert float_type == Px4ParamValueType.FLOAT
-    assert float_value == 12.75
 
 
 def _reviewed_request(*, operation_id="op-1", entries=None, **overrides):
@@ -627,31 +581,48 @@ async def test_parameter_snapshot_age_uses_the_serving_preference(tmp_path):
     assert snapshot.snapshot.stale_after_ms == 120500
 
 
-def test_parameter_fallback_uses_heartbeat_snapshot_and_idle_preferences(tmp_path, monkeypatch):
-    from unittest.mock import Mock
-    service = _build_service(state_dir=str(tmp_path / 'operations'))
-    service.params.PX4_PARAMETER_MAVLINK_HEARTBEAT_TIMEOUT_SEC = 7
-    service.params.PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC = 70
-    service.params.PX4_PARAMETER_MAVLINK_IDLE_TIMEOUT_SEC = 2
-    connection = Mock(target_system=1, target_component=1)
-    connection.wait_heartbeat.return_value = SimpleNamespace(srcSystem=7, srcComponent=1)
-    message = SimpleNamespace(param_id='MPC_XY_CRUISE', param_type=mavutil.mavlink.MAV_PARAM_TYPE_REAL32,
-                              param_value=1.5, param_count=1)
-    connection.recv_match.side_effect = [message, None]
-    monkeypatch.setattr('src.px4_params.service.mavutil.mavlink_connection', lambda *args, **kwargs: connection)
-    rows = service._collect_mavlink_param_entries_blocking(1)
-    connection.wait_heartbeat.assert_called_once_with(timeout=7)
-    assert connection.recv_match.call_args_list[0].kwargs['timeout'] == 2
-    assert rows[0]['name'] == 'MPC_XY_CRUISE' and rows[0]['value'] == 1.5
-    connection.close.assert_called_once()
+async def test_bulk_read_uses_saved_timeout_and_cancels_the_rpc(tmp_path):
+    service, drone = _build_service(state_dir=tmp_path), _build_drone()
+    service.params.PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC = 0.02
+    cancelled = asyncio.Event()
 
-    connection.reset_mock()
-    connection.recv_match.side_effect = None
-    connection.recv_match.return_value = None
-    # A read at t=69 is within the configured 70 s deadline, beyond the release 45 s default.
-    clock = iter([0, 69, 71])
-    monkeypatch.setattr('src.px4_params.service.time.time', lambda: next(clock))
-    with pytest.raises(RuntimeError, match='did not receive'):
-        service._collect_mavlink_param_entries_blocking(1)
-    connection.recv_match.assert_called_once_with(type='PARAM_VALUE', blocking=True, timeout=2)
-    connection.close.assert_called_once()
+    async def stalled_read():
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    drone.param.get_all_params = stalled_read
+    with pytest.raises(TimeoutError, match="0.02 seconds"):
+        await service.build_snapshot(drone)
+    assert cancelled.is_set()
+
+
+async def test_bulk_request_cancelled_by_caller_stops_the_rpc():
+    service, drone = _build_service(), _build_drone()
+    started, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def stalled_read():
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    drone.param.get_all_params = stalled_read
+    request = asyncio.create_task(service.build_snapshot(drone))
+    await asyncio.wait_for(started.wait(), timeout=1)
+    request.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await request
+    assert cancelled.is_set()
+
+
+async def test_bulk_response_with_duplicate_names_fails_refresh():
+    service, drone = _build_service(), _build_drone()
+    drone.param.get_all_params = AsyncMock(return_value=AllParams(
+        [IntParam("MAV_SYS_ID", 1)], [FloatParam("MAV_SYS_ID", 1.0)], [],
+    ))
+
+    with pytest.raises(RuntimeError, match="duplicate parameter names"):
+        await service.build_snapshot(drone)
