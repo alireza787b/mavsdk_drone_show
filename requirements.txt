@@ -23,6 +23,8 @@ pydantic==2.10.0
 python-multipart==0.0.31
 httpx>=0.24.0
 pwdlib[argon2]>=0.2.1,<1
+Authlib==1.10.0
+joserfc==1.8.0
 
 # CLI and signed dashboard/CSRF/scoped-token cookies (not legacy Flask).
 click==8.1.7

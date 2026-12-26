@@ -165,7 +165,7 @@ def create_auth_router(deps: Any) -> APIRouter:
                     if (service.settings.secure_cookies and session.get("account_id")
                             and request.headers.get("origin") != origin
                             and CameraStationStore(service.settings.users_file.with_name(
-                                "pixeagle-pairings.json")).has_preview_origin(origin)):
+                                "pixeagle-pairings.json")).has_camera_origin(origin)):
                         raise HTTPException(403, "Use the station dashboard to sign out of a camera session.")
                     if not service.verify_csrf(session, request.headers.get("X-MDS-CSRF-Token"), required=True):
                         raise HTTPException(403, "A valid X-MDS-CSRF-Token header is required")

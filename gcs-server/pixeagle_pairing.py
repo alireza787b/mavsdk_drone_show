@@ -25,6 +25,9 @@ _PREVIEW_SECONDS = 7 * 86400
 _RENEW_BEFORE_SECONDS = 86400
 _MAX_RECORDS = 1024
 _MAX_BYTES = 2 * 1024 * 1024
+STATION_SIGN_IN = "/api/v1/fleet/camera/sign-in"
+CAMERA_SIGN_IN = "/pixeagle-api/api/v1/integration/sign-in"
+SIGN_IN_CLIENT_ENDPOINTS = frozenset(STATION_SIGN_IN + path for path in ("/token", "/introspect", "/revoke"))
 
 
 class CameraReviewChanged(ValueError):
@@ -191,6 +194,21 @@ class CameraStationStore:
             return CameraPreviewGrant(UUID(binding["instance_id"]), binding["camera_origin"],
                                       binding["pairing_id"], row["revision"], row["secret"])
 
+    def sign_in_aircraft(self, origin, client_id):
+        with self._transaction() as records:
+            for row in records.values():
+                if (row.get("sign_in") and row["scope"]["station_origin"] == origin
+                        and row["binding"]["pairing_id"] == client_id):
+                    return row["scope"]["hw_id"]
+        return None
+
+    def sign_in(self, scope, *, https_port):
+        with self._transaction() as records:
+            row = self._current(records, scope)
+            if not row or not row.get("sign_in") or row["https_port"] != https_port:
+                return None
+            return row["binding"], row["sign_in"]
+
     def preview_aircraft(self, runtime_mode, project_id, generation):
         if not self.path.is_file():
             return frozenset()
@@ -201,12 +219,13 @@ class CameraStationStore:
                              and (row["scope"]["runtime_mode"], row["scope"]["project_id"],
                                   row["scope"]["workspace_generation"]) == (runtime_mode, project_id, generation))
 
-    def has_preview_origin(self, origin):
+    def has_camera_origin(self, origin):
         if not self.path.is_file():
             return False
         with self._transaction() as records:
             now = self.clock()
-            return any(row.get("secret") and row["expires_at"] > now and row["scope"]["station_origin"] == origin
+            return any(row["scope"]["station_origin"] == origin
+                       and (row.get("sign_in") or (row.get("secret") and row["expires_at"] > now))
                        for row in records.values())
 
     def begin(self, scope, *, https_port, review):
@@ -260,7 +279,7 @@ class CameraStationStore:
                 self._prepare(row, "rotate")
             return row.get("work")
 
-    def _prepare(self, row, kind):
+    def _prepare(self, row, kind, *, sign_in=None):
         now = int(self.clock())
         token = "pixcam_" + secrets.token_urlsafe(32)
         proposal = {
@@ -269,6 +288,8 @@ class CameraStationStore:
             "preview_expires_at": now + _PREVIEW_SECONDS,
             "verifier": hashlib.sha256(token.encode("ascii")).hexdigest(),
         }
+        if sign_in is not None:
+            proposal["sign_in"] = sign_in
         row.update(state="stage", proposal=proposal, replacement=token)
         self._queue(row, "stage", proposal=proposal)
 
@@ -294,6 +315,7 @@ class CameraStationStore:
 
     def _disconnect(self, records, scope, row):
         row.pop("secret", None)
+        row.pop("sign_in", None)
         row.pop("replacement", None)
         row.pop("proposal", None)
         if "binding" not in row:
@@ -304,7 +326,7 @@ class CameraStationStore:
         self._queue(row, "revoke", operation_id=str(uuid4()), binding=row["binding"],
                     expected_revision=row["revision"])
 
-    def accept(self, scope, work_id, result):
+    def accept(self, scope, work_id, result, *, sign_in=None):
         """Return the exact proof request after applying a current receiver reply."""
         with self._transaction(write=True) as records:
             row = self._work_row(records, scope)
@@ -334,7 +356,7 @@ class CameraStationStore:
                     raise ValueError("Invalid camera approval revision")
                 row.update(binding=scope.binding(instance_id=str(instance), camera_origin=result["camera_origin"]),
                            revision=result["revision"])
-                self._prepare(row, "connect")
+                self._prepare(row, "connect", sign_in=sign_in)
                 return None
             if (set(result) != {"operation_id", "state", "revision"}
                     or type(result["revision"]) is not int or result["revision"] < 0):
@@ -389,4 +411,6 @@ class CameraStationStore:
     def _connected(row, revision):
         row.update(state="connected", work=None, revision=revision, secret=row.pop("replacement"),
                    expires_at=row["proposal"]["preview_expires_at"])
+        if registration := row["proposal"].get("sign_in"):
+            row["sign_in"] = {**registration, "revision": revision}
         row.pop("proposal")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from importlib import import_module
 import os
 import sqlite3
 import ssl
@@ -18,8 +19,10 @@ from starlette.concurrency import run_in_threadpool
 from api_routes.project_request_body import parse_project_json
 from auth_runtime import _extract_bearer_token
 from fleet_candidates import FleetCandidateConflictError
-from pixeagle_pairing import CameraReviewChanged, CameraScope, CameraStationStore, https_origin
-from pixeagle_transport import CameraEndpoint, PixEagleUnavailable, read_camera_context, verify_camera_endpoint
+from pixeagle_pairing import CAMERA_SIGN_IN, CameraReviewChanged, CameraScope, CameraStationStore, https_origin
+from pixeagle_transport import (
+    CameraEndpoint, PixEagleUnavailable, camera_supports_sign_in, read_camera_context, verify_camera_endpoint,
+)
 from presence import resolve_presence_thresholds
 from receiver_publication import enrolled_receiver
 from src.project_data.contracts import RevisionConflict
@@ -234,7 +237,33 @@ def active_camera(deps, auth, hw_id, origin):
         return scope, grant, _target(deps, hw_id, scope, configured, grant.origin)
 
 
-def _apply_receipt(deps, store, hw_id, origin, node_uuid, runtime_mode, token_id, data, *, preflight=None):
+def _sign_in_registration(auth):
+    try:
+        from pixeagle_sign_in import new_registration
+    except ImportError:
+        return None
+    try:
+        return new_registration(auth.settings.users_file.with_name("pixeagle-issuer.json"))
+    except (OSError, ValueError):
+        return None
+
+
+def _dashboard_has_sign_in(deps, auth, scope):
+    with _scope(deps, scope.hw_id, scope.station_origin) as (current, service, _, _):
+        if current != scope:
+            return False
+        _, _, preference = _preferences(service, scope)
+        if (not preference or not preference["enabled"]
+                or not _store(auth).sign_in(scope, https_port=preference.get("https_port"))):
+            return False
+    try:
+        import_module("pixeagle_sign_in")
+    except ImportError:
+        return False
+    return True
+
+
+def _apply_receipt(deps, store, hw_id, origin, node_uuid, runtime_mode, token_id, data, *, preflight=None, sign_in=None):
     with _scope(deps, hw_id, origin, node_uuid=node_uuid, runtime_mode=runtime_mode, token_id=token_id) as (
             scope, service, _, configured):
         _, _, preference = _preferences(service, scope)
@@ -250,7 +279,7 @@ def _apply_receipt(deps, store, hw_id, origin, node_uuid, runtime_mode, token_id
                 return ("describe", scope, target, None, None)
             if preflight != (scope, target):
                 raise CameraReviewChanged("The camera endpoint changed during verification")
-        proof = store.accept(scope, str(data.work_id), data.result)
+        proof = store.accept(scope, str(data.work_id), data.result, sign_in=sign_in)
         if proof is None:
             return None
         if not preference or not preference["enabled"]:
@@ -298,18 +327,22 @@ def create_pixeagle_router(deps):
         if proof is not None:
             kind, scope, endpoint, instance, bearer = proof
             ca = os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE")
+            supports_sign_in = False
             try:
                 tls = ssl.create_default_context(cafile=ca) if ca else None
                 if kind == "describe":
-                    await verify_camera_endpoint(endpoint, ssl_context=tls)
+                    supports_sign_in = await verify_camera_endpoint(endpoint, ssl_context=tls)
                 else:
                     await read_camera_context(endpoint, instance_id=UUID(instance), bearer=bearer, ssl_context=tls)
             except (OSError, PixEagleUnavailable):
                 pass  # The same operation remains available for a bounded retry on the next check-in.
             else:
                 if kind == "describe":
+                    sign_in = None
+                    if supports_sign_in and endpoint.host != https_origin(origin).hostname:
+                        sign_in = await run_in_threadpool(_sign_in_registration, auth)
                     await run_in_threadpool(_apply_receipt, deps, store, hw_id, origin, node_uuid,
-                                            runtime_mode, token, data, preflight=(scope, endpoint))
+                                            runtime_mode, token, data, preflight=(scope, endpoint), sign_in=sign_in)
                 else:
                     await run_in_threadpool(_verify_receipt, deps, store, scope, data.work_id, endpoint)
         return Response(status_code=204, headers=_NO_STORE)
@@ -331,13 +364,15 @@ def create_pixeagle_router(deps):
     async def open_camera_dashboard(hw_id: int, request: Request):
         auth, context, origin = _browser(request)
         reviewed = await run_in_threadpool(active_camera, deps, auth, hw_id, origin)
-        _, grant, endpoint = reviewed
+        scope, grant, endpoint = reviewed
         if endpoint.host == https_origin(origin).hostname:
             raise HTTPException(409, "PixEagle needs its own HTTPS hostname.", headers=_NO_STORE)
         ca = os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE")
         try:
             tls = ssl.create_default_context(cafile=ca) if ca else None
             await read_camera_context(endpoint, instance_id=grant.instance_id, bearer=grant.secret, ssl_context=tls)
+            sign_in = (await run_in_threadpool(_dashboard_has_sign_in, deps, auth, scope)
+                       and await camera_supports_sign_in(endpoint, ssl_context=tls))
         except (OSError, PixEagleUnavailable):
             raise HTTPException(503, "The verified PixEagle dashboard is unavailable.", headers=_NO_STORE) from None
         current = await run_in_threadpool(active_camera, deps, auth, hw_id, origin)
@@ -345,7 +380,7 @@ def create_pixeagle_router(deps):
         if (reviewed != current or not browser or browser.get("account_id") != context["account_id"]
                 or browser.get("sid") != context["sid"] or browser["user"]["force_password_change"]):
             raise HTTPException(409, "Sign in again or review camera access.", headers=_NO_STORE)
-        return RedirectResponse(grant.origin + "/pixeagle/", status_code=303,
+        return RedirectResponse(grant.origin + (CAMERA_SIGN_IN if sign_in else "/pixeagle/"), status_code=303,
                                 headers={**_NO_STORE, "Referrer-Policy": "no-referrer"})
 
     @router.post(_AIRCRAFT_ROUTE)

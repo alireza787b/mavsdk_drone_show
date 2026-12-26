@@ -992,6 +992,8 @@ class AuthService:
             "sid": sid,
             "account_id": payload.get("account_id"),
             "session_version": payload.get("session_version"),
+            "issued_at": int(signed_at.timestamp()),
+            "expires_at": int(signed_at.timestamp()) + self.settings.session_ttl_seconds,
             "revocation_expires_at": int(signed_at.timestamp()) + MAX_SESSION_TTL_HOURS * 3600,
             "user": sanitized,
         }

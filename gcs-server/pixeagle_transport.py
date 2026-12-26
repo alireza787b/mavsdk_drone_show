@@ -14,6 +14,7 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, UUID4
 
+from pixeagle_pairing import CAMERA_SIGN_IN
 from src.network_address import host_address
 from src.project_data.active_station import decode_json
 from pixeagle_preview_frames import CameraJPEGConfig, MAX_JPEG_BYTES
@@ -84,7 +85,7 @@ def _verified_tls(context):
 
 
 async def verify_camera_endpoint(endpoint: CameraEndpoint, *, ssl_context: ssl.SSLContext | None = None):
-    """Confirm the published origin before offering it as an administrator link."""
+    """Verify the published origin and check its optional browser sign-in support."""
     tls = _verified_tls(ssl_context)
     try:
         async with asyncio.timeout(_TIMEOUT):
@@ -94,6 +95,21 @@ async def verify_camera_endpoint(endpoint: CameraEndpoint, *, ssl_context: ssl.S
             await stream.wait_closed()
     except (TimeoutError, OSError):
         raise PixEagleUnavailable("Could not verify the PixEagle HTTPS service") from None
+    return await camera_supports_sign_in(endpoint, ssl_context=tls, address=address)
+
+
+async def camera_supports_sign_in(endpoint, *, ssl_context=None, address=None):
+    tls = _verified_tls(ssl_context)
+    try:
+        async with asyncio.timeout(2):
+            address = address or await endpoint.resolve()
+            address_url = httpx.URL(scheme="https", host=address, port=endpoint.port, path=CAMERA_SIGN_IN)
+            async with httpx.AsyncClient(verify=tls, timeout=2, trust_env=False, follow_redirects=False) as client:
+                result = await client.request("HEAD", address_url, headers={"Host": endpoint.authority},
+                                              extensions={"sni_hostname": endpoint.host})
+        return result.status_code == 204 and result.headers.get("X-PixEagle-Sign-In") == "1"
+    except (TimeoutError, OSError, httpx.HTTPError):
+        return False
 
 
 async def _read_json(endpoint, path, *, bearer, ssl_context, rtc=False):

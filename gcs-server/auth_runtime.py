@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
+from pixeagle_pairing import SIGN_IN_CLIENT_ENDPOINTS, STATION_SIGN_IN
 from src.security.auth import AUTH_DOCS_URL, SESSION_COOKIE_NAME, build_auth_service
 from src.gcs_api_routes import GCS_SOFTWARE_APPROVAL_ROUTE
 
@@ -200,6 +201,9 @@ class MDSAuthMiddleware(BaseHTTPMiddleware):
         request.state.mds_auth_context = {"kind": "disabled", "role": "admin", "username": "auth-disabled"}
         request.state.mds_auth_settings = settings
 
+        if method == "POST" and path in SIGN_IN_CLIENT_ENDPOINTS:
+            return await call_next(request)
+
         if _is_internal_tool_call(request):
             request.state.mds_auth_context = {
                 "kind": "internal",
@@ -223,7 +227,7 @@ class MDSAuthMiddleware(BaseHTTPMiddleware):
         if auth_context is not None:
             request.state.mds_auth_context = auth_context
 
-        if _is_public_path(path):
+        if _is_public_path(path) or (method == "GET" and path == STATION_SIGN_IN + "/authorize"):
             return await call_next(request)
 
         if _is_machine_endpoint(method, path) and not settings.api_auth_enabled:
