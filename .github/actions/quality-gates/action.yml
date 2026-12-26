@@ -158,6 +158,9 @@ runs:
           tests/test_smart_swarm_motion_limits.py \
           tests/test_smart_swarm_motion_state_validity.py \
           tests/test_smart_swarm_runtime_boundaries.py \
+          tests/test_smart_swarm_session_runtime.py \
+          tests/test_pilot_authority_regression.py \
+          tests/test_swarm_runtime_state.py \
           tests/test_smart_swarm_runtime_math.py \
           tests/test_smart_swarm_target_switch.py \
           tests/test_smart_swarm_velocity_command_shaper.py \
@@ -177,6 +180,7 @@ runs:
           tests/test_command_submission_async.py \
           tests/test_validate_swarm_return_runtime.py \
           tests/test_precision_move_runner.py \
+          tests/test_actions_preflight.py \
           tests/test_swarm_trajectory_mission.py \
           tests/test_ulog_job_handles.py \
           tests/test_ulog_service.py

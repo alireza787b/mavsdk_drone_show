@@ -955,11 +955,13 @@ async def test_leader_returns_while_followers_keep_the_same_session_then_land_in
 @pytest.mark.parametrize("event", [
     "already_holding", "hold_after_move", "changed_owner", "position", "takeover",
     "stale_report", "stale_heartbeat", "unowned_hold", "pilot_hold", "wrong_follow",
-    "wrong_revision", "review_required", "released",
+    "wrong_revision", "review_required", "released", "recovered_before_land", "holding_before_land",
 ])
-async def test_land_guard_tracks_only_confirmed_session_hold(tmp_path, monkeypatch, event):
-    """Run the actual companion admission guard before the dispatch stub installs Land."""
-    from src.swarm_return_guard import require_control
+async def test_land_guard_uses_current_native_owner_not_a_station_mode(tmp_path, monkeypatch, event):
+    from contextlib import ExitStack
+    from src.swarm_return_guard import admit_return_guard
+    from src.swarm_runtime_state import publish_swarm_follower_mode
+    from tests.test_swarm_return_formation_guard import native_follower_record
 
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
     monkeypatch.setattr(service, "_fallback", AsyncMock())
@@ -967,57 +969,76 @@ async def test_land_guard_tracks_only_confirmed_session_hold(tmp_path, monkeypat
     session = service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]
     reports = session["swarm_runtime"]["nodes"]
     follower = rows["2"]
-    if event == "already_holding":
-        follower["flight_mode"] = "HOLD"
-        reports["2"]["phase"] = "holding"
+    admitted = {}
+    with ExitStack() as stack:
+        records = {hw: stack.enter_context(native_follower_record(hw=hw, mode="OFFBOARD", command_id="session"))
+                   for hw in ("2", "3")}
 
-    async def dispatch(deps, command):
-        if command.mission_type == 101:
-            for hw, guard in command.swarm_return_guards.items():
-                require_control(rows[hw], hw, guard)
-        receipt = await original(deps, command)
-        if command.mission_type == 112:
+        def prove(mode):
+            publish_swarm_follower_mode(records["2"].swarm_reentry_context.fileno(),
+                hw_id="2", follow="1", mode=mode, observed_at=time.monotonic())
+
+        if event == "already_holding":
             follower["flight_mode"] = "HOLD"
             reports["2"]["phase"] = "holding"
-            if event == "changed_owner":
-                follower["last_control_command_id"] = "replacement"
-            elif event == "position":
-                follower["flight_mode"] = "POSITION"
-            elif event == "takeover":
-                reports["2"]["phase"] = "takeover"
-            elif event == "stale_report":
-                session["swarm_runtime"]["nodes"] = {**reports, "2": {**reports["2"], "received_at_ms": 1}}
-            elif event == "stale_heartbeat":
-                follower.update(heartbeat_timestamp_ms=1, telemetry_available=False)
-            elif event == "unowned_hold":
-                follower["last_control_command_id"] = None
-            elif event == "pilot_hold":
-                reports["2"]["phase"] = "tracking"
-            elif event == "wrong_follow":
-                follower["follow_mode"] = 3
-            elif event == "wrong_revision":
-                reports["2"]["applied_revision"] = "different"
-            elif event == "released":
-                release = dict(command_id="session", hw_id="2", ownership_token="owner",
-                               producers_stopped=True, offboard_stop_completed=True,
-                               hold_accepted=False, external_control_preserved=True)
-                session["executions"] = {"details": {"2": {"control_release": release}}}
-            elif event == "review_required":
-                reports["2"]["phase"] = "review_required"
-                follower["smart_swarm_active"] = False
-        return receipt
+            prove("HOLD")
 
-    monkeypatch.setattr(module, "submit_tracked_command", dispatch)
-    await service.start(await request(service, ids))
-    while not service.task.done():
-        freshen()
-        await asyncio.sleep(.002)
-    await service.task
-    if event in {"already_holding", "hold_after_move"}:
+        async def dispatch(deps, command):
+            if command.mission_type == 101:
+                for hw, guard in command.swarm_return_guards.items():
+                    admitted[hw] = admit_return_guard(rows[hw], hw, guard,
+                        records=[records[hw]] if hw in records else [])
+            receipt = await original(deps, command)
+            if command.mission_type == 112:
+                follower["flight_mode"] = "HOLD"
+                reports["2"]["phase"] = "holding"
+                prove("HOLD")
+                if event == "changed_owner":
+                    follower["last_control_command_id"] = "replacement"
+                elif event == "position":
+                    follower["flight_mode"] = "POSITION"
+                elif event == "takeover":
+                    reports["2"]["phase"] = "takeover"
+                    prove(None)
+                elif event == "stale_report":
+                    session["swarm_runtime"]["nodes"] = {**reports, "2": {**reports["2"], "received_at_ms": 1}}
+                elif event == "stale_heartbeat":
+                    follower.update(heartbeat_timestamp_ms=1, telemetry_available=False)
+                elif event == "unowned_hold":
+                    follower["last_control_command_id"] = None
+                elif event == "pilot_hold":
+                    reports["2"]["phase"] = "tracking"
+                    prove(None)
+                elif event == "wrong_follow":
+                    follower["follow_mode"] = 3
+                elif event == "wrong_revision":
+                    reports["2"]["applied_revision"] = "different"
+                elif event == "released":
+                    records["2"].control_release = object()
+                elif event == "review_required":
+                    reports["2"]["phase"] = "review_required"
+                    follower["smart_swarm_active"] = False
+                    records["2"].process.returncode = 0
+                elif event == "recovered_before_land":
+                    prove("OFFBOARD")
+                elif event == "holding_before_land":
+                    follower["flight_mode"] = "OFFBOARD"
+            return receipt
+
+        monkeypatch.setattr(module, "submit_tracked_command", dispatch)
+        await service.start(await request(service, ids))
+        while not service.task.done():
+            freshen()
+            await asyncio.sleep(.002)
+        await service.task
+    allowed = {"already_holding", "hold_after_move", "stale_report", "stale_heartbeat",
+               "wrong_revision", "recovered_before_land", "holding_before_land"}
+    if event in allowed:
         assert service.latest()["state"] == "completed", service.latest()
         assert [(c.mission_type, c.target_drone_ids) for c in calls] == [(112, ["1"]), (101, ids)]
         guards = calls[-1].swarm_return_guards
-        assert guards["2"].expected_mode == "HOLD"
+        assert guards["2"].expected_mode == "OFFBOARD"
+        assert admitted["2"].expected_mode == ("OFFBOARD" if event == "recovered_before_land" else "HOLD")
         assert guards["2"].expected_control_command_id == "session"
         assert guards["3"].expected_mode == "OFFBOARD"
     else:

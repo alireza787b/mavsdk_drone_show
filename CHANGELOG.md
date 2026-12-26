@@ -23,8 +23,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
   Capture, so applying two aircraft does not require offline siblings.
 - Show partial-cluster Return progress on the participating aircraft without
   replacing the state of unselected aircraft.
-- Land a follower from its confirmed autonomous Hold as well as Offboard,
-  preserving fresh session ownership and pilot takeover checks.
+- Bind follower landing to its current on-aircraft controller across normal
+  Hold/rejoin transitions, preserving pilot overrides and immutable request IDs.
 
 ### Added
 

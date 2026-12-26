@@ -263,6 +263,15 @@ async def _observe_mode_request(action, reason, operation):
     return value
 
 
+def publish_owned_follower_mode(mode, observed_at):
+    """Update the local supervisor from PX4 events, independent of GCS reporting."""
+    if RUNTIME_SESSION is None:
+        return
+    if IS_LEADER or not LEADER_HW_ID or RUNTIME_PHASE in {"ready", "review_required", "failed", "takeover", "stopped"}:
+        mode = None
+    RUNTIME_SESSION.publish_owned_mode(HW_ID, LEADER_HW_ID, mode, observed_at)
+
+
 def publish_runtime_assignment(entry=None, *, force_follow=None, active=True):
     """Publish the active Smart Swarm assignment for local telemetry/API readers."""
     logger = logging.getLogger(__name__)
@@ -2270,6 +2279,7 @@ async def run_smart_swarm(lifecycle: SmartSwarmRuntimeLifecycle):
         global DRONE_INSTANCE
         DRONE_INSTANCE = drone
         CONTROL_AUTHORITY = ControlAuthority(
+            publish_owned_mode=publish_owned_follower_mode,
             stop_setpoint_sender=lambda: stop_mavsdk_server(mavsdk_server, timeout_sec=0.1))
         lifecycle.authority_task = asyncio.create_task(watch_control_authority(drone))
     except Exception:
