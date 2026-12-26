@@ -32,6 +32,7 @@
   font-size: var(--font-size-sm);
 }
 .fleet-camera-player [role="status"] { margin-right: auto; color: var(--color-text-secondary); }
+.fleet-camera-player a { display: grid; place-items: center; min-width: 44px; min-height: 44px; color: var(--color-primary); }
 .fleet-overview .fleet-camera-player button { min-width: 44px; padding: var(--spacing-xs); border: 0; }
 .fleet-camera-player canvas {
   display: block;

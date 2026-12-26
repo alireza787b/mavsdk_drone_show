@@ -229,8 +229,8 @@ routing setup](mavlink-routing-setup.md)
 ### Connect a PixEagle camera
 
 Use the camera-only PixEagle installation on the enrolled Linux companion.
-The station and PixEagle each need a trusted HTTPS address. Serve the station
-dashboard and API from the same origin. On PixEagle, use the production remote
+Give the station and PixEagle separate HTTPS hostnames trusted by the browser.
+Serve the station dashboard and API from the same origin. On PixEagle, use the production remote
 browser-session profile. The companion needs its own enrolled MDS machine
 credential.
 
@@ -238,8 +238,9 @@ credential.
    aircraft and choose **Camera → Connect**.
 2. Choose **Open PixEagle**. Sign in to PixEagle if needed, compare the code
    and aircraft in both tabs, then choose **Allow camera**.
-3. Return to MDS and wait for **Connected**. You can close the PixEagle
-   administrator tab when you finish.
+3. Return to MDS and wait for **Connected**. Sign out of the PixEagle
+   administrator account when you finish. In [Overview](dashboard-operator.md#watch-a-camera),
+   select the aircraft's camera icon to check the picture.
 
 ![MDS Fleet Ops waiting for PixEagle approval of simulated aircraft H1](../assets/fleet-ops/pixeagle-camera-approval.png)
 

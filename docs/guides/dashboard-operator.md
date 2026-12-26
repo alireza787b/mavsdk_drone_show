@@ -132,16 +132,24 @@ opens the existing view in a separate tab and keeps your Overview selections.
 
 ## Watch a camera
 
-On Board, List or in the aircraft inspector, select the camera icon to open the
-approved PixEagle feed for that aircraft. The preview identifies the aircraft by
-hardware ID. Select **Close camera** or press **Escape** to return to the aircraft.
-The preview leaves the **To** selection in place.
+On Board, List or in the aircraft inspector, select the camera icon. Check the
+aircraft ID and mode in the preview header. The preview uses your MDS sign-in
+and leaves **To** unchanged. Select **Close camera** or press **Escape** to
+return to the aircraft.
 
-![MDS Overview showing the live camera preview for synthetic SITL aircraft H1](../assets/operator-overview/pixeagle-camera-preview.png)
+![Overview with a simulated H1 feed above the command bar. The arrow beside Close camera opens PixEagle.](../assets/operator-overview/pixeagle-camera-preview.png)
 
-If the feed stops, the player clears the old frame. Select **Retry** when the
-camera is available again. An administrator can connect or renew access from
-[Fleet operations](fleet-ops.md).
+If direct video cannot start, allow a few seconds for the station to relay
+the same camera feed. If the picture stops or you leave the tab, the player
+clears the image. Select **Retry** when you return. If the camera icon is
+missing or access needs renewal, ask an administrator to
+[check the pairing in Fleet Ops](fleet-ops.md#connect-a-pixeagle-camera).
+
+For the full dashboard, select **Open PixEagle** beside the close button.
+The station checks the paired camera and opens its dashboard in a new tab.
+Use your [PixEagle sign-in](../assets/operator-overview/pixeagle-sign-in.png)
+if prompted. Reopening the dashboard uses your existing PixEagle session.
+On shared computers, sign out of both dashboards when you finish.
 
 ## Select command targets
 

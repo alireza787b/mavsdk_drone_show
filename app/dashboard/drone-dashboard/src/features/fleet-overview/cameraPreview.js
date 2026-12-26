@@ -1,32 +1,36 @@
 import { buildGcsWebSocketUrl } from '../../services/gcsApiService';
+import { cameraChallenge, maxAgeMs, validBinding, validCapture } from './cameraFrames';
+import { startCameraRTC } from './cameraRTC';
 
-const identityFields = ['instance_id', 'runtime_id', 'stream_id', 'stream_epoch', 'source_epoch'];
-const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const maxAgeMs = 1000;
 const maxPictureBytes = 4 * 1024 * 1024;
 
 function validFrame(data, source, challenge, sequence, capture) {
   const p = data?.provenance;
   return data?.type === 'frame' && Number.isSafeInteger(data.frame_id) && data.frame_id > sequence
     && data.delivery_token === challenge && Number.isSafeInteger(data.size) && data.size >= 4 && data.size <= maxPictureBytes
-    && identityFields.every(key => p?.[key] === source[key])
-    && typeof p.capture_id === 'string' && p.capture_id.length > 0 && p.capture_id.length <= 80 && p.capture_id !== capture
-    && Number.isFinite(p.capture_age_ms) && p.capture_age_ms >= 0 && p.capture_age_ms < 60000
-    && Number.isSafeInteger(p.encoded_width) && p.encoded_width > 0
-    && Number.isSafeInteger(p.encoded_height) && p.encoded_height > 0
-    && p.encoded_width * p.encoded_height <= 16777216;
+    && validCapture(p, source, capture);
 }
 
-// A token covers exactly one metadata/JPEG pair, including its decode and draw.
 export function startCameraPreview(hwId, canvas, report) {
   const url = buildGcsWebSocketUrl('/ws/camera/' + hwId);
   const context = canvas.getContext('2d');
   if (window.location.protocol !== 'https:' || !/^[1-9]\d*$/.test(hwId)
       || url !== 'wss://' + window.location.host + '/ws/camera/' + hwId
-      || !context || !window.crypto?.getRandomValues || !window.createImageBitmap || document.hidden) {
+      || !context || !window.crypto?.getRandomValues || document.hidden) {
     report('unavailable');
     return undefined;
   }
+  let stopJPEG;
+  const startJPEG = source => {
+    if (!window.createImageBitmap) return report('unavailable');
+    stopJPEG = startCameraJPEG(url, canvas, context, report, source);
+  };
+  const stopRTC = startCameraRTC(url + '/rtc', canvas, context, report, startJPEG);
+  return () => { stopRTC?.(); stopJPEG?.(); };
+}
+
+// A token covers exactly one metadata/JPEG pair, including its decode and draw.
+function startCameraJPEG(url, canvas, context, report, expected) {
   let socket, source, pending, challenge, sentAt, capture, expires, watchdog;
   let closed = false, decoding = false, sequence = 0;
   const clear = () => context.clearRect(0, 0, canvas.width, canvas.height);
@@ -51,8 +55,7 @@ export function startCameraPreview(hwId, canvas, report) {
     watchdog = setTimeout(fail, 5000);
   }
   function send(message) {
-    const bytes = window.crypto.getRandomValues(new Uint8Array(16));
-    challenge = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    challenge = cameraChallenge();
     sentAt = performance.now();
     socket.send(JSON.stringify({ ...message, delivery_token: challenge }));
   }
@@ -95,8 +98,7 @@ export function startCameraPreview(hwId, canvas, report) {
           if (pending || data.length > 8192) return fail();
           const message = JSON.parse(data);
           if (!source) {
-            if (message?.type !== 'camera-bound'
-                || !identityFields.every(key => typeof message[key] === 'string' && uuid.test(message[key]))) return fail();
+            if (!validBinding(message, expected)) return fail();
             source = message;
             send({ type: 'stream_capabilities' });
           } else {

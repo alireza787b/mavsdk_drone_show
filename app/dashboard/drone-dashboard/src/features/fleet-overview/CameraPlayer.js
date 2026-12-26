@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FaRedo, FaTimes, FaVideo } from 'react-icons/fa';
+import { FaExternalLinkAlt, FaRedo, FaTimes, FaVideo } from 'react-icons/fa';
 import { startCameraPreview } from './cameraPreview';
 import './CameraPlayer.css';
 
@@ -12,6 +12,7 @@ export function CameraButton({ hwId, onOpen }) {
 export default function CameraPlayer({ hwId, mode, onClose }) {
   const canvas = useRef(null);
   const close = useRef(null);
+  const openLabel = 'Open PixEagle for H' + hwId + ' in new tab';
   const [state, setState] = useState('waiting');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -31,6 +32,8 @@ export default function CameraPlayer({ hwId, mode, onClose }) {
         setAttempt(n => n + 1);
         close.current.focus({ preventScroll: true });
       }}><FaRedo aria-hidden="true" /> Retry</button>}
+      <a href={'/api/v1/fleet/camera/' + encodeURIComponent(hwId) + '/open'} target="_blank"
+        rel="noopener noreferrer" aria-label={openLabel} title={openLabel}><FaExternalLinkAlt aria-hidden="true" /></a>
       <button type="button" ref={close} aria-label="Close camera" title="Close camera" onClick={onClose}><FaTimes aria-hidden="true" /></button>
     </header>
     <canvas ref={canvas} aria-label={'Camera image from H' + hwId} role="img" />

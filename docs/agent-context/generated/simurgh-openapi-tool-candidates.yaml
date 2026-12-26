@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 308
+candidate_count: 309
 candidates:
 - callable: false
   classification:
@@ -2143,6 +2143,45 @@ candidates:
     operation_id: camera_status_api_v1_fleet_camera__hw_id__get
     path: /api/v1/fleet/camera/{hw_id}
     summary: Camera Status
+    tags:
+    - Camera
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - camera approval and receiver work require the native operator and companion
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.camera.by.hw.id.open
+  parameters:
+  - description: ''
+    in: path
+    name: hw_id
+    required: true
+    schema:
+      title: Hw Id
+      type: integer
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: open_camera_dashboard_api_v1_fleet_camera__hw_id__open_get
+    path: /api/v1/fleet/camera/{hw_id}/open
+    summary: Open Camera Dashboard
     tags:
     - Camera
 - callable: false
@@ -12552,7 +12591,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: ec31e65a7216384437166ec52bdca41182ab5dd233552ab201c42a56c799717f
+  openapi_sha256: a49ab57a94efb56c41269d8777f9a15ddf24c51bed5356349ddecaa217c4e758
   title: GCS Server API
   version: '6.2'
 summary:

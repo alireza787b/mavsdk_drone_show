@@ -11,7 +11,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, UUID4
 from starlette.concurrency import run_in_threadpool
 
@@ -26,7 +26,7 @@ from src.project_data.contracts import RevisionConflict
 from src.project_data.deployments import DeploymentStore
 from src.project_data.resources import PIXEAGLE_PREFERENCES_DOMAIN
 from src.project_data.workspace import selection
-from src.security.auth import build_auth_service
+from src.security.auth import SESSION_COOKIE_NAME, build_auth_service
 
 
 CAMERA_RECEIVER_ROUTE = "/api/v1/fleet/camera/receiver"
@@ -223,6 +223,17 @@ def _target(deps, hw_id, scope, configured, camera_origin):
     return CameraEndpoint(endpoint.hostname, endpoint.port or 443, addresses)
 
 
+def active_camera(deps, auth, hw_id, origin):
+    with _scope(deps, hw_id, origin) as (scope, service, _, configured):
+        _, _, preference = _preferences(service, scope)
+        if not preference or not preference["enabled"]:
+            raise HTTPException(409, "Camera access requires review.", headers=_NO_STORE)
+        grant = _store(auth).preview(scope, https_port=preference.get("https_port"))
+        if grant is None:
+            raise HTTPException(409, "Camera access requires review.", headers=_NO_STORE)
+        return scope, grant, _target(deps, hw_id, scope, configured, grant.origin)
+
+
 def _apply_receipt(deps, store, hw_id, origin, node_uuid, runtime_mode, token_id, data, *, preflight=None):
     with _scope(deps, hw_id, origin, node_uuid=node_uuid, runtime_mode=runtime_mode, token_id=token_id) as (
             scope, service, _, configured):
@@ -315,6 +326,27 @@ def create_pixeagle_router(deps):
                     status.pop(field, None)
             return {**status, "available": _available(deps, hw_id),
                     "preference_revision": revision, "preference": preference}
+
+    @router.get(_AIRCRAFT_ROUTE + "/open", response_class=RedirectResponse, status_code=303)
+    async def open_camera_dashboard(hw_id: int, request: Request):
+        auth, context, origin = _browser(request)
+        reviewed = await run_in_threadpool(active_camera, deps, auth, hw_id, origin)
+        _, grant, endpoint = reviewed
+        if endpoint.host == https_origin(origin).hostname:
+            raise HTTPException(409, "PixEagle needs its own HTTPS hostname.", headers=_NO_STORE)
+        ca = os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE")
+        try:
+            tls = ssl.create_default_context(cafile=ca) if ca else None
+            await read_camera_context(endpoint, instance_id=grant.instance_id, bearer=grant.secret, ssl_context=tls)
+        except (OSError, PixEagleUnavailable):
+            raise HTTPException(503, "The verified PixEagle dashboard is unavailable.", headers=_NO_STORE) from None
+        current = await run_in_threadpool(active_camera, deps, auth, hw_id, origin)
+        browser = await run_in_threadpool(auth.verify_session, request.cookies.get(SESSION_COOKIE_NAME), require_storage=True)
+        if (reviewed != current or not browser or browser.get("account_id") != context["account_id"]
+                or browser.get("sid") != context["sid"] or browser["user"]["force_password_change"]):
+            raise HTTPException(409, "Sign in again or review camera access.", headers=_NO_STORE)
+        return RedirectResponse(grant.origin + "/pixeagle/", status_code=303,
+                                headers={**_NO_STORE, "Referrer-Policy": "no-referrer"})
 
     @router.post(_AIRCRAFT_ROUTE)
     def camera_action(hw_id: int, data: CameraAction, request: Request, response: Response):

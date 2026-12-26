@@ -6,7 +6,7 @@ from io import BytesIO
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, UUID4
+from pydantic import BaseModel, ConfigDict, Field, UUID4
 from PIL import Image
 
 from src.project_data.active_station import decode_json
@@ -37,6 +37,7 @@ class CameraJPEGConfig(BaseModel):
     instance_id: UUID4
     runtime_id: UUID4
     video: CameraVideoIdentity
+    rtc_codecs: tuple[Literal["vp8", "h264"], ...] = Field(default=(), max_length=2)
 
     def frame_identity(self):
         return {

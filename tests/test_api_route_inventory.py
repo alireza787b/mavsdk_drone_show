@@ -67,6 +67,7 @@ GCS_EXPECTED_HTTP = {
         "/api/v1/fleet/configuration/object",
         "/api/v1/fleet/camera/receiver",
         "/api/v1/fleet/camera/{hw_id}",
+        "/api/v1/fleet/camera/{hw_id}/open",
         "/api/v1/fleet/aircraft/{hw_id}/px4-arming-report",
         "/api/v1/fleet/heartbeats",
         "/api/v1/fleet/action-readiness",
@@ -365,6 +366,7 @@ GCS_EXPECTED_HTTP = {
 
 GCS_EXPECTED_WS = {
     "/ws/camera/{hw_id}",
+    "/ws/camera/{hw_id}/rtc",
     "/ws/swarm-config",
     "/ws/telemetry",
     "/ws/heartbeats",

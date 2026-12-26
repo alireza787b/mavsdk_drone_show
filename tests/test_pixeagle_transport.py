@@ -12,7 +12,9 @@ import pytest
 import pytest_asyncio
 from websockets.asyncio.server import serve
 
-from pixeagle_transport import CameraEndpoint, PixEagleUnavailable, camera_jpeg_socket, read_camera_context
+from pixeagle_transport import (
+    CameraEndpoint, PixEagleUnavailable, camera_preview_socket, read_camera_context, read_camera_jpeg_config,
+)
 
 
 @pytest.fixture
@@ -95,8 +97,38 @@ async def test_context_is_required_from_the_approved_tls_peer(case, certificates
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("rtc", [False, True])
+async def test_only_direct_preview_requests_the_optional_rtc_config(certificates, approved_dns, rtc):
+    tls, client_tls = certificates
+    instance = uuid4()
+    payload = {
+        "capability": "camera.jpeg.v1", "instance_id": str(instance), "runtime_id": str(uuid4()),
+        "video": {key: str(uuid4()) for key in ("stream_id", "stream_epoch", "source_epoch")},
+    }
+    requests = []
+
+    async def serve_config(reader, writer):
+        request = await reader.readuntil(b"\r\n\r\n")
+        opt_in = b"\r\nx-pixeagle-preview-rtc: 1\r\n" in request.lower()
+        requests.append(opt_in)
+        body = json.dumps({**payload, "rtc_codecs": ["vp8"]} if opt_in else payload).encode()
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                     + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+        await writer.drain()
+        writer.close()
+        await writer.wait_closed()
+
+    async with await asyncio.start_server(serve_config, "127.0.0.1", 0, ssl=tls) as server:
+        endpoint = CameraEndpoint("camera.test", server.sockets[0].getsockname()[1], ("127.0.0.1",))
+        config = await read_camera_jpeg_config(endpoint, instance_id=instance, bearer="local-only", ssl_context=client_tls, rtc=rtc)
+    assert requests == [rtc]
+    assert config.rtc_codecs == (("vp8",) if rtc else ())
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("redirect", [False, True])
-async def test_camera_websocket_does_not_redirect_with_a_preview_credential(certificates, approved_dns, redirect):
+@pytest.mark.parametrize("rtc", [False, True])
+async def test_camera_websocket_does_not_redirect_with_a_preview_credential(certificates, approved_dns, redirect, rtc):
     tls, client_tls = certificates
     requests = []
 
@@ -115,11 +147,13 @@ async def test_camera_websocket_does_not_redirect_with_a_preview_credential(cert
         port = server.sockets[0].getsockname()[1]
         endpoint = CameraEndpoint("camera.test", port, ("127.0.0.1",))
         origin = f"https://camera.test:{port}"
+        options = {"bearer": "local-only", "origin": origin, "ssl_context": client_tls, "rtc": rtc}
         if redirect:
             with pytest.raises(PixEagleUnavailable):
-                async with camera_jpeg_socket(endpoint, bearer="local-only", origin=origin, ssl_context=client_tls):
+                async with camera_preview_socket(endpoint, **options):
                     pytest.fail("A redirect opened an unreviewed route")
         else:
-            async with camera_jpeg_socket(endpoint, bearer="local-only", origin=origin, ssl_context=client_tls) as camera:
+            async with camera_preview_socket(endpoint, **options) as camera:
                 assert await camera.recv() == "bound camera"
-        assert requests == [("/pixeagle-api/ws/video_feed", "Bearer local-only", origin)]
+        path = "/pixeagle-api/ws/webrtc_signaling" if rtc else "/pixeagle-api/ws/video_feed"
+        assert requests == [(path, "Bearer local-only", origin)]

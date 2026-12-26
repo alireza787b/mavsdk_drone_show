@@ -1,4 +1,4 @@
-"""Relay one adaptive camera stream to one current station browser session."""
+"""Offer one verified camera preview to a current station browser session."""
 
 from __future__ import annotations
 
@@ -13,10 +13,13 @@ from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
 
-from api_routes.pixeagle import _preferences, _scope, _store, _target
+from api_routes.pixeagle import active_camera
 from pixeagle_pairing import CameraPreviewGrant, CameraScope, https_origin
 from pixeagle_preview_frames import JPEGFrames, PreviewProtocolError
-from pixeagle_transport import CameraEndpoint, PixEagleNoFrames, PixEagleUnavailable, camera_jpeg_socket, read_camera_jpeg_config
+from pixeagle_signaling import CameraRTCUnavailable, CameraSignaling
+from pixeagle_transport import (
+    CameraEndpoint, PixEagleNoFrames, PixEagleUnavailable, camera_preview_socket, read_camera_jpeg_config,
+)
 from src.security.auth import SESSION_COOKIE_NAME, build_auth_service
 
 
@@ -53,15 +56,8 @@ def _authorize(deps, socket, hw_id):
     context = auth.verify_session(socket.cookies.get(SESSION_COOKIE_NAME), require_storage=True)
     if not context or not context.get("account_id") or context["user"]["force_password_change"]:
         raise PreviewEnded("A current station session is required")
-    with _scope(deps, hw_id, origin) as (scope, service, _, configured):
-        _, _, preference = _preferences(service, scope)
-        if not preference or not preference["enabled"]:
-            raise PreviewEnded("The current project has no approved camera")
-        grant = _store(auth).preview(scope, https_port=preference.get("https_port"))
-        if grant is None:
-            raise PreviewEnded("Camera access requires review")
-        endpoint = _target(deps, hw_id, scope, configured, grant.origin)
-        return PreviewAuthorization(scope, endpoint, grant, context["username"], context["account_id"], context["sid"])
+    scope, grant, endpoint = active_camera(deps, auth, hw_id, origin)
+    return PreviewAuthorization(scope, endpoint, grant, context["username"], context["account_id"], context["sid"])
 
 
 async def _check_current(deps, socket, hw_id, expected):
@@ -79,17 +75,18 @@ async def _watch_access(deps, socket, hw_id, authorization):
         await _check_current(deps, socket, hw_id, authorization)
 
 
-async def _receive_browser(socket, upstream, frames):
+async def _receive_browser(socket, upstream, parse):
     async with asyncio.timeout(_BROWSER_START_SECONDS):
-        first = frames.browser_message(await _browser_text(socket))
+        first = parse(await _browser_text(socket))
         await upstream.send(json.dumps(first))
     while True:
-        data = frames.browser_message(await _browser_text(socket))
+        data = parse(await _browser_text(socket))
         async with asyncio.timeout(_WRITE_SECONDS):
             await upstream.send(json.dumps(data))
 
 
 async def _send_frames(socket, upstream, frames):
+    await socket.send_json({"type": "camera-bound", **frames.identity})
     while True:
         async with asyncio.timeout(4):
             message = await upstream.recv()
@@ -110,16 +107,31 @@ async def _browser_text(socket):
 
 async def _relay(socket, upstream, config, check_access):
     frames = JPEGFrames(config)
-    await socket.send_json({"type": "camera-bound", **frames.identity})
-    tasks = (
-        asyncio.create_task(_receive_browser(socket, upstream, frames)),
-        asyncio.create_task(_send_frames(socket, upstream, frames)),
-        asyncio.create_task(check_access),
-    )
+    await _run_relay(check_access, _receive_browser(socket, upstream, frames.browser_message),
+                     _send_frames(socket, upstream, frames))
+
+
+async def _send_signaling(socket, upstream, signaling):
+    while True:
+        try:
+            message = await upstream.recv()
+        except ConnectionClosed as exc:
+            if exc.rcvd is not None and exc.rcvd.code == 1013:
+                raise CameraRTCUnavailable("PixEagle could not provide direct delivery") from None
+            raise
+        data = signaling.camera(message)
+        if data is not None:
+            async with asyncio.timeout(_WRITE_SECONDS):
+                await socket.send_json(data)
+
+
+async def _run_relay(*workers):
+    tasks = [asyncio.create_task(worker) for worker in workers]
     try:
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-        for task in done:
-            task.result()
+        for task in tasks:
+            if task in done:
+                task.result()
     finally:
         for task in tasks:
             task.cancel()
@@ -130,8 +142,7 @@ def create_pixeagle_preview_router(deps):
     router = APIRouter()
     sessions = set()
 
-    @router.websocket("/ws/camera/{hw_id}")
-    async def watch_camera(socket: WebSocket, hw_id: int):
+    async def watch_camera(socket, hw_id, *, rtc):
         try:
             authorization = await run_in_threadpool(_authorize, deps, socket, hw_id)
         except (HTTPException, OSError, ValueError):
@@ -148,30 +159,59 @@ def create_pixeagle_preview_router(deps):
             await socket.accept()
             tls = ssl.create_default_context(cafile=ca) if ca else None
             config = await read_camera_jpeg_config(
-                authorization.endpoint, instance_id=grant.instance_id, bearer=grant.secret, ssl_context=tls,
+                authorization.endpoint, instance_id=grant.instance_id, bearer=grant.secret, ssl_context=tls, rtc=rtc,
             )
-            async with camera_jpeg_socket(authorization.endpoint, bearer=grant.secret,
-                                          origin=grant.origin, ssl_context=tls) as upstream:
+            if rtc:
+                await _check_current(deps, socket, hw_id, authorization)
+                await socket.send_json({"type": "camera-bound", **config.frame_identity(), "rtc_codecs": config.rtc_codecs})
+                if not config.rtc_codecs:
+                    raise CameraRTCUnavailable("Direct delivery is unavailable on this camera")
+            async with camera_preview_socket(authorization.endpoint, bearer=grant.secret,
+                                             origin=grant.origin, ssl_context=tls, rtc=rtc) as upstream:
                 await _check_current(deps, socket, hw_id, authorization)
                 _LOG.info("Camera preview opened for H%s by %s", hw_id, authorization.user)
                 try:
-                    await _relay(socket, upstream, config, _watch_access(deps, socket, hw_id, authorization))
+                    if rtc:
+                        signaling = CameraSignaling(config, authorization.endpoint.addresses)
+                        await _run_relay(_watch_access(deps, socket, hw_id, authorization),
+                                         _receive_browser(socket, upstream, signaling.browser),
+                                         _send_signaling(socket, upstream, signaling))
+                    else:
+                        await _relay(socket, upstream, config, _watch_access(deps, socket, hw_id, authorization))
                 finally:
                     _LOG.info("Camera preview closed for H%s by %s", hw_id, authorization.user)
         except WebSocketDisconnect:
             return
+        except CameraRTCUnavailable:
+            try:
+                await _check_current(deps, socket, hw_id, authorization)
+            except PreviewEnded:
+                closure = (1008, "Camera access changed")
+            else:
+                closure = (1013, "Direct camera delivery unavailable")
         except PixEagleNoFrames:
-            await _close(socket, 1013, "Camera has no live source")
+            closure = (1013, "Camera has no live source")
         except (PixEagleUnavailable, PreviewEnded, PreviewProtocolError, ssl.SSLError):
-            await _close(socket, 1008, "Camera access or source changed")
+            closure = (1008, "Camera access or source changed")
         except (ConnectionClosed, InvalidStatus) as exc:
-            denied = ((isinstance(exc, ConnectionClosed) and exc.rcvd is not None and exc.rcvd.code == 1008)
+            denied = (rtc or (isinstance(exc, ConnectionClosed) and exc.rcvd is not None and exc.rcvd.code == 1008)
                       or (isinstance(exc, InvalidStatus) and exc.response.status_code in {401, 403}))
-            await _close(socket, 1008 if denied else 1013, "Camera connection ended")
+            closure = (1008 if denied else 1013, "Camera connection ended")
         except (TimeoutError, OSError, WebSocketException):
-            await _close(socket, 1013, "Camera connection was interrupted")
+            closure = (1008 if rtc else 1013, "Camera connection was interrupted")
+        else:
+            return
         finally:
             sessions.discard(authorization.session_id)
+        await _close(socket, *closure)
+
+    @router.websocket("/ws/camera/{hw_id}")
+    async def watch_jpeg(socket: WebSocket, hw_id: int):
+        await watch_camera(socket, hw_id, rtc=False)
+
+    @router.websocket("/ws/camera/{hw_id}/rtc")
+    async def watch_rtc(socket: WebSocket, hw_id: int):
+        await watch_camera(socket, hw_id, rtc=True)
 
     return router
 

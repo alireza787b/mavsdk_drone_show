@@ -86,7 +86,7 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
     instance = str(uuid4())
     description = next_work()
 
-    async def unavailable(endpoint, *, ssl_context):
+    async def unavailable(endpoint, **kwargs):
         raise PixEagleUnavailable("untrusted fixture")
 
     monkeypatch.setattr("api_routes.pixeagle.verify_camera_endpoint", unavailable)
@@ -110,6 +110,8 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
     respond(stage, agree)
     status = client.get(CAMERA).json()
     assert status["state"] == "approve"
+    opening = CAMERA + "/open"
+    assert client.get(opening, follow_redirects=False).status_code == 409
     assert status["comparison"] == proposal["operation_id"][:6].upper()
     assert "verifier" not in str(status)
 
@@ -131,6 +133,15 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
     assert status["state"] == "connected"
     assert contexts == ["camera.test:8443"]
     assert "pixcam_" not in str(status)
+    assert client.get(opening, headers=machine, follow_redirects=False).status_code in {401, 403}
+    opened = client.get(opening + "?next=https://other.test", follow_redirects=False)
+    assert opened.status_code == 303, opened.text
+    assert opened.headers["location"] == "https://camera.test:8443/pixeagle/"
+    assert opened.headers["cache-control"] == "no-store"
+    assert not opened.headers.get("set-cookie")
+    monkeypatch.setattr("api_routes.pixeagle.read_camera_context", unavailable)
+    assert client.get(opening, follow_redirects=False).status_code == 503
+    monkeypatch.setattr("api_routes.pixeagle.read_camera_context", verify)
 
     if recovery == "reapprove":
         repair = {"action": "reconnect", "https_port": 8443, "expected_revision": status["preference_revision"],
@@ -171,6 +182,7 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
     assert disconnected.status_code == 200, disconnected.text
     assert disconnected.json()["state"] == "disconnect"
     assert disconnected.json()["preference"] is None
+    assert client.get(opening, follow_redirects=False).status_code == 409
     assert "pixcam_" not in (tmp_path / "pixeagle-pairings.json").read_text()
     revoked = next_work()
     assert revoked["request"]["operation"] == "revoke"

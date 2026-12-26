@@ -1,12 +1,16 @@
 """Verify the relay without replacing the browser's real ACK with station feedback."""
 
 import asyncio
+from contextlib import asynccontextmanager
 import json
+from types import SimpleNamespace
 from uuid import uuid4
 
+from fastapi import FastAPI, WebSocketDisconnect
+from fastapi.testclient import TestClient
 import pytest
 
-from pixeagle_preview import PreviewEnded, _relay
+from pixeagle_preview import PreviewEnded, _relay, create_pixeagle_preview_router
 from pixeagle_preview_frames import CameraJPEGConfig
 
 
@@ -35,6 +39,53 @@ class CameraSocket:
 
     async def send(self, data):
         await self.controls.put(json.loads(data))
+
+
+@pytest.mark.parametrize("authorized,code", [(True, 1013), (False, 1008)])
+def test_fallback_closes_rtc_then_rechecks_current_station_session(monkeypatch, authorized, code):
+    config = CameraJPEGConfig(
+        capability="camera.jpeg.v1", instance_id=uuid4(), runtime_id=uuid4(), rtc_codecs=["vp8"],
+        video={key: uuid4() for key in ("stream_id", "stream_epoch", "source_epoch")},
+    )
+    events = []
+    auth = SimpleNamespace(session_id="viewer-session", user="viewer",
+                           endpoint=SimpleNamespace(addresses=("192.0.2.11",)),
+                           grant=SimpleNamespace(instance_id=config.instance_id, origin="https://camera.test", secret="test"))
+
+    def authorize(*args):
+        if not authorized and events == ["rtc", "rtc-closed"]:
+            raise PreviewEnded("Station viewer signed out")
+        return auth
+
+    async def read_config(*args, **kwargs):
+        return config
+
+    @asynccontextmanager
+    async def transport(*args, rtc, **kwargs):
+        protocol = "rtc" if rtc else "jpeg"
+        events.append(protocol)
+        try:
+            yield CameraSocket()
+        finally:
+            events.append(protocol + "-closed")
+
+    monkeypatch.setattr("pixeagle_preview._authorize", authorize)
+    monkeypatch.setattr("pixeagle_preview.read_camera_jpeg_config", read_config)
+    monkeypatch.setattr("pixeagle_preview.camera_preview_socket", transport)
+    app = FastAPI()
+    app.include_router(create_pixeagle_preview_router(None))
+    client = TestClient(app)
+    with client.websocket_connect("/ws/camera/1/rtc") as stream:
+        assert stream.receive_json()["rtc_codecs"] == ["vp8"]
+        stream.send_json({"type": "rtc-fallback", "payload": {}})
+        with pytest.raises(WebSocketDisconnect) as closed:
+            stream.receive_json()
+        assert closed.value.code == code
+        assert events == ["rtc", "rtc-closed"]
+    if authorized:
+        with client.websocket_connect("/ws/camera/1") as stream:
+            assert stream.receive_json() == {"type": "camera-bound", **config.frame_identity()}
+            assert events == ["rtc", "rtc-closed", "jpeg"]
 
 
 @pytest.mark.asyncio

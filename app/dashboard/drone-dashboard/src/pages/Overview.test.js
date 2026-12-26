@@ -383,6 +383,19 @@ describe('optional aircraft camera', () => {
     selected(1);
   });
 
+  test('the camera link opens only the inspected aircraft through the same station', () => {
+    render(workspace());
+    expect(screen.queryByRole('link', { name: /Open PixEagle/ })).not.toBeInTheDocument();
+    fireEvent.click(button('1'));
+    const link = screen.getByRole('link', { name: 'Open PixEagle for H1 in new tab' });
+    expect(link).toHaveAttribute('href', '/api/v1/fleet/camera/1/open');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    fireEvent.click(button('2'));
+    expect(screen.queryByRole('link', { name: /Open PixEagle for H1/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Open PixEagle for H2/ })).toHaveAttribute('href', '/api/v1/fleet/camera/2/open');
+  });
+
   test('inspector hands focus to a single nonmodal player with an explicit retry and Escape', () => {
     startCameraPreview.mockImplementationOnce((id, canvas, report) => { report('unavailable'); return jest.fn(); });
     render(workspace());
