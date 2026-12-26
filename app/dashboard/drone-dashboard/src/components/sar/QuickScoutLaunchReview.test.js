@@ -30,6 +30,14 @@ describe('QuickScoutLaunchReview', () => {
     },
   };
 
+  it('keeps the assigned scope visible without claiming telemetry is live', () => {
+    render(<QuickScoutLaunchReview {...baseProps} launchReadiness={{
+      canLaunch: true, warnings: [{ key: 'missing-2', label: 'H2', detail: 'No telemetry' }],
+    }} />);
+    expect(screen.getByText('H2:')).toBeInTheDocument();
+    expect(screen.queryByText(/Live telemetry is available/)).not.toBeInTheDocument();
+  });
+
   it('renders corridor-specific launch review context', () => {
     render(
       <QuickScoutLaunchReview

@@ -309,12 +309,9 @@ requires fresh review plus explicit confirmation to submit again. Ambiguous
   commands not yet issued; already-issued commands continue.
 
 One queue runs at a time. Reusing a key with different order/delay returns 409.
-Targets are explicit, not implicitly expanded to the cluster. Returning a source
-while omitting its tracked pending/active Smart Swarm followers returns 409 before
-Hold; the check repeats before each RTL. Include those followers or explicitly
-stop them first. The check uses tracked session topology and matching native
-control-release evidence, not just a failed/missing execution receipt; it is not
-collision avoidance or authority over external/untracked controllers. If initial
+The queue preserves the explicit recipients. `omitted_follower_ids` reports
+tracked followers outside the selection at start and before each RTL.
+The advisory neither adds those aircraft nor blocks dispatch. If initial
 Hold fails, the status identifies unavailable/rejected targets and reports that
 no RTL commands were sent. An uncertain RTL submission is not labelled unsent.
 `hold_confirmation.delivery_at_stop` preserves each aircraft’s delivery evidence
@@ -329,31 +326,34 @@ never resume pending dispatches. See [operator semantics](../features/smart-swar
 
 ### Swarm Return
 
-- `POST /api/v1/swarm/runtime/swarm-return/preview` reviews exact `target_drone_ids` for one complete formation. The response includes `plan_id`, formation revision and leader, original launch `pads` by aircraft and flight ID, and planned transfer order. If aircraft are moving, the order and leg count are provisional until Hold is confirmed. An unavailable maneuver returns 409 with a reason.
-- `POST /api/v1/swarm/runtime/swarm-return` starts the reviewed plan (202). Send the same ordered `target_drone_ids`, `plan_id` and an `idempotency_key`. The GCS checks the plan again before starting.
+- `POST /api/v1/swarm/runtime/swarm-return/preview` reviews ordered `target_drone_ids` for two to four aircraft in a saved cluster including its active leader. The response includes `plan_id`, `leader_hw_id`, `cluster_id`, `revision`, `destination` (`formation_at_leader_launch`), `leader_destination` (latitude, longitude and source `launch_reference`), `phases`, `omitted_follower_ids` and `advisories`. An unavailable maneuver returns 409 with a reason.
+- `POST /api/v1/swarm/runtime/swarm-return` starts the reviewed plan (202). Send the same ordered `target_drone_ids`, `plan_id` and an `idempotency_key`. The GCS checks the plan again before starting. An expired review, changed selection or incompatible reuse of a key returns 409.
 - `GET /api/v1/swarm/runtime/swarm-return` returns the latest operation or `null`. Use `?idempotency_key=…` for a specific receipt or append `/{return_id}` for status by operation ID. A missing requested receipt returns 404.
-- `POST /api/v1/swarm/runtime/swarm-return/{return_id}/cancel` cancels remaining steps. Issued commands continue.
+- `POST /api/v1/swarm/runtime/swarm-return/{return_id}/cancel` cancels remaining steps without invoking fallback. Issued commands continue.
+
+The `returning` phase sends a horizontal Precision Move (112) only to the
+leader if it is outside `radius_m` of its recorded launch point. Followers
+keep tracking. Once fresh leader data confirms arrival and settling, `landing`
+requests guarded PX4 Land (101) in place for exactly the selected aircraft.
+Each aircraft handles its own descent. The review reports omitted followers,
+missing follower data and close spacing via `advisories` entries with `code`,
+`message` and `hw_ids`. These observations never expand the recipients.
+Land still requires command ownership and mode checks on the receiving aircraft.
 
 Preview and operation receipts include `max_duration_sec`. The advanced GCS
-setting `MDS_SWARM_RETURN_MAX_DURATION_SEC` defaults to 600 seconds. The
-deadline covers initial Hold through landing confirmation. The GCS reserves
-time for descent before authorizing another move. Review expiry, command
-timeouts and the bounded fallback retain their separate limits.
+setting `MDS_SWARM_RETURN_MAX_DURATION_SEC` defaults to 600 seconds through
+landing confirmation. Precision Move limits, review expiry, command timeouts
+and the bounded fallback retain their separate limits.
 
-States are `returning`, `approaching`, `landing`, `fallback`, `completed`, `stopped`,
-`cancelled` and `interrupted`. `leg_count` covers the group translation.
-`transfer_order` lists each aircraft that needs an individual approach once.
-The GCS rechecks the order against measured Holds on arrival. A transfer may
-use multiple straight Precision Move legs around the leader’s original launch
-spot when a direct route is blocked. Each leg checks the waiting aircraft and
-requires a confirmed Hold before continuing. `commands` records every tracked
-submission. `landed_hw_ids` carries confirmed native ground and disarm evidence.
-`fallback_results` records `requested`, `confirmed`, `unconfirmed`, `rejected`,
-`skipped` or `landed` by aircraft after a failed step. A confirmed fallback
-requires observed native PX4 Return. A verified fallback landing is also in
-`landed_hw_ids` and keeps its fallback identity. Use `aircraft_states` and
-`message` for individual outcomes or interruptions.
-Readback never dispatches or resumes the operation. [Operator workflow](../features/smart-swarm.md#swarm-return)
+Other states are `fallback`, `completed`, `stopped`, `cancelled` and
+`interrupted`. `commands` records tracked submissions. `landed_hw_ids` carries
+native ground and disarm evidence. `fallback_results` records `requested`,
+`confirmed`, `unconfirmed`, `rejected`, `skipped` or `landed` by aircraft
+after a failed step. A confirmed fallback requires observed native PX4 Return.
+A verified fallback landing is also in `landed_hw_ids` and retains its fallback
+identity. Use `aircraft_states` and `message` for individual outcomes or
+interruptions. Readback never dispatches or resumes the operation.
+[Operator workflow](../features/smart-swarm.md#swarm-return)
 
 ### PX4 Parameters
 

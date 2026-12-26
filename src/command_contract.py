@@ -380,6 +380,12 @@ class CommandPayloadRequest(BaseModel):
         launch = self.precision_move is not None and self.precision_move.frame == PrecisionMoveFrame.LAUNCH
         if launch and self.swarm_return_guards is None:
             raise ValueError("Launch approach requires reviewed flight and command identity")
+        if self.swarm_return_guards is not None and any(
+            (g.formation_phase == "leader_home" and not launch)
+            or (g.formation_phase == "land" and self.mission_type != Mission.LAND.value)
+            for g in self.swarm_return_guards.values()
+        ):
+            raise ValueError("Formation guard does not match the requested action")
         if self.swarm_return_guards is not None and (
             self.trigger_time or self.expected_control_command_id is not None
             or (not launch and self.mission_type not in {Mission.HOLD.value, Mission.LAND.value, Mission.RETURN_RTL.value})

@@ -142,16 +142,16 @@ def test_offline_return_target_is_named_without_implying_any_rtl_was_sent():
 
 
 @pytest.mark.asyncio
-async def test_omitted_active_follower_is_rejected_before_any_hold(tmp_path, monkeypatch):
+async def test_omitted_follower_is_advisory_and_not_retargeted(tmp_path, monkeypatch):
     service, calls, deps = make_service(tmp_path, monkeypatch)
     deps.get_command_tracker().get_control_relevant_commands.return_value = [{
         'command_id': 'swarm', 'mission_type': 2, 'target_drones': ['1','2'],
         'params': {'smart_swarm': {'assignments': [{'hw_id':'1','follow':'0'}, {'hw_id':'2','follow':'1'}]}},
     }]
-    with pytest.raises(HTTPException) as exc:
-        await service.start(request(target_drone_ids=['1']))
-    assert exc.value.status_code == 409 and 'Include following aircraft 2' in exc.value.detail
-    assert calls == []
+    job = await service.start(request(target_drone_ids=['1']))
+    await service.task
+    assert job["omitted_follower_ids"] == ["2"]
+    assert [(c.mission_type, c.target_drone_ids) for c, _ in calls] == [(102, ["1"]), (104, ["1"])]
 
 
 @pytest.mark.asyncio
@@ -371,16 +371,17 @@ async def test_cancel_in_flight_rtl_preserves_uncertainty_and_never_replays(tmp_
 
 
 @pytest.mark.asyncio
-async def test_new_following_work_during_hold_blocks_before_first_rtl(tmp_path, monkeypatch):
+async def test_new_following_work_during_hold_is_reported_without_retargeting(tmp_path, monkeypatch):
     service, calls, deps = make_service(tmp_path, monkeypatch)
     follower = {'command_id':'new-follow', 'mission_type':2, 'target_drones':['3'],
                 'params':{'smart_swarm':{'assignments':[{'hw_id':'1','follow':'0'},{'hw_id':'3','follow':'1'}]}}}
-    deps.get_command_tracker().get_control_relevant_commands.side_effect = [[], [follower]]
+    deps.get_command_tracker().get_control_relevant_commands.side_effect = [[], [follower], [follower]]
     await service.start(request())
     await service.task
-    assert len(calls) == 1 and calls[0][0].mission_type == 102
-    assert 'Include following aircraft 3' in service.latest()['message']
-    assert service.latest()['commands'] == []
+    assert service.latest()["omitted_follower_ids"] == ["3"]
+    assert [(c.mission_type, c.target_drone_ids) for c, _ in calls] == [
+        (102, ["2", "1"]), (104, ["2"]), (104, ["1"]),
+    ]
 
 
 @pytest.mark.asyncio

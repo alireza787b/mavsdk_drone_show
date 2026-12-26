@@ -31,7 +31,10 @@ export function buildQuickScoutLaunchReadiness({
     targetDrones.map((drone) => normalizeId(drone?.[FIELD_NAMES.HW_ID] || drone?.hw_ID || drone?.hw_id)),
   );
 
-  const blockersByKey = {};
+  // The saved assignment owns the recipients, even during a telemetry gap.
+  const blockers = normalizedTargetIds.length ? [] : [{
+    key: 'no-targets', label: 'No aircraft assigned', detail: 'Select aircraft and compute the plan.',
+  }];
   const warningsByKey = {};
   const counts = {
     target: normalizedTargetIds.length,
@@ -40,7 +43,6 @@ export function buildQuickScoutLaunchReadiness({
     unavailable: 0,
     ready: 0,
     review: 0,
-    blocked: 0,
     armed: 0,
   };
 
@@ -49,10 +51,12 @@ export function buildQuickScoutLaunchReadiness({
       return;
     }
 
-    blockersByKey[`missing-${hwId}`] = {
+    counts.unavailable += 1;
+    counts.review += 1;
+    warningsByKey[`missing-${hwId}`] = {
       key: `missing-${hwId}`,
       label: `H${hwId}`,
-      detail: 'Assigned aircraft is not present in the current fleet snapshot.',
+      detail: 'No telemetry for this assigned aircraft.',
     };
   });
 
@@ -77,8 +81,8 @@ export function buildQuickScoutLaunchReadiness({
       };
     } else {
       counts.unavailable += 1;
-      counts.blocked += 1;
-      blockersByKey[`runtime-${hwId}`] = {
+      counts.review += 1;
+      warningsByKey[`runtime-${hwId}`] = {
         key: `runtime-${hwId}`,
         label: identity.primary,
         detail: runtimeStatus.label,
@@ -99,11 +103,10 @@ export function buildQuickScoutLaunchReadiness({
     };
   });
 
-  const blockers = summarizeIssue(blockersByKey);
   const warnings = summarizeIssue(warningsByKey);
 
   return {
-    canLaunch: normalizedTargetIds.length > 0 && blockers.length === 0,
+    canLaunch: blockers.length === 0,
     targetHwIds: normalizedTargetIds,
     targetDrones,
     blockers,

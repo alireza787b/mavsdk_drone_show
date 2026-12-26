@@ -65,7 +65,11 @@ export function deriveSwarmCaptureDraft(assignments, snapshot, { leaderId, frame
     const id = String(entry.hw_id);
     if (!scope.has(id)) return { ...entry };
     const follow = parents.get(id);
-    if (follow === '0') return { ...entry, follow, frame, offset_x: 0, offset_y: 0, offset_z: 0 };
+    if (follow === '0') {
+      // Changing an existing root's unused frame would invalidate every sibling at Apply.
+      const leaderFrame = String(entry.follow) === '0' ? entry.frame : frame;
+      return { ...entry, follow, frame: leaderFrame, offset_x: 0, offset_y: 0, offset_z: 0 };
+    }
     const own = observations[id];
     const reference = observations[follow];
     if (!reference) throw new Error(`H${id}: followed aircraft was not captured.`);

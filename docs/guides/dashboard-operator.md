@@ -223,9 +223,15 @@ The motor-arm test is a physical test, not just a connectivity check. On real
 aircraft, confirmation requires propellers removed, airframes secured and the
 test area clear. PX4 and native action checks still apply.
 
-**Return** on Overview immediately requests native PX4 return for the reviewed
-aircraft. **Sequential RTL** on mission pages spaces those requests in time.
+**Return** on Overview and **Immediate RTL** in Smart Swarm request native
+PX4 return immediately. **Sequential RTL** spaces those requests in time.
 PX4 can choose home, rally or mission landing. Paths may cross.
+
+For an active formation, use [Smart Swarm → Operate → Swarm Return](smart-swarm-field-workflow.md#return-and-land).
+The leader flies back to its recorded launch point at the current altitude and
+heading. Followers continue tracking. Once the leader settles, PX4 Land is
+requested for **To** at each aircraft’s current position. Keep the route and
+landing area clear for the full formation.
 
 ![Immediate Return review states its actual behavior](../assets/operator-overview/return-review-dark.png)
 

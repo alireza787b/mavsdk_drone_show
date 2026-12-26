@@ -1692,7 +1692,13 @@ async def land(drone, *, return_step=None):
         # delay the primary recovery action.
         if return_step:
             from src.action_runners.precision_move import verify_return_step
-            await verify_return_step(return_step, releasing=False)
+            # Releasing the existing follower controller can put PX4 in Hold.
+            # Accept that command-bound transition, but never a pilot mode or
+            # a different installed command.
+            await verify_return_step(
+                return_step,
+                releasing=return_step.get("guard", {}).get("formation_phase") == "land",
+            )
         await drone.action.land()
         led_controller = _optional_led_controller()
         _safe_led_call(led_controller, "set_color", 255, 255, 0)

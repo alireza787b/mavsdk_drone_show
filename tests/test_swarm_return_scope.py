@@ -21,7 +21,7 @@ def test_pair_return_ignores_never_started_offline_configuration_member():
     assert omitted_followers([running()], ['1', '2']) == []
 
 
-def test_returning_a_leader_requires_its_active_or_pending_follower():
+def test_returning_a_leader_reports_its_active_or_pending_follower():
     assert omitted_followers([running()], ['1']) == ['2']
     assert omitted_followers([running(('3',))], ['1']) == ['3']
     assert omitted_followers([running(('3',))], ['2']) == ['3']
@@ -78,3 +78,9 @@ def test_history_projection_requires_native_proof_and_preserves_pending_work(cha
     assert old_targets == (['2'] if change in {'fresh', 'jog'} else ['1', '2'])
     assert next(c for c in result if c['command_id'] == current['command_id'])['target_drones'] == ['1', '2']
     assert commands == before
+
+
+def test_previous_session_with_missing_assignment_is_advisory():
+    command = running(('6',))
+    command['phase'] = 'terminal'
+    assert omitted_followers([command], ['1', '2']) == ['6']

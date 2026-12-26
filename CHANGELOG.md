@@ -7,6 +7,37 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ---
 
+## [6.3] - 2026-12-26
+
+### Fixed
+
+- Return plans require observations only from selected aircraft; cached stale
+  bystanders and retained earlier-flight targets no longer block a subset return.
+- Report omitted followers as an advisory in formation and sequential Return,
+  preserving the operator's exact selected targets.
+- Preserve live follower roles and offsets while the leader returns home;
+  land the selected group at formation positions with native PX4 Land.
+- Keep automatic landing bound to the current command and pilot control mode,
+  including the controller's normal transition from Offboard to Hold.
+- Preserve an unchanged leader's coordinate frame during selected ground
+  Capture, so applying two aircraft does not require offline siblings.
+- Show partial-cluster Return progress on the participating aircraft without
+  replacing the state of unselected aircraft.
+
+### Added
+
+- Compact leader-home and formation-landing progress, with advisory confirmation
+  continuing the same managed action and exact selected targets.
+- Recover uncertain Return receipts without reposting, and invalidate an older
+  pending Start after the managed Return request has a durable receipt.
+
+### Documentation
+
+- Clarify selected-only Return, formation-position landing, operator advisory
+  acknowledgment and the separate immediate PX4 home/rally action.
+
+---
+
 ## [Unreleased]
 
 ### Added
