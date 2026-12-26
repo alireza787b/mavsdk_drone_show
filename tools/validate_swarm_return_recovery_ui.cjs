@@ -99,6 +99,8 @@ async function main() {
       const option = dialog.getByRole('checkbox', { name: 'Return without formation' });
       if (scenario !== 'valid') assert(await dialog.getByRole('button', { name: `Return ${selected.length}`, exact: true }).isDisabled());
       await option.check();
+      const optionLayout = await option.evaluate(input => { const style = getComputedStyle(input.parentElement); return [style.display, style.flexDirection]; });
+      assert.deepEqual(optionLayout, ['flex', 'row'], 'Native checkbox and label remain one touch-friendly row');
       const start = dialog.getByRole('button', { name: `Return ${selected.length}`, exact: true });
       assert(await start.isEnabled());
       const bounds = await dialog.boundingBox();

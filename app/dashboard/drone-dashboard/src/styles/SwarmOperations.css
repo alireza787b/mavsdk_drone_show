@@ -234,5 +234,5 @@
   .swarm-height-advisory__fix { grid-column: 2 / -1; }
 }
 
-.swarm-return-native-choice { display:flex; align-items:center; gap:var(--spacing-sm); min-height:44px; cursor:pointer; }
+.operator-confirm-dialog .swarm-return-native-choice { display:flex; flex-direction:row; align-items:center; gap:var(--spacing-sm); min-height:44px; cursor:pointer; }
 .swarm-return-native-choice input[type=checkbox] { width:20px; height:20px; flex:0 0 20px; accent-color:var(--color-info); }
