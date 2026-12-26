@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 304
+candidate_count: 313
 candidates:
 - callable: false
   classification:
@@ -2106,6 +2106,175 @@ candidates:
     summary: Get Px4 Report Details
     tags:
     - Telemetry
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - camera approval and receiver work require the native operator and companion
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.camera.by.hw.id
+  parameters:
+  - description: ''
+    in: path
+    name: hw_id
+    required: true
+    schema:
+      title: Hw Id
+      type: integer
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: camera_status_api_v1_fleet_camera__hw_id__get
+    path: /api/v1/fleet/camera/{hw_id}
+    summary: Camera Status
+    tags:
+    - Camera
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - camera approval and receiver work require the native operator and companion
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.camera.by.hw.id.open
+  parameters:
+  - description: ''
+    in: path
+    name: hw_id
+    required: true
+    schema:
+      title: Hw Id
+      type: integer
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: open_camera_dashboard_api_v1_fleet_camera__hw_id__open_get
+    path: /api/v1/fleet/camera/{hw_id}/open
+    summary: Open Camera Dashboard
+    tags:
+    - Camera
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - camera approval and receiver work require the native operator and companion
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.camera.receiver
+  parameters:
+  - description: ''
+    in: query
+    name: hw_id
+    required: true
+    schema:
+      title: Hw Id
+      type: integer
+  - description: ''
+    in: query
+    name: node_uuid
+    required: true
+    schema:
+      format: uuid4
+      title: Node Uuid
+      type: string
+  - description: ''
+    in: query
+    name: runtime_mode
+    required: true
+    schema:
+      enum:
+      - real
+      - sitl
+      title: Runtime Mode
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: receiver_get_api_v1_fleet_camera_receiver_get
+    path: /api/v1/fleet/camera/receiver
+    summary: Receiver Get
+    tags:
+    - Camera
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    - identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - camera approval and receiver work require the native operator and companion
+    - non_json_response
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.camera.sign.in.authorize
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: authorize_api_v1_fleet_camera_sign_in_authorize_get
+    path: /api/v1/fleet/camera/sign-in/authorize
+    summary: Authorize
+    tags:
+    - Camera
 - callable: false
   classification:
     default_registry_exposure: exclude
@@ -8974,6 +9143,205 @@ candidates:
     - fleet_identity
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
+    - camera approval and receiver work require the native operator and companion
+    - non_get_method
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.post.api.v1.fleet.camera.by.hw.id
+  parameters:
+  - description: ''
+    in: path
+    name: hw_id
+    required: true
+    schema:
+      title: Hw Id
+      type: integer
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: camera_action_api_v1_fleet_camera__hw_id__post
+    path: /api/v1/fleet/camera/{hw_id}
+    summary: Camera Action
+    tags:
+    - Camera
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - camera approval and receiver work require the native operator and companion
+    - non_get_method
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.fleet.camera.receiver
+  parameters:
+  - description: ''
+    in: query
+    name: hw_id
+    required: true
+    schema:
+      title: Hw Id
+      type: integer
+  - description: ''
+    in: query
+    name: node_uuid
+    required: true
+    schema:
+      format: uuid4
+      title: Node Uuid
+      type: string
+  - description: ''
+    in: query
+    name: runtime_mode
+    required: true
+    schema:
+      enum:
+      - real
+      - sitl
+      title: Runtime Mode
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: receiver_post_api_v1_fleet_camera_receiver_post
+    path: /api/v1/fleet/camera/receiver
+    summary: Receiver Post
+    tags:
+    - Camera
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - camera approval and receiver work require the native operator and companion
+    - non_get_method
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.fleet.camera.sign.in.introspect
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: introspect_api_v1_fleet_camera_sign_in_introspect_post
+    path: /api/v1/fleet/camera/sign-in/introspect
+    summary: Introspect
+    tags:
+    - Camera
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - camera approval and receiver work require the native operator and companion
+    - non_get_method
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.fleet.camera.sign.in.revoke
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: revoke_api_v1_fleet_camera_sign_in_revoke_post
+    path: /api/v1/fleet/camera/sign-in/revoke
+    summary: Revoke
+    tags:
+    - Camera
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - camera approval and receiver work require the native operator and companion
+    - keyword:token
+    - non_get_method
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.fleet.camera.sign.in.token
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: token_api_v1_fleet_camera_sign_in_token_post
+    path: /api/v1/fleet/camera/sign-in/token
+    summary: Token
+    tags:
+    - Camera
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
     - non_get_method
     - request_body_present
   has_request_body: true
@@ -12357,7 +12725,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 11d4a76e8a9c78162c171e7241132f7a7575ed083a01cb23fb55db916b09934b
+  openapi_sha256: 31dd19dc53cbaee3abe115be2b222e72939c98bb62d32c9b4cc66e5aeea18b63
   title: GCS Server API
   version: '6.3'
 summary:

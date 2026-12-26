@@ -226,6 +226,41 @@ readback. An interrupted ULog transfer keeps its existing transfer recovery and
 integrity checks. MAVLink to PX4 or QGC is configured separately. [MAVLink
 routing setup](mavlink-routing-setup.md)
 
+### Connect a PixEagle camera
+
+Use the camera-only PixEagle installation on the enrolled Linux companion.
+Give the station and PixEagle separate HTTPS hostnames trusted by the browser.
+Serve the station dashboard and API from the same origin. On PixEagle, use the production remote
+browser-session profile. The companion needs its own enrolled MDS machine
+credential.
+
+1. Sign in to MDS as an administrator. In **Fleet Ops**, inspect the equipped
+   aircraft and choose **Camera → Connect**.
+2. Choose **Open PixEagle**. Sign in to PixEagle if needed, compare the code
+   and aircraft in both tabs, then choose **Allow camera**. When the request
+   includes station sign-in, this also approves a viewer session for signed-in
+   MDS users.
+3. Return to MDS and wait for **Connected**. Sign out of the PixEagle
+   administrator account when you finish. In [Overview](dashboard-operator.md#watch-a-camera),
+   select the aircraft's camera icon to check the picture.
+
+![MDS Fleet Ops waiting for PixEagle approval of simulated aircraft H1](../assets/fleet-ops/pixeagle-camera-approval.png)
+
+The project ZIP carries the camera request and any HTTPS port override.
+The station creates and maintains its read-only credential after approval.
+When moving a project to another station, approve that station on PixEagle.
+
+Use **Reconnect** when the saved approval needs a fresh credential. If PixEagle
+needs a new approval, **Reconnect** requests a fresh code. Compare the code on
+both dashboards and approve it on PixEagle. Use **Disconnect** to end station
+access. If the companion is offline, MDS blocks access immediately and sends the
+removal when it can reach the same companion.
+
+Before replacing a companion and reusing its hardware ID, disconnect its camera
+while the original device is reachable. Wait for the confirmation before
+enrolling the replacement. A pending removal stays linked to the original
+companion until that device acknowledges it.
+
 ### Connectivity
 
 If the fleet policy sets connectivity backend to `none`, Smart Wi-Fi Manager is

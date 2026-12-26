@@ -619,6 +619,9 @@ write_bootstrap_report() {
 
     local status="failed"
     [[ "$exit_code" -eq 0 ]] && status="ok"
+    if [[ "$exit_code" -eq 0 && "${COMPANION_ACTIVATION:-standalone}" == "pending_pixeagle" ]]; then
+        status="pending_pixeagle"
+    fi
 
     local report_repo_url report_branch report_commit
     report_repo_url="${REPO_URL:-$(state_get_value repo_url "")}"

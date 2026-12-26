@@ -132,6 +132,9 @@ def get_command_submission_coordinator() -> CommandSubmissionCoordinator:
 # Import SAR router
 from api_routes.fleet_candidates import create_fleet_candidates_router
 from api_routes.receiver_configuration import create_receiver_configuration_router
+from api_routes.pixeagle import create_pixeagle_router
+from api_routes.pixeagle_sign_in import create_pixeagle_sign_in_router
+from pixeagle_preview import create_pixeagle_preview_router
 from receiver_publication_worker import ReceiverPublicationWorker
 from api_routes.fleet_sidecars import create_fleet_sidecars_router
 from sar.routes import create_sar_router
@@ -1104,6 +1107,9 @@ app.include_router(create_configuration_router(sys.modules[__name__]), responses
 app.include_router(create_project_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_fleet_candidates_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_receiver_configuration_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
+app.include_router(create_pixeagle_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
+app.include_router(create_pixeagle_preview_router(sys.modules[__name__]))
+app.include_router(create_pixeagle_sign_in_router(sys.modules[__name__]))
 app.include_router(create_fleet_sidecars_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_git_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_management_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)

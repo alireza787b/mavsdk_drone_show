@@ -37,8 +37,12 @@ MDS_AUTH_CSRF_ENABLED=true
 ```
 
 Secret state stays under `/etc/mds/auth/`. The user store contains password
-hashes only. API tokens are stored as hashes; plaintext tokens are shown once at
-creation time.
+hashes, stable account IDs and local session revocation records. API tokens are
+stored as hashes. The station shows each plaintext token once at creation.
+
+Signing out ends the current browser session. Changing account access or
+resetting a password ends that account’s older sessions. A password change
+from the signed-in profile gives the current browser a fresh session.
 
 Do not commit `/etc/mds/auth/*` or raw passwords/tokens to git.
 

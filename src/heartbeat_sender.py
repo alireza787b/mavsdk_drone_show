@@ -16,6 +16,7 @@ from src.enrollment_endpoints import EndpointIdentity, EndpointReport, Interface
 from src.settings.identity import load_node_identity, resolve_hw_id
 from src.settings.runtime import resolve_runtime_mode
 from src.project_data.native_context import SelectedNativeContext
+from src.pixeagle_pairing_node import CameraPairingNode
 from src.swarm_runtime_state import read_runtime_swarm_assignment
 
 logger = get_logger("heartbeat")
@@ -53,6 +54,7 @@ class HeartbeatSender:
         self.running = False
         self._stopped = False
         self._stop_event = threading.Event()
+        self._camera_pairing = CameraPairingNode(self._stop_event)
         self.thread = None
 
     def set_native_lifecycle(self, status):
@@ -87,7 +89,7 @@ class HeartbeatSender:
         if self.running:
             logger.warning("HeartbeatSender is already running.")
             return
-        if self.thread and self.thread.is_alive():
+        if (self.thread and self.thread.is_alive()) or not self._camera_pairing.settled():
             raise RuntimeError("The previous heartbeat worker is still stopping")
 
         self.running = True
@@ -115,7 +117,8 @@ class HeartbeatSender:
         self._stop_event.set()
         if self.thread and self.thread.is_alive():
             self.thread.join(timeout=None if wait else 2)
-        stopped = not (self.thread and self.thread.is_alive())
+        camera_settled = self._camera_pairing.settled(wait=wait)
+        stopped = not (self.thread and self.thread.is_alive()) and camera_settled
         logger.info("HeartbeatSender %s.", "stopped" if stopped else "stopping")
         return stopped
 
@@ -204,10 +207,16 @@ class HeartbeatSender:
             latest = load_node_identity() or {}
             if (latest.get('node_uuid'), str(latest.get('hw_id')), latest.get('runtime_mode')) != self._presence_identity:
                 raise ValueError("Installed identity changed during observation; restart presence")
+        headers = gcs_auth_headers()
+        camera_offer = self._camera_pairing.prepare(
+            heartbeat_url=url, report=report, authorization=headers.get("Authorization"),
+        )
+        if camera_offer:
+            data["network_info"] = {**network_info, "camera_pairing_available": True}
         logger.debug(f"Sending heartbeat to {url} with data={data}")
         
         try:
-            resp = requests.post(url, json=data, headers=gcs_auth_headers(), auth=preserve_machine_auth,
+            resp = requests.post(url, json=data, headers=headers, auth=preserve_machine_auth,
                                  timeout=3, allow_redirects=False)
             if resp.status_code == 200:
                 try:
@@ -224,6 +233,9 @@ class HeartbeatSender:
                 if receipt.get('accepted', True) is not True or receipt.get('success', True) is not True:
                     self._heartbeat_rejected(hw_id, str(receipt.get('message') or 'Heartbeat was not accepted'))
                     return
+                if (camera_offer and receipt.get("camera_pairing_pending") is True
+                        and receipt.get("accepted") is True and receipt.get("success") is True):
+                    self._camera_pairing.schedule(camera_offer)
                 if not HeartbeatSender._gcs_connected:
                     HeartbeatSender._gcs_connected = True
                     HeartbeatSender._gcs_connection_error_logged = False

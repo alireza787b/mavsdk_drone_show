@@ -65,6 +65,10 @@ GCS_EXPECTED_HTTP = {
         "/api/v1/fleet/telemetry",
         "/api/v1/fleet/configuration",
         "/api/v1/fleet/configuration/object",
+        "/api/v1/fleet/camera/receiver",
+        "/api/v1/fleet/camera/{hw_id}",
+        "/api/v1/fleet/camera/{hw_id}/open",
+        "/api/v1/fleet/camera/sign-in/authorize",
         "/api/v1/fleet/aircraft/{hw_id}/px4-arming-report",
         "/api/v1/fleet/heartbeats",
         "/api/v1/fleet/action-readiness",
@@ -226,6 +230,11 @@ GCS_EXPECTED_HTTP = {
         "/api/v1/fleet/heartbeats",
         "/api/v1/fleet/node-boot-status",
         "/api/v1/fleet/candidates/announce",
+        "/api/v1/fleet/camera/receiver",
+        "/api/v1/fleet/camera/{hw_id}",
+        "/api/v1/fleet/camera/sign-in/token",
+        "/api/v1/fleet/camera/sign-in/introspect",
+        "/api/v1/fleet/camera/sign-in/revoke",
         "/api/v1/fleet/git-sync/apply",
         "/api/v1/fleet/git-sync/dry-run",
         "/api/v1/fleet/sidecars/{sidecar}/policy/apply",
@@ -360,6 +369,8 @@ GCS_EXPECTED_HTTP = {
 }
 
 GCS_EXPECTED_WS = {
+    "/ws/camera/{hw_id}",
+    "/ws/camera/{hw_id}/rtc",
     "/ws/swarm-config",
     "/ws/telemetry",
     "/ws/heartbeats",

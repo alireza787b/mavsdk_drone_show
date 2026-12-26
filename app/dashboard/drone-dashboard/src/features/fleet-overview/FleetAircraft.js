@@ -5,6 +5,7 @@ import { DRONE_MISSION_TYPES } from '../../constants/droneConstants';
 import { normalizeRuntimeIp } from '../../utilities/missionIdentityUtils';
 import { Px4ArmingDetails, usePx4Presentation } from '../../components/ui/Px4ArmingStatus';
 import { BatteryGauge, WifiStrength } from './FleetStatusInstruments';
+import { CameraButton } from './CameraPlayer';
 
 export function AircraftSymbol({ item }) {
   const state = ({ Grounded: 'grounded', Airborne: 'airborne', 'Taking off': 'taking-off', Landing: 'landing' })[item?.flightState] || 'unknown';
@@ -94,7 +95,7 @@ function heartbeatText(availability) {
   return availability.ageSec == null ? 'Unknown' : `${availability.label} · ${Math.round(availability.ageSec)}s`;
 }
 
-export const AircraftTile = memo(function AircraftTile({ item, selected, inspected, onInspect, onToggle, selectionDisabled = false, list = false }) {
+export const AircraftTile = memo(function AircraftTile({ item, selected, inspected, onInspect, onToggle, onCamera, selectionDisabled = false, list = false }) {
   const observation = item;
   item = item.presentation || item;
   const hintId = useId();
@@ -150,6 +151,7 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
         {issue ? ` ${issue.label}.` : ''} {altitudeHelp} {item.battery.available ? `Battery: ${batteryHelp}` : batteryHelp}. Link: {networkHelp}.
       </span>
     </button>
+    {onCamera && <CameraButton hwId={item.id} onOpen={onCamera} />}
   </article>;
 });
 
@@ -157,7 +159,7 @@ const MISSION_ROUTES = { [DRONE_MISSION_TYPES.DRONE_SHOW_FROM_CSV]: '/drone-show
   [DRONE_MISSION_TYPES.SMART_SWARM]: '/swarm-design', [DRONE_MISSION_TYPES.CUSTOM_CSV_DRONE_SHOW]: '/custom-show',
   [DRONE_MISSION_TYPES.SWARM_TRAJECTORY]: '/swarm-trajectory', [DRONE_MISSION_TYPES.QUICKSCOUT]: '/quickscout' };
 
-export function AircraftInspector({ item, onClose, onMove, onAction, onMore, refreshTelemetry }) {
+export function AircraftInspector({ item, onClose, onMove, onAction, onMore, onCamera, refreshTelemetry }) {
   const dialog = useRef(null);
   const NetworkIcon = NETWORK_ICONS[item.network.type] || FaBroadcastTower;
   useEffect(() => {
@@ -176,6 +178,7 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore, ref
     onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="fleet-inspector__body">
       <header><div><small>AIRCRAFT · H{item.id}{item.raw.pos_id != null ? ` · P${item.raw.pos_id}` : ''}</small><h2 id="fleet-inspector-title">{item.label}</h2></div>
+        {onCamera && <CameraButton hwId={item.id} onOpen={id => { onClose(); onCamera(id); }} />}
         <button type="button" onClick={onClose} aria-label="Close aircraft details"><FaTimes /></button></header>
       <div className="fleet-inspector__state"><AircraftSymbol item={presentation} /><div><strong>{presentation.flightState === 'Unknown' ? 'Flight state unknown' : presentation.flightState}</strong>
         <p>{item.current ? 'Live telemetry' : item.presentation ? 'Last known · reconnecting' : `${item.runtime.label} · current flight state unavailable`}</p></div></div>

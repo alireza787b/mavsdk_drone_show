@@ -3,6 +3,14 @@
 Sign in with **admin** and the password you chose during GCS installation. A
 repaired or restored station keeps its existing accounts.
 
+## Sign out on a shared computer
+
+Open your profile at the bottom of the MDS sidebar and choose **Log out**.
+Wait for the **Sign in** screen before handing over the computer. Sign out
+separately on each browser where you signed in.
+
+![MDS Overview with the operator profile open and Log out in the lower-right corner](../assets/operator-overview/mds-sign-out.png)
+
 ## Forgot your password?
 
 SSH into the GCS server. In its installed MDS directory, run:

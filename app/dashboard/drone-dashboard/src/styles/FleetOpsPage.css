@@ -315,3 +315,16 @@
   .fleet-roster-list.is-selecting .fleet-aircraft-mark { display: none; }
   .fleet-sync-targets li { align-items: start; }
 }
+
+.fleet-camera-approval {
+  display: grid;
+  justify-items: center;
+  gap: var(--spacing-sm);
+  margin-block: var(--spacing-base);
+}
+.fleet-camera-approval strong {
+  color: var(--color-text-primary);
+  font: bold 2rem monospace;
+  letter-spacing: .12em;
+}
+.fleet-camera-approval a { text-decoration: none; }

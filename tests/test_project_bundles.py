@@ -14,7 +14,7 @@ import pytest
 from src.project_data import bundles, workspace
 from src.project_data.assets import AssetStore
 from src.project_data.catalog import ProjectCatalog
-from src.project_data.contracts import content_digest
+from src.project_data.contracts import RevisionConflict, content_digest
 from src.project_data.service import ProjectService
 
 
@@ -55,6 +55,79 @@ def _seed(service):
     service.save_resource("other-project", "fleet", FLEET, expected_revision=None,
                           actor="author", asset_digests=(private.sha256,))
     return active, empty, old, private
+
+
+def test_camera_preferences_transfer_without_changing_the_fleet(tmp_path, service_factory):
+    source = service_factory("source")
+    project_id = source.catalog.create_project("Camera demo")["project_id"]
+    fleet = [{**FLEET[0], "extensions": {"pixeagle": "Existing custom note"}}]
+    original_plan = source.save_configuration(project_id, fleet, [], None, expected_revision=None,
+                                              actor="operator")
+    assert source.get_resource(project_id, "pixeagle") is None
+    active = workspace.choose_workspace(
+        source, project_id, actor="operator", candidate_etag=None,
+        expected_tag=workspace.read_workspace(source.catalog)["etag"],
+    )
+    data = [{"hw_id": 1, "enabled": True, "https_port": 8443}]
+    source.save_resource(project_id, "pixeagle", data, actor="operator", expected_revision=None,
+                         expected_workspace_generation=active["generation"])
+    assert source.get_resource(project_id, "fleet-plan") == original_plan
+    current = workspace.read_workspace(source.catalog)
+    assert current["generation"] == active["generation"]
+    assert current["project"]["project_id"] == project_id
+
+    archive = tmp_path / "camera-demo.zip"
+    bundles.export_project(source, project_id, archive)
+    destination = service_factory("destination")
+    imported = bundles.import_project(destination, archive, actor="operator")["project"]["project_id"]
+    assert imported != project_id
+    assert destination.get_resource(imported, "pixeagle")["payload"]["data"] == data
+    assert destination.get_resource(imported, "fleet-plan")["digest"] == original_plan["digest"]
+    assert workspace.read_workspace(destination.catalog)["project"] is None
+
+
+def test_camera_preferences_use_revision_and_current_workspace(service_factory):
+    service = service_factory("station")
+    project_id = service.catalog.create_project("Camera demo")["project_id"]
+    service.save_configuration(project_id, FLEET, [], None, expected_revision=None, actor="operator")
+    workspace.choose_workspace(
+        service, project_id, actor="operator", candidate_etag=None,
+        expected_tag=workspace.read_workspace(service.catalog)["etag"],
+    )
+    generation = workspace.read_workspace(service.catalog)["generation"]
+    data = [{"hw_id": 1, "enabled": True}]
+
+    with pytest.raises(RevisionConflict):
+        service.save_resource(project_id, "pixeagle", data, actor="operator", expected_revision=None)
+    with pytest.raises(RevisionConflict):
+        service.save_resource(project_id, "pixeagle", data, actor="operator", expected_revision=None,
+                              expected_workspace_generation=generation + 1)
+    with pytest.raises(ValueError):
+        service.save_resource(project_id, "pixeagle", data, actor="operator", expected_revision=None,
+                              expected_workspace_generation=generation, resource_id="camera-other")
+
+    saved = service.save_resource(project_id, "pixeagle", data, actor="operator", expected_revision=None,
+                                  expected_workspace_generation=generation)
+    with pytest.raises(RevisionConflict):
+        service.save_resource(project_id, "pixeagle", [], actor="operator", expected_revision=None,
+                              expected_workspace_generation=generation)
+    assert service.get_resource(project_id, "pixeagle") == saved
+
+
+@pytest.mark.parametrize("data", [
+    [{"hw_id": 1, "enabled": True}, {"hw_id": 1, "enabled": False}],
+    [{"hw_id": 1, "enabled": 1}],
+    [{"hw_id": "1", "enabled": True}],
+    [{"hw_id": 0, "enabled": True}],
+    [{"hw_id": 1, "enabled": True, "https_port": True}],
+    [{"hw_id": 1, "enabled": True, "https_port": 65536}],
+    [{"hw_id": 1, "enabled": True, "https_port": 0}],
+    [{"hw_id": 1, "enabled": True, "hostname": "example.test"}],
+    [{"hw_id": 1, "enabled": True, "token": "synthetic"}],
+])
+def test_invalid_camera_preferences_are_refused(data):
+    with pytest.raises(ValueError):
+        ProjectService.validate_resource_payload("pixeagle", data, 1)
 
 
 @pytest.mark.parametrize('entries', [{},

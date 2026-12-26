@@ -1056,7 +1056,8 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
                     </dd></div>}
                     <div><dt>Network mode</dt><dd>{selectedCandidate.network_mode || '—'}</dd></div>
                     <div><dt>Repo / branch</dt><dd>{selectedCandidate.repo_url ? `${selectedCandidate.repo_url} @ ${selectedCandidate.branch || 'unknown'}` : (selectedCandidate.branch || '—')}</dd></div>
-                    <div><dt>Bootstrap status</dt><dd>{selectedCandidate.bootstrap_status || '—'}</dd></div>
+                    <div><dt>Bootstrap status</dt><dd>{selectedCandidate.bootstrap_status === 'pending_pixeagle'
+                      ? 'Awaiting PixEagle camera setup' : selectedCandidate.bootstrap_status || '—'}</dd></div>
                     <div><dt>MAVLink routing</dt><dd>{selectedCandidate.mavlink_routing_mode || '—'}</dd></div>
                   </dl>
                 </section>

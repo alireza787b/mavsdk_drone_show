@@ -22,6 +22,23 @@ def test_first_fetch_after_committed_enrollment_publishes_offline_assignment(api
     assert api.service.catalog._db.execute('SELECT COUNT(*) FROM configuration_delivery_intents').fetchone()[0] == 1
 
 
+def test_camera_preference_edit_preserves_the_published_receiver_configuration(api):
+    from src.project_data import workspace
+
+    before = fetch(api)
+    assert before.status_code == 200
+    active = workspace.read_workspace(api.service.catalog)
+    api.service.save_resource(
+        active["project"]["project_id"], "pixeagle", [{"hw_id": 1, "enabled": True, "https_port": 8443}],
+        actor="admin", expected_revision=None, expected_workspace_generation=active["generation"],
+    )
+    after = fetch(api)
+    assert after.status_code == 200
+    assert after.headers["ETag"] == before.headers["ETag"]
+    assert after.json() == before.json()
+    assert fetch(api, before.headers["ETag"]).status_code == 304
+
+
 def test_saved_project_description_replaces_stale_304_after_interrupted_publication(api):
     first = publish(api)
     assert first.status_code == 200, first.text

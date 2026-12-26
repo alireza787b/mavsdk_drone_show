@@ -1,0 +1,238 @@
+import React from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import axios from 'axios';
+import { useAuth } from '../../contexts/AuthContext';
+import { setGcsCsrfToken } from '../../services/gcsApiService';
+import AircraftDetail from './AircraftDetail';
+
+jest.mock('axios', () => ({ get: jest.fn(), post: jest.fn() }));
+jest.mock('../../contexts/AuthContext', () => ({ useAuth: jest.fn() }));
+jest.mock('../../hooks/useFetch', () => () => null);
+
+const origin = 'https://station.example:5030';
+const route = origin + '/api/v1/fleet/camera/21';
+const auth = { dashboardAuthEnabled: true, authenticated: true, role: 'admin',
+  user: { account_id: 'demo' }, status: { csrf_token: 'fixture' } };
+const unknown = { state: 'unknown' };
+const row = { hwId: '21', posId: '1', auth: unknown, mavlink: unknown, connectivity: unknown,
+  presence: unknown, sync: unknown, boot: unknown, nodeSyncRuntime: unknown };
+const heartbeat = { presence: { heartbeat_recent: true }, camera_pairing_available: true };
+const off = { review: 'a'.repeat(64), state: 'off', preference_revision: null, preference: null, available: true };
+const connected = { review: 'b'.repeat(64), state: 'connected', preference_revision: 3, available: true,
+  preference: { hw_id: 21, enabled: true, https_port: 8443 } };
+const approval = { ...connected, state: 'approve', camera_origin: 'https://camera.example:8443', comparison: 'A592B4' };
+
+function inspect(report = heartbeat) {
+  return render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <AircraftDetail row={row} connectionMode="sitl" heartbeat={report} onClose={jest.fn()} />
+  </MemoryRouter>);
+}
+const button = name => screen.getByRole('button', { name });
+const click = name => fireEvent.click(button(name));
+const tick = ms => act(async () => { jest.advanceTimersByTime(ms); });
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  jest.useFakeTimers();
+  jest.spyOn(window, 'location', 'get').mockReturnValue(new URL(origin + '/fleet-ops'));
+  useAuth.mockReturnValue(auth);
+  setGcsCsrfToken('fixture');
+});
+afterEach(() => {
+  setGcsCsrfToken(null);
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+
+test.each([
+  [{ ...heartbeat, camera_pairing_available: 'true' }, auth],
+  [{ camera_pairing_known: false }, auth],
+  [heartbeat, { ...auth, role: 'operator' }],
+  [heartbeat, { ...auth, dashboardAuthEnabled: false }],
+  [heartbeat, { ...auth, status: {} }],
+  [heartbeat, { ...auth, user: { account_id: 'demo', force_password_change: true } }],
+])('requires a camera hint and an interactive administrator', (report, session) => {
+  useAuth.mockReturnValue(session);
+  inspect(report);
+  expect(screen.queryByRole('button', { name: 'Camera' })).not.toBeInTheDocument();
+  expect(axios.get).not.toHaveBeenCalled();
+});
+
+test.each(['http://station.example:5030', 'https://station.example:8090'])('hides camera setup at %s', address => {
+  jest.spyOn(window, 'location', 'get').mockReturnValue(new URL(address));
+  inspect();
+  expect(screen.queryByRole('button', { name: 'Camera' })).not.toBeInTheDocument();
+  expect(axios.get).not.toHaveBeenCalled();
+});
+
+test('only watches an open, unfinished setup, then clears the approval link and code', async () => {
+  axios.get.mockResolvedValueOnce({ data: off }).mockResolvedValueOnce({ data: approval })
+    .mockResolvedValueOnce({ data: connected });
+  axios.post.mockResolvedValueOnce({ data: { ...connected, state: 'describe' } });
+  inspect();
+  await tick(5000);
+  expect(axios.get).not.toHaveBeenCalled();
+  click('Camera');
+  await screen.findByText(/for viewing only/);
+  await tick(5000);
+  expect(axios.get).toHaveBeenCalledTimes(1);
+  expect(axios.get).toHaveBeenCalledWith(route, expect.objectContaining({ withCredentials: true }));
+  click('Connect');
+  expect(await screen.findByText('A592B4')).toBeVisible();
+  expect(axios.post).toHaveBeenCalledWith(route, { action: 'connect', review: off.review, expected_revision: null, https_port: null },
+    expect.objectContaining({ headers: { 'X-MDS-CSRF-Token': 'fixture' }, withCredentials: true }));
+  const link = screen.getByRole('link', { name: 'Open PixEagle' });
+  expect(link).toHaveAttribute('href', approval.camera_origin + '/pixeagle/camera-pairing');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  await tick(2000);
+  expect(await screen.findByText(/Camera connected/)).toBeVisible();
+  expect(screen.queryByText('A592B4')).not.toBeInTheDocument();
+  expect(link).not.toBeInTheDocument();
+  await tick(6000);
+  expect(axios.get).toHaveBeenCalledTimes(3);
+});
+
+test.each(['http://camera.example', 'https://other@camera.example', 'https://camera.example/?private'])(
+  'rejects unsafe approval origin %s', async camera_origin => {
+    axios.get.mockResolvedValueOnce({ data: { ...approval, camera_origin } });
+    inspect();
+    click('Camera');
+    await screen.findByText(/status unavailable/);
+    expect(screen.queryByText(/A592B4|private/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open PixEagle' })).not.toBeInTheDocument();
+  });
+
+test('closing a pending review cancels future reads and leaves inspection open', async () => {
+  axios.get.mockResolvedValue({ data: approval });
+  inspect();
+  click('Camera');
+  await screen.findByText('A592B4');
+  fireEvent.keyDown(button('Close'), { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(button('Camera')).toBeVisible();
+  await tick(6000);
+  expect(axios.get).toHaveBeenCalledTimes(1);
+});
+
+test('corrects the reviewed port and sends the current preference revision', async () => {
+  axios.get.mockResolvedValueOnce({ data: { ...connected, state: 'review_port' } });
+  axios.post.mockResolvedValueOnce({ data: approval });
+  inspect();
+  click('Camera');
+  const port = await screen.findByLabelText('HTTPS port');
+  expect(port).toHaveValue('8443');
+  fireEvent.change(port, { target: { value: '65536' } });
+  expect(button('Connect')).toBeDisabled();
+  fireEvent.change(port, { target: { value: '9443' } });
+  click('Connect');
+  expect(axios.post).toHaveBeenCalledWith(route, { action: 'connect', review: connected.review, expected_revision: 3, https_port: 9443 }, expect.anything());
+  await screen.findByText('A592B4');
+});
+
+test('renewal preserves the port and review revision, then stops checking when connected', async () => {
+  axios.get.mockResolvedValueOnce({ data: { ...connected, state: 'renew' } }).mockResolvedValueOnce({ data: connected });
+  axios.post.mockResolvedValueOnce({ data: { ...connected, state: 'verify' } });
+  inspect();
+  click('Camera');
+  await screen.findByText(/renew camera access/);
+  click('Reconnect');
+  await screen.findByText(/Camera connected/);
+  expect(axios.post).toHaveBeenCalledWith(route, { action: 'reconnect', review: connected.review, expected_revision: 3, https_port: 8443 }, expect.anything());
+  await tick(6000);
+  expect(axios.get).toHaveBeenCalledTimes(2);
+});
+
+test('a lost approval gives Reconnect one action to request a fresh code', async () => {
+  const reapprove = { ...connected, review: 'c'.repeat(64), state: 'reapprove' };
+  axios.get.mockResolvedValueOnce({ data: reapprove }).mockResolvedValueOnce({ data: approval });
+  axios.post.mockResolvedValueOnce({ data: { ...reapprove, state: 'describe' } });
+  inspect();
+  click('Camera');
+  await screen.findByText(/needs a new approval/);
+  expect(axios.post).not.toHaveBeenCalled();
+  click('Reconnect');
+  expect(await screen.findByText('A592B4')).toBeVisible();
+  expect(axios.post).toHaveBeenCalledWith(route,
+    { action: 'reconnect', review: reapprove.review, expected_revision: 3, https_port: 8443 }, expect.anything());
+});
+
+test('confirms removal, then reads through a conflict without replaying the change', async () => {
+  axios.get.mockResolvedValueOnce({ data: connected }).mockResolvedValueOnce({ data: off });
+  axios.post.mockRejectedValueOnce({ response: { status: 409 } });
+  inspect();
+  click('Camera');
+  fireEvent.click(await screen.findByText('Remove access'));
+  click('Disconnect');
+  expect(axios.post).not.toHaveBeenCalled();
+  click('Disconnect');
+  await screen.findByText(/Access may already be revoked/);
+  await screen.findByText(/for viewing only/);
+  expect(axios.post).toHaveBeenCalledWith(route, { action: 'disconnect', review: connected.review, expected_revision: 3, https_port: null }, expect.anything());
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(axios.get).toHaveBeenCalledTimes(2);
+});
+
+test.each([{ camera_pairing_known: true }, { camera_pairing_available: true }])(
+  'allows offline removal without showing a stale approval or polling', async hint => {
+    axios.get.mockResolvedValueOnce({ data: { ...approval, available: false } });
+    axios.post.mockResolvedValueOnce({ data: { ...off, state: 'disconnect', available: false } });
+    inspect({ ...hint, presence: { heartbeat_recent: false } });
+    expect(axios.get).not.toHaveBeenCalled();
+    click('Camera');
+    await screen.findByText(/Camera offline/);
+    expect(screen.queryByText('A592B4')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open PixEagle' })).not.toBeInTheDocument();
+    await tick(6000);
+    fireEvent.click(screen.getByText('Remove access'));
+    click('Disconnect');
+    click('Disconnect');
+    await screen.findByText(/confirm disconnection/);
+    await tick(6000);
+    expect(axios.get).toHaveBeenCalledTimes(1);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(axios.post).toHaveBeenCalledWith(route, { action: 'disconnect', review: connected.review, expected_revision: 3, https_port: null }, expect.anything());
+  });
+
+test('requires explicit removal of an earlier device before allowing Connect', async () => {
+  axios.get.mockResolvedValueOnce({ data: { ...off, state: 'review_device' } });
+  axios.post.mockResolvedValueOnce({ data: off });
+  inspect();
+  click('Camera');
+  await screen.findByText(/device changed/);
+  expect(screen.queryByRole('button', { name: 'Connect' })).not.toBeInTheDocument();
+  click('Disconnect');
+  expect(axios.post).not.toHaveBeenCalled();
+  click('Disconnect');
+  await screen.findByText(/Camera off/);
+  expect(button('Connect')).toBeEnabled();
+  expect(axios.post).toHaveBeenCalledTimes(1);
+});
+
+test.each([undefined, null, 'a'.repeat(63), 'F'.repeat(64), 'z'.repeat(64)])(
+  'blocks changes until the server supplies a valid pairing review', async review => {
+    axios.get.mockResolvedValueOnce({ data: { ...connected, review } });
+    inspect();
+    click('Camera');
+    await screen.findByText(/status unavailable/);
+    expect(screen.queryByRole('button', { name: /connect/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Remove access')).not.toBeInTheDocument();
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+test('a replaced pairing requires another deliberate decision against the new review', async () => {
+  const replacement = { ...connected, review: '5'.repeat(64) };
+  axios.get.mockResolvedValueOnce({ data: connected }).mockResolvedValueOnce({ data: replacement });
+  axios.post.mockRejectedValueOnce({ response: { status: 409 } }).mockResolvedValueOnce({ data: replacement });
+  inspect();
+  click('Camera');
+  await screen.findByText(/Camera connected/);
+  click('Reconnect');
+  await screen.findByText(/Change unconfirmed/);
+  await screen.findByText(/Camera connected/);
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  await act(async () => click('Reconnect'));
+  expect(button('Reconnect')).toBeEnabled();
+  expect(axios.post.mock.calls.map(([, body]) => body.review)).toEqual([connected.review, replacement.review]);
+});

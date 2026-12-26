@@ -42,6 +42,11 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+### Added
+
+- Keep companion enrollment available while routing and service activation
+  await PixEagle camera-only setup. Show the pending setup in Enrollment.
+
 ## [6.2] - 2026-12-26
 
 ### Added

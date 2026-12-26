@@ -111,6 +111,25 @@ The same installer preserves installed profiles, credentials and data during
 repair. Confirm the final service/configuration readback after a planned
 reboot before relying on unattended startup.
 
+## A companion with PixEagle installed
+
+If the installer reports **pending PixEagle camera-only setup**, the normal
+candidate announcement can still complete. Check the aircraft identity on the
+station. Router, firewall, and service activation wait while the existing
+PixEagle installation holds aircraft access.
+
+![Enrollment shows a simulated aircraft awaiting PixEagle camera setup](../assets/fleet-ops/enrollment-camera-pending.png)
+
+On the grounded companion, stop the PixEagle runtime and choose camera-only
+operation in PixEagle setup. Then rerun the MDS installer with `--resume`.
+Deferred routing and service choices carry forward. If setup asks for the
+router repository option again, use the same protected Git configuration.
+The station receives a fresh announcement after activation. Review the
+installed services and FC telemetry before using the companion.
+
+PixEagle camera-only setup uses the existing camera and browser services. It
+requires no additional MAVLink route from MDS.
+
 ## Maintenance of a converted companion
 
 For software handover, deliberate stopped maintenance and configuration-cache
