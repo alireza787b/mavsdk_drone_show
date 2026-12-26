@@ -157,33 +157,29 @@ check_disk_space() {
     return 1
 }
 
+# These are observations of the sources used by Git and pip, not an admission
+# gate. ICMP and a single GitHub API timeout do not establish an outage.
 probe_internet_https() {
-    curl --silent --max-time 5 https://api.github.com &>/dev/null
-}
-
-# Check internet connectivity
-check_internet() {
-    log_step "Checking internet connectivity..."
-
-    local test_hosts=("github.com" "8.8.8.8" "1.1.1.1")
-
-    for host in "${test_hosts[@]}"; do
-        if ping -c 1 -W 3 "$host" &>/dev/null; then
-            log_success "Internet connectivity verified (via $host)"
-            state_set_value "internet_check" "$host"
+    local url
+    for url in https://github.com/ https://pypi.org/simple/; do
+        if curl --silent --fail --head --connect-timeout 4 --max-time 8 "$url" &>/dev/null; then
             return 0
         fi
     done
-
-    # Try curl as fallback
-    if probe_internet_https; then
-        log_success "Internet connectivity verified (via HTTPS)"
-        state_set_value "internet_check" "https"
-        return 0
-    fi
-
-    log_error "No internet connectivity detected"
     return 1
+}
+
+# Real package and download failures remain authoritative required-phase errors.
+check_internet() {
+    log_step "Checking internet connectivity..."
+    if probe_internet_https; then
+        log_success "HTTPS connectivity verified"
+        state_set_value "internet_check" "https"
+    else
+        log_warn "HTTPS check inconclusive. Continuing with the package sources configured on this host."
+        state_set_value "internet_check" "inconclusive"
+    fi
+    return 0
 }
 
 # Check Python version

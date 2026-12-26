@@ -281,3 +281,59 @@ configure_gpio_access
 ''')
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ['-aG dialout tester']
+
+
+@pytest.mark.parametrize('available', ['https://github.com/', 'https://pypi.org/simple/', ''])
+def test_prereq_https_fallback_is_bounded_and_inconclusive_is_advisory(tmp_path, available):
+    probes = tmp_path / 'probes'
+    result = shell(f'''source '{LIB}/prereqs.sh'
+state_set_value() {{ printf '%s:%s\\n' "$1" "$2"; }}
+ping() {{ echo unexpected-ping; return 1; }}
+curl() {{
+    [[ "$*" == *'--connect-timeout 4'* && "$*" == *'--max-time 8'* && "$*" == *'--fail'* && "$*" == *'--head'* ]] || return 99
+    printf '%s\\n' "${{@: -1}}" >> '{probes}'
+    [[ "${{@: -1}}" == '{available}' ]]
+}}
+check_internet
+''')
+    assert result.returncode == 0, result.stderr
+    expected = ['https://github.com/']
+    if available != expected[0]:
+        expected.append('https://pypi.org/simple/')
+    assert probes.read_text().splitlines() == expected
+    assert 'unexpected-ping' not in result.stdout
+    assert result.stdout.strip() == f'internet_check:{"https" if available else "inconclusive"}'
+    if not available:
+        assert 'inconclusive' in result.stderr
+        assert 'verified' not in result.stderr
+
+
+def test_inconclusive_network_probe_does_not_hide_required_package_failure():
+    result = shell(f'''source '{LIB}/prereqs.sh'
+state_set_value() {{ :; }}
+curl() {{ return 28; }}
+ping() {{ return 1; }}
+apt-get() {{ return 100; }}
+check_internet
+install_missing_packages curl
+''')
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'inconclusive' in result.stderr
+    assert 'Failed to update package lists' in result.stderr
+
+
+def test_banner_uses_existing_owner_aware_checkout_query():
+    # Git's test knob reproduces root reading a runtime-user-owned checkout
+    # without changing fixture ownership or any Git configuration.
+    branch = subprocess.check_output(['git', 'branch', '--show-current'], cwd=ROOT, text=True).strip()
+    commit = subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT, text=True).strip()
+    result = shell(f'''MDS_INSTALL_DIR='{ROOT}'
+source '{LIB}/common.sh'
+source '{LIB}/identity.sh'
+export GIT_TEST_ASSUME_DIFFERENT_OWNER=true
+if git -C '{ROOT}' rev-parse --short HEAD 2>/dev/null; then exit 99; fi
+print_banner unknown unknown
+''')
+    assert result.returncode == 0, result.stderr
+    assert f'Branch:   {branch}' in result.stdout
+    assert f'Commit:   {commit}' in result.stdout

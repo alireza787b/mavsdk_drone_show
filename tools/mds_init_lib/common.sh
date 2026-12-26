@@ -173,6 +173,18 @@ print_banner() {
     local branch="${1:-}"
     local commit="${2:-}"
 
+    # Bootstrap runs as root against the runtime user's checkout. Reuse its
+    # existing exact-checkout query when the shared banner's plain Git query
+    # cannot read ownership-protected metadata (also handles worktree .git files).
+    if [[ -z "$commit" || "$commit" == unknown || "$commit" == pending ]] &&
+        declare -F run_repo_git_query >/dev/null; then
+        local detected_branch detected_commit
+        detected_branch=$(run_repo_git_query branch --show-current)
+        detected_commit=$(run_repo_git_query rev-parse --short HEAD)
+        branch="${detected_branch:-$branch}"
+        commit="${detected_commit:-$commit}"
+    fi
+
     # Use shared banner if available
     if type print_mds_banner &>/dev/null; then
         print_mds_banner "Companion Node" "${MDS_VERSION}" "${branch}" "${commit}"

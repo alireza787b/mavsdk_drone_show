@@ -427,8 +427,8 @@ verify_serial_config() {
 
 # Verify network connectivity
 verify_network() {
-    local gcs_api_url status="FAIL"
-    local internet="Internet HTTPS failed" station="no station configured"
+    local gcs_api_url status="WARN"
+    local internet="Internet HTTPS inconclusive" station="no station configured"
 
     if probe_internet_https; then
         internet="Internet HTTPS OK"
@@ -439,15 +439,16 @@ verify_network() {
         # A protected endpoint's HTTP response also establishes reachability.
         if curl --silent --max-time 5 --proto '=http,https' -- "${gcs_api_url}/api/v1/system/health" &>/dev/null; then
             station="station reachable"
-            [[ "$status" == "PASS" ]] || status="WARN"
+            # HTTP reachability is separate from application authentication.
         else
             station="station check failed"
-            [[ "$status" == "FAIL" ]] || status="WARN"
+            status="WARN"
         fi
     fi
 
     verify_set_result "network" "${status}:${internet}, ${station}"
-    [[ "$status" != "FAIL" ]]
+    # Reachability probes are advisory; required dependency/service checks own failure.
+    return 0
 }
 
 # Verify NetBird VPN
