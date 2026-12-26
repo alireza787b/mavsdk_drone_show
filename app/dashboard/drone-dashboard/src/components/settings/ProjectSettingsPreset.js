@@ -135,7 +135,9 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
 
   const changes = snapshot ? changesFrom(snapshot, draft) : [];
   const peerPathEntry = snapshot?.settings?.find(entry => entry.name === PEER_PATH_SETTING) || null;
-  const browseableSettings = snapshot?.settings?.filter(entry => entry.name !== PEER_PATH_SETTING) || [];
+  const browseableSettings = snapshot?.settings?.filter(entry =>
+    entry.name !== PEER_PATH_SETTING && entry.ui_visibility !== 'hidden'
+  ) || [];
   const dirty = changes.length > 0;
   const savedRestartPending = scope === 'gcs' && snapshot?.project_id && snapshot.settings.some(entry =>
     restartPending(snapshot, entry, snapshot.profile.entries[entry.name]));

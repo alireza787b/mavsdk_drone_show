@@ -42,6 +42,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+### Fixed
+
+- Refresh PX4 parameter snapshots through the existing MAVSDK connection.
+  Failed bulk reads surface a refresh error and leave UDP 14569 available for
+  an optional local MAVLink service. Older project presets still import.
+
 ## [6.2] - 2026-12-26
 
 ### Added

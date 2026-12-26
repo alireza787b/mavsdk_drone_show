@@ -7,19 +7,30 @@ import sys
 import pytest
 
 from src.settings.env_registry import EnvRegistryError, coerce_value, load_env_registry
-from src.project_data.settings_preset import empty_settings_preset, validate_settings_preset
+from src.project_data.settings_preset import (
+    empty_settings_preset, preset_settings, validate_settings_preset,
+)
 
 FIELDS = {
     'SNAPSHOT_MAX_AGE_SEC': (60.0, 120.0),
-    'MAVLINK_HEARTBEAT_TIMEOUT_SEC': (5.0, 7.0),
     'MAVLINK_SNAPSHOT_TIMEOUT_SEC': (45.0, 70.0),
-    'MAVLINK_IDLE_TIMEOUT_SEC': (1.5, 2.0),
     'METADATA_FETCH_TIMEOUT_SEC': (2.5, 3.5),
 }
 
 
 def key(suffix):
     return 'MDS_PX4_PARAMETER_' + suffix
+
+
+def test_legacy_fallback_timings_round_trip_without_editable_controls():
+    names = {key('MAVLINK_HEARTBEAT_TIMEOUT_SEC'): '7.0', key('MAVLINK_IDLE_TIMEOUT_SEC'): '2.0'}
+    existing = {**empty_settings_preset(), 'entries': names}
+
+    assert validate_settings_preset(existing) == existing
+    registry = {setting['name']: setting for setting in preset_settings()}
+    for name in names:
+        assert registry[name]['ui_visibility'] == 'hidden'
+        assert load_env_registry().require(name).params_attribute is None
 
 
 @pytest.mark.parametrize('suffix,values', list(FIELDS.items()))
