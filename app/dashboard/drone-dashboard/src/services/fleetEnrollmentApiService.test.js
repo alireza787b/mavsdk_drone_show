@@ -51,6 +51,14 @@ describe('fleetEnrollmentApiService', () => {
     );
   });
 
+  it('reads bounded history with runtime scope and request cancellation', async () => {
+    const { signal } = new AbortController();
+    await service.listEnrollmentHistory({ runtimeMode: 'real', signal });
+    expect(gcsApi.fetchGcsResource).toHaveBeenCalledWith('http://gcs.test:5030/api/v1/fleet/candidates/history', {
+      signal, params: { runtime_mode: 'real', limit: 50 },
+    });
+  });
+
   it('uses the scoped connection routes with the same cancellable reviewed proposal', async () => {
     const { signal } = new AbortController();
     const proposal = { expected_revision: 'review', backup_ip: '192.0.2.61' };

@@ -101,25 +101,25 @@ ${MDS_USER} ALL=(ALL) NOPASSWD: /usr/bin/git
 EOF
 )
 
-    # Backup existing
+    # Stage and validate before replacing a working configuration.
+    local staged
+    staged=$(mktemp "${SUDOERS_FILE}.XXXXXX") || return 1
+    if ! printf '%s\n' "$content" > "$staged" ||
+        ! chmod 440 "$staged" || ! chown root:root "$staged" ||
+        ! visudo -c -f "$staged"; then
+        rm -f "$staged"
+        log_error "Sudoers validation failed; previous configuration preserved"
+        return 1
+    fi
     if [[ -f "${SUDOERS_FILE}" ]]; then
-        backup_file "${SUDOERS_FILE}"
+        backup_file "${SUDOERS_FILE}" || { rm -f "$staged"; return 1; }
     fi
-
-    # Write new sudoers file
-    echo "$content" > "${SUDOERS_FILE}"
-    chmod 440 "${SUDOERS_FILE}"
-    chown root:root "${SUDOERS_FILE}"
-
-    # Verify sudoers syntax
-    if visudo -c -f "${SUDOERS_FILE}" &>/dev/null; then
-        log_success "Sudoers configured"
-        return 0
+    if ! mv -f "$staged" "${SUDOERS_FILE}"; then
+        rm -f "$staged"
+        return 1
     fi
-
-    log_error "Invalid sudoers syntax - reverting"
-    rm -f "${SUDOERS_FILE}"
-    return 1
+    log_success "Sudoers configured"
+    return 0
 }
 
 # =============================================================================
@@ -185,24 +185,22 @@ EOF
 
 # Configure GPIO access for LED control
 configure_gpio_access() {
-    log_step "Configuring GPIO access..."
-
-    if is_dry_run; then
-        echo -e "  ${DIM}[DRY-RUN] Would add ${MDS_USER} to gpio group${NC}"
+    if is_raspberry_pi; then
+        log_step "Configuring GPIO access..."
+        if is_dry_run; then
+            log_info "[DRY-RUN] Would add ${MDS_USER} to gpio group"
+            return 0
+        fi
+        if ! getent group gpio &>/dev/null; then
+            groupadd gpio || return 1
+        fi
+        if usermod -aG gpio "${MDS_USER}" 2>/dev/null; then
+            log_success "User added to gpio group"
+        else
+            log_warn "Failed to add user to gpio group"
+        fi
+    elif is_dry_run; then
         return 0
-    fi
-
-    # Check if gpio group exists
-    if ! getent group gpio &>/dev/null; then
-        log_info "GPIO group not found - creating"
-        groupadd gpio 2>/dev/null || true
-    fi
-
-    # Add user to gpio group
-    if usermod -aG gpio "${MDS_USER}" 2>/dev/null; then
-        log_success "User added to gpio group"
-    else
-        log_warn "Failed to add user to gpio group (may already be member)"
     fi
 
     # Also add to dialout for serial access
@@ -367,6 +365,9 @@ install_all_services() {
     local failed=0
 
     for service_name in "${SERVICE_ORDER[@]}"; do
+        if [[ "$service_name" == led_indicator.service ]] && ! is_raspberry_pi; then
+            continue
+        fi
         local source_path=""
         source_path=$(service_source_path "$service_name") || source_path=""
 
@@ -376,7 +377,7 @@ install_all_services() {
         fi
 
         if ! install_service "$service_name" "$source_path" "$fresh_coordinator"; then
-            if [[ "$service_name" == "coordinator.service" ]]; then
+            if [[ "$service_name" != "led_indicator.service" ]]; then
                 return 1
             fi
             ((++failed))
@@ -414,8 +415,11 @@ enable_all_services() {
     local failed=0
 
     for service_name in "${SERVICE_ORDER[@]}"; do
+        if [[ "$service_name" == led_indicator.service ]] && ! is_raspberry_pi; then
+            continue
+        fi
         if ! enable_service "$service_name"; then
-            if [[ "$service_name" == "coordinator.service" ]]; then
+            if [[ "$service_name" != "led_indicator.service" ]]; then
                 return 1
             fi
             ((++failed))
@@ -475,8 +479,11 @@ reconcile_runtime_services() {
     local failed=0
 
     for service_name in "${SERVICE_ORDER[@]}"; do
+        if [[ "$service_name" == led_indicator.service ]] && ! is_raspberry_pi; then
+            continue
+        fi
         if ! restart_service_if_needed "$service_name"; then
-            if [[ "$service_name" == "coordinator.service" ]]; then
+            if [[ "$service_name" != "led_indicator.service" ]]; then
                 return 1
             fi
             ((++failed))
@@ -503,6 +510,9 @@ verify_services() {
     echo -e "  ${DIM}$(printf '%.0s─' {1..54})${NC}"
 
     for service_name in "${SERVICE_ORDER[@]}"; do
+        if [[ "$service_name" == led_indicator.service ]] && ! is_raspberry_pi; then
+            continue
+        fi
         local enabled="no"
         local status="inactive"
 
@@ -568,7 +578,7 @@ run_services_phase() {
     print_section "System Permissions"
 
     # Configure sudoers
-    configure_sudoers || log_warn "Sudoers configuration failed"
+    configure_sudoers || return 1
 
     # Configure polkit
     configure_polkit || log_warn "Polkit configuration failed"

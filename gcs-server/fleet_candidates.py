@@ -395,7 +395,7 @@ class FleetCandidateRegistry:
             return candidate, scope
 
     def submit_decision(self, candidate_id: str, request: FleetCandidateAcceptRequest | FleetCandidateRecoverRequest,
-                        *, load_config, save_config, validate_and_process_config, reviewed_project_scope=None):
+                        *, load_config, save_config, validate_and_process_config, reviewed_project_scope=None, actor=None):
         accepting = isinstance(request, FleetCandidateAcceptRequest)
         action, event_type = ("accept", "candidate.accepted") if accepting else ("recover", "candidate.recovered")
         plan = self._plan_accept_locked if accepting else self._plan_recover_locked
@@ -407,8 +407,14 @@ class FleetCandidateRegistry:
                     receipt_id = f"decision:{request.request_id}"
                     receipt = store.read_receipt(receipt_id)
                     if receipt is not None:
+                        # Optional request fields added after a lost response
+                        # must not make its original receipt a different action.
+                        try:
+                            saved_request = type(request).model_validate(receipt["request"]).model_dump(mode="json")
+                        except ValidationError:
+                            raise FleetCandidateConflictError("Request ID already belongs to another enrollment decision") from None
                         if (receipt["operation"] != action or receipt["candidate_id"] != candidate_id
-                                or receipt["request"] != request.model_dump(mode="json")):
+                                or saved_request != request.model_dump(mode="json")):
                             raise FleetCandidateConflictError("Request ID already belongs to another enrollment decision")
                         return FleetCandidateRecord.model_validate(receipt["event"]["payload"]), receipt["warnings"], True
                 else:
@@ -426,7 +432,7 @@ class FleetCandidateRegistry:
                 ]
                 if displaced and not candidate.node_uuid:
                     raise FleetCandidateConflictError("Recovery of an enrolled receiver requires a companion UUID.")
-                affected = {"superseded_candidate_ids": [old["candidate_id"] for old in displaced]} if displaced else {}
+                affected = {"actor": actor, **({"superseded_candidate_ids": [old["candidate_id"] for old in displaced]} if displaced else {})}
                 if store is not None and reviewed_project_scope is not None:
                     scope = reviewed_project_scope(FleetCandidateRecord.model_validate(previous))
                     if scope is not None:
@@ -460,6 +466,14 @@ class FleetCandidateRegistry:
         with self._lock:
             self._deliver_receipts_locked()
             yield
+
+    def enrollment_history(self, *, runtime_mode=None, limit=50):
+        from enrollment_history import read_enrollment_history
+        with self._reconciled():
+            if not self.events_path.exists():
+                return {"events": [], "limited": False}
+            return read_enrollment_history(self.events_path, self._candidates,
+                                           runtime_mode=runtime_mode, limit=limit)
 
     def _append_event_locked(self, event_type: str, candidate_id: str, payload: dict[str, Any], **details) -> None:
         event = {
@@ -1212,10 +1226,11 @@ class FleetCandidateRegistry:
         load_config,
         save_config,
         validate_and_process_config,
+        actor=None,
     ) -> tuple[FleetCandidateRecord, list[str]]:
         candidate, warnings, _ = self.submit_decision(
             candidate_id, request, load_config=load_config, save_config=save_config,
-            validate_and_process_config=validate_and_process_config,
+            validate_and_process_config=validate_and_process_config, actor=actor,
         )
         return candidate, warnings
 
@@ -1240,6 +1255,8 @@ class FleetCandidateRegistry:
             new_entry["mavlink_port"] = int(request.mavlink_port)
         if request.color:
             new_entry["color"] = request.color
+        if request.callsign:
+            new_entry["callsign"] = request.callsign
         if request.notes:
             new_entry["notes"] = request.notes
 
@@ -1281,6 +1298,7 @@ class FleetCandidateRegistry:
         save_swarm,
         validate_and_process_config,
         reviewed_project_scope=None,
+        actor=None,
     ) -> tuple[FleetCandidateRecord, list[str]]:
         with self._reconciled():
             store = self._station_store
@@ -1307,14 +1325,14 @@ class FleetCandidateRegistry:
                     save_swarm(swarm)
                     self._store_candidate_locked(candidate)
                     self._persist_state_locked()
-                    self._append_event_locked("candidate.replaced", candidate.candidate_id, payload)
+                    self._append_event_locked("candidate.replaced", candidate.candidate_id, payload, actor=actor)
                 else:
                     store.write("fleet", fleet)
                     store.write("swarm", swarm)
                     scope = (reviewed_project_scope(FleetCandidateRecord.model_validate(previous))
                              if reviewed_project_scope is not None else None)
                     self._stage_decision_locked(receipt_id, "candidate.replaced", previous, candidate, request, warnings,
-                                                event_details={"project_scope": scope} if scope is not None else None)
+                                                event_details={"actor": actor, **({"project_scope": scope} if scope is not None else {})})
             if store is not None:
                 from formation_watch import notify_formation_saved
                 notify_formation_saved()
@@ -1411,10 +1429,11 @@ class FleetCandidateRegistry:
         load_config,
         save_config,
         validate_and_process_config,
+        actor=None,
     ) -> tuple[FleetCandidateRecord, list[str]]:
         candidate, warnings, _ = self.submit_decision(
             candidate_id, request, load_config=load_config, save_config=save_config,
-            validate_and_process_config=validate_and_process_config,
+            validate_and_process_config=validate_and_process_config, actor=actor,
         )
         return candidate, warnings
 
@@ -1483,6 +1502,7 @@ class FleetCandidateRegistry:
         new_state: FleetCandidateState,
         load_config,
         reason: Optional[str] = None,
+        actor=None,
     ) -> FleetCandidateRecord:
         with self._reconciled():
             record = self._require_candidate_locked(candidate_id)
@@ -1497,6 +1517,6 @@ class FleetCandidateRegistry:
             self._append_event_locked(
                 f"candidate.{new_state.value}",
                 refreshed.candidate_id,
-                {"notes": refreshed.notes, "registration_state": refreshed.registration_state.value},
+                {"notes": refreshed.notes, "registration_state": refreshed.registration_state.value}, actor=actor,
             )
             return refreshed

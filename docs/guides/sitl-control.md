@@ -6,6 +6,8 @@ image is missing, the page shows the prerequisite and a **Setup guide** link.
 Use the GCS server terminal for installation; ordinary simulator management
 then stays in this page.
 
+## First run
+
 1. Start the GCS and sign in. Open **Diagnose → Runtime**. Under **Mode**, choose **SITL**, then select **Save + restart**. When the dashboard returns, verify the mode says **SITL**.
 2. Load the verified simulator image in the **GCS server’s SSH terminal**. Use the [public release](sitl-comprehensive.md#downloading-the-official-sitl-docker-image) or [copy an archive you already have](sitl-comprehensive.md#use-a-local-archive). Open **Diagnose → SITL** and confirm **Image ready**. Refresh if the page was already open.
 3. Enter `2` in **Simulators to add**, then select **Add aircraft** once. Wait for the operation and live telemetry; first startup may take a few minutes. The station assigns the next available slots. If a row says **Needs enrollment**, open its Enrollment link and review the new aircraft. A saved aircraft definition in Mission Config, a running container and live telemetry each have their own status. If the result is uncertain, refresh inventory before making another request.

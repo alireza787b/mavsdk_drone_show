@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import pytest
 
 from mds_logging import configure_external_loggers
 
 
-def test_configure_external_loggers_suppresses_http_client_debug_noise():
-    logger = logging.getLogger("urllib3.connectionpool")
+@pytest.mark.parametrize("name", ["urllib3.connectionpool", "httpcore", "docker.utils.config"])
+def test_configure_external_loggers_suppresses_http_client_debug_noise(name):
+    logger = logging.getLogger(name)
     original_level = logger.level
     try:
         logger.setLevel(logging.DEBUG)

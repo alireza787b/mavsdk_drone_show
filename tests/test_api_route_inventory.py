@@ -69,6 +69,7 @@ GCS_EXPECTED_HTTP = {
         "/api/v1/fleet/heartbeats",
         "/api/v1/fleet/action-readiness",
         "/api/v1/fleet/candidates",
+        "/api/v1/fleet/candidates/history",
         "/api/v1/fleet/candidates/{candidate_id}/decisions/{request_id}",
         "/api/v1/fleet/candidates/{candidate_id}/connections",
         "/api/v1/fleet/candidates/{candidate_id}/configuration-recovery",

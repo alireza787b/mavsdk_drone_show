@@ -130,8 +130,8 @@ configure_gcs_initial_admin_user() {
 
     local auth_tool="${install_dir}/tools/mds_auth_admin.py"
     if [[ ! -f "$auth_tool" ]]; then
-        log_warn "Auth admin helper not found at ${auth_tool}. Create the first admin manually after bootstrap."
-        return 0
+        log_error "Auth admin helper not found at ${auth_tool}. Repair the installation before enabling login."
+        return 1
     fi
 
     local python_bin
@@ -160,6 +160,24 @@ configure_gcs_initial_admin_user() {
         return 0
     fi
 
+    # Check installed accounts as the service user before accepting any new
+    # credential. Repair must never reset a restored or existing account.
+    local auth_status setup_required
+    auth_status=$("${auth_command[@]}" status) || {
+        log_error "Cannot inspect dashboard accounts. Repair auth storage before continuing."
+        return 1
+    }
+    setup_required=$(printf '%s' "$auth_status" | "$python_bin" -c 'import json,sys; print(str(json.load(sys.stdin)["setup_required"]).lower())') || return 1
+    if [[ "$setup_required" == false ]]; then
+        log_info "Existing dashboard accounts preserved. Sign in with your current account."
+        return 0
+    fi
+    [[ "$setup_required" == true ]] || return 1
+
+    if [[ -z "$password_file" && -z "$prompted_password" ]] && can_prompt; then
+        printf '\nDashboard login: %s\n' "$admin_user"
+        prompt_input "Choose dashboard password" "" prompted_password true || return 1
+    fi
     if [[ -n "$password_file" ]]; then
         if [[ ! -r "$password_file" ]]; then
             log_error "Auth admin password file is not readable: ${password_file}"
@@ -182,10 +200,8 @@ configure_gcs_initial_admin_user() {
         return 0
     fi
 
-    log_warn "Dashboard auth is enabled, but no admin password was supplied."
-    echo -e "  ${DIM}Create or reset the first admin with:${NC}"
-    echo -e "  ${GREEN}Run ${python_bin} ${auth_tool} add-user ${admin_user} --role admin as the configured GCS runtime account.${NC}"
-    return 0
+    log_error "Dashboard password is required. Rerun interactively or supply --auth-admin-password-file for automation."
+    return 1
 }
 
 # =============================================================================
@@ -285,29 +301,12 @@ configure_gcs_env() {
     local prompted_auth_password=""
     local git_auto_push=false
 
-    if can_prompt; then
-        if confirm "Enable dashboard username/password login?" "$( [[ "$auth_enabled" == "true" ]] && echo "y" || echo "n" )"; then
-            auth_enabled="true"
-        else
-            auth_enabled="false"
-        fi
-
-        if [[ "$auth_enabled" == "true" ]]; then
-            if confirm "Require bearer tokens for drone/agent machine API endpoints?" "$( [[ "$api_auth_enabled" == "true" ]] && echo "y" || echo "n" )"; then
-                api_auth_enabled="true"
-            else
-                api_auth_enabled="false"
-            fi
-            prompt_input "First admin username" "$auth_admin_user" auth_admin_user
-            if [[ -z "$auth_admin_password_file" ]]; then
-                prompt_input "First admin password (leave empty to manage later by SSH)" "" prompted_auth_password true
-            fi
-        else
-            api_auth_enabled="false"
-        fi
-    elif [[ "$auth_enabled" != true && ( ! -f "$GCS_CONFIG_FILE" || -n "${AUTH_ENABLED:-${MDS_AUTH_ENABLED:-}}" ) ]]; then
-        # Preserve the installer's explicit no-auth behavior. A rerun without
-        # flags respects an independently configured API-only installation.
+    # Fresh terminal installs ask for one browser password. Explicit no-auth,
+    # installed settings and unattended trusted-lab defaults remain authoritative.
+    if [[ ! -f "$GCS_CONFIG_FILE" && -z "${AUTH_ENABLED:-${MDS_AUTH_ENABLED:-}}" ]] && can_prompt; then
+        auth_enabled=true
+    fi
+    if [[ "$auth_enabled" != true && ( ! -f "$GCS_CONFIG_FILE" || -n "${AUTH_ENABLED:-${MDS_AUTH_ENABLED:-}}" ) ]]; then
         api_auth_enabled=false
     fi
 

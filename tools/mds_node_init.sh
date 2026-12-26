@@ -177,7 +177,7 @@ REQUIRED (interactive prompts if missing):
     -d, --drone-id ID           Hardware ID for this drone (1-999)
 
 DEVICE NAME:
-    --hostname NAME            Explicit OS hostname (default: keep existing)
+    --hostname NAME            OS hostname (fresh: drone<ID>; repair: keep existing)
 
 REPOSITORY OPTIONS:
     -r, --repo-url URL          Git repository URL
@@ -651,9 +651,9 @@ run_phase() {
         local status
         status=$(state_get_phase "$phase")
 
-        if [[ "$status" == "completed" &&
+        if [[ "$status" == "completed" && "$phase" != prereqs && "$phase" != verify &&
               ! ( "$phase" == "connectivity" && "$CONNECTIVITY_SELECTION_EXPLICIT" == "true" ) &&
-              ! ( "$phase" == "identity" && "$HOSTNAME_SELECTION_EXPLICIT" == true ) ]]; then
+              ! ( "$phase" == "identity" && ( "$HOSTNAME_SELECTION_EXPLICIT" == true || -n "${DRONE_ID:-}" ) ) ]]; then
             log_info "Skipping ${phase} (already completed)"
             return 0
         fi
@@ -737,12 +737,12 @@ run_all_phases() {
 
             # Critical phases should stop execution
             case "$phase" in
-                prereqs|repository)
-                    log_error "Critical phase failed. Cannot continue."
+                prereqs|mavlink_setup|repository|identity|python_env|mavsdk|services|verify)
+                    log_error "Required phase failed: $phase. Fix the reported error, then rerun this installer with --resume."
                     return 1
                     ;;
                 *)
-                    ((failed++))
+                    ((++failed))
                     if [[ "${NON_INTERACTIVE:-false}" != "true" ]]; then
                         if ! confirm "Continue despite failure?" "y"; then
                             return 1

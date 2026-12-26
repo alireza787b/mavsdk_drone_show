@@ -27,6 +27,12 @@ export async function listFleetCandidates({ includeInactive = false, runtimeMode
   });
 }
 
+export function listEnrollmentHistory({ runtimeMode = 'current', signal } = {}) {
+  return fetchGcsResource(buildFleetCandidateUrl('', '/history'), {
+    signal, params: { runtime_mode: runtimeMode, limit: 50 },
+  });
+}
+
 export async function getFleetCandidate(candidateId) {
   return fetchGcsResource(buildFleetCandidateUrl(candidateId));
 }

@@ -12,6 +12,7 @@
 _MDS_COMMON_LOADED=1
 
 _MDS_COMMON_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${_MDS_COMMON_SCRIPT_DIR}/platform.sh"
 MDS_REPO_ROOT="${MDS_REPO_ROOT:-$(cd "${_MDS_COMMON_SCRIPT_DIR}/../.." && pwd)}"
 MDS_DEPLOYMENT_PROFILE_LOADER="${MDS_REPO_ROOT}/tools/load_deployment_profile.sh"
 if [[ -f "${MDS_DEPLOYMENT_PROFILE_LOADER}" ]]; then
@@ -172,6 +173,18 @@ fi
 print_banner() {
     local branch="${1:-}"
     local commit="${2:-}"
+
+    # Bootstrap runs as root against the runtime user's checkout. Reuse its
+    # existing exact-checkout query when the shared banner's plain Git query
+    # cannot read ownership-protected metadata (also handles worktree .git files).
+    if [[ -z "$commit" || "$commit" == unknown || "$commit" == pending ]] &&
+        declare -F run_repo_git_query >/dev/null; then
+        local detected_branch detected_commit
+        detected_branch=$(run_repo_git_query branch --show-current)
+        detected_commit=$(run_repo_git_query rev-parse --short HEAD)
+        branch="${detected_branch:-$branch}"
+        commit="${detected_commit:-$commit}"
+    fi
 
     # Use shared banner if available
     if type print_mds_banner &>/dev/null; then
@@ -380,11 +393,6 @@ command_exists() {
     command -v "$1" &>/dev/null
 }
 
-# Check if running on Raspberry Pi
-is_raspberry_pi() {
-    [[ -f /proc/device-tree/model ]] && grep -qi "raspberry" /proc/device-tree/model 2>/dev/null
-}
-
 # Get system architecture
 get_architecture() {
     local arch
@@ -556,6 +564,7 @@ get_disk_space_mb() {
 
 # Set LED state via led_indicator.py if available
 set_led_state() {
+    is_raspberry_pi || return 0
     local state="$1"
     local led_script="${MDS_INSTALL_DIR}/led_indicator.py"
 

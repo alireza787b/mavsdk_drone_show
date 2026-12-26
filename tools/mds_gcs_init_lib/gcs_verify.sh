@@ -138,7 +138,9 @@ verify_python_env() {
     if [[ ${#missing_packages[@]} -eq 0 ]]; then
         echo -e "    Packages: ${GREEN}All critical packages installed${NC}"
     else
-        echo -e "    Packages: ${YELLOW}Missing: ${missing_packages[*]}${NC}"
+        echo -e "    Packages: ${RED}Missing: ${missing_packages[*]}${NC}"
+        log_error "Required GCS Python dependencies are missing or broken. Rerun dependency setup before starting GCS."
+        return 1
     fi
 
     log_success "Python environment verified"
@@ -307,13 +309,58 @@ print_summary() {
     echo ""
 }
 
-print_next_steps() {
-    local install_dir="${GCS_INSTALL_DIR:-$(pwd)}"
+wait_for_gcs_http() {
+    local dashboard_port="$1" api_port="$2" deadline=$((SECONDS + 30))
+    while true; do
+        if curl -fsS --connect-timeout 1 --max-time 2 "http://127.0.0.1:$dashboard_port/" >/dev/null 2>&1 &&
+            curl -fsS --connect-timeout 1 --max-time 2 "http://127.0.0.1:$api_port/api/v1/system/health" >/dev/null 2>&1; then
+            return 0
+        fi
+        (( SECONDS < deadline )) || return 1
+        printf '.'
+        sleep 1
+    done
+}
 
-    printf '\nOn this server, open the MDS directory\n  cd %q\n' "$install_dir"
-    printf '\nRun now or change startup\n  sudo ./tools/mds_gcs_init.sh --run\n'
-    printf '\nFor browser access through SSH, follow docs/guides/gcs-setup.md.\n'
-    printf 'Check the API on this server with curl -fsS http://127.0.0.1:%s/api/v1/system/health\n' "${MDS_DEFAULT_GCS_API_PORT:-5030}"
+print_next_steps() {
+    local install_dir="${GCS_INSTALL_DIR:-$(pwd)}" dashboard_port api_port address active_state boot_state
+    dashboard_port=$(get_existing_gcs_env_value MDS_DASHBOARD_PORT || true)
+    api_port=$(get_existing_gcs_env_value MDS_GCS_API_PORT || true)
+    dashboard_port=${dashboard_port:-${MDS_DEFAULT_DASHBOARD_PORT:-3030}}
+    api_port=${api_port:-${MDS_DEFAULT_GCS_API_PORT:-5030}}
+    [[ "$dashboard_port" =~ ^[0-9]+$ && "$api_port" =~ ^[0-9]+$ ]] || {
+        log_error "Review dashboard/API ports in $GCS_CONFIG_FILE."
+        return 1
+    }
+    active_state=$(systemctl show --property=ActiveState --value mds-gcs.service 2>/dev/null || true)
+    boot_state=$(systemctl is-enabled mds-gcs.service 2>/dev/null || true)
+    printf '\nGCS service: %s · Start at boot: %s\n' "${active_state:-unknown}" "${boot_state:-disabled or unavailable}"
+    if [[ "$active_state" == active || "$active_state" == activating || "$active_state" == reloading ]]; then
+        printf 'Checking dashboard'
+        if wait_for_gcs_http "$dashboard_port" "$api_port"; then
+            printf '\nDashboard ready on this server (HTTP check passed).\n'
+        else
+            printf '\nWeb startup is not confirmed. Check status and logs below.\n'
+        fi
+    else
+        printf 'GCS is stopped. Choose Run now below to open the dashboard.\n'
+    fi
+    address=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+    [[ "$address" != *:* ]] || address="[$address]"
+    printf 'Dashboard on this server: http://127.0.0.1:%s\n' "$dashboard_port"
+    if [[ -n "$address" ]]; then
+        printf 'Browser address: http://%s:%s (use this server address if reachable).\n' "$address" "$dashboard_port"
+    fi
+    printf 'API health: http://127.0.0.1:%s/api/v1/system/health\n' "$api_port"
+    if [[ "$(gcs_scalar_option MDS_AUTH_ENABLED "" false)" == true ]]; then
+        printf 'Sign in with your dashboard account. New account username: %s.\n' "${AUTH_ADMIN_USER:-admin}"
+    else
+        printf 'Browser login is disabled; use a trusted network.\n'
+    fi
+    printf '\nOn this server:\n  cd %q\n  sudo ./tools/mds_gcs_init.sh --run\n' "$install_dir"
+    printf '  sudo systemctl status mds-gcs.service\n  sudo journalctl -u mds-gcs.service -n 50 --no-pager\n'
+    printf '\nNext: try simulation, enroll an aircraft or restore a station. See docs/guides/gcs-setup.md.\n'
+    printf 'Use an SSH tunnel only if direct browser access is unavailable (same guide).\n'
 }
 
 # =============================================================================

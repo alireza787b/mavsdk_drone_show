@@ -9,6 +9,40 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+## [6.2] - 2026-12-26
+
+### Added
+
+- One dashboard password prompt for fresh interactive GCS installations, with
+  existing accounts preserved on reinstall and repair.
+- Optional callsign at enrollment and compact, timestamped enrollment history
+  with the recorded operator identity.
+
+### Fixed
+
+- Reject unsupported companion Python environments before proceeding, verify
+  actual runtime imports, and report missing or failed required services as failures.
+- Preserve working sudoers configuration on validation failure and install all
+  missing prerequisites reliably.
+- Use the canonical GCS service for run-now and boot startup, with verified
+  dashboard status, reachable-address guidance and concise log commands.
+- Copy enrollment commands in browsers where the modern clipboard API is
+  unavailable, with an explicit manual-copy fallback.
+- Ignore unassigned slot hints when proposing enrollment positions; keep
+  existing planned slots and deliberate valid edits.
+- Correct software-update cleanup after creating a new service unit, and
+  share optional Pi service eligibility between installation and updates.
+- Require a real selected MAVLink source rather than guessing a UART on a VPS;
+  simplify the existing-routing path without changing working router profiles.
+
+### Documentation
+
+- Reorganize the README and beginner guides around concepts, GCS installation,
+  dashboard simulation, companion enrollment and protected station recovery.
+- Retain earlier videos and the playlist, with a place for upcoming MDS 6 videos.
+- Move advanced deployment, authentication and recovery details into linked
+  references while retaining canonical guide URLs.
+
 ## [6.1] - 2026-12-23
 
 ### Fixed

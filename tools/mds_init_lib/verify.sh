@@ -170,9 +170,14 @@ verify_python_env() {
         return 1
     fi
 
-    local version
-    version=$("${MDS_INSTALL_DIR}/venv/bin/python" --version 2>&1 | awk '{print $2}')
-    verify_set_result "python_env" "PASS:Python ${version}"
+    local python="${MDS_INSTALL_DIR}/venv/bin/python" version
+    if ! version=$("$python" --version 2>&1) ||
+        ! "$python" "${MDS_INSTALL_DIR}/tools/mavsdk_runtime.py" python-check ||
+        ! verify_critical_packages; then
+        verify_set_result "python_env" "FAIL:Runtime dependencies missing, broken or unsupported"
+        return 1
+    fi
+    verify_set_result "python_env" "PASS:${version} and runtime imports"
     return 0
 }
 
@@ -234,22 +239,29 @@ verify_firewall() {
 
 # Verify services
 verify_service_status() {
-    local services=("led_indicator" "git_sync_mds" "coordinator")
-    local enabled=0
-    local total=${#services[@]}
-
-    for service in "${services[@]}"; do
-        if systemctl is-enabled "${service}.service" &>/dev/null; then
-            ((enabled++))
-        fi
-    done
-
-    if [[ $enabled -eq $total ]]; then
-        verify_set_result "services" "PASS:${enabled}/${total} enabled"
+    if [[ "${SKIP_SERVICES:-false}" == true ]]; then
+        verify_set_result services "SKIP:Service installation not requested"
         return 0
     fi
-
-    verify_set_result "services" "WARN:${enabled}/${total} enabled"
+    local service missing=""
+    for service in git_sync_mds.service coordinator.service; do
+        if ! systemctl is-enabled "$service" &>/dev/null; then
+            missing+="${service} disabled/missing; "
+        fi
+        # A successful boot-only sync is normally inactive, but native failed
+        # state must survive the enabled check and invalidate readiness.
+        if systemctl is-failed "$service" &>/dev/null; then
+            missing+="${service} failed; "
+        fi
+    done
+    if ! systemctl is-active coordinator.service &>/dev/null; then
+        missing+="coordinator.service inactive; "
+    fi
+    if [[ -n "$missing" ]]; then
+        verify_set_result services "FAIL:${missing}"
+        return 1
+    fi
+    verify_set_result services "PASS:Required units enabled and not failed; coordinator active (FC telemetry not checked)"
     return 0
 }
 
@@ -420,8 +432,8 @@ verify_serial_config() {
 
 # Verify network connectivity
 verify_network() {
-    local gcs_api_url status="FAIL"
-    local internet="Internet HTTPS failed" station="no station configured"
+    local gcs_api_url status="WARN"
+    local internet="Internet HTTPS inconclusive" station="no station configured"
 
     if probe_internet_https; then
         internet="Internet HTTPS OK"
@@ -432,15 +444,16 @@ verify_network() {
         # A protected endpoint's HTTP response also establishes reachability.
         if curl --silent --max-time 5 --proto '=http,https' -- "${gcs_api_url}/api/v1/system/health" &>/dev/null; then
             station="station reachable"
-            [[ "$status" == "PASS" ]] || status="WARN"
+            # HTTP reachability is separate from application authentication.
         else
             station="station check failed"
-            [[ "$status" == "FAIL" ]] || status="WARN"
+            status="WARN"
         fi
     fi
 
     verify_set_result "network" "${status}:${internet}, ${station}"
-    [[ "$status" != "FAIL" ]]
+    # Reachability probes are advisory; required dependency/service checks own failure.
+    return 0
 }
 
 # Verify NetBird VPN
@@ -643,7 +656,7 @@ display_netbird_summary() {
             echo -e "${CYAN}│${NC}  Status:     ${YELLOW}Not installed${NC}                                                 ${CYAN}│${NC}"
             echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
             echo -e "${CYAN}│${NC}  ${DIM}NetBird VPN is recommended for drone/GCS communication.${NC}                   ${CYAN}│${NC}"
-            echo -e "${CYAN}│${NC}  ${DIM}Run: sudo ./tools/mds_node_init.sh --netbird-key YOUR_KEY${NC}                      ${CYAN}│${NC}"
+            echo -e "${CYAN}│${NC}  ${DIM}Use the installed command below with your NetBird setup key.${NC}             ${CYAN}│${NC}"
         else
             echo -e "${CYAN}│${NC}  Status:     ${YELLOW}${details}${NC}                                                   ${CYAN}│${NC}"
             echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
@@ -655,6 +668,9 @@ display_netbird_summary() {
 
     echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
     echo -e "${CYAN}└────────────────────────────────────────────────────────────────────────────┘${NC}"
+    if [[ "$status" == WARN && "$details" == "Not installed" ]]; then
+        printf '  sudo %q --netbird-key YOUR_KEY\n' "${MDS_INSTALL_DIR}/tools/mds_node_init.sh"
+    fi
 }
 
 # Display next steps
@@ -674,9 +690,13 @@ display_next_steps() {
     echo -e "${DIM}$(printf '%.0s─' {1..78})${NC}"
 
     if [[ "$has_failures" == "true" ]]; then
-        echo -e "  ${CROSS} Review failed components above and re-run: ${GREEN}sudo ./mds_node_init.sh --resume${NC}"
+        echo -e "  ${CROSS} Review failed components above, then resume:"
+        printf '      sudo %q --resume\n' "${MDS_INSTALL_DIR}/tools/mds_node_init.sh"
     elif [[ "$has_warnings" == "true" ]]; then
-        echo -e "  ${WARN} Warnings detected - review above, but system should be operational"
+        echo -e "  ${WARN} Review warnings above; service status does not establish flight-controller telemetry"
+    fi
+    if [[ "$has_failures" != "true" ]]; then
+        printf '\n  On your GCS: Fleet → Enrollment → review this aircraft.\n'
     fi
 
     # Check mavlink-router
@@ -684,10 +704,8 @@ display_next_steps() {
     mavlink_router_status="$(verify_get_result "mavlink_router")"
     if [[ "$mavlink_router_status" == *"Not installed"* ]] || [[ "$mavlink_router_status" == *"Not configured"* ]]; then
         echo ""
-        echo -e "  ${ARROW} Configure mavlink-router for MAVLink routing:"
-        echo -e "      ${GREEN}sudo ./tools/mds_node_init.sh --resume --mavlink-auto${NC}"
-        echo -e "      ${DIM}Or manually:${NC}"
-        echo -e "      ${GREEN}cd /opt/mavlink-anywhere && sudo ./configure_mavlink_router.sh --auto${NC}"
+        echo -e "  ${ARROW} To add managed MAVLink routing later, rerun setup:"
+        printf '      sudo %q\n' "${MDS_INSTALL_DIR}/tools/mds_node_init.sh"
     fi
 
     # Check serial config
@@ -704,16 +722,14 @@ display_next_steps() {
     if [[ "$connectivity_status" == WARN:* ]]; then
         echo ""
         echo -e "  ${WARN} Smart Wi-Fi Manager is selected but not healthy"
-        echo -e "      ${GREEN}sudo ./tools/reconcile_connectivity.sh apply --force${NC}"
+        printf '      sudo %q status\n' "${MDS_INSTALL_DIR}/tools/reconcile_connectivity.sh"
         echo -e "      ${DIM}Then inspect: journalctl -u smart-wifi-manager --since '10 minutes ago'${NC}"
     fi
 
     echo ""
-    echo -e "  ${INFO} Reboot to apply all changes: ${GREEN}sudo reboot${NC}"
+    echo -e "  ${INFO} Check services: ${GREEN}sudo systemctl status coordinator.service${NC}"
     echo ""
-    echo -e "  ${INFO} After reboot, verify services: ${GREEN}./tools/recovery.sh status${NC}"
-    echo ""
-    echo -e "  ${INFO} View logs: ${GREEN}journalctl -u coordinator -f${NC}"
+    echo -e "  ${INFO} View logs: ${GREEN}sudo journalctl -u coordinator.service -f${NC}"
     echo ""
 }
 
@@ -724,7 +740,6 @@ display_next_steps() {
 run_verify_phase() {
     print_phase_header "14" "Verification"
 
-    set_led_state "STARTUP_COMPLETE"
 
     print_section "Component Verification"
 

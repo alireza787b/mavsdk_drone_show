@@ -438,3 +438,58 @@ resources:
   - routing
   - setup
   searchable: true
+
+- id: mds.concepts
+  title: How MDS fits together
+  path: docs/guides/concepts.md
+  mime_type: text/markdown
+  audience: operator
+  sensitivity: public
+  summary: GCS, companion, flight controller and portable instance data.
+  tags: [setup, reference]
+  searchable: true
+- id: mds.gcs_setup
+  title: Install a ground station
+  path: docs/guides/gcs-setup.md
+  mime_type: text/markdown
+  audience: operator
+  sensitivity: public
+  summary: Install and open the dashboard with a single sign-in and startup workflow.
+  tags: [setup, reference]
+  searchable: true
+- id: mds.gcs_deployment_reference
+  title: GCS deployment reference
+  path: docs/guides/gcs-deployment-reference.md
+  mime_type: text/markdown
+  audience: developer
+  sensitivity: public
+  summary: Advanced source selection, manual installation and deployment maintenance.
+  tags: [setup, reference]
+  searchable: true
+- id: mds.companion_maintenance
+  title: Companion maintenance
+  path: docs/guides/companion-maintenance.md
+  mime_type: text/markdown
+  audience: developer
+  sensitivity: public
+  summary: Advanced repair and runtime maintenance for enrolled companions.
+  tags: [setup, reference]
+  searchable: true
+- id: mds.gcs_auth_reference
+  title: Authentication reference
+  path: docs/guides/gcs-auth-reference.md
+  mime_type: text/markdown
+  audience: developer
+  sensitivity: public
+  summary: Automation, browser and machine authentication administration.
+  tags: [setup, reference]
+  searchable: true
+- id: mds.station_recovery_reference
+  title: Station recovery reference
+  path: docs/guides/station-recovery-reference.md
+  mime_type: text/markdown
+  audience: developer
+  sensitivity: public
+  summary: Protected station recovery internals and deployment bindings.
+  tags: [setup, reference]
+  searchable: true

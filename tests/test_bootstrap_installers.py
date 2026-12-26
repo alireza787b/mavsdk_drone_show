@@ -58,11 +58,11 @@ def test_gcs_network_preflight_accepts_https_without_icmp():
 
 @pytest.mark.parametrize(("station_source", "internet", "station_http", "expected"), [
     ("explicit", True, 401, "PASS:Internet HTTPS OK, station reachable"),
-    ("saved", False, 401, "WARN:Internet HTTPS failed, station reachable"),
+    ("saved", False, 401, "WARN:Internet HTTPS inconclusive, station reachable"),
     ("host", True, 0, "WARN:Internet HTTPS OK, station check failed"),
     ("none", True, 0, "PASS:Internet HTTPS OK, no station configured"),
-    ("host", False, 0, "FAIL:Internet HTTPS failed, station check failed"),
-    ("none", False, 0, "FAIL:Internet HTTPS failed, no station configured"),
+    ("host", False, 0, "WARN:Internet HTTPS inconclusive, station check failed"),
+    ("none", False, 0, "WARN:Internet HTTPS inconclusive, no station configured"),
 ])
 def test_node_network_verification_uses_https_and_configured_station(tmp_path, station_source, internet, station_http, expected):
     proxy = "https://station.example:5443/proxy"
@@ -87,7 +87,7 @@ def test_node_network_verification_uses_https_and_configured_station(tmp_path, s
             local url="${{@: -1}}" option
             printf '%s\\n' "$url" >> "{probes}"
             case "$url" in
-                https://api.github.com) {str(internet).lower()} ;;
+                https://github.com/|https://pypi.org/simple/) {str(internet).lower()} ;;
                 "{station_url}/api/v1/system/health")
                     [[ {station_http} != 0 ]] || return 7
                     for option; do
@@ -105,7 +105,9 @@ def test_node_network_verification_uses_https_and_configured_station(tmp_path, s
     """)
     assert result.stdout.strip() == expected, result.stderr
     assert result.returncode == int(expected.startswith("FAIL:"))
-    expected_probes = ["https://api.github.com"]
+    expected_probes = ["https://github.com/"]
+    if not internet:
+        expected_probes.append("https://pypi.org/simple/")
     if station_url:
         expected_probes.append(f"{station_url}/api/v1/system/health")
     assert probes.read_text().splitlines() == expected_probes

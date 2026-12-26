@@ -91,9 +91,16 @@ record_hostname() {
     current_hostname=$(hostname) || return 1
     previous_hostname="$current_hostname"
 
+    local name_default=1
+    if [[ "${identity_is_fresh:-false}" == true ]]; then
+        name_default=2
+        if [[ "${HOSTNAME_SELECTION_EXPLICIT:-false}" != true ]]; then
+            requested_name="drone${DRONE_ID}"
+        fi
+    fi
     if [[ "${HOSTNAME_SELECTION_EXPLICIT:-false}" != true ]] && can_prompt; then
         printf '\nDevice name\n  [1] Keep %s\n  [2] Use drone%s\n\n' "$current_hostname" "$DRONE_ID"
-        prompt_input "Device name" "1" choice || return 1
+        prompt_input "Device name" "$name_default" choice || return 1
         case "$choice" in
             1) requested_name="" ;;
             2) requested_name="drone${DRONE_ID}" ;;
@@ -693,26 +700,17 @@ run_identity_phase() {
     local existing_id
     existing_id=$(get_existing_configured_hwid)
 
+    local identity_is_fresh=false
+    [[ -n "$existing_id" ]] || identity_is_fresh=true
     if [[ -z "$drone_id" ]]; then
-        if [[ -n "$existing_id" ]]; then
-            log_info "Found existing hardware ID: $existing_id"
-
-            if [[ "${NON_INTERACTIVE:-false}" != "true" ]]; then
-                if confirm "Keep existing hardware ID ($existing_id)?" "y"; then
-                    drone_id="$existing_id"
-                else
-                    prompt_input "Enter new drone ID (1-999)" "1" drone_id
-                fi
-            else
-                drone_id="$existing_id"
-            fi
-        else
-            if [[ "${NON_INTERACTIVE:-false}" == "true" ]]; then
+        if [[ "${NON_INTERACTIVE:-false}" == true ]]; then
+            if [[ -z "$existing_id" ]]; then
                 log_error "Drone ID is required in non-interactive mode (use -d or --drone-id)"
                 return 1
             fi
-
-            prompt_input "Enter drone ID (1-999)" "1" drone_id
+            drone_id="$existing_id"
+        else
+            prompt_input "Enter drone ID (1-999)" "${existing_id:-1}" drone_id || return 1
         fi
     fi
 

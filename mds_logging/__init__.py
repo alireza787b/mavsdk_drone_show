@@ -32,6 +32,8 @@ _NOISY_EXTERNAL_LOGGERS = {
     "aiohttp": logging.WARNING,
     "aiohttp.access": logging.WARNING,
     "httpx": logging.WARNING,
+    "httpcore": logging.WARNING,
+    "docker.utils.config": logging.WARNING,
     # Uvicorn access logs duplicate the structured API request logs we already emit.
     "uvicorn.access": logging.WARNING,
     # File-watcher reload internals are not operator signal.

@@ -424,8 +424,15 @@ class FleetCandidateAcceptRequest(BaseModel):
     serial_port: str = Field('', description="Serial device path, empty for non-serial routing")
     baudrate: int = Field(0, ge=0, description="Serial baudrate")
     color: Optional[str] = Field(None, pattern=r'^#[0-9a-fA-F]{6}$', description="Optional UI color")
+    callsign: Optional[str] = Field(None, max_length=64, description="Optional aircraft display name")
     notes: Optional[str] = Field(None, description="Operator notes to save into config")
     request_id: UUID | None = Field(None, description="Stable UUID used to recover this exact decision after a lost reply")
+
+    @field_validator('callsign', mode='before')
+    @classmethod
+    def normalize_callsign(cls, value):
+        from src.project_data.resources import FleetEntry
+        return FleetEntry.callsign_text(value)
 
 
 class FleetCandidateReplaceRequest(BaseModel):

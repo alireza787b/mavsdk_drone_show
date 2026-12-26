@@ -427,7 +427,7 @@ ensure_wrapper_repo_access() {
             prepare_wrapper_git_askpass
             log_success "Bootstrap HTTPS git auth configured"
         else
-            log_warn "No git auth token file configured. Public HTTPS repos will work, but private HTTPS repos require MDS_GIT_AUTH_TOKEN_FILE."
+            log_info "Public HTTPS needs no GitHub login. Private repositories need MDS_GIT_AUTH_TOKEN_FILE."
         fi
         return 0
     fi
