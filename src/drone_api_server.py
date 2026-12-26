@@ -2436,6 +2436,11 @@ class DroneAPIServer:
             and getattr(config, "landed_state", None) in (2, 3)
             and main == PX4_MAIN_MODE_AUTO and sub in (2, 10))
 
+    def _return_guard_processes(self):
+        setup = getattr(self.drone_config, "drone_setup", None)
+        processes = getattr(setup, "running_processes", {})
+        return tuple(processes.values()) if isinstance(processes, dict) else ()
+
     @staticmethod
     def _serialize_swarm_state_payload(swarm_state: Dict[str, Any], identity=None) -> Dict[str, Any]:
         """Normalize Smart Swarm leader-state payloads into the canonical route contract."""
@@ -2696,6 +2701,13 @@ class DroneAPIServer:
                 return
             try:
                 admission = await self._evaluate_launch_commit_admission(command, launch_preparation_token)
+                guard = (command.swarm_return_guards or {}).get(str(self.drone_config.hw_id))
+                if guard and admission.authorized and not admission.existing_record_seen and not admission.lookup_only:
+                    from src.swarm_return_guard import settle_follower_land_guard
+                    await settle_follower_land_guard(
+                        guard, str(self.drone_config.hw_id), self.drone_communicator.get_drone_state,
+                        self._return_guard_processes,
+                    )
                 async with asynccontextmanager(self._command_transaction_guard)():
                     yield admission
             finally:
@@ -2963,11 +2975,14 @@ class DroneAPIServer:
                 previous_command_id = state_snapshot.command_id
                 return_guard = (command.swarm_return_guards or {}).get(str(hw_id))
                 if command.swarm_return_guards:
-                    from src.swarm_return_guard import require_control
+                    from src.swarm_return_guard import admit_return_guard
                     try:
                         if return_guard is None:
                             raise ValueError("Swarm Return aircraft identity changed")
-                        require_control(self.drone_communicator.get_drone_state(), str(hw_id), return_guard)
+                        return_guard = admit_return_guard(
+                            self.drone_communicator.get_drone_state(), str(hw_id), return_guard,
+                            records=self._return_guard_processes(),
+                        )
                     except (ValueError, KeyError, TypeError) as exc:
                         response = CommandAckResponse(status="rejected", command_id=command_id,
                             hw_id=hw_id, pos_id=pos_id, current_state=current_state,

@@ -1704,3 +1704,120 @@ async def test_offset_only_edit_during_qualified_reentry_requires_review(swarm_r
     await r.control_loop(types.SimpleNamespace(offboard=types.SimpleNamespace(set_velocity_ned=send)))
     assert not sent
     assert r.RUNTIME_PHASE == 'review_required'
+
+
+def test_native_follower_authority_survives_owned_mode_changes_only(swarm_runtime, monkeypatch):
+    """No GCS report or assignment refresh is needed to observe the current owner."""
+    from smart_swarm_src.session_runtime import SwarmSessionRuntime
+    from src.drone_setup import RunningMissionProcess
+    from src.enums import Mission
+    from src.swarm_runtime_state import (
+        create_swarm_reentry_context, owned_swarm_follower_mode, supersede_swarm_reentry,
+    )
+
+    with create_swarm_reentry_context() as context:
+        reader, writer = os.pipe()
+        with os.fdopen(writer, "w") as stream:
+            json.dump({"command_id": "start", "reentry_fd": os.dup(context.fileno())}, stream)
+        monkeypatch.setenv("MDS_SWARM_CONTEXT_FD", str(reader))
+        session = SwarmSessionRuntime(swarm_runtime.Params, logging.getLogger(__name__))
+        record = RunningMissionProcess("start", "smart_swarm.py", types.SimpleNamespace(
+            pid=os.getpid(), returncode=None), command_id="start", mission_type=Mission.SMART_SWARM.value,
+            swarm_reentry_context=context)
+        for key, value in dict(RUNTIME_SESSION=session, RUNTIME_PHASE="tracking",
+                               HW_ID=2, LEADER_HW_ID="1", IS_LEADER=False).items():
+            monkeypatch.setattr(swarm_runtime, key, value)
+
+        def read():
+            return owned_swarm_follower_mode(record, command_id="start", hw_id="2", follow=1)
+
+        try:
+            a = ControlAuthority(publish_owned_mode=swarm_runtime.publish_owned_follower_mode)
+            a.update_armed(True)
+            a.update_landed("IN_AIR")
+            a.update_mode("HOLD", leader=False)
+            assert read() is None
+            assert a.expect("OFFBOARD")
+            a.update_mode("OFFBOARD", leader=False)
+            assert read() is None  # an observation alone does not confirm entry
+            assert a.accept_offboard_request()
+            assert read() == "OFFBOARD"
+            a.releasing = True
+            assert read() is None
+            assert a.expect("HOLD")
+            a.update_mode("HOLD", leader=False)
+            assert read() is None
+            a.releasing = False
+            assert read() == "HOLD"
+            assert a.expect("OFFBOARD")
+            assert read() is None
+            assert a.accept_offboard_request()
+            assert read() is None
+            a.update_mode("OFFBOARD", leader=False)
+            assert read() == "OFFBOARD"
+            a.update_mode("HOLD", leader=False)  # pilot/autopilot, not the owning controller
+            assert a.takeover_reason and read() is None
+            a.update_mode("OFFBOARD", leader=False)
+            assert read() is None
+            assert session.allows_reentry()
+            supersede_swarm_reentry(context, 0)
+            assert not session.allows_reentry()
+        finally:
+            session.close_reentry_context()
+
+
+def test_native_follower_mode_is_bound_to_child_and_reentry_deadline():
+    from smart_swarm_src.control_authority import MODE_OBSERVATION_TIMEOUT_SEC
+    from src.drone_setup import RunningMissionProcess
+    from src.enums import Mission
+    from src.swarm_runtime_state import (
+        create_swarm_reentry_context, owned_swarm_follower_mode, publish_swarm_follower_mode,
+        supersede_swarm_reentry, swarm_reentry_allowed,
+    )
+
+    with create_swarm_reentry_context() as context:
+        child = types.SimpleNamespace(pid=os.getpid(), returncode=None)
+        record = RunningMissionProcess("start", "smart_swarm.py", child, command_id="start",
+                                       mission_type=Mission.SMART_SWARM.value, swarm_reentry_context=context)
+
+        def read(command_id="start", hw_id=2, follow="1"):
+            return owned_swarm_follower_mode(record, command_id=command_id, hw_id=hw_id, follow=follow)
+
+        def publish(age=0):
+            publish_swarm_follower_mode(context.fileno(), hw_id="2", follow=1, mode="HOLD",
+                                        observed_at=time.monotonic() - age)
+
+        assert read() is None
+        publish(MODE_OBSERVATION_TIMEOUT_SEC + .1)
+        assert read() is None
+        publish(-10)
+        assert read() is None
+        publish()
+        assert read() == "HOLD"
+        assert not any([read("other"), read(hw_id=3), read(follow=4), read(follow=0)])
+        for owner, attr, value in (
+            (record, "mission_type", Mission.LAND.value), (record, "superseded", True),
+            (record, "control_release", object()), (child, "returncode", 0), (child, "pid", 1),
+        ):
+            previous = getattr(owner, attr)
+            setattr(owner, attr, value)
+            assert read() is None
+            setattr(owner, attr, previous)
+        assert read() == "HOLD"
+        assert owned_swarm_follower_mode(types.SimpleNamespace(command_id="start"),
+                                         command_id="start", hw_id=2, follow=1) is None
+        for invalid in ({"hw_id": 1 << 64}, {"follow": 1 << 64}, {"follow": 0},
+                        {"observed_at": 0}, {"observed_at": float("nan")}, {"mode": "POSITION"}):
+            publish()
+            data = dict(hw_id=2, follow=1, mode="HOLD", observed_at=time.monotonic())
+            publish_swarm_follower_mode(context.fileno(), **{**data, **invalid})
+            assert read() is None
+            assert swarm_reentry_allowed(context.fileno())
+        publish()
+        os.ftruncate(context.fileno(), 9)
+        assert read() is None and swarm_reentry_allowed(context.fileno())
+        supersede_swarm_reentry(context, 0)
+        publish()
+        assert not swarm_reentry_allowed(context.fileno())
+        assert read() is None
+    assert read() is None

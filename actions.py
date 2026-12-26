@@ -1605,6 +1605,7 @@ async def land(drone, *, return_step=None):
             await verify_return_step(
                 return_step,
                 releasing=return_step.get("guard", {}).get("formation_phase") == "land",
+                drone=drone if return_step.get("guard", {}).get("formation_phase") == "land" else None,
             )
         await drone.action.land()
         led_controller = _optional_led_controller()

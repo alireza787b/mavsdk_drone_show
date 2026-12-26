@@ -252,11 +252,21 @@ async def _safe_stop_offboard(drone: Any, logger: Any) -> None:
         logger.warning("Offboard stop after precision move did not succeed cleanly: %s", exc)
 
 
-async def verify_return_step(step, *, releasing=False):
+async def verify_return_step(step, *, releasing=False, drone=None):
     """Recheck the installed command after process startup and follower shutdown."""
     guard = ReturnGuard.model_validate(step["guard"])
+    observed = None
+    if releasing and guard.formation_phase == "land" and drone is not None:
+        observed = await _observed_mode(drone)
+    # Read the command owner after awaiting PX4. A newer command must not be
+    # hidden by a snapshot captured before the telemetry read.
     state = await asyncio.to_thread(_local_get_json, DRONE_STATE_ROUTE)
-    modes = {guard.expected_mode, "HOLD"} if releasing else None
+    if observed is not None:
+        current = mode_name(state)
+        if (guard.expected_mode == "POSITION" and current == "POSITION"
+                or guard.expected_mode != "POSITION" and current in {"HOLD", "OFFBOARD"}):
+            state = {**state, "flight_mode": observed}
+    modes = {guard.expected_mode, "HOLD"} if releasing and guard.expected_mode in {"HOLD", "OFFBOARD"} else None
     require_control(state, step["hw_id"], guard, command_id=step["command_id"], modes=modes)
     return state
 
@@ -287,7 +297,8 @@ async def _observed_mode(drone):
     async with managed_async_stream(drone.telemetry.flight_mode) as stream:
         mode = await next_stream_sample(stream, deadline=monotonic_deadline(3),
                                         description="Swarm Return control authority")
-    return str(getattr(mode, "name", mode)).upper()
+    from src.px4_flight_modes import canonical_px4_mode_name
+    return canonical_px4_mode_name(mode)
 
 
 async def _release_launch_move(drone, step, velocity_cls, yaw):

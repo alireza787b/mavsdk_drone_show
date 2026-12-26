@@ -49,11 +49,10 @@ The local observer uses MAVLink sender identity 244/190 for report and
 read-only metadata requests. The managed MAVLink route must carry MAVLink 2
 and allow reply traffic from the bound PX4 component.
 
-On Overview the card border is green when PX4 permits arming in the displayed
-mode. A red border means explicit current denial; a neutral border means
-arming permission is unconfirmed. Details shows the
-native denial and reasons if known, or “PX4 report unavailable” if missing or
-inapplicable. Green applies only to arming in that mode.
+On Overview, grounded aircraft use PX4's arming verdict for the displayed mode.
+Airborne aircraft use native flight status: Active is green; Critical, Emergency
+and Flight Termination are red. Missing evidence is neutral after the shared
+brief-loss grace. Details retains the exact report, source and reasons.
 
 The Drone API Server is a high-performance FastAPI-based server that runs on each drone, providing both HTTP REST endpoints and WebSocket streaming for real-time telemetry. It handles communication with the Ground Control Station (GCS) and serves drone state information, commands, and configuration data.
 
@@ -72,9 +71,24 @@ Use [api-modernization-blueprint.md](./api-modernization-blueprint.md) only for
 migration history; this document and the generated OpenAPI schema describe the
 current node contract.
 
+### Managed Return landing admission
+
+Follower Land in Managed Return keeps the original wire payload and idempotency
+hash. The node binds a separate local execution guard to the current supervised
+Smart Swarm controller. Its existing per-Start anonymous reentry context carries
+a child-owned mode observation, bound to process, aircraft, follow identity and
+the original Start. Only fresh settled Offboard or internal Hold ownership may
+authorize landing; pending entry, takeover, release and supersession clear it.
+
+A short pending transition uses the existing mode-observation deadline before
+the command lock. The transaction then rechecks ownership, installs the unchanged
+request and records the admitted mode in `swarm_return_step`. After releasing
+the old controller, Land checks fresh PX4 mode and the current command ID again.
+No additional network request, public setting or operator control is introduced.
+
 ### Key Features
 
-- ✅ **HTTP REST API** - 10 endpoints for standard operations
+- ✅ **HTTP REST API** - Canonical versioned endpoints
 - ✅ **WebSocket Streaming** - Shared real-time observation delivery
 - ✅ **Auto-Generated Docs** - Interactive API documentation at `/docs`
 - ✅ **Type Validation** - Pydantic models ensure data integrity

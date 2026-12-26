@@ -564,7 +564,7 @@ async def test_land_rechecks_command_bound_controller_release(mocker, phase, rel
     step = {'guard': {'formation_phase': phase}}
     drone = SimpleNamespace(action=SimpleNamespace(land=mocker.AsyncMock()))
     await actions.land(drone, return_step=step)
-    verify.assert_awaited_once_with(step, releasing=releasing)
+    verify.assert_awaited_once_with(step, releasing=releasing, drone=drone if releasing else None)
     drone.action.land.assert_awaited_once()
 
 

@@ -67,6 +67,12 @@ PX4_AUTO_SUB_MODE_NAMES = {
 }
 
 
+def canonical_px4_mode_name(value) -> str:
+    """Use the same mode names for MAVSDK enum and PX4 heartbeat observations."""
+    name = str(getattr(value, "name", value)).strip().upper().rsplit(".", 1)[-1]
+    return {"POSCTL": "POSITION", "ALTCTL": "ALTITUDE", "RETURN_TO_LAUNCH": "RETURN"}.get(name, name)
+
+
 def decode_px4_custom_mode(custom_mode: int | None) -> tuple[int, int]:
     """Return the PX4 ``(main_mode, sub_mode)`` bytes from custom_mode."""
     mode = int(custom_mode or 0)
