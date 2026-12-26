@@ -12,6 +12,7 @@
 _MDS_COMMON_LOADED=1
 
 _MDS_COMMON_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${_MDS_COMMON_SCRIPT_DIR}/platform.sh"
 MDS_REPO_ROOT="${MDS_REPO_ROOT:-$(cd "${_MDS_COMMON_SCRIPT_DIR}/../.." && pwd)}"
 MDS_DEPLOYMENT_PROFILE_LOADER="${MDS_REPO_ROOT}/tools/load_deployment_profile.sh"
 if [[ -f "${MDS_DEPLOYMENT_PROFILE_LOADER}" ]]; then
@@ -390,11 +391,6 @@ check_root() {
 # Check if a command exists
 command_exists() {
     command -v "$1" &>/dev/null
-}
-
-# Check if running on Raspberry Pi
-is_raspberry_pi() {
-    [[ -f /proc/device-tree/model ]] && grep -qi "raspberry" /proc/device-tree/model 2>/dev/null
 }
 
 # Get system architecture

@@ -35,7 +35,13 @@ verify_python_env || {{ verify_get_result python_env; exit 1; }}
 def test_required_unit_missing_fails_verification(missing):
     result = shell(f'''source '{LIB}/verify.sh'
 is_raspberry_pi() {{ return 1; }}
-systemctl() {{ [[ "$2" != '{missing}' ]]; }}
+systemctl() {{
+    case "$1" in
+        is-enabled|is-active) [[ "$2" != '{missing}' ]] ;;
+        is-failed) return 1 ;;
+        *) return 99 ;;
+    esac
+}}
 verify_service_status || {{ verify_get_result services; exit 1; }}
 ''')
     assert result.returncode == 1
@@ -45,7 +51,13 @@ verify_service_status || {{ verify_get_result services; exit 1; }}
 def test_optional_led_is_not_required_on_non_pi():
     result = shell(f'''source '{LIB}/verify.sh'
 is_raspberry_pi() {{ return 1; }}
-systemctl() {{ [[ "$2" != led_indicator.service ]]; }}
+systemctl() {{
+    case "$1" in
+        is-enabled|is-active) [[ "$2" != led_indicator.service ]] ;;
+        is-failed) [[ "$2" == led_indicator.service ]] ;;
+        *) return 99 ;;
+    esac
+}}
 verify_service_status
 verify_get_result services
 ''')
@@ -343,3 +355,32 @@ print_banner unknown unknown
     assert result.returncode == 0, result.stderr
     assert f'Branch:   {branch}' in result.stdout
     assert f'Commit:   {commit}' in result.stdout
+
+
+@pytest.mark.parametrize('failed_unit,coordinator_active,expected,detail', [
+    ('git_sync_mds.service', True, 1, 'git_sync_mds.service failed'),
+    ('coordinator.service', False, 1, 'coordinator.service failed'),
+    ('', True, 0, 'PASS:'),
+    ('', False, 1, 'coordinator.service inactive'),
+])
+def test_required_unit_failure_and_inactive_oneshot_status(failed_unit, coordinator_active, expected, detail):
+    result = shell(f'''source '{LIB}/verify.sh'
+systemctl() {{
+    case "$1" in
+        is-enabled) return 0 ;;
+        is-failed) [[ "$2" == '{failed_unit}' ]] ;;
+        is-active)
+            # A completed oneshot is normally inactive. Only the coordinator
+            # must remain active; unit failure is a separate native observation.
+            [[ "$2" == coordinator.service && '{coordinator_active}' == True ]]
+            ;;
+        *) return 99 ;;
+    esac
+}}
+result=0
+verify_service_status || result=$?
+verify_get_result services
+exit "$result"
+''')
+    assert result.returncode == expected, result.stdout + result.stderr
+    assert detail in result.stdout

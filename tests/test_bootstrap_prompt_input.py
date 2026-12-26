@@ -18,6 +18,7 @@ def test_prompt_assigns_literal_text(tmp_path, interactive, password):
     answer = tmp_path / "answer"
     answer.write_text(value + "\n")
     result_file = tmp_path / "result"
+    (tmp_path / "platform.sh").write_bytes(COMMON.with_name("platform.sh").read_bytes())
     fixture = tmp_path / "common.sh"
     fixture.write_text(COMMON.read_text().replace("</dev/tty", f"<'{answer}'"))
     result = subprocess.run(["bash", "-c", f"""

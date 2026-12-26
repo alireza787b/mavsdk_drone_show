@@ -20,6 +20,7 @@ if [[ -f "${DEPLOYMENT_PROFILE_LOADER}" ]]; then
 fi
 # shellcheck source=tools/mds_init_lib/gcs_api.sh
 source "${SCRIPT_DIR}/mds_init_lib/gcs_api.sh"
+source "${SCRIPT_DIR}/mds_init_lib/platform.sh"
 if [[ -f "${SCRIPT_DIR}/git_sync_mds/sdk_runtime_guard.sh" ]]; then
     # shellcheck source=git_sync_mds/sdk_runtime_guard.sh
     source "${SCRIPT_DIR}/git_sync_mds/sdk_runtime_guard.sh"
@@ -408,8 +409,11 @@ cleanup_staged_unit_backup_entries() {
 
     for entry in "$@"; do
         IFS='|' read -r _ backup_path _ <<< "$entry"
-        [[ -n "$backup_path" ]] && rm -f "$backup_path"
+        if [[ -n "$backup_path" ]]; then
+            rm -f "$backup_path" || return 1
+        fi
     done
+    return 0
 }
 
 restore_staged_unit_backup_entries() {
@@ -801,7 +805,7 @@ sync_logic_changed_between_heads() {
 
     while IFS= read -r changed_path; do
         case "$changed_path" in
-            tools/update_repo_ssh.sh|tools/load_deployment_profile.sh|tools/mds_init_lib/gcs_api.sh)
+            tools/update_repo_ssh.sh|tools/load_deployment_profile.sh|tools/mds_init_lib/gcs_api.sh|tools/mds_init_lib/platform.sh)
                 return 0
                 ;;
         esac
@@ -953,6 +957,11 @@ check_service_updates() {
     fi
 
     for service in "${services[@]}"; do
+        # Match the installer's optional hardware policy. Leave any existing
+        # non-Pi unit untouched; software sync must not create GPIO services.
+        if [[ "$service" == led_indicator ]] && ! is_raspberry_pi; then
+            continue
+        fi
         local src_file="${SYSTEMD_DIR}/${service}.service" repo_relative_path
         case $service in
             coordinator)

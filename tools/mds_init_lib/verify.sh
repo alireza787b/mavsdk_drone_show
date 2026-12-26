@@ -248,6 +248,11 @@ verify_service_status() {
         if ! systemctl is-enabled "$service" &>/dev/null; then
             missing+="${service} disabled/missing; "
         fi
+        # A successful boot-only sync is normally inactive, but native failed
+        # state must survive the enabled check and invalidate readiness.
+        if systemctl is-failed "$service" &>/dev/null; then
+            missing+="${service} failed; "
+        fi
     done
     if ! systemctl is-active coordinator.service &>/dev/null; then
         missing+="coordinator.service inactive; "
@@ -256,7 +261,7 @@ verify_service_status() {
         verify_set_result services "FAIL:${missing}"
         return 1
     fi
-    verify_set_result services "PASS:Required units enabled; coordinator active (FC telemetry not checked)"
+    verify_set_result services "PASS:Required units enabled and not failed; coordinator active (FC telemetry not checked)"
     return 0
 }
 

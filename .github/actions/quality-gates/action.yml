@@ -76,6 +76,7 @@ runs:
           tests/test_node_bootstrap_contract.py \
           tests/test_mds_node_announce_script.py \
           tests/test_git_sync_script_static.py \
+          tests/test_git_sync_service_reconcile.py \
           tests/test_git_sync_sdk_guard.py \
           tests/test_fleet_candidate_registry.py \
           tests/test_endpoint_*.py \
