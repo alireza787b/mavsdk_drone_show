@@ -35,6 +35,8 @@ MACHINE_ENDPOINTS = {
     ("GET", GCS_SOFTWARE_APPROVAL_ROUTE),
     ("GET", "/api/v1/fleet/configuration"),
     ("GET", "/api/v1/fleet/configuration/object"),
+    ("GET", "/api/v1/fleet/camera/receiver"),
+    ("POST", "/api/v1/fleet/camera/receiver"),
     ("GET", "/api/v1/config/swarm"),
     ("POST", "/api/v1/command-reports/swarm-runtime"),
     ("POST", "/api/v1/command-reports/swarm-recovery"),

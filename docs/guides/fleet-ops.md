@@ -226,6 +226,31 @@ readback. An interrupted ULog transfer keeps its existing transfer recovery and
 integrity checks. MAVLink to PX4 or QGC is configured separately. [MAVLink
 routing setup](mavlink-routing-setup.md)
 
+### Connect a PixEagle camera
+
+Use the camera-only PixEagle installation on the enrolled Linux companion.
+The station and PixEagle each need a trusted HTTPS address. Serve the station
+dashboard and API from the same origin. On PixEagle, use the production remote
+browser-session profile. The companion needs its own enrolled MDS machine
+credential.
+
+1. Sign in to MDS as an administrator. In **Fleet Ops**, inspect the equipped
+   aircraft and choose **Camera → Connect**.
+2. Choose **Open PixEagle**. Sign in to PixEagle if needed, compare the code
+   and aircraft in both tabs, then choose **Allow camera**.
+3. Return to MDS and wait for **Connected**. You can close the PixEagle
+   administrator tab when you finish.
+
+![MDS Fleet Ops waiting for PixEagle approval of simulated aircraft H1](../assets/fleet-ops/pixeagle-camera-approval.png)
+
+The project ZIP carries the camera request and any HTTPS port override.
+The station creates and maintains its read-only credential after approval.
+When moving a project to another station, approve that station on PixEagle.
+
+Use **Reconnect** when the saved approval needs a fresh credential. Use
+**Disconnect** to end station access. If the companion is offline, MDS blocks
+access immediately and sends the removal when it can reach the same companion.
+
 ### Connectivity
 
 If the fleet policy sets connectivity backend to `none`, Smart Wi-Fi Manager is

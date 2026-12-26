@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response, WebSocke
 from fastapi.responses import JSONResponse
 
 from auth_runtime import authorize_websocket
+from api_routes.pixeagle import camera_heartbeat, known_camera_aircraft
 from node_boot_status import get_all_node_boot_statuses, handle_node_boot_status_post
 from presence import build_presence_snapshot, resolve_presence_thresholds
 from fleet_telemetry_snapshot import fleet_telemetry_snapshot
@@ -174,6 +175,7 @@ def _build_heartbeat_response(deps: Any) -> HeartbeatResponse:
     current_time = time.time()
     thresholds = resolve_presence_thresholds(deps.Params)
     heartbeats_list = []
+    camera_records = known_camera_aircraft(getattr(deps, "project_mode", None))
     state_counts: dict[str, int] = {}
 
     data_lock = getattr(deps, "data_lock", None)
@@ -223,6 +225,8 @@ def _build_heartbeat_response(deps: Any) -> HeartbeatResponse:
             presence_state=presence_state,
             presence=presence,
             native_lifecycle=(hb_data.get("network_info") or {}).get("native_lifecycle"),
+            camera_pairing_available=(hb_data.get("network_info") or {}).get("camera_pairing_available"),
+            camera_pairing_known=True if hw_id in camera_records else None,
         )
         heartbeats_list.append(heartbeat_obj)
 
@@ -385,7 +389,9 @@ def _accept_heartbeat(deps: Any, heartbeat: HeartbeatRequest, request: Request) 
         heartbeat_ip = None
     observed_ip = heartbeat_ip or client_ip
 
-    network_info = _configuration_heartbeat(deps, heartbeat, request)
+    network_info, camera_work = camera_heartbeat(
+        deps, heartbeat, request, _configuration_heartbeat(deps, heartbeat, request),
+    )
     heartbeat_result = deps.handle_heartbeat_post(
         pos_id=heartbeat.pos_id,
         hw_id=heartbeat.hw_id,
@@ -426,6 +432,7 @@ def _accept_heartbeat(deps: Any, heartbeat: HeartbeatRequest, request: Request) 
         accepted=heartbeat_result.get("accepted", True),
         message=heartbeat_result.get("message", "Heartbeat received"),
         server_time=int(time.time() * 1000),
+        camera_pairing_pending=camera_work if heartbeat_result.get("accepted", True) else None,
     )
 
 
@@ -501,7 +508,8 @@ def create_core_router(deps: Any) -> APIRouter:
         finally:
             deps.log_system_event("Telemetry WebSocket client disconnected", "INFO", "websocket")
 
-    @router.post("/api/v1/fleet/heartbeats", response_model=HeartbeatPostResponse, tags=["Heartbeat"])
+    @router.post("/api/v1/fleet/heartbeats", response_model=HeartbeatPostResponse,
+                 response_model_exclude_none=True, tags=["Heartbeat"])
     async def post_heartbeat(heartbeat: HeartbeatRequest, request: Request):
         try:
             return _accept_heartbeat(deps, heartbeat, request)

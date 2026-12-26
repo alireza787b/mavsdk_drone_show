@@ -6,6 +6,7 @@ import useFetch from '../../hooks/useFetch';
 import useObservationClock from '../../hooks/useObservationClock';
 import { GCS_ROUTE_KEYS, unwrapFleetTelemetryPayload } from '../../services/gcsApiService';
 import AircraftConnectionsDialog from './AircraftConnectionsDialog';
+import AircraftCameraSetup from './AircraftCameraSetup';
 import AircraftRecoveryDialog from './AircraftRecoveryDialog';
 import AircraftConfigurationStatus, { configurationEvidenceFromHeartbeat } from './AircraftConfigurationStatus';
 import { telemetryPathLabel } from './telemetryConnection';
@@ -45,7 +46,8 @@ export default function AircraftDetail({ row, heartbeat, heartbeatError, connect
   ];
   return <aside className="fleet-aircraft-detail" aria-label={`Details for aircraft ${row.posId}`}
     onKeyDown={event => {
-      if (event.key === 'Escape' && !dialog && !event.currentTarget.querySelector('[role="tooltip"]')) onClose();
+      if (event.key === 'Escape' && !dialog && !event.target.closest('[role="dialog"]')
+        && !event.currentTarget.querySelector('[role="tooltip"]')) onClose();
     }}>
     <header><h2>Aircraft {row.posId}</h2><button className="fleet-tool-icon" type="button" ref={closeButton} aria-label="Close aircraft details" title="Close details" onClick={onClose}><FaTimes /></button></header>
     <dl>
@@ -56,6 +58,8 @@ export default function AircraftDetail({ row, heartbeat, heartbeatError, connect
             onClick={() => setDialog('connections')}><FaNetworkWired aria-hidden="true" /> Manage addresses</button>}
         </dd>
       </div>)}
+      {canManage && (heartbeat?.camera_pairing_available === true || heartbeat?.camera_pairing_known === true)
+        && <AircraftCameraSetup hwId={row.hwId} runtimeMode={connectionMode} />}
     </dl>
     {configurationEvidence && <AircraftConfigurationStatus evidence={configurationEvidence} current={configurationCurrent}
       onRecover={canManage ? () => setDialog('recovery') : undefined} />}

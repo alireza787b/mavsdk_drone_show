@@ -13,7 +13,7 @@ import os
 import sys
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_serializer, model_validator
 from src.enrollment_endpoints import ConnectionObservation, EndpointReport, EndpointReview
 from src.settings.node_env_api import DroneEnvReviewResponse
 from src.smart_swarm_contract import OptionalSwarmLinkObservation
@@ -790,6 +790,17 @@ class HeartbeatData(BaseModel):
     presence_state: str = Field("unknown", description="Operator presence state: live, recently_lost, stale, offline, never_seen, blocked, or unknown")
     presence: Dict[str, Any] = Field(default_factory=dict, description="Canonical GCS presence snapshot with freshness thresholds and source evidence")
     native_lifecycle: NativeConfigurationStatus | None = Field(None, description="Accepted receiver configuration evidence")
+    camera_pairing_available: Literal[True] | None = None
+    camera_pairing_known: Literal[True] | None = None
+
+    @model_serializer(mode="wrap")
+    def omit_absent_camera_hint(self, serialize):
+        body = serialize(self)
+        if self.camera_pairing_available is None:
+            body.pop("camera_pairing_available", None)
+        if self.camera_pairing_known is None:
+            body.pop("camera_pairing_known", None)
+        return body
 
 
 class HeartbeatResponse(BaseModel):
@@ -864,6 +875,7 @@ class HeartbeatPostResponse(BaseModel):
     accepted: bool = Field(True, description="Whether native heartbeat policy accepted this observation")
     message: str = Field(..., description="Status message")
     server_time: int = Field(..., description="Server timestamp (Unix ms)")
+    camera_pairing_pending: Literal[True] | None = None
 
 
 class NodeBootStatusReport(BaseModel):

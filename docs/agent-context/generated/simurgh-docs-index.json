@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1023,
+  "chunk_count": 1024,
   "chunks": [
     {
       "audience": "developer",
@@ -2989,9 +2989,28 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
+      "content_hash": "c72dbfa7020d694642ed4142412a27b0aecc23b0d04d5f9827a396828509d26f",
+      "heading": "Connect a PixEagle camera",
+      "id": "mds.fleet_ops:010-01-connect-a-pixeagle-camera",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/fleet-ops.md",
+      "resource_id": "mds.fleet_ops",
+      "route_hint": "/fleet-ops",
+      "summary": "Fleet operations, status, sync, and sidecar workflows.",
+      "tags": [
+        "fleet",
+        "operations"
+      ],
+      "text": "### Connect a PixEagle camera\n\nUse the camera-only PixEagle installation on the enrolled Linux companion.\nThe station and PixEagle each need a trusted HTTPS address. Serve the station\ndashboard and API from the same origin. On PixEagle, use the production remote\nbrowser-session profile. The companion needs its own enrolled MDS machine\ncredential.\n\n1. Sign in to MDS as an administrator. In **Fleet Ops**, inspect the equipped\n aircraft and choose **Camera → Connect**.\n2. Choose **Open PixEagle**. Sign in to PixEagle if needed, compare the code\n and aircraft in both tabs, then choose **Allow camera**.\n3. Return to MDS and wait for **Connected**. You can close the PixEagle\n administrator tab when you finish.\n\n![MDS Fleet Ops waiting for PixEagle approval of simulated aircraft H1](../assets/fleet-ops/pixeagle-camera-approval.png)\n\nThe project ZIP carries the camera request and any HTTPS port override.\nThe station creates and maintains its read-only credential after approval.\nWhen moving a project to another station, approve that station on PixEagle.\n\nUse **Reconnect** when the saved approval needs a fresh credential. Use\n**Disconnect** to end station access. If the companion is offline, MDS blocks\naccess immediately and sends the removal when it can reach the same companion.",
+      "title": "Fleet Ops guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "590c9476262d68826ca3a4ea53a96ff98d308c161f1e2f7e687191341bfd2f96",
       "heading": "Connectivity",
-      "id": "mds.fleet_ops:010-01-connectivity",
+      "id": "mds.fleet_ops:011-01-connectivity",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3010,7 +3029,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "5f0a5c2afb66b9377c37d68b7799c3bc6352e9edcebf465f3988fe594d356e11",
       "heading": "Connectivity",
-      "id": "mds.fleet_ops:010-02-connectivity",
+      "id": "mds.fleet_ops:011-02-connectivity",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3029,7 +3048,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "c74f266d19015bab53019c314b1a35db3e42737cb95de85392717a6359e044b6",
       "heading": "Connectivity",
-      "id": "mds.fleet_ops:010-03-connectivity",
+      "id": "mds.fleet_ops:011-03-connectivity",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3048,7 +3067,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "7dde82a07506bd9ea12fe9a8093e57766222905fa82119d25b7c5d0761125511",
       "heading": "Dashboard Links",
-      "id": "mds.fleet_ops:011-01-dashboard-links",
+      "id": "mds.fleet_ops:012-01-dashboard-links",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3067,7 +3086,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "50d003dc3ad3723eee6a9f47eed7fe213b5915e53b6e4d937f8b7cdc902b5eb3",
       "heading": "Related Guides",
-      "id": "mds.fleet_ops:012-01-related-guides",
+      "id": "mds.fleet_ops:013-01-related-guides",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -20144,8 +20163,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "chunk_count": 17,
-      "content_hash": "37848cf31333f7bd8a8b14b46484833b02351ead2ea0dc7db7c0537b778e5e96",
+      "chunk_count": 18,
+      "content_hash": "e58654d4aa75c1601ab057ff1421e7958561244d94f2877ce58432c914b45dc9",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
