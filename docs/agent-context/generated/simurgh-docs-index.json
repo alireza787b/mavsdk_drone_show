@@ -2601,7 +2601,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "424229d08bf8af7985c3c0670280f5d69c1e74cab69cce7f07d672b143053ddf",
+      "content_hash": "98b3acfd9c8822324212f4deec358fc4febda7a35fd055f5039686ada967dca0",
       "heading": "3. Review the candidate in Enrollment",
       "id": "mds.init_setup:005-01-3-review-the-candidate-in-enrollment",
       "links": [],
@@ -2615,7 +2615,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "## 3. Review the candidate in Enrollment\n\n**On the GCS**, open the detected companion. Check its hardware ID, device\nidentity, address and optional callsign before accepting it. Select the\ncontrol address the station can actually reach.\n\nFor a new aircraft, enroll it or link it to the saved definition. If the ID\nalready exists, decide whether this companion should replace/recover that\nexisting aircraft. Reject a candidate that should not take the slot. To use\nanother ID instead, rerun setup on that board and review the new candidate.\nIf you deliberately changed the same board's ID, reject its older pending entry\nbefore reviewing the new one. Do not replace an aircraft merely to dismiss a\nconflict.\n\nOpen **History** to review recorded enrollment actions. After accepting,\ncheck the saved aircraft in **Mission Config** and its reported configuration\nin **Fleet Ops**.",
+      "text": "## 3. Review the candidate in Enrollment\n\n**On the GCS**, open the detected companion. Check its hardware ID, device\nidentity, address and optional callsign before accepting it. Select the\ncontrol address the station can actually reach.\n\nFor a new aircraft, enroll it or link it to the saved definition. If the ID\nalready exists, decide whether this companion should replace/recover that\nexisting aircraft. Reject a candidate that should not take the slot. To use\nanother ID instead, rerun setup on that board and review the new candidate.\nIf you deliberately changed the same board's ID, reject its older pending entry\nbefore reviewing the new one. Do not replace an aircraft merely to dismiss a\nconflict.\n\n![Enrollment review with optional callsign and control address](../images/mds6-onboarding/enrollment-accept-900-light.png)\n\n*Illustration: built MDS 6.2 dashboard with synthetic aircraft.*\n\nOpen **History** to review recorded enrollment actions. After accepting,\ncheck the saved aircraft in **Mission Config** and its reported configuration\nin **Fleet Ops**.",
       "title": "MDS init setup"
     },
     {
@@ -20089,7 +20089,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 11,
-      "content_hash": "008799622aa65adc78882e7baebcb65a1e443eb9260add02a8d74ab64e9359ce",
+      "content_hash": "bf4b20e664c049cc7938e12ae62ba4409d625862d0a7e69c4327e457c6039603",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",

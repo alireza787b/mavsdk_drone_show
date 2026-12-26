@@ -65,6 +65,10 @@ If you deliberately changed the same board's ID, reject its older pending entry
 before reviewing the new one. Do not replace an aircraft merely to dismiss a
 conflict.
 
+![Enrollment review with optional callsign and control address](../images/mds6-onboarding/enrollment-accept-900-light.png)
+
+*Illustration: built MDS 6.2 dashboard with synthetic aircraft.*
+
 Open **History** to review recorded enrollment actions. After accepting,
 check the saved aircraft in **Mission Config** and its reported configuration
 in **Fleet Ops**.

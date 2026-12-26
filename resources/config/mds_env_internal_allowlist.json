@@ -41,6 +41,12 @@
   ],
   "keys": [
     {
+      "name": "MDS_NODE_PYTHON",
+      "domain": "runtime",
+      "scope": "process",
+      "reason": "Installer-selected interpreter derived from the runtime manifest; transient setup state, never an operator setting."
+    },
+    {
       "name": "MDS_CONTAINER_LAUNCH_FILE",
       "domain": "sitl",
       "scope": "process",
