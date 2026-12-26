@@ -195,7 +195,7 @@ def observed_follower_owner(row, follow, params):
     return None
 
 
-def formation_advisories(plan, rows, params):
+def formation_advisories(plan, rows, params, nontracking):
     """Advisories never change the selected recipients or create extra steps."""
     advisories = []
 
@@ -216,7 +216,7 @@ def formation_advisories(plan, rows, params):
         except (ValueError, KeyError, TypeError):
             missing.append(hw)
             continue
-        if row.get("smart_swarm_active") is not True or not plan["sessions"].get(hw):
+        if hw in nontracking or row.get("smart_swarm_active") is not True or not plan["sessions"].get(hw):
             missing.append(hw)
     advise("follower_data", missing, "Following unconfirmed. Check control before landing.")
     points = {**live, **plan["outside"]}
@@ -287,6 +287,7 @@ async def build_plan(deps, ids, *, reviewed=None):
         origin=origin, launch=dict(launch), owner=owner, mode=mode_name(row), sessions=sessions,
         flight_ids={leader: launch["flight_id"]}, follows={hw: members[hw]["follow"] for hw in ids},
     )
+    nontracking = set()
     for hw in selected - {leader}:
         follower = rows[hw]
         relevant = [c for c in commands if hw in c["target_drones"]]
@@ -305,6 +306,8 @@ async def build_plan(deps, ids, *, reviewed=None):
         if current_owner or previous_owner:
             sessions[hw] = current_owner or previous_owner
         report = (((session or {}).get("swarm_runtime") or {}).get("nodes") or {}).get(hw) or {}
+        if mode_name(follower) != "OFFBOARD" or (report and report.get("phase") not in {"tracking", "tracking_degraded"}):
+            nontracking.add(hw)
         previous = (reviewed or {}).get("flight_ids", {}).get(hw)
         if previous:
             plan["flight_ids"][hw] = previous
@@ -320,6 +323,6 @@ async def build_plan(deps, ids, *, reviewed=None):
     plan["plan_id"] = hashlib.sha256(json.dumps(frozen, sort_keys=True, allow_nan=False).encode()).hexdigest()
     plan["omitted_follower_ids"] = omitted_followers(commands, ids)
     plan["outside"] = other_aircraft(rows, ids, origin)
-    plan["advisories"] = formation_advisories(plan, rows, params)
+    plan["advisories"] = formation_advisories(plan, rows, params, nontracking)
     leader_motion(plan, row, params, plan["max_duration_sec"])
     return plan

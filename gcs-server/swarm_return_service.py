@@ -32,7 +32,7 @@ from swarm_return_plan import (
     require_observations,
 )
 from telemetry_observation_order import observation_age_ms
-from swarm_return_scope import observed_control_commands
+from swarm_return_scope import observed_control_commands, unresolved_swarm_targets
 
 from mds_logging import get_logger
 from src.command_contract import normalize_explicit_target_hw_ids
@@ -285,10 +285,10 @@ class SwarmReturnService:
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
 
-    def _read(self, job, plan, *, command=None):
+    def _read(self, job, plan, *, command=None, rows=None):
         """Only the leader navigates. A gap on a follower never delays the leader."""
         hw = plan["leader_hw_id"]
-        rows = fleet_snapshot(self.deps)
+        rows = fleet_snapshot(self.deps) if rows is None else rows
         for follower in plan["target_drone_ids"]:
             if follower == hw:
                 continue
@@ -423,6 +423,35 @@ class SwarmReturnService:
     def _remaining(plan):
         return plan["deadline"] - asyncio.get_running_loop().time()
 
+    async def _confirmed_follower_holds(self, plan, rows):
+        """A mode alone cannot distinguish the controller's Hold from a pilot override."""
+        candidates = {hw for hw in plan["target_drone_ids"]
+                      if hw != plan["leader_hw_id"] and mode_name(rows.get(hw, {})) == "HOLD"}
+        if not candidates:
+            return set()
+        commands = await self.deps.get_command_tracker().get_control_relevant_commands(
+            native_owner_ids={plan["sessions"][hw] for hw in candidates})
+        held = set()
+        max_age_ms = self.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000
+        for command in commands:
+            if command["mission_type"] != Mission.SMART_SWARM.value:
+                continue
+            snapshot = (command.get("params") or {}).get("smart_swarm") or {}
+            reports = (command.get("swarm_runtime") or {}).get("nodes") or {}
+            for hw in candidates.intersection(unresolved_swarm_targets(command)):
+                row, report = rows[hw], reports.get(hw) or {}
+                if (row.get("last_control_command_id") == command["command_id"] == plan["sessions"][hw]
+                        and row.get("smart_swarm_active") is True and row.get("is_armed") is True
+                        and row.get("telemetry_available") is not False
+                        and 0 <= observation_age_ms(row, "heartbeat_timestamp_ms") <= max_age_ms
+                        and report.get("phase") == "holding" and report.get("role") == "follower"
+                        and str(row.get("follow_mode")) == str(report.get("follow")) == plan["follows"][hw]
+                        and report.get("revision") == plan["revision"]
+                        and (report.get("applied_revision") or snapshot.get("revision")) == plan["revision"]
+                        and 0 <= now_ms() - (report.get("received_at_ms") or 0) <= max_age_ms):
+                    held.add(hw)
+        return held
+
     async def _issue(self, job, plan, *, move=None):
         remaining = self._remaining(plan)
         if remaining <= 0:
@@ -430,7 +459,9 @@ class SwarmReturnService:
         if topology_revision(self.deps.load_swarm() or []) != plan["revision"]:
             raise ValueError("Formation revision changed")
         leader = plan["leader_hw_id"]
-        row = self._read(job, plan)
+        rows = fleet_snapshot(self.deps)
+        row = self._read(job, plan, rows=rows)
+        holds = set() if move else await self._confirmed_follower_holds(plan, rows)
         mission = Mission.PRECISION_MOVE if move else Mission.LAND
         ids = [leader] if move else plan["target_drone_ids"]
         expires = now_ms() + int(min(remaining, self.params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC) * 1000)
@@ -439,7 +470,7 @@ class SwarmReturnService:
             guard = dict(
                 formation_phase="leader_home" if move else "land",
                 flight_id=plan["flight_ids"].get(hw),
-                expected_mode=plan["mode"] if hw == leader else "OFFBOARD",
+                expected_mode=plan["mode"] if hw == leader else ("HOLD" if hw in holds else "OFFBOARD"),
                 expected_control_command_id=plan["owner"] if hw == leader else plan["sessions"][hw],
                 expires_at_ms=expires,
             )

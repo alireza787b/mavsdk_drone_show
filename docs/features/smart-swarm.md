@@ -345,6 +345,10 @@ follower is in position. Check actual spacing before starting.
   also waits briefly for missing follower control identity. Each aircraft checks
   the expected command, flight mode and expiry locally. Pilot takeover, a
   failsafe or a newer command takes precedence.
+- A follower in autonomous Hold can land when its current active session,
+  controller report, formation revision and native owner agree. An unowned or
+  released Hold does not authorize an automatic landing. Holding followers
+  appear in the existing following advisory before Return.
 - If an active step fails, MDS makes one bounded native **PX4 Return** attempt
   for aircraft still under verified control and eligible to return. Check
   **Aircraft details** for confirmed, unconfirmed, rejected and skipped results.
