@@ -161,6 +161,35 @@ describe('FleetEnrollmentPage', () => {
     else expect(payload).not.toHaveProperty('callsign');
   });
 
+  test.each([
+    ['0', '0', '1', [], 1],
+    ['0', '8', '1', [], 8],
+    ['7', '8', '1', [], 7],
+    ['0', '0', '1', [{ hw_id: '2', pos_id: '1' }], null],
+  ])('accept slot seed ignores unassigned hints without taking occupied slots (%s/%s)', (reported, detected, hwId, config, expected) => {
+    mockFetch({ candidates: [{ candidate_id: 'fresh-1', node_uuid: 'board-1', hw_id: hwId, hostname: 'drone1',
+      registration_state: 'pending_operator_review', reported_pos_id: reported, detected_pos_id: detected,
+      primary_control_ip: '192.0.2.1' }], config });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Enroll aircraft' }));
+    expect(within(screen.getByRole('dialog')).getByLabelText('Position ID')).toHaveValue(expected);
+  });
+
+  test('rejects a manually entered zero and preserves a deliberate positive slot edit', async () => {
+    mockFetch({ candidates: [{ candidate_id: 'fresh-1', hw_id: '1', registration_state: 'pending_operator_review',
+      reported_pos_id: '0', detected_pos_id: '0', primary_control_ip: '192.0.2.1' }], config: [] });
+    acceptFleetCandidate.mockResolvedValue({ data: { message: 'Enrolled' } });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Enroll aircraft' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const position = dialog.getByLabelText('Position ID');
+    fireEvent.change(position, { target: { value: '0' } });
+    const submit = dialog.getByRole('button', { name: 'Enroll aircraft' });
+    expect(submit).toBeDisabled();fireEvent.click(submit);expect(acceptFleetCandidate).not.toHaveBeenCalled();
+    fireEvent.change(position, { target: { value: '3' } });expect(submit).toBeEnabled();fireEvent.click(submit);
+    await waitFor(() => expect(acceptFleetCandidate).toHaveBeenCalledWith('fresh-1', expect.objectContaining({ pos_id: 3 }), undefined));
+  });
+
   test('SITL enrollment links to the simulator creator', () => {
     mockFetch({ candidates: [], config: [], runtimeMode: 'sitl' });
     renderPage();

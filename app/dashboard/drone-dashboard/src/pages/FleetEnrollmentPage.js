@@ -37,6 +37,8 @@ import {
 import { buildGcsUrl, GCS_ROUTE_KEYS } from '../services/gcsApiService';
 import {
   compareMissionIds,
+  findDuplicatePositionAssignment,
+  isPositiveIntegerId,
   formatDroneLabel,
   formatShowSlotLabel,
   normalizeComparableId,
@@ -126,6 +128,14 @@ function CompanionSetup() {
       <DocsLink route="/fleet-enrollment" label="Companion setup guide" />
     </div>
   </details>;
+}
+
+// Zero is a valid unassigned telemetry hint, but enrollment requires a positive slot.
+function initialEnrollmentPosition(candidate, planned, fleet) {
+  if (isPositiveIntegerId(planned?.pos_id)) return planned.pos_id;
+  return [candidate.reported_pos_id, candidate.detected_pos_id, candidate.hw_id]
+    .find(value => isPositiveIntegerId(value)
+      && !findDuplicatePositionAssignment(fleet, candidate.hw_id, value)) || '';
 }
 
 function formatCandidateStateLabel(state) {
@@ -499,7 +509,7 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
     if (mode === 'accept') {
       setDialogState({
         callsign: planned?.callsign || '',
-        pos_id: planned?.pos_id || selectedCandidate.reported_pos_id || selectedCandidate.detected_pos_id || '',
+        pos_id: initialEnrollmentPosition(selectedCandidate, planned, configData),
         address,
         serial_port: planned?.serial_port || '',
         baudrate: planned?.baudrate ?? 0,
@@ -669,7 +679,8 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
   }
 
   const handleMutation = async () => {
-    if (!selectedCandidate || !dialogMode || addressInvalid || busy) {
+    if (!selectedCandidate || !dialogMode || addressInvalid || busy
+      || (dialogMode === 'accept' && !isPositiveIntegerId(dialogState.pos_id))) {
       return;
     }
 
@@ -1070,7 +1081,7 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
         onClose={closeDialog}
         error={dialogError}
         onSubmit={handleMutation}
-        confirmDisabled={addressInvalid}
+        confirmDisabled={addressInvalid || !isPositiveIntegerId(dialogState.pos_id)}
         submitLabel={planned ? "Link aircraft" : "Enroll aircraft"}
       >
         <div className="fleet-enrollment-form-grid fleet-enrollment-link-fields">
