@@ -107,7 +107,19 @@ refresh_bootstrap_gcs_env
 
 
 def prepare_init_script(tmp_path, lib_overrides=None):
-    lib_overrides = lib_overrides or {}
+    # These cases exercise identity persistence and overall failure propagation,
+    # not host provisioning. Resume now rechecks prereqs and verification even
+    # when their saved checkpoints are completed. Model those unrelated host
+    # phases explicitly instead of depending on their old skip behavior. Caller
+    # overrides retain the real verification runner for component-failure cases.
+    lib_overrides = {
+        "prereqs.sh": "run_prereqs_phase() { :; }",
+        "verify.sh": "run_verify_phase() { :; }",
+        **(lib_overrides or {}),
+    }
+    # The installer prepares host time before running phases; never touch the
+    # machine's time service from this copied installer fixture.
+    (tmp_path / "sync_time_linux.sh").write_text("#!/bin/bash\nexit 0\n")
     init_script = tmp_path / "mds_node_init.sh"
     init_script.write_text((TOOLS / init_script.name).read_text())
     libs = tmp_path / "mds_init_lib"
