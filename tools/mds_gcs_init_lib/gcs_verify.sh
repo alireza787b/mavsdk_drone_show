@@ -309,6 +309,19 @@ print_summary() {
     echo ""
 }
 
+wait_for_gcs_http() {
+    local dashboard_port="$1" api_port="$2" deadline=$((SECONDS + 30))
+    while true; do
+        if curl -fsS --connect-timeout 1 --max-time 2 "http://127.0.0.1:$dashboard_port/" >/dev/null 2>&1 &&
+            curl -fsS --connect-timeout 1 --max-time 2 "http://127.0.0.1:$api_port/api/v1/system/health" >/dev/null 2>&1; then
+            return 0
+        fi
+        (( SECONDS < deadline )) || return 1
+        printf '.'
+        sleep 1
+    done
+}
+
 print_next_steps() {
     local install_dir="${GCS_INSTALL_DIR:-$(pwd)}" dashboard_port api_port address active_state boot_state
     dashboard_port=$(get_existing_gcs_env_value MDS_DASHBOARD_PORT || true)
@@ -322,12 +335,15 @@ print_next_steps() {
     active_state=$(systemctl show --property=ActiveState --value mds-gcs.service 2>/dev/null || true)
     boot_state=$(systemctl is-enabled mds-gcs.service 2>/dev/null || true)
     printf '\nGCS service: %s · Start at boot: %s\n' "${active_state:-unknown}" "${boot_state:-disabled or unavailable}"
-    if systemctl is-active --quiet mds-gcs.service 2>/dev/null &&
-        curl -fsS --connect-timeout 2 --max-time 4 "http://127.0.0.1:$dashboard_port/" >/dev/null 2>&1 &&
-        curl -fsS --connect-timeout 2 --max-time 4 "http://127.0.0.1:$api_port/api/v1/system/health" >/dev/null 2>&1; then
-        printf 'Dashboard ready on this server (HTTP check passed).\n'
+    if [[ "$active_state" == active || "$active_state" == activating || "$active_state" == reloading ]]; then
+        printf 'Checking dashboard'
+        if wait_for_gcs_http "$dashboard_port" "$api_port"; then
+            printf '\nDashboard ready on this server (HTTP check passed).\n'
+        else
+            printf '\nWeb startup is not confirmed. Check status and logs below.\n'
+        fi
     else
-        printf 'Dashboard readiness unconfirmed. Start GCS or check status/logs below.\n'
+        printf 'GCS is stopped. Choose Run now below to open the dashboard.\n'
     fi
     address=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
     [[ "$address" != *:* ]] || address="[$address]"

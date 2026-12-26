@@ -63,7 +63,7 @@ start_gcs_now
     assert calls.read_text().splitlines() == ['start mds-gcs.service']
 
 
-@pytest.mark.parametrize('active,http', [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize('active,http', [('inactive', False), ('active', False), ('active', True), ('activating', True)])
 def test_completion_reports_configured_ports_and_actual_readiness(tmp_path, active, http):
     config = tmp_path / 'gcs.env'
     config.write_text('MDS_DASHBOARD_PORT=3131\nMDS_GCS_API_PORT=5131\nMDS_AUTH_ENABLED=true\n')
@@ -71,21 +71,39 @@ def test_completion_reports_configured_ports_and_actual_readiness(tmp_path, acti
 GCS_CONFIG_FILE='{config}'
 systemctl() {{
   case "$1" in
-    is-active) {'return 0' if active else 'return 1'} ;;
+    is-active) {'return 0' if active == 'active' else 'return 1'} ;;
     is-enabled) return 1 ;;
-    show) echo {'active' if active else 'inactive'} ;;
+    show) echo {active} ;;
   esac
 }}
 curl() {{ {'return 0' if http else 'return 7'}; }}
+sleep() {{ SECONDS=$((SECONDS + 30)); }}
 hostname() {{ echo 192.0.2.12; }}
 print_next_steps
 """)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'http://192.0.2.12:3131' in result.stdout
     assert '5131' in result.stdout
-    assert ('Dashboard ready' in result.stdout) == (active and http)
+    assert ('Dashboard ready' in result.stdout) == (active != 'inactive' and http)
     assert 'systemctl status mds-gcs.service' in result.stdout
     assert 'journalctl -u mds-gcs.service' in result.stdout
+
+
+def test_http_readiness_waits_through_normal_service_startup(tmp_path):
+    calls = tmp_path / 'probes'
+    result = shell(f"""
+attempts=0
+curl() {{
+    attempts=$((attempts + 1))
+    echo probe >> '{calls}'
+    (( attempts > 2 ))
+}}
+sleep() {{ :; }}
+wait_for_gcs_http 3030 5030
+""")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls.read_text().splitlines() == ['probe'] * 4
+    assert result.stdout == '..'
 
 
 def test_piped_first_install_password_logs_in_and_rerun_preserves_account(tmp_path, monkeypatch):

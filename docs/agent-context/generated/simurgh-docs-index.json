@@ -2581,7 +2581,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "3b1f7ef554d5ec1933fa6c7a8436e5ef58e8e0b3f889a4588dd48b74fba168c6",
+      "content_hash": "821af3c540dacc1c664df590603f0c2e12cfcd32c53d6bc5c55cc6f2d8c98f5d",
       "heading": "2. Review the installation choices",
       "id": "mds.init_setup:004-01-2-review-the-installation-choices",
       "links": [],
@@ -2595,7 +2595,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "## 2. Review the installation choices\n\n- **Identity:** confirm the current hardware ID or type the intended new ID.\n A reachable-station check is advisory; Enrollment makes the final pairing.\n- **Device name:** choose the proposed `drone<ID>` name for a new board, or keep\n an existing host's name. Hostname and aircraft identity are separate.\n- **MAVLink:** choose managed routing with the actual FC-facing source, or\n **Use existing routing** if you already provide the streams. A VPS has no\n serial flight controller; do not choose a guessed UART device.\n- **Wi-Fi:** configure it only if needed. Keep working VPN access and existing\n local connectivity profiles unless you deliberately choose to change them.\n\nWith existing routing, your router must supply local UDP **14540** for MAVSDK\nand **12550** for telemetry. UDP **14569** is the optional mavlink2rest target;\n**14550** is the normal device-side GCS listener. Match serial baud and source\nto the actual FC configuration. [Routing details](mavlink-routing-setup.md)\n\nContinue only after required installation checks pass. A candidate announcement\nmeans the GCS heard the setup request; it does not prove that the companion\nruntime started or that PX4 telemetry exists.",
+      "text": "## 2. Review the installation choices\n\n- **Identity:** confirm the current hardware ID or type the intended new ID.\n A reachable-station check is advisory; Enrollment makes the final pairing.\n- **Device name:** choose the proposed `drone<ID>` name for a new board, or keep\n an existing host's name. Hostname and aircraft identity are separate.\n- **MAVLink:** choose managed routing with the actual FC-facing source, or\n **Use existing routing** if you already provide the streams. A VPS has no\n serial flight controller; do not choose a guessed UART device. For a Linux\n rehearsal without an FC, choose **Use existing routing** to defer that setup.\n Expect no flight telemetry; provide the required streams when connecting the\n FC, before any flight.\n- **Wi-Fi:** configure it only if needed. Keep working VPN access and existing\n local connectivity profiles unless you deliberately choose to change them.\n\nWith existing routing, your router must supply local UDP **14540** for MAVSDK\nand **12550** for telemetry. UDP **14569** is the optional mavlink2rest target;\n**14550** is the normal device-side GCS listener. Match serial baud and source\nto the actual FC configuration. [Routing details](mavlink-routing-setup.md)\n\nContinue only after required installation checks pass. A candidate announcement\nmeans the GCS heard the setup request; it does not prove that the companion\nruntime started or that PX4 telemetry exists.",
       "title": "MDS init setup"
     },
     {
@@ -5363,7 +5363,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
-      "content_hash": "ae3ae23e74a0d918925cf4483af23eab10719fd2eceb1b46b9536835ef4cba63",
+      "content_hash": "1c2e7898c560dc8134ff46b9ee8d094d834344bab7a1297d7bda3f431fe33cf2",
       "heading": "Save a backup",
       "id": "mds.station_recovery:002-01-save-a-backup",
       "links": [],
@@ -5376,13 +5376,13 @@
         "project",
         "recovery"
       ],
-      "text": "## Save a backup\n\n1. **On the original GCS**, sign in as an administrator and open\n **Maintenance**. Review the backup locations and any data listed for separate\n protection. Wait until fleet work is finished and a brief restart is safe.\n2. Select **Back up station**. The station restarts while the worker captures\n consistent data, then verifies and encrypts the snapshot.\n3. When **Backup ready** appears, choose **Save backup** and **Save recovery\n key**. Keep the two downloads in separate protected locations. If a download\n is interrupted, retry it from the completed receipt.\n\n![Backup ready with separate backup and recovery-key downloads](../images/mds6-modernization/station-backup-downloads.png)",
+      "text": "## Save a backup\n\n1. **On the original GCS**, sign in as an administrator and open\n **Fleet Ops → Maintenance → Backup & restore**. Review the backup locations\n and any data listed for separate\n protection. Wait until fleet work is finished and a brief restart is safe.\n2. Select **Back up station**. The station restarts while the worker captures\n consistent data, then verifies and encrypts the snapshot.\n3. When **Backup ready** appears, choose **Save backup** and **Save recovery\n key**. Keep the two downloads in separate protected locations. If a download\n is interrupted, retry it from the completed receipt.\n\n![Backup ready with separate backup and recovery-key downloads](../images/mds6-modernization/station-backup-downloads.png)",
       "title": "Recover a ground station"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
-      "content_hash": "d649f08257382b09155e00b529ce95f711c1a5ce43bb685beed58234e50f856f",
+      "content_hash": "db3c03009e9f1379c710ef9a4d552ed8e5ba9ac1bfbbbb578fc8e0cc61f50f2c",
       "heading": "Restore on the replacement",
       "id": "mds.station_recovery:003-01-restore-on-the-replacement",
       "links": [],
@@ -5395,7 +5395,7 @@
         "project",
         "recovery"
       ],
-      "text": "## Restore on the replacement\n\n1. Keep the replacement isolated from the aircraft. Install the **same MDS\n software revision** and its dependencies using the [GCS setup](gcs-setup.md).\n Protected recovery needs a managed systemd installation, its recovery worker\n and the age tools supplied by setup.\n2. **On the replacement's Maintenance page**, choose **Restore backup**, select\n the `.tar.age` backup and choose its saved recovery-key file. Wait for the\n checksum, archive and database checks to finish. A wrong key must be corrected\n before a restore can proceed.\n3. Read the verified restore summary. Stop the original station before applying\n the replacement. Confirm **Restore & restart**. The worker keeps the previous\n files and verifies the restarted service. Sign in with the restored account.\n\n![Verified restore confirmation and restart action](../images/mds6-modernization/station-restore-confirmation.png)",
+      "text": "## Restore on the replacement\n\n1. Keep the replacement isolated from the aircraft. Install the **same MDS\n software revision** and its dependencies using the [GCS setup](gcs-setup.md).\n Protected recovery needs a managed systemd installation, its recovery worker\n and the age tools supplied by setup.\n2. **On the replacement**, open **Fleet Ops → Maintenance → Backup & restore**.\n Choose **Restore backup**, select\n the `.tar.age` backup and choose its saved recovery-key file. Wait for the\n checksum, archive and database checks to finish. A wrong key must be corrected\n before a restore can proceed.\n3. Read the verified restore summary. Stop the original station before applying\n the replacement. Confirm **Restore & restart**. The worker keeps the previous\n files and verifies the restarted service. Sign in with the restored account.\n\n![Verified restore confirmation and restart action](../images/mds6-modernization/station-restore-confirmation.png)",
       "title": "Recover a ground station"
     },
     {
@@ -20089,7 +20089,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 11,
-      "content_hash": "bf4b20e664c049cc7938e12ae62ba4409d625862d0a7e69c4327e457c6039603",
+      "content_hash": "b6d08ff71e18664c602e6653886b2f8d60a9ccdb635524c06bb51492ee05e901",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -20171,7 +20171,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.station_recovery/markdown",
       "chunk_count": 6,
-      "content_hash": "64b096645e4bbdfee25240b52874b56cb7b11de73c048670f5a454e1b2ea191e",
+      "content_hash": "e62609abc5c54dd0712bdee725cfb5e87bc13a4e6811ad54543f5e225d823930",
       "id": "mds.station_recovery",
       "mime_type": "text/markdown",
       "path": "docs/guides/station-recovery.md",

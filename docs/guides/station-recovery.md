@@ -10,7 +10,8 @@ Previous: [Install a ground station](gcs-setup.md)
 ## Save a backup
 
 1. **On the original GCS**, sign in as an administrator and open
-   **Maintenance**. Review the backup locations and any data listed for separate
+   **Fleet Ops → Maintenance → Backup & restore**. Review the backup locations
+   and any data listed for separate
    protection. Wait until fleet work is finished and a brief restart is safe.
 2. Select **Back up station**. The station restarts while the worker captures
    consistent data, then verifies and encrypts the snapshot.
@@ -26,7 +27,8 @@ Previous: [Install a ground station](gcs-setup.md)
    software revision** and its dependencies using the [GCS setup](gcs-setup.md).
    Protected recovery needs a managed systemd installation, its recovery worker
    and the age tools supplied by setup.
-2. **On the replacement's Maintenance page**, choose **Restore backup**, select
+2. **On the replacement**, open **Fleet Ops → Maintenance → Backup & restore**.
+   Choose **Restore backup**, select
    the `.tar.age` backup and choose its saved recovery-key file. Wait for the
    checksum, archive and database checks to finish. A wrong key must be corrected
    before a restore can proceed.

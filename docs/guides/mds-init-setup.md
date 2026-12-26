@@ -38,7 +38,10 @@ installer command that has no destination.
   an existing host's name. Hostname and aircraft identity are separate.
 - **MAVLink:** choose managed routing with the actual FC-facing source, or
   **Use existing routing** if you already provide the streams. A VPS has no
-  serial flight controller; do not choose a guessed UART device.
+  serial flight controller; do not choose a guessed UART device. For a Linux
+  rehearsal without an FC, choose **Use existing routing** to defer that setup.
+  Expect no flight telemetry; provide the required streams when connecting the
+  FC, before any flight.
 - **Wi-Fi:** configure it only if needed. Keep working VPN access and existing
   local connectivity profiles unless you deliberately choose to change them.
 
