@@ -42,7 +42,7 @@ const RUNTIME_LABELS = { starting: 'Starting', active: 'Following', acquiring: '
 const FOLLOWING_PHASES = new Set(['active', 'tracking']);
 const AIRBORNE_PHASES = new Set([...FOLLOWING_PHASES, 'acquiring', 'settling', 'tracking_degraded', 'holding', 'recovering']);
 const RETURN_NODE_LABELS = {
-  holding: 'Holding', returning: 'Returning', approaching: 'Approaching', landing: 'Landing',
+  following: 'Following', holding: 'Holding', returning: 'Returning', approaching: 'Approaching', landing: 'Landing',
   takeover: 'Control changed', unconfirmed: 'Return unconfirmed',
   rtl_requested: 'PX4 Return requested', rtl_confirmed: 'In PX4 Return',
   rtl_unconfirmed: 'PX4 Return unconfirmed', rtl_rejected: 'PX4 Return rejected',
@@ -196,7 +196,7 @@ export default function SwarmOperations() {
   const returnJob = returnObservation?.storageKey === returnStorageKey ? returnObservation.job : null;
   const returnInCluster = returnJob && returnJob.cluster_id === cluster?.cluster_id && returnJob.revision === preview?.revision;
   const activeReturn = returnInCluster && !returnObservation.stale
-    && returnJob.target_drone_ids.length === ids.length && ids.every(id => returnJob.target_drone_ids.includes(id))
+    && returnJob.target_drone_ids.length > 0 && returnJob.target_drone_ids.every(id => ids.includes(id))
     ? returnJob : null;
   const commandScope = useSwarmCommandScope(cluster && !auth.loading
     ? swarmCommandScopeContext(storageKey, cluster.cluster_id, operatorId) : null, ids);
@@ -255,10 +255,11 @@ export default function SwarmOperations() {
   )]));
   const nodeStatuses = Object.fromEntries(members.map((member) => {
     const flight = states[member.hw_id];
-    if (['Returning', 'Landing', 'Grounded', 'Disarmed'].includes(flight) || (activeReturn && flight === 'Taking off')) {
+    const returning = activeReturn?.target_drone_ids.includes(member.hw_id);
+    if (['Returning', 'Landing', 'Grounded', 'Disarmed'].includes(flight) || (returning && flight === 'Taking off')) {
       return [member.hw_id, { tone: 'neutral', symbol: '—', label: flight }];
     }
-    const returnState = activeReturn?.aircraft_states?.[member.hw_id];
+    const returnState = returning && activeReturn.aircraft_states?.[member.hw_id];
     if (member.available && !['Unknown', 'Armed'].includes(flight) && RETURN_NODE_LABELS[returnState]) {
       const attention = RETURN_ATTENTION.has(returnState);
       return [member.hw_id, { tone: attention ? 'warning' : 'neutral', symbol: attention ? '?' : '—',

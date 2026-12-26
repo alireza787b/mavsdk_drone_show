@@ -21,6 +21,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
   including the controller's normal transition from Offboard to Hold.
 - Preserve an unchanged leader's coordinate frame during selected ground
   Capture, so applying two aircraft does not require offline siblings.
+- Show partial-cluster Return progress on the participating aircraft without
+  replacing the state of unselected aircraft.
 
 ### Added
 

@@ -502,6 +502,36 @@ test('active Swarm Return replaces old following warnings until native Land and 
   } finally { jest.useRealTimers(); }
 });
 
+test('Return progress follows only the returning pair in a saved four-aircraft formation and clears at terminal', async () => {
+  jest.useFakeTimers();
+  try {
+    const cluster = preview.clusters[0];
+    const members = ['1', '2', '3', '4'].map(hw_id => ({
+      ...cluster.members[hw_id === '1' ? 0 : 1], hw_id, armed: true, landed_state: 2,
+    }));
+    const flight = { ...preview, clusters: [{ ...cluster, members }] };
+    let job = { return_id: 'pair', cluster_id: '1', revision: 'revision', state: 'returning',
+      target_drone_ids: ['1', '2'], aircraft_states: { '1': 'returning', '2': 'following', '3': 'holding' } };
+    fetchGcsResource.mockImplementation(path => Promise.resolve({ data:
+      path.startsWith('/api/v1/swarm/runtime/swarm-return') ? job : flight }));
+    await mounted(4);
+    const drone = id => screen.getByRole('button', { name: `Drone ${id}` });
+    await waitFor(() => expect(drone('1')).toHaveAccessibleDescription(expect.stringContaining('Returning')));
+    expect(drone('2')).toHaveAccessibleDescription(expect.stringContaining('Following'));
+    expect(drone('3')).toHaveAccessibleDescription(expect.stringContaining('Airborne'));
+    expect(drone('4')).toHaveAccessibleDescription(expect.stringContaining('Airborne'));
+    expect(screen.getByText('Swarm Return', { selector: '.operator-status-badge__label' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count', '4');
+
+    job = { ...job, state: 'cancelled' };
+    await act(async () => { jest.advanceTimersByTime(2000); });
+    expect(screen.getByText('4/4 airborne')).toBeVisible();
+    expect(drone('1')).toHaveAccessibleDescription(expect.stringContaining('Airborne'));
+    expect(drone('2')).toHaveAccessibleDescription(expect.stringContaining('Airborne'));
+    expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+  } finally { jest.useRealTimers(); }
+});
+
 test('an active return does not replace stale telemetry or another cluster’s status', async () => {
   const cluster = preview.clusters[0];
   const flight = { ...preview, clusters: [
