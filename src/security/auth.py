@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import tempfile
 import threading
@@ -20,6 +21,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import UUID, uuid4
+
+from src.settings.env_files import locked_env_target
 
 try:
     from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -48,6 +52,8 @@ DEFAULT_SESSION_SECRET_FILE = DEFAULT_AUTH_DIR / "session_secret"
 DEFAULT_CSRF_SECRET_FILE = DEFAULT_AUTH_DIR / "csrf_secret"
 SESSION_COOKIE_NAME = "mds_session"
 CSRF_COOKIE_NAME = "mds_csrf"
+MAX_SESSION_TTL_HOURS = 24 * 30
+_BROWSER_SESSION_ID = re.compile(r"[0-9a-f]{32}")
 VALID_ROLES = {"admin", "operator", "viewer"}
 VALID_TOKEN_SCOPES = {"admin", "operator", "viewer", "agent", "drone", "readonly"}
 PBKDF2_ITERATIONS = 600_000
@@ -121,7 +127,7 @@ def _normalize_role(role: str) -> str:
     return normalized
 
 
-def _atomic_write_json(path: Path, payload: dict[str, Any], mode: int = 0o600) -> None:
+def _atomic_write_json(path: Path, payload: dict[str, Any], mode: int = 0o600, *, durable=False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
     tmp_path = Path(tmp_name)
@@ -129,12 +135,17 @@ def _atomic_write_json(path: Path, payload: dict[str, Any], mode: int = 0o600) -
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, indent=2, sort_keys=True)
             handle.write("\n")
-        os.chmod(tmp_path, mode)
+            os.fchmod(handle.fileno(), mode)
+            if durable:
+                handle.flush()
+                os.fsync(handle.fileno())
         os.replace(tmp_path, path)
-        try:
-            os.chmod(path, mode)
-        except OSError:
-            pass
+        if durable:
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     finally:
         if tmp_path.exists():
             try:
@@ -394,7 +405,7 @@ def session_ttl_readback() -> tuple[int, str]:
         hours = int(os.environ["MDS_AUTH_SESSION_TTL_HOURS"])
     except (KeyError, ValueError):
         return 12, "default"
-    return max(1, min(hours, 24 * 30)), "process"
+    return max(1, min(hours, MAX_SESSION_TTL_HOURS)), "process"
 
 
 BROWSER_AUTH_FLAG_DEFAULTS = {
@@ -455,6 +466,17 @@ class AuthSettings:
         return self.session_ttl_hours * 3600
 
 
+def _matches_session_user(user, claims):
+    if claims.get("account_id") is None:
+        return user.get("allow_legacy_sessions", not user.get("account_id")) is True
+    return (user.get("account_id") == claims["account_id"]
+            and user.get("session_version") == claims.get("session_version"))
+
+
+class AuthStoreUnavailable(OSError):
+    """A session cannot be reconciled against the protected local accounts."""
+
+
 class AuthStore:
     """Local file-backed user and token store."""
 
@@ -462,10 +484,10 @@ class AuthStore:
         self.settings = settings
 
     def load_users(self) -> dict[str, Any]:
-        return _read_json_file(self.settings.users_file, {"version": 1, "users": []})
-
-    def save_users(self, payload: dict[str, Any]) -> None:
-        _atomic_write_json(self.settings.users_file, payload, mode=0o600)
+        try:
+            return self._read_users(self.settings.users_file)
+        except (OSError, ValueError):
+            return {"version": 1, "users": []}
 
     def load_tokens(self) -> dict[str, Any]:
         return _read_json_file(self.settings.tokens_file, {"version": 1, "tokens": []})
@@ -477,12 +499,56 @@ class AuthStore:
         users = self.load_users().get("users", [])
         return [dict(user) for user in users if isinstance(user, dict)]
 
-    def find_user(self, username: str) -> dict[str, Any] | None:
+    def find_user(self, username: str, *, require_storage=False) -> dict[str, Any] | None:
         normalized = _normalize_username(username)
-        for user in self.list_users():
-            if _normalize_username(str(user.get("username", ""))) == normalized:
-                return user
-        return None
+        if require_storage:
+            try:
+                users = self._read_users(self.settings.users_file, missing_ok=False)["users"]
+            except (OSError, ValueError):
+                raise AuthStoreUnavailable("The protected account store is unavailable") from None
+        else:
+            users = self.list_users()
+        return self._find_user(users, normalized)
+
+    @staticmethod
+    def _find_user(users, username):
+        return next((row for row in users if isinstance(row, dict)
+                     and str(row.get("username", "")).strip().lower() == username), None)
+
+    @staticmethod
+    def _read_users(path: Path, *, missing_ok=True) -> dict:
+        # A writer must never replace a malformed account store with an empty one.
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            if not missing_ok:
+                raise
+            return {"version": 1, "users": []}
+        if not isinstance(data, dict) or not isinstance(data.get("users"), list):
+            raise ValueError("Invalid user store")
+        account_ids, usernames = set(), set()
+        for user in data["users"]:
+            if not isinstance(user, dict):
+                raise ValueError("Invalid user record")
+            username = _normalize_username(user.get("username"))
+            if username in usernames:
+                raise ValueError("Duplicate user record")
+            usernames.add(username)
+            if "account_id" in user or "session_version" in user:
+                account_id = user.get("account_id")
+                version = user.get("session_version")
+                if (not isinstance(account_id, str) or str(UUID(account_id)) != account_id
+                        or account_id in account_ids or type(version) is not int or version < 1):
+                    raise ValueError("Invalid account identity record")
+                account_ids.add(account_id)
+            if type(user.get("allow_legacy_sessions", True)) is not bool:
+                raise ValueError("Invalid legacy session policy")
+            revoked = user.get("revoked_sessions", {})
+            if not isinstance(revoked, dict) or any(
+                    not _BROWSER_SESSION_ID.fullmatch(sid) or type(expiry) is not int or expiry <= 0
+                    for sid, expiry in revoked.items()):
+                raise ValueError("Invalid session revocation record")
+        return data
 
     def has_users(self) -> bool:
         return bool(self.list_users())
@@ -495,60 +561,54 @@ class AuthStore:
         disabled: bool = False,
         force_password_change: bool = False,
     ) -> dict[str, Any]:
-        normalized = _normalize_username(username)
-        normalized_role = _normalize_role(role)
-        payload = self.load_users()
-        users = payload.setdefault("users", [])
-        now = utc_now_iso()
-        existing = None
-        for user in users:
-            if isinstance(user, dict) and _normalize_username(str(user.get("username", ""))) == normalized:
-                existing = user
-                break
+        return self._update_user(username, password=password, role=role, disabled=disabled,
+                                 force_password_change=force_password_change, allow_create=True)
 
-        if existing is None:
-            if password is None:
-                raise ValueError("password is required for new user")
-            existing = {
-                "username": normalized,
-                "created_at": now,
-            }
-            users.append(existing)
+    def _update_user(self, username, *, password=None, role=None, disabled=None,
+                     force_password_change=None, allow_create=False, expected=None):
+        username = _normalize_username(username)
+        updates = {}
+        if role is not None:
+            updates["role"] = _normalize_role(role)
+        if disabled is not None:
+            updates["disabled"] = bool(disabled)
+        if force_password_change is not None:
+            updates["force_password_change"] = bool(force_password_change)
+        password_hash = hash_password(password) if password is not None else None
+        with locked_env_target(self.settings.users_file) as target:
+            payload = self._read_users(target)
+            user = self._find_user(payload["users"], username)
+            now = utc_now_iso()
+            if user is None:
+                if not allow_create:
+                    raise KeyError("user not found")
+                if password_hash is None:
+                    raise ValueError("password is required for new user")
+                user = {"username": username, "created_at": now, "role": "operator"}
+                payload["users"].append(user)
+            if expected is not None and (user.get("account_id"), user.get("session_version")) != expected:
+                raise ValueError("Account state changed")
+            if password_hash is not None or any(user.get(key) != value for key, value in updates.items()):
+                user["session_version"] = user.get("session_version", 0) + 1
+                user["allow_legacy_sessions"] = False
+                user.pop("revoked_sessions", None)
+            if not user.get("account_id"):
+                user["account_id"] = str(uuid4())
+                user.setdefault("session_version", 1)
+                user.setdefault("allow_legacy_sessions", True)
+            user.update(updates, updated_at=now)
+            if password_hash is not None:
+                user.update(password_hash=password_hash, password_changed_at=now)
+            _atomic_write_json(target, payload, durable=True)
+            return self._session_user(user)
 
-        existing["role"] = normalized_role
-        existing["disabled"] = bool(disabled)
-        existing["force_password_change"] = bool(force_password_change)
-        existing["updated_at"] = now
-        if password is not None:
-            existing["password_hash"] = hash_password(password)
-            existing["password_changed_at"] = now
-
-        self.save_users(payload)
-        return self.sanitize_user(existing)
-
-    def set_password(self, username: str, password: str, force_password_change: bool = False) -> dict[str, Any]:
-        user = self.find_user(username)
-        if user is None:
-            raise KeyError("user not found")
-        return self.upsert_user(
-            username=str(user["username"]),
-            password=password,
-            role=str(user.get("role", "operator")),
-            disabled=bool(user.get("disabled", False)),
-            force_password_change=force_password_change,
-        )
+    def set_password(self, username: str, password: str, force_password_change: bool = False,
+                     *, expected=None) -> dict[str, Any]:
+        return self._update_user(username, password=password, force_password_change=force_password_change,
+                                 expected=expected)
 
     def set_user_state(self, username: str, *, role: str | None = None, disabled: bool | None = None) -> dict[str, Any]:
-        user = self.find_user(username)
-        if user is None:
-            raise KeyError("user not found")
-        return self.upsert_user(
-            username=str(user["username"]),
-            password=None,
-            role=role or str(user.get("role", "operator")),
-            disabled=bool(user.get("disabled", False)) if disabled is None else bool(disabled),
-            force_password_change=bool(user.get("force_password_change", False)),
-        )
+        return self._update_user(username, role=role, disabled=disabled)
 
     def authenticate_user(self, username: str, password: str) -> dict[str, Any] | None:
         user = self.find_user(username)
@@ -556,11 +616,39 @@ class AuthStore:
             return None
         if not verify_password(password, str(user.get("password_hash", ""))):
             return None
-        return self.sanitize_user(user)
+        if user.get("account_id"):
+            return self._session_user(user)
+        with locked_env_target(self.settings.users_file) as target:
+            payload = self._read_users(target)
+            current = self._find_user(payload["users"], user["username"].strip().lower())
+            if (not current or current.get("disabled")
+                    or current.get("password_hash") != user.get("password_hash")):
+                return None
+            if not current.get("account_id"):
+                current.update(account_id=str(uuid4()), session_version=1, allow_legacy_sessions=True)
+                _atomic_write_json(target, payload, durable=True)
+            return self._session_user(current)
+
+    @classmethod
+    def _session_user(cls, user):
+        return {**cls.sanitize_user(user), "session_version": user["session_version"]}
+
+    def revoke_session(self, auth_context):
+        with locked_env_target(self.settings.users_file) as target:
+            payload = self._read_users(target, missing_ok=False)
+            user = self._find_user(payload["users"], _normalize_username(auth_context["username"]))
+            if user is None or not _matches_session_user(user, auth_context):
+                return
+            now = int(time.time())
+            revoked = {sid: expiry for sid, expiry in user.get("revoked_sessions", {}).items() if expiry >= now}
+            revoked[auth_context["sid"]] = auth_context["revocation_expires_at"]
+            user["revoked_sessions"] = revoked
+            _atomic_write_json(target, payload, durable=True)
 
     @staticmethod
     def sanitize_user(user: dict[str, Any]) -> dict[str, Any]:
         return {
+            "account_id": user.get("account_id"),
             "username": str(user.get("username", "")),
             "role": str(user.get("role", "operator")),
             "disabled": bool(user.get("disabled", False)),
@@ -865,20 +953,35 @@ class AuthService:
             "csrf": csrf,
             "iat": int(time.time()),
         }
+        if user.get("account_id"):
+            payload.update(account_id=user["account_id"], session_version=user["session_version"])
         session_token = self._get_session_serializer().dumps(payload)
         csrf_token = self._get_csrf_serializer().dumps({"sid": payload["sid"], "csrf": csrf})
         return session_token, csrf_token
 
-    def verify_session(self, session_token: str | None) -> dict[str, Any] | None:
+    def verify_session(self, session_token: str | None, *, require_storage=False) -> dict[str, Any] | None:
         if not session_token:
             return None
         try:
-            payload = self._get_session_serializer().loads(session_token, max_age=self.settings.session_ttl_seconds)
+            payload, signed_at = self._get_session_serializer().loads(
+                session_token, max_age=self.settings.session_ttl_seconds, return_timestamp=True,
+            )
         except (BadSignature, SignatureExpired):
             return None
+        if not isinstance(payload, dict):
+            return None
         username = payload.get("sub")
-        user = self.store.find_user(str(username or ""))
-        if not user or user.get("disabled"):
+        if not isinstance(username, str):
+            return None
+        try:
+            user = self.store.find_user(username, require_storage=require_storage)
+        except ValueError:
+            return None
+        if not user or user.get("disabled") or not _matches_session_user(user, payload):
+            return None
+        sid = payload.get("sid")
+        revoked = user.get("revoked_sessions", {})
+        if not isinstance(sid, str) or not _BROWSER_SESSION_ID.fullmatch(sid) or sid in revoked:
             return None
         sanitized = self.store.sanitize_user(user)
         return {
@@ -886,12 +989,15 @@ class AuthService:
             "username": sanitized["username"],
             "role": sanitized["role"],
             "csrf": payload.get("csrf"),
-            "sid": payload.get("sid"),
+            "sid": sid,
+            "account_id": payload.get("account_id"),
+            "session_version": payload.get("session_version"),
+            "revocation_expires_at": int(signed_at.timestamp()) + MAX_SESSION_TTL_HOURS * 3600,
             "user": sanitized,
         }
 
-    def verify_csrf(self, auth_context: dict[str, Any], csrf_header: str | None) -> bool:
-        if not self.settings.csrf_enabled:
+    def verify_csrf(self, auth_context: dict[str, Any], csrf_header: str | None, *, required=False) -> bool:
+        if not self.settings.csrf_enabled and not required:
             return True
         if auth_context.get("kind") != "session":
             return True

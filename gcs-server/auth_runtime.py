@@ -271,14 +271,14 @@ _WEBSOCKET_READ_ROUTES = {
 }
 
 
-def _websocket_origin_allowed(websocket: WebSocket) -> bool:
-    """Cookie sockets trust the target host, not the permissive demo CORS default.
+def browser_auth_origin_allowed(connection: Request | WebSocket) -> bool:
+    """Validate browser origins against the target host and explicit CORS policy.
 
     Native clients omit Origin. Browser origins must be the same host (including
     the documented dashboard/API ports), or explicitly allowed by the existing
     deployment CORS override. No additional security-mode switch is introduced.
     """
-    origin = websocket.headers.get("origin")
+    origin = connection.headers.get("origin")
     if origin is None:
         return True
     try:
@@ -287,8 +287,8 @@ def _websocket_origin_allowed(websocket: WebSocket) -> bool:
             return False
         if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
             return False
-        target = websocket.url
-        expected_scheme = "https" if target.scheme == "wss" else "http"
+        target = connection.url
+        expected_scheme = "https" if target.scheme in {"wss", "https"} else "http"
         loopbacks = {"localhost", "127.0.0.1", "::1"}
         same_host = parsed.hostname == target.hostname or (
             parsed.hostname in loopbacks and target.hostname in loopbacks
@@ -324,7 +324,7 @@ async def authorize_websocket(
         # API auth still requires a valid bearer/session below.
         return {"kind": "machine", "role": "viewer", "username": "node-config-watch"}
 
-    if not _websocket_origin_allowed(websocket):
+    if not browser_auth_origin_allowed(websocket):
         await _deny_websocket(websocket, "origin_not_allowed")
         return None
 

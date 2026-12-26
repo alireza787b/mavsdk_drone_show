@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from auth_runtime import browser_auth_origin_allowed
 from src.security.auth import (
     AUTH_DOCS_URL,
     CSRF_COOKIE_NAME,
@@ -79,6 +80,13 @@ def _csrf_cookie_options(service) -> dict[str, Any]:
     }
 
 
+def _set_browser_session(service, response, user):
+    session_token, csrf_token = service.create_session(user)
+    response.set_cookie(SESSION_COOKIE_NAME, session_token, **_cookie_options(service))
+    response.set_cookie(CSRF_COOKIE_NAME, csrf_token, **_csrf_cookie_options(service))
+    return csrf_token
+
+
 def _status_payload(request: Request) -> dict[str, Any]:
     service = build_auth_service()
     auth_context = _current_auth(request)
@@ -134,19 +142,29 @@ def create_auth_router(deps: Any) -> APIRouter:
         if user is None:
             raise HTTPException(status_code=401, detail="Invalid username or password")
 
-        session_token, csrf_token = service.create_session(user)
-        response.set_cookie(SESSION_COOKIE_NAME, session_token, **_cookie_options(service))
-        response.set_cookie(CSRF_COOKIE_NAME, csrf_token, **_csrf_cookie_options(service))
+        csrf_token = _set_browser_session(service, response, user)
         return {
             "authenticated": True,
-            "user": user,
+            "user": service.store.sanitize_user(user),
             "role": user["role"],
             "csrf_token": csrf_token,
             "docs_url": AUTH_DOCS_URL,
         }
 
     @router.post("/api/v1/auth/logout")
-    async def logout(response: Response):
+    async def logout(request: Request, response: Response):
+        service = build_auth_service()
+        if service.settings.any_auth_enabled:
+            if not browser_auth_origin_allowed(request):
+                raise HTTPException(403, "Browser origin is not allowed")
+            try:
+                session = service.verify_session(request.cookies.get(SESSION_COOKIE_NAME), require_storage=True)
+                if session:
+                    if not service.verify_csrf(session, request.headers.get("X-MDS-CSRF-Token"), required=True):
+                        raise HTTPException(403, "A valid X-MDS-CSRF-Token header is required")
+                    service.store.revoke_session(session)
+            except (OSError, ValueError):
+                raise HTTPException(503, "Sign-out could not be saved. Try again.") from None
         response.delete_cookie(SESSION_COOKIE_NAME, path="/")
         response.delete_cookie(CSRF_COOKIE_NAME, path="/")
         return {"authenticated": False, "message": "Logged out"}
@@ -162,7 +180,7 @@ def create_auth_router(deps: Any) -> APIRouter:
         }
 
     @router.patch("/api/v1/auth/me/password")
-    async def change_own_password(payload: PasswordChangeRequest, request: Request):
+    async def change_own_password(payload: PasswordChangeRequest, request: Request, response: Response):
         auth_context = _current_auth(request)
         username = str(auth_context.get("username") or "")
         if auth_context.get("kind") != "session" or not username:
@@ -170,10 +188,17 @@ def create_auth_router(deps: Any) -> APIRouter:
         if payload.current_password == payload.new_password:
             raise HTTPException(status_code=400, detail="New password must be different")
         service = build_auth_service()
-        if service.store.authenticate_user(username, payload.current_password) is None:
+        verified = service.store.authenticate_user(username, payload.current_password)
+        if verified is None:
             raise HTTPException(status_code=401, detail="Current password is incorrect")
-        user = service.store.set_password(username, payload.new_password)
-        return {"user": user, "message": "Password updated"}
+        try:
+            user = service.store.set_password(
+                username, payload.new_password, expected=(verified["account_id"], verified["session_version"]),
+            )
+        except (KeyError, ValueError):
+            raise HTTPException(status_code=409, detail="Account changed. Sign in again.") from None
+        _set_browser_session(service, response, user)
+        return {"user": service.store.sanitize_user(user), "message": "Password updated"}
 
     @router.get("/api/v1/auth/users")
     async def list_users(request: Request):
@@ -192,7 +217,7 @@ def create_auth_router(deps: Any) -> APIRouter:
             disabled=payload.disabled,
             force_password_change=payload.force_password_change,
         )
-        return {"user": user, "message": "User saved"}
+        return {"user": service.store.sanitize_user(user), "message": "User saved"}
 
     @router.patch("/api/v1/auth/users/{username}")
     async def update_user(username: str, payload: UserUpdateRequest, request: Request):
@@ -213,7 +238,7 @@ def create_auth_router(deps: Any) -> APIRouter:
                 )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="User not found") from exc
-        return {"user": user, "message": "User updated"}
+        return {"user": service.store.sanitize_user(user), "message": "User updated"}
 
     @router.get("/api/v1/auth/tokens")
     async def list_tokens(request: Request):
