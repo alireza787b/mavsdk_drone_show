@@ -3075,6 +3075,7 @@ def test_reconcile_mavlink_runtime_uses_repo_ref_when_managed():
         cp "{RECONCILE_MAVLINK_SCRIPT}" "$repo_dir/tools/reconcile_mavlink_runtime.sh"
         mkdir -p "$repo_dir/tools/mds_init_lib"
         cp "{REPO_ROOT / 'tools/mds_init_lib/manager_dashboard.sh'}" "$repo_dir/tools/mds_init_lib/"
+        cp "{REPO_ROOT / 'tools/mds_init_lib/companion_install_guard.py'}" "$repo_dir/tools/mds_init_lib/"
         # These fixtures mock the installer and systemd. The VM covers the live HTTP readback.
         printf '%s\n' 'print("v9.9.9")' > "$repo_dir/tools/manager_dashboard_version.py"
         cp "{REPO_ROOT / 'tools' / 'load_deployment_profile.sh'}" "$repo_dir/tools/load_deployment_profile.sh"
@@ -3155,6 +3156,7 @@ def test_reconcile_mavlink_runtime_updates_existing_runtime_with_safe_directory(
         cp "{RECONCILE_MAVLINK_SCRIPT}" "$repo_dir/tools/reconcile_mavlink_runtime.sh"
         mkdir -p "$repo_dir/tools/mds_init_lib"
         cp "{REPO_ROOT / 'tools/mds_init_lib/manager_dashboard.sh'}" "$repo_dir/tools/mds_init_lib/"
+        cp "{REPO_ROOT / 'tools/mds_init_lib/companion_install_guard.py'}" "$repo_dir/tools/mds_init_lib/"
         # These fixtures mock the installer and systemd. The VM covers the live HTTP readback.
         printf '%s\n' 'print("v9.9.9")' > "$repo_dir/tools/manager_dashboard_version.py"
         cp "{REPO_ROOT / 'tools' / 'load_deployment_profile.sh'}" "$repo_dir/tools/load_deployment_profile.sh"
@@ -3214,6 +3216,7 @@ def test_reconcile_mavlink_runtime_warns_but_succeeds_without_router_config():
         cp "{RECONCILE_MAVLINK_SCRIPT}" "$repo_dir/tools/reconcile_mavlink_runtime.sh"
         mkdir -p "$repo_dir/tools/mds_init_lib"
         cp "{REPO_ROOT / 'tools/mds_init_lib/manager_dashboard.sh'}" "$repo_dir/tools/mds_init_lib/"
+        cp "{REPO_ROOT / 'tools/mds_init_lib/companion_install_guard.py'}" "$repo_dir/tools/mds_init_lib/"
         # These fixtures mock the installer and systemd. The VM covers the live HTTP readback.
         printf '%s\n' 'print("v9.9.9")' > "$repo_dir/tools/manager_dashboard_version.py"
         cp "{REPO_ROOT / 'tools' / 'load_deployment_profile.sh'}" "$repo_dir/tools/load_deployment_profile.sh"
