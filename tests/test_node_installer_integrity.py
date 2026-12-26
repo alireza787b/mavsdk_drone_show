@@ -322,15 +322,21 @@ install_missing_packages curl
     assert 'Failed to update package lists' in result.stderr
 
 
-def test_banner_uses_existing_owner_aware_checkout_query():
+def test_banner_uses_existing_owner_aware_checkout_query(tmp_path, monkeypatch):
     # Git's test knob reproduces root reading a runtime-user-owned checkout
     # without changing fixture ownership or any Git configuration.
+    # Hosted checkout marks its directory globally safe. Keep that real runner
+    # condition outside the isolated child used to exercise the ownership error.
+    global_config = tmp_path / 'gitconfig'
+    global_config.write_text(f'[safe]\n\tdirectory = {ROOT}\n')
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(global_config))
     branch = subprocess.check_output(['git', 'branch', '--show-current'], cwd=ROOT, text=True).strip()
     commit = subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT, text=True).strip()
     result = shell(f'''MDS_INSTALL_DIR='{ROOT}'
 source '{LIB}/common.sh'
 source '{LIB}/identity.sh'
 export GIT_TEST_ASSUME_DIFFERENT_OWNER=true
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 if git -C '{ROOT}' rev-parse --short HEAD 2>/dev/null; then exit 99; fi
 print_banner unknown unknown
 ''')
