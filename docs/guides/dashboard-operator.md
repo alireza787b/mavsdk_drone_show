@@ -139,17 +139,25 @@ return to the aircraft.
 
 ![Overview with a simulated H1 feed above the command bar. The arrow beside Close camera opens PixEagle.](../assets/operator-overview/pixeagle-camera-preview.png)
 
-If direct video cannot start, allow a few seconds for the station to relay
-the same camera feed. If the picture stops or you leave the tab, the player
-clears the image. Select **Retry** when you return. If the camera icon is
-missing or access needs renewal, ask an administrator to
+If direct video cannot start or stops, the player automatically switches to
+the station relay when it can verify the same camera. The picture clears
+while the player waits for a fresh frame. If **Retry** appears, select it
+to reconnect. If the camera icon is missing or access needs renewal, ask
+an administrator to
 [check the pairing in Fleet Ops](fleet-ops.md#connect-a-pixeagle-camera).
 
-For the full dashboard, select **Open PixEagle** beside the close button.
-The station checks the paired camera and opens its dashboard in a new tab.
-Use your [PixEagle sign-in](../assets/operator-overview/pixeagle-sign-in.png)
-if prompted. Reopening the dashboard uses your existing PixEagle session.
-On shared computers, sign out of both dashboards when you finish.
+Select **Open PixEagle** beside the close button to open the paired dashboard
+in a new tab. With station sign-in approved, the tab opens as a viewer using
+your MDS account. If PixEagle already has another signed-in account, open its
+dashboard to keep that session or sign out before trying again from MDS.
+
+![PixEagle shows the moving simulated H1 feed and the MDS Viewer account indicator.](../assets/operator-overview/pixeagle-station-viewer.png)
+
+If the station sign-in is unavailable, choose **Sign in to PixEagle** and use
+your [existing PixEagle account](../assets/operator-overview/pixeagle-sign-in.png).
+Signing out of MDS closes its previews and ends the corresponding PixEagle
+viewer session. Use PixEagle’s own sign-out to close an independent PixEagle
+login.
 
 ## Select command targets
 

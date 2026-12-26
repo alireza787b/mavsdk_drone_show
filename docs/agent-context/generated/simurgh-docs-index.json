@@ -3010,7 +3010,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "d873a797664e6973de3c0d36e7622e0e3931c088c57a715c5c9b683421ab1af9",
+      "content_hash": "a8431caea1881396e121e31c62cfb437fd5863eaee765fb8f877f72547b81a0f",
       "heading": "Connect a PixEagle camera",
       "id": "mds.fleet_ops:010-01-connect-a-pixeagle-camera",
       "links": [],
@@ -3023,7 +3023,7 @@
         "fleet",
         "operations"
       ],
-      "text": "### Connect a PixEagle camera\n\nUse the camera-only PixEagle installation on the enrolled Linux companion.\nGive the station and PixEagle separate HTTPS hostnames trusted by the browser.\nServe the station dashboard and API from the same origin. On PixEagle, use the production remote\nbrowser-session profile. The companion needs its own enrolled MDS machine\ncredential.\n\n1. Sign in to MDS as an administrator. In **Fleet Ops**, inspect the equipped\n aircraft and choose **Camera → Connect**.\n2. Choose **Open PixEagle**. Sign in to PixEagle if needed, compare the code\n and aircraft in both tabs, then choose **Allow camera**.\n3. Return to MDS and wait for **Connected**. Sign out of the PixEagle\n administrator account when you finish. In [Overview](dashboard-operator.md#watch-a-camera),\n select the aircraft's camera icon to check the picture.\n\n![MDS Fleet Ops waiting for PixEagle approval of simulated aircraft H1](../assets/fleet-ops/pixeagle-camera-approval.png)\n\nThe project ZIP carries the camera request and any HTTPS port override.\nThe station creates and maintains its read-only credential after approval.\nWhen moving a project to another station, approve that station on PixEagle.\n\nUse **Reconnect** when the saved approval needs a fresh credential. If PixEagle\nneeds a new approval, **Reconnect** requests a fresh code. Compare the code on\nboth dashboards and approve it on PixEagle. Use **Disconnect** to end station\naccess. If the companion is offline, MDS blocks access immediately and sends the\nremoval when it can reach the same companion.",
+      "text": "### Connect a PixEagle camera\n\nUse the camera-only PixEagle installation on the enrolled Linux companion.\nGive the station and PixEagle separate HTTPS hostnames trusted by the browser.\nServe the station dashboard and API from the same origin. On PixEagle, use the production remote\nbrowser-session profile. The companion needs its own enrolled MDS machine\ncredential.\n\n1. Sign in to MDS as an administrator. In **Fleet Ops**, inspect the equipped\n aircraft and choose **Camera → Connect**.\n2. Choose **Open PixEagle**. Sign in to PixEagle if needed, compare the code\n and aircraft in both tabs, then choose **Allow camera**. When the request\n includes station sign-in, this also approves a viewer session for signed-in\n MDS users.\n3. Return to MDS and wait for **Connected**. Sign out of the PixEagle\n administrator account when you finish. In [Overview](dashboard-operator.md#watch-a-camera),\n select the aircraft's camera icon to check the picture.\n\n![MDS Fleet Ops waiting for PixEagle approval of simulated aircraft H1](../assets/fleet-ops/pixeagle-camera-approval.png)\n\nThe project ZIP carries the camera request and any HTTPS port override.\nThe station creates and maintains its read-only credential after approval.\nWhen moving a project to another station, approve that station on PixEagle.\n\nUse **Reconnect** when the saved approval needs a fresh credential. If PixEagle\nneeds a new approval, **Reconnect** requests a fresh code. Compare the code on\nboth dashboards and approve it on PixEagle. Use **Disconnect** to end station\naccess. If the companion is offline, MDS blocks access immediately and sends the\nremoval when it can reach the same companion.\n\nBefore replacing a companion and reusing its hardware ID, disconnect its camera\nwhile the original device is reachable. Wait for the confirmation before\nenrolling the replacement. A pending removal stays linked to the original\ncompanion until that device acknowledges it.",
       "title": "Fleet Ops guide"
     },
     {
@@ -5828,7 +5828,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "5cf29fcc134ff40c9b4daacf64dc70c467c62bf5d03369898df331670674dc54",
+      "content_hash": "75de8a6d1eef1bca9920805937437a149aa16b7ab1d5f13f290f2ce20bed595f",
       "heading": "Watch a camera",
       "id": "mds.dashboard_operator:003-01-watch-a-camera",
       "links": [],
@@ -5842,7 +5842,7 @@
         "operations",
         "selection"
       ],
-      "text": "## Watch a camera\n\nOn Board, List or in the aircraft inspector, select the camera icon. Check the\naircraft ID and mode in the preview header. The preview uses your MDS sign-in\nand leaves **To** unchanged. Select **Close camera** or press **Escape** to\nreturn to the aircraft.\n\n![Overview with a simulated H1 feed above the command bar. The arrow beside Close camera opens PixEagle.](../assets/operator-overview/pixeagle-camera-preview.png)\n\nIf direct video cannot start, allow a few seconds for the station to relay\nthe same camera feed. If the picture stops or you leave the tab, the player\nclears the image. Select **Retry** when you return. If the camera icon is\nmissing or access needs renewal, ask an administrator to\n[check the pairing in Fleet Ops](fleet-ops.md#connect-a-pixeagle-camera).\n\nFor the full dashboard, select **Open PixEagle** beside the close button.\nThe station checks the paired camera and opens its dashboard in a new tab.\nUse your [PixEagle sign-in](../assets/operator-overview/pixeagle-sign-in.png)\nif prompted. Reopening the dashboard uses your existing PixEagle session.\nOn shared computers, sign out of both dashboards when you finish.",
+      "text": "## Watch a camera\n\nOn Board, List or in the aircraft inspector, select the camera icon. Check the\naircraft ID and mode in the preview header. The preview uses your MDS sign-in\nand leaves **To** unchanged. Select **Close camera** or press **Escape** to\nreturn to the aircraft.\n\n![Overview with a simulated H1 feed above the command bar. The arrow beside Close camera opens PixEagle.](../assets/operator-overview/pixeagle-camera-preview.png)\n\nIf direct video cannot start or stops, the player automatically switches to\nthe station relay when it can verify the same camera. The picture clears\nwhile the player waits for a fresh frame. If **Retry** appears, select it\nto reconnect. If the camera icon is missing or access needs renewal, ask\nan administrator to\n[check the pairing in Fleet Ops](fleet-ops.md#connect-a-pixeagle-camera).\n\nSelect **Open PixEagle** beside the close button to open the paired dashboard\nin a new tab. With station sign-in approved, the tab opens as a viewer using\nyour MDS account. If PixEagle already has another signed-in account, open its\ndashboard to keep that session or sign out before trying again from MDS.\n\n![PixEagle shows the moving simulated H1 feed and the MDS Viewer account indicator.](../assets/operator-overview/pixeagle-station-viewer.png)\n\nIf the station sign-in is unavailable, choose **Sign in to PixEagle** and use\nyour [existing PixEagle account](../assets/operator-overview/pixeagle-sign-in.png).\nSigning out of MDS closes its previews and ends the corresponding PixEagle\nviewer session. Use PixEagle’s own sign-out to close an independent PixEagle\nlogin.",
       "title": "Overview operator guide"
     },
     {
@@ -20205,7 +20205,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "chunk_count": 18,
-      "content_hash": "b9dafaaabcd20b441e2e1d8dd93b652b1d77a61508c9df6d4e1796bd404fad6d",
+      "content_hash": "31b567891f9dbee071c7d88acec8ea5c8937603f7110d3ba4023a4b3f70e594a",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -20302,7 +20302,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "chunk_count": 17,
-      "content_hash": "137d958a7ac8bf14a3840a2c9b68c1eff105a938a7156846d66312a404b90f8f",
+      "content_hash": "d788e5f837e89b54fc1d5c58f6d48b65399c5f944c69fdab4718552cbe6082ae",
       "id": "mds.dashboard_operator",
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
