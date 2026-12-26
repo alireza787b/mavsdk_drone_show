@@ -546,8 +546,7 @@ export default function SwarmOperations() {
           recoveryRevision={intentEpoch.current} disabled={!canCommand} primary={airborneContext}
           toolbarTarget={advanced ? secondaryToolbar : null}
           onReviewChange={setReturnReviewOpen} onActiveReturnChange={setReturnObservation}
-          commandLifecycleCallbacks={commandLifecycleCallbacks}
-          onBeforeNativeReturn={() => {
+          onBeforeManagedReturn={() => {
             intentEpoch.current += 1;
             busyOwner.current = null;
             setBusyLabel('');

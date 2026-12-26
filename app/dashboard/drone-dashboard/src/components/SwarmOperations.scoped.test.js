@@ -125,15 +125,15 @@ test('empty To stays explicit for Return too; Hold all keeps its named full-clus
   expect(submitCommandWithLifecycleFeedback.mock.calls[0][0].target_drone_ids).toEqual(['1','2','3']);
 });
 
-test('single-aircraft Swarm Return offers native recovery and leaves ordinary recovery available', async () => {
+test('a selected follower cannot silently add its leader and ordinary recovery remains available', async () => {
   postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'Select the complete formation.' } } });
   await mount();
   choose(['2']);
   fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
   fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Use PX4 Return for this selection.');
-  expect(postGcsResource).not.toHaveBeenCalled();
-  expect(screen.getByRole('checkbox', { name: 'Return without formation' })).toBeVisible();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Select the complete formation.');
+  expect(postGcsResource).toHaveBeenCalledWith('/api/v1/swarm/runtime/swarm-return/preview',
+    { target_drone_ids: ['2'] }, expect.anything());
   expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toBeDisabled();
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close', exact: true }));
   expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toBeEnabled();
@@ -318,15 +318,13 @@ test('Rejoin native checks never bypass its command ownership check', async () =
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
-test('failed formation Return permits explicitly confirmed native RTL only to the same two selected aircraft', async () => {
-  postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'H3 position stale.' } } });
+test('a failed managed route remains explicit without silently substituting native RTL', async () => {
+  postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'Leader home unavailable.' } } });
   await mount(); choose(['1', '2']);
   fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
   fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('H3 position stale.');
-  expect(screen.getByRole('button', { name: 'Return 2' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Return without formation' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Return 2' }));
-  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
-  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({ mission_type: 104, target_drone_ids: ['1', '2'] });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Leader home unavailable.');
+  expect(screen.getByRole('button', { name: 'Start Swarm Return' })).toBeDisabled();
+  expect(screen.queryByRole('checkbox', { name: 'Return without formation' })).not.toBeInTheDocument();
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });

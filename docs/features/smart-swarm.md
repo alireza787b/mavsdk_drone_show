@@ -302,72 +302,57 @@ a newer GCS plan.
 
 ### Swarm Return
 
-On **Smart Swarm → Operate**, select the complete formation in **To** and open
-**Swarm Return**. Review the aircraft and their **Original launch spots**. MDS
-checks the selected formation and launch records. If the formation is moving,
-MDS checks the route once the aircraft have stopped in Hold. For the
-initial evaluation, use one level leader-relative formation of two to four
-aircraft with direct followers and verified, separate launch spots. The review
-shows missing launch records and known layout conflicts. Hold all and native
-recovery actions remain available.
+Use **Smart Swarm → Operate → Swarm Return** to bring an active formation back
+to the leader’s launch point. Use **independent aircraft only**. Native descent
+and touchdown are independent after Land. Clear the full width of the
+formation along the route and around the landing area. MDS commands no climb
+for obstacles and assigns no individual landing pads.
 
-An incomplete receipt from an earlier flight stays in command history. Fresh
-native ownership identifies the current flight for Return; the old receipt
-does not become another active controller. Aircraft whose ownership is still
-unknown remain in scope. A pending newer command, pilot takeover or an ended
-session cannot be overridden by a cached active flag. Brief callback gaps can
-use the engaged Start's unchanged configuration and fresh native flight data.
-After a leader jog completes, Return waits within the normal observation deadline
-for a heartbeat following that completion, rather than interpreting the cached
-Offboard mode as a new control conflict.
-Rejection logs include the command identity, report phase and configuration
-revisions so the cause can be distinguished from delayed telemetry.
+1. Check **To**. Select the leader and one to three followers from one saved
+   cluster. Include every aircraft still following. A follower left out can
+   keep following the leader but will receive no Land command.
+2. Review **Leader home → Land in formation**. **Leader home** means the launch
+   position recorded for this flight. Changing PX4 home or adding rally points
+   does not move it. If **Review advisories** appears, check the named aircraft
+   and landing space before choosing **Continue with advisories**.
+3. Choose **Start Swarm Return**. Watch **Going home → Landing → Landed**.
+   Open **Aircraft details** to check each outcome. The landed count requires
+   ground and disarm reports from PX4.
 
-The formation first confirms Hold and ends live following. For an owned
-Smart Swarm controller, the planned first Hold requests cooperative release
-through the existing supervised process channel. Scheduler checks yield while
-waiting, so a newer recovery command can take precedence. A missing release
-report remains unconfirmed; only observed Hold and settled positions permit
-movement. Direct recovery and emergency stop retain their shorter deadlines.
-The aircraft move together in the reviewed formation, with measured position
-and settling checks.
-Aircraft that need to move to their own launch spots transfer one at a time.
-MDS tries a direct approach first. When a rotated formation would take a
-follower too close to a waiting aircraft, MDS can use short straight legs
-around the leader’s launch spot in either direction. Each leg ends in Hold.
-Keep the entire approach area clear, including the space around the leader.
-Return requires current observations only from the selected aircraft. Fresh
-positions from other aircraft may reserve space in the route, but old command
-history and stale/offline bystanders do not add readiness requirements or targets.
-A lost bystander observation retains its already reviewed reserved space. MDS cannot
-detect trees, terrain or other obstacles. A blocked route or a move that would
-exceed the available time stops the approach. Once each aircraft is settled
-above its own spot, PX4 Land descends at that spot.
-The progress strip shows **Returning → Approaching → Landing** and counts
-verified ground and disarm reports at the original spots. Returning shows the
-current issued leg and total from the operation receipt, not an estimated
-percentage or time remaining.
+**Going home** uses one horizontal Precision Move for the leader at its current
+altitude and heading. A leader already within the arrival radius skips the move.
+Followers keep their active Smart Swarm sessions and continue tracking their
+assigned offsets. There is no initial group Hold.
 
-The advanced GCS setting **Maximum Swarm Return duration (s)** defaults to
-600 seconds, from the first Hold through landing and disarm confirmation.
-MDS budgets time for each move, its setup and settling, and the final descent.
-Several short moves can take longer than a single move over the same distance.
-Check remaining flight time and leave room for recovery. The deadline does
-not measure battery endurance or change individual aircraft timeouts.
+**Landing** starts once fresh leader observations confirm arrival and settling.
+MDS requests [PX4 Land](https://docs.px4.io/main/en/flight_modes_mc/land) for
+exactly **To**. Each aircraft descends where it is. A lagging follower can land
+short of its intended offset. The leader’s arrival does not prove that every
+follower is in position. Check actual spacing before starting.
 
-During a brief gap in station telemetry, MDS waits for fresh positions before
-advancing. Issued commands continue. The wait ends at the existing hard-stale
-limit (five seconds by default) or an earlier command or return deadline.
-A confirmed pilot takeover or newer command takes priority immediately.
+#### Control and recovery
 
-If a return step fails, MDS makes one bounded PX4 Return request for each
-eligible aircraft whose control it can verify. PX4 can choose home, rally or
-mission landing. Pilot, failsafe and newer flight commands keep control.
-Aircraft already landing or landed are excluded. **PX4 Return** counts verified
-native returns. Open **Aircraft details** to see unconfirmed, rejected and
-skipped aircraft. **Cancel remaining** stops the sequence without triggering
-fallback. Issued commands continue. After a lost response, **Check return
-receipt** looks up the saved request.
+- The leader needs a current flight record, a known launch point and active
+  Smart Swarm control. The move must fit the Precision Move limits and return
+  time budget. **Maximum Swarm Return duration (s)** defaults to 600 seconds
+  through landing confirmation.
+- Missing follower positions and close spacing are advisories. Offline aircraft
+  outside **To** need no reconnection. Neither old command history nor a new
+  connection adds recipients.
+- Brief gaps in required leader data allow a bounded wait. Before landing, MDS
+  also waits briefly for missing follower control identity. Each aircraft checks
+  the expected command, flight mode and expiry locally. Pilot takeover, a
+  failsafe or a newer command takes precedence.
+- If an active step fails, MDS makes one bounded native **PX4 Return** attempt
+  for aircraft still under verified control and eligible to return. Check
+  **Aircraft details** for confirmed, unconfirmed, rejected and skipped results.
+  [PX4 Return](https://docs.px4.io/main/en/flight_modes_mc/return) can use home,
+  a rally point or a mission landing. Paths may cross.
+- **Aircraft details → Cancel remaining** stops future steps without requesting
+  fallback. Commands already issued continue. **Check return receipt** looks
+  up a lost response without sending a second request.
+- For one aircraft or an independent return, use **Other actions → Immediate RTL**.
+  Check **To** before confirming. For a staggered return, use **Sequential RTL**.
 
 ### Sequential RTL
 
@@ -520,7 +505,7 @@ Use **Smart Swarm → Operate** for live Smart Swarm control:
 
 - **Start Swarm** for the reviewed saved cluster
 - **Hold all** for the displayed cluster
-- **Swarm Return** for the complete selected formation and its original launch spots
+- **Swarm Return** to bring the leader to launch and land **To** in formation
 - **Other actions → Sequential RTL** for staggered native returns to **To**
 - **Other actions → Stop following / Land here / Immediate RTL** for explicit recovery
 
@@ -547,8 +532,7 @@ This keeps swarm intent explicit instead of overloading the generic command send
 
 ### Sequential Return
 
-On **Smart Swarm → Operate**, check **To** and choose **Sequential RTL** for
-those aircraft.
+On **Smart Swarm → Operate**, check **To** and choose **Other actions → Sequential RTL**.
 Review the **Return interval** (default **10 seconds**, range 1–300 seconds).
 The confirmation lists the exact aircraft order and relative dispatch times.
 MDS ends following and confirms Hold on all selected aircraft, then dispatches
@@ -597,10 +581,8 @@ Mixed-mission leader rule:
   new show mission starts; follower drones keep their current Smart Swarm
   mission and continue tracking the leader as long as usable leader telemetry is
   still published
-- prefer `Stop Swarm (Hold)`, `Land Swarm`, or `RTL Swarm` when you want to
-  recover a live formation; normal cancellation also performs a bounded
-  Offboard-to-HOLD handoff before its controller exits, but the dedicated
-  recovery controls communicate the operator's intent more clearly
+- use **Hold all** to stop the whole formation. For selected aircraft, use
+  **Other actions → Stop following**, **Land here** or **Immediate RTL**
 - if the leader changes, update the saved/runtime follow chain deliberately in
   Swarm Design instead of relying on implicit mission side effects
 
@@ -1221,27 +1203,6 @@ paused leader resumes telemetry after unpause.
   parent-first activation and durable recovery evidence; the current role-change
   path is not a validated continuous moving handover
 - UI playback and incident review tied to unified logging
-
-
-### Return a selected subset
-
-Return uses the aircraft explicitly selected in **To**. Unselected offline or
-stale aircraft do not need to reconnect before those aircraft can return. Their
-old command history does not add recipients. Available nearby positions may
-inform the planned route; loss of that observation retains its reserved space.
-
-If formation Return cannot proceed, select **Return without formation**, review
-the same aircraft and confirm. This sends native PX4 RTL through the normal
-command tracker. PX4 chooses home or a rally destination according to its
-settings; formation spacing and individual-launch-spot routing are not used.
-The same option works for one aircraft. A missing receipt is checked against
-the original request rather than resending a new command.
-
-Across command reviews, MDS advisories inform the operator and do not replace
-the operator's decision. Required mission inputs and PX4 responses remain
-explicit: an override cannot manufacture missing show data, a route or an
-aircraft acknowledgement. Native Hold, Land and Return use the reviewed targets
-and remain independent of cached mission-readiness summaries.
 
 [PX4 Return behavior](https://docs.px4.io/main/en/flight_modes_mc/return) ·
 [MAVLink command acknowledgements](https://mavlink.io/en/services/command.html)

@@ -1,5 +1,5 @@
 /* Served real dashboard, synthetic aircraft. Every API/WS is intercepted;
- * native Return writes are inspected, never sent to any GCS/aircraft. */
+ * managed Return writes are inspected, never sent to any GCS/aircraft. */
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert/strict');
@@ -13,20 +13,29 @@ async function main() {
     args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const results = [];
   try {
-    for (const width of [1440, 390]) for (const scenario of ['stale', 'single', 'valid', 'uncertain']) {
+    for (const width of [1440, 390]) for (const scenario of ['advisory', 'single', 'valid', 'uncertain']) {
       const context = await browser.newContext({ viewport: { width, height: 960 }, hasTouch: width < 500 });
       const page = await context.newPage();
       const writes = [], errors = [], lookups = [];
       const selected = scenario === 'single' ? ['1'] : ['1', '2'];
-      const assignments = ['1', '2', '3'].map(hw_id => ({ hw_id, follow: hw_id === '1' ? '0' : '1',
+      const assignments = ['1', '2', '3', '4'].map(hw_id => ({ hw_id, follow: hw_id === '1' ? '0' : '1',
         frame: 'body', offset_x: hw_id === '1' ? 0 : -5, offset_y: hw_id === '3' ? 5 : -5, offset_z: 0 }));
-      const members = assignments.map(row => ({ ...row, callsign: `AIRCRAFT-${row.hw_id}`, available: true,
-        armed: true, landed_state: 2, flight_mode: 393216, readiness_status: 'ready' }));
+      const members = assignments.map(row => ({ ...row, callsign: `AIRCRAFT-${row.hw_id}`,
+        available: ['1', '2'].includes(row.hw_id),
+        ...(['1', '2', '3'].includes(row.hw_id) ? { armed: true, landed_state: 2, flight_mode: 393216 } : {}),
+        ...(row.hw_id === '3' ? { telemetry_stale: true } : {}),
+      }));
       let command;
       let allowLookup = false;
-      const receipt = () => ({ accepted_for_tracking: true, command_id: 'fixture-native-return',
-        idempotency_key: command?.idempotency_key, replayed: true, mission_type: 104, mission_name: 'RTL',
-        target_drones: selected, tracking_url: '/api/v1/commands/fixture-native-return', message: 'Fixture receipt', timestamp: Date.now() });
+      const plan = () => ({ plan_id: 'synthetic-plan', revision, cluster_id: '1', leader_hw_id: '1',
+        target_drone_ids: selected, destination: 'formation_at_leader_launch',
+        leader_destination: { latitude: 47, longitude: 8, source: 'launch_reference' },
+        phases: ['returning', 'landing'], omitted_follower_ids: ['3'],
+        advisories: scenario === 'advisory' || scenario === 'uncertain'
+          ? [{ code: 'follower_data', message: 'H2 telemetry delayed.', hw_ids: ['2'] }] : [] });
+      const receipt = () => ({ ...plan(), return_id: 'fixture-swarm-return', state: 'returning',
+        idempotency_key: command?.idempotency_key, aircraft_states: { '1': 'returning', '2': 'following' },
+        landed_hw_ids: [] });
       page.on('pageerror', error => errors.push(error.message));
       await page.routeWebSocket('**/*', socket => socket.close());
       await page.route('**/*', async route => {
@@ -38,14 +47,9 @@ async function main() {
         if (method === 'OPTIONS') return reply({});
         if (!['GET', 'HEAD'].includes(method)) {
           const body = request.postDataJSON(); writes.push({ path: url.pathname, body });
-          if (url.pathname === '/api/v1/swarm/runtime/swarm-return/preview') {
-            if (scenario !== 'valid') return reply({ detail: 'H3 position stale.' }, 409);
-            return reply({ plan_id: 'synthetic-plan', revision, cluster_id: '1', leader_hw_id: '1',
-              target_drone_ids: selected, destination: 'original_launch_spots', omitted_follower_ids: ['3'],
-              pads: selected.map((hw_id, index) => ({ hw_id, flight_id: `flight-${hw_id}`, latitude: 47 + index * .0001,
-                longitude: 8, altitude_msl_m: 400 })) });
-          }
-          if (body?.mission_type === 104 && url.pathname.includes('command')) {
+          if (url.pathname === '/api/v1/swarm/runtime/swarm-return/preview') return scenario === 'single'
+            ? reply({ detail: 'Select the leader and its returning followers in To' }, 409) : reply(plan());
+          if (url.pathname === '/api/v1/swarm/runtime/swarm-return') {
             command = body;
             if (scenario === 'uncertain') return route.abort('failed');
             return reply(receipt());
@@ -61,12 +65,13 @@ async function main() {
         if (url.pathname === '/api/v1/config/swarm') return reply({ version: 1, revision, assignments });
         if (url.pathname === '/api/v1/swarm/runtime/preview') return reply({ runtime_mode: 'SITL', revision,
           observed_at_ms: Date.now(), clusters: [{ cluster_id: '1', members }], runtime_nodes: {} });
-        if (url.pathname === '/api/v1/commands/lookup') {
-          lookups.push(url.searchParams.get('idempotency_key'));
+        if (url.pathname === '/api/v1/swarm/runtime/swarm-return') {
+          if (!command) return reply(null);
+          const key = url.searchParams.get('idempotency_key');
+          if (key) lookups.push(key);
           return allowLookup ? reply(receipt()) : reply({ detail: 'Receipt unavailable' }, 404);
         }
-        if (url.pathname === '/api/v1/commands/fixture-native-return') return reply({ command_id: 'fixture-native-return',
-          phase: 'terminal', outcome: 'completed', mission_type: 104, target_drones: selected });
+        if (url.pathname === '/api/v1/swarm/runtime/swarm-return/fixture-swarm-return') return reply(receipt());
         if (url.pathname.includes('/commands/active') || url.pathname.includes('/commands/recent')) return reply({ commands: [] });
         if (url.pathname.includes('/runtime-status')) return reply({ mode: 'sitl', configured_mode: 'sitl', restart_required: false });
         if (url.pathname.includes('/health')) return reply({ status: 'healthy' });
@@ -77,7 +82,7 @@ async function main() {
       await page.addInitScript(() => localStorage.setItem('drone-dashboard-theme', 'dark'));
       await page.goto(`${base}/swarm-design`);
       const chooser = page.getByRole('button', { name: 'Choose command aircraft', exact: true });
-      await page.waitForFunction(() => document.querySelector('[data-recipient-count]')?.dataset.recipientCount === '3');
+      await page.waitForFunction(() => document.querySelector('[data-recipient-count]')?.dataset.recipientCount === '4');
       await chooser.click();
       const picker = page.getByRole('dialog', { name: 'Command aircraft', exact: true });
       await picker.getByRole('button', { name: 'Clear command aircraft' }).click();
@@ -87,21 +92,40 @@ async function main() {
       if (await overflow.count()) await overflow.click();
       await page.getByRole('button', { name: 'Swarm Return', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'Swarm Return', exact: true });
-      if (scenario === 'stale' || scenario === 'uncertain') await dialog.getByText('H3 position stale.', { exact: true }).waitFor();
-      if (scenario === 'valid') {
-        await dialog.getByText('Original launch spots', { exact: true }).waitFor();
-        await dialog.getByRole('button', { name: 'Unselected followers' }).click();
-        assert((await dialog.getByRole('tooltip').innerText()).includes('H3'));
-        await dialog.getByRole('button', { name: 'Unselected followers' }).click();
+      if (scenario === 'single') {
+        await dialog.getByText('Select the leader and its returning followers in To', { exact: true }).waitFor();
+        assert(await dialog.getByRole('button', { name: 'Start Swarm Return', exact: true }).isDisabled());
+        assert.equal(await dialog.getByRole('checkbox').count(), 0, 'No invented plan or action substitution');
+        await page.screenshot({ path: path.join(output, `01-${width}-single-unavailable.png`), fullPage: true });
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+        const immediate = page.getByRole('button', { name: 'Immediate RTL', exact: true });
+        assert(await immediate.isEnabled(), 'Existing independent native recovery remains available');
+        await immediate.click();
+        await page.getByRole('button', { name: 'Confirm Immediate RTL', exact: true }).waitFor();
+        await page.screenshot({ path: path.join(output, `02-${width}-single-immediate-review.png`), fullPage: true });
+        assert.equal(writes.length, 1, 'Review only; no actuation');
+        assert.equal(writes[0].path, '/api/v1/swarm/runtime/swarm-return/preview');
+        assert.deepEqual(errors, []);
+        results.push({ width, scenario, selected, accepted: false, stale_hw_ids: ['3'], absent_hw_ids: ['4'], writes, lookups, errors });
+        await context.close(); continue;
       }
+      await dialog.getByText('Leader home', { exact: true }).waitFor();
+      await dialog.getByText('Land in formation', { exact: true }).waitFor();
+      assert.equal(await dialog.getByText('Original launch spots', { exact: true }).count(), 0);
+      assert.equal(await dialog.getByRole('checkbox', { name: 'Return without formation' }).count(), 0);
+      await dialog.getByRole('button', { name: 'Unselected followers' }).click();
+      assert((await dialog.getByRole('tooltip').innerText()).includes('H3'));
+      await dialog.getByRole('button', { name: 'Unselected followers' }).click();
       const prefix = `${width}-${scenario}`;
       await page.screenshot({ path: path.join(output, `01-${prefix}-review.png`), fullPage: true });
-      const option = dialog.getByRole('checkbox', { name: 'Return without formation' });
-      if (scenario !== 'valid') assert(await dialog.getByRole('button', { name: `Return ${selected.length}`, exact: true }).isDisabled());
-      await option.check();
-      const optionLayout = await option.evaluate(input => { const style = getComputedStyle(input.parentElement); return [style.display, style.flexDirection]; });
-      assert.deepEqual(optionLayout, ['flex', 'row'], 'Native checkbox and label remain one touch-friendly row');
-      const start = dialog.getByRole('button', { name: `Return ${selected.length}`, exact: true });
+      const start = dialog.getByRole('button', { name: 'Start Swarm Return', exact: true });
+      if (scenario === 'advisory' || scenario === 'uncertain') {
+        assert(await start.isDisabled(), 'Advisory confirmation is explicit');
+        const option = dialog.getByRole('checkbox', { name: 'Continue with advisories' });
+        await option.check();
+        const layout = await option.evaluate(input => { const style = getComputedStyle(input.parentElement); return [style.display, style.flexDirection]; });
+        assert.deepEqual(layout, ['flex', 'row'], 'Advisory checkbox stays one touch-friendly row');
+      }
       assert(await start.isEnabled());
       const bounds = await dialog.boundingBox();
       assert(bounds.x >= 0 && bounds.x + bounds.width <= width + 1, 'Dialog fits viewport');
@@ -109,20 +133,19 @@ async function main() {
       await start.click();
       await page.waitForFunction(() => !document.querySelector('[role=dialog]'));
       if (scenario === 'uncertain') {
-        await page.getByText('PX4 Return unconfirmed. Check receipt.', { exact: true }).waitFor();
+        await page.getByText(/Swarm Return unconfirmed/).waitFor();
         allowLookup = true;
         await page.getByRole('button', { name: 'Check return receipt', exact: true }).click();
       }
-      await page.getByText(`PX4 Return requested · ${selected.map(id => `H${id}`).join(', ')}`, { exact: true }).waitFor();
+      await page.getByRole('list', { name: 'Return phases' }).getByText('Going home', { exact: true }).waitFor();
       await page.screenshot({ path: path.join(output, `03-${prefix}-requested.png`), fullPage: true });
-      const nativeWrites = writes.filter(row => row.body?.mission_type === 104);
-      assert.equal(nativeWrites.length, 1, 'Exactly one native command POST');
-      assert.deepEqual(nativeWrites[0].body.target_drone_ids, selected, 'Frozen To is the only command scope');
-      assert(!writes.some(row => row.path === '/api/v1/swarm/runtime/swarm-return'), 'No formation actuation');
-      if (scenario === 'single') assert.equal(writes.length, 1, 'Single Return does not fabricate a formation plan');
-      if (scenario === 'uncertain') assert(lookups.every(key => key === nativeWrites[0].body.idempotency_key));
+      const managedWrites = writes.filter(row => row.path === '/api/v1/swarm/runtime/swarm-return');
+      assert.equal(managedWrites.length, 1, 'Exactly one managed Return POST');
+      assert.deepEqual(managedWrites[0].body.target_drone_ids, selected, 'Frozen To is the only command scope');
+      assert(!writes.some(row => row.body?.mission_type === 104), 'No native RTL substitution');
+      if (scenario === 'uncertain') assert(lookups.every(key => key === managedWrites[0].body.idempotency_key));
       assert.deepEqual(errors, [], 'No browser exceptions');
-      results.push({ width, scenario, selected, writes, lookups, errors });
+      results.push({ width, scenario, selected, stale_hw_ids: ['3'], absent_hw_ids: ['4'], writes, lookups, errors });
       await context.close();
     }
   } finally { await browser.close(); }
