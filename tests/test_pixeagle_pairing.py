@@ -64,8 +64,8 @@ def test_only_interactive_admin_can_connect_and_only_matching_receiver_gets_work
     assert work.json()["request"] == {"version": 1, "operation": "describe"}
 
 
-@pytest.mark.parametrize("approval_lost", [False, True])
-def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, monkeypatch, tmp_path, approval_lost):
+@pytest.mark.parametrize("recovery", ["ordinary", "reapprove", "disconnect_after_loss"])
+def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, monkeypatch, tmp_path, recovery):
     client = _client(api, monkeypatch, tmp_path)
     browser = _login(client)
     machine = headers(api.drone)
@@ -132,7 +132,7 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
     assert contexts == ["camera.test:8443"]
     assert "pixcam_" not in str(status)
 
-    if approval_lost:
+    if recovery == "reapprove":
         repair = {"action": "reconnect", "https_port": 8443, "expected_revision": status["preference_revision"],
                   "review": status["review"]}
         assert client.post(CAMERA, headers=browser, json=repair).json()["state"] == "stage"
@@ -174,7 +174,10 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
     assert "pixcam_" not in (tmp_path / "pixeagle-pairings.json").read_text()
     revoked = next_work()
     assert revoked["request"]["operation"] == "revoke"
-    respond(revoked, {"operation_id": revoked["request"]["operation_id"], "state": "revoked", "revision": 2})
+    state, revision = ("approval_absent", 1) if recovery == "disconnect_after_loss" else ("revoked", 2)
+    respond(revoked, {"operation_id": str(uuid4()), "state": state, "revision": revision})
+    assert next_work() == revoked
+    respond(revoked, {"operation_id": revoked["request"]["operation_id"], "state": state, "revision": revision})
     assert client.get(CAMERA).json()["state"] == "off"
 
 

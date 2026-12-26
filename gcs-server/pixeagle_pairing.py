@@ -340,8 +340,8 @@ class CameraStationStore:
                     or type(result["revision"]) is not int or result["revision"] < 0):
                 raise ValueError("Invalid camera operation receipt")
             if operation == "revoke":
-                if (result["operation_id"] == request["operation_id"] and result["state"] == "revoked"
-                        and result["revision"] > row["revision"]):
+                revoked = result["state"] == "revoked" and result["revision"] > row["revision"]
+                if result["operation_id"] == request["operation_id"] and (revoked or result["state"] == "approval_absent"):
                     records.pop(scope.key)
                 return None
 
