@@ -96,13 +96,15 @@ continuing with the aircraft's operational checks.
 
 ## Repair or resume
 
-Keep the same board, installation directory and runtime account. From its
-installed checkout (normally `/home/droneshow/mavsdk_drone_show`), retry:
+Keep the same board, installation directory and runtime account. From your
+usual SSH login, retry the default installation with:
 
 ```bash
-sudo ./tools/mds_node_init.sh --resume
+sudo /home/droneshow/mavsdk_drone_show/tools/mds_node_init.sh --resume
 ```
 
+Use the installer's printed path if you chose another directory. The runtime
+account's home can be private; you do not need to enter it or change its permissions.
 Correct the first required-phase failure. Do not repair a failed dependency
 installation by adding one missing package or continuing to start services.
 The same installer preserves installed profiles, credentials and data during

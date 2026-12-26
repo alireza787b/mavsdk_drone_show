@@ -74,11 +74,12 @@ credential from the destination station. Never copy a different companion's
 identity or credential.
 
 On the intended companion, with the aircraft safely grounded and the work
-finished, run the command from its installed checkout. Replace `INTENT_ID` with
-the receipt shown in Enrollment.
+finished, run the command from your usual SSH login. Use your installed paths
+if customized, and replace `INTENT_ID` with the receipt shown in Enrollment.
 
 ```bash
-sudo ./venv/bin/python tools/render_companion_service.py repair-configuration INTENT_ID
+sudo /home/droneshow/mavsdk_drone_show/venv/bin/python \
+  /home/droneshow/mavsdk_drone_show/tools/render_companion_service.py repair-configuration INTENT_ID
 ```
 
 This command uses the installed coordinator unit and its service account. It

@@ -16,6 +16,25 @@ is_dry_run() { return 1; }
 ''' + code], text=True, capture_output=True)
 
 
+def test_repair_instructions_work_outside_private_runtime_home():
+    import shlex
+
+    result = shell(f'''source '{LIB}/verify.sh'
+MDS_INSTALL_DIR='/home/runtime owner/mds'
+WHITE= DIM= NC= CROSS= WARN= GREEN= ARROW= INFO=
+verify_component_stream() {{ echo services; }}
+verify_get_result() {{ [[ "$1" != services ]] || echo FAIL:fixture; }}
+display_next_steps
+''')
+    assert result.returncode == 0, result.stderr
+    commands = [shlex.split(line.strip()) for line in result.stdout.splitlines()
+                if line.strip().startswith('sudo ')]
+    assert ['sudo', '/home/runtime owner/mds/tools/mds_node_init.sh', '--resume'] in commands
+    assert 'sudo systemctl status coordinator.service' in result.stdout
+    assert './tools/recovery.sh' not in result.stdout
+    assert 'sudo reboot' not in result.stdout
+
+
 def test_failed_import_cannot_pass_python_verification(tmp_path):
     bin_dir = tmp_path / 'venv/bin'
     bin_dir.mkdir(parents=True)

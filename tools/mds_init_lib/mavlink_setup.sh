@@ -864,9 +864,10 @@ display_manual_serial_instructions() {
     echo -e "${CYAN}│${NC}    5. Reboot to apply changes                                              ${CYAN}│${NC}"
     echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
     echo -e "${CYAN}│${NC}  ${BOLD}After reboot, re-run this script:${NC}                                        ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}    ${GREEN}sudo ./tools/mds_node_init.sh --resume${NC}                                       ${CYAN}│${NC}"
+    echo -e "${CYAN}│${NC}    Use the installed command below from your usual SSH login.             ${CYAN}│${NC}"
     echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
     echo -e "${CYAN}└────────────────────────────────────────────────────────────────────────────┘${NC}"
+    printf '  sudo %q --resume\n' "${MDS_INSTALL_DIR}/tools/mds_node_init.sh"
     echo ""
 }
 
@@ -881,9 +882,10 @@ display_reboot_prompt() {
     echo -e "${YELLOW}│${NC}  the changes to take effect.                                               ${YELLOW}│${NC}"
     echo -e "${YELLOW}│${NC}                                                                            ${YELLOW}│${NC}"
     echo -e "${YELLOW}│${NC}  After reboot, re-run this script with:                                    ${YELLOW}│${NC}"
-    echo -e "${YELLOW}│${NC}    ${GREEN}sudo ./tools/mds_node_init.sh --resume${NC}                                       ${YELLOW}│${NC}"
+    echo -e "${YELLOW}│${NC}    Use the installed command below from your usual SSH login.             ${YELLOW}│${NC}"
     echo -e "${YELLOW}│${NC}                                                                            ${YELLOW}│${NC}"
     echo -e "${YELLOW}└────────────────────────────────────────────────────────────────────────────┘${NC}"
+    printf '  sudo %q --resume\n' "${MDS_INSTALL_DIR}/tools/mds_node_init.sh"
     echo ""
 }
 

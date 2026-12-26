@@ -656,7 +656,7 @@ display_netbird_summary() {
             echo -e "${CYAN}│${NC}  Status:     ${YELLOW}Not installed${NC}                                                 ${CYAN}│${NC}"
             echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
             echo -e "${CYAN}│${NC}  ${DIM}NetBird VPN is recommended for drone/GCS communication.${NC}                   ${CYAN}│${NC}"
-            echo -e "${CYAN}│${NC}  ${DIM}Run: sudo ./tools/mds_node_init.sh --netbird-key YOUR_KEY${NC}                      ${CYAN}│${NC}"
+            echo -e "${CYAN}│${NC}  ${DIM}Use the installed command below with your NetBird setup key.${NC}             ${CYAN}│${NC}"
         else
             echo -e "${CYAN}│${NC}  Status:     ${YELLOW}${details}${NC}                                                   ${CYAN}│${NC}"
             echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
@@ -668,6 +668,9 @@ display_netbird_summary() {
 
     echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
     echo -e "${CYAN}└────────────────────────────────────────────────────────────────────────────┘${NC}"
+    if [[ "$status" == WARN && "$details" == "Not installed" ]]; then
+        printf '  sudo %q --netbird-key YOUR_KEY\n' "${MDS_INSTALL_DIR}/tools/mds_node_init.sh"
+    fi
 }
 
 # Display next steps
@@ -687,9 +690,13 @@ display_next_steps() {
     echo -e "${DIM}$(printf '%.0s─' {1..78})${NC}"
 
     if [[ "$has_failures" == "true" ]]; then
-        echo -e "  ${CROSS} Review failed components above and re-run: ${GREEN}sudo ./mds_node_init.sh --resume${NC}"
+        echo -e "  ${CROSS} Review failed components above, then resume:"
+        printf '      sudo %q --resume\n' "${MDS_INSTALL_DIR}/tools/mds_node_init.sh"
     elif [[ "$has_warnings" == "true" ]]; then
         echo -e "  ${WARN} Review warnings above; service status does not establish flight-controller telemetry"
+    fi
+    if [[ "$has_failures" != "true" ]]; then
+        printf '\n  On your GCS: Fleet → Enrollment → review this aircraft.\n'
     fi
 
     # Check mavlink-router
@@ -697,10 +704,8 @@ display_next_steps() {
     mavlink_router_status="$(verify_get_result "mavlink_router")"
     if [[ "$mavlink_router_status" == *"Not installed"* ]] || [[ "$mavlink_router_status" == *"Not configured"* ]]; then
         echo ""
-        echo -e "  ${ARROW} Configure mavlink-router for MAVLink routing:"
-        echo -e "      ${GREEN}sudo ./tools/mds_node_init.sh --resume --mavlink-auto${NC}"
-        echo -e "      ${DIM}Or manually:${NC}"
-        echo -e "      ${GREEN}cd /opt/mavlink-anywhere && sudo ./configure_mavlink_router.sh --auto${NC}"
+        echo -e "  ${ARROW} To add managed MAVLink routing later, rerun setup:"
+        printf '      sudo %q\n' "${MDS_INSTALL_DIR}/tools/mds_node_init.sh"
     fi
 
     # Check serial config
@@ -717,16 +722,14 @@ display_next_steps() {
     if [[ "$connectivity_status" == WARN:* ]]; then
         echo ""
         echo -e "  ${WARN} Smart Wi-Fi Manager is selected but not healthy"
-        echo -e "      ${GREEN}sudo ./tools/reconcile_connectivity.sh apply --force${NC}"
+        printf '      sudo %q status\n' "${MDS_INSTALL_DIR}/tools/reconcile_connectivity.sh"
         echo -e "      ${DIM}Then inspect: journalctl -u smart-wifi-manager --since '10 minutes ago'${NC}"
     fi
 
     echo ""
-    echo -e "  ${INFO} Reboot to apply all changes: ${GREEN}sudo reboot${NC}"
+    echo -e "  ${INFO} Check services: ${GREEN}sudo systemctl status coordinator.service${NC}"
     echo ""
-    echo -e "  ${INFO} After reboot, verify services: ${GREEN}./tools/recovery.sh status${NC}"
-    echo ""
-    echo -e "  ${INFO} View logs: ${GREEN}journalctl -u coordinator -f${NC}"
+    echo -e "  ${INFO} View logs: ${GREEN}sudo journalctl -u coordinator.service -f${NC}"
     echo ""
 }
 

@@ -323,6 +323,8 @@ run_candidate_announce_phase() {
     state_set_value "announce_http_status" "${ANNOUNCE_LAST_HTTP_STATUS}"
     state_set_value "announce_message" "${ANNOUNCE_LAST_MESSAGE}"
     state_set_value "announce_error" "${ANNOUNCE_LAST_ERROR}"
-    log_warn "Candidate announce did not complete cleanly (${ANNOUNCE_LAST_ERROR:-unknown}). Re-run later with sudo ./tools/mds_node_announce.sh"
+    local retry_command
+    printf -v retry_command 'sudo %q' "${MDS_INSTALL_DIR}/tools/mds_node_announce.sh"
+    log_warn "Candidate announce did not complete cleanly (${ANNOUNCE_LAST_ERROR:-unknown}). Re-run later with ${retry_command}"
     return 0
 }

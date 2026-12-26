@@ -2641,7 +2641,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
-      "content_hash": "32c85da082eb2808a064937b1aa44958845c971672a371d9bd36406040ccefb2",
+      "content_hash": "92c5db0d3a8a8383dcc47304c61af256c23f2502e9b65b8caa0d94604defe33a",
       "heading": "Repair or resume",
       "id": "mds.init_setup:007-01-repair-or-resume",
       "links": [],
@@ -2655,7 +2655,7 @@
         "companion",
         "bootstrap"
       ],
-      "text": "## Repair or resume\n\nKeep the same board, installation directory and runtime account. From its\ninstalled checkout (normally `/home/droneshow/mavsdk_drone_show`), retry:\n\n```bash\nsudo ./tools/mds_node_init.sh --resume\n```\n\nCorrect the first required-phase failure. Do not repair a failed dependency\ninstallation by adding one missing package or continuing to start services.\nThe same installer preserves installed profiles, credentials and data during\nrepair. Confirm the final service/configuration readback after a planned\nreboot before relying on unattended startup.",
+      "text": "## Repair or resume\n\nKeep the same board, installation directory and runtime account. From your\nusual SSH login, retry the default installation with:\n\n```bash\nsudo /home/droneshow/mavsdk_drone_show/tools/mds_node_init.sh --resume\n```\n\nUse the installer's printed path if you chose another directory. The runtime\naccount's home can be private; you do not need to enter it or change its permissions.\nCorrect the first required-phase failure. Do not repair a failed dependency\ninstallation by adding one missing package or continuing to start services.\nThe same installer preserves installed profiles, credentials and data during\nrepair. Confirm the final service/configuration readback after a planned\nreboot before relying on unattended startup.",
       "title": "MDS init setup"
     },
     {
@@ -19396,7 +19396,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.companion_maintenance/markdown",
-      "content_hash": "ff14171437762b648affb030be649c8852ad262d6bb62edf031ece11b365293b",
+      "content_hash": "60eb337fd4d3537b3290ac714b65ebac0fb6a5977411e08bd2ce68ca094cb006",
       "heading": "Recover a managed configuration",
       "id": "mds.companion_maintenance:003-01-recover-a-managed-configuration",
       "links": [],
@@ -19409,7 +19409,7 @@
         "setup",
         "reference"
       ],
-      "text": "### Recover a managed configuration\n\nA protected station restore with the same project and deployment retains the\ncompanion's pairing. A portable project restore changes the saved design. For\nan already enrolled companion switching to that project or to a different\nstation, open **Fleet → Enrollment**, select the accepted aircraft, and choose\n**Recover configuration**. Review its mode, UUID, hardware ID and selected\nproject. The station saves the reviewed scope and shows the configuration\nreceipt. It does not change the active companion process.\n\nIf the board is switching stations, configure the destination's reachable API\naddress and its own machine credential using the existing\n[station endpoint options](#station-address-during-provisioning). Use a new\ncredential from the destination station. Never copy a different companion's\nidentity or credential.\n\nOn the intended companion, with the aircraft safely grounded and the work\nfinished, run the command from its installed checkout. Replace `INTENT_ID` with\nthe receipt shown in Enrollment.\n\n```bash\nsudo ./venv/bin/python tools/render_companion_service.py repair-configuration INTENT_ID\n```\n\nThis command uses the installed coordinator unit and its service account. It\nstops the service, verifies native custody, fetches and checks the exact\nreviewed package, retains the previous cache and starts the installed service.\nIf the reviewed package changed, return to Enrollment for the current\nreceipt. A verified storage receipt means the configuration is selected.\nConfirm the board's reported running scope and revision before relying on the change.\nThe command leaves command history and local settings in place.\n\nTo recover the previous verified cache, repeat the command with `--restore`.\nIf the previous station address or credential also changed, restore it through\nits existing installation owner before relying on reconnect. Keep the\ncompanion's external data and content objects together in the protected\nbackup.",
+      "text": "### Recover a managed configuration\n\nA protected station restore with the same project and deployment retains the\ncompanion's pairing. A portable project restore changes the saved design. For\nan already enrolled companion switching to that project or to a different\nstation, open **Fleet → Enrollment**, select the accepted aircraft, and choose\n**Recover configuration**. Review its mode, UUID, hardware ID and selected\nproject. The station saves the reviewed scope and shows the configuration\nreceipt. It does not change the active companion process.\n\nIf the board is switching stations, configure the destination's reachable API\naddress and its own machine credential using the existing\n[station endpoint options](#station-address-during-provisioning). Use a new\ncredential from the destination station. Never copy a different companion's\nidentity or credential.\n\nOn the intended companion, with the aircraft safely grounded and the work\nfinished, run the command from your usual SSH login. Use your installed paths\nif customized, and replace `INTENT_ID` with the receipt shown in Enrollment.\n\n```bash\nsudo /home/droneshow/mavsdk_drone_show/venv/bin/python \\\n /home/droneshow/mavsdk_drone_show/tools/render_companion_service.py repair-configuration INTENT_ID\n```\n\nThis command uses the installed coordinator unit and its service account. It\nstops the service, verifies native custody, fetches and checks the exact\nreviewed package, retains the previous cache and starts the installed service.\nIf the reviewed package changed, return to Enrollment for the current\nreceipt. A verified storage receipt means the configuration is selected.\nConfirm the board's reported running scope and revision before relying on the change.\nThe command leaves command history and local settings in place.\n\nTo recover the previous verified cache, repeat the command with `--restore`.\nIf the previous station address or credential also changed, restore it through\nits existing installation owner before relying on reconnect. Keep the\ncompanion's external data and content objects together in the protected\nbackup.",
       "title": "Companion maintenance"
     },
     {
@@ -20089,7 +20089,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.init_setup/markdown",
       "chunk_count": 11,
-      "content_hash": "b6d08ff71e18664c602e6653886b2f8d60a9ccdb635524c06bb51492ee05e901",
+      "content_hash": "f194ba950d364c51e83986f3949b0f7c97f9ab4532ee9e2de517f3f51f72634a",
       "id": "mds.init_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/mds-init-setup.md",
@@ -20441,7 +20441,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.companion_maintenance/markdown",
       "chunk_count": 6,
-      "content_hash": "e2836e4fff729ba3e6451e775fd713a27a6fe0d99499c426bc170373c90d621a",
+      "content_hash": "da9700551ba7000b632860aa64f83c49138ece9dbfa4b84810f169657401c6fc",
       "id": "mds.companion_maintenance",
       "mime_type": "text/markdown",
       "path": "docs/guides/companion-maintenance.md",
