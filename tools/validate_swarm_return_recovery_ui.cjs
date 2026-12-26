@@ -24,6 +24,7 @@ async function main() {
       const members = assignments.map(row => ({ ...row, pos_id: row.hw_id, callsign: `AIRCRAFT-${row.hw_id}`,
         available: ['1', '2'].includes(row.hw_id),
         ...(['1', '2', '3'].includes(row.hw_id) ? { armed: scenario !== 'capture', landed_state: scenario === 'capture' ? 1 : 2, flight_mode: 393216 } : {}),
+        ...(['1', '2'].includes(row.hw_id) ? { landed_state_age_ms: 100 } : {}),
         ...(row.hw_id === '3' ? { telemetry_stale: true } : {}),
       }));
       let command;
@@ -136,6 +137,8 @@ async function main() {
         results.push({ width, scenario, selected, stale_hw_ids: ['3'], absent_hw_ids: ['4'], preserved_hw_ids: ['3','4'], writes, lookups, errors });
         await context.close(); continue;
       }
+      const rowStatus = id => page.getByRole('button', { name: `Drone ${id} · AIRCRAFT-${id}`, exact: true }).locator('.swarm-diagram__state');
+      const unchangedStatuses = await Promise.all(['3', '4'].map(id => rowStatus(id).innerText()));
       const overflow = page.getByRole('button', { name: 'Other actions', exact: true });
       if (await overflow.count()) await overflow.click();
       await page.getByRole('button', { name: 'Swarm Return', exact: true }).click();
@@ -186,6 +189,10 @@ async function main() {
         await page.getByRole('button', { name: 'Check return receipt', exact: true }).click();
       }
       await page.getByRole('list', { name: 'Return phases' }).getByText('Going home', { exact: true }).waitFor();
+      await page.waitForFunction(() => Array.from(document.querySelectorAll('.swarm-diagram__node')).some(row => row.getAttribute('aria-label') === 'Drone 1 · AIRCRAFT-1' && row.querySelector('.swarm-diagram__state')?.textContent.includes('Returning')));
+      assert((await rowStatus('1').innerText()).includes('Returning'));
+      assert((await rowStatus('2').innerText()).includes('Following'));
+      assert.deepEqual(await Promise.all(['3', '4'].map(id => rowStatus(id).innerText())), unchangedStatuses, 'Unselected aircraft keep their independent status');
       await page.screenshot({ path: path.join(output, `03-${prefix}-requested.png`), fullPage: true });
       const managedWrites = writes.filter(row => row.path === '/api/v1/swarm/runtime/swarm-return');
       assert.equal(managedWrites.length, 1, 'Exactly one managed Return POST');
