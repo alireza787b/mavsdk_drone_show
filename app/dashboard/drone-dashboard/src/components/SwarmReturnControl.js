@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
-import { FaArrowDown, FaArrowRight, FaCheck, FaLocationArrow, FaMapMarkerAlt, FaPlane } from 'react-icons/fa';
+import { FaArrowDown, FaArrowRight, FaCheck, FaLocationArrow, FaHome, FaPlane, FaExclamationTriangle } from 'react-icons/fa';
+import InfoHint from './InfoHint';
 import { ConfirmDialog } from './ui/OperatorPrimitives';
 import { createCommandIdempotencyKey } from '../services/droneApiService';
 import { COMMAND_SUBMIT_TIMEOUT_MS, fetchGcsResource, postGcsResource } from '../services/gcsApiService';
@@ -11,8 +12,7 @@ import { OBSERVATION_LOSS_GRACE_MS } from '../hooks/useBriefLossGrace';
 const ROUTE = '/api/v1/swarm/runtime/swarm-return';
 const TIMEOUT = 5000;
 const STEPS = [
-  ['returning', 'Returning', FaLocationArrow],
-  ['approaching', 'Approaching', FaMapMarkerAlt],
+  ['returning', 'Going home', FaLocationArrow],
   ['landing', 'Landing', FaArrowDown],
   ['completed', 'Landed', FaCheck],
 ];
@@ -52,41 +52,20 @@ function matchesReceipt(job, receipt) {
     && (!receipt.return_id || job.return_id === receipt.return_id);
 }
 
-function ReturnDiagram({ plan, members }) {
-  const leaderPad = plan.pads.find(pad => pad.hw_id === plan.leader_hw_id);
-  const lonScale = Math.cos(leaderPad.latitude * Math.PI / 180);
-  const formation = plan.target_drone_ids.map(id => {
-    if (id === plan.leader_hw_id) return { id, x: 0, y: 0 };
-    const member = members.find(item => item.hw_id === id);
-    return { id, x: Number(member?.offset_y), y: -Number(member?.offset_x) };
-  });
-  const pads = plan.pads.map(pad => ({
-    id: pad.hw_id, x: (pad.longitude - leaderPad.longitude) * lonScale, y: leaderPad.latitude - pad.latitude,
-  }));
-  const plot = (label, points, Icon) => {
-    const xs = points.map(({ x }) => x);
-    const ys = points.map(({ y }) => y);
-    const xMin = Math.min(...xs);
-    const yMin = Math.min(...ys);
-    const xRange = Math.max(...xs) - xMin;
-    const yRange = Math.max(...ys) - yMin;
-    const size = Math.max(xRange, yRange) || 1;
-    return <div className="swarm-return-diagram__plot" role="group" aria-label={label}>
-      <strong>{label}</strong>
-      <div className="swarm-return-diagram__points" aria-hidden="true">
-        {points.map(({ id, x, y }) => <span key={id} style={{
-          left: `${50 + 62 * (x - xMin - xRange / 2) / size}%`,
-          top: `${50 + 62 * (y - yMin - yRange / 2) / size}%`,
-        }}><Icon />H{id}</span>)}
-      </div>
-    </div>;
-  };
-  return <div className="swarm-return-diagram">
-    {formation.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y)) && <>
-      {plot('Formation', formation, FaPlane)}
-      <FaArrowRight className="swarm-return-diagram__arrow" aria-hidden="true" />
-    </>}
-    {plot('Original launch spots', pads, FaMapMarkerAlt)}
+function ReturnDiagram({ plan }) {
+  const followers = plan.target_drone_ids.filter(id => id !== plan.leader_hw_id);
+  return <div className="swarm-return-diagram" aria-label="Leader home then formation landing">
+    <div className="swarm-return-diagram__plot" role="group" aria-label="Leader home">
+      <strong>Leader home</strong>
+      <div className="swarm-return-diagram__flow"><FaPlane aria-hidden="true" /> H{plan.leader_hw_id}
+        <FaArrowRight aria-hidden="true" /><FaHome aria-hidden="true" /></div>
+      {followers.length > 0 && <small>{followers.length} following</small>}
+    </div>
+    <FaArrowRight className="swarm-return-diagram__arrow" aria-hidden="true" />
+    <div className="swarm-return-diagram__plot" role="group" aria-label="Formation landing">
+      <strong>Land in formation</strong>
+      <div className="swarm-return-diagram__flow"><FaArrowDown aria-hidden="true" /> {plan.target_drone_ids.length} aircraft</div>
+    </div>
   </div>;
 }
 
@@ -99,8 +78,8 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
   const fallback = job.state === 'fallback' || ids.some(id => FALLBACK[fallbackResults[id]] || fallbackResults[id] === 'landed');
   const fallbackConfirmed = ids.filter(id => fallbackResults[id] === 'confirmed'
     || (fallbackResults[id] === 'landed' && landed.includes(id))).length;
-  const landedAtLaunch = landed.filter(id => fallbackResults[id] !== 'landed');
-  const completed = job.state === 'completed' && landedAtLaunch.length === ids.length;
+  const managedLanded = landed.filter(id => fallbackResults[id] !== 'landed');
+  const completed = job.state === 'completed' && managedLanded.length === ids.length;
   const step = completed || active ? job.state : null;
   const leg = job.state === 'returning' && !stale && Number.isInteger(job.leg_index) && Number.isInteger(job.leg_count)
     && job.leg_index > 0 && job.leg_index <= job.leg_count ? `Leg ${job.leg_index}/${job.leg_count}` : null;
@@ -115,7 +94,7 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
       {STEPS.map(([state, label, Icon]) => <li key={state} aria-current={!stale && step === state ? 'step' : undefined}>
         <Icon aria-hidden="true" />
         <span>{label}{state === 'returning' && leg && <strong className="swarm-return-progress__leg">{leg}</strong>}
-          {state === 'completed' && <strong> {landedAtLaunch.length}/{ids.length}</strong>}</span>
+          {state === 'completed' && <strong> {managedLanded.length}/{ids.length}</strong>}</span>
       </li>)}
     </ol>
     <div className="swarm-return-progress__summary">
@@ -125,7 +104,7 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
         {leg && ` · ${leg}`}
         {fallback && !stale && ` · ${fallbackConfirmed}/${ids.length} confirmed`}
         {fallback && ['cancelled', 'interrupted'].includes(job.state) && ` · ${terminalLabel}`}
-        {!fallback && step && !stale && inScope && ` · ${landedAtLaunch.length}/${ids.length} landed`}
+        {!fallback && step && !stale && inScope && ` · ${managedLanded.length}/${ids.length} landed`}
         {(terminalLabel || fallback) && exceptions.length > 0 && ` · Check ${exceptions.map(id => `H${id}`).join(', ')}`}
         {!inScope && ` · ${ids.map(id => `H${id}`).join(', ')}`}
       </span>
@@ -153,8 +132,9 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
 }
 
 export default function SwarmReturnControl({
-  targetIds, members, clusterId, revision, recoveryRevision, storageKey, disabled, primary = true, toolbarTarget, onReviewChange, onActiveReturnChange,
+  targetIds, members, clusterId, revision, recoveryRevision, storageKey, disabled, primary = true, toolbarTarget, onReviewChange, onActiveReturnChange, onBeforeManagedReturn,
 }) {
+  const [advisoriesConfirmed, setAdvisoriesConfirmed] = useState(false);
   const [receipt, setReceipt] = useState(() => storedReceipt(storageKey));
   const receiptRef = useRef(receipt);
   const [job, setJob] = useState(null);
@@ -259,15 +239,17 @@ export default function SwarmReturnControl({
     previewRequest.current?.abort();
     previewRequest.current = null;
     setReview(null);
+    setAdvisoriesConfirmed(false);
   };
 
   const openReview = async () => {
-    if (disabled || active || submitLock.current || (receiptRef.current && !receiptRef.current.return_id)) return;
+    if (!validIds(targetIds) || disabled || active || submitLock.current || (receiptRef.current && !receiptRef.current.return_id)) return;
     const target = { targetIds: [...targetIds], clusterId, revision, recoveryRevision, members };
     const controller = new AbortController();
     previewRequest.current?.abort();
     previewRequest.current = controller;
     setError('');
+    setAdvisoriesConfirmed(false);
     setReview(target);
     try {
       const { data } = await postGcsResource(`${ROUTE}/preview`, { target_drone_ids: target.targetIds },
@@ -275,18 +257,16 @@ export default function SwarmReturnControl({
         { signal: controller.signal, timeout: COMMAND_SUBMIT_TIMEOUT_MS });
       if (controller.signal.aborted) return;
       if (!data?.plan_id || data.cluster_id !== target.clusterId || data.revision !== target.revision
-        || data.destination !== 'original_launch_spots' || !sameIds(data.target_drone_ids, target.targetIds)
-        || !target.targetIds.includes(data.leader_hw_id) || !Array.isArray(data.pads)
-        || data.pads.length !== target.targetIds.length
-        || !target.targetIds.every(id => data.pads.some(pad => pad.hw_id === id && pad.flight_id
-          && Number.isFinite(pad.latitude) && Number.isFinite(pad.longitude) && Number.isFinite(pad.altitude_msl_m)))) {
-        setReview({ ...target, problem: 'Formation or landing spots changed. Review again.' });
+        || data.destination !== 'formation_at_leader_launch' || !sameIds(data.target_drone_ids, target.targetIds)
+        || !target.targetIds.includes(data.leader_hw_id)
+        || !Number.isFinite(data.leader_destination?.latitude) || !Number.isFinite(data.leader_destination?.longitude)) {
+        setReview({ ...target, problem: 'Return route or selection changed. Review again.' });
         return;
       }
       setReview({ ...target, plan: data });
     } catch (error) {
       if (!controller.signal.aborted) {
-        const fallback = error?.response?.status === 422 ? 'Choose a complete formation of 2 to 4 aircraft in To.'
+        const fallback = error?.response?.status === 422 ? 'Formation return unavailable for this selection.'
           : 'Swarm Return preview unavailable.';
         setReview({ ...target, problem: apiMessage(error, fallback) });
       }
@@ -294,7 +274,7 @@ export default function SwarmReturnControl({
   };
 
   const start = async () => {
-    if (!currentReview || !review.plan || disabled || active || submitLock.current
+    if (!currentReview || !review.plan || (review.plan.advisories?.length && !advisoriesConfirmed) || disabled || active || submitLock.current
       || (receiptRef.current && !receiptRef.current.return_id)) return;
     submitLock.current = true;
     setBusy('starting');
@@ -310,6 +290,7 @@ export default function SwarmReturnControl({
       return;
     }
     try {
+      onBeforeManagedReturn?.();
       const { data } = await postGcsResource(ROUTE, request, { timeout: TIMEOUT });
       if (!accept(data, request)) throw new Error('Unconfirmed return');
     } catch (error) {
@@ -365,24 +346,30 @@ export default function SwarmReturnControl({
     </p>}
     <ConfirmDialog appearance="console" open={reviewOpen} title="Swarm Return" confirmLabel="Start Swarm Return"
       cancelLabel={review?.problem ? 'Close' : 'Cancel'} onCancel={closeReview} onConfirm={start}
-      confirmDisabled={!review?.plan || !currentReview || disabled || active}
+      confirmDisabled={disabled || active || !review?.plan || !currentReview || Boolean(review?.plan?.advisories?.length && !advisoriesConfirmed)}
       message={review ? <div className="swarm-confirm-summary">
         <div className="swarm-return-review__targets">
-          <strong>{review.targetIds.length} aircraft</strong>
+          <strong>{review.targetIds.length} aircraft
+          {review.plan?.omitted_follower_ids?.length > 0 && <InfoHint hoverable label="Unselected followers"
+            icon={<FaExclamationTriangle aria-hidden="true" />} content={`Not commanded: ${review.plan.omitted_follower_ids.map(id => `H${id}`).join(', ')}. These aircraft may still be following.`} />}</strong>
           <span>{review.targetIds.map(id => memberLabel(review.members.find(member => member.hw_id === id) || { hw_id: id })).join(', ')}</span>
         </div>
         {!currentReview ? <p role="alert">Selection or formation changed. Review again.</p>
-          : review.problem ? <p role="alert">{review.problem}</p>
+          : review.problem ? <>
+            <p role="alert">{review.problem}</p>
+          </>
             : review.plan ? <>
-              <ReturnDiagram plan={review.plan} members={review.members} />
-              <p className="swarm-return-note">Hold, return together, then PX4 lands each aircraft at its spot.</p>
-              <details>
-                <summary>Fallback: PX4 Return</summary>
-                <p className="swarm-return-note">If a return step fails, MDS requests PX4 Return for aircraft it still controls.
-                  PX4 can choose home, a rally point or a mission landing.</p>
-              </details>
+              <ReturnDiagram plan={review.plan} />
+              <p className="swarm-return-note">Only the leader goes home. Followers keep their offsets, then all selected aircraft land in place.</p>
             </>
-              : <p role="status">Checking original launch spots…</p>}
+              : <p role="status">Checking leader home…</p>}
+        {currentReview && review.plan?.advisories?.length > 0 && <>
+          <details><summary><FaExclamationTriangle aria-hidden="true" /> Review advisories</summary>
+            <ul>{review.plan.advisories.map((item, index) => <li key={item.code || index}>{item.message || item}</li>)}</ul>
+          </details>
+          <label className="swarm-return-advisory-choice"><input type="checkbox" checked={advisoriesConfirmed}
+            onChange={event => setAdvisoriesConfirmed(event.target.checked)} /> Continue with advisories</label>
+        </>}
       </div> : ''} />
   </>;
 }
@@ -399,4 +386,5 @@ SwarmReturnControl.propTypes = {
   toolbarTarget: PropTypes.object,
   onReviewChange: PropTypes.func.isRequired,
   onActiveReturnChange: PropTypes.func,
+  onBeforeManagedReturn: PropTypes.func,
 };

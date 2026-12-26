@@ -20,11 +20,9 @@ const props = {
 };
 const plan = {
   target_drone_ids: ids, cluster_id: '1', revision: 'r1', leader_hw_id: '1',
-  plan_id: 'p1', destination: 'original_launch_spots',
-  pads: ids.map((hw_id, i) => ({
-    hw_id, latitude: 47 - i * 0.0001, longitude: 8 + [0, -0.0001, 0.0001][i],
-    altitude_msl_m: 400, flight_id: `flight-${hw_id}`,
-  })),
+  plan_id: 'p1', destination: 'formation_at_leader_launch',
+  leader_destination: { latitude: 47, longitude: 8, source: 'launch_reference' },
+  advisories: [],
 };
 const operation = {
   ...plan, return_id: 'return-1', state: 'returning', commands: [], landed_hw_ids: [],
@@ -47,21 +45,21 @@ async function review() {
   return { dialog, start };
 }
 
-test('review freezes exact identities and original launch pads before sending', async () => {
+test('review freezes exact identities and leader home before formation landing', async () => {
   render(<SwarmReturnControl {...props} />);
   const { dialog, start } = await review();
-  expect(dialog.getByText('3 aircraft')).toBeVisible();
+  expect(dialog.getAllByText('3 aircraft')[0]).toBeVisible();
   expect(dialog.getByText('Drone 1 · Leader, Drone 2, Drone 3')).toBeVisible();
-  expect(dialog.getByText('Original launch spots')).toBeVisible();
-  fireEvent.click(dialog.getByText('Fallback: PX4 Return'));
-  expect(dialog.getByText(/PX4 can choose home, a rally point or a mission landing/)).toBeVisible();
+  expect(dialog.getByText('Leader home')).toBeVisible();
+  expect(dialog.getByText('Land in formation')).toBeVisible();
+  expect(dialog.queryByText('Original launch spots')).not.toBeInTheDocument();
   expect(postGcsResource).toHaveBeenCalledTimes(1);
   expect(postGcsResource).toHaveBeenCalledWith(`${route}/preview`, { target_drone_ids: ids }, expect.anything());
   fireEvent.click(start);
   await waitFor(() => expect(postGcsResource).toHaveBeenCalledWith(route,
     { target_drone_ids: ids, plan_id: 'p1', idempotency_key: expect.any(String) }, expect.anything()));
   const phases = screen.getByRole('list', { name: 'Return phases' });
-  expect(within(phases).getByRole('listitem', { current: 'step' })).toHaveTextContent('Returning');
+  expect(within(phases).getByRole('listitem', { current: 'step' })).toHaveTextContent('Going home');
   expect(within(phases).getByText('0/3')).toBeVisible();
 });
 
@@ -79,18 +77,18 @@ test.each([
   expect(postGcsResource).toHaveBeenCalledTimes(1);
 });
 
-test('a preview cannot widen To or replace verified launch pads', async () => {
+test('a preview cannot widen To or replace verified leader home', async () => {
   render(<SwarmReturnControl {...props} targetIds={['2', '3']} />);
   fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Formation or landing spots changed');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Return route or selection changed');
   expect(screen.getByRole('button', { name: 'Start Swarm Return' })).toBeDisabled();
   expect(postGcsResource).toHaveBeenCalledWith(`${route}/preview`, { target_drone_ids: ['2', '3'] }, expect.anything());
   expect(postGcsResource).toHaveBeenCalledTimes(1);
 });
 
 test.each([
-  [409, 'H3 original launch spot unavailable.', 'H3 original launch spot unavailable.'],
-  [422, [], 'Choose a complete formation of 2 to 4 aircraft in To.'],
+  [409, 'H1 home unavailable.', 'H1 home unavailable.'],
+  [422, [], 'Formation return unavailable for this selection.'],
 ])('an unavailable maneuver (%i) shows the reason in review', async (status, detail, reason) => {
   postGcsResource.mockRejectedValueOnce({ response: { status, data: { detail } } });
   render(<SwarmReturnControl {...props} />);
@@ -110,7 +108,7 @@ test('preview can finish the server observation grace before the browser times o
     render(<SwarmReturnControl {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
     await act(async () => { jest.advanceTimersByTime(5100); });
-    expect(screen.getByRole('status')).toHaveTextContent('Checking original launch spots');
+    expect(screen.getByRole('status')).toHaveTextContent('Checking leader home');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await act(async () => { jest.advanceTimersByTime(400); });
     expect(screen.getByRole('button', { name: 'Start Swarm Return' })).toBeEnabled();
@@ -156,19 +154,16 @@ test('progress follows the observed journey and only counts measured landings', 
     fetchGcsResource.mockResolvedValueOnce({ data: operation })
       .mockResolvedValueOnce({ data: { ...operation, leg_index: 1, leg_count: 17 } })
       .mockResolvedValueOnce({ data: { ...operation, leg_index: 2, leg_count: 17 } })
-      .mockResolvedValueOnce({ data: { ...operation, state: 'approaching' } })
       .mockResolvedValueOnce({ data: { ...operation, state: 'landing', landed_hw_ids: ['1'] } })
       .mockResolvedValueOnce({ data: { ...operation, state: 'completed', landed_hw_ids: ids } });
     render(<SwarmReturnControl {...props} />);
     const phases = within(await screen.findByRole('list', { name: 'Return phases' }));
-    expect(phases.getByRole('listitem', { current: 'step' })).toHaveTextContent('Returning');
+    expect(phases.getByRole('listitem', { current: 'step' })).toHaveTextContent('Going home');
     expect(phases.queryByText(/^Leg /)).not.toBeInTheDocument();
     await act(async () => { jest.advanceTimersByTime(1500); });
     expect(phases.getByText('Leg 1/17')).toBeVisible();
     await act(async () => { jest.advanceTimersByTime(1500); });
     expect(phases.getByText('Leg 2/17')).toBeVisible();
-    await act(async () => { jest.advanceTimersByTime(1500); });
-    expect(phases.getByRole('listitem', { current: 'step' })).toHaveTextContent('Approaching');
     await act(async () => { jest.advanceTimersByTime(1500); });
     expect(phases.getByRole('listitem', { current: 'step' })).toHaveTextContent('Landing');
     expect(phases.getByText('1/3')).toBeVisible();
@@ -257,4 +252,54 @@ test('a known receipt stays actionable while its current job is unavailable', as
   expect(fetchGcsResource).toHaveBeenCalledWith(route + '/known-return', expect.anything());
   expect(postGcsResource).not.toHaveBeenCalled();
   expect(screen.getByRole('status')).toHaveTextContent('Swarm Return unconfirmed');
+});
+
+test('omitted follower advisory stays behind a compact accessible hint and never expands Return', async () => {
+  postGcsResource.mockResolvedValueOnce({ data: { ...plan, omitted_follower_ids: ['4'] } });
+  render(<SwarmReturnControl {...props} />); const { start } = await review();
+  expect(start).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Unselected followers' }));
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Not commanded: H4. These aircraft may still be following.');
+  fireEvent.click(start);
+  await waitFor(() => expect(postGcsResource).toHaveBeenCalledWith(route,
+    expect.objectContaining({ target_drone_ids: ids }), expect.anything()));
+});
+
+
+test('advisory confirmation continues the same managed action with the exact selected To', async () => {
+  const selected = ['1', '2'];
+  postGcsResource.mockResolvedValueOnce({ data: { ...plan, target_drone_ids: selected,
+    advisories: [{ code: 'leader_link_delayed', message: 'Leader data delayed.' }] } });
+  render(<SwarmReturnControl {...props} targetIds={selected} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
+  const option = await screen.findByRole('checkbox', { name: 'Continue with advisories' });
+  const start = screen.getByRole('button', { name: 'Start Swarm Return' });
+  expect(start).toBeDisabled();
+  expect(screen.queryByRole('checkbox', { name: 'Return without formation' })).not.toBeInTheDocument();
+  fireEvent.click(option); expect(start).toBeEnabled();
+  fireEvent.click(start); fireEvent.click(start);
+  await waitFor(() => expect(postGcsResource).toHaveBeenCalledWith(route,
+    expect.objectContaining({ target_drone_ids: selected, plan_id: 'p1' }), expect.anything()));
+  expect(postGcsResource.mock.calls.filter(([path]) => path === route)).toHaveLength(1);
+});
+
+test('missing selected route evidence cannot be replaced by an advisory or different command', async () => {
+  postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'Selected leader home unavailable.' } } });
+  render(<SwarmReturnControl {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
+  await screen.findByText('Selected leader home unavailable.');
+  expect(screen.getByRole('button', { name: 'Start Swarm Return' })).toBeDisabled();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(postGcsResource).toHaveBeenCalledTimes(1);
+});
+
+test('single selected leader cannot invent a managed formation or expand the target set', async () => {
+  postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'Select the leader and its returning followers in To' } } });
+  render(<SwarmReturnControl {...props} targetIds={['1']} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
+  await screen.findByText('Select the leader and its returning followers in To');
+  expect(screen.getByRole('button', { name: 'Start Swarm Return' })).toBeDisabled();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(postGcsResource).toHaveBeenCalledWith(`${route}/preview`, { target_drone_ids: ['1'] }, expect.anything());
+  expect(postGcsResource).toHaveBeenCalledTimes(1);
 });

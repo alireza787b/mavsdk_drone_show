@@ -125,7 +125,7 @@ test('empty To stays explicit for Return too; Hold all keeps its named full-clus
   expect(submitCommandWithLifecycleFeedback.mock.calls[0][0].target_drone_ids).toEqual(['1','2','3']);
 });
 
-test('Swarm Return previews exact To and leaves ordinary recovery available if unsupported', async () => {
+test('a selected follower cannot silently add its leader and ordinary recovery remains available', async () => {
   postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'Select the complete formation.' } } });
   await mount();
   choose(['2']);
@@ -315,5 +315,16 @@ test('Rejoin native checks never bypass its command ownership check', async () =
   runtimeNodes = { ...runtimeNodes, '2': { ...runtimeNodes['2'], command_id: 'newer-override' } };
   fireEvent.click(confirm);
   expect(await screen.findByRole('alert')).toHaveTextContent('Rejoin targets changed');
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test('a failed managed route remains explicit without silently substituting native RTL', async () => {
+  postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'Leader home unavailable.' } } });
+  await mount(); choose(['1', '2']);
+  fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Leader home unavailable.');
+  expect(screen.getByRole('button', { name: 'Start Swarm Return' })).toBeDisabled();
+  expect(screen.queryByRole('checkbox', { name: 'Return without formation' })).not.toBeInTheDocument();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });

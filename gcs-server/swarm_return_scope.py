@@ -59,12 +59,10 @@ def unresolved_swarm_targets(command):
 
 
 def omitted_followers(commands, targets):
-    """Find pending/active followers whose saved source chain is being returned.
+    """Report unresolved followers for review without changing the explicit targets.
 
-    The caller supplies nonterminal tracked work. Missing terminal evidence is
-    not proof a pending/started producer stopped. A native per-target execution
-    result with confirmed control release can remove that producer from this
-    particular still-running multi-aircraft command.
+    History retained for custody can outlive a flight. Its presence alone cannot
+    establish current activity or require flight observations from an outsider.
     """
     returning = set(targets)
     conflicts = set()
@@ -76,18 +74,16 @@ def omitted_followers(commands, targets):
         if not candidates:
             continue
         if not assignments:
-            # Old active work without its topology cannot authorize a partial return.
+            # Without a pinned topology report all unresolved non-targets.
             conflicts.update(candidates)
             continue
         for hw_id in candidates:
-            result = command.get('executions', {}).get('details', {}).get(hw_id, {})
             try:
-                release = ControlReleaseResult.model_validate(result.get('control_release'))
-                released = release.hw_id == hw_id and release.command_id == command.get('command_id') and release.released
-            except (ValueError, TypeError):
-                released = False
-            if released:
+                references = required_reference_ids(assignments, [hw_id])
+            except ValueError:
+                # A retained target may be absent from an older assignment snapshot.
+                conflicts.add(hw_id)
                 continue
-            if returning.intersection(required_reference_ids(assignments, [hw_id])):
+            if returning.intersection(references):
                 conflicts.add(hw_id)
     return sorted(conflicts, key=int)

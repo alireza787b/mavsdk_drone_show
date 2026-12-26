@@ -27,6 +27,11 @@ Do not assume the environment. Detect it first.
   automatic retries or reboot. PX4 owns native admission. Preserve the reviewed
   direct Return path independently of the optional Managed Return sequence.
 
+- Cached readiness, stale bystanders and mission advisories must not remove
+  the operator's explicit command/recovery path. Confirm the consequence and
+  preserve exact reviewed targets; never fabricate a formation plan or expand
+  recipients. A managed planner failure must offer the existing direct native
+  recovery action. Preserve native acceptance/rejection and uncertain receipts.
 - Prefer the existing repo workflows and docs over inventing new ones mid-task.
 - Treat Git as the software source of truth; managed storage owns instance data.
   Do not normalize `docker commit` as a release workflow.

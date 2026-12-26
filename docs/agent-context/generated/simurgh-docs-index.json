@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1021,
+  "chunk_count": 1022,
   "chunks": [
     {
       "audience": "developer",
@@ -2196,7 +2196,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "161202e6ca7ccb0fe03e5f5365c9480c4f4b011de1bc25149fc01ce7bca77a53",
+      "content_hash": "7674445bc7189eebc8d51b0882d3ac68107c3ec933fd14f71c88bdaafa616d10",
       "heading": "Capture the spacing already on the field",
       "id": "mds.smart_swarm_operator_workflow:004-01-capture-the-spacing-already-on-the-field",
       "links": [],
@@ -2211,7 +2211,7 @@
         "formation",
         "capture"
       ],
-      "text": "## Capture the spacing already on the field\n\nUse capture while all aircraft in the selected cluster are stationary on the\nground, or settled in flight with Smart Swarm stopped. It is not moving-flight\ncapture. Leave room for independent aircraft operation; the following procedure\ndoes not control cable tension or a shared suspended load.\n\n1. Place the aircraft, or establish a stable hover using the normal pilot controls.\n2. In **Design**, select **Capture positions**. With one cluster it opens automatically;\n there is no extra aircraft or cluster selection.\n The same **Capture positions** shortcut is visible directly in Operate.\n3. Inspect the **3D** formation. Drag to orbit; right-drag or Shift-drag to pan.\n On touch, one finger orbits, two fingers pan and pinch zooms. Fit restores\n the whole view. **Top / Front / Side** give flat views without changing spacing.\n Solid aircraft show the frozen **Capture**; ghost outlines show **Live**\n aircraft estimates. A star marks the leader. Dashed/dim outlines and **Delayed**\n mean the live feed is not current. Live positions never move the captured draft.\n4. Check **Height**: grounded defaults to **Same height**; settled airborne defaults\n to **Current**. Leave the selected choice for the usual workflow. To change\n leader or reference, expand **Adjust formation**; these remain as planned by default.\n5. Choose **Use capture**. This changes the draft only.\n6. Review the linked plots. **Undo** restores the previous edit; **Refresh** in\n Capture obtains new measurements. Changing leader, frame or height choice in\n the capture dialog recalculates from the same frozen measurements. A failed\n refresh retains the drawing but disables Use until a complete refresh succeeds.\n7. Review the draft and choose **Save** to store the formation in the project. **Apply plan** updates the active station formation.\n\n![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)\n\n![Captured spacing in the linked formation views](../assets/smart-swarm/capture-02-design.png)",
+      "text": "## Capture the spacing already on the field\n\nCapture stationary aircraft on the ground or in a settled hover with following\nstopped. Use independent aircraft without a shared load.\n\n1. Place the aircraft. In **Operate → To**, select the leader and the followers\n you want to measure. Leave unused aircraft out.\n2. Choose **Capture positions** in **Operate** or **Design**. The preview\n measures the selected aircraft and any leaders needed as references.\n Unselected aircraft keep their saved assignments.\n3. Inspect the **3D** formation. Drag to orbit; right-drag or Shift-drag to pan.\n On touch, one finger orbits, two fingers pan and pinch zooms. Fit restores\n the whole view. **Top / Front / Side** give flat views without changing spacing.\n Solid aircraft show the frozen **Capture**; ghost outlines show **Live**\n aircraft estimates. A star marks the leader. Dashed/dim outlines and **Delayed**\n mean the live feed is not current. Live positions never move the captured draft.\n4. Check **Height**: grounded defaults to **Same height**; settled airborne defaults\n to **Current**. Leave the selected choice for the usual workflow. To change\n leader or reference, expand **Adjust formation**; these remain as planned by default.\n5. Choose **Use capture**. This changes the draft only.\n6. Review the linked plots. **Undo** restores the previous edit; **Refresh** in\n Capture obtains new measurements. Changing leader, frame or height choice in\n the capture dialog recalculates from the same frozen measurements. A failed\n refresh retains the drawing but disables Use until a complete refresh succeeds.\n7. Review the draft and choose **Apply to station** to use the formation for\n this flight. **Save to project** stores it with the project for later use.\n\n![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)\n\n![Captured spacing in the linked formation views](../assets/smart-swarm/capture-02-design.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2238,7 +2238,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "c76693342195b8abf1e328f2744358a6d01e4f25323b792d63dd3d6d67dc7543",
+      "content_hash": "cd6ab0d55fd563dd0e3c6570585fd9c161419e81b55b7c856e120edc4175dd8c",
       "heading": "More than one cluster",
       "id": "mds.smart_swarm_operator_workflow:005-01-more-than-one-cluster",
       "links": [],
@@ -2253,7 +2253,7 @@
         "formation",
         "capture"
       ],
-      "text": "### More than one cluster\n\nCapture keeps the cluster selected in Design or Operate. Its **Formation** selector\nappears only when there are multiple formations with followers. From **All clusters**,\nchoose the intended formation first; capture does not silently choose or combine\nindependent leaders. Each capture replaces only that cluster's draft spacing.\nCapture another cluster if needed, then review and Apply the complete draft;\nUndo reverses one capture at a time. Single-aircraft independent leaders have no\nrelative spacing to capture. Roles, heights and spacing of other clusters stay intact.\n\nCapture records PX4's estimated horizontal spacing, not surveyed physical\nspacing. It does not calibrate GNSS, heading, home or altitude. Planned heights\nfollow the visible Height choice; estimated height differences are copied when\nCurrent is selected, including the automatic settled-airborne selection.\nTurning the leader after a Leader-relative capture\nrotates its future targets. Review again if positions or heading have changed.\n\nCapture never drops an unavailable member and never silently stops a running\ncontroller. Resolve the named issue and refresh. If following is running, use\n**Hold all**, confirm the aircraft have stopped following, then capture.\nApplying a captured draft repeats the inactive-state check; a concurrent Start\ndoes not turn a pre-start capture into an unnoticed active update.",
+      "text": "### More than one cluster\n\nCapture keeps the cluster selected in Design or Operate. Its **Formation** selector\nappears only when there are multiple formations with followers. From **All clusters**,\nchoose the intended formation first; capture does not silently choose or combine\nindependent leaders. Each capture updates only the selected aircraft’s spacing.\nCapture another cluster if needed, then review and Apply the complete draft;\nUndo reverses one capture at a time. Single-aircraft independent leaders have no\nrelative spacing to capture. Roles, heights and spacing of other clusters stay intact.\n\nCapture records PX4's estimated horizontal spacing, not surveyed physical\nspacing. It does not calibrate GNSS, heading, home or altitude. Planned heights\nfollow the visible Height choice; estimated height differences are copied when\nCurrent is selected, including the automatic settled-airborne selection.\nTurning the leader after a Leader-relative capture\nrotates its future targets. Review again if positions or heading have changed.\n\nCapture requires the selected aircraft and their upstream references. It never\nsilently stops a running controller. If following is running, use\n**Hold all**, confirm the aircraft have stopped following, then capture.\nApplying a captured draft repeats the inactive-state check; a concurrent Start\ndoes not turn a pre-start capture into an unnoticed active update.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2432,7 +2432,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "de88ba3cb501e14835263d729ec617eb1b1577b0f7191523d8a76683fed3ac7c",
+      "content_hash": "53399f8b39297de41853bac784feae9f2bf4b6b3d9ca882c43b59fa47e4aea7c",
       "heading": "Inspect a follower’s link",
       "id": "mds.smart_swarm_operator_workflow:013-01-inspect-a-follower-s-link",
       "links": [
@@ -2450,13 +2450,13 @@
         "formation",
         "capture"
       ],
-      "text": "## Inspect a follower’s link\n\n**Waiting for leader data** means the follower has yet to accept a motion update\nfrom its assigned leader. PX4 can already show Offboard at this point. Smart Swarm\nuses the leader’s live position and motion plus the follower’s own navigation origin\nto express global coordinates in the follower’s local frame. Each aircraft keeps\nits own PX4 home for Return. [PX4 local-position reference](https://docs.px4.io/v1.17/en/msg_docs/VehicleLocalPosition) · [PX4 multicopter Return](https://docs.px4.io/v1.17/en/flight_modes_mc/return)\n\nIn **Operate**, the mark beside the leader ID shows the follower’s last reported\nupdate state. A clock means delayed, a broken link means missing, and a question\nmark means the observation is unavailable or expired. Select the follower to\nsee the sampled position and heading ages, longest update gap, and transport.\nUse **Session counts** for accepted, rejected, duplicate and fallback totals.\nSelecting a row only opens its details. The target selection stays in **To**.\n\n![Example follower reporting delayed updates in the aircraft inspector](../assets/smart-swarm/follower-link-details.png)",
+      "text": "## Inspect a follower’s link\n\n**Waiting for leader data** means the follower has yet to accept a motion update\nfrom its assigned leader. PX4 can already show Offboard at this point. Smart Swarm\nuses the leader’s live position and motion plus the follower’s own navigation origin\nto express global coordinates in the follower’s local frame. Each aircraft keeps\nits own PX4 home for native RTL. [PX4 local-position reference](https://docs.px4.io/v1.17/en/msg_docs/VehicleLocalPosition) · [PX4 multicopter Return](https://docs.px4.io/v1.17/en/flight_modes_mc/return)\n\nIn **Operate**, the mark beside the leader ID shows the follower’s last reported\nupdate state. A clock means delayed, a broken link means missing, and a question\nmark means the observation is unavailable or expired. Select the follower to\nsee the sampled position and heading ages, longest update gap, and transport.\nUse **Session counts** for accepted, rejected, duplicate and fallback totals.\nSelecting a row only opens its details. The target selection stays in **To**.\n\n![Example follower reporting delayed updates in the aircraft inspector](../assets/smart-swarm/follower-link-details.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "18c466cea1b1edfe7e2fbbdb3bafd45af7ff1cde24fd9731bdbcbcbcee1f01e4",
+      "content_hash": "78cb38e539becea73cc5b4ac0e0ad1bccd46ec77e1256c000322997f868cee4f",
       "heading": "Return and land",
       "id": "mds.smart_swarm_operator_workflow:014-01-return-and-land",
       "links": [],
@@ -2471,15 +2471,36 @@
         "formation",
         "capture"
       ],
-      "text": "## Return and land\n\nFor the formation to return together, keep its flying leader and followers in\n**To** and choose **Swarm Return**. The selection from Takeoff and Start is\nretained; saved aircraft sitting out the flight need not be added. If a follower\nis still tracking that leader, include it before returning. Confirm the exact\naircraft and their **Original launch\nspots**. The review explains when a layout or launch record is unavailable.\nThe aircraft confirm Hold first, then travel together and move as needed to\ntheir own spots for PX4 Land. Follow **Returning → Approaching → Landing** and\nthe **Landed** count. If a step fails, aircraft still under confirmed MDS control\ncan receive PX4 Return, which can choose home, rally or mission landing. Check\nthe **PX4 Return** count and **Aircraft details** for each outcome. **Cancel\nremaining** stops later steps without triggering fallback. Previously issued\ncommands continue. If the receipt is unconfirmed after a disconnect or\nrefresh, choose **Check return receipt**.\n\nFor independent aircraft, check **To** on **Smart Swarm -> Operate**, then open\n**Sequential RTL** for those aircraft.\nReview aircraft order and the interval, then confirm. It requests Hold and submits\nnative RTL commands one by one. The default interval is **10 seconds between\nsubmissions**, not between landings. Watch each aircraft's result.\n\nIf returning a leader would leave a tracked active or pending follower behind,\ninclude the named follower in To or use **Hold all** first. Targets are never\nexpanded automatically. If initial Hold fails, the queue names the unavailable\naircraft and confirms that no RTL commands were sent; inspect the result before\nretrying. The result shows **RTL dispatches started** when the dispatch count\nis available; legacy results show **RTL commands tracked** instead. It also\nshows the Hold receipts known at the stop. Later Hold receipts update the evidence but do not\nrestart the stopped queue. An unconfirmed RTL submission must be checked in the\ncommand result. A request receipt alone is not a completed Hold or Return.",
+      "text": "## Return and land",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "adcfed8fea8a708ccc805aae02c1902bf7de0b357a82bd0786fde0a8628389a0",
-      "heading": "Return and land",
-      "id": "mds.smart_swarm_operator_workflow:014-02-return-and-land",
+      "content_hash": "9de031125da0d2d5b12d391d4323bc50cd503282ac7dd825769d1eedbbceee24",
+      "heading": "Land in formation",
+      "id": "mds.smart_swarm_operator_workflow:015-01-land-in-formation",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/smart-swarm-field-workflow.md",
+      "resource_id": "mds.smart_swarm_operator_workflow",
+      "route_hint": null,
+      "summary": "Planned or visually captured formation, Geographic (NED) and Leader-relative (Body), following, Hold, explicit role changes and independent-aircraft return.",
+      "tags": [
+        "swarm",
+        "operator",
+        "formation",
+        "capture"
+      ],
+      "text": "### Land in formation\n\nUse independent aircraft only. PX4 controls each descent separately after\nLand. Vertical spacing and simultaneous touchdown are not guaranteed.\n\n1. On **Smart Swarm → Operate**, check **To**. Include the flying leader and\n every follower still tracking it. Leave grounded aircraft out. An omitted\n follower may keep following without receiving Land.\n2. Choose **Swarm Return**. Check **Leader home → Land in formation** and any\n **Review advisories**. Clear the whole formation’s path and landing area.\n The leader flies horizontally to its recorded launch point, keeping its\n current altitude and heading. Followers keep tracking their offsets.\n3. Choose **Start Swarm Return** and watch **Going home → Landing → Landed**.\n When the leader settles over launch, MDS requests PX4 Land for **To**.\n Each aircraft descends at its current position, even if a follower is\n still catching up. There is no transfer to individual launch pads.\n\nOpen **Aircraft details** for landing and disarm confirmation. A failed step can\ntrigger one native **PX4 Return** attempt for aircraft still under verified MDS\ncontrol. Pilot takeover and newer commands take priority. **Cancel remaining**\nstops future steps without triggering fallback. Issued commands continue.\nAfter a lost response use **Check return receipt**.",
+      "title": "Smart Swarm operator workflow"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
+      "content_hash": "7ba08de90f4c993f40506b404f5dbcb73444b60e4167c9a0d16f7d2a5407fb75",
+      "heading": "Return independently",
+      "id": "mds.smart_swarm_operator_workflow:016-01-return-independently",
       "links": [
         "https://docs.px4.io/main/en/flight_modes/return"
       ],
@@ -2494,7 +2515,7 @@
         "formation",
         "capture"
       ],
-      "text": "When a return is active or stopped, **Review Immediate RTL for current To** opens\nthe normal Immediate RTL review for the currently selected aircraft. Opening the\nreview sends nothing; verify the listed targets before confirming.\n\nOverview **Return** submits an immediate native return request to its reviewed\ntargets.\n\n![Return review showing aircraft order and command interval](../assets/smart-swarm/capture-05-return.png)\n\nImmediate RTL and Sequential RTL use each aircraft's PX4 return settings.\nPX4 can choose home, a rally point or a mission landing. Paths may cross.\nSee [PX4 Return mode](https://docs.px4.io/main/en/flight_modes/return) for native\nbehavior. A physically attached net needs a separate loaded-flight and recovery\nprocedure before use.\n\nFor **Immediate RTL** or **Land here**, first check **To**, then open\n**Other actions**. These commands address To, not unselected aircraft.\nLand here descends at the current location; RTL follows PX4's return procedure.",
+      "text": "### Return independently\n\nFor staggered native returns, check **To** and open **Other actions → Sequential RTL**.\nReview aircraft order and the interval, then confirm. It requests Hold and submits\nnative RTL commands one by one. The default interval is **10 seconds between\nsubmissions**, not between landings. Watch each aircraft's result.\n\nAn omitted follower advisory leaves **To** unchanged. Include any follower\nthat should also return or explicitly stop it first. If initial Hold fails, the queue names the unavailable\naircraft and confirms that no RTL commands were sent; inspect the result before\nretrying. The result shows **RTL dispatches started** when the dispatch count\nis available; legacy results show **RTL commands tracked** instead. It also\nshows the Hold receipts known at the stop. Later Hold receipts update the evidence but do not\nrestart the stopped queue. An unconfirmed RTL submission must be checked in the\ncommand result. A request receipt alone is not a completed Hold or Return.\n\nWhen Sequential RTL is active or stopped, **Review Immediate RTL for current To** opens\nthe normal Immediate RTL review for the currently selected aircraft. Opening the\nreview sends nothing; verify the listed targets before confirming.\n\nOverview **Return** submits an immediate native return request to its reviewed\ntargets.\n\n![Return review showing aircraft order and command interval](../assets/smart-swarm/capture-05-return.png)\n\nImmediate RTL and Sequential RTL use each aircraft's PX4 return settings.\nPX4 can choose home, a rally point or a mission landing. Paths may cross.\nSee [PX4 Return mode](https://docs.px4.io/main/en/flight_modes/return) for native\nbehavior. A physically attached net needs a separate loaded-flight and recovery\nprocedure before use.\n\nFor **Immediate RTL** or **Land here**, first check **To**, then open\n**Other actions**. These commands address To, not unselected aircraft.\nLand here descends at the current location; RTL follows PX4's return procedure.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2502,7 +2523,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "074490de28647ee989c5677de5c923b81a4e3f5021ba4e490be585a9e08f726a",
       "heading": "Resolve a blocked step",
-      "id": "mds.smart_swarm_operator_workflow:015-01-resolve-a-blocked-step",
+      "id": "mds.smart_swarm_operator_workflow:017-01-resolve-a-blocked-step",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -5828,7 +5849,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "281753a63c3128b28e41b830145cb47da305c08902c5bdd487f12aa384e17c84",
+      "content_hash": "0b0989a5b0a9a13c3a87949d8055f3e8f6712a8c388249cbf55ca16429374c96",
       "heading": "Send a general command",
       "id": "mds.dashboard_operator:004-02-send-a-general-command",
       "links": [],
@@ -5842,7 +5863,7 @@
         "operations",
         "selection"
       ],
-      "text": "If a new general action includes unavailable aircraft, the review names them.\n**Remove unavailable** creates a reduced-target review without changing the main\nselection. Alternatively, **Attempt unavailable aircraft** acknowledges one\nbounded dispatch attempt to the exact targets. This is not deferred delivery or\nautomatic replay after reconnection. PX4/native checks still apply. Takeoff keeps\nits own live readiness and coordinated-launch checks; this acknowledgment cannot\nbypass them. An unconfirmed command can only be looked up, not edited or resent.\n\n![Unavailable aircraft are named in the action review](../assets/operator-overview/unavailable-target-review-dark.png)\n\nThe motor-arm test is a physical test, not just a connectivity check. On real\naircraft, confirmation requires propellers removed, airframes secured and the\ntest area clear. PX4 and native action checks still apply.\n\n**Return** on Overview immediately requests native PX4 return for the reviewed\naircraft. **Sequential RTL** on mission pages spaces those requests in time.\nPX4 can choose home, rally or mission landing. Paths may cross.\n\n![Immediate Return review states its actual behavior](../assets/operator-overview/return-review-dark.png)",
+      "text": "If a new general action includes unavailable aircraft, the review names them.\n**Remove unavailable** creates a reduced-target review without changing the main\nselection. Alternatively, **Attempt unavailable aircraft** acknowledges one\nbounded dispatch attempt to the exact targets. This is not deferred delivery or\nautomatic replay after reconnection. PX4/native checks still apply. Takeoff keeps\nits own live readiness and coordinated-launch checks; this acknowledgment cannot\nbypass them. An unconfirmed command can only be looked up, not edited or resent.\n\n![Unavailable aircraft are named in the action review](../assets/operator-overview/unavailable-target-review-dark.png)\n\nThe motor-arm test is a physical test, not just a connectivity check. On real\naircraft, confirmation requires propellers removed, airframes secured and the\ntest area clear. PX4 and native action checks still apply.\n\n**Return** on Overview and **Immediate RTL** in Smart Swarm request native\nPX4 return immediately. **Sequential RTL** spaces those requests in time.\nPX4 can choose home, rally or mission landing. Paths may cross.\n\nFor an active formation, use [Smart Swarm → Operate → Swarm Return](smart-swarm-field-workflow.md#return-and-land).\nThe leader flies back to its recorded launch point at the current altitude and\nheading. Followers continue tracking. Once the leader settles, PX4 Land is\nrequested for **To** at each aircraft’s current position. Keep the route and\nlanding area clear for the full formation.\n\n![Immediate Return review states its actual behavior](../assets/operator-overview/return-review-dark.png)",
       "title": "Overview operator guide"
     },
     {
@@ -6424,7 +6445,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "fa7e535bbeb714586d70584c4de8c84459d72e4124df0033b5eacf5bbb34d861",
+      "content_hash": "f139c39e8dade7a5181c533a5ed5964cf425c44b0069339122407c80a1aed249",
       "heading": "Runtime and return APIs",
       "id": "mds.gcs_api:020-04-runtime-and-return-apis",
       "links": [],
@@ -6437,13 +6458,13 @@
         "api",
         "gcs"
       ],
-      "text": "One queue runs at a time. Reusing a key with different order/delay returns 409.\nTargets are explicit, not implicitly expanded to the cluster. Returning a source\nwhile omitting its tracked pending/active Smart Swarm followers returns 409 before\nHold; the check repeats before each RTL. Include those followers or explicitly\nstop them first. The check uses tracked session topology and matching native\ncontrol-release evidence, not just a failed/missing execution receipt; it is not\ncollision avoidance or authority over external/untracked controllers. If initial\nHold fails, the status identifies unavailable/rejected targets and reports that\nno RTL commands were sent. An uncertain RTL submission is not labelled unsent.\n`hold_confirmation.delivery_at_stop` preserves each aircraft’s delivery evidence\nwhen the sequence stopped. Later Hold receipts do not rewrite that result.\nThe command status `superseded_by` map names newer per-aircraft GCS intent; it\ndoes not prove delivery to an unreachable target or native control transfer.\nHold and per-aircraft RTL use the canonical command lifecycle; their command IDs\nare returned in `hold_command_id` and `commands`. Queue states are `holding`,\n`dispatching`, `waiting`, `dispatched`, `cancelled`, `interrupted`, `failed`.\n`dispatched` means RTL commands started, not landings completed. GCS restarts\nnever resume pending dispatches. See [operator semantics](../features/smart-swarm.md#sequential-return).",
+      "text": "One queue runs at a time. Reusing a key with different order/delay returns 409.\nThe queue preserves the explicit recipients. `omitted_follower_ids` reports\ntracked followers outside the selection at start and before each RTL.\nThe advisory neither adds those aircraft nor blocks dispatch. If initial\nHold fails, the status identifies unavailable/rejected targets and reports that\nno RTL commands were sent. An uncertain RTL submission is not labelled unsent.\n`hold_confirmation.delivery_at_stop` preserves each aircraft’s delivery evidence\nwhen the sequence stopped. Later Hold receipts do not rewrite that result.\nThe command status `superseded_by` map names newer per-aircraft GCS intent; it\ndoes not prove delivery to an unreachable target or native control transfer.\nHold and per-aircraft RTL use the canonical command lifecycle; their command IDs\nare returned in `hold_command_id` and `commands`. Queue states are `holding`,\n`dispatching`, `waiting`, `dispatched`, `cancelled`, `interrupted`, `failed`.\n`dispatched` means RTL commands started, not landings completed. GCS restarts\nnever resume pending dispatches. See [operator semantics](../features/smart-swarm.md#sequential-return).",
       "title": "GCS API server guide"
     },
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "e3a24dae60ffc448f2e53ceb21b9074f7af9424be385481be8d1bc320b4d9a18",
+      "content_hash": "6bcb05c2d8067047194c77041c988be0a8af249dbbeb70731423ad0b817de98b",
       "heading": "Swarm Return",
       "id": "mds.gcs_api:021-01-swarm-return",
       "links": [],
@@ -6456,13 +6477,13 @@
         "api",
         "gcs"
       ],
-      "text": "### Swarm Return\n\n- `POST /api/v1/swarm/runtime/swarm-return/preview` reviews exact `target_drone_ids` for one complete formation. The response includes `plan_id`, formation revision and leader, original launch `pads` by aircraft and flight ID, and planned transfer order. If aircraft are moving, the order and leg count are provisional until Hold is confirmed. An unavailable maneuver returns 409 with a reason.\n- `POST /api/v1/swarm/runtime/swarm-return` starts the reviewed plan (202). Send the same ordered `target_drone_ids`, `plan_id` and an `idempotency_key`. The GCS checks the plan again before starting.\n- `GET /api/v1/swarm/runtime/swarm-return` returns the latest operation or `null`. Use `?idempotency_key=…` for a specific receipt or append `/{return_id}` for status by operation ID. A missing requested receipt returns 404.\n- `POST /api/v1/swarm/runtime/swarm-return/{return_id}/cancel` cancels remaining steps. Issued commands continue.\n\nPreview and operation receipts include `max_duration_sec`. The advanced GCS\nsetting `MDS_SWARM_RETURN_MAX_DURATION_SEC` defaults to 600 seconds. The\ndeadline covers initial Hold through landing confirmation. The GCS reserves\ntime for descent before authorizing another move. Review expiry, command\ntimeouts and the bounded fallback retain their separate limits.",
+      "text": "### Swarm Return\n\n- `POST /api/v1/swarm/runtime/swarm-return/preview` reviews ordered `target_drone_ids` for two to four aircraft in a saved cluster including its active leader. The response includes `plan_id`, `leader_hw_id`, `cluster_id`, `revision`, `destination` (`formation_at_leader_launch`), `leader_destination` (latitude, longitude and source `launch_reference`), `phases`, `omitted_follower_ids` and `advisories`. An unavailable maneuver returns 409 with a reason.\n- `POST /api/v1/swarm/runtime/swarm-return` starts the reviewed plan (202). Send the same ordered `target_drone_ids`, `plan_id` and an `idempotency_key`. The GCS checks the plan again before starting. An expired review, changed selection or incompatible reuse of a key returns 409.\n- `GET /api/v1/swarm/runtime/swarm-return` returns the latest operation or `null`. Use `?idempotency_key=…` for a specific receipt or append `/{return_id}` for status by operation ID. A missing requested receipt returns 404.\n- `POST /api/v1/swarm/runtime/swarm-return/{return_id}/cancel` cancels remaining steps without invoking fallback. Issued commands continue.\n\nThe `returning` phase sends a horizontal Precision Move (112) only to the\nleader if it is outside `radius_m` of its recorded launch point. Followers\nkeep tracking. Once fresh leader data confirms arrival and settling, `landing`\nrequests guarded PX4 Land (101) in place for exactly the selected aircraft.\nEach aircraft handles its own descent. The review reports omitted followers,\nmissing follower data and close spacing via `advisories` entries with `code`,\n`message` and `hw_ids`. These observations never expand the recipients.\nLand still requires command ownership and mode checks on the receiving aircraft.\n\nPreview and operation receipts include `max_duration_sec`. The advanced GCS\nsetting `MDS_SWARM_RETURN_MAX_DURATION_SEC` defaults to 600 seconds through\nlanding confirmation. Precision Move limits, review expiry, command timeouts\nand the bounded fallback retain their separate limits.",
       "title": "GCS API server guide"
     },
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "content_hash": "cb227d8fa5c502a3ad52114bb8e93ffd9b40254387bc3033c22267c7138054ca",
+      "content_hash": "7e2062c92b8d88b4db2e2cbb8217157308e03b02f95339c88623f4c434382715",
       "heading": "Swarm Return",
       "id": "mds.gcs_api:021-02-swarm-return",
       "links": [],
@@ -6475,7 +6496,7 @@
         "api",
         "gcs"
       ],
-      "text": "States are `returning`, `approaching`, `landing`, `fallback`, `completed`, `stopped`,\n`cancelled` and `interrupted`. `leg_count` covers the group translation.\n`transfer_order` lists each aircraft that needs an individual approach once.\nThe GCS rechecks the order against measured Holds on arrival. A transfer may\nuse multiple straight Precision Move legs around the leader’s original launch\nspot when a direct route is blocked. Each leg checks the waiting aircraft and\nrequires a confirmed Hold before continuing. `commands` records every tracked\nsubmission. `landed_hw_ids` carries confirmed native ground and disarm evidence.\n`fallback_results` records `requested`, `confirmed`, `unconfirmed`, `rejected`,\n`skipped` or `landed` by aircraft after a failed step. A confirmed fallback\nrequires observed native PX4 Return. A verified fallback landing is also in\n`landed_hw_ids` and keeps its fallback identity. Use `aircraft_states` and\n`message` for individual outcomes or interruptions.\nReadback never dispatches or resumes the operation. [Operator workflow](../features/smart-swarm.md#swarm-return)",
+      "text": "Other states are `fallback`, `completed`, `stopped`, `cancelled` and\n`interrupted`. `commands` records tracked submissions. `landed_hw_ids` carries\nnative ground and disarm evidence. `fallback_results` records `requested`,\n`confirmed`, `unconfirmed`, `rejected`, `skipped` or `landed` by aircraft\nafter a failed step. A confirmed fallback requires observed native PX4 Return.\nA verified fallback landing is also in `landed_hw_ids` and retains its fallback\nidentity. Use `aircraft_states` and `message` for individual outcomes or\ninterruptions. Readback never dispatches or resumes the operation.\n[Operator workflow](../features/smart-swarm.md#swarm-return)",
       "title": "GCS API server guide"
     },
     {
@@ -11187,7 +11208,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "ac18be5c05b9fea6b5f7642bb9871191f12a571a6268e8efe10848794b71f31e",
+      "content_hash": "cb614c7a89608ddadbe74f25e66d807594007ec953c357a65783634c21d50afa",
       "heading": "Generated MDS Environment Registry",
       "id": "mds.environment_registry:001-01-generated-mds-environment-registry",
       "links": [],
@@ -11200,7 +11221,7 @@
         "environment",
         "config"
       ],
-      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `09783f51904bee4d4b58392230bac86766737c214e98bb2c635c5cbbb4cc73f6`",
+      "text": "# Generated MDS Environment Registry\n\n<!-- Generated by tools/generate_mds_env_reference.py; do not edit manually. -->\n\nRegistry version: `1`\nRegistry hash: `85da57fd0435ce73ee39f2d0d00a272eeffb548ba637c7617d67783eff74272d`",
       "title": "MDS environment registry reference"
     },
     {
@@ -14582,7 +14603,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "7ad6b3a0651b73550692cdb482a7de6155f998d1c928974162d8a333102e94cf",
+      "content_hash": "bb8025b422ead6086724a7873ff569a913372e9e8aafa167cff2ea33954d3274",
       "heading": "`MDS_SWARM_RETURN_MAX_DURATION_SEC`",
       "id": "mds.environment_registry:150-01-mds-swarm-return-max-duration-sec",
       "links": [],
@@ -14595,13 +14616,13 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_SWARM_RETURN_MAX_DURATION_SEC`\n\n- Title: Maximum Swarm Return duration (s)\n- Scope: `gcs`\n- Domain: `swarm_return`\n- Type: `integer`\n- Default: `600`\n- Editable: yes\n- Restart: `gcs`\n- Source of truth: `Current project settings preset (deployment fallback)`\n- Apply action: `restart_gcs`\n- Docs: [guide](../features/smart-swarm.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.SWARM_RETURN_MAX_DURATION_SEC`\n- Values must be greater than `0`.\n- Maximum value: `3600`.\n- Notes: Overall Hold, approach and native landing deadline for one coordinated return. Plan for available aircraft endurance. Individual command timeouts and the bounded fallback are separate.\n\n<a id=\"env-mds-swarm-return-min-horizontal-clearance-m\"></a>",
+      "text": "### `MDS_SWARM_RETURN_MAX_DURATION_SEC`\n\n- Title: Maximum Swarm Return duration (s)\n- Scope: `gcs`\n- Domain: `swarm_return`\n- Type: `integer`\n- Default: `600`\n- Editable: yes\n- Restart: `gcs`\n- Source of truth: `Current project settings preset (deployment fallback)`\n- Apply action: `restart_gcs`\n- Docs: [guide](../features/smart-swarm.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.SWARM_RETURN_MAX_DURATION_SEC`\n- Values must be greater than `0`.\n- Maximum value: `3600`.\n- Notes: Overall leader-home and native formation-landing deadline. Plan for available aircraft endurance. Individual command timeouts and the bounded fallback are separate.\n\n<a id=\"env-mds-swarm-return-min-horizontal-clearance-m\"></a>",
       "title": "MDS environment registry reference"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "597392ab3b557eeda26a66fa749c43adda6152a5f772921f9f351f0193372b6d",
+      "content_hash": "15181eeaa6c7aaa06a2702780c6171762547d40f31c686cf25d21f27c80252d3",
       "heading": "`MDS_SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M`",
       "id": "mds.environment_registry:151-01-mds-swarm-return-min-horizontal-clearance-m",
       "links": [],
@@ -14614,13 +14635,13 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M`\n\n- Title: Minimum horizontal clearance (m)\n- Scope: `gcs`\n- Domain: `swarm_return`\n- Type: `float`\n- Default: `3.0`\n- Editable: yes\n- Restart: `gcs`\n- Source of truth: `Current project settings preset (deployment fallback)`\n- Apply action: `restart_gcs`\n- Docs: [guide](../features/smart-swarm.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M`\n- Values must be greater than `0`.\n- Notes: Configured separation between aircraft for the coordinated return geometry; select for the actual platform and positioning uncertainty.\n\n<a id=\"env-mds-swarm-return-pad-radius-m\"></a>",
+      "text": "### `MDS_SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M`\n\n- Title: Minimum horizontal clearance (m)\n- Scope: `gcs`\n- Domain: `swarm_return`\n- Type: `float`\n- Default: `3.0`\n- Editable: yes\n- Restart: `gcs`\n- Source of truth: `Current project settings preset (deployment fallback)`\n- Apply action: `restart_gcs`\n- Docs: [guide](../features/smart-swarm.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M`\n- Values must be greater than `0`.\n- Notes: Advisory horizontal spacing for formation landing; select for the actual platform and positioning uncertainty. It does not reposition followers or block Return.\n\n<a id=\"env-mds-swarm-return-pad-radius-m\"></a>",
       "title": "MDS environment registry reference"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "e1a88c920a076d0c36a4eff4b64fcbde370b9dbe2e6d21b7aae9bdd12bce27b1",
+      "content_hash": "2b2b699c075ea02707f1bac66420b96f28a21daed56048e0c0ee5c6aefa5ddf1",
       "heading": "`MDS_SWARM_RETURN_PAD_RADIUS_M`",
       "id": "mds.environment_registry:152-01-mds-swarm-return-pad-radius-m",
       "links": [],
@@ -14633,13 +14654,13 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_SWARM_RETURN_PAD_RADIUS_M`\n\n- Title: Landing position tolerance (m)\n- Scope: `gcs`\n- Domain: `swarm_return`\n- Type: `float`\n- Default: `0.8`\n- Editable: yes\n- Restart: `gcs`\n- Source of truth: `Current project settings preset (deployment fallback)`\n- Apply action: `restart_gcs`\n- Docs: [guide](../features/smart-swarm.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.SWARM_RETURN_PAD_RADIUS_M`\n- Values must be greater than `0`.\n- Notes: Maximum position error around the original launch spot before the native landing handoff.\n\n<a id=\"env-mds-swarm-return-speed-m-s\"></a>",
+      "text": "### `MDS_SWARM_RETURN_PAD_RADIUS_M`\n\n- Title: Leader arrival tolerance (m)\n- Scope: `gcs`\n- Domain: `swarm_return`\n- Type: `float`\n- Default: `0.8`\n- Editable: yes\n- Restart: `gcs`\n- Source of truth: `Current project settings preset (deployment fallback)`\n- Apply action: `restart_gcs`\n- Docs: [guide](../features/smart-swarm.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.SWARM_RETURN_PAD_RADIUS_M`\n- Values must be greater than `0`.\n- Notes: Leader arrival radius around its recorded launch/home point before group native Land at formation positions. The existing key is retained for portable preset compatibility.\n\n<a id=\"env-mds-swarm-return-speed-m-s\"></a>",
       "title": "MDS environment registry reference"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
-      "content_hash": "bc8d1d94f96b13e55ec268d4f3de10f285f15836f369ae21d54438286bb0588b",
+      "content_hash": "efb42508857c224edb974a85d8613f1ab301eca5c70a3479f0f654cde6c106df",
       "heading": "`MDS_SWARM_RETURN_SPEED_M_S`",
       "id": "mds.environment_registry:153-01-mds-swarm-return-speed-m-s",
       "links": [],
@@ -14652,7 +14673,7 @@
         "environment",
         "config"
       ],
-      "text": "### `MDS_SWARM_RETURN_SPEED_M_S`\n\n- Title: Return speed (m/s)\n- Scope: `gcs`\n- Domain: `swarm_return`\n- Type: `float`\n- Default: `1.0`\n- Editable: yes\n- Restart: `gcs`\n- Source of truth: `Current project settings preset (deployment fallback)`\n- Apply action: `restart_gcs`\n- Docs: [guide](../features/smart-swarm.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.SWARM_RETURN_SPEED_M_S`\n- Values must be greater than `0`.\n- Notes: Requested coordinated return speed, also constrained by each aircraft's native movement policy.\n\n<a id=\"env-mds-gcs-runtime-user\"></a>",
+      "text": "### `MDS_SWARM_RETURN_SPEED_M_S`\n\n- Title: Return speed (m/s)\n- Scope: `gcs`\n- Domain: `swarm_return`\n- Type: `float`\n- Default: `1.0`\n- Editable: yes\n- Restart: `gcs`\n- Source of truth: `Current project settings preset (deployment fallback)`\n- Apply action: `restart_gcs`\n- Docs: [guide](../features/smart-swarm.md)\n- May be included in a portable project settings preset.\n- MDS Params attribute: `Params.SWARM_RETURN_SPEED_M_S`\n- Values must be greater than `0`.\n- Notes: Requested leader-home speed, constrained by the existing leader movement policy. Followers keep their normal live tracking limits.\n\n<a id=\"env-mds-gcs-runtime-user\"></a>",
       "title": "MDS environment registry reference"
     },
     {
@@ -20070,8 +20091,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "chunk_count": 19,
-      "content_hash": "846f9668876f5559a74d7767787ea17e4fdf65b9ef495d1742bf0b51e81ecca0",
+      "chunk_count": 20,
+      "content_hash": "8808c488da49628c5f6c02e404bc2ab1c9f722e5f48c4fa92f78be48427ba789",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -20203,7 +20224,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "chunk_count": 16,
-      "content_hash": "ec279a1e2c2e13512b9ee0dc2cde3063a018c30b59f938ac6980a8b1c9d0ca48",
+      "content_hash": "d0816d862300fca4befecfc0328fbdca284782fc52f9afb07d09f738e4119c35",
       "id": "mds.dashboard_operator",
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -20220,7 +20241,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
       "chunk_count": 181,
-      "content_hash": "a3017be5985e637c508666ccda5561c80444554f290444323175abe5d6660104",
+      "content_hash": "53602f5609fe4701dacf2884d43b312a8d910eeb32462c7913b744292d698c62",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",
@@ -20328,7 +20349,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.environment_registry/markdown",
       "chunk_count": 306,
-      "content_hash": "384e42af2d48977ec2ffb2523c3912a08feaa45c768b824ea61239d21ded858c",
+      "content_hash": "feec07670a009299a634a68afeaf42ff5a14e48bd5c919674b914478ac5dce7d",
       "id": "mds.environment_registry",
       "mime_type": "text/markdown",
       "path": "docs/reference/mds-environment-registry.generated.md",

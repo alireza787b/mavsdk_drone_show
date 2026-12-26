@@ -192,12 +192,13 @@ class SequentialReturnService:
             known = {str(item["hw_id"]) for item in self.deps.load_config()}
             if not set(request.target_drone_ids) <= known:
                 raise HTTPException(409, "Return targets changed; review the selected drones")
-            await self._check_followers(request.target_drone_ids)
+            omitted = await self._omitted_followers(request.target_drone_ids)
             # Bound durable UI history, preserving the active job and retry identity.
             while len(self.jobs) >= 100:
                 self.jobs.pop(next(iter(self.jobs)))
             return_id = str(uuid.uuid4())
             job = dict(return_id=return_id, **request.model_dump(), state="holding",
+                       omitted_follower_ids=omitted,
                        message="Stopping following and establishing Hold", hold_command_id=None,
                        commands=[], next_hw_id=None, next_dispatch_at_ms=None, uncertain_dispatch_hw_id=None,
                        created_at_ms=int(time.time() * 1000))
@@ -257,12 +258,9 @@ class SequentialReturnService:
         ))
         return receipt.command_id
 
-    async def _check_followers(self, targets):
+    async def _omitted_followers(self, targets):
         commands = await self.deps.get_command_tracker().get_control_relevant_commands()
-        missing = omitted_followers(commands, targets)
-        if missing:
-            names = ', '.join(missing[:3]) + (f' +{len(missing)-3}' if len(missing) > 3 else '')
-            raise HTTPException(409, f"Include following aircraft {names} in To, or use Hold all before returning their leader")
+        return omitted_followers(commands, targets)
 
     async def _wait_command(self, job, command, *, remaining_targets):
         # The explicitly timed mode waits for the start of RTL, not for landing.
@@ -403,10 +401,11 @@ class SequentialReturnService:
                         await asyncio.sleep(min(CONFIRMATION_POLL_SEC, remaining))
                 # Recheck pending/active followers before each RTL: the scope
                 # may have acquired newer tracked work during the interval.
-                await self._check_followers(job["target_drone_ids"])
+                omitted = await self._omitted_followers(job["target_drone_ids"])
                 for waiting_id in job["target_drone_ids"][index:]:
                     self._check_waiting_drone(waiting_id)
                 self._update(job, state="dispatching", next_hw_id=hw_id, next_dispatch_at_ms=None,
+                             omitted_follower_ids=omitted,
                              message=f"Sending RTL to drone {hw_id}", uncertain_dispatch_hw_id=hw_id)
                 command_id = await self._command(job, Mission.RETURN_RTL, [hw_id], hw_id)
                 previous_dispatch = asyncio.get_running_loop().time()

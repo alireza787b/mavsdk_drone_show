@@ -13,7 +13,8 @@ from tests.test_swarm_return_service import make_service, request
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('leader_jog', [False, True])
-async def test_return_after_persisted_unreleased_previous_flight(tmp_path, monkeypatch, leader_jog):
+@pytest.mark.parametrize('stale_third', [False, True])
+async def test_return_after_persisted_unreleased_previous_flight(tmp_path, monkeypatch, leader_jog, stale_third):
     service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
     snapshot = copy.deepcopy(service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]['params']['smart_swarm'])
     tracker = CommandTracker(state_dir=str(tmp_path / 'journal'))
@@ -25,6 +26,9 @@ async def test_return_after_persisted_unreleased_previous_flight(tmp_path, monke
     try:
         # A previous operation remains retained after restart. New native proof,
         # not deletion of its audit record, establishes the current owner.
+        if stale_third:
+            ids = ids[:2]
+            rows['3'].update(last_control_command_id=old, global_position_timestamp_ms=1)
         await asyncio.sleep(.002)
         current = await tracker.create_command(2, ids, {'smart_swarm': snapshot})
         await tracker.mark_submitted(current)
@@ -55,7 +59,9 @@ async def test_return_after_persisted_unreleased_previous_flight(tmp_path, monke
             rows['1']['last_control_command_id'] = jog
             for row in rows.values():
                 row['heartbeat_timestamp_ms'] = int(time.time() * 1000)
-        assert (await service.preview(ids))['target_drone_ids'] == ids
+        plan = await service.preview(ids)
+        assert plan['target_drone_ids'] == ids
+        assert plan['omitted_follower_ids'] == (['3'] if stale_third else [])
         assert await tracker.get_status(old) is not None
         assert not calls
     finally:

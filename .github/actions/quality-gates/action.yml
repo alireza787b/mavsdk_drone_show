@@ -163,11 +163,13 @@ runs:
           tests/test_smart_swarm_velocity_command_shaper.py \
           tests/test_launch_reference.py \
           tests/test_swarm_return_contract.py \
+          tests/test_swarm_return_formation_guard.py \
           tests/test_swarm_return_authority.py \
           tests/test_swarm_return_scope.py \
           tests/test_swarm_retained_custody.py \
           tests/test_planned_swarm_handoff.py \
           tests/test_swarm_return_service.py \
+          tests/test_swarm_return_bystander_read.py \
           tests/test_swarm_return_settings.py \
           tests/test_swarm_capture_settings.py \
           tests/test_swarm_capture.py \

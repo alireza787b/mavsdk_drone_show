@@ -32,16 +32,16 @@ function getLaunchStatus(planNeedsRecompute, launchReadiness, coveragePlan) {
   if (launchReadiness?.blockers?.length > 0) {
     return {
       tone: 'danger',
-      title: 'Resolve launch blockers first',
-      detail: 'At least one assigned aircraft is unavailable or not ready for this package.',
+      title: 'Check the plan',
+      detail: launchReadiness.blockers[0].detail,
     };
   }
 
   if (launchReadiness?.warnings?.length > 0) {
     return {
       tone: 'warning',
-      title: 'Package is ready, but advisories remain',
-      detail: 'Live telemetry is available, but the current target set still needs operator review before dispatch.',
+      title: 'Review advisories',
+      detail: 'Launch uses the assigned aircraft.',
     };
   }
 
