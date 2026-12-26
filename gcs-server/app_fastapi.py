@@ -582,26 +582,26 @@ def announce_fleet_candidate(payload: FleetCandidateAnnounceRequest, *, machine_
     return fleet_candidate_registry.announce_candidate(payload, load_config=load_config)
 
 
-def submit_fleet_decision(candidate_id, payload, *, reviewed_project_scope=None):
+def submit_fleet_decision(candidate_id, payload, *, reviewed_project_scope=None, actor=None):
     return fleet_candidate_registry.submit_decision(
         candidate_id, payload, load_config=load_config, save_config=save_config,
         validate_and_process_config=validate_and_process_config,
-        reviewed_project_scope=reviewed_project_scope,
+        reviewed_project_scope=reviewed_project_scope, actor=actor,
     )
 
 
-def accept_fleet_candidate(candidate_id: str, payload: FleetCandidateAcceptRequest):
+def accept_fleet_candidate(candidate_id: str, payload: FleetCandidateAcceptRequest, *, actor=None):
     """Accept a candidate as a new fleet member."""
     return fleet_candidate_registry.accept_candidate(
         candidate_id,
         payload,
         load_config=load_config,
         save_config=save_config,
-        validate_and_process_config=validate_and_process_config,
+        validate_and_process_config=validate_and_process_config, actor=actor,
     )
 
 
-def replace_fleet_candidate(candidate_id: str, payload: FleetCandidateReplaceRequest, *, reviewed_project_scope=None):
+def replace_fleet_candidate(candidate_id: str, payload: FleetCandidateReplaceRequest, *, reviewed_project_scope=None, actor=None):
     """Replace an existing configured fleet member with a pending candidate."""
     return fleet_candidate_registry.replace_candidate(
         candidate_id,
@@ -611,18 +611,18 @@ def replace_fleet_candidate(candidate_id: str, payload: FleetCandidateReplaceReq
         load_swarm=load_swarm,
         save_swarm=save_swarm,
         validate_and_process_config=validate_and_process_config,
-        reviewed_project_scope=reviewed_project_scope,
+        reviewed_project_scope=reviewed_project_scope, actor=actor,
     )
 
 
-def recover_fleet_candidate(candidate_id: str, payload: FleetCandidateRecoverRequest):
+def recover_fleet_candidate(candidate_id: str, payload: FleetCandidateRecoverRequest, *, actor=None):
     """Recover an existing configured fleet member using the same hardware ID."""
     return fleet_candidate_registry.recover_candidate(
         candidate_id,
         payload,
         load_config=load_config,
         save_config=save_config,
-        validate_and_process_config=validate_and_process_config,
+        validate_and_process_config=validate_and_process_config, actor=actor,
     )
 
 
@@ -631,13 +631,14 @@ def set_fleet_candidate_state(
     new_state: FleetCandidateState,
     *,
     reason: Optional[str] = None,
+    actor=None,
 ):
     """Mutate one candidate's resolved state without changing fleet config."""
     return fleet_candidate_registry.update_candidate_state(
         candidate_id,
         new_state=new_state,
         load_config=load_config,
-        reason=reason,
+        reason=reason, actor=actor,
     )
 
 

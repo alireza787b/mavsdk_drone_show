@@ -374,6 +374,10 @@ def test_unattended_reconfigure_preserves_security_and_respects_explicit_overrid
 set -eu
 source "$INSTALLER"
 parse_arguments --yes --install-dir /opt/mds "$@"
+# This fixture checks environment preservation without installing software.
+# Account creation/login and rerun preservation use real storage in
+# test_gcs_first_dashboard.py.
+configure_gcs_initial_admin_user() { :; }
 configure_gcs_env
 """
     env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "INSTALLER": str(ROOT / "tools/mds_gcs_init.sh"),

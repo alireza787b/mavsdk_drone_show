@@ -556,6 +556,7 @@ get_disk_space_mb() {
 
 # Set LED state via led_indicator.py if available
 set_led_state() {
+    is_raspberry_pi || return 0
     local state="$1"
     local led_script="${MDS_INSTALL_DIR}/led_indicator.py"
 

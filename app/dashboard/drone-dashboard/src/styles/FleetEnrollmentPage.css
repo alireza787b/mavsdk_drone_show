@@ -462,3 +462,22 @@
   background: var(--color-surface-raised);
 }
 .fleet-enrollment-receipt > strong { margin-inline-end: auto; }
+
+.enrollment-history__events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--spacing-md, 1rem);
+}
+
+.enrollment-history__events li {
+  display: grid;
+  gap: var(--spacing-xs, 0.25rem);
+  overflow-wrap: anywhere;
+}
+
+.enrollment-history__events li > span {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}

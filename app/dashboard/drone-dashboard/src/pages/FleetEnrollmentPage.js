@@ -5,6 +5,7 @@ import {
   FaArrowLeft,
   FaChevronRight,
   FaCopy,
+  FaHistory,
   FaSearch,
   FaSlidersH,
   FaBan,
@@ -22,6 +23,7 @@ import { getBackendURL } from '../config/apiConfig';
 import { useEnrollmentDecisions } from '../hooks/useEnrollmentDecisions';
 import { EnrollmentAircraftMark, EnrollmentPairing } from '../components/enrollment/EnrollmentAircraft';
 import useFetch from '../hooks/useFetch';
+import EnrollmentHistory from '../components/enrollment/EnrollmentHistory';
 import { canonicalHost } from '../utilities/networkAddress';
 import {
   acceptFleetCandidate,
@@ -86,14 +88,26 @@ function CompanionSetup() {
   const command = station && `curl -fsSL ${INSTALL_COMPANION_URL} | sudo env MDS_GCS_API_PORT=${station.port} bash -s -- --gcs-ip ${quote(station.host)} --gcs-api-url ${quote(station.url)}`;
 
   async function copyCommand() {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopyState('Copied');
-    } catch {
-      commandInput.current?.focus();
-      commandInput.current?.select();
-      setCopyState('Command selected. Copy it to the companion terminal.');
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(command);
+        setCopyState('Copied');
+        return;
+      } catch {
+        // HTTP stations and denied clipboard permission can use the selection path.
+      }
     }
+    commandInput.current?.focus();
+    commandInput.current?.select();
+    try {
+      if (document.execCommand?.('copy')) {
+        setCopyState('Copied');
+        return;
+      }
+    } catch {
+      // Keep the command selected for the operator's own copy action.
+    }
+    setCopyState('Command selected. Copy it to the companion terminal.');
   }
 
   return <details className="enrollment-companion">
@@ -335,6 +349,7 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
   const [runtimeFilter, setRuntimeFilter] = useState('current');
   const [selectedCandidateId, setSelectedCandidateId] = useState(null);
   const [dialogMode, setDialogMode] = useState(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [aircraftReview, setAircraftReview] = useState(null);
   const [dialogState, setDialogState] = useState({});
   const [dialogError, setDialogError] = useState(null);
@@ -483,6 +498,7 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
     };
     if (mode === 'accept') {
       setDialogState({
+        callsign: planned?.callsign || '',
         pos_id: planned?.pos_id || selectedCandidate.reported_pos_id || selectedCandidate.detected_pos_id || '',
         address,
         serial_port: planned?.serial_port || '',
@@ -677,6 +693,7 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
           selectedCandidate.candidate_id,
           {
             pos_id: Number(dialogState.pos_id),
+            ...(dialogState.callsign?.trim() && { callsign: dialogState.callsign.trim() }),
             ip: resolved.address,
             ...(endpointReview && { endpoint_review: endpointReview }),
             serial_port: dialogState.serial_port || '',
@@ -810,14 +827,16 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
               Refresh
             </ActionIconButton>,
           ]}
-          secondary={(
+          secondary={<>
+            <ActionIconButton icon={<FaHistory />} label="Enrollment history" onClick={() => setHistoryOpen(true)}>History</ActionIconButton>
             <Link className="operator-button operator-button--ghost" to={requestedAircraft ? "/mission-config?drone=" + requestedAircraft : "/mission-config"}>
               Mission Config
             </Link>
-          )}
+          </>}
         />
       )}
     >
+      {historyOpen && <EnrollmentHistory runtimeMode={runtimeFilter} onClose={() => setHistoryOpen(false)} />}
       {stationMode === 'real' && <CompanionSetup />}
       {requestedReplaceTarget && replacementTargetDrone ? (
         <OperatorNotice
@@ -958,6 +977,9 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
                     </ul>
                   ) : null}
 
+              {selectedCandidate.conflict_reasons?.includes('duplicate_candidate_node_uuid') &&
+                <p className="fleet-enrollment-dialog-content__description">If you deliberately changed this board's hardware ID, reject its older pending entry before reviewing the new one.</p>}
+
               <section className="fleet-enrollment-actions-panel">
                 {pendingHere ? null : accepted ? <div className="fleet-enrollment-actions-grid">
                   {hasAddressChange(selectedCandidate) && matchingConfiguredDrone && <button type="button" className="operator-button operator-button--primary" disabled={busy}
@@ -1053,6 +1075,11 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
       >
         <div className="fleet-enrollment-form-grid fleet-enrollment-link-fields">
           <label>
+            <span>Callsign (optional)</span>
+            <input type="text" maxLength={64} value={dialogState.callsign ?? ''}
+              onChange={event => updateDialogState('callsign', event.target.value)} />
+          </label>
+          <label>
             <span>Position ID</span>
             <input type="number" min="1" disabled={Boolean(planned)} value={dialogState.pos_id ?? ''} onChange={(event) => updateDialogState('pos_id', event.target.value)} />
           </label>
@@ -1132,7 +1159,7 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
       <ActionDialog
         isOpen={dialogMode === 'recover'}
         title={(addressOnly ? 'Address · ' : 'Recover ') + formatDroneLabel(selectedCandidate?.hw_id)}
-        description={addressOnly ? undefined : 'Same aircraft, rebuilt companion.'}
+        description={addressOnly ? undefined : `This board will replace the companion for ${formatDroneLabel(selectedCandidate?.hw_id)} and keep its existing show slot. Reject this candidate if it should not take that aircraft's identity.`}
         busy={busy}
         onClose={closeDialog}
         error={dialogError}
@@ -1143,7 +1170,7 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
         {!addressOnly && <div className="fleet-enrollment-guidance fleet-enrollment-guidance--subtle">
           <FaRedoAlt />
           <div>
-            <strong>Recovering {matchingConfiguredDrone ? `${formatShowSlotLabel(matchingConfiguredDrone.pos_id)} · ${formatDroneLabel(matchingConfiguredDrone.hw_id)}` : formatDroneLabel(selectedCandidate?.hw_id)}</strong>
+            <strong>Keeping {matchingConfiguredDrone ? `${formatShowSlotLabel(matchingConfiguredDrone.pos_id)} · ${formatDroneLabel(matchingConfiguredDrone.hw_id)}` : formatDroneLabel(selectedCandidate?.hw_id)}</strong>
           </div>
         </div>}
         {addressField}

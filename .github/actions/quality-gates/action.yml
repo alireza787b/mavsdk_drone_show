@@ -68,6 +68,9 @@ runs:
           tests/test_agent_turn_intent.py \
           tests/test_api_route_inventory.py \
           tests/test_bootstrap_installers.py \
+          tests/test_node_installer_integrity.py \
+          tests/test_gcs_first_dashboard.py \
+          tests/test_enrollment_onboarding.py \
           tests/test_station_first_install.py \
           tests/test_node_identity_env.py \
           tests/test_node_bootstrap_contract.py \

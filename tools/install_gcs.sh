@@ -489,7 +489,7 @@ OPTIONS:
                         Read private HTTPS Git auth token from PATH
     --git-ssh-key-file PATH
                         Use an existing SSH private key file for private GitHub SSH access
-    --auth              Enable optional dashboard username/password login
+    --auth              Enable browser login (fresh interactive install default)
     --auth-admin-user USER
                         First dashboard admin username when --auth is enabled
     --auth-admin-password-file PATH

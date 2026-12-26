@@ -40,9 +40,13 @@ confirm() {{ return 1; }}
 systemctl() {{
     if [[ "$1" == is-active ]]; then {'return 0' if active else 'return 1'}; fi
     if [[ "$1" == is-enabled ]]; then return 1; fi
-    if [[ "$1" == show ]]; then echo '{unit_state}'; return 0; fi
+    if [[ "$1" == show ]]; then
+        [[ "$2" != --property=ActiveState ]] || {{ echo inactive; return 0; }}
+        echo '{unit_state}'; return 0;
+    fi
     printf 'systemctl:%s\\n' "$*" >> '{calls}'
 }}
+print_next_steps() {{ :; }}
 run_mode
 """], cwd=ROOT, capture_output=True, text=True, check=False)
     failed = interactive and choice == "2" and (unit_state == "masked" or
@@ -52,7 +56,7 @@ run_mode
     if not interactive or (active and choice == "1") or unit_state == "masked":
         assert actual == []
     elif choice == "1":
-        assert actual == ["launch:"]
+        assert actual == ["install-service", "systemctl:start mds-gcs.service"]
     elif unit_state == "not-found" and installer_status:
         assert actual == ["install-service"]
     else:
@@ -242,10 +246,11 @@ gcs_state_init() {{ :; }}
 gcs_state_set_value() {{ :; }}
 run_all_phases() {{ printf 'verify\\n' >> '{calls}'; return {phase_status}; }}
 configure_gcs_autostart() {{ printf 'startup:%s\\n' "$GCS_AUTOSTART" >> '{calls}'; }}
+configure_gcs_run_now() {{ printf 'run-now\\n' >> '{calls}'; }}
 main --autostart -y
 """], cwd=ROOT, capture_output=True, text=True, check=False)
     assert result.returncode == (0 if phase_status == 0 else 1), result.stdout + result.stderr
-    assert calls.read_text().splitlines() == (["verify", "startup:true"] if phase_status == 0 else ["verify"])
+    assert calls.read_text().splitlines() == (["verify", "startup:true", "run-now"] if phase_status == 0 else ["verify"])
 
 
 @pytest.mark.parametrize("state,enabled,expected", [
@@ -270,13 +275,14 @@ systemctl() {{
     case "$1" in
         is-active) return {0 if state == 'active' else 1} ;;
         is-enabled) return {0 if enabled else 1} ;;
-        show) echo '{state}' ;;
+        show) [[ "$2" != --property=LoadState ]] || {{ echo loaded; return 0; }}; echo '{state}' ;;
         *) echo "$*" >> '{calls}' ;;
     esac
 }}
+print_next_steps() {{ :; }}
 run_mode
 """], cwd=ROOT, capture_output=True, text=True, check=False)
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == (1 if state == 'deactivating' else 0), result.stdout + result.stderr
     assert (calls.read_text().splitlines() if calls.exists() else []) == expected
 
 

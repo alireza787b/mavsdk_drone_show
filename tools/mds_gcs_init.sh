@@ -64,8 +64,8 @@ USE_HTTPS="false"
 GIT_AUTH_TOKEN_FILE="${MDS_GIT_AUTH_TOKEN_FILE:-}"
 GIT_SSH_KEY_FILE="${MDS_GIT_SSH_KEY_FILE:-}"
 
-# Optional dashboard/API auth. Auth is disabled by default so trusted lab/SITL
-# and local development setups stay frictionless until explicitly locked down.
+# Interactive first installs choose a browser password. Unattended trusted
+# lab/SITL defaults and installed auth settings are preserved unless overridden.
 AUTH_ENABLED="${MDS_AUTH_ENABLED:-}"
 API_AUTH_ENABLED="${MDS_API_AUTH_ENABLED:-}"
 AUTH_ADMIN_USER="${MDS_AUTH_ADMIN_USER:-admin}"
@@ -143,8 +143,8 @@ REPOSITORY OPTIONS:
                         Preferred private HTTPS Git auth token file
     --git-ssh-key-file PATH
                         Existing SSH private key file for private GitHub SSH access
-    --auth              Enable dashboard username/password login
-    --no-auth           Disable dashboard username/password login (default)
+    --auth              Enable browser login (fresh interactive install default)
+    --no-auth           Disable browser login for a trusted network
     --api-auth          Require bearer tokens for drone/agent/API machine endpoints
     --no-api-auth       Leave machine endpoints open on the trusted network (default)
     --auth-admin-user USER
@@ -636,29 +636,17 @@ run_mode() {
         return 0
     fi
 
-    local choice runtime_user
+    local choice
     prompt_input "Start GCS" "1" choice
     case "$choice" in
         1)
-            [[ "$service_active" == true ]] && return 0
-            local service_state
-            service_state=$(systemctl show --property=ActiveState --value mds-gcs.service 2>/dev/null || true)
-            case "$service_state" in
-                active|activating|deactivating|reloading)
-                    printf 'GCS systemd service is %s. Check systemctl status mds-gcs.service.\n' "$service_state"
-                    return 0
-                    ;;
-            esac
-            if systemctl is-enabled --quiet mds-gcs.service 2>/dev/null; then
-                systemctl start mds-gcs.service || return 1
-                printf 'GCS started through systemd.\n'
+            GCS_INSTALL_DIR="$install_dir"
+            if [[ "$service_active" == true ]]; then
+                print_next_steps
                 return 0
             fi
-            runtime_user=$(get_existing_gcs_env_value MDS_GCS_RUNTIME_USER "$GCS_CONFIG_FILE" || true)
-            if [[ -n "$runtime_user" && "$runtime_user" != "$(id -un)" ]]; then
-                exec runuser -u "$runtime_user" -- env MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" "$startup_script"
-            fi
-            exec env MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" "$startup_script"
+            start_gcs_now || return 1
+            print_next_steps
             ;;
         2)
             GCS_INSTALL_DIR="$install_dir"
@@ -810,6 +798,7 @@ main() {
     # Run all phases
     if run_all_phases; then
         configure_gcs_autostart || exit 1
+        configure_gcs_run_now || exit 1
         review_installed_gcs_source || exit 1
         if [[ "${GCS_FIRST_INSTALL:-false}" == true ]]; then
             rm -f -- "${GCS_STATE_FILE}.first-install"

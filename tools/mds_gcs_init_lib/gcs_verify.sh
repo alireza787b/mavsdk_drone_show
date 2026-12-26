@@ -308,12 +308,41 @@ print_summary() {
 }
 
 print_next_steps() {
-    local install_dir="${GCS_INSTALL_DIR:-$(pwd)}"
-
-    printf '\nOn this server, open the MDS directory\n  cd %q\n' "$install_dir"
-    printf '\nRun now or change startup\n  sudo ./tools/mds_gcs_init.sh --run\n'
-    printf '\nFor browser access through SSH, follow docs/guides/gcs-setup.md.\n'
-    printf 'Check the API on this server with curl -fsS http://127.0.0.1:%s/api/v1/system/health\n' "${MDS_DEFAULT_GCS_API_PORT:-5030}"
+    local install_dir="${GCS_INSTALL_DIR:-$(pwd)}" dashboard_port api_port address active_state boot_state
+    dashboard_port=$(get_existing_gcs_env_value MDS_DASHBOARD_PORT || true)
+    api_port=$(get_existing_gcs_env_value MDS_GCS_API_PORT || true)
+    dashboard_port=${dashboard_port:-${MDS_DEFAULT_DASHBOARD_PORT:-3030}}
+    api_port=${api_port:-${MDS_DEFAULT_GCS_API_PORT:-5030}}
+    [[ "$dashboard_port" =~ ^[0-9]+$ && "$api_port" =~ ^[0-9]+$ ]] || {
+        log_error "Review dashboard/API ports in $GCS_CONFIG_FILE."
+        return 1
+    }
+    active_state=$(systemctl show --property=ActiveState --value mds-gcs.service 2>/dev/null || true)
+    boot_state=$(systemctl is-enabled mds-gcs.service 2>/dev/null || true)
+    printf '\nGCS service: %s · Start at boot: %s\n' "${active_state:-unknown}" "${boot_state:-disabled or unavailable}"
+    if systemctl is-active --quiet mds-gcs.service 2>/dev/null &&
+        curl -fsS --connect-timeout 2 --max-time 4 "http://127.0.0.1:$dashboard_port/" >/dev/null 2>&1 &&
+        curl -fsS --connect-timeout 2 --max-time 4 "http://127.0.0.1:$api_port/api/v1/system/health" >/dev/null 2>&1; then
+        printf 'Dashboard ready on this server (HTTP check passed).\n'
+    else
+        printf 'Dashboard readiness unconfirmed. Start GCS or check status/logs below.\n'
+    fi
+    address=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+    [[ "$address" != *:* ]] || address="[$address]"
+    printf 'Dashboard on this server: http://127.0.0.1:%s\n' "$dashboard_port"
+    if [[ -n "$address" ]]; then
+        printf 'Browser address: http://%s:%s (use this server address if reachable).\n' "$address" "$dashboard_port"
+    fi
+    printf 'API health: http://127.0.0.1:%s/api/v1/system/health\n' "$api_port"
+    if [[ "$(gcs_scalar_option MDS_AUTH_ENABLED "" false)" == true ]]; then
+        printf 'Sign in with your dashboard account. New account username: %s.\n' "${AUTH_ADMIN_USER:-admin}"
+    else
+        printf 'Browser login is disabled; use a trusted network.\n'
+    fi
+    printf '\nOn this server:\n  cd %q\n  sudo ./tools/mds_gcs_init.sh --run\n' "$install_dir"
+    printf '  sudo systemctl status mds-gcs.service\n  sudo journalctl -u mds-gcs.service -n 50 --no-pager\n'
+    printf '\nNext: try simulation, enroll an aircraft or restore a station. See docs/guides/gcs-setup.md.\n'
+    printf 'Use an SSH tunnel only if direct browser access is unavailable (same guide).\n'
 }
 
 # =============================================================================

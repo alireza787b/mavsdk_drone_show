@@ -11,6 +11,9 @@
 [[ -n "${_MDS_PYTHON_ENV_LOADED:-}" ]] && return 0
 _MDS_PYTHON_ENV_LOADED=1
 
+# shellcheck source=tools/mds_init_lib/python_policy.sh
+source "$(dirname "${BASH_SOURCE[0]}")/python_policy.sh"
+
 # =============================================================================
 # CONSTANTS
 # =============================================================================
@@ -26,6 +29,9 @@ readonly CRITICAL_PACKAGES=(
     "aiohttp"
     "requests"
     "numpy"
+    "pydantic"
+    "fastapi"
+    "pymavlink"
 )
 
 # =============================================================================
@@ -39,31 +45,7 @@ get_python_version_info() {
 
 # Check if Python version is supported
 validate_python_version() {
-    log_step "Validating Python version..."
-
-    if ! command_exists python3; then
-        log_error "Python 3 is not installed"
-        return 1
-    fi
-
-    local version
-    version=$(get_python_version_info)
-    local minor
-    minor=$(echo "$version" | cut -d. -f2)
-
-    if [[ "$minor" -lt 11 ]]; then
-        log_error "Python 3.11+ required, found: $version"
-        return 1
-    fi
-
-    if [[ "$minor" -gt 13 ]]; then
-        log_warn "Python 3.$minor is untested (supported: 3.11-3.13)"
-        log_warn "Some packages may have compatibility issues"
-    fi
-
-    log_success "Python version: $version"
-    state_set_value "python_version" "$version"
-    return 0
+    select_node_python
 }
 
 # =============================================================================
@@ -134,21 +116,25 @@ create_venv() {
         return 0
     fi
 
-    # Remove broken venv if exists
-    if [[ -d "${VENV_DIR}" ]] && ! venv_exists; then
-        log_warn "Removing broken venv..."
-        rm -rf "${VENV_DIR}"
-    fi
-
-    # Create new venv
-    if venv_exists; then
-        log_info "Virtual environment already exists"
-        return 0
+    if [[ -d "${VENV_DIR}" ]]; then
+        if venv_exists && "${VENV_DIR}/bin/python" \
+                "${MDS_INSTALL_DIR}/tools/mavsdk_runtime.py" python-platform >/dev/null 2>&1; then
+            log_info "Virtual environment already exists with a supported interpreter"
+            return 0
+        fi
+        # Preserve the old environment for maintenance rollback; never replace a
+        # running runtime or the OS interpreter during a bootstrap repair.
+        if [[ -f "${MDS_INSTALL_DIR}/tools/mavsdk_runtime.py" ]]; then
+            "${MDS_NODE_PYTHON}" "${MDS_INSTALL_DIR}/tools/mavsdk_runtime.py" idle || return 1
+        fi
+        local preserved="${VENV_DIR}.before-bootstrap.$(date -u +%Y%m%dT%H%M%S)-$$"
+        mv -- "${VENV_DIR}" "$preserved" || return 1
+        log_warn "Preserved unusable Python environment at $preserved"
     fi
 
     log_info "Creating venv at: ${VENV_DIR}"
 
-    if ! sudo -u "${MDS_USER}" python3 -m venv "${VENV_DIR}"; then
+    if ! sudo -u "${MDS_USER}" "${MDS_NODE_PYTHON}" -m venv "${VENV_DIR}"; then
         log_error "Failed to create virtual environment"
         return 1
     fi
@@ -341,9 +327,7 @@ run_python_env_phase() {
     print_section "Verification"
 
     # Verify packages
-    if ! verify_critical_packages; then
-        log_warn "Some packages may need manual installation"
-    fi
+    verify_critical_packages || return 1
 
     if [[ "${VERBOSE:-false}" == "true" ]]; then
         display_package_versions

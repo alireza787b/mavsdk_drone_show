@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 303
+candidate_count: 304
 candidates:
 - callable: false
   classification:
@@ -2365,6 +2365,56 @@ candidates:
     operation_id: review_api_v1_fleet_candidates__candidate_id__project_definition_get
     path: /api/v1/fleet/candidates/{candidate_id}/project-definition
     summary: Review
+    tags:
+    - Fleet Enrollment
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - fleet_identity
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - administrator enrollment audit metadata; dashboard-only
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.fleet.candidates.history
+  parameters:
+  - description: ''
+    in: query
+    name: limit
+    required: false
+    schema:
+      default: 50
+      maximum: 100
+      minimum: 1
+      title: Limit
+      type: integer
+  - description: ''
+    in: query
+    name: runtime_mode
+    required: false
+    schema:
+      default: current
+      title: Runtime Mode
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: enrollment_history_api_v1_fleet_candidates_history_get
+    path: /api/v1/fleet/candidates/history
+    summary: Enrollment History
     tags:
     - Fleet Enrollment
 - callable: false
@@ -12307,9 +12357,9 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 77a71e7c7bfd7abab203c3e27022a3122d343b68035de7d6e8d6138a38397b38
+  openapi_sha256: f3e383cd4ba78fa6a521bffd99afbdc3ee350e904db9de422360f23c531a822c
   title: GCS Server API
-  version: '6.1'
+  version: '6.2'
 summary:
   registry_coverage:
     eligible_read_only_candidate_count: 85

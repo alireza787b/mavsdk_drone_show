@@ -223,6 +223,11 @@ detect_rpi_model() {
     local model
     model=$(cat /proc/device-tree/model 2>/dev/null | tr -d '\0')
 
+    if ! grep -qi "raspberry" <<< "$model"; then
+        echo "not_pi"
+        return
+    fi
+
     if echo "$model" | grep -qiE "raspberry pi (5|compute module 5)"; then
         echo "pi5"
     elif echo "$model" | grep -qi "raspberry pi 4"; then
@@ -249,8 +254,8 @@ detect_uart_device() {
         return 1
     fi
 
-    # Priority 1: /dev/serial0 symlink
-    if [[ -e /dev/serial0 ]]; then
+    # Board aliases are meaningful only on the Raspberry Pi family.
+    if [[ "$rpi_model" != not_pi && -e /dev/serial0 ]]; then
         readlink -f /dev/serial0
         return 0
     fi
@@ -266,10 +271,17 @@ detect_uart_device() {
             ;;
     esac
 
-    # Priority 3: Common devices
-    for device in /dev/ttyS0 /dev/ttyAMA0 /dev/ttyUSB0 /dev/ttyACM0; do
-        [[ -e "$device" ]] && echo "$device" && return 0
+    # Generic PC ttyS0 often belongs to a console, not a flight controller.
+    # A single USB serial candidate may be suggested; multiple require selection.
+    local device
+    local -a candidates=()
+    for device in /dev/ttyUSB* /dev/ttyACM*; do
+        [[ -e "$device" ]] && candidates+=("$device")
     done
+    if [[ ${#candidates[@]} -eq 1 ]]; then
+        printf '%s\n' "${candidates[0]}"
+        return 0
+    fi
 
     return 1
 }
@@ -742,91 +754,56 @@ display_serial_status() {
 
 # Display main menu
 display_mavlink_menu() {
-    echo ""
-    echo -e "${CYAN}┌────────────────────────────────────────────────────────────────────────────┐${NC}"
-    echo -e "${CYAN}│${NC}  ${WHITE}What would you like to do?${NC}                                               ${CYAN}│${NC}"
-    echo -e "${CYAN}├────────────────────────────────────────────────────────────────────────────┤${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}    ${GREEN}[1]${NC} Auto-configure (Recommended defaults)                               ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}        - Installs mavlink-router if needed                                 ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}        - Auto-detects a UART device and uses standard MDS endpoints        ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}        - Adds the GCS push endpoint only when your config provides one     ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}        - Best for normal FC-over-UART companion setups                     ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}    ${YELLOW}[2]${NC} Guided configuration                                                ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}        - Step-by-step mavlink-anywhere prompts                             ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}        - Choose UART, USB serial, or UDP input and set devices manually    ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}    ${BLUE}[3]${NC} Manual setup (show instructions only)                                ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}        - Display setup guide                                               ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}        - You configure mavlink-anywhere yourself                           ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}    ${DIM}[4]${NC} Skip (mavlink-router already configured)                             ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}└────────────────────────────────────────────────────────────────────────────┘${NC}"
-    echo ""
+    printf '\nMAVLink routing\n  [1] Set up managed routing (choose UART, USB or UDP source)\n  [2] Advanced guided configuration\n  [3] Use existing routing\n\n'
 }
 
-# Display input method selection
+# Reuse native mavlink-anywhere configuration after selecting an actual source.
 display_input_method_menu() {
-    echo ""
-    echo -e "${CYAN}┌────────────────────────────────────────────────────────────────────────────┐${NC}"
-    echo -e "${CYAN}│${NC}  ${WHITE}MAVLink Input Source${NC}                                                     ${CYAN}│${NC}"
-    echo -e "${CYAN}├────────────────────────────────────────────────────────────────────────────┤${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}  How is your flight controller connected?                                  ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}    ${GREEN}[1]${NC} Serial UART (Recommended for real hardware)                         ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}        - Direct GPIO connection to Pixhawk TELEM port                      ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}    ${YELLOW}[2]${NC} USB Serial                                                          ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}        - USB-to-serial adapter or direct USB connection                    ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}    ${BLUE}[3]${NC} UDP Network Input                                                   ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}        - For SITL simulation or network-bridged setups                     ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}    ${DIM}[4]${NC} Not connected yet (skip and configure later)                        ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}└────────────────────────────────────────────────────────────────────────────┘${NC}"
-    echo ""
+    printf '\nFlight-controller source\n  [1] Board UART\n  [2] USB serial\n  [3] UDP network input\n\n'
 }
 
-# Display manual setup instructions
-display_mavlink_instructions() {
-    local push_endpoint="${1:-not configured}"
+select_mavlink_input() {
+    local source_choice device_default="" selected_device
+    display_input_method_menu
+    prompt_input "MAVLink source (1-3)" "" source_choice || return 1
+    case "$source_choice" in
+        1|2)
+            if [[ "$source_choice" == 1 ]]; then
+                device_default="${MAVLINK_UART:-$(detect_uart_device || true)}"
+            else
+                local -a devices=()
+                local device
+                while IFS= read -r device; do
+                    [[ -z "$device" ]] || devices+=("$device")
+                done < <(detect_usb_serial)
+                if [[ ${#devices[@]} -eq 1 ]]; then device_default="${devices[0]}"; fi
+                printf 'Detected USB serial devices: %s\n' "${devices[*]:-none}"
+            fi
+            prompt_input "Flight-controller serial device" "$device_default" selected_device || return 1
+            if [[ -z "$selected_device" || ! -e "$selected_device" ]]; then
+                log_error "Select an existing FC-facing serial device, or choose UDP/existing routing."
+                return 1
+            fi
+            MAVLINK_UART="$selected_device"
+            MAVLINK_INPUT_TYPE=uart
+            prompt_input "Flight-controller baud rate" "${MAVLINK_BAUD:-57600}" MAVLINK_BAUD || return 1
+            ;;
+        3)
+            MAVLINK_INPUT_TYPE=udp
+            MAVLINK_UART=""
+            prompt_input "UDP input port" "${MAVLINK_INPUT_PORT:-14550}" MAVLINK_INPUT_PORT || return 1
+            ;;
+        *) log_error "Choose a source from 1 to 3."; return 1 ;;
+    esac
+}
 
-    echo ""
-    echo -e "${CYAN}┌────────────────────────────────────────────────────────────────────────────┐${NC}"
-    echo -e "${CYAN}│${NC}  ${WHITE}mavlink-anywhere Installation Steps${NC}                                       ${CYAN}│${NC}"
-    echo -e "${CYAN}├────────────────────────────────────────────────────────────────────────────┤${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}  ${BOLD}1. Clone the repository:${NC}                                                 ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}     ${GREEN}git clone https://github.com/alireza787b/mavlink-anywhere.git${NC}         ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}  ${BOLD}2. Install mavlink-router:${NC}                                               ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}     ${GREEN}cd mavlink-anywhere${NC}                                                    ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}     ${GREEN}sudo ./install_mavlink_router.sh${NC}                                       ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}  ${BOLD}3. Configure mavlink-router:${NC}                                             ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}     ${GREEN}sudo ./configure_mavlink_router.sh${NC}                                     ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}     ${DIM}When prompted, enter:${NC}                                                  ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}     ${DIM}- UART Device: choose the real FC-facing device for your board${NC}           ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}     ${DIM}  Examples: /dev/ttyS0, /dev/ttyAMA0, /dev/ttyTHS1, /dev/ttyUSB0${NC}       ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}     ${DIM}- Baud Rate: match the FC MAVLink serial port${NC}                          ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}     ${DIM}  Holybro Pixhawk CM4 baseboard: TELEM2 usually 921600${NC}                ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}     ${DIM}- UDP Endpoints:${NC}                                                       ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}       ${DIM}• 127.0.0.1:14540  (MAVSDK)${NC}                                          ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}       ${DIM}• 127.0.0.1:14569  (mavlink2rest)${NC}                                    ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}       ${DIM}• 127.0.0.1:12550  (Local telemetry)${NC}                                 ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}       ${DIM}• Default listener: device_ip:14550${NC}                                    ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}       ${DIM}• Optional explicit push: ${push_endpoint}${NC}                              ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}  ${BOLD}4. Verify installation:${NC}                                                  ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}     ${GREEN}sudo systemctl status mavlink-router${NC}                                   ${CYAN}│${NC}"
-    echo -e "${CYAN}│${NC}                                                                            ${CYAN}│${NC}"
-    echo -e "${CYAN}└────────────────────────────────────────────────────────────────────────────┘${NC}"
-    echo ""
+# Kept for callers of the historical manual-instructions helper.
+display_mavlink_instructions() {
+    printf '\nUse existing routing\n'
+    printf '  Deliver FC MAVLink streams to companion endpoints: %s\n' "${MAVLINK_ENDPOINTS:-$MDS_DEFAULT_ENDPOINTS}"
+    printf '  Default consumers: MAVSDK, REST bridge and companion telemetry.\n'
+    printf '  A running router does not prove incoming FC telemetry.\n'
+    printf '  Guide: docs/guides/mavlink-routing-setup.md\n\n'
 }
 
 # Display serial issue warning and options
@@ -922,6 +899,16 @@ run_mavlink_auto_config() {
     MAVLINK_MANAGEMENT_MODE="fleet-merge"
     validate_mavlink_push_endpoint "${MAVLINK_PUSH_ENDPOINT:-}" || return 1
 
+    # Explicit host transport facts take precedence over auto-detection.
+    uart_device=""
+    if [[ "${MAVLINK_INPUT_TYPE:-uart}" == "uart" ]]; then
+        uart_device="${MAVLINK_UART:-$(detect_uart_device)}" || {
+            log_error "No flight-controller UART found. Check the wiring and enabled UART, then use --mavlink-uart DEVICE."
+            return 1
+        }
+        log_info "Using UART device: $uart_device"
+    fi
+
     if [[ "${MAVLINK_INPUT_TYPE:-uart}" == "uart" ]] && is_raspberry_pi; then
         if check_serial_console_enabled || ! check_uart_enabled; then
             log_info "Applying Raspberry Pi UART boot configuration fixes"
@@ -937,16 +924,6 @@ run_mavlink_auto_config() {
         run_mavlink_install || return 1
     else
         log_success "mavlink-router already installed"
-    fi
-
-    # Explicit host transport facts take precedence over auto-detection.
-    uart_device=""
-    if [[ "${MAVLINK_INPUT_TYPE:-uart}" == "uart" ]]; then
-        uart_device="${MAVLINK_UART:-$(detect_uart_device)}" || {
-            log_error "No flight-controller UART found. Check the wiring and enabled UART, then use --mavlink-uart DEVICE."
-            return 1
-        }
-        log_info "Using UART device: $uart_device"
     fi
 
     # Step 3: Use default baud rate
@@ -1083,7 +1060,7 @@ run_mavlink_setup_phase() {
     display_mavlink_menu
 
     local choice
-    read -p "  Enter your choice [1-4]: " choice </dev/tty
+    read -p "  Enter your choice [1-3]: " choice </dev/tty
 
     case "$choice" in
         1)
@@ -1091,8 +1068,10 @@ run_mavlink_setup_phase() {
             log_info "Selected: Auto-configure"
             MAVLINK_MANAGEMENT_MODE="fleet-merge"
 
-            # Check serial prerequisites first
-            if is_raspberry_pi; then
+            select_mavlink_input || return 1
+
+            # Check serial prerequisites only for a selected UART source.
+            if [[ "$MAVLINK_INPUT_TYPE" == uart ]] && is_raspberry_pi; then
                 if check_serial_console_enabled || ! check_uart_enabled; then
                     display_serial_status
                     display_serial_issue_options
@@ -1158,29 +1137,11 @@ run_mavlink_setup_phase() {
             return $result
             ;;
 
-        3)
-            # Manual setup - show instructions
-            log_info "Selected: Manual setup"
+        3|4)
+            # Accept the previous skip number for callers while showing one choice.
+            MAVLINK_SKIP=true
             MAVLINK_MANAGEMENT_MODE="local"
-            display_mavlink_instructions "${MAVLINK_PUSH_ENDPOINT:-not configured}"
-
-            if [[ "${VERBOSE:-false}" == "true" ]]; then
-                display_serial_status
-            fi
-
-            echo ""
-            if confirm "Continue with initialization (configure mavlink later)?" "y"; then
-                persist_mavlink_local_env
-                return 0
-            else
-                return 1
-            fi
-            ;;
-
-        4)
-            # Skip
-            log_info "Skipping mavlink-router setup"
-            MAVLINK_MANAGEMENT_MODE="local"
+            display_mavlink_instructions
             persist_mavlink_local_env
             return 0
             ;;

@@ -48,6 +48,11 @@ from src.gcs_api_routes import (
 )
 
 
+def _observed_actor(request):
+    context = getattr(request.state, "mds_auth_context", {}) or {}
+    return context.get("username") or context.get("token_id") or (context.get("token") or {}).get("id")
+
+
 def _translate_candidate_error(exc: Exception) -> HTTPException:
     if isinstance(exc, FleetCandidateNotFoundError):
         return HTTPException(status_code=404, detail=str(exc))
@@ -135,10 +140,10 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
 
     async def save_decision(candidate_id, payload, legacy_operation, review, actor):
         if payload.request_id is None:
-            candidate, warnings = await run_in_threadpool(legacy_operation, candidate_id, payload)
+            candidate, warnings = await run_in_threadpool(legacy_operation, candidate_id, payload, **({"actor": actor} if actor else {}))
         else:
             scope = reviewed_project_scope(deps, review)
-            options = {"reviewed_project_scope": scope} if scope is not None else {}
+            options = {**({"reviewed_project_scope": scope} if scope is not None else {}), **({"actor": actor} if actor else {})}
             candidate, warnings, replayed = await run_in_threadpool(deps.submit_fleet_decision, candidate_id, payload, **options)
             if replayed:
                 notify_configuration_saved(deps)
@@ -170,6 +175,18 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
             raise
         except Exception as exc:
             raise _translate_candidate_error(exc) from exc
+
+    @router.get(GCS_FLEET_CANDIDATES_ROUTE + "/history", tags=["Fleet Enrollment"])
+    def enrollment_history(request: Request, response: Response,
+                           limit: int = Query(50, ge=1, le=100), runtime_mode: str = "current"):
+        from auth_runtime import require_admin_request
+        require_admin_request(request, detail="Admin access is required to read enrollment history.")
+        mode, _ = _resolve_candidate_runtime_filter(runtime_mode)
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return deps.fleet_candidate_registry.enrollment_history(runtime_mode=mode, limit=limit)
+        except (OSError, ValueError):
+            raise HTTPException(503, "Enrollment history could not be read.") from None
 
     @router.get(GCS_FLEET_CANDIDATE_ROUTE_TEMPLATE, response_model=FleetCandidateRecord, tags=["Fleet Enrollment"])
     async def get_fleet_candidate(
@@ -215,7 +232,7 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
         candidate_id: str = PathParam(..., description="Candidate identifier"),
     ):
         review = request.headers.get("x-project-review")
-        actor = project_actor(request) if review is not None else None
+        actor = project_actor(request) if review is not None else _observed_actor(request)
         try:
             candidate, warnings = await save_decision(candidate_id, payload, deps.accept_fleet_candidate, review, actor)
             return _build_mutation_response(
@@ -234,10 +251,10 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
         candidate_id: str = PathParam(..., description="Candidate identifier"),
     ):
         review = request.headers.get("x-project-review")
-        actor = project_actor(request) if review is not None else None
+        actor = project_actor(request) if review is not None else _observed_actor(request)
         try:
             scope = reviewed_project_scope(deps, review)
-            options = {"reviewed_project_scope": scope} if scope is not None else {}
+            options = {**({"reviewed_project_scope": scope} if scope is not None else {}), **({"actor": actor} if actor else {})}
             candidate, warnings = await run_in_threadpool(deps.replace_fleet_candidate, candidate_id, payload, **options)
             await finish_reviewed_link(candidate, review, actor, warnings)
             await _reconcile_runtime_fleet(warnings)
@@ -257,7 +274,7 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
         candidate_id: str = PathParam(..., description="Candidate identifier"),
     ):
         review = request.headers.get("x-project-review")
-        actor = project_actor(request) if review is not None else None
+        actor = project_actor(request) if review is not None else _observed_actor(request)
         try:
             candidate, warnings = await save_decision(candidate_id, payload, deps.recover_fleet_candidate, review, actor)
             return _build_mutation_response(
@@ -271,6 +288,7 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
 
     @router.post(GCS_FLEET_CANDIDATE_REJECT_ROUTE_TEMPLATE, response_model=FleetCandidateMutationResponse, tags=["Fleet Enrollment"])
     async def reject_fleet_candidate(
+        request: Request,
         payload: FleetCandidateActionRequest | None = None,
         candidate_id: str = PathParam(..., description="Candidate identifier"),
     ):
@@ -279,6 +297,7 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
                 candidate_id,
                 FleetCandidateState.REJECTED,
                 reason=(payload.reason if payload else None),
+                **({"actor": _observed_actor(request)} if _observed_actor(request) else {}),
             )
             return FleetCandidateMutationResponse(
                 status="success",
@@ -292,6 +311,7 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
 
     @router.post(GCS_FLEET_CANDIDATE_IGNORE_ROUTE_TEMPLATE, response_model=FleetCandidateMutationResponse, tags=["Fleet Enrollment"])
     async def ignore_fleet_candidate(
+        request: Request,
         payload: FleetCandidateActionRequest | None = None,
         candidate_id: str = PathParam(..., description="Candidate identifier"),
     ):
@@ -300,6 +320,7 @@ def create_fleet_candidates_router(deps: Any) -> APIRouter:
                 candidate_id,
                 FleetCandidateState.IGNORED,
                 reason=(payload.reason if payload else None),
+                **({"actor": _observed_actor(request)} if _observed_actor(request) else {}),
             )
             return FleetCandidateMutationResponse(
                 status="success",

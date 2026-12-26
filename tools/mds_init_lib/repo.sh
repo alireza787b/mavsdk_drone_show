@@ -601,7 +601,9 @@ update_repository() {
     log_info "Fetching latest changes..."
     if ! run_git_as_mds_user_for_repo "$repo_url" -C "${MDS_INSTALL_DIR}" fetch --all --prune; then
         log_warn "Failed to fetch, attempting repair..."
-        sudo -u "${MDS_USER}" git-repair 2>/dev/null || true
+        if command_exists git-repair; then
+            sudo -u "${MDS_USER}" git-repair 2>/dev/null || true
+        fi
         run_git_as_mds_user_for_repo "$repo_url" -C "${MDS_INSTALL_DIR}" fetch --all --prune || {
             log_error "Failed to fetch after repair"
             return 1

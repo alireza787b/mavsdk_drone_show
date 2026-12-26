@@ -170,9 +170,14 @@ verify_python_env() {
         return 1
     fi
 
-    local version
-    version=$("${MDS_INSTALL_DIR}/venv/bin/python" --version 2>&1 | awk '{print $2}')
-    verify_set_result "python_env" "PASS:Python ${version}"
+    local python="${MDS_INSTALL_DIR}/venv/bin/python" version
+    if ! version=$("$python" --version 2>&1) ||
+        ! "$python" "${MDS_INSTALL_DIR}/tools/mavsdk_runtime.py" python-check ||
+        ! verify_critical_packages; then
+        verify_set_result "python_env" "FAIL:Runtime dependencies missing, broken or unsupported"
+        return 1
+    fi
+    verify_set_result "python_env" "PASS:${version} and runtime imports"
     return 0
 }
 
@@ -234,22 +239,24 @@ verify_firewall() {
 
 # Verify services
 verify_service_status() {
-    local services=("led_indicator" "git_sync_mds" "coordinator")
-    local enabled=0
-    local total=${#services[@]}
-
-    for service in "${services[@]}"; do
-        if systemctl is-enabled "${service}.service" &>/dev/null; then
-            ((enabled++))
-        fi
-    done
-
-    if [[ $enabled -eq $total ]]; then
-        verify_set_result "services" "PASS:${enabled}/${total} enabled"
+    if [[ "${SKIP_SERVICES:-false}" == true ]]; then
+        verify_set_result services "SKIP:Service installation not requested"
         return 0
     fi
-
-    verify_set_result "services" "WARN:${enabled}/${total} enabled"
+    local service missing=""
+    for service in git_sync_mds.service coordinator.service; do
+        if ! systemctl is-enabled "$service" &>/dev/null; then
+            missing+="${service} disabled/missing; "
+        fi
+    done
+    if ! systemctl is-active coordinator.service &>/dev/null; then
+        missing+="coordinator.service inactive; "
+    fi
+    if [[ -n "$missing" ]]; then
+        verify_set_result services "FAIL:${missing}"
+        return 1
+    fi
+    verify_set_result services "PASS:Required units enabled; coordinator active (FC telemetry not checked)"
     return 0
 }
 
@@ -676,7 +683,7 @@ display_next_steps() {
     if [[ "$has_failures" == "true" ]]; then
         echo -e "  ${CROSS} Review failed components above and re-run: ${GREEN}sudo ./mds_node_init.sh --resume${NC}"
     elif [[ "$has_warnings" == "true" ]]; then
-        echo -e "  ${WARN} Warnings detected - review above, but system should be operational"
+        echo -e "  ${WARN} Review warnings above; service status does not establish flight-controller telemetry"
     fi
 
     # Check mavlink-router
@@ -724,7 +731,6 @@ display_next_steps() {
 run_verify_phase() {
     print_phase_header "14" "Verification"
 
-    set_led_state "STARTUP_COMPLETE"
 
     print_section "Component Verification"
 

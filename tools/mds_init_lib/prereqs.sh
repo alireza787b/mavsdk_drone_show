@@ -21,11 +21,11 @@ readonly MDS_REQUIRED_PACKAGES=(
     "python3"
     "python3-venv"
     "python3-pip"
-    "git-repair"
 )
 
 # Optional but recommended packages
 readonly MDS_OPTIONAL_PACKAGES=(
+    "git-repair"
     "htop"
     "vim"
     "tmux"
@@ -35,10 +35,8 @@ readonly MDS_OPTIONAL_PACKAGES=(
 # Minimum disk space required in MB
 readonly MIN_DISK_SPACE_MB=2000
 
-# Supported Python versions
-readonly MIN_PYTHON_VERSION=11
-readonly MAX_PYTHON_VERSION=13
-readonly WARN_PYTHON_VERSION=14
+# shellcheck source=tools/mds_init_lib/python_policy.sh
+source "$(dirname "${BASH_SOURCE[0]}")/python_policy.sh"
 
 # =============================================================================
 # PREREQUISITES CHECK FUNCTIONS
@@ -190,44 +188,13 @@ check_internet() {
 
 # Check Python version
 check_python_version() {
-    log_step "Checking Python version..."
-
-    if ! command_exists python3; then
-        log_error "Python 3 not installed"
-        return 1
-    fi
-
-    local python_version
-    python_version=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
-
-    local major minor
-    major=$(echo "$python_version" | cut -d. -f1)
-    minor=$(echo "$python_version" | cut -d. -f2)
-
-    if [[ "$major" -ne 3 ]]; then
-        log_error "Python 3 required, found Python $major"
-        return 1
-    fi
-
-    if [[ "$minor" -lt "$MIN_PYTHON_VERSION" ]]; then
-        log_error "Python 3.${MIN_PYTHON_VERSION}+ required, found 3.${minor}"
-        return 1
-    fi
-
-    if [[ "$minor" -gt "$MAX_PYTHON_VERSION" ]]; then
-        log_warn "Python 3.${minor} is newer than tested versions (3.${MIN_PYTHON_VERSION}-3.${MAX_PYTHON_VERSION})"
-        log_warn "Proceeding with caution - some packages may have compatibility issues"
-    fi
-
-    log_success "Python version: $python_version"
-    state_set_value "python_version" "$python_version"
-    return 0
+    select_node_python
 }
 
 # Check if a package is installed
 package_is_installed() {
     local package="$1"
-    dpkg -l "$package" 2>/dev/null | grep -q "^ii"
+    [[ "$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null)" == "install ok installed" ]]
 }
 
 # Check required packages
@@ -250,8 +217,11 @@ check_required_packages() {
         return 0
     fi
 
-    log_warn "Missing packages: ${missing_packages[*]}"
-    state_set_value "missing_packages" "${missing_packages[*]}"
+    local missing
+    printf -v missing '%s ' "${missing_packages[@]}"
+    missing="${missing% }"
+    log_warn "Missing packages: $missing"
+    state_set_value "missing_packages" "$missing"
     return 1
 }
 
@@ -269,7 +239,7 @@ install_missing_packages() {
             log_success "No packages to install"
             return 0
         fi
-        read -ra packages <<< "$missing"
+        IFS=' ' read -ra packages <<< "$missing"
     fi
 
     if is_dry_run; then
@@ -384,7 +354,7 @@ run_prereqs_phase() {
     check_raspberry_pi || true  # Don't fail if not RPi
     check_disk_space || ((failed++))
     check_internet || ((failed++))
-    check_python_version || ((failed++))
+    check_python_version || return 1
 
     # Check packages
     if ! check_required_packages; then

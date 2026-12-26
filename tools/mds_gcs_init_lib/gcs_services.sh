@@ -55,7 +55,7 @@ configure_gcs_autostart() {
     local requested="${GCS_AUTOSTART:-}" choice default=2
     if [[ -z "$requested" && "${NON_INTERACTIVE:-false}" != true ]]; then
         systemctl is-enabled --quiet mds-gcs.service 2>/dev/null && default=1
-        printf '\nStartup\n  [1] Start at boot — keep GCS running\n  [2] Manual startup\n\n'
+        printf '\nStartup\n  [1] Start at boot\n  [2] Manual startup\n\n'
         prompt_input "Startup" "$default" choice || return 1
         case "$choice" in
             1) requested=true ;;
@@ -65,6 +65,35 @@ configure_gcs_autostart() {
     fi
     [[ -n "$requested" ]] || return 0
     set_gcs_autostart "$requested"
+}
+
+# Run now and boot policy are separate decisions, owned by the same unit.
+start_gcs_now() {
+    local install_dir="${GCS_INSTALL_DIR:-$(pwd)}" unit_state active_state
+    if is_dry_run; then
+        log_step "[DRY-RUN] Start mds-gcs.service now"
+        return 0
+    fi
+    unit_state=$(systemctl show --property=LoadState --value mds-gcs.service 2>/dev/null || true)
+    case "$unit_state" in
+        not-found)
+            MDS_GCS_SYSTEM_CONFIG="$GCS_CONFIG_FILE" bash "$install_dir/tools/install_gcs_service.sh" || return 1
+            ;;
+        loaded) ;;
+        *) log_error "Cannot start mds-gcs.service ($unit_state). Check systemctl status mds-gcs.service."; return 1 ;;
+    esac
+    active_state=$(systemctl show --property=ActiveState --value mds-gcs.service 2>/dev/null || true)
+    case "$active_state" in
+        active|activating|reloading) log_info "GCS service is $active_state." ;;
+        deactivating) log_error "GCS is stopping. Wait, then run sudo systemctl start mds-gcs.service."; return 1 ;;
+        *) systemctl start mds-gcs.service || return 1 ;;
+    esac
+}
+
+configure_gcs_run_now() {
+    if can_prompt && confirm "Run GCS now?" y; then
+        start_gcs_now || return 1
+    fi
 }
 
 gcs_git_sync_service_user() {

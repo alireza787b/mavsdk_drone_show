@@ -5,6 +5,7 @@ import FleetEnrollmentPage from './FleetEnrollmentPage';
 import useFetch from '../hooks/useFetch';
 import {
   acceptFleetCandidate,
+  listEnrollmentHistory,
   getEnrollmentDecision,
   readAircraftConnections,
   readAircraftConfigurationRecovery,
@@ -19,6 +20,7 @@ jest.mock('../utilities/browserUuid', () => ({ browserUuid: () => 'dec15100-6666
 jest.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { username: 'practice' } }) }));
 jest.mock('../services/fleetEnrollmentApiService', () => ({
   acceptFleetCandidate: jest.fn(),
+  listEnrollmentHistory: jest.fn(),
   enrollmentDefinitionPath: id => '/api/v1/fleet/candidates/'+id+'/project-definition',
   finishEnrollmentDefinition: jest.fn(),
   getEnrollmentDecision: jest.fn(),
@@ -98,6 +100,65 @@ describe('FleetEnrollmentPage', () => {
     expect(screen.getByRole('textbox', { name: 'Companion install command' }).value)
       .toContain("--gcs-ip 'gcs.example' --gcs-api-url 'http://gcs.example:5031'");
     expect(screen.queryByRole('link', { name: 'Create simulator' })).toBeNull();
+  });
+
+  test.each([
+    ['modern', true, 'Copied'],
+    ['http', true, 'Copied'],
+    ['http', false, 'Command selected. Copy it to the companion terminal.'],
+    ['denied', false, 'Command selected. Copy it to the companion terminal.'],
+  ])('copy uses %s clipboard and reports the actual result (%s)', async (mode, fallbackResult, message) => {
+    const writeText = mode === 'modern' ? jest.fn().mockResolvedValue() : jest.fn().mockRejectedValue(new Error('Denied'));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: mode === 'http' ? undefined : { writeText } });
+    document.execCommand = jest.fn().mockReturnValue(fallbackResult);
+    mockFetch({ candidates: [], config: [], runtimeMode: 'real' });
+    renderPage();
+    fireEvent.click(screen.getByText('Set up a companion'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ground station address' }), { target: { value: 'http://gcs.example:5030' } });
+    const command = screen.getByRole('textbox', { name: 'Companion install command' });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy install command' }));
+    await screen.findByText(message);
+    if (mode === 'modern') {
+      expect(writeText).toHaveBeenCalledWith(command.value);
+      expect(document.execCommand).not.toHaveBeenCalled();
+    } else {
+      expect(document.execCommand).toHaveBeenCalledWith('copy');
+      expect(command.selectionStart).toBe(0);
+      expect(command.selectionEnd).toBe(command.value.length);
+    }
+    delete navigator.clipboard;
+    delete document.execCommand;
+  });
+
+  test('history reads only when opened and aborts when closed', async () => {
+    mockFetch({ candidates: [], config: [] });
+    listEnrollmentHistory.mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    expect(listEnrollmentHistory).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Enrollment history' })[0]);
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading history');
+    const options = listEnrollmentHistory.mock.calls[0][0];
+    expect(options.runtimeMode).toBe('current');
+    expect(options.signal.aborted).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    expect(options.signal.aborted).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test.each(['Scout 2', ''])('optional callsign is sent only when entered: %s', async callsign => {
+    const candidate = { ...interfaceCandidate, endpoint_report: undefined, endpoint_observation_supported: false,
+      primary_control_ip: '192.0.2.101' };
+    mockFetch({ candidates: [candidate], config: [] });
+    acceptFleetCandidate.mockResolvedValue({ data: { message: 'Enrolled' } });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Enroll aircraft' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Callsign (optional)'), { target: { value: callsign } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Enroll aircraft' }));
+    await waitFor(() => expect(acceptFleetCandidate).toHaveBeenCalled());
+    const payload = acceptFleetCandidate.mock.calls[0][1];
+    if (callsign) expect(payload.callsign).toBe(callsign);
+    else expect(payload).not.toHaveProperty('callsign');
   });
 
   test('SITL enrollment links to the simulator creator', () => {
@@ -479,6 +540,7 @@ describe('FleetEnrollmentPage', () => {
     renderPage('/fleet-enrollment?aircraft=2');
     fireEvent.click(screen.getByRole('button', {name:'Link aircraft'}));
     const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByLabelText('Callsign (optional)')).toHaveValue('Survey');
     expect(dialog.getByLabelText('Position ID')).toHaveValue(7);
     expect(dialog.getByLabelText('Position ID')).toBeDisabled();
     fireEvent.click(dialog.getByRole('button', {name:'Link aircraft'}));
