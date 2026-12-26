@@ -197,7 +197,7 @@ class CameraStationStore:
     def sign_in_aircraft(self, origin, client_id):
         with self._transaction() as records:
             for row in records.values():
-                if (row.get("sign_in") and row["scope"]["station_origin"] == origin
+                if ((row.get("sign_in") or {}).get("consent") is True and row["scope"]["station_origin"] == origin
                         and row["binding"]["pairing_id"] == client_id):
                     return row["scope"]["hw_id"]
         return None
@@ -205,7 +205,8 @@ class CameraStationStore:
     def sign_in(self, scope, *, https_port):
         with self._transaction() as records:
             row = self._current(records, scope)
-            if not row or not row.get("sign_in") or row["https_port"] != https_port:
+            if (not row or (row.get("sign_in") or {}).get("consent") is not True
+                    or row["https_port"] != https_port):
                 return None
             return row["binding"], row["sign_in"]
 
@@ -358,9 +359,13 @@ class CameraStationStore:
                            revision=result["revision"])
                 self._prepare(row, "connect", sign_in=sign_in)
                 return None
-            if (set(result) != {"operation_id", "state", "revision"}
+            sign_in_approved = "sign_in_approved" in result
+            if (set(result) - {"sign_in_approved"} != {"operation_id", "state", "revision"}
                     or type(result["revision"]) is not int or result["revision"] < 0):
                 raise ValueError("Invalid camera operation receipt")
+            if sign_in_approved and (result["sign_in_approved"] is not True or result["state"] != "approved"
+                                     or not (row.get("proposal") or {}).get("sign_in")):
+                raise ValueError("Invalid camera sign-in approval receipt")
             if operation == "revoke":
                 revoked = result["state"] == "revoked" and result["revision"] > row["revision"]
                 if result["operation_id"] == request["operation_id"] and (revoked or result["state"] == "approval_absent"):
@@ -388,6 +393,8 @@ class CameraStationStore:
                         self._queue(row, "receipt", operation_id=proposal["operation_id"])
                     return None
             elif result["state"] == "approved" and result["revision"] == expected + 1:
+                if proposal["kind"] == "connect" and not sign_in_approved:
+                    proposal.pop("sign_in", None)
                 if operation == "confirm" or row["state"] == "readback":
                     self._connected(row, result["revision"])
                     return None
@@ -412,5 +419,5 @@ class CameraStationStore:
         row.update(state="connected", work=None, revision=revision, secret=row.pop("replacement"),
                    expires_at=row["proposal"]["preview_expires_at"])
         if registration := row["proposal"].get("sign_in"):
-            row["sign_in"] = {**registration, "revision": revision}
+            row["sign_in"] = {**registration, "revision": revision, "consent": True}
         row.pop("proposal")

@@ -115,7 +115,8 @@ def test_unsafe_authorization_parameters_cannot_issue_code(flow, changes):
     assert not issuer.state.codes
 
 
-def test_paired_sign_in_over_the_station_routes_is_viewer_only_and_checks_logout(api, monkeypatch, tmp_path):
+@pytest.mark.parametrize("sign_in_approved", [True, False])
+def test_paired_sign_in_over_the_station_routes_is_viewer_only_and_checks_logout(api, monkeypatch, tmp_path, sign_in_approved):
     browser = _client(api, monkeypatch, tmp_path)
     browser.app.include_router(create_pixeagle_sign_in_router(api.deps))
     session = _login(browser)
@@ -153,8 +154,15 @@ def test_paired_sign_in_over_the_station_routes_is_viewer_only_and_checks_logout
     client_id = proposal["binding"]["pairing_id"]
     outcome = {"operation_id": proposal["operation_id"], "state": "pending", "revision": 0}
     reply(stage, outcome)
-    reply(work(), {**outcome, "state": "approved", "revision": 1})
+    approved = {**outcome, "state": "approved", "revision": 1}
+    if sign_in_approved:
+        approved["sign_in_approved"] = True
+    reply(work(), approved)
     launched = browser.get(CAMERA + "/open", follow_redirects=False)
+    if not sign_in_approved:
+        assert launched.headers["location"] == origin + "/pixeagle/"
+        assert browser.get(CAMERA).json()["state"] == "connected"
+        return
     assert launched.headers["location"] == origin + CAMERA_SIGN_IN
 
     async def older_camera(*args, **kwargs):
