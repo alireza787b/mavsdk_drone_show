@@ -554,6 +554,21 @@ async def test_land_attempts_primary_recovery_without_hold_prerequisite(mocker):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('phase,releasing', [('land', True), (None, False)])
+async def test_land_rechecks_command_bound_controller_release(mocker, phase, releasing):
+    mocker.patch("actions.LEDController.get_instance", return_value=MagicMock())
+    mocker.patch("actions.wait_until_landed_state", new=mocker.AsyncMock())
+    mocker.patch("actions.wait_until_armed_state", new=mocker.AsyncMock())
+    mocker.patch("actions._get_current_relative_altitude", new=mocker.AsyncMock(return_value=2.))
+    verify = mocker.patch("src.action_runners.precision_move.verify_return_step", new=mocker.AsyncMock())
+    step = {'guard': {'formation_phase': phase}}
+    drone = SimpleNamespace(action=SimpleNamespace(land=mocker.AsyncMock()))
+    await actions.land(drone, return_step=step)
+    verify.assert_awaited_once_with(step, releasing=releasing)
+    drone.action.land.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_land_rpc_precedes_led_initialization_and_led_failure_cannot_mask_recovery(mocker):
     events = []
 

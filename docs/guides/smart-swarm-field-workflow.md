@@ -64,15 +64,14 @@ the applied plan does not raise a recovery notice.
 
 ## Capture the spacing already on the field
 
-Use capture while all aircraft in the selected cluster are stationary on the
-ground, or settled in flight with Smart Swarm stopped. It is not moving-flight
-capture. Leave room for independent aircraft operation; the following procedure
-does not control cable tension or a shared suspended load.
+Capture stationary aircraft on the ground or in a settled hover with following
+stopped. Use independent aircraft without a shared load.
 
-1. Place the aircraft, or establish a stable hover using the normal pilot controls.
-2. In **Design**, select **Capture positions**. With one cluster it opens automatically;
-   there is no extra aircraft or cluster selection.
-   The same **Capture positions** shortcut is visible directly in Operate.
+1. Place the aircraft. In **Operate → To**, select the leader and the followers
+   you want to measure. Leave unused aircraft out.
+2. Choose **Capture positions** in **Operate** or **Design**. The preview
+   measures the selected aircraft and any leaders needed as references.
+   Unselected aircraft keep their saved assignments.
 3. Inspect the **3D** formation. Drag to orbit; right-drag or Shift-drag to pan.
    On touch, one finger orbits, two fingers pan and pinch zooms. Fit restores
    the whole view. **Top / Front / Side** give flat views without changing spacing.
@@ -87,7 +86,8 @@ does not control cable tension or a shared suspended load.
    Capture obtains new measurements. Changing leader, frame or height choice in
    the capture dialog recalculates from the same frozen measurements. A failed
    refresh retains the drawing but disables Use until a complete refresh succeeds.
-7. Review the draft and choose **Save** to store the formation in the project. **Apply plan** updates the active station formation.
+7. Review the draft and choose **Apply to station** to use the formation for
+   this flight. **Save to project** stores it with the project for later use.
 
 ![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)
 
@@ -119,7 +119,7 @@ grid is a reference plane, not terrain. The read-only 3D scene also works withou
 Capture keeps the cluster selected in Design or Operate. Its **Formation** selector
 appears only when there are multiple formations with followers. From **All clusters**,
 choose the intended formation first; capture does not silently choose or combine
-independent leaders. Each capture replaces only that cluster's draft spacing.
+independent leaders. Each capture updates only the selected aircraft’s spacing.
 Capture another cluster if needed, then review and Apply the complete draft;
 Undo reverses one capture at a time. Single-aircraft independent leaders have no
 relative spacing to capture. Roles, heights and spacing of other clusters stay intact.
@@ -131,8 +131,8 @@ Current is selected, including the automatic settled-airborne selection.
 Turning the leader after a Leader-relative capture
 rotates its future targets. Review again if positions or heading have changed.
 
-Capture never drops an unavailable member and never silently stops a running
-controller. Resolve the named issue and refresh. If following is running, use
+Capture requires the selected aircraft and their upstream references. It never
+silently stops a running controller. If following is running, use
 **Hold all**, confirm the aircraft have stopped following, then capture.
 Applying a captured draft repeats the inactive-state check; a concurrent Start
 does not turn a pre-start capture into an unnoticed active update.
@@ -325,7 +325,7 @@ rejoin.
 from its assigned leader. PX4 can already show Offboard at this point. Smart Swarm
 uses the leader’s live position and motion plus the follower’s own navigation origin
 to express global coordinates in the follower’s local frame. Each aircraft keeps
-its own PX4 home for Return. [PX4 local-position reference](https://docs.px4.io/v1.17/en/msg_docs/VehicleLocalPosition) · [PX4 multicopter Return](https://docs.px4.io/v1.17/en/flight_modes_mc/return)
+its own PX4 home for native RTL. [PX4 local-position reference](https://docs.px4.io/v1.17/en/msg_docs/VehicleLocalPosition) · [PX4 multicopter Return](https://docs.px4.io/v1.17/en/flight_modes_mc/return)
 
 In **Operate**, the mark beside the leader ID shows the follower’s last reported
 update state. A clock means delayed, a broken link means missing, and a question
@@ -338,30 +338,38 @@ Selecting a row only opens its details. The target selection stays in **To**.
 
 ## Return and land
 
-For the formation to return together, keep its flying leader and followers in
-**To** and choose **Swarm Return**. The selection from Takeoff and Start is
-retained; saved aircraft sitting out the flight need not be added. If a follower
-is still tracking that leader, include it before returning. Confirm the exact
-aircraft and their **Original launch
-spots**. The review explains when a layout or launch record is unavailable.
-The aircraft confirm Hold first, then travel together and move as needed to
-their own spots for PX4 Land. Follow **Returning → Approaching → Landing** and
-the **Landed** count. If a step fails, aircraft still under confirmed MDS control
-can receive PX4 Return, which can choose home, rally or mission landing. Check
-the **PX4 Return** count and **Aircraft details** for each outcome. **Cancel
-remaining** stops later steps without triggering fallback. Previously issued
-commands continue. If the receipt is unconfirmed after a disconnect or
-refresh, choose **Check return receipt**.
+### Land in formation
 
-For independent aircraft, check **To** on **Smart Swarm -> Operate**, then open
-**Sequential RTL** for those aircraft.
+Use independent aircraft only. PX4 controls each descent separately after
+Land. Vertical spacing and simultaneous touchdown are not guaranteed.
+
+1. On **Smart Swarm → Operate**, check **To**. Include the flying leader and
+   every follower still tracking it. Leave grounded aircraft out. An omitted
+   follower may keep following without receiving Land.
+2. Choose **Swarm Return**. Check **Leader home → Land in formation** and any
+   **Review advisories**. Clear the whole formation’s path and landing area.
+   The leader flies horizontally to its recorded launch point, keeping its
+   current altitude and heading. Followers keep tracking their offsets.
+3. Choose **Start Swarm Return** and watch **Going home → Landing → Landed**.
+   When the leader settles over launch, MDS requests PX4 Land for **To**.
+   Each aircraft descends at its current position, even if a follower is
+   still catching up. There is no transfer to individual launch pads.
+
+Open **Aircraft details** for landing and disarm confirmation. A failed step can
+trigger one native **PX4 Return** attempt for aircraft still under verified MDS
+control. Pilot takeover and newer commands take priority. **Cancel remaining**
+stops future steps without triggering fallback. Issued commands continue.
+After a lost response use **Check return receipt**.
+
+### Return independently
+
+For staggered native returns, check **To** and open **Other actions → Sequential RTL**.
 Review aircraft order and the interval, then confirm. It requests Hold and submits
 native RTL commands one by one. The default interval is **10 seconds between
 submissions**, not between landings. Watch each aircraft's result.
 
-If returning a leader would leave a tracked active or pending follower behind,
-include the named follower in To or use **Hold all** first. Targets are never
-expanded automatically. If initial Hold fails, the queue names the unavailable
+An omitted follower advisory leaves **To** unchanged. Include any follower
+that should also return or explicitly stop it first. If initial Hold fails, the queue names the unavailable
 aircraft and confirms that no RTL commands were sent; inspect the result before
 retrying. The result shows **RTL dispatches started** when the dispatch count
 is available; legacy results show **RTL commands tracked** instead. It also
@@ -369,7 +377,7 @@ shows the Hold receipts known at the stop. Later Hold receipts update the eviden
 restart the stopped queue. An unconfirmed RTL submission must be checked in the
 command result. A request receipt alone is not a completed Hold or Return.
 
-When a return is active or stopped, **Review Immediate RTL for current To** opens
+When Sequential RTL is active or stopped, **Review Immediate RTL for current To** opens
 the normal Immediate RTL review for the currently selected aircraft. Opening the
 review sends nothing; verify the listed targets before confirming.
 

@@ -65,7 +65,8 @@ def _deps(monkeypatch, *, mutate=None, commands=None):
         {'hw_id': str(m['hw_id']), 'ip': '127.0.0.1'} for m in assignments],
         get_command_tracker=lambda: tracker, get_fleet_rpc_service=lambda: rpc,
         save_swarm=Mock(), git_operations=Mock(), log_system_event=Mock(),
-        Params=SimpleNamespace(GIT_AUTO_PUSH=False, SWARM_CAPTURE_ACQUISITION_TIMEOUT_SEC=.02,
+        # Allow CPU scheduling of two geodesy samples on shared CI runners.
+        Params=SimpleNamespace(GIT_AUTO_PUSH=False, SWARM_CAPTURE_ACQUISITION_TIMEOUT_SEC=.1,
             SWARM_CAPTURE_MAX_SOURCE_AGE_SEC=3, SWARM_CAPTURE_MAX_SKEW_SEC=2), BASE_DIR='/tmp/capture-unit',
         telemetry_data_all_drones={str(m['hw_id']): {'telemetry_available': True,
             'telemetry_timestamp_ms': int(time.time() * 1000)} for m in assignments})
@@ -99,6 +100,7 @@ async def test_capture_returns_frozen_full_draft_without_writes_or_commands(monk
     assert result['cluster_id'] == '3'
     assert len(result['observations']) == 4
     assert {hw: m['follow'] for hw, m in by_id.items()} == {'1': 2, '2': 3, '3': 0, '4': 1, '5': 0}
+    assert by_id['3']['frame'] == frame
     assert by_id['1']['offset_z'] == -2
     assert by_id['2']['offset_z'] == .5
     assert by_id['4']['offset_z'] == 1
@@ -490,6 +492,36 @@ def test_native_capture_activity_uses_existing_lifetime_not_subsecond_pose_limit
     assert typed['attitude_timestamp_ms'] == 1_000_000
     validate_inactive_sample({'sample': typed, 'round_trip_ms': 1, 'received_monotonic': time.monotonic()}, '1')
     assert communicator._build_swarm_state({'follow': 2, 'active': True}, 1_000_000)['capture_activity']['swarm_active']
+
+
+@pytest.mark.asyncio
+async def test_ground_pair_capture_and_apply_leave_offline_siblings_untouched(monkeypatch):
+    def grounded(records, index):
+        for record in records.values():
+            record['sample']['capture_activity'].update(is_armed=False, landed_state=1)
+
+    deps, rpc, _ = _deps(monkeypatch, mutate=grounded)
+    for member in deps.load_swarm()[1:4]:
+        member.update(follow=1, frame='body')
+    for hw in ['3', '4']:
+        deps.telemetry_data_all_drones.pop(hw)
+    selected = ['1', '2']
+    result = await capture_preview(deps, _request(
+        deps, target_hw_ids=selected, frame='body', height_mode='level'))
+    assert result['recommended_height_mode'] == 'level'
+    assert result['assignments'][1]['offset_z'] == 0
+    assert result['assignments'][2:] == deps.load_swarm()[2:]
+    app = FastAPI()
+    app.include_router(create_swarm_router(deps))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        response = await client.put('/api/v1/config/swarm?commit=false', json={
+            'revision': result['revision'], 'assignments': result['assignments'],
+            'require_inactive_hw_ids': result['captured_hw_ids']})
+    assert response.status_code == 200, response.text
+    assert result['assignments'][0] == deps.load_swarm()[0]
+    deps.save_swarm.assert_called_once()
+    assert all({str(d['hw_id']) for d in call.args[0]} == set(selected)
+               for call in rpc.read_swarm_samples.call_args_list)
 
 
 @pytest.mark.asyncio

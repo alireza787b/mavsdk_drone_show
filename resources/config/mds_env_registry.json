@@ -7123,7 +7123,7 @@
         "gcs-server/swarm_return_service.py",
         "gcs-server/swarm_return_plan.py"
       ],
-      "notes": "Configured separation between aircraft for the coordinated return geometry; select for the actual platform and positioning uncertainty.",
+      "notes": "Advisory horizontal spacing for formation landing; select for the actual platform and positioning uncertainty. It does not reposition followers or block Return.",
       "owner": "flight-runtime",
       "project_portable": true,
       "exclusive_minimum": 0
@@ -7131,7 +7131,7 @@
     {
       "name": "MDS_SWARM_RETURN_PAD_RADIUS_M",
       "params_attribute": "SWARM_RETURN_PAD_RADIUS_M",
-      "title": "Landing position tolerance (m)",
+      "title": "Leader arrival tolerance (m)",
       "scope": "gcs",
       "domain": "swarm_return",
       "source_of_truth": "Current project settings preset (deployment fallback)",
@@ -7152,7 +7152,7 @@
         "gcs-server/swarm_return_service.py",
         "gcs-server/swarm_return_plan.py"
       ],
-      "notes": "Maximum position error around the original launch spot before the native landing handoff.",
+      "notes": "Leader arrival radius around its recorded launch/home point before group native Land at formation positions. The existing key is retained for portable preset compatibility.",
       "owner": "flight-runtime",
       "project_portable": true,
       "exclusive_minimum": 0
@@ -7181,7 +7181,7 @@
         "gcs-server/swarm_return_service.py",
         "gcs-server/swarm_return_plan.py"
       ],
-      "notes": "Requested coordinated return speed, also constrained by each aircraft's native movement policy.",
+      "notes": "Requested leader-home speed, constrained by the existing leader movement policy. Followers keep their normal live tracking limits.",
       "owner": "flight-runtime",
       "project_portable": true,
       "exclusive_minimum": 0
@@ -7211,7 +7211,7 @@
         "gcs-server/swarm_return_plan.py",
         "tools/validate_swarm_return_runtime.py"
       ],
-      "notes": "Overall Hold, approach and native landing deadline for one coordinated return. Plan for available aircraft endurance. Individual command timeouts and the bounded fallback are separate.",
+      "notes": "Overall leader-home and native formation-landing deadline. Plan for available aircraft endurance. Individual command timeouts and the bounded fallback are separate.",
       "owner": "flight-runtime",
       "project_portable": true,
       "exclusive_minimum": 0,

@@ -31,8 +31,8 @@ def test_return_policy_is_portable_and_running_snapshot_uses_reviewed_values():
     {PREFIX + "MAX_DURATION_SEC": 1.5},
     {PREFIX + "SPEED_M_S": 0},
     {PREFIX + "PAD_RADIUS_M": float("nan")},
-    {PREFIX + "PAD_RADIUS_M": 1.5},
-    {PREFIX + "MIN_HORIZONTAL_CLEARANCE_M": 1.0},
+    {PREFIX + "PAD_RADIUS_M": 0},
+    {PREFIX + "MIN_HORIZONTAL_CLEARANCE_M": 0},
 ])
 def test_profile_and_runtime_reject_the_same_invalid_return_policy(overrides):
     with pytest.raises(ValueError):
@@ -41,13 +41,21 @@ def test_profile_and_runtime_reject_the_same_invalid_return_policy(overrides):
         resolve_gcs_settings(SimpleNamespace(), overrides)
 
 
-def test_invalid_legacy_installation_group_falls_back_without_hiding_project_errors():
+def test_invalid_legacy_value_falls_back_without_hiding_project_errors():
     warnings = []
-    base = SimpleNamespace(SWARM_RETURN_PAD_RADIUS_M=2, SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M=3)
+    base = SimpleNamespace(SWARM_RETURN_PAD_RADIUS_M=0, SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M=3)
     snapshot = resolve_gcs_settings(base, {}, warn=warnings.append)
     assert snapshot.params.SWARM_RETURN_MAX_DURATION_SEC == 600
     assert snapshot.params.SWARM_RETURN_PAD_RADIUS_M == 0.8
     assert snapshot.params.SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M == 3
     assert len(warnings) == 1
     with pytest.raises(EnvRegistryError):
-        resolve_gcs_settings(base, {PREFIX + "PAD_RADIUS_M": 2})
+        resolve_gcs_settings(base, {PREFIX + "PAD_RADIUS_M": 0})
+
+
+def test_arrival_tolerance_does_not_gate_advisory_landing_spacing():
+    overrides = {PREFIX + "PAD_RADIUS_M": 2, PREFIX + "MIN_HORIZONTAL_CLEARANCE_M": 3}
+    preset = validate_settings_preset({**empty_settings_preset("gcs"), "entries": overrides})
+    snapshot = resolve_gcs_settings(SimpleNamespace(), preset["entries"])
+    assert snapshot.params.SWARM_RETURN_PAD_RADIUS_M == 2
+    assert snapshot.params.SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M == 3

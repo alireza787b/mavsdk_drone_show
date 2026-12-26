@@ -47,8 +47,6 @@ export default function SwarmTrajectoryWorkspace() {
   [cluster, active, operation]);
   const fleet = operation?.fleet || [];
   const selected = ids.map((id) => fleet.find((d) => String(d.hw_id) === id));
-  const recoveryIds = operation?.operation_target_ids?.length && (active || fleet.some((d) => d.armed === true))
-    ? operation.operation_target_ids.map(String) : ids;
   const connected = !workspaceState.error && !operationState.error && workspace && operation;
   const aircraftReady = selected.length > 0 && selected.every((d) => d?.telemetry_fresh
     && d.armed === false && d.landed_state === 1);
@@ -66,7 +64,7 @@ export default function SwarmTrajectoryWorkspace() {
   const openReview = (action) => {
     const previous = pending[`${mode}.${action}`];
     setReview({ action, recovering: Boolean(previous),
-      ids: [...(previous?.command?.target_drone_ids || (action === 'start' ? ids : recoveryIds))], scopeKey });
+      ids: [...(previous?.command?.target_drone_ids || ids)], scopeKey });
   };
 
   const execute = async (recover = false) => {
@@ -148,10 +146,10 @@ export default function SwarmTrajectoryWorkspace() {
         <label>Start in (s)<input aria-label="Mission start delay" type="number" min="10" max="3600" value={delay}
           disabled={active || busy} onChange={(e) => setDelay(e.target.value)} /></label>
         <button type="button" className="operator-button operator-button--primary" disabled={!ready || busy || Boolean(pendingStart)} onClick={() => openReview('start')}><MdFlightTakeoff />Start mission</button>
-        <button type="button" className="operator-button operator-button--ghost" disabled={busy || !recoveryIds.length} onClick={() => openReview('hold')}><MdPause />Hold</button>
-        <button type="button" className="operator-button operator-button--ghost trajectory-console__return" disabled={busy || !recoveryIds.length} onClick={() => openReview('rtl')}><MdHome />Immediate Return</button>
+        <button type="button" className="operator-button operator-button--ghost" disabled={busy || !ids.length} onClick={() => openReview('hold')}><MdPause />Hold</button>
+        <button type="button" className="operator-button operator-button--ghost trajectory-console__return" disabled={busy || !ids.length} onClick={() => openReview('rtl')}><MdHome />Immediate Return</button>
         <details className="trajectory-console__other"><summary>Other actions</summary>
-          <SequentialReturnControl compact targetIds={recoveryIds} targetNames={names(recoveryIds)} contextKey={operation?.command_id || 'trajectory'} />
+          <SequentialReturnControl compact targetIds={ids} targetNames={names(ids)} contextKey={operation?.command_id || 'trajectory'} />
         </details>
       </section>
       <div className="trajectory-console__status" role="status">
