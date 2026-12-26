@@ -18,19 +18,14 @@ import time
 import asyncio
 import argparse
 import math
-import socket
-import subprocess
 from contextlib import suppress
 
 import requests
+from src.drone_config import ConfigLoader
 from src.mavsdk_runtime import installed_mavsdk_server_path, udp_listen_url
+from src.mavsdk_server_ownership import launch_mission_mavsdk_server, stop_mavsdk_server, verify_configured_sdk_vehicle
 from mavsdk_grpc import System
 from mavsdk_grpc.mission import MissionItem, MissionPlan
-
-try:
-    import psutil
-except ModuleNotFoundError:  # pragma: no cover - exercised in lightweight envs only
-    psutil = None
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'src'))
 from drone_api_routes import DRONE_NAVIGATION_HOME_ROUTE
@@ -50,39 +45,6 @@ NATIVE_CONTEXT, SUPERVISED_INPUT = resolve_quickscout_context()
 _WAYPOINT_DEFAULTS = {'alt_msl': 50.0, 'speed_ms': 5.0, 'camera_interval_s': 2.0}
 
 
-def check_mavsdk_server_running(port):
-    """Return whether a mavsdk_server is already bound to the requested gRPC port."""
-    if psutil is None:
-        return wait_for_port(port, timeout=0.2), None
-
-    for proc in psutil.process_iter(["pid", "name"]):
-        try:
-            for conn in proc.net_connections(kind="inet"):
-                if conn.laddr.port == port:
-                    return True, proc.info["pid"]
-        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-            continue
-    return False, None
-
-
-def wait_for_port(port, host="127.0.0.1", timeout=10.0):
-    """Wait until a TCP port is reachable or timeout expires."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with socket.create_connection((host, int(port)), timeout=1):
-                return True
-        except (ConnectionRefusedError, socket.timeout, OSError):
-            time.sleep(0.1)
-    return False
-
-
-async def log_mavsdk_output(mavsdk_server):
-    """Drain both native streams concurrently with their declared severity."""
-    from src.mavsdk_server_logging import drain_mavsdk_output
-    await drain_mavsdk_output(mavsdk_server, logger)
-
-
 def find_mavsdk_server():
     """Find the mavsdk_server binary in the current runtime checkout."""
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -97,67 +59,12 @@ def find_mavsdk_server():
     return None
 
 
-def start_mavsdk_server(grpc_port, udp_port):
-    """Start a dedicated mavsdk_server for the QuickScout mission runtime."""
-    is_running, pid = check_mavsdk_server_running(grpc_port)
-    if is_running:
-        if psutil is None or pid is None:
-            logger.info("Reusing existing MAVSDK server already listening on port %s", grpc_port)
-            return None
-
-        logger.info("MAVSDK server already running on port %s, terminating PID %s", grpc_port, pid)
-        try:
-            psutil.Process(pid).terminate()
-            psutil.Process(pid).wait(timeout=5)
-        except psutil.NoSuchProcess:
-            logger.warning("MAVSDK server PID %s disappeared before termination", pid)
-        except psutil.TimeoutExpired:
-            logger.warning("MAVSDK server PID %s did not terminate gracefully; killing", pid)
-            psutil.Process(pid).kill()
-            psutil.Process(pid).wait(timeout=5)
-
-    mavsdk_server_path = find_mavsdk_server()
-    if not mavsdk_server_path:
-        raise FileNotFoundError("mavsdk_server executable not found.")
-
-    logger.info(
-        "Starting MAVSDK server for QuickScout on gRPC:%s UDP:%s using %s",
-        grpc_port,
-        udp_port,
-        mavsdk_server_path,
-    )
-    mavsdk_server = subprocess.Popen(
-        [mavsdk_server_path, "-p", str(grpc_port), udp_listen_url(udp_port)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    asyncio.create_task(log_mavsdk_output(mavsdk_server))
-
-    startup_timeout = max(float(getattr(Params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 5.0)), 10.0)
-    if not wait_for_port(grpc_port, timeout=startup_timeout):
-        mavsdk_server.terminate()
-        try:
-            mavsdk_server.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            mavsdk_server.kill()
-            mavsdk_server.wait(timeout=5)
-        raise TimeoutError(f"MAVSDK server did not start listening on port {grpc_port} within {startup_timeout:.1f}s.")
-
-    return mavsdk_server
-
-
-def stop_mavsdk_server(mavsdk_server):
-    """Stop a QuickScout-started mavsdk_server if it is still running."""
-    if not mavsdk_server or mavsdk_server.poll() is not None:
-        return
-    logger.info("Stopping QuickScout MAVSDK server...")
-    mavsdk_server.terminate()
-    try:
-        mavsdk_server.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        logger.warning("QuickScout MAVSDK server did not terminate gracefully; killing it.")
-        mavsdk_server.kill()
-        mavsdk_server.wait(timeout=5)
+async def start_mavsdk_server(grpc_port, udp_port):
+    binary = find_mavsdk_server()
+    if binary is None:
+        raise FileNotFoundError("mavsdk_server executable not found")
+    timeout = max(float(getattr(Params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 5.0)), 10.0)
+    return await launch_mission_mavsdk_server(binary, grpc_port, udp_port, timeout=timeout, logger=logger)
 
 
 async def wait_for_drone_connection(drone, timeout_sec):
@@ -541,7 +448,8 @@ async def _run_mission(args, *, _managed_waypoints=None):
     )
 
     try:
-        mavsdk_server = start_mavsdk_server(grpc_port, Params.mavsdk_port)
+        mavsdk_server = await start_mavsdk_server(grpc_port, Params.mavsdk_port)
+        mavsdk_server.require_ready()
         drone = System(mavsdk_server_address="127.0.0.1", port=grpc_port)
         logger.info(f"Connecting to drone via MAVSDK on gRPC port {grpc_port}")
         await asyncio.wait_for(
@@ -551,6 +459,9 @@ async def _run_mission(args, *, _managed_waypoints=None):
 
         logger.info("Waiting for drone connection...")
         await wait_for_drone_connection(drone, connect_timeout)
+        config = ConfigLoader.read_config(NATIVE_CONTEXT.hw_id if NATIVE_CONTEXT else int(args.hw_id), **({"native_context": NATIVE_CONTEXT} if NATIVE_CONTEXT else {}))
+        await verify_configured_sdk_vehicle(drone, config, timeout=connect_timeout)
+        mavsdk_server.require_ready()
         logger.info("Drone connected")
 
         home_position = await wait_for_mission_home(readiness_timeout)
@@ -617,6 +528,7 @@ async def _run_mission(args, *, _managed_waypoints=None):
 
         logger.info(f"Uploading mission with {len(mission_items)} items...")
         mission_plan = MissionPlan(mission_items)
+        mavsdk_server.require_ready()
         await asyncio.wait_for(
             drone.mission.upload_mission(mission_plan),
             timeout=mission_upload_timeout,
@@ -627,10 +539,12 @@ async def _run_mission(args, *, _managed_waypoints=None):
             led.set_color(255, 255, 255)  # White: ready
 
         logger.info("Arming drone...")
+        mavsdk_server.require_ready()
         await arm_with_px4(drone, logger=logger)
         logger.info("Drone armed")
 
         logger.info("Starting mission...")
+        mavsdk_server.require_ready()
         await asyncio.wait_for(
             drone.mission.start_mission(),
             timeout=mission_start_timeout,

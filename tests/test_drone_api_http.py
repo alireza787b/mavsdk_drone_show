@@ -806,7 +806,7 @@ class TestDroneState:
         mock_params.DEFAULT_GRPC_PORT = 50040
         mock_params.mavsdk_port = 14540
         mock_params.LIVE_ARMABILITY_PROBE_TIMEOUT_SEC = 6.0
-        fake_process = object()
+        fake_process = Mock(spec=["require_ready"])
         captured = {}
         clock = {"seconds": 1.0}
         monkeypatch.setattr(drone_api_server, "time", Mock(
@@ -821,7 +821,8 @@ class TestDroneState:
             async def connect(self, system_address):
                 captured["system_address"] = system_address
 
-        async def _fake_ensure(self, grpc_port, udp_port):
+        async def _fake_ensure(self, grpc_port, udp_port, *, armability=False):
+            assert armability
             captured["ensure"] = (grpc_port, udp_port)
             return fake_process, True
 
@@ -912,6 +913,7 @@ class TestDroneState:
         assert captured["system_address"] == "udpin://0.0.0.0:14540"
         assert captured["wait_called"] is True
         assert captured["stopped_process"] is fake_process
+        assert fake_process.require_ready.call_count == 3
 
     @pytest.mark.asyncio
     async def test_probe_live_armability_bounds_connect_wait(self, api_server, monkeypatch, mock_params):
@@ -930,7 +932,8 @@ class TestDroneState:
             async def connect(self, system_address):
                 await asyncio.sleep(1.0)
 
-        async def _fake_ensure(self, grpc_port, udp_port):
+        async def _fake_ensure(self, grpc_port, udp_port, *, armability=False):
+            assert armability
             return None, False
 
         wait_mock = AsyncMock()
@@ -957,7 +960,8 @@ class TestDroneState:
     ):
         import src.drone_api_server as drone_api_server
 
-        async def _raise_timeout(_self, _grpc_port, _udp_port):
+        async def _raise_timeout(_self, _grpc_port, _udp_port, *, armability=False):
+            assert armability
             raise TimeoutError("MAVSDK transport startup exceeded its deadline")
 
         monkeypatch.setattr(

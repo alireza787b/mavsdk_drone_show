@@ -134,7 +134,7 @@ async def test_run_mission_bootstraps_canonical_mavsdk_server_and_stops_it(monke
         "speed_ms": 4.0,
         "yaw_deg": None,
     }]))
-    monkeypatch.setattr(qsm, "start_mavsdk_server", MagicMock(return_value=fake_server))
+    monkeypatch.setattr(qsm, "start_mavsdk_server", AsyncMock(return_value=fake_server))
     monkeypatch.setattr(qsm, "stop_mavsdk_server", MagicMock())
     monkeypatch.setattr(qsm, "System", MagicMock(return_value=fake_drone))
     monkeypatch.setattr(qsm, "MissionItem", _FakeMissionItem)
@@ -193,7 +193,7 @@ async def test_run_mission_fails_fast_when_connection_confirmation_times_out(mon
         "is_survey_leg": False,
         "speed_ms": 4.0,
     }]))
-    monkeypatch.setattr(qsm, "start_mavsdk_server", MagicMock(return_value=fake_server))
+    monkeypatch.setattr(qsm, "start_mavsdk_server", AsyncMock(return_value=fake_server))
     monkeypatch.setattr(qsm, "stop_mavsdk_server", MagicMock())
     monkeypatch.setattr(qsm, "System", MagicMock(return_value=fake_drone))
     monkeypatch.setattr(qsm, "MissionItem", _FakeMissionItem)

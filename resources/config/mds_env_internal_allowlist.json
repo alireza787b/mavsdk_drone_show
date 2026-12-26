@@ -131,10 +131,16 @@
       "reason": "Inherited coordinated-Takeoff context descriptor supplied by the mission supervisor; never persist or expose as an operator setting."
     },
     {
-      "name": "MDS_BORROW_MAVSDK_SERVER",
+      "name": "MDS_BORROW_MAVSDK_SERVER_FD",
       "domain": "runtime",
       "scope": "process",
-      "reason": "Mission-supervisor child-process ownership hint; never an operator setting."
+      "reason": "Single-use inherited descriptor for a named Smart Swarm leader SDK grant."
+    },
+    {
+      "name": "MDS_MISSION_PROCESS_MARKER",
+      "domain": "runtime",
+      "scope": "process",
+      "reason": "Per-launch marker inherited by mission helpers for process custody during teardown."
     },
     {
       "name": "MDS_SWARM_CONTEXT_FD",

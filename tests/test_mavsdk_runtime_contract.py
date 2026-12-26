@@ -233,21 +233,35 @@ async def test_both_pipes_are_drained_concurrently_without_stderr_deadlock(caplo
 
 @pytest.mark.parametrize('module_name', ['actions', 'quickscout_mission'])
 @pytest.mark.asyncio
-async def test_native_pipe_entrypoints_use_the_existing_component_logger(module_name, monkeypatch):
+async def test_native_pipe_entrypoints_use_the_existing_component_logger(module_name):
     # Execute the real wrapper without importing hardware-bound module globals.
     # This catches an unimported logging reference, not just the shared helper.
     tree = ast.parse((ROOT / f'{module_name}.py').read_text())
     wrapper = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef)
-                   and node.name == 'log_mavsdk_output')
+                   and node.name == 'start_mavsdk_server')
     source = ast.Module(body=[wrapper], type_ignores=[])
     process, component_logger, seen = object(), logging.getLogger(module_name), []
-    async def record(actual_process, actual_logger):
-        seen.append((actual_process, actual_logger))
-    monkeypatch.setattr('src.mavsdk_server_logging.drain_mavsdk_output', record)
-    namespace = {'logger': component_logger}
-    exec(compile(source, str(ROOT / f'{module_name}.py'), 'exec'), namespace)
-    await namespace['log_mavsdk_output'](process)
-    assert seen == [(process, component_logger)]
+    def find_binary():
+        return '/fake/mavsdk_server'
+
+    async def record(binary, grpc_port, udp_port, *, timeout, logger):
+        seen.append((binary, grpc_port, udp_port, logger))
+        assert timeout > 0
+        return process
+
+    entrypoint = ROOT / f'{module_name}.py'
+    namespace = {
+        '__file__': str(entrypoint),
+        'logger': component_logger,
+        'find_mavsdk_server': find_binary,
+        'installed_mavsdk_server_path': runtime.installed_mavsdk_server_path,
+        'borrow_mavsdk_server': lambda *args, **kwargs: None,
+        'launch_mission_mavsdk_server': record,
+        'Params': SimpleNamespace(ACTION_MAVSDK_SERVER_START_TIMEOUT_SEC=10.0),
+    }
+    exec(compile(source, str(entrypoint), 'exec'), namespace)
+    assert await namespace['start_mavsdk_server'](50040, 14540) is process
+    assert seen == [('/fake/mavsdk_server', 50040, 14540, component_logger)]
 
 
 def test_probe_only_uses_bounded_help(monkeypatch, tmp_path):

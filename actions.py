@@ -35,13 +35,11 @@ import asyncio
 import os
 import requests
 import signal
-import socket
-import subprocess
 import sys
 import time
 
-import psutil
 from src.mavsdk_runtime import installed_mavsdk_server_path, udp_listen_url
+from src.mavsdk_server_ownership import borrow_mavsdk_server, MavsdkServerBusy, launch_mission_mavsdk_server, stop_mavsdk_server, verify_configured_sdk_vehicle
 from mavsdk_grpc import System, telemetry
 from mavsdk_grpc.action import ActionError
 from src.action_runners import (
@@ -297,62 +295,6 @@ def _build_terminal_result(action_name: str | None) -> TerminalActionResult:
         final_vehicle_state=_LAST_FINAL_VEHICLE_STATE,
     )
 
-def check_mavsdk_server_running(port):
-    """
-    Checks if a mavsdk_server process is already running on the specified port.
-    Returns (bool, pid).
-    """
-    for proc in psutil.process_iter(['pid', 'name']):
-        try:
-            for conn in proc.net_connections(kind='inet'):
-                if conn.laddr.port == port:
-                    return True, proc.info['pid']
-        except Exception:
-            pass
-    return False, None
-
-def wait_for_port(port, host='localhost', timeout=10.0):
-    """
-    Waits until a port on the specified host is open, or until timeout is reached.
-    Returns True if open, False otherwise.
-    """
-    start = time.time()
-    while time.time() - start < timeout:
-        try:
-            with socket.create_connection((host, port), timeout=1):
-                return True
-        except (ConnectionRefusedError, socket.timeout, OSError):
-            time.sleep(0.2)
-    return False
-
-async def log_mavsdk_output(mavsdk_server):
-    """Drain both native streams concurrently with their declared severity."""
-    from src.mavsdk_server_logging import drain_mavsdk_output
-    await drain_mavsdk_output(mavsdk_server, logger)
-
-
-def stop_mavsdk_server(mavsdk_server):
-    """
-    Gracefully stops the MAVSDK server if it's still running.
-    """
-    from src.mavsdk_server_ownership import BorrowedMavsdkServer
-    if isinstance(mavsdk_server, BorrowedMavsdkServer):
-        mavsdk_server.release()
-        return
-    if mavsdk_server and mavsdk_server.poll() is None:
-        logger.info("Stopping MAVSDK server...")
-        mavsdk_server.terminate()
-        try:
-            mavsdk_server.wait(timeout=5)
-            logger.info("MAVSDK server terminated gracefully.")
-        except subprocess.TimeoutExpired:
-            logger.warning("MAVSDK server did not terminate. Killing it.")
-            mavsdk_server.kill()
-            mavsdk_server.wait()
-            logger.info("MAVSDK server killed.")
-    else:
-        logger.debug("MAVSDK server already stopped or never started.")
-
 def find_mavsdk_server():
     """
     Finds the path to the mavsdk_server binary.
@@ -379,75 +321,32 @@ def find_mavsdk_server():
 
     return None
 
-def start_mavsdk_server(grpc_port, udp_port):
-    """
-    Starts or restarts the MAVSDK server, ensuring any previously running server
-    on the same gRPC port is stopped first. Returns the subprocess.Popen instance.
-    """
-    from src.mavsdk_server_ownership import borrow_mavsdk_server
-    borrowed = borrow_mavsdk_server(grpc_port, udp_port)
-    if borrowed is not None:
-        logger.info("Using leader session MAVSDK server (PID: %s).", borrowed.pid)
-        return borrowed
-    is_running, pid = check_mavsdk_server_running(grpc_port)
-    if is_running:
-        logger.info(f"MAVSDK server already running on port {grpc_port}, terminating it.")
-        try:
-            psutil.Process(pid).terminate()
-            psutil.Process(pid).wait(timeout=5)
-            logger.info(f"Terminated existing MAVSDK server (PID: {pid}).")
-        except psutil.NoSuchProcess:
-            logger.warning(f"No process found with PID {pid}.")
-        except psutil.TimeoutExpired:
-            logger.warning(f"Process {pid} did not terminate, killing it.")
-            psutil.Process(pid).kill()
-            psutil.Process(pid).wait()
-            logger.info(f"Killed MAVSDK server (PID: {pid}).")
-
-    mavsdk_server_path = find_mavsdk_server()
-    if not mavsdk_server_path:
-        logger.error("mavsdk_server executable not found.")
-        fail(
-            code="MAVSDK_SERVER_UNAVAILABLE",
-            phase="mavsdk_startup",
-            operator_message="The local MAVSDK server executable is unavailable; no vehicle command was sent.",
-            retryable=False,
-        )
-        sys.exit(1)
-
-    logger.info(f"Starting MAVSDK server: {mavsdk_server_path} on gRPC:{grpc_port}, UDP:{udp_port}")
+async def start_mavsdk_server(grpc_port, udp_port):
+    """Use a verified leader grant or start a server owned by this action."""
     try:
-        mavsdk_server = subprocess.Popen(
-            [mavsdk_server_path, "-p", str(grpc_port), udp_listen_url(udp_port)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE
+        borrowed = borrow_mavsdk_server(
+            grpc_port, udp_port, binary=installed_mavsdk_server_path(__file__),
         )
-
-        asyncio.create_task(log_mavsdk_output(mavsdk_server))
-
-        if not wait_for_port(
-            grpc_port,
-            timeout=Params.ACTION_MAVSDK_SERVER_START_TIMEOUT_SEC,
-        ):
-            logger.error("MAVSDK server did not start listening in time.")
-            mavsdk_server.terminate()
-            fail(
-                code="MAVSDK_SERVER_START_TIMEOUT",
-                phase="mavsdk_startup",
-                operator_message="The local MAVSDK server did not become ready before the startup timeout; no vehicle command was sent.",
-                retryable=True,
-            )
-            sys.exit(1)
-
-        logger.info("MAVSDK server ready.")
-        return mavsdk_server
-    except Exception:
-        logger.exception("Failed to start MAVSDK server")
+        if borrowed is not None:
+            logger.info("Using approved leader MAVSDK server (PID: %s)", borrowed.pid)
+            return borrowed
+        binary = find_mavsdk_server()
+        if binary is None:
+            raise FileNotFoundError("The local MAVSDK server executable is unavailable")
+        return await launch_mission_mavsdk_server(
+            binary, grpc_port, udp_port,
+            timeout=Params.ACTION_MAVSDK_SERVER_START_TIMEOUT_SEC, logger=logger,
+        )
+    except (OSError, RuntimeError) as exc:
+        logger.error("MAVSDK startup refused: %s", exc)
+        code = ("MAVSDK_SERVER_IN_USE" if isinstance(exc, MavsdkServerBusy)
+                else "MAVSDK_SERVER_UNAVAILABLE" if isinstance(exc, FileNotFoundError)
+                else "MAVSDK_SERVER_START_TIMEOUT" if isinstance(exc, TimeoutError)
+                else "MAVSDK_SERVER_START_FAILED")
         fail(
-            code="MAVSDK_SERVER_START_FAILED",
-            phase="mavsdk_startup",
-            operator_message="The local MAVSDK server failed to start; no vehicle command was sent.",
-            retryable=True,
+            code=code, phase="mavsdk_startup",
+            operator_message=f"{exc}. No vehicle command was sent.",
+            retryable=not isinstance(exc, FileNotFoundError),
         )
         sys.exit(1)
 
@@ -541,12 +440,12 @@ async def perform_action(action, altitude=None, branch=None, request_payload=Non
             )
             return
 
-    # Start MAVSDK if not just "update_code" (that doesn't need flight connect).
+    # Start MAVSDK only for runners requiring a vehicle connection.
     grpc_port = GRPC_PORT
     udp_port = UDP_PORT
     logger.info(f"MAVSDK: gRPC Port: {grpc_port}, UDP Port: {udp_port}")
 
-    mavsdk_server = start_mavsdk_server(grpc_port, udp_port)
+    mavsdk_server = await start_mavsdk_server(grpc_port, udp_port)
     if not mavsdk_server:
         logger.error("Failed to start MAVSDK server.")
         fail(
@@ -558,65 +457,73 @@ async def perform_action(action, altitude=None, branch=None, request_payload=Non
         )
         return
 
-    drone = System(mavsdk_server_address="localhost", port=grpc_port)
-    logger.info("Connecting to drone...")
     try:
-        await drone.connect(system_address=udp_listen_url(udp_port))
-    except Exception:
-        logger.exception("Failed to connect to MAVSDK server")
-        fail(
-            code="MAVSDK_CONNECTION_FAILED",
-            phase="vehicle_connection",
-            operator_message="The action process could not connect to the local MAVSDK service; no vehicle command was confirmed.",
-            retryable=True,
-            evidence={"action": action_name},
-        )
-        stop_mavsdk_server(mavsdk_server)
-        return
-
-    # Wait for connection
-    if not await wait_for_drone_connection(drone):
-        logger.error("Drone not connected in time.")
-        fail(
-            code="VEHICLE_CONNECTION_TIMEOUT",
-            phase="vehicle_connection",
-            operator_message="No PX4 connection was observed before the action timeout; no vehicle command was sent.",
-            retryable=True,
-            evidence={"action": action_name},
-        )
-        stop_mavsdk_server(mavsdk_server)
-        return
-
-    # Execute the requested action safely
-    try:
-        context = ActionExecutionContext(
-            drone=drone,
-            hw_id=str(HW_ID) if HW_ID is not None else None,
-            logger=logger,
-            grpc_port=grpc_port,
-            udp_port=udp_port,
-            mavsdk_server=mavsdk_server,
-        )
-        if not await action_spec.runner(context, invocation):
+        mavsdk_server.require_ready()
+        drone = System(mavsdk_server_address="127.0.0.1", port=grpc_port)
+        logger.info("Connecting to drone...")
+        try:
+            await asyncio.wait_for(
+                drone.connect(system_address=udp_listen_url(udp_port)),
+                timeout=Params.ACTION_VEHICLE_CONNECTION_TIMEOUT_SEC,
+            )
+        except Exception:
+            logger.exception("Failed to connect to MAVSDK server")
             fail(
-                code="ACTION_RUNNER_FAILED",
-                phase="execution",
-                operator_message=f"Action '{action_name}' stopped before terminal vehicle-state confirmation.",
-                retryable=False,
+                code="MAVSDK_CONNECTION_FAILED",
+                phase="vehicle_connection",
+                operator_message="The action process could not connect to the local MAVSDK service; no vehicle command was confirmed.",
+                retryable=True,
                 evidence={"action": action_name},
             )
-    except Exception as exc:
-        logger.exception(f"Error performing action '{action_name}'")
-        fail(
-            code="ACTION_EXECUTION_FAILED",
-            phase="execution",
-            operator_message=f"Action '{action_name}' failed unexpectedly: {exc}.",
-            retryable=False,
-            evidence={"action": action_name, "exception_type": type(exc).__name__},
-        )
+            return
+
+        # Wait for connection
+        if not await wait_for_drone_connection(drone):
+            logger.error("Drone not connected in time.")
+            fail(
+                code="VEHICLE_CONNECTION_TIMEOUT",
+                phase="vehicle_connection",
+                operator_message="No PX4 connection was observed before the action timeout; no vehicle command was sent.",
+                retryable=True,
+                evidence={"action": action_name},
+            )
+            return
+
+        # Execute the requested action safely
+        try:
+            await verify_configured_sdk_vehicle(
+                drone, drone_config, timeout=Params.LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC,
+            )
+            mavsdk_server.require_ready()
+            context = ActionExecutionContext(
+                drone=drone,
+                hw_id=str(HW_ID) if HW_ID is not None else None,
+                logger=logger,
+                grpc_port=grpc_port,
+                udp_port=udp_port,
+                mavsdk_server=mavsdk_server,
+            )
+            if not await action_spec.runner(context, invocation):
+                fail(
+                    code="ACTION_RUNNER_FAILED",
+                    phase="execution",
+                    operator_message=f"Action '{action_name}' stopped before terminal vehicle-state confirmation.",
+                    retryable=False,
+                    evidence={"action": action_name},
+                )
+        except Exception as exc:
+            logger.exception(f"Error performing action '{action_name}'")
+            fail(
+                code="ACTION_EXECUTION_FAILED",
+                phase="execution",
+                operator_message=f"Action '{action_name}' failed unexpectedly: {exc}.",
+                retryable=False,
+                evidence={"action": action_name, "exception_type": type(exc).__name__},
+            )
     finally:
         stop_mavsdk_server(mavsdk_server)
         logger.info("Action completed.")
+
 
 async def wait_for_drone_connection(drone, timeout=None):
     """

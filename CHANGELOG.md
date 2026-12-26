@@ -42,6 +42,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+### Fixed
+
+- Verify local MAVSDK server ownership across mission launchers and node API
+  helpers. Leave unrelated listeners running and keep direct recovery able to
+  release API-owned connections.
+
 ## [6.2] - 2026-12-26
 
 ### Added

@@ -571,8 +571,8 @@ class TestProcessManagement:
         setup.running_processes[record.process_key] = record
         setup._active_mission_owner_token = record.ownership_token
 
-        with patch("src.drone_setup.os.killpg") as kill_group:
-            kill_group.side_effect = lambda _pgid, _signal: events.append("helpers.sigkill")
+        with patch("src.drone_setup.stop_marked_mission_group") as kill_group:
+            kill_group.side_effect = lambda _pgid, _marker: events.append("helpers.sigkill") or True
             summary = await setup.terminate_all_running_processes(reset_state=False)
 
         assert events == [
@@ -605,7 +605,7 @@ class TestProcessManagement:
         )
         setup.running_processes[record.process_key] = record
 
-        with patch("src.drone_setup.os.killpg"):
+        with patch("src.drone_setup.stop_marked_mission_group"):
             summary = await setup.terminate_all_running_processes(reset_state=False)
 
         assert summary.graceful == 0
@@ -660,12 +660,12 @@ class TestProcessManagement:
         setup.running_processes[record.process_key] = record
         setup._fail_pending_command = AsyncMock(return_value=(False, "handoff unconfirmed"))
 
-        with patch("src.drone_setup.os.killpg") as kill_group:
+        with patch("src.drone_setup.stop_marked_mission_group") as kill_group:
             result = await setup.cancel_active_command()
 
         assert result == (False, "handoff unconfirmed")
         process.terminate.assert_called_once_with()
-        kill_group.assert_called_once_with(4321, signal.SIGKILL)
+        kill_group.assert_called_once_with(4321, record.process_marker)
         assert record.forced_kill_cleanup_unconfirmed is True
         setup._fail_pending_command.assert_awaited_once()
 
@@ -735,7 +735,7 @@ class TestProcessManagement:
         )
         setup.running_processes[record.process_key] = record
 
-        with patch("src.drone_setup.os.killpg") as kill_group:
+        with patch("src.drone_setup.stop_marked_mission_group") as kill_group:
             summary = await setup.terminate_all_running_processes(
                 reset_state=False,
                 mode=ProcessStopMode.RECOVERY,
@@ -743,7 +743,7 @@ class TestProcessManagement:
 
         process.terminate.assert_called_once_with()
         process.kill.assert_not_called()
-        kill_group.assert_called_once_with(4321, signal.SIGKILL)
+        kill_group.assert_called_once_with(4321, record.process_marker)
         assert summary.graceful == 0
         assert summary.killed == 1
         assert summary.unresolved == 0
@@ -2562,7 +2562,7 @@ class TestSwarmControlRelease:
         setup._active_mission_owner_token = record.ownership_token
         asyncio.get_running_loop().add_reader(read_fd, setup._read_control_release, record)
         setup._report_execution_to_gcs = AsyncMock()
-        with patch("src.drone_setup.os.killpg") as kill_group:
+        with patch("src.drone_setup.stop_marked_mission_group") as kill_group:
             summary = await setup.terminate_all_running_processes(
                 reset_state=False, mode=ProcessStopMode.RECOVERY)
         assert summary.killed == 1
@@ -2624,7 +2624,7 @@ class TestSwarmControlRelease:
                                       command_id="old", process_group_owned=True)
         setup.running_processes[record.process_key] = record
         setup._active_mission_owner_token = record.ownership_token
-        with patch("src.drone_setup.os.killpg", side_effect=PermissionError("denied")):
+        with patch("src.drone_setup.stop_marked_mission_group", side_effect=PermissionError("denied")):
             summary = await setup.terminate_all_running_processes(
                 reset_state=False, mode=ProcessStopMode.EMERGENCY)
         assert summary.unresolved == 1
