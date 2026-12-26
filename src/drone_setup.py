@@ -2,6 +2,7 @@
 # src/drone_setup.py
 
 import asyncio
+from contextlib import AsyncExitStack
 import os
 import sqlite3
 import json
@@ -41,6 +42,9 @@ from src.command_execution_contract import (
     is_legacy_schema_outcome_rejection,
     validate_execution_outcome,
 )
+from src.mavsdk_server_ownership import BORROW_SERVER_ENV, leader_server_grant
+from src.mavsdk_runtime import installed_mavsdk_server_path
+from src.mission_process_group import MISSION_PROCESS_ENV, stop_marked_mission_group
 from src.enums import MISSION_OVERRIDE_VALUES, Mission, State
 from src.gcs_api_routes import (
     GCS_COMMAND_REPORT_CAPABILITY_HEADER,
@@ -102,6 +106,7 @@ class RunningMissionProcess:
     control_release_unconfirmed: bool = False
     planned_hold_command_id: Optional[str] = None
     teardown_forced: bool = False
+    process_marker: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -433,26 +438,8 @@ class DroneSetup:
         targets the complete owned group and prevents stale child setpoints.
         """
         process = record.process
-        signal_number = signal.SIGKILL if force else signal.SIGTERM
-        if (
-            force
-            and getattr(record, "process_group_owned", False) is True
-            and getattr(process, "pid", None)
-        ):
-            try:
-                os.killpg(int(process.pid), signal_number)
-                return True
-            except ProcessLookupError:
-                return True
-            except (OSError, TypeError, ValueError) as exc:
-                logger.warning(
-                    "Could not stop owned mission process group for '%s': %s",
-                    record.script_name,
-                    exc,
-                )
-                # Killing only the parent would leave helper publishers able
-                # to compete with a successor. Fail closed for an owned group.
-                return False
+        if force and record.process_group_owned and getattr(process, "pid", None):
+            return DroneSetup._stop_process_group_remainders(record)
 
         try:
             if force:
@@ -482,10 +469,10 @@ class DroneSetup:
         ):
             return True
         try:
-            # The session leader may already have exited, but its process
-            # group remains addressable while any helper is still alive.
-            os.killpg(int(process.pid), signal.SIGKILL)
-            return True
+            stopped = stop_marked_mission_group(int(process.pid), record.process_marker)
+            if not stopped:
+                logger.warning("Could not verify all processes in the mission session for '%s'", record.script_name)
+            return stopped
         except ProcessLookupError:
             return True
         except (OSError, TypeError, ValueError) as exc:
@@ -644,9 +631,7 @@ class DroneSetup:
                         if kill_sent:
                             record.teardown_forced = True
                             record.forced_stop_mode = mode.value
-                            # SIGKILL prevents further userspace control immediately.
-                            # The existing process monitor owns pipe draining/reaping;
-                            # recovery dispatch must not wait for that bookkeeping.
+                            # The process monitor still owns pipe draining and reaping.
                             summary.killed += 1
                             if record.mission_type in {
                                 Mission.TAKE_OFF.value,
@@ -1162,6 +1147,8 @@ class DroneSetup:
             mission_input = None
             process_record = None
             launch_cancelled = None
+            borrow_fd = None
+            sdk_boundary = AsyncExitStack()
             launched = False
             try:
                 process_kwargs = {
@@ -1173,16 +1160,16 @@ class DroneSetup:
                     "start_new_session": True,
                 }
                 child_env = os.environ.copy()
+                process_marker = uuid.uuid4().hex
+                child_env[MISSION_PROCESS_ENV] = process_marker
                 child_env.pop(PROJECT_CONTEXT_FD_ENV, None)
                 child_env.pop(MISSION_INPUT_FD_ENV, None)
                 child_env.pop(QUICKSCOUT_INPUT_ENV, None)
-                child_env.pop("MDS_BORROW_MAVSDK_SERVER", None)
+                child_env.pop(BORROW_SERVER_ENV, None)
                 child_env.pop(INDEPENDENT_TAKEOFF_ENV, None)
                 child_env.pop(TAKEOFF_CONTEXT_FD_ENV, None)
                 for name in (CONTROL_RELEASE_FD_ENV, CONTROL_RELEASE_OWNER_ENV, CONTROL_RELEASE_COMMAND_ENV):
                     child_env.pop(name, None)
-                if mission_type != Mission.SMART_SWARM.value and self._can_overlap_leader_role_session():
-                    child_env["MDS_BORROW_MAVSDK_SERVER"] = "1"
                 process_kwargs["env"] = child_env
                 if mission_type == Mission.SMART_SWARM.value:
                     control_release_read_fd, control_release_write_fd = os.pipe()
@@ -1258,6 +1245,31 @@ class DroneSetup:
                         mission_input = prepare_mission_descriptor(native_context, 'swarm_trajectory')
                         child_env[MISSION_INPUT_FD_ENV] = encode_mission_fd(mission_input)
                         process_kwargs['pass_fds'] += (mission_input.stream.fileno(),)
+                recovery = mission_type in {
+                    Mission.HOLD.value, Mission.LAND.value, Mission.RETURN_RTL.value, Mission.KILL_TERMINATE.value,
+                }
+                uses_sdk = script_name in {
+                    "actions.py", "smart_swarm.py", "drone_show.py",
+                    "quickscout_mission.py", "swarm_trajectory_mission.py",
+                } and mission_type != Mission.UPDATE_CODE.value
+                sdk_access = getattr(getattr(self, "_api_server", None), "_mavsdk_access", None)
+                if uses_sdk and sdk_access is not None:
+                    await sdk_boundary.enter_async_context(sdk_access.mission_launch(recovery=recovery))
+                detached_claim = AcceptedCommandClaim(
+                    command_id=None, mission_type=mission_type, trigger_time=command_claim.trigger_time,
+                    ground_test_request_file=command_claim.ground_test_request_file,
+                )
+                if not self._claim_still_current(detached_claim):
+                    raise RuntimeError("Mission ownership changed before the subprocess could be launched")
+                if uses_sdk and script_name in {"actions.py", "drone_show.py"} and self._can_overlap_leader_role_session():
+                    grant = self.leader_mavsdk_grant(
+                        tuple(self.running_processes.values()), self.params.DEFAULT_GRPC_PORT, self.params.mavsdk_port,
+                    )
+                    if grant is None:
+                        raise RuntimeError("The live leader MAVSDK owner could not be verified")
+                    borrow_fd = grant.to_fd()
+                    child_env[BORROW_SERVER_ENV] = str(borrow_fd)
+                    process_kwargs["pass_fds"] = (*process_kwargs.get("pass_fds", ()), borrow_fd)
                 process, launch_cancelled = await self._spawn_mission_process(command, process_kwargs)
                 if process is None and launch_cancelled is not None:
                     raise launch_cancelled
@@ -1270,6 +1282,7 @@ class DroneSetup:
                     mission_type=mission_type,
                     trigger_time=command_claim.trigger_time,
                     process_group_owned=True,
+                    process_marker=process_marker,
                     action_result_read_fd=action_result_read_fd,
                     role_session=(mission_type == Mission.SMART_SWARM.value),
                     ownership_token=ownership_token,
@@ -1349,7 +1362,8 @@ class DroneSetup:
                 for resource in (project_context, mission_input, swarm_context, takeoff_context):
                     if resource is not None:
                         resource.close()
-                result_fds = [action_result_write_fd, control_release_write_fd]
+                await sdk_boundary.aclose()
+                result_fds = [action_result_write_fd, control_release_write_fd, borrow_fd]
                 if not launched:
                     if reentry_context is not None:
                         reentry_context.close()
@@ -1475,6 +1489,23 @@ class DroneSetup:
             )
         except (TypeError, ValueError):
             return False
+
+    def leader_mavsdk_grant(self, records, grpc_port, udp_port):
+        """Name the only possible current leader controller for an SDK borrower."""
+        if len(records) != 1 or not self._active_leader_role_session():
+            return None
+        record = records[0]
+        if (not record.role_session or record.mission_type != Mission.SMART_SWARM.value
+                or not record.process_group_owned or record.superseded
+                or record.process.returncode is not None):
+            return None
+        try:
+            return leader_server_grant(
+                record.process.pid, grpc_port, udp_port,
+                installed_mavsdk_server_path(self._get_script_path("smart_swarm.py")),
+            )
+        except (OSError, RuntimeError, ValueError):
+            return None
 
     def _can_overlap_leader_role_session(self) -> bool:
         """Allow a vehicle-control action to coexist only with a leader session."""

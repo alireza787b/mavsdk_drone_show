@@ -27,14 +27,12 @@ import uuid
 import asyncio
 import math
 import csv
-import subprocess
-import socket
-import psutil
 import argparse
 from typing import Optional
 from collections import namedtuple
 from src.async_stream_utils import managed_async_stream, monotonic_deadline, next_stream_sample
 from src.mavsdk_runtime import udp_listen_url
+from src.mavsdk_server_ownership import launch_mission_mavsdk_server, stop_mavsdk_server, verify_configured_sdk_vehicle
 from mavsdk_grpc import System
 from mavsdk_grpc.offboard import VelocityBodyYawspeed, VelocityNedYaw, OffboardError
 import numpy as np  # Added for numerical computations
@@ -921,6 +919,8 @@ def read_config(filename: str):
                     'y': y,
                     'ip': entry["ip"],
                 }
+                if "mav_sys_id" in entry:
+                    DRONE_CONFIG[hw_id]["mav_sys_id"] = entry["mav_sys_id"]
             except ValueError as ve:
                 logger.error(f"Invalid data type in config file entry: {entry}. Error: {ve}")
         logger.info(f"Read {len(DRONE_CONFIG)} drone configurations from '{filename}' with positions from trajectory CSV.")
@@ -1067,149 +1067,17 @@ def get_mavsdk_server_path():
 #       MAVSDK Server Control   #
 # ----------------------------- #
 
-def start_mavsdk_server(udp_port: int):
-    """
-    Start MAVSDK server instance for the drone.
-
-    Args:
-        udp_port (int): UDP port for MAVSDK server communication.
-
-    Returns:
-        subprocess.Popen: MAVSDK server subprocess if started successfully, else None.
-    """
+async def start_mavsdk_server(udp_port: int):
     logger = logging.getLogger(__name__)
     try:
-        # Check if MAVSDK server is already running
-        is_running, pid = check_mavsdk_server_running(Params.DEFAULT_GRPC_PORT)
-        if is_running:
-            logger.info(f"MAVSDK server already running on port {Params.DEFAULT_GRPC_PORT}. Terminating...")
-            try:
-                psutil.Process(pid).terminate()
-                psutil.Process(pid).wait(timeout=5)
-                logger.info(f"Terminated existing MAVSDK server with PID: {pid}")
-            except psutil.NoSuchProcess:
-                logger.warning(f"No process found with PID: {pid} to terminate.")
-            except psutil.TimeoutExpired:
-                logger.warning(f"Process with PID: {pid} did not terminate gracefully. Killing it.")
-                psutil.Process(pid).kill()
-                psutil.Process(pid).wait()
-                logger.info(f"Killed MAVSDK server with PID: {pid}")
-
-        # Construct the absolute path to mavsdk_server
-        mavsdk_server_path = get_mavsdk_server_path()
-
-        logger.debug(f"Constructed MAVSDK server path: {mavsdk_server_path}")
-
-        if not os.path.isfile(mavsdk_server_path):
-            logger.error(f"mavsdk_server executable not found at '{mavsdk_server_path}'.")
-            sys.exit(1)  # Exit the program as the server is essential
-
-        if not os.access(mavsdk_server_path, os.X_OK):
-            logger.info(f"Setting executable permissions for '{mavsdk_server_path}'.")
-            os.chmod(mavsdk_server_path, 0o755)
-
-        # Start the MAVSDK server
-        mavsdk_server = subprocess.Popen(
-            [mavsdk_server_path, "-p", str(Params.DEFAULT_GRPC_PORT), udp_listen_url(udp_port)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE
+        binary = get_mavsdk_server_path()
+        return await launch_mission_mavsdk_server(
+            binary, Params.DEFAULT_GRPC_PORT, udp_port,
+            timeout=Params.PRE_FLIGHT_TIMEOUT, logger=logger,
         )
-        logger.info(
-            f"MAVSDK server started with gRPC port {Params.DEFAULT_GRPC_PORT} and UDP port {udp_port}."
-        )
-
-        # Optionally, you can start logging the MAVSDK server output asynchronously
-        asyncio.create_task(log_mavsdk_output(mavsdk_server))
-
-        # Wait until the server is listening on the gRPC port
-        if not wait_for_port(Params.DEFAULT_GRPC_PORT, timeout=Params.PRE_FLIGHT_TIMEOUT):
-            logger.error(f"MAVSDK server did not start listening on port {Params.DEFAULT_GRPC_PORT} within timeout.")
-            mavsdk_server.terminate()
-            return None
-
-        logger.info("MAVSDK server is now listening on gRPC port.")
-        return mavsdk_server
-
-    except FileNotFoundError:
-        logger.error("mavsdk_server executable not found. Ensure it is present in the specified directory.")
+    except (OSError, RuntimeError) as exc:
+        logger.error("MAVSDK startup refused: %s", exc)
         return None
-    except Exception:
-        logger.exception("Error starting MAVSDK server")
-        return None
-
-def check_mavsdk_server_running(port):
-    """
-    Checks if the MAVSDK server is running on the specified gRPC port.
-
-    Args:
-        port (int): The gRPC port to check.
-
-    Returns:
-        tuple: (is_running (bool), pid (int or None))
-    """
-    for proc in psutil.process_iter(['pid', 'name']):
-        try:
-            for conn in proc.net_connections(kind='inet'):
-                if conn.laddr.port == port:
-                    return True, proc.info['pid']
-        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-            pass
-    return False, None
-
-def wait_for_port(port, host='localhost', timeout=Params.PRE_FLIGHT_TIMEOUT):
-    """
-    Wait until a port starts accepting TCP connections.
-
-    Args:
-        port (int): The port to check.
-        host (str): The hostname to check.
-        timeout (float): The maximum time to wait in seconds.
-
-    Returns:
-        bool: True if the port is open, False if the timeout was reached.
-    """
-    start_time = time.time()
-    while True:
-        try:
-            with socket.create_connection((host, port), timeout=1):
-                return True
-        except (ConnectionRefusedError, socket.timeout, OSError):
-            if time.time() - start_time >= timeout:
-                return False
-            time.sleep(0.1)
-
-async def log_mavsdk_output(mavsdk_server):
-    """Drain both native streams concurrently with their declared severity."""
-    from src.mavsdk_server_logging import drain_mavsdk_output
-    await drain_mavsdk_output(mavsdk_server, logging.getLogger(__name__))
-
-
-def stop_mavsdk_server(mavsdk_server, timeout_sec: float = 5.0):
-    """
-    Stop the MAVSDK server instance.
-
-    Args:
-        mavsdk_server (subprocess.Popen): MAVSDK server subprocess.
-        timeout_sec: Grace period before the server is force-stopped.
-    """
-    logger = logging.getLogger(__name__)
-    try:
-        if mavsdk_server.poll() is None:
-            logger.info("Stopping MAVSDK server...")
-            mavsdk_server.terminate()
-            try:
-                mavsdk_server.wait(timeout=max(0.01, float(timeout_sec)))
-                logger.info("MAVSDK server terminated gracefully.")
-            except subprocess.TimeoutExpired:
-                logger.warning("MAVSDK server did not terminate gracefully. Killing it.")
-                mavsdk_server.kill()
-                mavsdk_server.wait(timeout=max(0.01, float(timeout_sec)))
-                logger.info("MAVSDK server killed forcefully.")
-        else:
-            logger.debug("MAVSDK server has already terminated.")
-    except Exception:
-        logger.exception("Error stopping MAVSDK server")
-        raise
 
 
 async def update_swarm_config_periodically(drone):
@@ -2123,7 +1991,7 @@ async def require_authoritative_airborne_state(drone: System):
     )
 
 
-async def initialize_drone(start_offboard: bool = False):
+async def initialize_drone(mavsdk_server, *, start_offboard: bool = False):
     """
     Connect to the aircraft and confirm current airborne state.
 
@@ -2140,6 +2008,7 @@ async def initialize_drone(start_offboard: bool = False):
         # MAVSDK server is assumed to be running on localhost
         mavsdk_server_address = "127.0.0.1"
 
+        mavsdk_server.require_ready()
         # Create the drone system
         drone = System(mavsdk_server_address=mavsdk_server_address, port=Params.DEFAULT_GRPC_PORT)
         timeout = Params.LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC
@@ -2149,6 +2018,8 @@ async def initialize_drone(start_offboard: bool = False):
             while True:
                 state = await next_stream_sample(stream, deadline=deadline, description="PX4 connection")
                 if state.is_connected:
+                    await verify_configured_sdk_vehicle(drone, DRONE_CONFIG.get(str(HW_ID)), timeout=timeout)
+                    mavsdk_server.require_ready()
                     break
         logger.info("Connected to PX4 via MAVSDK on gRPC port %s.", Params.DEFAULT_GRPC_PORT)
 
@@ -2252,20 +2123,18 @@ async def run_smart_swarm(lifecycle: SmartSwarmRuntimeLifecycle):
     #     Start MAVSDK Server     #
     # --------------------------- #
 
-    mavsdk_server = start_mavsdk_server(Params.mavsdk_port)
+    mavsdk_server = await start_mavsdk_server(Params.mavsdk_port)
     if mavsdk_server is None:
         logger.error("Failed to start MAVSDK server.")
         sys.exit(1)
     lifecycle.mavsdk_server = mavsdk_server
-
-    await asyncio.sleep(2)  # Allow server to initialize
 
     # --------------------------- #
     #      Drone Initialization   #
     # --------------------------- #
 
     try:
-        drone = await initialize_drone(start_offboard=False)
+        drone = await initialize_drone(mavsdk_server, start_offboard=False)
         lifecycle.drone = drone
         global DRONE_INSTANCE
         DRONE_INSTANCE = drone

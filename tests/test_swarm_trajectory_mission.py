@@ -10,15 +10,6 @@ from src import mission_startup
 
 for module_name in ("aiogrpc", "psutil", "requests"):
     sys.modules.setdefault(module_name, MagicMock())
-sys.modules.setdefault(
-    "tenacity",
-    types.SimpleNamespace(
-        retry=lambda *args, **kwargs: (lambda func: func),
-        stop_after_attempt=lambda *args, **kwargs: None,
-        wait_fixed=lambda *args, **kwargs: None,
-    ),
-)
-
 import swarm_trajectory_mission as stm
 
 
@@ -49,7 +40,7 @@ async def test_invalid_route_never_arms_or_executes(monkeypatch, load_result):
     drone = MagicMock()
     drone.telemetry.position.return_value = _stream_once(SimpleNamespace(
         latitude_deg=35.0, longitude_deg=51.0, absolute_altitude_m=120.0))
-    monkeypatch.setattr(stm, "start_mavsdk_server", MagicMock(return_value=object()))
+    monkeypatch.setattr(stm, "start_mavsdk_server", AsyncMock(return_value=MagicMock()))
     monkeypatch.setattr(stm, "stop_mavsdk_server", MagicMock())
     monkeypatch.setattr(stm.asyncio, "sleep", AsyncMock())
     monkeypatch.setattr(stm, "initial_setup_and_connection", AsyncMock(return_value=drone))
@@ -447,7 +438,7 @@ async def test_ground_rejection_in_outer_runner_does_not_issue_cleanup(
     drone.action.disarm = AsyncMock()
     drone.telemetry.position.return_value = _stream_once(SimpleNamespace(
         latitude_deg=35.0, longitude_deg=51.0, absolute_altitude_m=120.0))
-    monkeypatch.setattr(stm, 'start_mavsdk_server', MagicMock(return_value=object()))
+    monkeypatch.setattr(stm, 'start_mavsdk_server', AsyncMock(return_value=MagicMock()))
     monkeypatch.setattr(stm, 'stop_mavsdk_server', MagicMock())
     monkeypatch.setattr(stm.asyncio, 'sleep', AsyncMock())
     monkeypatch.setattr(stm, 'initial_setup_and_connection', AsyncMock(return_value=drone))
@@ -475,7 +466,7 @@ async def test_ground_rejection_in_outer_runner_does_not_issue_cleanup(
 @pytest.mark.asyncio
 async def test_preflight_failure_before_ownership_does_not_trigger_outer_flight_cleanup(monkeypatch):
     drone = MagicMock()
-    monkeypatch.setattr(stm, 'start_mavsdk_server', MagicMock(return_value=object()))
+    monkeypatch.setattr(stm, 'start_mavsdk_server', AsyncMock(return_value=MagicMock()))
     monkeypatch.setattr(stm, 'stop_mavsdk_server', MagicMock())
     monkeypatch.setattr(stm.asyncio, 'sleep', AsyncMock())
     monkeypatch.setattr(stm, 'initial_setup_and_connection', AsyncMock(return_value=drone))
@@ -553,7 +544,7 @@ async def test_run_swarm_trajectory_mission_exits_failure_when_mission_runtime_r
         (float(index), 35.0, 51.0, 1280.0 + index, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 90.0, 0, 255, 255, 255)
         for index in range(11)
     ]
-    mavsdk_server = object()
+    mavsdk_server = MagicMock()
 
     with patch.object(stm, "start_mavsdk_server", return_value=mavsdk_server):
         with patch.object(stm.asyncio, "sleep", new=AsyncMock()):
