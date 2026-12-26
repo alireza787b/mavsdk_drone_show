@@ -57,7 +57,8 @@ export function startCameraRTC(url, canvas, context, report, startJPEG) {
   // switch with 1013. A silent socket loss never authorizes another transport.
   function requestJPEG() {
     if (!active()) return;
-    if (!source || frames?.live() || document.hidden || socket.readyState !== 1) return fail();
+    if (!source || document.hidden || socket.readyState !== 1
+        || (frames?.live() && !frames.freshCapture())) return fail();
     switching = true;
     stopMedia();
     arm(fail, 5000);
@@ -79,7 +80,7 @@ export function startCameraRTC(url, canvas, context, report, startJPEG) {
     const codec = selectCodec(codecs, available);
     if (!codec) return requestJPEG();
     frames = cameraRTCFrames(source, video, canvas, context, state => {
-      if (state === 'drawn') arm(fail, 5000);
+      if (state === 'drawn') arm(requestJPEG, 2300);
       report(state);
     }, fail);
     pc = new window.RTCPeerConnection({ iceServers: [] });
@@ -87,7 +88,7 @@ export function startCameraRTC(url, canvas, context, report, startJPEG) {
     if (!tx.setCodecPreferences || !tx.receiver.getSynchronizationSources) return requestJPEG();
     tx.setCodecPreferences([codec]);
     pc.onconnectionstatechange = () => {
-      if (active() && pc.connectionState === 'failed') requestJPEG();
+      if (active() && !frames.live() && pc.connectionState === 'failed') requestJPEG();
     };
     pc.ontrack = event => {
       if (!active()) return;
@@ -134,7 +135,7 @@ export function startCameraRTC(url, canvas, context, report, startJPEG) {
         await pc.setRemoteDescription(payload);
         if (!active()) return;
         answered = true;
-        arm(requestJPEG, 3000);
+        arm(requestJPEG, 2200);
         for (const candidate of candidates) {
           if (!active()) return;
           await pc.addIceCandidate(candidate);
@@ -154,9 +155,10 @@ export function startCameraRTC(url, canvas, context, report, startJPEG) {
     socket = new WebSocket(url);
     socket.onmessage = signal;
     socket.onerror = fail;
-    socket.onclose = ({ code }) => {
+    socket.onclose = ({ code, reason }) => {
       if (closed) return;
-      if (code !== 1013 || !source || document.hidden || frames?.live()) return fail();
+      if (code !== 1013 || !source || document.hidden) return fail();
+      if (frames?.live() && (!switching || reason !== 'Switch to adaptive JPEG' || !frames.freshCapture())) return fail();
       stop();
       startJPEG(source);
     };

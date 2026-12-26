@@ -41,8 +41,8 @@ class CameraSocket:
         await self.controls.put(json.loads(data))
 
 
-@pytest.mark.parametrize("authorized,code", [(True, 1013), (False, 1008)])
-def test_fallback_closes_rtc_then_rechecks_current_station_session(monkeypatch, authorized, code):
+@pytest.mark.parametrize("authorized,same_source,code", [(True, True, 1013), (False, True, 1008), (True, False, 1008)])
+def test_fallback_closes_rtc_then_rechecks_session_and_source(monkeypatch, authorized, same_source, code):
     config = CameraJPEGConfig(
         capability="camera.jpeg.v1", instance_id=uuid4(), runtime_id=uuid4(), rtc_codecs=["vp8"],
         video={key: uuid4() for key in ("stream_id", "stream_epoch", "source_epoch")},
@@ -58,6 +58,8 @@ def test_fallback_closes_rtc_then_rechecks_current_station_session(monkeypatch, 
         return auth
 
     async def read_config(*args, **kwargs):
+        if not same_source and events == ["rtc", "rtc-closed"]:
+            return config.model_copy(update={"runtime_id": uuid4()})
         return config
 
     @asynccontextmanager
@@ -81,11 +83,18 @@ def test_fallback_closes_rtc_then_rechecks_current_station_session(monkeypatch, 
         with pytest.raises(WebSocketDisconnect) as closed:
             stream.receive_json()
         assert closed.value.code == code
+        if code == 1013:
+            assert closed.value.reason == "Switch to adaptive JPEG"
         assert events == ["rtc", "rtc-closed"]
-    if authorized:
+    if code == 1013:
         with client.websocket_connect("/ws/camera/1") as stream:
             assert stream.receive_json() == {"type": "camera-bound", **config.frame_identity()}
             assert events == ["rtc", "rtc-closed", "jpeg"]
+            stream.send_json({"type": "stream_capabilities", "delivery_token": "invalid"})
+            with pytest.raises(WebSocketDisconnect) as closed:
+                stream.receive_json()
+            assert closed.value.code == 1008
+            assert events[-1] == "jpeg-closed"
 
 
 @pytest.mark.asyncio

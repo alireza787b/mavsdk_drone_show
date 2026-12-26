@@ -142,7 +142,7 @@ test.each(['stream_epoch', 'age_bound_token', 'capture_state', 'provider_epoch',
 
 test('unusable ICE closes the peer and waits for 1013 before starting JPEG with the same binding', async () => {
   await connect();
-  jest.advanceTimersByTime(3000);
+  jest.advanceTimersByTime(2100);
   expect(pc.close).toHaveBeenCalledTimes(1);
   expect(track.stop).toHaveBeenCalled();
   expect(sent().at(-1)).toEqual({ type: 'rtc-fallback', payload: {} });
@@ -163,7 +163,7 @@ test.each([1008, 1006, 1000])('never downgrades on signaling closure %i', async 
   expect(report).toHaveBeenLastCalledWith('unavailable');
 });
 
-test('1013 without a binding or after live video never starts JPEG', async () => {
+test('1013 without a binding or without a post-live switch request never starts JPEG', async () => {
   socket.onclose({ code: 1013 });
   expect(sockets).toHaveLength(1);
   stop();
@@ -172,7 +172,7 @@ test('1013 without a binding or after live video never starts JPEG', async () =>
   await connect();
   await receive(meta());
   decode();
-  socket.onclose({ code: 1013 });
+  socket.onclose(switchApproved);
   expect(sockets).toHaveLength(2);
   expect(report).toHaveBeenLastCalledWith('unavailable');
 });
@@ -219,14 +219,15 @@ test('unsupported selected codec requests a switch and refuses revoked access', 
   expect(report).toHaveBeenLastCalledWith('unavailable');
 });
 
-test('repeated RTP timestamp cannot render twice and post-live failure requires retry', async () => {
+test('repeated RTP timestamp cannot render twice and a stale source requires retry', async () => {
   await connect();
   await receive(meta());
   decode();
   decode();
   expect(image.drawImage).toHaveBeenCalledTimes(1);
+  now += 3100;
   jest.advanceTimersByTime(3100);
-  expect(pc.close).not.toHaveBeenCalled();
+  expect(pc.close).toHaveBeenCalledTimes(1);
   pc.connectionState = 'failed';
   pc.onconnectionstatechange();
   expect(report).toHaveBeenLastCalledWith('unavailable');
@@ -248,4 +249,69 @@ test('a reordered answer before binding cannot open another transport', async ()
   expect(report).toHaveBeenLastCalledWith('unavailable');
   expect(sockets).toHaveLength(1);
   expect(pc.setRemoteDescription).not.toHaveBeenCalled();
+});
+
+async function interruptVideo({ fresh = true } = {}) {
+  await connect();
+  await receive(meta());
+  decode();
+  now += 2100;
+  jest.advanceTimersByTime(2100);
+  expect(report).toHaveBeenLastCalledWith('waiting');
+  expect(sent().some(message => message.type === 'rtc-fallback')).toBe(false);
+  const next = meta(2);
+  if (fresh) next.payload.context.age_bound_token = sent().at(-1).payload.token;
+  await receive(next);
+  now += 200;
+  jest.advanceTimersByTime(200);
+}
+
+const switchApproved = { code: 1013, reason: 'Switch to adaptive JPEG' };
+
+test('lost video with advancing trusted metadata can switch once after explicit station confirmation', async () => {
+  await interruptVideo();
+  expect(pc.close).toHaveBeenCalledTimes(1);
+  expect(track.stop).toHaveBeenCalled();
+  expect(image.clearRect).toHaveBeenCalled();
+  expect(sockets).toHaveLength(1);
+  jest.advanceTimersByTime(500);
+  expect(sent().filter(message => message.type === 'rtc-fallback')).toHaveLength(1);
+  socket.onclose(switchApproved);
+  expect(sockets).toHaveLength(2);
+  socket = sockets[1];
+  await receive({ type: 'camera-bound', ...identity });
+  expect(sent()[0]).toMatchObject({ type: 'stream_capabilities' });
+});
+
+test.each([{ code: 1008 }, { code: 1006 }, { code: 1013, reason: 'Direct camera delivery unavailable' }])(
+  'lost video requires specific approval, rejected closure %j', async closure => {
+    await interruptVideo();
+    socket.onclose(closure);
+    expect(sockets).toHaveLength(1);
+    expect(report).toHaveBeenLastCalledWith('unavailable');
+  });
+
+test('stale capture challenge cannot authorize a post-live switch', async () => {
+  await interruptVideo({ fresh: false });
+  socket.onclose(switchApproved);
+  expect(sent().some(message => message.type === 'rtc-fallback')).toBe(false);
+  expect(sockets).toHaveLength(1);
+  expect(report).toHaveBeenLastCalledWith('unavailable');
+});
+
+test('a late approval after the capture expires cannot resume playback', async () => {
+  await interruptVideo();
+  now += 1000;
+  socket.onclose(switchApproved);
+  expect(sockets).toHaveLength(1);
+  expect(report).toHaveBeenLastCalledWith('unavailable');
+});
+
+test('changing the camera binding during a post-live switch blocks JPEG before its first challenge', async () => {
+  await interruptVideo();
+  socket.onclose(switchApproved);
+  socket = sockets[1];
+  await receive({ type: 'camera-bound', ...identity, source_epoch: identity.instance_id });
+  expect(socket.send).not.toHaveBeenCalled();
+  expect(report).toHaveBeenLastCalledWith('unavailable');
 });

@@ -16,7 +16,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketExce
 from api_routes.pixeagle import active_camera
 from pixeagle_pairing import CameraPreviewGrant, CameraScope, https_origin
 from pixeagle_preview_frames import JPEGFrames, PreviewProtocolError
-from pixeagle_signaling import CameraRTCUnavailable, CameraSignaling
+from pixeagle_signaling import CameraRTCFallback, CameraRTCUnavailable, CameraSignaling
 from pixeagle_transport import (
     CameraEndpoint, PixEagleNoFrames, PixEagleUnavailable, camera_preview_socket, read_camera_jpeg_config,
 )
@@ -174,21 +174,29 @@ def create_pixeagle_preview_router(deps):
                     if rtc:
                         signaling = CameraSignaling(config, authorization.endpoint.addresses)
                         await _run_relay(_watch_access(deps, socket, hw_id, authorization),
-                                         _receive_browser(socket, upstream, signaling.browser),
-                                         _send_signaling(socket, upstream, signaling))
+                                         _send_signaling(socket, upstream, signaling),
+                                         _receive_browser(socket, upstream, signaling.browser))
                     else:
                         await _relay(socket, upstream, config, _watch_access(deps, socket, hw_id, authorization))
                 finally:
                     _LOG.info("Camera preview closed for H%s by %s", hw_id, authorization.user)
         except WebSocketDisconnect:
             return
-        except CameraRTCUnavailable:
+        except CameraRTCUnavailable as unavailable:
+            browser_switch = isinstance(unavailable, CameraRTCFallback)
             try:
                 await _check_current(deps, socket, hw_id, authorization)
-            except PreviewEnded:
+                if browser_switch:
+                    current_source = await read_camera_jpeg_config(
+                        authorization.endpoint, instance_id=grant.instance_id, bearer=grant.secret, ssl_context=tls,
+                    )
+                    if current_source.frame_identity() != config.frame_identity():
+                        raise PreviewEnded("Camera source changed")
+                    await _check_current(deps, socket, hw_id, authorization)
+            except (PreviewEnded, PixEagleUnavailable):
                 closure = (1008, "Camera access changed")
             else:
-                closure = (1013, "Direct camera delivery unavailable")
+                closure = (1013, "Switch to adaptive JPEG" if browser_switch else "Direct camera delivery unavailable")
         except PixEagleNoFrames:
             closure = (1013, "Camera has no live source")
         except (PixEagleUnavailable, PreviewEnded, PreviewProtocolError, ssl.SSLError):

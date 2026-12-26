@@ -89,7 +89,7 @@ class CameraSignaling:
     def browser(self, message):
         kind, payload = _read(message)
         if kind == "rtc-fallback" and not payload:
-            raise CameraRTCUnavailable("The browser could not establish direct camera delivery")
+            raise CameraRTCFallback("The browser requested adaptive JPEG delivery")
         if not self.offer and kind == "offer":
             lines, codec = _sdp(payload, "offer")
             if codec[1] not in self.codecs or any(
@@ -172,3 +172,7 @@ class CameraSignaling:
 
 class CameraRTCUnavailable(ValueError):
     """Direct negotiation was unavailable for this source."""
+
+
+class CameraRTCFallback(CameraRTCUnavailable):
+    """The browser requested a switch while its signaling channel was current."""

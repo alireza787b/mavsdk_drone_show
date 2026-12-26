@@ -16,7 +16,7 @@ export function cameraRTCFrames(source, video, canvas, context, report, fail) {
   const scratch = document.createElement('canvas');
   const start = performance.now();
   let callback, expires, snapshot, epoch, ssrc, capture, presentedAt, age;
-  let closed = false, sequence = 0, presented = 0;
+  let closed = false, sequence = 0, presented = 0, latestDeadline = 0;
   const clear = () => context.clearRect(0, 0, canvas.width, canvas.height);
 
   function challenge() {
@@ -64,6 +64,7 @@ export function cameraRTCFrames(source, video, canvas, context, report, fail) {
     epoch = provider_epoch;
     ssrc = data.ssrc;
     const deadline = tokens.get(p.age_bound_token) + maxAgeMs - p.capture_age_ms;
+    latestDeadline = deadline;
     remember(frames, timestamp, { ...p, deadline });
     if (snapshot?.timestamp === timestamp) {
       draw(timestamp, scratch, scratch.width, scratch.height, snapshot.sender);
@@ -102,5 +103,5 @@ export function cameraRTCFrames(source, video, canvas, context, report, fail) {
     scratch.width = 0;
     clear();
   }
-  return { challenge, metadata, watch, close, live: () => presented > 0 };
+  return { challenge, metadata, watch, close, live: () => presented > 0, freshCapture: () => performance.now() < latestDeadline };
 }
