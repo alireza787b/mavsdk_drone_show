@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import hashlib
 import json
 import os
@@ -72,6 +72,15 @@ class CameraScope:
 
     def authority(self):
         return asdict(self)
+
+
+@dataclass(frozen=True)
+class CameraPreviewGrant:
+    instance_id: UUID
+    origin: str
+    pairing_id: str
+    revision: int
+    secret: str = field(repr=False)
 
 
 class CameraStationStore:
@@ -171,6 +180,34 @@ class CameraStationStore:
         with self._transaction() as records:
             return frozenset(str(row["scope"]["hw_id"]) for row in records.values()
                              if row["scope"]["runtime_mode"] == runtime_mode)
+
+    def preview(self, scope, *, https_port):
+        with self._transaction() as records:
+            row = self._current(records, scope)
+            if (not row or not row.get("secret") or row["expires_at"] <= self.clock()
+                    or row["https_port"] != https_port):
+                return None
+            binding = row["binding"]
+            return CameraPreviewGrant(UUID(binding["instance_id"]), binding["camera_origin"],
+                                      binding["pairing_id"], row["revision"], row["secret"])
+
+    def preview_aircraft(self, runtime_mode, project_id, generation):
+        if not self.path.is_file():
+            return frozenset()
+        with self._transaction() as records:
+            now = self.clock()
+            return frozenset(str(row["scope"]["hw_id"]) for row in records.values()
+                             if row.get("secret") and row["expires_at"] > now
+                             and (row["scope"]["runtime_mode"], row["scope"]["project_id"],
+                                  row["scope"]["workspace_generation"]) == (runtime_mode, project_id, generation))
+
+    def has_preview_origin(self, origin):
+        if not self.path.is_file():
+            return False
+        with self._transaction() as records:
+            now = self.clock()
+            return any(row.get("secret") and row["expires_at"] > now and row["scope"]["station_origin"] == origin
+                       for row in records.values())
 
     def begin(self, scope, *, https_port, review):
         with self._transaction(write=True) as records:

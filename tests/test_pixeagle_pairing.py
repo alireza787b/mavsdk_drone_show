@@ -131,6 +131,8 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
     assert contexts == ["camera.test:8443"]
     assert "pixcam_" not in str(status)
 
+    assert client.post("/api/v1/auth/logout",
+                       headers={"X-MDS-CSRF-Token": browser["X-MDS-CSRF-Token"]}).status_code == 403
     stale = client.post(CAMERA, headers=browser, json={"action": "disconnect", "review": review})
     assert stale.status_code == 409
     assert client.get(CAMERA).json()["state"] == "connected"

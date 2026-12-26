@@ -5,12 +5,14 @@ import json
 import socket
 import ssl
 import subprocess
+from http import HTTPStatus
 from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from websockets.asyncio.server import serve
 
-from pixeagle_transport import CameraEndpoint, PixEagleUnavailable, read_camera_context
+from pixeagle_transport import CameraEndpoint, PixEagleUnavailable, camera_jpeg_socket, read_camera_context
 
 
 @pytest.fixture
@@ -90,3 +92,34 @@ async def test_context_is_required_from_the_approved_tls_peer(case, certificates
         assert request.startswith(b"get /pixeagle-api/api/v1/integration/context ")
         assert f"\r\nhost: camera.test:{port}\r\n".encode() in request
         assert b"\r\nauthorization: bearer test-preview-only\r\n" in request
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("redirect", [False, True])
+async def test_camera_websocket_does_not_redirect_with_a_preview_credential(certificates, approved_dns, redirect):
+    tls, client_tls = certificates
+    requests = []
+
+    def handshake(connection, request):
+        requests.append((request.path, request.headers["Authorization"], request.headers["Origin"]))
+        if redirect:
+            response = connection.respond(HTTPStatus.FOUND, "Different endpoint")
+            response.headers["Location"] = "/another-camera"
+            return response
+        return None
+
+    async def stream(connection):
+        await connection.send("bound camera")
+
+    async with serve(stream, "127.0.0.1", 0, ssl=tls, process_request=handshake) as server:
+        port = server.sockets[0].getsockname()[1]
+        endpoint = CameraEndpoint("camera.test", port, ("127.0.0.1",))
+        origin = f"https://camera.test:{port}"
+        if redirect:
+            with pytest.raises(PixEagleUnavailable):
+                async with camera_jpeg_socket(endpoint, bearer="local-only", origin=origin, ssl_context=client_tls):
+                    pytest.fail("A redirect opened an unreviewed route")
+        else:
+            async with camera_jpeg_socket(endpoint, bearer="local-only", origin=origin, ssl_context=client_tls) as camera:
+                assert await camera.recv() == "bound camera"
+        assert requests == [("/pixeagle-api/ws/video_feed", "Bearer local-only", origin)]

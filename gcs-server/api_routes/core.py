@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response, WebSocke
 from fastapi.responses import JSONResponse
 
 from auth_runtime import authorize_websocket
-from api_routes.pixeagle import camera_heartbeat, known_camera_aircraft
+from api_routes.pixeagle import camera_heartbeat, camera_preview_aircraft, known_camera_aircraft
 from node_boot_status import get_all_node_boot_statuses, handle_node_boot_status_post
 from presence import build_presence_snapshot, resolve_presence_thresholds
 from fleet_telemetry_snapshot import fleet_telemetry_snapshot
@@ -54,6 +54,10 @@ def _build_typed_telemetry_response(deps: Any, response: Response | None = None)
     from overview_display_policy import resolve_overview_display_policy
 
     telemetry_data = fleet_telemetry_snapshot(deps)
+    available_previews = camera_preview_aircraft(deps) if telemetry_data else ()
+    for hw_id, drone in telemetry_data.items():
+        if str(hw_id) in available_previews:
+            drone.setdefault("heartbeat_network_info", {})["camera_preview_ready"] = True
     online_count = len([
         drone for drone in telemetry_data.values()
         if drone and drone.get("telemetry_available", True)

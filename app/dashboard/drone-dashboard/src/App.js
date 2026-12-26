@@ -171,6 +171,9 @@ const AppShell = () => {
   const auth = useAuth();
   const trustedDemo = auth.status?.dashboard_auth_enabled === false && auth.status?.api_auth_enabled === false;
   const logRole = auth.role || (trustedDemo ? 'operator' : 'viewer');
+  const overview = <Overview runtimeMode={runtimeStatus.mode} operatorId={auth.user?.id || auth.user?.username || ''}
+    cameraAccount={auth.dashboardAuthEnabled && auth.authenticated && !auth.user?.force_password_change
+      ? auth.user?.account_id : null} />;
 
   useEffect(() => {
     const handleResize = () => {
@@ -292,10 +295,10 @@ const AppShell = () => {
                       <Route path="/sitl-control" element={<SitlControlPage />} />
 
                       {/* Backward-compatible alias used by workflow guidance */}
-                      <Route path="/mission-control" element={<Overview runtimeMode={runtimeStatus.mode} operatorId={auth.user?.id || auth.user?.username || ''} />} />
+                      <Route path="/mission-control" element={overview} />
 
                       {/* Default route */}
-                      <Route path="/" element={<Overview runtimeMode={runtimeStatus.mode} operatorId={auth.user?.id || auth.user?.username || ''} />} />
+                      <Route path="/" element={overview} />
                     </Routes>
                   </Suspense>
                   </ShellGuideContext.Provider>

@@ -364,6 +364,7 @@ GCS_EXPECTED_HTTP = {
 }
 
 GCS_EXPECTED_WS = {
+    "/ws/camera/{hw_id}",
     "/ws/swarm-config",
     "/ws/telemetry",
     "/ws/heartbeats",

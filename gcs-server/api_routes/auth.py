@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from auth_runtime import browser_auth_origin_allowed
+from pixeagle_pairing import CameraStationStore
 from src.security.auth import (
     AUTH_DOCS_URL,
     CSRF_COOKIE_NAME,
@@ -160,6 +161,12 @@ def create_auth_router(deps: Any) -> APIRouter:
             try:
                 session = service.verify_session(request.cookies.get(SESSION_COOKIE_NAME), require_storage=True)
                 if session:
+                    origin = f"{request.url.scheme}://{request.url.netloc}"
+                    if (service.settings.secure_cookies and session.get("account_id")
+                            and request.headers.get("origin") != origin
+                            and CameraStationStore(service.settings.users_file.with_name(
+                                "pixeagle-pairings.json")).has_preview_origin(origin)):
+                        raise HTTPException(403, "Use the station dashboard to sign out of a camera session.")
                     if not service.verify_csrf(session, request.headers.get("X-MDS-CSRF-Token"), required=True):
                         raise HTTPException(403, "A valid X-MDS-CSRF-Token header is required")
                     service.store.revoke_session(session)

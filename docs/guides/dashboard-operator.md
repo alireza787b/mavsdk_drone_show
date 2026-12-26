@@ -130,6 +130,19 @@ Overview Map fits the first available positions. Pan or zoom freely as updates
 arrive. **Fit aircraft** frames the current positions again. **3D / Globe**
 opens the existing view in a separate tab and keeps your Overview selections.
 
+## Watch a camera
+
+On Board, List or in the aircraft inspector, select the camera icon to open the
+approved PixEagle feed for that aircraft. The preview identifies the aircraft by
+hardware ID. Select **Close camera** or press **Escape** to return to the aircraft.
+The preview leaves the **To** selection in place.
+
+![MDS Overview showing the live camera preview for synthetic SITL aircraft H1](../assets/operator-overview/pixeagle-camera-preview.png)
+
+If the feed stops, the player clears the old frame. Select **Retry** when the
+camera is available again. An administrator can connect or renew access from
+[Fleet operations](fleet-ops.md).
+
 ## Select command targets
 
 A fresh browser session starts with the **available configured aircraft** selected

@@ -1,0 +1,43 @@
+.fleet-overview .fleet-camera-open {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  flex: none;
+  color: var(--color-primary);
+  background: transparent;
+  border: 0;
+}
+.fleet-aircraft > .fleet-camera-open { position: absolute; right: 3rem; top: .1rem; }
+.fleet-inspector .fleet-camera-open { margin-inline-start: auto; }
+.fleet-aircraft:has(> .fleet-camera-open) .fleet-aircraft__identity { padding-right: 5rem; }
+@media (min-width: 621px) {
+  .fleet-board--list .fleet-aircraft:has(> .fleet-camera-open) .fleet-aircraft__identity { padding-right: 0; }
+  .fleet-overview .fleet-board--list .fleet-aircraft:has(> .fleet-camera-open) .fleet-aircraft__inspect { padding-right: 6rem; }
+}
+.fleet-camera-player {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--spacing-sm));
+  width: min(100%, 24rem);
+  border: 1px solid var(--color-border-secondary);
+  background: var(--color-bg-primary);
+  box-shadow: var(--shadow-lg);
+}
+.fleet-camera-player header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding-left: var(--spacing-sm);
+  font-size: var(--font-size-sm);
+}
+.fleet-camera-player [role="status"] { margin-right: auto; color: var(--color-text-secondary); }
+.fleet-overview .fleet-camera-player button { min-width: 44px; padding: var(--spacing-xs); border: 0; }
+.fleet-camera-player canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 34dvh;
+  object-fit: contain;
+  background: var(--color-bg-secondary);
+}

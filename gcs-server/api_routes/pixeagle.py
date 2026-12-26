@@ -94,6 +94,31 @@ def known_camera_aircraft(runtime_mode):
         return frozenset()
 
 
+def camera_preview_aircraft(deps):
+    mode = getattr(deps, "project_mode", None)
+    if mode not in {"real", "sitl"}:
+        return frozenset()
+    auth = build_auth_service()
+    if not auth.settings.dashboard_auth_enabled or not auth.settings.secure_cookies:
+        return frozenset()
+    store = _store(auth)
+    if not store.path.is_file():
+        return frozenset()
+    try:
+        service = deps.get_project_service(create=False)
+        if service is None:
+            return frozenset()
+        with service.catalog._transaction(write=False):
+            generation, project = selection(service.catalog)
+            record = service.get_resource(project, PIXEAGLE_PREFERENCES_DOMAIN) if project else None
+        if record:
+            enabled = {str(item["hw_id"]) for item in record["payload"]["data"] if item["enabled"]}
+            return enabled & store.preview_aircraft(mode, project, generation)
+    except (OSError, sqlite3.Error, ValueError, RuntimeError):
+        pass
+    return frozenset()
+
+
 @contextmanager
 def _scope(deps, hw_id, origin, *, node_uuid=None, runtime_mode=None, token_id=None):
     """Snapshot the already accepted enrollment, selected project and approved addresses."""
@@ -150,10 +175,13 @@ def _available(deps, hw_id):
 
 def camera_heartbeat(deps, heartbeat, request, network_info):
     """An authenticated hint can reveal setup, but supplies no binding or credential."""
-    if not isinstance(network_info, dict) or "camera_pairing_available" not in network_info:
+    if not isinstance(network_info, dict) or not any(field in network_info for field in (
+            "camera_pairing_available", "camera_preview_ready", "camera_pairing_known")):
         return network_info, None
     network_info = dict(network_info)
-    enabled = network_info.pop("camera_pairing_available")
+    network_info.pop("camera_preview_ready", None)
+    network_info.pop("camera_pairing_known", None)
+    enabled = network_info.pop("camera_pairing_available", None)
     if enabled is not True:
         return network_info, None
     try:

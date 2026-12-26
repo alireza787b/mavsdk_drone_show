@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from ipaddress import ip_address
+import logging
 import socket
 import ssl
 from uuid import UUID
@@ -14,9 +16,12 @@ from pydantic import BaseModel, ConfigDict, Field, UUID4
 
 from src.network_address import host_address
 from src.project_data.active_station import decode_json
+from pixeagle_preview_frames import CameraJPEGConfig, MAX_JPEG_BYTES
 
 
 _CONTEXT_PATH = "/pixeagle-api/api/v1/integration/context"
+_CLIENT_CONFIG_PATH = "/pixeagle-api/api/v1/streams/client-config"
+_JPEG_SOCKET_PATH = "/pixeagle-api/ws/video_feed"
 _MAX_CONTEXT_BYTES = 16_384
 _TIMEOUT = 5.0
 _CAPABILITY = "camera.preview.v1"
@@ -24,6 +29,10 @@ _CAPABILITY = "camera.preview.v1"
 
 class PixEagleUnavailable(ValueError):
     """The reviewed camera endpoint could not be verified."""
+
+
+class PixEagleNoFrames(PixEagleUnavailable):
+    """Verified PixEagle has no live source available."""
 
 
 @dataclass(frozen=True)
@@ -86,14 +95,12 @@ async def verify_camera_endpoint(endpoint: CameraEndpoint, *, ssl_context: ssl.S
         raise PixEagleUnavailable("Could not verify the PixEagle HTTPS service") from None
 
 
-async def read_camera_context(endpoint: CameraEndpoint, *, instance_id: UUID, bearer: str,
-                              ssl_context: ssl.SSLContext | None = None) -> CameraContext:
-    """Dial a reviewed IP, verify the approved hostname and read one bounded response."""
+async def _read_json(endpoint, path, *, bearer, ssl_context):
     tls = _verified_tls(ssl_context)
     try:
         async with asyncio.timeout(_TIMEOUT):
             address = await endpoint.resolve()
-            client_url = httpx.URL(scheme="https", host=address, port=endpoint.port, path=_CONTEXT_PATH)
+            client_url = httpx.URL(scheme="https", host=address, port=endpoint.port, path=path)
             async with httpx.AsyncClient(
                 verify=tls, timeout=_TIMEOUT, trust_env=False, follow_redirects=False,
             ) as client:
@@ -104,6 +111,8 @@ async def read_camera_context(endpoint: CameraEndpoint, *, instance_id: UUID, be
                 async with client.stream(
                     "GET", client_url, headers=headers, extensions={"sni_hostname": endpoint.host},
                 ) as response:
+                    if path == _CLIENT_CONFIG_PATH and response.status_code == 409:
+                        raise PixEagleNoFrames("No live camera source is available")
                     if response.status_code != 200 or response.headers.get("content-encoding", "identity") != "identity":
                         raise PixEagleUnavailable("PixEagle did not accept the preview credential")
                     payload = bytearray()
@@ -111,11 +120,68 @@ async def read_camera_context(endpoint: CameraEndpoint, *, instance_id: UUID, be
                         if len(payload) + len(chunk) > _MAX_CONTEXT_BYTES:
                             raise PixEagleUnavailable("PixEagle context exceeds the response limit")
                         payload.extend(chunk)
-            context = CameraContext.model_validate(decode_json(payload.decode("utf-8")))
+            return decode_json(payload.decode("utf-8"))
     except PixEagleUnavailable:
         raise
-    except (TimeoutError, OSError, httpx.HTTPError, ValueError):
+    except (TimeoutError, OSError, httpx.HTTPError, ValueError, RecursionError):
         raise PixEagleUnavailable("Could not verify the PixEagle HTTPS service") from None
+
+
+async def read_camera_context(endpoint: CameraEndpoint, *, instance_id: UUID, bearer: str,
+                              ssl_context: ssl.SSLContext | None = None) -> CameraContext:
+    """Dial a reviewed IP, verify the approved hostname and read one bounded response."""
+    data = await _read_json(endpoint, _CONTEXT_PATH, bearer=bearer, ssl_context=ssl_context)
+    try:
+        context = CameraContext.model_validate(data)
+    except ValueError:
+        raise PixEagleUnavailable("PixEagle context did not match its contract") from None
     if context.instance_id != instance_id or context.capability != _CAPABILITY:
         raise PixEagleUnavailable("PixEagle identity or preview capability changed. Review the device.")
     return context
+
+
+async def read_camera_jpeg_config(endpoint, *, instance_id, bearer, ssl_context=None):
+    data = await _read_json(endpoint, _CLIENT_CONFIG_PATH, bearer=bearer, ssl_context=ssl_context)
+    try:
+        config = CameraJPEGConfig.model_validate(data)
+    except ValueError:
+        raise PixEagleUnavailable("PixEagle video identity could not be verified") from None
+    if config.instance_id != instance_id:
+        raise PixEagleUnavailable("PixEagle instance changed")
+    return config
+
+
+@asynccontextmanager
+async def camera_jpeg_socket(endpoint, *, bearer, origin, ssl_context=None):
+    """Use a preconnected socket so no redirect can carry the preview credential."""
+    from websockets.asyncio.client import connect
+
+    tls = _verified_tls(ssl_context)
+    async with asyncio.timeout(_TIMEOUT):
+        address = await endpoint.resolve()
+        family = socket.AF_INET6 if ":" in address else socket.AF_INET
+        connection = socket.socket(family, socket.SOCK_STREAM)
+        connection.setblocking(False)
+        try:
+            await asyncio.get_running_loop().sock_connect(connection, (address, endpoint.port))
+        except BaseException:
+            connection.close()
+            raise
+
+    logger = logging.Logger("pixeagle-preview")
+    logger.disabled = True
+    try:
+        async with connect(
+            f"wss://{endpoint.authority}{_JPEG_SOCKET_PATH}",
+            sock=connection, ssl=tls, server_hostname=endpoint.host, proxy=None,
+            origin=origin, additional_headers={"Authorization": f"Bearer {bearer}"},
+            compression=None, open_timeout=_TIMEOUT, ping_interval=5, ping_timeout=5,
+            close_timeout=1, max_size=MAX_JPEG_BYTES, max_queue=1, logger=logger,
+        ) as upstream:
+            yield upstream
+    except ValueError as exc:
+        if isinstance(exc, PixEagleUnavailable):
+            raise
+        raise PixEagleUnavailable("Camera socket did not match the reviewed endpoint") from None
+    finally:
+        connection.close()
