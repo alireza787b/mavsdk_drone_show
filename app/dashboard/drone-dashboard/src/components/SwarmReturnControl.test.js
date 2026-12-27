@@ -316,3 +316,26 @@ test('reload observes the station deadline and Land now addresses only that job'
   fireEvent.click(screen.getByRole('button', { name: /Land now/ }));
   await waitFor(() => expect(postGcsResource).toHaveBeenCalledWith(`${route}/return-1/land-now`, {}, expect.anything()));
 });
+
+test('completed landing cannot claim a later armed flight has landed', async () => {
+  const view = render(<SwarmReturnControl {...props} />);
+  const { start } = await review();
+  postGcsResource.mockImplementationOnce((path, payload) => Promise.resolve({ data: {
+    ...operation, state: 'completed', landed_hw_ids: ids, idempotency_key: payload.idempotency_key,
+  } }));
+  fireEvent.click(start);
+  await screen.findByRole('region', { name: 'Swarm Return progress' });
+  view.rerender(<SwarmReturnControl {...props} members={props.members.map(m => ({ ...m, available: true, armed: true }))} />);
+  expect(screen.queryByRole('region', { name: 'Swarm Return progress' })).toBeNull();
+});
+
+test('session storage failure keeps the same request in memory', async () => {
+  const write = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage unavailable'); });
+  try {
+    render(<SwarmReturnControl {...props} />);
+    const { start } = await review();
+    fireEvent.click(start);
+    await screen.findByRole('region', { name: 'Swarm Return progress' });
+    expect(postGcsResource.mock.calls.filter(([path]) => path === route)).toHaveLength(1);
+  } finally { write.mockRestore(); }
+});

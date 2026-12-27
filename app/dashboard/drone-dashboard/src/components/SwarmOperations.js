@@ -253,6 +253,10 @@ export default function SwarmOperations() {
         label: RETURN_NODE_LABELS[returnState], returnOwned: true }];
     }
     const evidence = preview?.runtime_nodes?.[member.hw_id];
+    if (member.available && !evidence?.retry_available && evidence?.command_id === monitor?.commandId
+      && liveRuntime && runtime.state === 'starting' && (!evidence?.report || evidence.report.phase === 'ready')) {
+      return [member.hw_id, { tone: 'info', label: 'Connecting', symbol: '…' }];
+    }
     if (evidence?.retry_available) return [member.hw_id, { tone: 'warning', symbol: '↻', label: 'Retry available' }];
     return [member.hw_id, evidence ? swarmNodeStatus(member, evidence.report, {
       stale: previewError || evidence.stale, hasSession: evidence.has_session, now: evidenceNow,
@@ -261,7 +265,8 @@ export default function SwarmOperations() {
   }));
   if (preview?.runtime_nodes && members.some(m => preview.runtime_nodes[m.hw_id]?.has_session)) {
     const engaged = Object.values(nodeStatuses).filter(node => ['Following', 'Leading'].includes(node.label)).length;
-    runtimeLabel = !airborne ? null : engaged === members.length ? 'In formation' : `${engaged}/${members.length} engaged`;
+    runtimeLabel = !airborne ? null : engaged === members.length ? 'In formation'
+      : !engaged && liveRuntime && runtime.state === 'starting' ? 'Connecting' : `${engaged}/${members.length} engaged`;
   }
   const runtimeAttention = Object.values(nodeStatuses).some(node => ['warning', 'danger'].includes(node.tone));
   const newerMission = holdReceipt && commandMonitors.some((m) => m.commandId !== holdReceipt.commandId
@@ -540,7 +545,9 @@ export default function SwarmOperations() {
       </div>
       {jog && jog.context === contextKey && jog.id === jogTarget && airborneContext && !returnOwnsTargets &&
         <PrecisionMoveDialog isOpen initialMode="live_jog" targetCount={1} targetHwId={jog.id} targetLabel={memberLabel(leader)}
-          targetDescriptor={`Leader D${jog.id}`} submitting={moving} scopeLocked onClose={() => setJog(null)}
+          targetDescriptor={`Leader D${jog.id}`}
+          liveMonitor={commandMonitors.find(m => m.missionType === 112 && m.targetDrones?.length === 1
+            && m.targetDrones[0] === jog.id && !m.isTerminal)} submitting={moving} scopeLocked onClose={() => setJog(null)}
           onEditTargetScope={() => setJog(null)} onSubmit={submitJog} onSubmitHold={submitJog} />}
       <div className="swarm-ops__live">
       <LiveFormation members={members} observedAt={linkNow} sampleAt={preview?.observed_at_ms} statuses={nodeStatuses} targets={commandScope.ids} inspected={inspectedId} onInspect={setInspectedId} />

@@ -85,7 +85,7 @@ function RejoinCountdown({ job, stale, onLand, busy, holdButton }) {
     <progress max={20} value={stale ? undefined : left} aria-label="Rejoin time remaining" />
     {holdButton}
     <button type="button" className="operator-button operator-button--primary" disabled={Boolean(busy)}
-      onClick={onLand}><FaArrowDown aria-hidden="true" /> Land now<span className="swarm-visually-hidden"> · {job.target_drone_ids.map(id => `D${id}`).join(', ')}</span></button>
+      onClick={onLand}><FaArrowDown aria-hidden="true" /> Land now · {job.target_drone_ids.map(id => `D${id}`).join(', ')}</button>
   </section>;
 }
 
@@ -168,6 +168,9 @@ export default function SwarmReturnControl({
   const reviewOpen = Boolean(review);
   const unconfirmed = Boolean(receipt && !receipt.return_id);
   const active = ACTIVE.has(job?.state);
+  // The previous landing receipt is history once an aircraft is armed again.
+  const nextFlight = job?.state === 'completed' && members.some(m => m.available && m.armed
+    && job.target_drone_ids.includes(m.hw_id));
   const awaitingReturn = Boolean(receipt?.return_id && !job);
   const checkingReceipt = unconfirmed || awaitingReturn;
   const showPrimary = primary || reviewOpen || checkingReceipt || busy || active;
@@ -183,13 +186,11 @@ export default function SwarmReturnControl({
   }, [active, job, onActiveReturnChange, stale, storageKey]);
   useEffect(() => () => previewRequest.current?.abort(), []);
 
-  const remember = (next, required = false) => {
+  const remember = (next) => {
     try {
       if (next) sessionStorage.setItem(storageKey, JSON.stringify(next));
       else sessionStorage.removeItem(storageKey);
-    } catch (error) {
-      if (required) throw error;
-    }
+    } catch (_) { /* The station still owns the job. Keep its receipt in memory. */ }
     receiptRef.current = next;
     setReceipt(next);
   };
@@ -303,14 +304,7 @@ export default function SwarmReturnControl({
     closeReview();
     const request = { target_drone_ids: review.targetIds, plan_id: review.plan.plan_id,
       idempotency_key: createCommandIdempotencyKey() };
-    try {
-      remember(request, true);
-    } catch (_) {
-      setError('Allow browser session storage to save the Swarm Return receipt.');
-      submitLock.current = false;
-      setBusy(null);
-      return;
-    }
+    remember(request);
     try {
       onBeforeManagedReturn?.();
       const { data } = await postGcsResource(ROUTE, request, { timeout: TIMEOUT });
@@ -370,7 +364,7 @@ export default function SwarmReturnControl({
   return <>
     {showPrimary ? trigger : toolbarTarget && createPortal(trigger, toolbarTarget)}
     {job?.state === 'rejoining' && <RejoinCountdown holdButton={holdButton} job={job} stale={stale} busy={busy} onLand={landNow} />}
-    {job && <ReturnProgress job={job} stale={active && stale} busy={busy}
+    {job && !nextFlight && <ReturnProgress job={job} stale={active && stale} busy={busy}
       inScope={job.cluster_id === clusterId && sameIds(job.target_drone_ids, targetIds)} onCancel={cancel} />}
     {checkingReceipt && <p className="swarm-return-progress__notice" role="status">
       {busy === 'starting' ? 'Starting Swarm Return…' : busy === 'checking' ? 'Checking Swarm Return receipt…'

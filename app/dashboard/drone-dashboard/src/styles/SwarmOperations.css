@@ -172,7 +172,7 @@
 .swarm-return-progress { border-block: 1px solid var(--color-border-primary); container-type: inline-size; }
 .swarm-return-progress__steps {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--spacing-xs);
   min-block-size: 3.75rem;
   list-style: none;
@@ -273,6 +273,10 @@
 .swarm-rejoin progress { accent-color: var(--color-warning); width: 100%; }
 .swarm-rejoin progress { grid-column: 1 / -1; }
 .swarm-rejoin button { min-width: 8rem; }
+@media (max-width: 520px) {
+  .swarm-rejoin { grid-template-columns: minmax(0, 1fr) auto; }
+  .swarm-rejoin button { grid-column: 1 / -1; }
+}
 .live-formation [data-tone=warning] { color: var(--color-warning); }
 .live-formation [data-tone=success] { color: var(--color-success); }
 .live-formation .live-formation__label { font-size: 13px; paint-order: stroke; stroke: var(--color-bg-secondary); stroke-width: 4px; }
