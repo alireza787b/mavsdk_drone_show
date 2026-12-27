@@ -143,7 +143,7 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
         </div>
       </div>
       <div className="formation-display-tools">
-        <span className="formation-axis-reference">{viewFrame === 'body' ? `${formationReferenceLabel(viewFrame)} · ${names[headingId] || `H${headingId}`} · ${viewHeading}°` : 'Geographic · North / East / Up'}</span>
+        <span className="formation-axis-reference">{viewFrame === 'body' ? `${formationReferenceLabel(viewFrame)} · ${names[headingId] || `H${headingId}`} · ${(Math.round(viewHeading * 10) % 3600) / 10}°` : 'Geographic · North / East / Up'}</span>
         <details className="formation-view-options"><summary>View options</summary>
         <div className="formation-viewport-tools" role="group" aria-label="View controls">
           <button type="button" aria-label="Focus all" disabled={!selectedId} onClick={() => emitViewportCommand('focus')}>Focus selected</button>
@@ -193,7 +193,7 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
           {draft.follow !== '0' && <>
             <div className="formation-field-title"><label htmlFor="formation-reference">Reference</label><InfoHint icon="?" hoverable placement="left" label="About coordinate frames" content="Geographic (NED) keeps North/East spacing as the leader turns. Leader-relative (Body) rotates Forward/Right spacing with the followed aircraft. Above is positive in both references." /></div>
             <select id="formation-reference" value={draft.frame} onChange={(event) => onChange(selectedId, { frame: event.target.value })}>
-              <option value="ned">Geographic · North/East</option><option value="body">Leader-relative · Forward/Right</option></select>
+              <option value="ned">Geographic</option><option value="body">Leader-relative</option></select>
             {['offset_x', 'offset_y', 'offset_z'].map((key, index) => <label key={key}>
               {(draft.frame === 'body' ? ['Forward', 'Right', 'Above'] : ['North', 'East', 'Above'])[index]}
               <span className="formation-unit-input"><FormationNumberInput aria-label={`${key} metres`} value={draft[key]} onChange={(event) => onChange(selectedId, { [key]: event.target.value })} /><span>m</span></span>

@@ -3,6 +3,7 @@ import Papa from 'papaparse';
 import { useSearchParams } from 'react-router-dom';
 import {
   FaCheck,
+  FaChevronRight,
   FaDownload,
   FaProjectDiagram,
   FaSave,
@@ -705,7 +706,11 @@ function SwarmDesign({ runtimeMode }) {
         </div>
       </details>}
       {aircraftStatus.length > 0 && <details className="swarm-apply-status" aria-label="Aircraft formation acknowledgement">
-        <summary>Aircraft synced · {synced}/{aircraftStatus.length}</summary>
+        <summary><FaChevronRight aria-hidden="true" />
+          {aircraftStatus.every(node => node.status === 'inactive')
+            ? `Sync on Swarm start · ${aircraftStatus.length} aircraft`
+            : `Aircraft synced · ${synced}/${aircraftStatus.length}`}
+        </summary>
         <div role="status">
         {aircraftStatus.map((node) => <span key={node.hw_id} className={`is-${node.status}`}>
           {aircraftNames[node.hw_id] || `D${node.hw_id}`} · {({ applied: 'Synced', pending: 'Pending', not_reachable: 'Unreachable', inactive: 'Next start' })[node.status] || 'Unknown'}

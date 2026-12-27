@@ -242,6 +242,17 @@ test('cluster overview and view changes do not change flight scope or save', asy
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled(); expect(saveProjectConfiguration).not.toHaveBeenCalled();
 });
 
+test('inactive aircraft adopt the plan at Swarm start and do not look out of sync', async () => {
+  getSwarmDesignStatusResponse.mockResolvedValue({ data: { revision: 'revision-1', nodes: [
+    { hw_id: '1', status: 'inactive' }, { hw_id: '2', status: 'inactive' },
+  ] } });
+  renderPage();
+  const summary = await screen.findByText('Sync on Swarm start · 2 aircraft');
+  fireEvent.click(summary);
+  expect(screen.getByText('SCOUT · Next start')).toBeVisible();
+  expect(screen.queryByText(/Aircraft synced/)).toBeNull();
+});
+
 test('aircraft acknowledgements distinguish unreachable from applied', async () => {
   getSwarmDesignStatusResponse.mockResolvedValue({ data: { revision: 'revision-1', nodes: [
     { hw_id: '1', status: 'applied' }, { hw_id: '2', status: 'not_reachable' },

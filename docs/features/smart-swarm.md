@@ -239,7 +239,7 @@ Apply; other clusters and existing in-flight edit behavior remain unchanged.
 
 1. Select an aircraft. Set **Follows**, the reference frame and spacing.
 2. Choose **Save draft** to keep this formation with the project and its backup. **Files → Open saved formation** loads the project formation into the editor.
-3. Choose **Apply to station** to change the active formation. Expand **Aircraft synced** to check which aircraft have reported the current station revision. This count refers to the applied plan even while you edit a new draft.
+3. Choose **Apply to station** to change the active formation. When all members are inactive, **Sync on Swarm start** shows when they will load the plan. During operation, expand **Aircraft synced** to check which aircraft have reported the current station revision. This count refers to the applied plan even while you edit a new draft.
 4. Use **Operate** for flight commands.
 
 Aircraft defined in Mission Config can be used in a project formation while offline

@@ -19,7 +19,11 @@
 .swarm-status-strip { display:flex; flex-wrap:wrap; gap:8px; }
 .swarm-status-strip:empty { display:none; }
 .swarm-design-page .swarm-status-card { box-shadow:none; border-radius:0; border:0; border-left:3px solid var(--color-warning); padding:8px 12px; background:var(--color-bg-secondary); }
-.swarm-apply-status { display:flex; flex-wrap:wrap; gap:16px; font-size:.8rem; }
+.swarm-apply-status { font-size:.8rem; }
+.swarm-apply-status summary { display:flex; align-items:center; gap:8px; width:fit-content; min-height:36px; cursor:pointer; }
+.swarm-apply-status summary svg { width:.7rem; }
+.swarm-apply-status[open] summary svg { transform:rotate(90deg); }
+.swarm-apply-status [role="status"] { display:flex; flex-wrap:wrap; gap:8px 20px; padding:4px 0 8px; }
 .swarm-apply-status .is-applied { color:var(--color-success); }
 .swarm-apply-status .is-pending,.swarm-apply-status .is-not_reachable { color:var(--color-warning); }
 .swarm-confirm-summary ul { padding-left:18px; }
