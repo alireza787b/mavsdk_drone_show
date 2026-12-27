@@ -355,6 +355,15 @@ test('after solo Jog, airborne aircraft with Swarm off offer Start, not formatio
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
+test('the final landing handoff shows one phase while native reports catch up', async () => {
+  previewMembers = members.map(m => ({ ...m, landed_state: 4, relative_altitude_m: 0.01 }));
+  render(<SwarmOperations />);
+  await waitFor(() => expect(screen.getAllByRole('status').some(element => element.textContent === 'Landing')).toBe(true));
+  expect(screen.queryByText(/\d+\/3 (engaged|airborne)/)).toBeNull();
+  expect(screen.queryByText(/Landing · .* airborne/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Hold all' })).toBeVisible();
+});
+
 test('a fresh acquiring follower keeps Joining in the primary position', async () => {
   runtimeNodes = Object.fromEntries(members.map(({ hw_id }) => [hw_id, {
     has_session: true, command_id: 'formation', stale: false,

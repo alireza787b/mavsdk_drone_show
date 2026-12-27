@@ -569,6 +569,8 @@ export default function SwarmOperations() {
     rejoining: rejoinTargets.length > 0, canReturn, flightStates: selectedFlightStates,
     allFollowing: commandScope.ids.every(id => flightContext[id]?.following),
   });
+  const groupLanding = primary === 'progress' && progress === 'Landing'
+    && members.every(m => ['Landing', 'Grounded'].includes(states[m.hw_id]));
   const canJog = canCommand && selectedStates.includes('Airborne') && !returning && !takeoff.progress;
   const jogKey = JSON.stringify([flightContextKey, commandScope.ids]);
   const flightRows = Object.fromEntries(members.map(m => {
@@ -605,7 +607,8 @@ export default function SwarmOperations() {
             {clusters.map((c) => <option key={c.cluster_id} value={c.cluster_id}>Cluster {c.cluster_id} · {c.members.length} drones</option>)}
           </select>
         </label>}</div>
-        <StatusBadge tone={displayStatus.warning ? 'warning' : 'neutral'}>{displayStatus.status}</StatusBadge>
+        {(!groupLanding || displayStatus.warning) &&
+          <StatusBadge tone={displayStatus.warning ? 'warning' : 'neutral'}>{displayStatus.status}</StatusBadge>}
         <button type="button" className="operator-button operator-button--ghost swarm-ops__overflow"
           aria-label="Other actions" title="Other actions" aria-expanded={advanced}
           onClick={() => setAdvanced(!advanced)}><FaEllipsisH aria-hidden="true" /></button>
@@ -622,7 +625,7 @@ export default function SwarmOperations() {
           disabled={busy || !canCommand} onClick={() => review('takeoff')}><FaArrowUp aria-hidden="true" /> Takeoff</button>}
         {primary === 'takeoffProgress' && takeoff.progress}
         {primary === 'start' && startAction}
-        {primary === 'progress' && <strong role="status">{progress === 'Joining' ? 'Joining formation' : `${progress} · ${airborne}/${members.length} airborne`}</strong>}
+        {primary === 'progress' && <strong role="status">{progress === 'Joining' ? 'Joining formation' : progress}</strong>}
         {primary === 'following' && <strong role="status">Following</strong>}
         {primary === 'select' && <button type="button" className="operator-button operator-button--primary"
           disabled={!commandScope.initialized} onClick={() => setChoosingRecipients(true)}>Select aircraft</button>}
