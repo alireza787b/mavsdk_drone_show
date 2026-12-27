@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 304
+candidate_count: 305
 candidates:
 - callable: false
   classification:
@@ -9257,6 +9257,41 @@ candidates:
     inferred_risk_class: operate
     inferred_sensitivity:
     - fleet_identity
+    - configuration
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - keyword:sync
+    - non_get_method
+    - receiver-specific private configuration delivery, not model evidence
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.fleet.configuration.resync
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: resync_configuration_api_v1_fleet_configuration_resync_post
+    path: /api/v1/fleet/configuration/resync
+    summary: Resync Configuration
+    tags:
+    - Companion configuration
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
     - repository
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
@@ -12357,7 +12392,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 11d4a76e8a9c78162c171e7241132f7a7575ed083a01cb23fb55db916b09934b
+  openapi_sha256: 8329ba92967891417b73e26b8e214482aa88900220cb3dca4d9e96e3486274b5
   title: GCS Server API
   version: '6.3'
 summary:
