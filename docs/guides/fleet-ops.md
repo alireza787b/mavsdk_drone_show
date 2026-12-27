@@ -248,6 +248,12 @@ MDS machine credential. [PixEagle setup and standalone restore](https://github.c
 
 ![MDS Fleet Ops waiting for PixEagle approval of simulated aircraft H1](../assets/fleet-ops/pixeagle-camera-approval.png)
 
+![Silent PixEagle and MDS camera walkthrough](../assets/fleet-ops/pix-mds-camera-walkthrough.gif)
+
+The walkthrough uses a looping MP4 source. It shows pairing, local PixEagle
+tracking, MDS WebRTC preview, the read-only MDS Viewer, reconnect and access
+removal.
+
 The project ZIP carries the camera request and any HTTPS port override.
 The station creates and maintains its read-only credential after approval.
 When moving a project to another station, approve that station on PixEagle.
