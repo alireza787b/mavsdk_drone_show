@@ -44,6 +44,19 @@ stations, Fleet Ops retains the prior approval until a new worker confirms the
 clean checkout, repository, branch, tracking ref and full revision. Restarting
 an arbitrary checkout cannot replace an existing approval.
 
+The managed launcher automatically prepares the React dashboard before serving
+it. It reuses a verified matching release artifact or cached build, or builds
+the current source in the service user's cache when needed. Public dashboard
+settings remain separate from that bundle. At startup, the backend compares the
+actual local HTTP index, application scripts and public settings with the
+current verified build in a bounded background check. Recovery API startup does
+not wait for the dashboard. **Software details → Dashboard at startup** reports
+that result separately from the backend source approval. **Unverified** means
+the launch did not supply managed-dashboard evidence; **Needs review** means
+the served files or settings could not be confirmed. **Check again** on an
+unconfirmed update repeats the same bounded diagnostic without another update
+or restart. Inspect service logs if the mismatch remains.
+
 On an installed systemd station, this workflow refreshes the protected recovery worker and keeps the existing GCS boot setting. Use the full installer for releases that change the recovery worker or its bundled files.
 
 If a source change fails, use the installer with the previous repository and
@@ -228,6 +241,11 @@ Current operator rules:
   verifies the clean revision, repository, branch and tracking reference.
   If you see **Update unconfirmed**, use **Check again** to read the result
   without starting another update.
+  The waiting indicator follows the update and reconnection; success requires
+  both the reviewed backend worker and its verified served dashboard. A
+  **Dashboard unconfirmed** result keeps that distinction visible. The button
+  still refuses frontend and dependency changes; use the installer above for
+  those releases so their required build and setup stages run.
 
 If a reviewed update leaves the GCS unable to start, stop it and restore the
 previous software as the account that runs the station. For the standard

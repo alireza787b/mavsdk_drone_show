@@ -1,4 +1,6 @@
 import { areGitRevisionsEquivalent } from './missionIdentityUtils';
+import { classifyDataSettings } from './dataSettingsStatus';
+export { classifyDataSettings } from './dataSettingsStatus';
 
 const HEALTHY_VALUES = new Set(['healthy', 'active', 'running', 'synced', 'success', 'ok']);
 const WARNING_VALUES = new Set(['warning', 'degraded', 'unknown', 'inactive']);
@@ -335,7 +337,7 @@ export function classifyGitSync(gitStatus, gcsStatus) {
   if (synced) {
     return {
       state: 'synced',
-      label: 'Synced',
+      label: 'Up to date',
       tone: 'good',
       detail: branchOnly
         ? `Same revision as GCS. Aircraft branch ${gitStatus.branch}, GCS branch ${gcsStatus.branch}.`
@@ -346,7 +348,7 @@ export function classifyGitSync(gitStatus, gcsStatus) {
 
   return {
     state: 'drifted',
-    label: 'Needs sync',
+    label: 'Update available',
     tone: 'warning',
     detail: sameCommit
       ? `Same revision. Working copy: ${gitStatus.uncommitted_changes?.length ? 'local edits' : worktree || 'needs review'}.`
@@ -582,6 +584,8 @@ function makeRow(gitKey, gitStatus, heartbeat, bootStatus, gcsStatus, payloadTim
     gitSyncRuntime: gitStatus?.git_sync_runtime || null,
     bootStatus: bootStatus || null,
     gitStatus: gitStatus || null,
+    heartbeat: heartbeat || null,
+    dataSettings: classifyDataSettings(heartbeat, online),
   };
 
   const hasMaintenanceDrift = rowHasMaintenanceDrift(row);

@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import sqlite3
 from typing import Literal
+from functools import partial
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,6 +20,9 @@ from api_routes.project_request_body import read_project_body
 from src.project_data.contracts import MAX_REVISION, RevisionConflict
 from src.project_data.node_cache import FleetPlanProjection
 from src.project_data.receiver_configuration import ReceiverTarget
+from src.project_data.workspace import selection
+from presence import build_presence_snapshot, resolve_presence_thresholds
+from receiver_publication_worker import authorize_receiver
 
 
 NATIVE_CONFIGURATION_ROUTE = "/api/v1/fleet/configuration"
@@ -69,6 +73,11 @@ class ConfigurationDelivery(BaseModel):
     intent_id: str
     projection: FleetPlanProjection
     operational_adoption: Literal[False] = False
+
+
+class ConfigurationResyncRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    hw_ids: list[str] = Field(min_length=1, max_length=1000)
 
 
 def _api_auth(request):
@@ -137,6 +146,40 @@ def _fetch(deps, request, hw_id, node_uuid, runtime_mode, *, publish_missing):
                                publish_missing=publish_missing)
 
 
+def _resync(deps, hw_ids, *, authenticated):
+    service = deps.get_project_service(create=False)
+    if service is None:
+        raise HTTPException(409, "Select and review the current station project first.")
+    with service.catalog._transaction(write=False):
+        generation, project_id = selection(service.catalog)
+    if not project_id:
+        raise HTTPException(409, "Select and review the current station project first.")
+    heartbeats = getattr(deps, "get_all_heartbeats", lambda: {})()
+    thresholds = resolve_presence_thresholds(getattr(deps, "Params", None))
+    results = []
+    for hw_id in hw_ids:
+        try:
+            current_publication(deps, hw_id, authenticated=authenticated,
+                authorize=partial(authorize_receiver, authenticated=authenticated),
+                expected_scope=(project_id, generation))
+        except (RevisionConflict, FleetCandidateConflictError, LookupError):
+            results.append({"hw_id": hw_id, "state": "review", "stage": "review",
+                            "detail": "Review the current project and enrolled receiver before resync."})
+        except (OSError, sqlite3.Error, ValueError, RuntimeError):
+            results.append({"hw_id": hw_id, "state": "unknown", "stage": "unknown",
+                            "detail": "Station assignment could not be checked. Refresh status."})
+        else:
+            presence = build_presence_snapshot(hw_id=hw_id, heartbeat=heartbeats.get(hw_id, {}),
+                configured=True, thresholds=thresholds)
+            recent = presence.get("heartbeat_recent") is True
+            results.append({"hw_id": hw_id, "state": "pending", "stage": "checking" if recent else "waiting",
+                            "detail": "Waiting for aircraft confirmation." if recent else "Waiting for aircraft."})
+    worker = getattr(deps, "configuration_publication", None)
+    if worker is not None:
+        worker.notify()
+    return {"results": results, "operational_adoption": False}
+
+
 def create_receiver_configuration_router(deps):
     router = APIRouter(tags=["Companion configuration"])
     schema = ConfigurationReview.model_json_schema()
@@ -148,6 +191,18 @@ def create_receiver_configuration_router(deps):
         response.headers["Cache-Control"] = "no-store"
         with _storage_errors():
             return _review(deps, hw_id, authenticated=_api_auth(request))
+
+    @router.post("/api/v1/fleet/configuration/resync")
+    async def resync_configuration(request: Request, response: Response):
+        require_admin_request(request, detail="Admin role required for configuration resync.")
+        payload = await read_project_body(request, ConfigurationResyncRequest,
+            lambda _exc: HTTPException(422, "Provide one or more aircraft hardware IDs."))
+        if any(not value.isascii() or not value.isdecimal() or len(value) > 10 or int(value) <= 0
+               for value in payload.hw_ids):
+            raise HTTPException(422, "Aircraft hardware IDs must be positive integers.")
+        ids = list(dict.fromkeys(str(int(value)) for value in payload.hw_ids))
+        response.headers["Cache-Control"] = "no-store"
+        return await run_in_threadpool(_resync, deps, ids, authenticated=_api_auth(request))
 
     @router.put(REVIEW_ROUTE, response_model=ConfigurationDelivery, openapi_extra={"requestBody": {"required": True, "content": {
         "application/json": {"schema": schema}}}})

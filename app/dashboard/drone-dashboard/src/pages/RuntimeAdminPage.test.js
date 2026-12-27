@@ -6,6 +6,7 @@ const mockSaveGcsConfigResponse = jest.fn();
 const mockApplyGcsConfigResponse = jest.fn();
 const mockApplyRuntimeUpdateResponse = jest.fn();
 const mockFetchGcsResource = jest.fn();
+const mockPostGcsResource = jest.fn();
 let mockAuthContext = {
   dashboardAuthEnabled: false,
   apiAuthEnabled: false,
@@ -34,6 +35,7 @@ jest.mock('../services/gcsApiService', () => ({
   applyGcsConfigResponse: (...args) => mockApplyGcsConfigResponse(...args),
   applyRuntimeUpdateResponse: (...args) => mockApplyRuntimeUpdateResponse(...args),
   fetchGcsResource: (...args) => mockFetchGcsResource(...args),
+  postGcsResource: (...args) => mockPostGcsResource(...args),
   GCS_ROUTE_KEYS: {
     systemRuntimeStatus: 'systemRuntimeStatus',
   },
@@ -429,7 +431,8 @@ describe('RuntimeAdminPage', () => {
         last_verified: { launch_id: 'new-worker', commit: target },
       };
       const status = (commit, launch_id, receipt) => ({ data: {
-        mode: 'real', running_software: { commit, launch_id, tracked_changes: false }, software_update: receipt,
+        mode: 'real', running_software: { commit, launch_id, tracked_changes: false },
+        running_dashboard: { commit, launch_id, state: 'verified' }, software_update: receipt,
       } });
       mockApplyRuntimeUpdateResponse.mockResolvedValue({ data: {
         status: 'scheduled', scheduled: true, target_commit: target, previous_launch_id: 'old-worker',
@@ -471,6 +474,40 @@ describe('RuntimeAdminPage', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test('waits for served dashboard evidence and retries only its diagnostic after an unconfirmed readback', async () => {
+    jest.useFakeTimers();
+    try {
+      const target = 'b'.repeat(40);
+      const data = {
+        mode: 'real', running_software: { commit: target, launch_id: 'new-worker', tracked_changes: false },
+        running_dashboard: null,
+        software_update: { target_commit: target, phase: 'verified', previous: { launch_id: 'old-worker' },
+          last_verified: { launch_id: 'new-worker', commit: target } },
+      };
+      mockApplyRuntimeUpdateResponse.mockResolvedValue({ data: {
+        status: 'scheduled', scheduled: true, target_commit: target, previous_launch_id: 'old-worker',
+      } });
+      mockFetchGcsResource.mockImplementation(async () => ({ data: { ...data } }));
+      mockPostGcsResource.mockResolvedValue({ data: { status: 'checking' } });
+      render(<MemoryRouter future={routerFuture}>
+        <RuntimeAdminPage runtimeOverride={baseRuntimeStatus} gitInfoOverride={baseGitInfo} />
+      </MemoryRouter>);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /run controlled gcs update/i })); });
+      await act(async () => { jest.advanceTimersByTime(4500); });
+      expect(screen.getByText('Verifying dashboard')).toBeVisible();
+      expect(screen.queryByText(/GCS updated to/)).toBeNull();
+      data.running_dashboard = { state: 'unconfirmed', commit: target, launch_id: 'new-worker' };
+      await act(async () => { jest.advanceTimersByTime(2500); });
+      expect(screen.getByText('Dashboard unconfirmed')).toBeVisible();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check again' })); });
+      expect(mockPostGcsResource).toHaveBeenCalledWith('/api/v1/system/dashboard-verification', {});
+      data.running_dashboard = { state: 'verified', commit: target, launch_id: 'new-worker' };
+      await act(async () => { jest.advanceTimersByTime(4500); });
+      expect(screen.getByText('GCS updated to bbbbbbbb.')).toBeVisible();
+      expect(mockApplyRuntimeUpdateResponse).toHaveBeenCalledTimes(1);
+    } finally { jest.useRealTimers(); }
   });
 
   test('warns when switching toward REAL while local SITL containers still exist', () => {

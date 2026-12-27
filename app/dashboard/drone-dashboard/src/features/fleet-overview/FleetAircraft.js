@@ -5,6 +5,9 @@ import { DRONE_MISSION_TYPES } from '../../constants/droneConstants';
 import { normalizeRuntimeIp } from '../../utilities/missionIdentityUtils';
 import { Px4ArmingDetails, usePx4Presentation } from '../../components/ui/Px4ArmingStatus';
 import { BatteryGauge, WifiStrength } from './FleetStatusInstruments';
+import DataSettingsPanel, { DataSettingsBadge } from '../../components/DataSettingsStatus';
+import AircraftSoftwareStatus from '../../components/AircraftSoftwareStatus';
+import { classifyDataSettings } from '../../utilities/dataSettingsStatus';
 
 export function AircraftSymbol({ item }) {
   const state = ({ Grounded: 'grounded', Airborne: 'airborne', 'Taking off': 'taking-off', Landing: 'landing' })[item?.flightState] || 'unknown';
@@ -123,6 +126,7 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
     <button type="button" className="fleet-aircraft__inspect" title={armingLabel} onClick={() => onInspect(item.id)} aria-label={`Inspect ${item.label} · H${item.id}`}
       aria-describedby={hintId}>
       <span className="fleet-aircraft__identity"><span><strong title={item.label}>{item.label}</strong><small>H{item.id}{item.identity.posId ? ` · P${item.identity.posId}` : ''}</small></span>
+        <DataSettingsBadge compact status={observation.dataSettings || classifyDataSettings(null, false)} />
         <FaInfoCircle className="fleet-aircraft__info" aria-hidden="true" /></span>
       <span className="fleet-aircraft__flight">
         <AircraftPortrait item={item} />
@@ -180,6 +184,9 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore, ref
       <div className="fleet-inspector__state"><AircraftSymbol item={presentation} /><div><strong>{presentation.flightState === 'Unknown' ? 'Flight state unknown' : presentation.flightState}</strong>
         <p>{item.current ? 'Live telemetry' : item.presentation ? 'Last known · reconnecting' : `${item.runtime.label} · current flight state unavailable`}</p></div></div>
       {item.lastKnown && !item.presentation && <p className="fleet-inline-warning">Measurements below are last known, not current.</p>}
+      <AircraftSoftwareStatus hwId={item.id} online={item.raw.data_settings_feed_current === true
+        && item.raw.data_settings_heartbeat?.online === true} />
+      <DataSettingsPanel key={item.id} hwId={item.id} status={item.dataSettings || classifyDataSettings(null, false)} />
       {!!detailedIssues.length && <section aria-label="Aircraft alerts"><h3 className="fleet-inspector__alert-title">Aircraft alerts <small>{detailedIssues.length}</small></h3>
         <ul className="fleet-inspector__issues">{detailedIssues.map((issue) => <li className={`tone-${issue.tone}`} key={issue.key}><FaExclamationTriangle aria-hidden="true" />{issue.label}</li>)}</ul></section>}
       {!presentation.flightCondition && <section className="fleet-inspector__px4" aria-label="PX4 arming report">

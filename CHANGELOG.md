@@ -7,6 +7,21 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ---
 
+## [6.4] - 2026-12-27
+
+### Added
+
+- Show separate **Up to date** software and **Synced** Data & settings status in Overview, Fleet Ops and aircraft details.
+- Join current station assignment evidence with accepted receiver readback and offer idempotent **Resync data** without flight commands or aircraft restarts.
+- Make Smart Swarm Save to project and Apply to station outcomes explicit, with compact role actions and station/aircraft confirmation states.
+- Verify the served React dashboard at GCS startup and show dashboard verification separately from backend source approval.
+
+### Fixed
+
+- Prevent offline cached software and aircraft-reported stale desired/running values from appearing as current station data.
+
+---
+
 ## [6.3] - 2026-12-26
 
 ### Fixed

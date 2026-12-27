@@ -773,8 +773,28 @@ class NativeConfigurationStatus(BaseModel):
     running: NativeConfigurationEvidence | None = None
     desired: NativeConfigurationEvidence | None = None
     selected: NativeConfigurationEvidence | None = None
+    generation: str | None = Field(default=None, max_length=80)
+    verified_consumers: list[Literal["fleet", "swarm", "api-origin"]] = Field(default_factory=list, max_length=3)
+    settings_override_keys: list[str] = Field(default_factory=list, max_length=200)
+    settings_verified: bool = False
+    formation_observed: bool = False
+    active_formation: dict[str, Any] | None = None
     # Assigned by the station after validating the authenticated heartbeat.
     machine_token_id: str | None = Field(default=None, max_length=128)
+
+
+class DataSettingsSummary(BaseModel):
+    state: Literal["current", "pending", "review", "last_seen", "unknown"]
+    label: Literal["Synced", "Pending", "Review", "Last seen", "Unknown"]
+    stage: Literal["checking", "receiving", "activating", "waiting", "synced", "review", "unknown"]
+    reason: str
+    detail: str
+    can_resync: bool = False
+    expected: NativeConfigurationEvidence | None = None
+    received: bool = False
+    running: bool = False
+    verified_consumers: list[str] = Field(default_factory=list)
+    settings_override_keys: list[str] = Field(default_factory=list)
 
 
 class HeartbeatData(BaseModel):
@@ -790,6 +810,7 @@ class HeartbeatData(BaseModel):
     presence_state: str = Field("unknown", description="Operator presence state: live, recently_lost, stale, offline, never_seen, blocked, or unknown")
     presence: Dict[str, Any] = Field(default_factory=dict, description="Canonical GCS presence snapshot with freshness thresholds and source evidence")
     native_lifecycle: NativeConfigurationStatus | None = Field(None, description="Accepted receiver configuration evidence")
+    data_settings: DataSettingsSummary | None = Field(None, description="Current station assignment compared with accepted receiver evidence")
 
 
 class HeartbeatResponse(BaseModel):
@@ -2315,6 +2336,18 @@ class GCSRunningSoftware(BaseModel):
     source_ref: Optional[str] = None
 
 
+class GCSRunningDashboard(BaseModel):
+    """Served dashboard observation bound to one backend startup."""
+
+    model_config = ConfigDict(frozen=True)
+    launch_id: UUID
+    commit: Optional[str] = None
+    state: Literal["verified", "unconfirmed", "unmanaged"]
+    checked_at: int = Field(ge=0)
+    index_sha256: Optional[str] = Field(None, pattern=r"^[a-f0-9]{64}$")
+    runtime_config_sha256: Optional[str] = Field(None, pattern=r"^[a-f0-9]{64}$")
+
+
 class GCSInstallerSource(BaseModel):
     """Tracked source selected by the installer for the next worker."""
 
@@ -2337,6 +2370,7 @@ class RuntimeStatusResponse(BaseModel):
 
     version: str = Field(..., description="Running MDS version")
     running_software: Optional[GCSRunningSoftware] = None
+    running_dashboard: Optional[GCSRunningDashboard] = None
     software_update: Optional[GCSUpdateReceipt] = None
     timestamp: int = Field(..., description="Server timestamp (Unix ms)")
     uptime_seconds: float = Field(..., ge=0, description="GCS process uptime in seconds")

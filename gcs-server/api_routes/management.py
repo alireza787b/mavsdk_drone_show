@@ -18,6 +18,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from api_routes.enrollment_project import project_actor
+from auth_runtime import require_admin_request
 from api_routes.receiver_settings_preset import FleetNodeReviewRequest, checked_receiver_config
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -1017,6 +1018,7 @@ def _build_runtime_status_response(deps: Any) -> RuntimeStatusResponse:
     return RuntimeStatusResponse(
         version=str(getattr(deps, "MDS_VERSION", "unknown")),
         running_software=getattr(deps, "running_gcs_software", None),
+        running_dashboard=getattr(getattr(deps, "dashboard_verification", None), "observation", None),
         software_update=software_update,
         timestamp=int(time.time() * 1000),
         uptime_seconds=max(0.0, time.monotonic() - _PROCESS_START_MONOTONIC),
@@ -1099,6 +1101,15 @@ def create_management_router(deps: Any) -> APIRouter:
             return _build_runtime_status_response(deps)
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    @router.post("/api/v1/system/dashboard-verification", tags=["GCS Management"])
+    async def verify_dashboard(request: Request, response: Response):
+        require_admin_request(request, detail="Admin role required for dashboard verification.")
+        response.headers["Cache-Control"] = "no-store"
+        owner = getattr(deps, "dashboard_verification", None)
+        if owner is None:
+            raise HTTPException(503, "Dashboard verification is unavailable.")
+        return {"scheduled": owner.request()}
 
     @router.get("/api/v1/system/env/registry", response_model=EnvRegistryResponse, tags=["GCS Management"])
     async def get_env_registry():

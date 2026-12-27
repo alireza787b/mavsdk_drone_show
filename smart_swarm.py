@@ -294,6 +294,12 @@ def publish_runtime_assignment(entry=None, *, force_follow=None, active=True):
         payload.update(phase=RUNTIME_PHASE, detail=RUNTIME_DETAIL)
         payload.update(runtime_id=getattr(RUNTIME_SESSION, 'runtime_id', None),
                        configuration_revision=topology_revision(list(SWARM_CONFIG.values())))
+        payload['applied_revision'] = effective_revision(
+            list(SWARM_CONFIG.values()), HW_ID, is_leader=IS_LEADER,
+            follow=0 if IS_LEADER else LEADER_HW_ID, offsets=OFFSETS, frame=FRAME,
+            controller_running=not _follower_task_missing('control_task'),
+            takeover=bool(LEADER_FAILOVER_IN_PROGRESS or (CONTROL_AUTHORITY and CONTROL_AUTHORITY.takeover_reason)),
+        )
         if LINK_EVIDENCE is not None and active and LEADER_HW_ID and not IS_LEADER:
             payload["link_observation"] = LINK_EVIDENCE.summary(_link_fields)
         write_runtime_swarm_assignment(payload)

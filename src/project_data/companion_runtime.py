@@ -14,6 +14,7 @@ from src.drone_config import DroneConfig
 from src.heartbeat_sender import HeartbeatSender
 from .companion_announce import ManagedSITLAnnounce
 from .companion_pull import CompanionConfigurationPull
+from .companion_settings import baseline_evidence
 from .companion_software_sync import SoftwareCandidate, SoftwareConvergence, systemd_update_available
 
 _UNOBSERVED = object()
@@ -197,7 +198,7 @@ class CompanionRuntime:
                 snapshot = {'state': 'active', 'generation': self._inputs[2], 'scope': delivery["scope"],
                             'delivery_state': delivery["state"], 'running': {**running, "scope": delivery["scope"]},
                             'desired': delivery["desired"], 'selected': {**selected, "scope": delivery["scope"]},
-                            'verified_consumers': consumers}
+                            'verified_consumers': consumers, **baseline_evidence(context.node_settings)}
                 if self._startup_failure is not None:
                     snapshot["failed_start"] = dict(self._startup_failure)
                 self.heartbeat.install_configuration(config, lifecycle=snapshot)

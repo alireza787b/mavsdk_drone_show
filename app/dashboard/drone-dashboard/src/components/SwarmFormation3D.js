@@ -159,7 +159,7 @@ class SceneBoundary extends React.Component {
 }
 
 /** Lazy-load this component from Design; it has no network or aircraft side effects. */
-export default function SwarmFormation3D({ assignments, configData = [], selectedId, onSelect, onAssignmentChange, previewHeadings = EMPTY, onEditBegin, onEditEnd, clusterId, viewFrame = 'ned', viewHeading = 0, aircraftLabels = EMPTY, compact = false, linkedViews = false, viewportCommand = null, onViewportCommand }) {
+export default function SwarmFormation3D({ assignments, configData = [], selectedId, onSelect, onAssignmentChange, previewHeadings = EMPTY, onEditBegin, onEditEnd, clusterId, viewFrame = 'ned', viewHeading = 0, aircraftLabels = EMPTY, compact = false, sharedViewportControls = false, linkedViews = false, viewportCommand = null, onViewportCommand }) {
   const [fitRequest, setFitRequest] = useState(0);
   const [plane, setPlane] = useState(DEFAULT_MOVEMENT_PLANE);
   const [editing, setEditing] = useState(false);
@@ -191,10 +191,10 @@ export default function SwarmFormation3D({ assignments, configData = [], selecte
   const axes = formationViewLabels(viewFrame);
   return <section className={`swarm-formation-3d ${compact ? 'is-compact' : ''}`} aria-label="3D formation editor">
     <div className="swarm-formation-tools" role="toolbar" aria-label="3D view controls">
-      <button type="button" disabled={editing} onClick={() => linkedViews ? onViewportCommand?.('fit') : setFitRequest((value) => value + 1)}>Fit</button>
+      {!sharedViewportControls && <><button type="button" disabled={editing} onClick={() => linkedViews ? onViewportCommand?.('fit') : setFitRequest((value) => value + 1)}>Fit</button>
       <button type="button" disabled={editing} aria-label="Zoom 3D view in" onClick={() => linkedViews ? onViewportCommand?.('zoom-in') : zoom(0.8)}>+</button>
       <button type="button" disabled={editing} aria-label="Zoom 3D view out" onClick={() => linkedViews ? onViewportCommand?.('zoom-out') : zoom(1.25)}>−</button>
-      <button type="button" disabled={editing || !selectedId} onClick={() => linkedViews ? onViewportCommand?.('focus') : setFocusRequest((value) => value + 1)}>Focus</button>
+      <button type="button" disabled={editing || !selectedId} onClick={() => linkedViews ? onViewportCommand?.('focus') : setFocusRequest((value) => value + 1)}>Focus</button></>}
       <label className="swarm-formation-3d__plane">Move <select aria-label="3D movement plane" value={plane} disabled={editing} onChange={(event) => setPlane(event.target.value)}>
         <option value="all">All directions</option><option value="horizontal">{axes.axis1} / {axes.axis2}</option><option value="east-up">{axes.axis2} / Up</option><option value="north-up">{axes.axis1} / Up</option>
       </select></label>

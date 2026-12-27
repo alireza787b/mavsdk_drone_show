@@ -14,8 +14,9 @@ import { toast } from 'react-toastify';
 import SwarmRuntimeControls from '../components/SwarmRuntimeControls';
 import SwarmDesignWorkspace from '../components/SwarmDesignWorkspace';
 import SwarmCaptureDialog from '../components/SwarmCaptureDialog';
+import SwarmJoinFormationDialog from '../components/SwarmJoinFormationDialog';
 import { createSwarmCaptureRequest } from '../utilities/swarmCaptureDraft';
-import { preservePositionPatch } from '../utilities/swarmFormationGeometry';
+import { makeFormationLeader, preservePositionPatch } from '../utilities/swarmFormationGeometry';
 import { useAuth } from '../contexts/AuthContext';
 import { readSwarmCommandScope, swarmCommandScopeContext } from '../features/fleet-overview/useSwarmCommandScope';
 import { getBackendURL } from '../config/apiConfig';
@@ -83,6 +84,7 @@ function SwarmDesign() {
   const previewHeadings = draftHistory.metadata.previewHeadings || EMPTY_PREVIEW_HEADINGS;
   const draftCapture = draftHistory.metadata.capture;
   const [captureRequest, setCaptureRequest] = useState(null);
+  const [joinRequest, setJoinRequest] = useState(null);
 
   const [configData, setConfigData] = useState(EMPTY_FLEET);
   const [serverSwarmData, setServerSwarmData] = useState([]);
@@ -314,12 +316,7 @@ function SwarmDesign() {
       if ('follow' in patch || 'frame' in patch) actualPatch = preservePositionPatch(current, String(hwId), patch, previewHeadings);
     } catch (error) {
       if (error.message.startsWith('Independent clusters')) {
-        setConfirmDialog({ title: 'Join this formation?', confirmLabel: 'Join formation',
-          message: <p>These leaders have no shared position reference. Keep this aircraft’s existing spacing relative to the new leader, then adjust it in the canvas.</p>,
-          onConfirm: () => {
-            setConfirmDialog(null);
-            draftHistory.edit(hwId, patch);
-          } });
+        setJoinRequest({ hwId: String(hwId), patch, assignments: current });
         return;
       }
       toast.warning(error.message);
@@ -330,6 +327,15 @@ function SwarmDesign() {
 
 
   const handleSelectDrone = (droneId) => setSelectedDroneId(String(droneId));
+
+  const handleMakeLeader = (droneId) => {
+    try {
+      draftHistory.replace(makeFormationLeader(workingRef.current, droneId, previewHeadings));
+      setSaveReport(null);
+    } catch (error) {
+      toast.warning(error.message);
+    }
+  };
 
 
   const handleImport = (event) => {
@@ -483,7 +489,7 @@ function SwarmDesign() {
       setServerSwarmRevision(data.config.revision);
       setBaselineAssignments(next);
       setWorkingAssignments(next, { previewHeadings });
-      toast.success('Formation applied on this station.');
+      toast.success('Applied to station. Aircraft confirmation pending.');
     } catch (error) {
       const detail = error.response?.data?.detail;
       if (detail?.code === 'unavailable_confirmation_required') {
@@ -561,7 +567,7 @@ function SwarmDesign() {
 
   const unsaved = projectCompatible ? projectHasChanges : canUpdateSwarm;
   let pageStatusLabel = projectCompatible ? 'Saved' : 'Station plan';
-  let pageStatusTone = projectCompatible ? 'success' : 'neutral';
+  let pageStatusTone = 'neutral';
   if (unsaved) {
     pageStatusLabel = 'Unsaved';
     pageStatusTone = 'warning';
@@ -596,7 +602,7 @@ function SwarmDesign() {
         <span>{viewModel.summary.totalDrones} aircraft</span>
         <span>{viewModel.summary.clusterCount} cluster{viewModel.summary.clusterCount === 1 ? '' : 's'}</span>
         {projectHasChanges && <span>Project save pending</span>}
-        {stationCompatible && serverSwarmRevision && <span>{canUpdateSwarm ? 'Station update pending' : 'Station up to date'}</span>}
+        {stationCompatible && serverSwarmRevision && <span>{canUpdateSwarm ? 'Station unchanged' : 'Applied to station'}</span>}
         {draftCapture && <span className="swarm-capture-stamp" role="status" data-help="Frozen aircraft spacing in this browser draft. No aircraft commands sent.">
           Draft capture · {Number.isFinite(new Date(draftCapture.capturedAtMs).getTime())
             ? <time dateTime={new Date(draftCapture.capturedAtMs).toISOString()}>{new Date(draftCapture.capturedAtMs).toLocaleString()}</time>
@@ -606,17 +612,17 @@ function SwarmDesign() {
       <PageActionBar
         className="swarm-design-actions"
         primary={[
-          <ActionIconButton key="save-project" icon={<FaSave />} label="Save to project"
-            onClick={requestProjectSave} tone="info" aria-busy={saveOperation === 'save'}
-            disabled={saving || hasBlockingIssues || hasIncompleteInputs || !projectHasChanges}
-            data-help="Store this formation in the station project.">
-            {saveOperation === 'save' ? 'Saving…' : 'Save to project'}
-          </ActionIconButton>,
           <ActionIconButton key="apply" icon={<FaCheck />} label="Apply to station"
-            onClick={confirmApply} tone="neutral" aria-busy={saveOperation === 'apply'}
+            onClick={confirmApply} tone="info" aria-busy={saveOperation === 'apply'}
             disabled={saving || hasBlockingIssues || hasIncompleteInputs || !canUpdateSwarm || !serverSwarmRevision}
             data-help="Apply the formation on this station. Running aircraft may observe the change.">
             {saveOperation === 'apply' ? 'Applying…' : 'Apply to station'}
+          </ActionIconButton>,
+          <ActionIconButton key="save-project" icon={<FaSave />} label="Save to project"
+            onClick={requestProjectSave} tone="neutral" aria-busy={saveOperation === 'save'}
+            disabled={saving || hasBlockingIssues || hasIncompleteInputs || !projectHasChanges}
+            data-help="Save this editable draft for reuse. The station formation stays unchanged.">
+            {saveOperation === 'save' ? 'Saving…' : 'Save to project'}
           </ActionIconButton>,
         ]}
         secondary={[
@@ -682,11 +688,14 @@ function SwarmDesign() {
           onClick={() => setRecoverableDraft(null)}>Discard draft</ActionIconButton>
         </div>
       </details>}
-      {stationCompatible && applicationStatus && <div className="swarm-apply-status" aria-label="Aircraft formation acknowledgement" role="status">
+      {stationCompatible && applicationStatus?.revision === serverSwarmRevision && Boolean(applicationStatus.nodes?.length) && <details className="swarm-apply-status" aria-label="Aircraft formation acknowledgement">
+        <summary>{applicationStatus.nodes.every(node => node.status === 'applied') ? 'Aircraft confirmed' : 'Aircraft pending'}</summary>
+        <div role="status">
         {applicationStatus.nodes?.map((node) => <span key={node.hw_id} className={`is-${node.status}`}>
           {viewModel.dronesById[node.hw_id]?.callsign || viewModel.dronesById[node.hw_id]?.title || `Aircraft ${node.hw_id}`} · {({ applied: 'Applied', pending: 'Pending', not_reachable: 'Unreachable', inactive: 'Next start' })[node.status] || 'Unknown'}
         </span>)}
-      </div>}
+        </div>
+      </details>}
 
       <section className="swarm-status-strip">
         {stationCompatible && hasPendingSync && (
@@ -723,6 +732,7 @@ function SwarmDesign() {
       <SwarmDesignWorkspace assignments={workingAssignments} configData={editorFleet}
         selectedId={selectedDroneId} onSelect={handleSelectDrone}
         onChange={handleAssignmentChange} onEditBegin={beginEdit} onEditEnd={endEdit}
+        onMakeLeader={handleMakeLeader}
         onUndo={undoEdit} onRedo={redoEdit} canUndo={draftHistory.canUndo} canRedo={draftHistory.canRedo}
         onReset={handleRevert} canReset={hasStagedChanges}
         onCapture={openCapture} captureDisabled={auth.loading || !stationCompatible || hasBlockingIssues || hasIncompleteInputs || !serverSwarmRevision}
@@ -733,6 +743,9 @@ function SwarmDesign() {
       </section>
       {captureRequest && <SwarmCaptureDialog request={captureRequest} configData={configData}
         onUse={handleUseCapture} onClose={() => { captureSequence.current += 1; setCaptureRequest(null); }} />}
+      {joinRequest && <SwarmJoinFormationDialog request={joinRequest} configData={editorFleet}
+        previewHeadings={previewHeadings} onClose={() => setJoinRequest(null)}
+        onUse={(patch) => { draftHistory.edit(joinRequest.hwId, patch); setSelectedDroneId(joinRequest.hwId); setJoinRequest(null); }} />}
       <ConfirmDialog
         open={Boolean(confirmDialog)}
         title={confirmDialog?.title || 'Confirm Smart Swarm action'}
