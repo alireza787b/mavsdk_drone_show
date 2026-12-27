@@ -2477,7 +2477,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "9de031125da0d2d5b12d391d4323bc50cd503282ac7dd825769d1eedbbceee24",
+      "content_hash": "3cf9293a824e1049be33970fda58d390f414ba8369a5a91b04291dace761cb95",
       "heading": "Land in formation",
       "id": "mds.smart_swarm_operator_workflow:015-01-land-in-formation",
       "links": [],
@@ -2492,7 +2492,7 @@
         "formation",
         "capture"
       ],
-      "text": "### Land in formation\n\nUse independent aircraft only. PX4 controls each descent separately after\nLand. Vertical spacing and simultaneous touchdown are not guaranteed.\n\n1. On **Smart Swarm → Operate**, check **To**. Include the flying leader and\n every follower still tracking it. Leave grounded aircraft out. An omitted\n follower may keep following without receiving Land.\n2. Choose **Swarm Return**. Check **Leader home → Land in formation** and any\n **Review advisories**. Clear the whole formation’s path and landing area.\n The leader flies horizontally to its recorded launch point, keeping its\n current altitude and heading. Followers keep tracking their offsets.\n3. Choose **Start Swarm Return** and watch **Going home → Landing → Landed**.\n When the leader settles over launch, MDS requests PX4 Land for **To**.\n Each aircraft descends at its current position, even if a follower is\n still catching up. There is no transfer to individual launch pads.\n\nOpen **Aircraft details** for landing and disarm confirmation. A failed step can\ntrigger one native **PX4 Return** attempt for aircraft still under verified MDS\ncontrol. Pilot takeover and newer commands take priority. **Cancel remaining**\nstops future steps without triggering fallback. Issued commands continue.\nAfter a lost response use **Check return receipt**.",
+      "text": "### Land in formation\n\nUse independent aircraft only. PX4 controls each descent separately after\nLand. Vertical spacing and simultaneous touchdown are not guaranteed.\n\n1. On **Smart Swarm → Operate**, check **To**. Include the flying leader and\n every follower still tracking it. Leave grounded aircraft out. An omitted\n follower may keep following without receiving Land.\n2. Choose **Swarm Return**. Check **Leader home → Land in formation** and any\n **Review advisories**. Clear the whole formation’s path and landing area.\n The leader flies horizontally to its recorded launch point, keeping its\n current altitude and heading. Followers keep tracking their offsets.\n3. Choose **Start Swarm Return** and watch **Going home → Landing → Landed**.\n When the leader settles over launch, MDS requests PX4 Land for **To**.\n Each aircraft descends at its current position, even if a follower is\n still catching up. There is no transfer to individual launch pads.\n\nThe leader move uses the reviewed Return arrival radius, with at least 60 seconds\nin addition to estimated travel time. The ordinary Precision Move accuracy,\npilot takeover checks and overall Return limits remain in effect.\n\nOpen **Aircraft details** for landing and disarm confirmation. A failed step can\ntrigger one native **PX4 Return** attempt for aircraft still under verified MDS\ncontrol. Pilot takeover and newer commands take priority. **Cancel remaining**\nstops future steps without triggering fallback. Issued commands continue.\nAfter a lost response use **Check return receipt**.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -20149,7 +20149,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "chunk_count": 20,
-      "content_hash": "ee61c3fb346694c2b542c914f6691e045ce711f59c34615eaacf0686c2b2f926",
+      "content_hash": "85849e4330c8f956ed7505b127928f546c24a1e95c2d7ba16ef1b83c903f4e34",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
