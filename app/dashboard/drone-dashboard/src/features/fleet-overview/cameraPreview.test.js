@@ -8,12 +8,12 @@ const identity = {
   source_epoch: '1c6f7a94-8414-46da-a21c-de96ede9023a',
 };
 const picture = Uint8Array.from([255, 216, 255, 217]).buffer;
-let socket, context, bitmap, report, stop, now, canvas;
+let socket, context, bitmap, report, reportSource, stop, now, canvas;
 const original = { crypto: window.crypto, bitmap: window.createImageBitmap, socket: window.WebSocket };
 const message = data => socket.onmessage({ data: typeof data === 'object' && data !== null
   && !(data instanceof ArrayBuffer) ? JSON.stringify(data) : data });
 const sent = () => socket.send.mock.calls.map(([json]) => JSON.parse(json));
-const bind = () => message({ type: 'camera-bound', ...identity });
+const bind = (source = {}) => message({ type: 'camera-bound', ...identity, ...source });
 const metadata = (id = 1) => ({ type: 'frame', frame_id: id, size: picture.byteLength,
   delivery_token: sent().at(-1).delivery_token, provenance: { ...identity, capture_id: 'capture-' + id,
     capture_age_ms: 30, encoded_width: 640, encoded_height: 360 } });
@@ -32,7 +32,8 @@ beforeEach(() => {
   context = { drawImage: jest.fn(), clearRect: jest.fn() };
   canvas = { getContext: () => context, width: 0, height: 0 };
   report = jest.fn();
-  stop = startCameraPreview('7', canvas, report);
+  reportSource = jest.fn();
+  stop = startCameraPreview('7', canvas, report, reportSource);
 });
 afterEach(() => {
   stop?.();
@@ -57,6 +58,19 @@ test('no verified frame times out and releases the socket', () => {
   expect(socket.close).toHaveBeenCalledTimes(1);
   expect(report).toHaveBeenLastCalledWith('unavailable');
 });
+
+test.each([[{ source_kind: 'recording' }, 'recording'], [{}, null], [{ source_kind: 'other' }, null]])(
+  'labels a drawn JPEG only from the reviewed binding %j', async (source, expected) => {
+    bind(source);
+    expect(reportSource.mock.calls).toEqual([[null]]);
+    message({ ...metadata(), source_kind: 'recording' });
+    await message(picture);
+    expect(reportSource).toHaveBeenLastCalledWith(expected);
+    expect(report).toHaveBeenLastCalledWith('drawn');
+    jest.advanceTimersByTime(1000);
+    expect(reportSource).toHaveBeenLastCalledWith(null);
+  },
+);
 
 test('logout or aircraft switch invalidates an unfinished decode and releases its bitmap', async () => {
   bind();

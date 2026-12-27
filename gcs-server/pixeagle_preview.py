@@ -85,8 +85,8 @@ async def _receive_browser(socket, upstream, parse):
             await upstream.send(json.dumps(data))
 
 
-async def _send_frames(socket, upstream, frames):
-    await socket.send_json({"type": "camera-bound", **frames.identity})
+async def _send_frames(socket, upstream, frames, binding):
+    await socket.send_json(binding)
     while True:
         async with asyncio.timeout(4):
             message = await upstream.recv()
@@ -108,7 +108,7 @@ async def _browser_text(socket):
 async def _relay(socket, upstream, config, check_access):
     frames = JPEGFrames(config)
     await _run_relay(check_access, _receive_browser(socket, upstream, frames.browser_message),
-                     _send_frames(socket, upstream, frames))
+                     _send_frames(socket, upstream, frames, config.browser_binding()))
 
 
 async def _send_signaling(socket, upstream, signaling):
@@ -163,7 +163,7 @@ def create_pixeagle_preview_router(deps):
             )
             if rtc:
                 await _check_current(deps, socket, hw_id, authorization)
-                await socket.send_json({"type": "camera-bound", **config.frame_identity(), "rtc_codecs": config.rtc_codecs})
+                await socket.send_json({**config.browser_binding(), "rtc_codecs": config.rtc_codecs})
                 if not config.rtc_codecs:
                     raise CameraRTCUnavailable("Direct delivery is unavailable on this camera")
             async with camera_preview_socket(authorization.endpoint, bearer=grant.secret,

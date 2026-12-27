@@ -24,6 +24,7 @@ New to the system? Read [How MDS fits together](docs/guides/concepts.md), then
 | --- | --- |
 | Try without hardware | [Run a simulation](docs/guides/sitl-comprehensive.md) |
 | Add an aircraft companion | [Install and enroll](docs/guides/mds-init-setup.md) |
+| Connect a PixEagle camera | [Pair and watch a camera](docs/guides/fleet-ops.md#connect-a-pixeagle-camera) |
 | Recover an existing station | [Restore a protected backup](docs/guides/station-recovery.md) |
 | Find operating and advanced guides | [Documentation](docs/README.md) |
 

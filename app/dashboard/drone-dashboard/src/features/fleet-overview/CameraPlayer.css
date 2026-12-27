@@ -26,14 +26,34 @@
 }
 .fleet-camera-player header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacing-sm);
-  padding-left: var(--spacing-sm);
+  gap: var(--spacing-xs);
+  padding-inline-start: var(--spacing-sm);
   font-size: var(--font-size-sm);
 }
+.fleet-camera-player header strong { white-space: nowrap; }
 .fleet-camera-player [role="status"] { margin-right: auto; color: var(--color-text-secondary); }
 .fleet-camera-player a { display: grid; place-items: center; min-width: 44px; min-height: 44px; color: var(--color-primary); }
 .fleet-overview .fleet-camera-player button { min-width: 44px; padding: var(--spacing-xs); border: 0; }
+.fleet-camera-player .fleet-camera-position { display: none; }
+.fleet-camera-recording {
+  position: absolute;
+  left: var(--spacing-sm);
+  bottom: var(--spacing-sm);
+  padding: .15rem .4rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  pointer-events: none;
+}
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .fleet-camera-player { transform: translate(var(--camera-offset-x), var(--camera-offset-y)); }
+  .fleet-camera-player .fleet-camera-position { display: grid; place-items: center; }
+  .fleet-camera-player .fleet-camera-grip { cursor: grab; touch-action: none; }
+  .fleet-camera-player .fleet-camera-grip:active { cursor: grabbing; }
+}
 .fleet-camera-player canvas {
   display: block;
   width: 100%;

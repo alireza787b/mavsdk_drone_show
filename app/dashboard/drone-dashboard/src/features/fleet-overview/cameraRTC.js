@@ -61,6 +61,7 @@ export function startCameraRTC(url, canvas, context, report, startJPEG) {
         || (frames?.live() && !frames.freshCapture())) return fail();
     switching = true;
     stopMedia();
+    report('waiting');
     arm(fail, 5000);
     send('rtc-fallback', {});
   }
@@ -81,7 +82,7 @@ export function startCameraRTC(url, canvas, context, report, startJPEG) {
     if (!codec) return requestJPEG();
     frames = cameraRTCFrames(source, video, canvas, context, state => {
       if (state === 'drawn') arm(requestJPEG, 2300);
-      report(state);
+      report(state, source);
     }, fail);
     pc = new window.RTCPeerConnection({ iceServers: [] });
     const tx = pc.addTransceiver('video', { direction: 'recvonly' });

@@ -11,7 +11,18 @@ function validFrame(data, source, challenge, sequence, capture) {
     && validCapture(p, source, capture);
 }
 
-export function startCameraPreview(hwId, canvas, report) {
+export function startCameraPreview(hwId, canvas, report, reportSource) {
+  let sourceKind = null;
+  reportSource?.(sourceKind);
+  const setSource = kind => {
+    if (sourceKind === kind) return;
+    sourceKind = kind;
+    reportSource?.(kind);
+  };
+  const reportPreview = (state, source) => {
+    setSource(state === 'drawn' && source?.source_kind === 'recording' ? 'recording' : null);
+    report(state);
+  };
   const url = buildGcsWebSocketUrl('/ws/camera/' + hwId);
   const context = canvas.getContext('2d');
   if (window.location.protocol !== 'https:' || !/^[1-9]\d*$/.test(hwId)
@@ -22,11 +33,12 @@ export function startCameraPreview(hwId, canvas, report) {
   }
   let stopJPEG;
   const startJPEG = source => {
-    if (!window.createImageBitmap) return report('unavailable');
-    stopJPEG = startCameraJPEG(url, canvas, context, report, source);
+    setSource(null);
+    if (!window.createImageBitmap) return reportPreview('unavailable');
+    stopJPEG = startCameraJPEG(url, canvas, context, reportPreview, source);
   };
-  const stopRTC = startCameraRTC(url + '/rtc', canvas, context, report, startJPEG);
-  return () => { stopRTC?.(); stopJPEG?.(); };
+  const stopRTC = startCameraRTC(url + '/rtc', canvas, context, reportPreview, startJPEG);
+  return () => { stopRTC?.(); stopJPEG?.(); setSource(null); };
 }
 
 // A token covers exactly one metadata/JPEG pair, including its decode and draw.
@@ -77,7 +89,7 @@ function startCameraJPEG(url, canvas, context, report, expected) {
       clearTimeout(expires);
       expires = setTimeout(() => { clear(); report('waiting'); }, remaining);
       armTimeout();
-      report('drawn');
+      report('drawn', source);
       return 'drawn';
     } catch {
       return 'decode_failed';

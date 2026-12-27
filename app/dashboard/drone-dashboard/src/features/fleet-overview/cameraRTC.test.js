@@ -13,17 +13,17 @@ const vp8 = { mimeType: 'video/VP8' };
 const h264 = { mimeType: 'video/H264', sdpFmtpLine: 'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f' };
 const original = { crypto: window.crypto, socket: window.WebSocket, bitmap: window.createImageBitmap,
   peer: window.RTCPeerConnection, receiver: window.RTCRtpReceiver, stream: window.MediaStream };
-let stop, report, socket, sockets, track, tx, pc, video, canvas, image, now, frame;
+let stop, report, reportSource, socket, sockets, track, tx, pc, video, canvas, image, now, frame;
 const receive = data => socket.onmessage({ data: JSON.stringify(data) });
 const sent = () => socket.send.mock.calls.map(([json]) => JSON.parse(json));
-const bind = (rtc_codecs = ['vp8']) => receive({ type: 'camera-bound', ...identity, rtc_codecs });
+const bind = (rtc_codecs = ['vp8'], source = {}) => receive({ type: 'camera-bound', ...identity, rtc_codecs, ...source });
 const meta = (id = 1) => ({ type: 'frame-context', payload: { provider_epoch: 'a'.repeat(32), ssrc: 44,
   rtp_timestamp: 199 + id, context: { ...identity, frame_id: String(id), capture_id: String(id),
     capture_state: 'fresh', capture_age_ms: 20, encoded_width: 640, encoded_height: 360,
     age_bound_token: sent().find(item => item.type === 'frame-challenge').payload.token } } });
 const decode = (rtpTimestamp = 200) => frame(now, { rtpTimestamp, width: 640, height: 360 });
-async function connect() {
-  await bind();
+async function connect(source) {
+  await bind(['vp8'], source);
   await receive(answer);
   pc.ontrack({ track, receiver: tx.receiver, transceiver: tx });
   await track.onunmute?.();
@@ -60,7 +60,8 @@ beforeEach(() => {
   jest.spyOn(document, 'createElement').mockImplementation(tag => tag === 'video' ? video
     : { getContext: () => ({ drawImage: jest.fn() }) });
   report = jest.fn();
-  stop = startCameraPreview('7', canvas, report);
+  reportSource = jest.fn();
+  stop = startCameraPreview('7', canvas, report, reportSource);
   socket = sockets[0];
 });
 afterEach(() => {
@@ -267,6 +268,35 @@ async function interruptVideo({ fresh = true } = {}) {
 }
 
 const switchApproved = { code: 1013, reason: 'Switch to adaptive JPEG' };
+
+test('labels verified RTC frames and requires the new JPEG binding to show the label after a switch', async () => {
+  await connect({ source_kind: 'recording' });
+  expect(reportSource.mock.calls).toEqual([[null]]);
+  await receive(meta());
+  decode();
+  expect(reportSource).toHaveBeenLastCalledWith('recording');
+  now += 2100;
+  jest.advanceTimersByTime(2100);
+  expect(reportSource).toHaveBeenLastCalledWith(null);
+  const next = meta(2);
+  next.payload.context.age_bound_token = sent().at(-1).payload.token;
+  await receive(next);
+  now += 200;
+  jest.advanceTimersByTime(200);
+  socket.onclose(switchApproved);
+  socket = sockets[1];
+  await receive({ type: 'camera-bound', ...identity, source_kind: 'recording' });
+  expect(reportSource).toHaveBeenLastCalledWith(null);
+  window.createImageBitmap.mockResolvedValue({ width: 640, height: 360, close: jest.fn() });
+  const picture = Uint8Array.from([255, 216, 255, 217]).buffer;
+  await receive({ type: 'frame', frame_id: 1, size: picture.byteLength,
+    delivery_token: sent().at(-1).delivery_token, provenance: { ...identity, capture_id: 'jpeg-1',
+      capture_age_ms: 20, encoded_width: 640, encoded_height: 360 } });
+  await socket.onmessage({ data: picture });
+  expect(reportSource.mock.calls).toEqual([[null], ['recording'], [null], ['recording']]);
+  stop();
+  expect(reportSource).toHaveBeenLastCalledWith(null);
+});
 
 test('lost video with advancing trusted metadata can switch once after explicit station confirmation', async () => {
   await interruptVideo();

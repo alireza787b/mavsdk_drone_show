@@ -127,6 +127,8 @@ async def _read_json(endpoint, path, *, bearer, ssl_context, rtc=False):
                 }
                 if rtc:
                     headers["X-PixEagle-Preview-RTC"] = "1"
+                if path == _CLIENT_CONFIG_PATH:
+                    headers["X-PixEagle-Preview-Source"] = "1"
                 async with client.stream(
                     "GET", client_url, headers=headers, extensions={"sni_hostname": endpoint.host},
                 ) as response:

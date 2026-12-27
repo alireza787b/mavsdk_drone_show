@@ -46,6 +46,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 - Keep companion enrollment available while routing and service activation
   await PixEagle camera-only setup. Show the pending setup in Enrollment.
+- Pair PixEagle from Fleet Ops, watch an adaptive camera preview in Overview,
+  and open a read-only PixEagle tab with the existing MDS sign-in.
 
 ## [6.2] - 2026-12-26
 

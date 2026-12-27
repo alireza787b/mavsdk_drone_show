@@ -98,7 +98,8 @@ async def test_context_is_required_from_the_approved_tls_peer(case, certificates
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("rtc", [False, True])
-async def test_only_direct_preview_requests_the_optional_rtc_config(certificates, approved_dns, rtc):
+@pytest.mark.parametrize("recording", [False, True])
+async def test_preview_opts_into_optional_metadata_and_supports_legacy_responses(certificates, approved_dns, rtc, recording):
     tls, client_tls = certificates
     instance = uuid4()
     payload = {
@@ -110,8 +111,14 @@ async def test_only_direct_preview_requests_the_optional_rtc_config(certificates
     async def serve_config(reader, writer):
         request = await reader.readuntil(b"\r\n\r\n")
         opt_in = b"\r\nx-pixeagle-preview-rtc: 1\r\n" in request.lower()
-        requests.append(opt_in)
-        body = json.dumps({**payload, "rtc_codecs": ["vp8"]} if opt_in else payload).encode()
+        source_opt_in = b"\r\nx-pixeagle-preview-source: 1\r\n" in request.lower()
+        requests.append((opt_in, source_opt_in))
+        response = dict(payload)
+        if opt_in:
+            response["rtc_codecs"] = ["vp8"]
+        if recording:
+            response["source_kind"] = "recording"
+        body = json.dumps(response).encode()
         writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
                      + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
         await writer.drain()
@@ -121,8 +128,10 @@ async def test_only_direct_preview_requests_the_optional_rtc_config(certificates
     async with await asyncio.start_server(serve_config, "127.0.0.1", 0, ssl=tls) as server:
         endpoint = CameraEndpoint("camera.test", server.sockets[0].getsockname()[1], ("127.0.0.1",))
         config = await read_camera_jpeg_config(endpoint, instance_id=instance, bearer="local-only", ssl_context=client_tls, rtc=rtc)
-    assert requests == [rtc]
+    assert requests == [(rtc, True)]
     assert config.rtc_codecs == (("vp8",) if rtc else ())
+    assert config.source_kind == ("recording" if recording else None)
+    assert "source_kind" not in config.frame_identity()
 
 
 @pytest.mark.asyncio

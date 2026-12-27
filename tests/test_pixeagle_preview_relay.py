@@ -45,6 +45,7 @@ class CameraSocket:
 def test_fallback_closes_rtc_then_rechecks_session_and_source(monkeypatch, authorized, same_source, code):
     config = CameraJPEGConfig(
         capability="camera.jpeg.v1", instance_id=uuid4(), runtime_id=uuid4(), rtc_codecs=["vp8"],
+        source_kind="recording",
         video={key: uuid4() for key in ("stream_id", "stream_epoch", "source_epoch")},
     )
     events = []
@@ -78,7 +79,8 @@ def test_fallback_closes_rtc_then_rechecks_session_and_source(monkeypatch, autho
     app.include_router(create_pixeagle_preview_router(None))
     client = TestClient(app)
     with client.websocket_connect("/ws/camera/1/rtc") as stream:
-        assert stream.receive_json()["rtc_codecs"] == ["vp8"]
+        assert stream.receive_json() == {"type": "camera-bound", **config.frame_identity(),
+                                         "rtc_codecs": ["vp8"], "source_kind": "recording"}
         stream.send_json({"type": "rtc-fallback", "payload": {}})
         with pytest.raises(WebSocketDisconnect) as closed:
             stream.receive_json()
@@ -88,7 +90,7 @@ def test_fallback_closes_rtc_then_rechecks_session_and_source(monkeypatch, autho
         assert events == ["rtc", "rtc-closed"]
     if code == 1013:
         with client.websocket_connect("/ws/camera/1") as stream:
-            assert stream.receive_json() == {"type": "camera-bound", **config.frame_identity()}
+            assert stream.receive_json() == {"type": "camera-bound", **config.frame_identity(), "source_kind": "recording"}
             assert events == ["rtc", "rtc-closed", "jpeg"]
             stream.send_json({"type": "stream_capabilities", "delivery_token": "invalid"})
             with pytest.raises(WebSocketDisconnect) as closed:

@@ -38,12 +38,19 @@ class CameraJPEGConfig(BaseModel):
     runtime_id: UUID4
     video: CameraVideoIdentity
     rtc_codecs: tuple[Literal["vp8", "h264"], ...] = Field(default=(), max_length=2)
+    source_kind: Literal["recording"] | None = None
 
     def frame_identity(self):
         return {
             "instance_id": str(self.instance_id), "runtime_id": str(self.runtime_id),
             **self.video.model_dump(mode="json"),
         }
+
+    def browser_binding(self):
+        binding = {"type": "camera-bound", **self.frame_identity()}
+        if self.source_kind is not None:
+            binding["source_kind"] = self.source_kind
+        return binding
 
 
 def _object(message):

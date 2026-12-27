@@ -137,6 +137,11 @@ aircraft ID and mode in the preview header. The preview uses your MDS sign-in
 and leaves **To** unchanged. Select **Close camera** or press **Escape** to
 return to the aircraft.
 
+On a desktop, drag the move handle or focus it and use the arrow keys.
+Choose **Dock camera preview** to put it back above the action rail. On
+smaller screens, it opens docked. A video file can show a **Recording** badge
+when the camera host sends its source type.
+
 ![Overview with a simulated H1 MP4 feed over WebRTC. The arrow beside Close camera opens PixEagle.](../assets/operator-overview/pixeagle-camera-preview.png)
 
 The preview uses direct adaptive WebRTC over UDP between the browser and
@@ -153,7 +158,8 @@ an administrator to
 Select **Open PixEagle** beside the close button to open the paired dashboard
 in a new tab. With station sign-in approved, the tab opens as a viewer using
 your MDS account. Use a PixEagle operator or administrator account to select a
-local target or manage models. If PixEagle already has another signed-in
+local target or a configured model. Managing the model catalog requires a
+PixEagle administrator. If PixEagle already has another signed-in
 account, open its dashboard to keep that session or sign out before trying
 again from MDS.
 
