@@ -100,7 +100,7 @@ class RunningMissionProcess:
     control_release_deadline_monotonic: Optional[float] = None
     control_release_error: Optional[str] = None
     control_release_unconfirmed: bool = False
-    planned_hold_command_id: Optional[str] = None
+    planned_release_command_id: Optional[str] = None
     teardown_forced: bool = False
 
 
@@ -531,7 +531,7 @@ class DroneSetup:
                 raise ValueError("control release arrived after stop deadline")
             record.control_release = result
             record.control_release_received_monotonic = received
-            if record.planned_hold_command_id:
+            if record.planned_release_command_id:
                 record.control_release_unconfirmed = not result.released
         except BlockingIOError:
             return
@@ -585,7 +585,7 @@ class DroneSetup:
                 grace_seconds = self._process_stop_grace_seconds(mode, record)
                 now = time.monotonic()
                 deadline = now + grace_seconds
-                if isinstance(record, RunningMissionProcess) and record.planned_hold_command_id:
+                if isinstance(record, RunningMissionProcess) and record.planned_release_command_id:
                     # An urgent override can shorten the planned wait, never renew it.
                     deadline = min(deadline, record.control_release_deadline_monotonic)
                     grace_seconds = max(0.0, deadline - now)
@@ -3007,24 +3007,25 @@ class DroneSetup:
         if not isinstance(step, dict) or len(self.running_processes) != 1:
             return False
         claim = self._claim_for_current_work()
-        if claim.mission_type != Mission.HOLD.value:
+        guard = step.get("guard") or {}
+        planned_hold = claim.mission_type == Mission.HOLD.value and guard.get("initial_hold") is True
+        planned_land = claim.mission_type == Mission.LAND.value and guard.get("formation_phase") == "land"
+        if not (planned_hold or planned_land):
             return False
-        guard = step["guard"]
         record = next(iter(self.running_processes.values()))
-        if (guard.get("initial_hold") is not True
-                or not claim.command_id or claim.command_id != step["command_id"]
+        if (not claim.command_id or claim.command_id != step.get("command_id")
                 or not self._claim_still_current(claim)
                 or not isinstance(record, RunningMissionProcess)
                 or record.mission_type != Mission.SMART_SWARM.value
-                or record.command_id != guard["expected_control_command_id"]
+                or not record.command_id or record.command_id != guard.get("expected_control_command_id")
                 or record.process.returncode is not None):
             return False
         # A timely release permits immediate helper cleanup. A closed pipe
         # without that proof leaves the failed handoff visible to the monitor.
         if self._control_release_confirmed(record) or record.control_release_read_fd is None:
             return False
-        if record.planned_hold_command_id:
-            return (record.planned_hold_command_id == claim.command_id
+        if record.planned_release_command_id:
+            return (record.planned_release_command_id == claim.command_id
                     and time.monotonic() < record.control_release_deadline_monotonic)
 
         # Only the exact supervised controller receives SIGINT. Ordinary
@@ -3033,7 +3034,7 @@ class DroneSetup:
             record.process.send_signal(signal.SIGINT)
         except OSError:
             return False
-        record.planned_hold_command_id = claim.command_id
+        record.planned_release_command_id = claim.command_id
         record.superseded = True
         # A monitor can retire the controller before the next scheduler tick.
         # Only a timely matching receipt may clear this pessimistic result.

@@ -1,4 +1,4 @@
-"""Supervisor and Smart Swarm share one bounded release for an initial Return Hold."""
+"""Supervisor and Smart Swarm share one bounded release for planned Return steps."""
 
 import asyncio
 import os
@@ -71,8 +71,19 @@ def pending_hold():
     return setup, record, write
 
 
-async def test_real_child_waits_for_a_post_decision_mode_then_releases_before_hold(tmp_path):
+def planned_setup(mission):
     setup, record, write = pending_hold()
+    if mission == Mission.LAND:
+        setup.drone_config.mission = Mission.LAND.value
+        guard = setup.drone_config.swarm_return_step["guard"]
+        guard.pop("initial_hold")
+        guard["formation_phase"] = "land"
+    return setup, record, write
+
+
+@pytest.mark.parametrize("planned", [Mission.HOLD, Mission.LAND])
+async def test_real_child_waits_for_a_post_decision_mode_then_releases_before_step(tmp_path, planned):
+    setup, record, write = planned_setup(planned)
     child = await asyncio.create_subprocess_exec(
         sys.executable,
         str(ROOT / "tests/helpers/smart_swarm_signal_harness.py"),
@@ -155,8 +166,9 @@ async def test_deadline_and_receipt_are_owner_bound_even_when_monitor_wins(relea
 
 
 @pytest.mark.parametrize("mission", [Mission.KILL_TERMINATE, Mission.HOLD, Mission.RETURN_RTL, Mission.LAND])
-async def test_new_override_interrupts_wait_without_replaying_planned_hold(mission):
-    setup, record, write = pending_hold()
+@pytest.mark.parametrize("planned", [Mission.HOLD, Mission.LAND])
+async def test_new_override_interrupts_wait_without_replaying_planned_step(mission, planned):
+    setup, record, write = planned_setup(planned)
     try:
         await setup.schedule_mission()
         setup.execute_mission_script.assert_not_awaited()

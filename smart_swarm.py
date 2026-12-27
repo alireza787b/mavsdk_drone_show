@@ -2482,7 +2482,7 @@ async def run_smart_swarm_process(logger) -> bool:
             raise
     finally:
         reason = signal_state.received_signal or "runtime exit"
-        # A supervised initial Return Hold requests cooperative release with
+        # A planned Return Hold or formation Land requests cooperative release with
         # SIGINT. Give the authority watcher time for a post-decision mode.
         # SIGTERM from direct recovery retains the short release deadline.
         if reason == "SIGINT" and CONTROL_RELEASE_FD_ENV in os.environ:
