@@ -288,6 +288,7 @@ const PrecisionMoveDialog = ({
   targetDescriptor,
   targetHwId = null,
   liveMonitor = null,
+  displacementM = null,
   submitting = false,
   scopeLocked = false,
   onHoldAll,
@@ -621,6 +622,9 @@ const PrecisionMoveDialog = ({
         <TbDrone aria-hidden="true" />
         <strong>{targetLabel}</strong>
         {targetDescriptor && <small>{targetDescriptor}</small>}
+        {live && Number.isFinite(displacementM) && <span className="jog-displacement"
+          title="Horizontal distance from the position at the last move request. Includes drift.">
+          Horizontal change · {displacementM.toFixed(1)} m</span>}
         {!scopeLocked && <button type="button" className="operator-button" disabled={submitting} onClick={onEditTargetScope}>Edit scope</button>}
       </div>
       <div className="jog-setup">
@@ -840,6 +844,7 @@ PrecisionMoveDialog.propTypes = {
   targetDescriptor: PropTypes.string.isRequired,
   targetHwId: PropTypes.string,
   targetCount: PropTypes.number.isRequired,
+  displacementM: PropTypes.number,
   liveMonitor: PropTypes.shape({
     commandLabel: PropTypes.string,
     isTerminal: PropTypes.bool,

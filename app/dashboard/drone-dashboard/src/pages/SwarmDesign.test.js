@@ -1,4 +1,5 @@
 import React from 'react';
+import { getBackendURL } from '../config/apiConfig';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -34,7 +35,7 @@ const initialAssignments = [
 let server;
 const renderPage = (route = '/swarm-design?tab=design') => render(<MemoryRouter initialEntries={[route]}
   future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SwarmDesign /></MemoryRouter>);
-const applyButton = () => screen.getByRole('button', { name: 'Apply' });
+const applyButton = () => screen.getByRole('button', { name: 'Apply to station' });
 const saveButton = () => screen.getByRole('button', { name: 'Save draft' });
 async function selectFollower() {
   fireEvent.click((await screen.findAllByRole('button', { name: 'NET-LEADER, formation position' }))[0]);
@@ -247,9 +248,9 @@ test('aircraft acknowledgements distinguish unreachable from applied', async () 
   ] } });
   renderPage();
   const status = await screen.findByLabelText('Aircraft formation acknowledgement');
-  expect(status).toHaveTextContent('SCOUT · Applied');
+  expect(status).toHaveTextContent('SCOUT · Synced');
   expect(status).toHaveTextContent('NET-LEADER · Unreachable');
-  expect(status).not.toHaveTextContent('NET-LEADER · Applied');
+  expect(status).not.toHaveTextContent('NET-LEADER · Synced');
 });
 
 test('saving a formation updates only its project and leaves Apply available', async () => {
@@ -258,8 +259,8 @@ test('saving a formation updates only its project and leaves Apply available', a
     expect.objectContaining({origin:null, fleet:expect.any(Array),swarm:expect.arrayContaining([
       expect.objectContaining({hw_id:2,offset_x:9})])}), '"project-rev"'));
   await waitFor(() => expect(saveButton()).toBeDisabled());
-  expect(screen.getByText('Saved',{exact:true})).toBeVisible();
-  expect(screen.getByText('Station unchanged')).toBeVisible();
+  expect(screen.getByText('Project saved',{exact:true})).toBeVisible();
+  expect(screen.getByText('Not applied to station')).toBeVisible();
   expect(applyButton()).toBeEnabled();
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
 });
@@ -440,12 +441,43 @@ test('a stale project save keeps the draft for review and makes no operational w
 test('missing names use hardware IDs and never invent a position ID', async () => {
   getFleetConfigResponse.mockResolvedValue({ data: [{ hw_id: 1 }, { hw_id: 2, pos_id: 9 }] });
   renderPage();
-  expect((await screen.findAllByRole('button', { name: 'H1, leader origin' }))[0]).toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: 'H2, formation position' })[0]).toBeInTheDocument();
-  fireEvent.click(screen.getAllByRole('button', { name: 'H2, formation position' })[0]);
+  expect((await screen.findAllByRole('button', { name: 'D1, leader origin' }))[0]).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'D2, formation position' })[0]).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole('button', { name: 'D2, formation position' })[0]);
   expect(screen.getByLabelText('Aircraft spacing')).toHaveTextContent('H2 · P9');
-  fireEvent.click(screen.getAllByRole('button', { name: 'H1, leader origin' })[0]);
+  fireEvent.click(screen.getAllByRole('button', { name: 'D1, leader origin' })[0]);
   expect(screen.getByLabelText('Aircraft spacing')).not.toHaveTextContent('P1');
+});
+
+test.each(['SITL', 'REAL', 'sitl'])('Design Capture respects the Operate subset in %s', async mode => {
+  fetchGcsResource.mockResolvedValue({ data: { runtime_mode: mode } });
+  const context = JSON.stringify([`mds-swarm:${getBackendURL()}:${mode.toUpperCase()}`, '1', 'operator']);
+  window.sessionStorage.setItem(`mds:swarm-targets:v1:${context}`, JSON.stringify({ version: 1, ids: ['2'] }));
+  renderPage(); await selectFollower();
+  fireEvent.click(screen.getByRole('button', { name: 'Capture positions' }));
+  await waitFor(() => expect(previewSwarmCaptureResponse).toHaveBeenCalledWith(
+    expect.objectContaining({ target_hw_ids: ['2'] }), expect.anything()));
+});
+
+test('Design can capture with the station mode already loaded and no second preview', async () => {
+  render(<MemoryRouter><SwarmDesign runtimeMode="sitl" /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('tab', { name: 'Design Swarm' }));
+  await selectFollower();
+  fireEvent.click(screen.getByRole('button', { name: 'Capture positions' }));
+  await waitFor(() => expect(previewSwarmCaptureResponse).toHaveBeenCalledTimes(1));
+  expect(fetchGcsResource).not.toHaveBeenCalled();
+});
+
+test('a lost mode read retries once and an unknown station offers a real Retry control', async () => {
+  fetchGcsResource.mockRejectedValueOnce({ code: 'ECONNABORTED' }).mockResolvedValueOnce({ data: {} });
+  renderPage(); await selectFollower();
+  fireEvent.click(screen.getByRole('button', { name: 'Capture positions' }));
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  expect(fetchGcsResource).toHaveBeenCalledTimes(2);
+  expect(previewSwarmCaptureResponse).not.toHaveBeenCalled();
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Use capture' })).toBeEnabled());
+  expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
 });
 
 test('Capture is frozen, local, undoable and guards the later explicit Apply', async () => {
@@ -599,10 +631,10 @@ const browserDraft = () => JSON.parse(window.localStorage.getItem(
 test('Make leader reverses a branch in one local undo step and keeps selection in the drawing', async () => {
   const original = useBranchedFormation();
   renderPage();
-  fireEvent.click((await screen.findAllByRole('button', { name: 'H2, formation position' }))[0]);
+  fireEvent.click((await screen.findAllByRole('button', { name: 'D2, formation position' }))[0]);
   fireEvent.click(screen.getByRole('button', { name: 'Make leader' }));
   expect(screen.getByLabelText('Follows')).toHaveValue('0');
-  expect(screen.getByRole('button', { name: 'H2, leader origin' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'D2, leader origin' })).toBeVisible();
   const changed = browserDraft();
   expect(changed.find(row => row.hw_id === '1').follow).toBe('2');
   expect(changed.find(row => row.hw_id === '3').follow).toBe('2');
@@ -618,12 +650,12 @@ test('Make leader reverses a branch in one local undo step and keeps selection i
 test('Separate retains dependents and aligns the drawing with its new independent group', async () => {
   useBranchedFormation();
   renderPage();
-  fireEvent.click((await screen.findAllByRole('button', { name: 'H2, formation position' }))[0]);
+  fireEvent.click((await screen.findAllByRole('button', { name: 'D2, formation position' }))[0]);
   fireEvent.click(screen.getByRole('button', { name: 'Separate formation' }));
   const canvas = screen.getByRole('group', { name: 'Editable swarm top view' });
-  expect(within(canvas).getByRole('button', { name: 'H2, leader origin' })).toBeVisible();
-  expect(within(canvas).getByRole('button', { name: 'H3, formation position' })).toBeVisible();
-  expect(within(canvas).queryByRole('button', { name: 'H1, leader origin' })).not.toBeInTheDocument();
+  expect(within(canvas).getByRole('button', { name: 'D2, leader origin' })).toBeVisible();
+  expect(within(canvas).getByRole('button', { name: 'D3, formation position' })).toBeVisible();
+  expect(within(canvas).queryByRole('button', { name: 'D1, leader origin' })).not.toBeInTheDocument();
   expect(browserDraft().find(row => row.hw_id === '3').follow).toBe('2');
   expect(browserDraft().find(row => row.hw_id === '1').follow).toBe('0');
   fireEvent.click(screen.getByRole('button', { name: 'Undo formation edit' }));
@@ -665,8 +697,8 @@ test('station Apply never treats old formation acknowledgements as confirmation 
   } }));
   renderPage(); await editNorth('10'); await confirmApply();
   expect(await screen.findByText('Applied to station')).toBeVisible();
-  expect(screen.queryByText('Aircraft confirmed')).not.toBeInTheDocument();
-  expect(screen.getByText('Aircraft pending')).toBeVisible();
+  expect(screen.queryByText('Aircraft synced · 2/2')).not.toBeInTheDocument();
+  expect(screen.getByText('Aircraft synced · 0/2')).toBeVisible();
   expect(toast.success).not.toHaveBeenCalled();
   expect(saveProjectConfiguration).not.toHaveBeenCalled();
 });

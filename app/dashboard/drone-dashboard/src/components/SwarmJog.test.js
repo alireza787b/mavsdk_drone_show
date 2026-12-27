@@ -6,8 +6,26 @@ import { submitCommandWithLifecycleFeedback } from '../utilities/commandLifecycl
 const mockActivity = {};
 jest.mock('../contexts/CommandActivityContext', () => ({ useCommandActivity: () => mockActivity }));
 jest.mock('../utilities/commandLifecycleFeedback', () => ({ submitCommandWithLifecycleFeedback: jest.fn() }));
-jest.mock('./PrecisionMoveDialog', () => ({ onSubmit, targetHwId }) =>
-  <button onClick={() => onSubmit({ mission_type: 112 }, { closeOnSuccess: false })}>Move D{targetHwId}</button>);
+jest.mock('./PrecisionMoveDialog', () => ({ onSubmit, targetHwId, displacementM }) =>
+  <><output>{displacementM}</output>
+  <button onClick={() => onSubmit({ mission_type: 112 }, { closeOnSuccess: false })}>Move D{targetHwId}</button></>);
+
+test('Jog shows measured displacement only with fresh positions, separately from acceptance', async () => {
+  const chooser = (latitude, age) => <SwarmJog context="move" open targets={['1']} sampleAgeMs={age}
+    members={[{ hw_id: '1', follow: '0', available: true, armed: true, landed_state: 2,
+      position_lat: latitude, position_long: 9, global_position_valid: true, global_position_age_ms: 100 }]}
+    onClose={jest.fn()} onHoldAll={jest.fn()} />;
+  submitCommandWithLifecycleFeedback.mockResolvedValueOnce({ accepted_for_tracking: true, command_id: 'jog' });
+  const { rerender } = render(chooser(47, 0));
+  fireEvent.click(await screen.findByRole('button', { name: 'Open Jog' }));
+  fireEvent.click(screen.getByText('Move D1'));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('0'));
+  rerender(chooser(47.000009, 300));
+  expect(Number(screen.getByRole('status').textContent)).toBeCloseTo(1, 2);
+  rerender(chooser(47.000009, 4900));
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  submitCommandWithLifecycleFeedback.mockClear();
+});
 
 test('one follower must confirm its own Hold before Jog and stays independent after a move', async () => {
   const d2 = { hw_id: '2', follow: '1', available: true, armed: true, landed_state: 2, smart_swarm_active: true };

@@ -25,7 +25,7 @@ import { Px4ArmingDisclosure, Px4MissionIndicators, usePx4Fleet } from './ui/Px4
 import { px4ArmingVerdict } from '../utilities/px4Arming';
 import CommandAircraftControl from '../features/fleet-overview/CommandAircraftControl';
 import CommandAircraftPicker from '../features/fleet-overview/CommandAircraftPicker';
-import useSwarmCommandScope, { swarmCommandScopeContext } from '../features/fleet-overview/useSwarmCommandScope';
+import useSwarmCommandScope, { swarmCommandScopeContext, swarmStationKey } from '../features/fleet-overview/useSwarmCommandScope';
 import { swarmReferenceIds, swarmNamesSummary } from '../utilities/swarmCommandScope';
 import { getFlightModeName } from '../constants/px4FlightModes';
 import { swarmNodeStatus } from '../utilities/swarmDiagramModel';
@@ -116,7 +116,7 @@ export default function SwarmOperations() {
     return () => { live = false; controller.abort(); clearTimeout(timer); };
   }, []);
 
-  const storageKey = preview ? `mds-swarm:${getBackendURL()}:${preview.runtime_mode || 'unknown'}` : null;
+  const storageKey = swarmStationKey(getBackendURL(), preview?.runtime_mode);
   const operatorId = auth.user?.username || auth.user?.id || 'trusted-session';
   const returnStorageKey = storageKey && !auth.loading ? JSON.stringify([storageKey, operatorId, 'swarm-return']) : null;
   const pendingKey = returnStorageKey && selection.key === storageKey && selection.id
@@ -201,7 +201,7 @@ export default function SwarmOperations() {
   const activeReturn = returnInCluster && !returnObservation.stale
     && returnJob.target_drone_ids.length > 0 && returnJob.target_drone_ids.every(id => ids.includes(id))
     ? returnJob : null;
-  const selectionScope = useSwarmCommandScope(cluster && !auth.loading
+  const selectionScope = useSwarmCommandScope(cluster && storageKey && !auth.loading
     ? swarmCommandScopeContext(storageKey, cluster.cluster_id, operatorId) : null, ids);
   const pickerAircraft = members.map(member => ({ id: member.hw_id, label: member.callsign || `Drone ${member.hw_id}`,
     raw: member, identity: { posId: member.pos_id }, availability: { available: member.available, label: member.available ? 'Available' : 'Telemetry delayed' } }));
@@ -311,7 +311,7 @@ export default function SwarmOperations() {
   const inactive = airborneContext && !takeoff.progress
     && commandScope.ids.every(id => states[id] === 'Airborne' && inactiveIds.has(id));
   const status = previewError ? 'Telemetry delayed' : previewDelayed ? 'Using last preview' : activeReturn ? 'Swarm Return'
-    : heldScope ? `Hold · ${holdConfirmed}/${members.length} confirmed` : inactive ? `${airborne} airborne · Swarm off` : runtimeLabel
+    : heldScope ? `Hold · ${holdConfirmed}/${members.length} confirmed` : takeoff.progress ? 'Taking off' : inactive ? `${airborne} airborne · Swarm off` : runtimeLabel
       || (members.length ? `${airborne}/${members.length} airborne` : preview ? 'Select formation' : 'Loading…');
   const { value: displayStatus } = useBriefLossGrace({ status, warning: previewDelayed || previewError || ((activeReturn || runtimeLabel) && runtimeAttention) },
     previewError || members.some(member => member.available === false), String(cluster?.cluster_id || ''));
@@ -588,7 +588,7 @@ export default function SwarmOperations() {
             setConfirmation({ ...confirmation, useLastPreview: event.target.checked });
             setError('');
           }} />
-        <span>Proceed with warnings <small>Use last preview · Aircraft checks stay on</small></span>
+        <span>Use last preview <small>Skip refresh · Aircraft checks stay on</small></span>
       </label>
     );
   const aircraftNames = (aircraftIds) => aircraftIds.map(id => members.find(member => member.hw_id === id)?.callsign || `Drone ${id}`);
@@ -622,7 +622,7 @@ export default function SwarmOperations() {
           disabled={busy || !canCommand} onClick={() => review('takeoff')}><FaArrowUp aria-hidden="true" /> Takeoff</button>}
         {primary === 'takeoffProgress' && takeoff.progress}
         {primary === 'start' && startAction}
-        {primary === 'progress' && <strong role="status">{progress} · {airborne}/{members.length} airborne</strong>}
+        {primary === 'progress' && <strong role="status">{progress === 'Joining' ? 'Joining formation' : `${progress} · ${airborne}/${members.length} airborne`}</strong>}
         {primary === 'following' && <strong role="status">Following</strong>}
         {primary === 'select' && <button type="button" className="operator-button operator-button--primary"
           disabled={!commandScope.initialized} onClick={() => setChoosingRecipients(true)}>Select aircraft</button>}
@@ -652,6 +652,7 @@ export default function SwarmOperations() {
       </div>
       <SwarmJog key={flightContextKey} context={flightContextKey} open={jog === jogKey && !returning}
         members={members} targets={commandScope.ids}
+        sampleAgeMs={Math.max(0, linkNow - preview?.observed_at_ms)}
         telemetryDelayed={Boolean(previewError)} nodes={preview?.runtime_nodes} onClose={() => setJog(null)} onHoldAll={holdSwarm} />
       <div className="swarm-ops__live">
         <LiveFormation members={members} observedAt={linkNow} sampleAt={preview?.observed_at_ms}

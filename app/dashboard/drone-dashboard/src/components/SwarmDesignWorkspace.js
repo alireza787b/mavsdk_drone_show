@@ -36,7 +36,7 @@ function ClusterThumbnail({ members, headings, labels }) {
 export default function SwarmDesignWorkspace({ assignments, configData, selectedId, onSelect,
   onChange, onMakeLeader, onEditBegin, onEditEnd, onUndo, onRedo, canUndo, canRedo,
   onReset, canReset = false,
-  onCapture, captureDisabled = false,
+  onCapture, captureId, captureDisabled = false,
   previewHeadings = EMPTY_HEADINGS, onHeadingChange, disabled = false }) {
   const model = useMemo(() => buildSwarmViewModel(assignments, configData), [assignments, configData]);
   const editorRef = useRef(null);
@@ -77,6 +77,9 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
   const viewFrame = draft?.frame === 'body' && draft?.follow !== '0' ? 'body' : 'ned';
   const viewHeading = viewFrame === 'body' ? previewHeadings[headingId] || 0 : 0;
   const emitViewportCommand = (action) => setViewportCommand((current) => ({ sequence: current.sequence + 1, action }));
+  useEffect(() => {
+    if (captureId) emitViewportCommand('fit');
+  }, [captureId]);
   const canvasProps = { assignments, configData, clusterId: cluster?.id, selectedId,
     onSelect: select, onAssignmentChange: disabled ? undefined : onChange,
     onEditBegin, onEditEnd, previewHeadings, viewFrame, viewHeading, aircraftLabels: labels,
@@ -116,7 +119,7 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
       }
       <button className="formation-overview-button" type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All clusters <span>{model.clusters.length}</span></button>
       {model.clusters.map((group) => <section key={group.id}>
-        <button className="formation-cluster-label" type="button" aria-pressed={scope !== 'all' && cluster?.id === group.id} onClick={() => selectCluster(group.id)}>{group.title}</button>
+        <button className="formation-cluster-label" type="button" aria-pressed={scope !== 'all' && cluster?.id === group.id} onClick={() => selectCluster(group.id)}>{group.type === 'cluster' ? `Cluster ${group.id}` : group.title}</button>
         {group.drones.filter((drone) => `${label(drone)} ${drone.hw_id}`.toLowerCase().includes(search.toLowerCase())).map((drone) =>
           <button className="formation-aircraft" type="button" key={drone.hw_id} aria-pressed={String(selectedId) === String(drone.hw_id)} onClick={() => select(drone.hw_id)}>
             <span className="formation-role" aria-label={drone.follow === '0' ? 'Leader' : drone.role === 'relayLeader' ? 'Relay' : 'Follower'}>{drone.follow === '0' ? '◆' : '↳'}</span>

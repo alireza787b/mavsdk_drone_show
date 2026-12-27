@@ -21,7 +21,7 @@ export function buildAircraftLabels(aircraft, showIds = false) {
     const name = nameOf(entry);
     const hardware = `H${normalizeComparableId(entry.hw_id)}`;
     const label = showIds ? [name, aircraftIdentity(entry)].filter(Boolean).join(' · ')
-      : name ? `${name}${counts.get(name.toLocaleLowerCase()) > 1 ? ` · ${hardware}` : ''}` : hardware;
+      : name ? `${name}${counts.get(name.toLocaleLowerCase()) > 1 ? ` · ${hardware}` : ''}` : `D${normalizeComparableId(entry.hw_id)}`;
     return [String(entry.hw_id), label];
   }));
 }

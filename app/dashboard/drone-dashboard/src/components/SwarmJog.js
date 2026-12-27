@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useCommandActivity } from '../contexts/CommandActivityContext';
 import { submitCommandWithLifecycleFeedback } from '../utilities/commandLifecycleFeedback';
-import { memberFlightState, memberLabel, holdNodeStatus } from '../utilities/swarmOperationModel';
+import { freshSwarmPosition, swarmDisplacement, memberFlightState, memberLabel, holdNodeStatus } from '../utilities/swarmOperationModel';
 import { createCommandIdempotencyKey } from '../services/droneApiService';
 import PrecisionMoveDialog from './PrecisionMoveDialog';
 import { ConfirmDialog } from './ui/OperatorPrimitives';
@@ -39,7 +39,7 @@ export default function SwarmJog({ context, open, ...props }) {
   return open ? <JogPicker key={JSON.stringify(props.targets)} releases={releases} {...props} /> : null;
 }
 
-function JogPicker({ members, targets, nodes, releases, telemetryDelayed, onClose, onHoldAll }) {
+function JogPicker({ members, targets, nodes, releases, sampleAgeMs, telemetryDelayed, onClose, onHoldAll }) {
   const { commandMonitors = [], commandHistory = [], commandLifecycleCallbacks } = useCommandActivity();
   const candidates = members.filter(m => targets.includes(m.hw_id));
   const [id, choose] = useState(() => candidates.find(m => String(m.follow) === '0')?.hw_id || targets[0]);
@@ -49,6 +49,9 @@ function JogPicker({ members, targets, nodes, releases, telemetryDelayed, onClos
   const [error, setError] = useState('');
   const pending = useRef(null);
   const aircraft = candidates.find(m => m.hw_id === id);
+  const [origin, setOrigin] = useState(null);
+  const position = freshSwarmPosition(aircraft, sampleAgeMs);
+  const delta = origin?.id === id && position ? swarmDisplacement(origin, position) : null;
   const airborne = !telemetryDelayed && memberFlightState(aircraft) === 'Airborne';
   const follower = aircraft && String(aircraft.follow) !== '0';
   const following = follower && (aircraft.smart_swarm_active === true ||
@@ -71,6 +74,7 @@ function JogPicker({ members, targets, nodes, releases, telemetryDelayed, onClos
     const key = createCommandIdempotencyKey();
     if (options.release) releases.update(id, { key, requestedAt: Date.now() });
     const intent = { hold };
+    setOrigin(!hold && position ? { id, ...position } : null);
     pending.current = intent;
     setMoving(true);
     setError('');
@@ -105,6 +109,7 @@ function JogPicker({ members, targets, nodes, releases, telemetryDelayed, onClos
       targetLabel={label} targetDescriptor={follower ? 'Independent' : 'Leader'} scopeLocked
       liveMonitor={commandMonitors.find(m => m.missionType === MOVE && m.targetDrones?.length === 1
         && m.targetDrones[0] === id && !m.isTerminal)} submitting={moving}
+      displacementM={delta ? Math.hypot(delta.x, delta.y) : null}
       feedback={error} onHoldAll={onHoldAll} onClose={onClose} onEditTargetScope={onClose}
       onSubmit={send} onSubmitHold={send} />;
   }

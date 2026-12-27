@@ -265,7 +265,7 @@ const AppShell = () => {
                       {/* Main drone management routes */}
                       <Route path="/drone-show" element={<DroneShowWorkspace runtimeMode={runtimeStatus.mode} />} />
                       <Route path="/drone-show-design" element={<DroneShowWorkspace runtimeMode={runtimeStatus.mode} />} />
-                      <Route path="/swarm-design" element={<SwarmDesign />} />
+                      <Route path="/swarm-design" element={<SwarmDesign runtimeMode={runtimeStatus.error ? null : runtimeStatus.raw?.mode} />} />
                       <Route path="/mission-config" element={<MissionConfig runtimeStatus={runtimeStatus} />} />
                       <Route path="/fleet-enrollment" element={<FleetEnrollmentPage runtimeMode={runtimeStatus.mode} />} />
                       <Route path="/fleet-ops" element={<FleetOpsPage operatorId={auth.user?.id || auth.user?.username || ''} runtimeMode={runtimeStatus.mode}

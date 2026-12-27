@@ -159,7 +159,7 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
 }
 
 /** One-cluster use has no scope selection; multi-cluster capture never merges roots. */
-export default function SwarmCaptureDialog({ request, configData, onUse, onClose }) {
+export default function SwarmCaptureDialog({ request, configData, onUse, onClose, onRetry }) {
   const scopes = request.clusters || [];
   const labels = useMemo(() => buildAircraftLabels(configData), [configData]);
   const [scopeId, setScopeId] = useState(request.clusterId || (scopes.length === 1 ? scopes[0].clusterId : ''));
@@ -173,7 +173,8 @@ export default function SwarmCaptureDialog({ request, configData, onUse, onClose
     </select>
   </label> : null;
   if (request.pending || request.error) return <ConfirmDialog open appearance="console" size="wide" title="Capture current spacing"
-    confirmLabel="Use capture" confirmDisabled busy={request.pending} allowDismissWhileBusy onCancel={onClose} onConfirm={() => {}}
+    confirmLabel={onRetry ? 'Retry' : 'Use capture'} confirmDisabled={!onRetry}
+    busy={request.pending} allowDismissWhileBusy onCancel={onClose} onConfirm={onRetry || (() => {})}
     message={<div className="swarm-capture__status" role="status">{request.pending ? 'Checking selection…' : request.error}</div>} />;
   if (!scope || scope.targetHwIds?.length === 0) return <ConfirmDialog open appearance="console" title="Capture current spacing"
     confirmLabel="Use capture" confirmDisabled onCancel={onClose} onConfirm={() => {}}

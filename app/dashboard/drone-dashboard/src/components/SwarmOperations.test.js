@@ -154,7 +154,7 @@ test('reviewed revision changes block dispatch', async () => {
   fetchGcsResource.mockResolvedValue({ data: { ...preview, revision: 'changed' } });
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm Start Swarm' }));
   await screen.findAllByText('Formation changed. Review the targets again.');
-  fireEvent.click(screen.getByRole('checkbox', { name: /Proceed with warnings/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Use last preview/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm Start Swarm' }));
   await screen.findAllByText('Formation changed. Review the targets again.');
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
@@ -598,7 +598,7 @@ test('a lost optional preview uses reviewed targets and sends Start exactly once
   openStart();
   const confirm = screen.getByRole('button', { name: 'Confirm Start Swarm' });
   fetchGcsResource.mockRejectedValueOnce({ code: 'ERR_NETWORK', request: {} });
-  expect(screen.getByRole('checkbox', { name: /Proceed with warnings/ })).not.toBeChecked();
+  expect(screen.getByRole('checkbox', { name: /Use last preview/ })).not.toBeChecked();
   fireEvent.click(confirm);
   await screen.findByText('Using last preview');
   expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
@@ -619,7 +619,7 @@ test('a station refusal cannot become a cached Start', async () => {
 test('Takeoff can skip a dashboard refresh without skipping command preparation', async () => {
   await mounted();
   fireEvent.click(screen.getByRole('button', { name: 'Takeoff' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: /Proceed with warnings/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Use last preview/ }));
   fetchGcsResource.mockClear();
   fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));

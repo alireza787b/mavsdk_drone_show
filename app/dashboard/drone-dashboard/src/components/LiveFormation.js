@@ -1,17 +1,11 @@
 import React from 'react';
+import { freshSwarmPosition, swarmDisplacement } from '../utilities/swarmOperationModel';
 import { AircraftSilhouette } from './SwarmAircraftSymbol';
 
 function locations(members, elapsed) {
-  const valid = members.filter(m => m.available && m.global_position_valid === true
-    && Number.isFinite(m.position_lat) && Number.isFinite(m.position_long)
-    && Number.isFinite(m.global_position_age_ms) && m.global_position_age_ms >= 0 && m.global_position_age_ms + elapsed < 5000);
+  const valid = members.map(m => ({ id: m.hw_id, point: freshSwarmPosition(m, elapsed) })).filter(m => m.point);
   if (!valid.length) return { points: {} };
-  const anchor = valid[0];
-  const points = valid.map(m => ({
-    id: m.hw_id,
-    x: ((m.position_long - anchor.position_long + 540) % 360 - 180) * 111195 * Math.cos(anchor.position_lat * Math.PI / 180),
-    y: (anchor.position_lat - m.position_lat) * 111195,
-  }));
+  const points = valid.map(({ id, point }) => ({ id, ...swarmDisplacement(valid[0].point, point) }));
   const bounds = axis => {
     const values = points.map(p => p[axis]);
     return [Math.min(...values), Math.max(...values)];

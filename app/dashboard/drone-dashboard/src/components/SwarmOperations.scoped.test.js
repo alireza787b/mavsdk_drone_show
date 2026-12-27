@@ -361,7 +361,7 @@ test('a fresh acquiring follower keeps Joining in the primary position', async (
     report: { phase: hw_id === '2' ? 'acquiring' : 'active', received_at_ms: Date.now() },
   }]));
   await mount();
-  expect(screen.getByText(/Joining · 3\/3 airborne/)).toBeInTheDocument();
+  expect(screen.getByText('Joining formation')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Swarm Return' })).toBeNull();
 });
 

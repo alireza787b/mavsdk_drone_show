@@ -124,6 +124,7 @@
   min-height: 44px;
   color: var(--color-warning-text);
 }
+.jog-displacement { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .jog-status { justify-content: space-between; }
 .precision-move-dialog__advanced { border-bottom: 1px solid var(--color-border-primary); padding-bottom: .55rem; }
 .precision-move-dialog__advanced > summary { cursor: pointer; min-height: 40px; padding-block: .45rem; }

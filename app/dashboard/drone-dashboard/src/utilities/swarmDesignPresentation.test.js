@@ -1,7 +1,7 @@
 import { aircraftIdentity, buildAircraftLabels, formatFormationDistance } from './swarmDesignPresentation';
 
 test('missing callsigns and position IDs remain hardware-anchored without invented slots', () => {
-  expect(buildAircraftLabels([{ hw_id: 3 }, { hw_id: 4, alias: 'Eagle' }])).toEqual({ 3: 'H3', 4: 'Eagle' });
+  expect(buildAircraftLabels([{ hw_id: 3 }, { hw_id: 4, alias: 'Eagle' }])).toEqual({ 3: 'D3', 4: 'Eagle' });
   expect(aircraftIdentity({ hw_id: 3 })).toBe('H3');
   expect(aircraftIdentity({ hw_id: 3, pos_id: 9 })).toBe('H3 · P9');
 });

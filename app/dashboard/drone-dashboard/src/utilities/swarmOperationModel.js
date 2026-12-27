@@ -1,3 +1,4 @@
+import { formatFormationDistance } from './swarmDesignPresentation';
 import { px4LandedState } from './px4LandedState';
 
 export function primarySwarmAction({
@@ -20,6 +21,22 @@ export function memberLabel(member) {
   return `Drone ${member.hw_id}${member.callsign ? ` · ${member.callsign}` : ''}`;
 }
 
+export function freshSwarmPosition(member, elapsed) {
+  if (!member?.available || member.global_position_valid !== true
+    || !Number.isFinite(member.position_lat) || !Number.isFinite(member.position_long)
+    || !Number.isFinite(member.global_position_age_ms) || member.global_position_age_ms < 0
+    || !Number.isFinite(elapsed) || member.global_position_age_ms + elapsed >= 5000) return null;
+  return { lat: member.position_lat, lon: member.position_long };
+}
+
+// Local east/south axes for the north-up formation view, in metres.
+export function swarmDisplacement(anchor, point) {
+  return {
+    x: ((point.lon - anchor.lon + 540) % 360 - 180) * 111195 * Math.cos(anchor.lat * Math.PI / 180),
+    y: (anchor.lat - point.lat) * 111195,
+  };
+}
+
 export function movementSummary(member) {
   if (String(member.follow) === '0') return 'Leader · pilot controlled';
   const body = member.frame === 'body';
@@ -27,9 +44,9 @@ export function movementSummary(member) {
   const y = Number(member.offset_y || 0);
   const z = Number(member.offset_z || 0);
   return `→ Drone ${member.follow} · ${[
-    x && `${Math.abs(x)} m ${body ? (x > 0 ? 'ahead' : 'behind') : (x > 0 ? 'north' : 'south')}`,
-    y && `${Math.abs(y)} m ${body ? (y > 0 ? 'right' : 'left') : (y > 0 ? 'east' : 'west')}`,
-    z ? `${Math.abs(z)} m ${z > 0 ? 'above' : 'below'}` : 'same height',
+    x && `${formatFormationDistance(Math.abs(x))} m ${body ? (x > 0 ? 'ahead' : 'behind') : (x > 0 ? 'north' : 'south')}`,
+    y && `${formatFormationDistance(Math.abs(y))} m ${body ? (y > 0 ? 'right' : 'left') : (y > 0 ? 'east' : 'west')}`,
+    z ? `${formatFormationDistance(Math.abs(z))} m ${z > 0 ? 'above' : 'below'}` : 'same height',
   ].filter(Boolean).join(' · ')}`;
 }
 

@@ -160,7 +160,7 @@ Validator note:
 - it does **not** magically put landed aircraft back onto Drone Show staging slots; cross-mode launch validation still needs a deliberate launch-geometry reset between mission families
 
 **Start Swarm** uses one confirmation. Cached checklist results are advisory.
-With a slow link, **Proceed with warnings** in Takeoff or Start uses the last
+With a slow link, **Use last preview** in Takeoff or Start uses the last
 displayed formation and skips the extra dashboard refresh for this review.
 Unchecked, the dashboard attempts the refresh for up to 1.5 seconds. If the
 read is lost, it uses the reviewed roster and shows a warning. A changed
@@ -232,20 +232,20 @@ does not calibrate independent altitude estimates.
 
 **Adjust formation** holds the leader and reference choices. Changing a
 follower’s reference frame leaves an unchanged leader’s frame intact, so
-unrelated offline siblings do not need to reconnect for **Apply**.
+unrelated offline siblings do not need to reconnect for **Apply to station**.
 Current's availability and reason come from the backend's frozen observations,
 not separate UI thresholds. A captured draft still requires inactive, revision-aware
 Apply; other clusters and existing in-flight edit behavior remain unchanged.
 
 1. Select an aircraft. Set **Follows**, the reference frame and spacing.
 2. Choose **Save draft** to keep this formation with the project and its backup. **Files → Open saved formation** loads the project formation into the editor.
-3. Choose **Apply** when the active GCS formation should change. Running Smart Swarm nodes may observe the applied revision through their existing configuration watch. Each aircraft reports its own adoption.
+3. Choose **Apply to station** to change the active formation. Expand **Aircraft synced** to check which aircraft have reported the current station revision. This count refers to the applied plan even while you edit a new draft.
 4. Use **Operate** for flight commands.
 
 Aircraft defined in Mission Config can be used in a project formation while offline
 or before enrollment. Use **Files → Open project formation** to start a plan for
 that fleet, or **Open saved formation** to edit its existing membership. Project
-save leaves the station formation and Operate recipients intact. **Apply**
+save leaves the station formation and Operate recipients intact. **Apply to station**
 and **Capture positions** require a draft whose aircraft match the station fleet.
 Reload the project to check an interrupted save. A stale save keeps the draft for
 review. Import and export remain under **Files**.
@@ -299,6 +299,10 @@ be operating independently. **Retry followers** keeps the leader running.
 
 Below the formation, **Hold all** targets the whole cluster. **Land here** and
 **RTL** use the reviewed selection. **Jog** selects one aircraft from **To**.
+After a tap, **Horizontal change** shows the straight-line distance from the reported
+position at the time of the request. This includes drift. The value disappears if
+the position gets stale. Check Activity for the command outcome.
+
 To jog a tracking follower, stop its following session and wait for confirmed
 Hold. Choose **Rejoin** explicitly afterward. The saved formation is unchanged.
 
@@ -456,7 +460,7 @@ networked flight-mode request, not a replacement for the pilot's RC takeover.
 
 ### Design persistence workflow
 
-**Save draft** updates the project revision. **Apply** updates the formation used by this GCS. A saved project formation can be reopened and edited before application.
+**Save draft** updates the project revision. **Apply to station** updates the formation used by this GCS. A saved project formation can be reopened and edited before application.
 
 Offset fields accept signed meter values. On mobile, use the normal text
 keyboard if the numeric keyboard does not expose a minus key.
@@ -498,7 +502,7 @@ retains fleet awareness and general aircraft actions, not a second swarm launche
 Confirm the recipients once. **Connecting** means the follower is still
 collecting leader observations. After a confirmed failed attempt releases
 control, **Retry followers** sends a new request only to those followers.
-An active leader continues running. **Jog** targets that leader only.
+An active leader continues running. **Jog** opens an aircraft picker.
 
 Operate also shows a yellow master-caution style advisory when fresh fused
 aircraft heights differ by more than 1 m. At least two valid PX4 global position

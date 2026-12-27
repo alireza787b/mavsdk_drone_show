@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { parseTargetSelection, serializeTargetSelection, uniqueTargetIds } from './targetSelection';
 
+export function swarmStationKey(backend, mode) {
+  const name = String(mode || '').trim().toUpperCase();
+  return ['REAL', 'SITL'].includes(name) ? `mds-swarm:${backend}:${name}` : null;
+}
+
 export const swarmCommandScopeContext = (stationKey, clusterId, operatorId) => JSON.stringify([stationKey, clusterId, operatorId]);
 
 /** Read the same explicit To snapshot for non-command planning entry points. */
