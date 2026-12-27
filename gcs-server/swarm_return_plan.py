@@ -159,14 +159,15 @@ def leader_motion(plan, row, params, remaining):
     if distance > params.PRECISION_MOVE_MAX_TRANSLATION_M:
         raise ValueError("Leader launch point exceeds the precision move limit")
     travel = distance / plan["speed_m_s"]
-    timeout = params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC + travel
+    timeout = max(60.0, params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC) + travel
     if timeout > params.PRECISION_MOVE_MAX_TIMEOUT_SEC:
         raise ValueError("Leader launch point exceeds the precision move timeout")
     height = max(row["position_alt"] - plan["launch"]["altitude_msl_m"], row.get("relative_altitude_m") or 0)
     landing = estimate_command_tracking_timeout_ms(Mission.LAND, max_relative_altitude_m=height, params=params)
     if timeout + params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC + landing / 1000 > remaining:
         raise ValueError("Return time budget cannot cover the leader move and landing")
-    return dict(frame="launch", translation_m={}, speed_m_s=plan["speed_m_s"], timeout_sec=timeout)
+    return dict(frame="launch", translation_m={}, speed_m_s=plan["speed_m_s"],
+                position_tolerance_m=plan["radius_m"], timeout_sec=timeout)
 
 
 def follower_override(row, hw, plan, params):

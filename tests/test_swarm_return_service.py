@@ -11,7 +11,7 @@ import swarm_return_service as module
 from api_routes.swarm_runtime import create_swarm_runtime_router
 from fastapi import FastAPI, HTTPException
 from pyproj import Geod
-from swarm_return_plan import session_evidence
+from swarm_return_plan import leader_motion, position, session_evidence
 from swarm_return_service import SwarmReturnRequest, SwarmReturnService
 
 from src.smart_swarm_contract import topology_revision
@@ -228,6 +228,66 @@ def make_service(tmp_path, monkeypatch, *, transfer=False):
 async def request(service, ids):
     preview = await service.preview(ids)
     return SwarmReturnRequest(target_drone_ids=ids, plan_id=preview["plan_id"], idempotency_key="attempt")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("radius, configured_timeout", [(0.8, 30.0), (1.2, 90.0)])
+async def test_leader_move_uses_reviewed_arrival_radius_and_managed_time_budget(
+    tmp_path, monkeypatch, radius, configured_timeout,
+):
+    from src.command_contract import PrecisionMoveRequest
+
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    service.params.SWARM_RETURN_PAD_RADIUS_M = radius
+    service.params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC = configured_timeout
+    distance = math.hypot(*position(rows["1"], (
+        rows["1"]["launch_reference"]["latitude"], rows["1"]["launch_reference"]["longitude"],
+    )))
+    job = await service.start(await request(service, ids))
+    while not service.task.done():
+        freshen()
+        await asyncio.sleep(0.002)
+    await service.task
+
+    move = calls[0].precision_move
+    assert move.position_tolerance_m == radius
+    assert move.position_tolerance_m != service.params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M
+    assert move.timeout_sec == pytest.approx(max(60.0, configured_timeout) + distance)
+    assert service.get(job["return_id"])["landed_hw_ids"] == ids
+    assert [(call.mission_type, call.target_drone_ids) for call in calls] == [(112, ["1"]), (101, ids)]
+    # Managed Return supplies explicit limits without changing ordinary moves.
+    ordinary = PrecisionMoveRequest(frame="ned", translation_m={"north": 1})
+    assert ordinary.position_tolerance_m is None and ordinary.timeout_sec is None
+    assert service.params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC == configured_timeout
+
+
+@pytest.mark.asyncio
+async def test_managed_move_still_rejects_native_maximum_timeout(tmp_path, monkeypatch):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    plan = await service._plan(ids)
+    service.params.PRECISION_MOVE_MAX_TIMEOUT_SEC = 60.0
+    with pytest.raises(ValueError, match="precision move timeout"):
+        leader_motion(plan, rows["1"], service.params, plan["max_duration_sec"])
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_managed_move_reserves_landing_time_within_reviewed_return_budget(tmp_path, monkeypatch):
+    from command_timeout_policy import estimate_command_tracking_timeout_ms
+
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    plan = await service._plan(ids)
+    row, params = rows["1"], service.params
+    distance = math.hypot(*position(row, plan["origin"]))
+    landing = estimate_command_tracking_timeout_ms(
+        Mission.LAND, max_relative_altitude_m=row["position_alt"] - plan["launch"]["altitude_msl_m"],
+        params=params,
+    ) / 1000
+    old_move_budget = params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC + distance / plan["speed_m_s"]
+    remaining = old_move_budget + params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC + landing + 1
+    with pytest.raises(ValueError, match="cannot cover the leader move and landing"):
+        leader_motion(plan, row, params, remaining)
+    assert calls == []
 
 
 @pytest.mark.asyncio
