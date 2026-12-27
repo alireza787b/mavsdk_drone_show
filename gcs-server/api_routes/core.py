@@ -24,6 +24,7 @@ from schemas import (
     HeartbeatResponse,
     HeartbeatSnapshotResponse,
     NativeConfigurationStatus,
+    DataSettingsSummary,
     NetworkStatus,
     NetworkStatusResponse,
     NodeBootStatusPostResponse,
@@ -34,6 +35,43 @@ from schemas import (
 )
 
 _PROCESS_START_MONOTONIC = time.monotonic()
+
+
+def _data_settings_summary(deps: Any, hw_id: str, heartbeat: dict[str, Any], online: bool):
+    """Join station publication ownership with accepted native readback."""
+    lifecycle = ((heartbeat.get("network_info") or {}).get("native_lifecycle")
+                 if isinstance(heartbeat, dict) else None)
+    worker = getattr(deps, "configuration_publication", None)
+    receiver_state = (worker.status().get("receivers", {}).get(str(hw_id))
+                      if worker is not None else None)
+    if not online:
+        state = "last_seen" if lifecycle else "unknown"
+        return DataSettingsSummary(state=state, label="Last seen" if lifecycle else "Unknown", stage="waiting" if lifecycle else "unknown",
+                                   reason="offline", detail="Aircraft is offline; waiting for fresh confirmation.",
+                                   can_resync=receiver_state in {"available", "unavailable", "review_required"})
+    if receiver_state == "review_required":
+        return DataSettingsSummary(state="review", label="Review", stage="review", reason="receiver_review",
+                                   detail="Receiver identity or station assignment needs review.", can_resync=True)
+    if receiver_state != "available" or not isinstance(lifecycle, dict):
+        return DataSettingsSummary(state="pending", label="Pending", stage="checking", reason="assignment_check",
+                                   detail="Checking the current station assignment.", can_resync=True)
+    running = lifecycle.get("running") or {}
+    desired = lifecycle.get("desired") or {}
+    same_scope = bool(running.get("scope") and running.get("scope") == desired.get("scope"))
+    same_content = bool(same_scope and running.get("digest") and running.get("digest") == desired.get("digest"))
+    consumers = lifecycle.get("verified_consumers") or []
+    if lifecycle.get("state") == "active" and same_content and running.get("boot_id") and consumers:
+        return DataSettingsSummary(state="current", label="Synced", stage="synced", reason="verified",
+                                   detail="Assigned data and settings are active.", can_resync=True,
+                                   expected=desired, received=True, running=True,
+                                   verified_consumers=consumers,
+                                   settings_override_keys=lifecycle.get("settings_override_keys") or [])
+    if lifecycle.get("state") in {"recovery_required", "stopped"} or lifecycle.get("delivery_state") in {"review_required", "access_denied"}:
+        return DataSettingsSummary(state="review", label="Review", stage="review", reason="receiver_state",
+                                   detail=lifecycle.get("reason") or "Receiver data and settings need review.", can_resync=True)
+    return DataSettingsSummary(state="pending", label="Pending", stage="activating", reason="activation",
+                               detail="Station assignment is waiting for active receiver readback.", can_resync=True,
+                               expected=desired or None, received=bool(lifecycle.get("selected")), running=bool(running))
 
 
 def _build_health_check_response(deps: Any) -> HealthCheckResponse:
@@ -223,7 +261,9 @@ def _build_heartbeat_response(deps: Any) -> HeartbeatResponse:
             presence_state=presence_state,
             presence=presence,
             native_lifecycle=(hb_data.get("network_info") or {}).get("native_lifecycle"),
+            data_settings=hb_data.get("data_settings"),
         )
+        heartbeat_obj.data_settings = _data_settings_summary(deps, str(hw_id), hb_data, is_online)
         heartbeats_list.append(heartbeat_obj)
 
     online_count = len([heartbeat for heartbeat in heartbeats_list if heartbeat.online])

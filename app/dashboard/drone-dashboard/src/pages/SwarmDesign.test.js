@@ -101,15 +101,16 @@ test('renders real linked canvas and inspector with Operate separate', async () 
   expect(screen.getByTestId('operate-controls')).toBeInTheDocument();
 });
 
-test('Four views and linked viewport controls are the default', async () => {
+test('Top view and linked viewport controls are the default', async () => {
   renderPage();
   await screen.findAllByRole('button', { name: 'SCOUT, leader origin' });
-  expect(screen.getByRole('button', { name: 'Four views' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('tab', { name: 'Top' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('checkbox', { name: /Linked views/i })).toBeChecked();
   expect(screen.getByRole('button', { name: 'Fit all' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Focus all' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Zoom all views in' })).toBeInTheDocument();
-  for (const title of ['Top', 'Front', 'Side', '3D']) expect(screen.getByLabelText(`${title} panel`)).toBeVisible();
+  expect(screen.getByLabelText('Top panel')).toBeVisible();
+  expect(screen.queryByLabelText('Front panel')).not.toBeInTheDocument();
 });
 
 test('independent views toggle stops linked viewport broadcasts', async () => {
@@ -264,7 +265,7 @@ test('saving a formation updates only its project and leaves Apply available', a
       expect.objectContaining({hw_id:2,offset_x:9})])}), '"project-rev"'));
   await waitFor(() => expect(saveButton()).toBeDisabled());
   expect(screen.getByText('Saved',{exact:true})).toBeVisible();
-  expect(screen.getByText('Station update pending')).toBeVisible();
+  expect(screen.getByText('Station unchanged')).toBeVisible();
   expect(applyButton()).toBeEnabled();
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
 });

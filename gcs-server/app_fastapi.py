@@ -56,11 +56,13 @@ from schemas import *
 from api_errors import DEFAULT_ERROR_RESPONSES, build_error_payload, normalize_validation_errors
 from running_software import capture_running_software
 from station_software_update import StationSoftwareUpdates
+from station_dashboard import observe_running_dashboard
 
 # Configure base directories
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 root_dir = BASE_DIR
 running_gcs_software = capture_running_software(BASE_DIR)
+running_dashboard = None
 
 # Add paths for imports
 sys.path.append(os.path.join(BASE_DIR, 'src'))
@@ -1021,6 +1023,8 @@ async def lifespan(app: FastAPI):
                                                           authenticated=AuthSettings.from_env().api_auth_enabled)
     await configuration_publication.start()
     try:
+        global running_dashboard
+        running_dashboard = await asyncio.to_thread(observe_running_dashboard, BASE_DIR, running_gcs_software)
         try:
             updates = StationSoftwareUpdates(Params.GCS_COMMAND_STATE_DIR, BASE_DIR)
             updates.observe_startup(running_gcs_software)

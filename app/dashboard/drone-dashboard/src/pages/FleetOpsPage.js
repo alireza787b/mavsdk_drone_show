@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { FaChevronRight, FaExclamationTriangle, FaSearch, FaTools } from 'react-icons/fa';
+import { DataSettingsBadge } from '../components/DataSettingsStatus';
 import InfoHint from '../components/InfoHint';
 import { AircraftSilhouette } from '../components/SwarmAircraftSymbol';
 import { EmptyState, PageShell } from '../components/ui';
@@ -10,8 +11,10 @@ import AircraftDetail from '../features/fleet-ops/AircraftDetail';
 import FleetSyncProgress from '../features/fleet-ops/FleetSyncProgress';
 import useFleetSync, { activeOperation } from '../features/fleet-ops/useFleetSync';
 import useFetch from '../hooks/useFetch';
+import useObservationClock from '../hooks/useObservationClock';
 import { GCS_ROUTE_KEYS } from '../services/gcsApiService';
 import { buildFleetOpsViewModel } from '../utilities/fleetOpsViewModel';
+import { classifyDataSettings } from '../utilities/dataSettingsStatus';
 import '../styles/FleetOpsPage.css';
 
 const filters = { all: 'All aircraft', online: 'Online', offline: 'Offline', drift: 'Review software', attention: 'Attention' };
@@ -21,9 +24,9 @@ function AircraftRow({ row, selecting, selected, eligible, locked, inspect, togg
   const descriptionId = useId();
   const syncKnown = row.sync.state !== 'unknown';
   const matched = row.sync.state === 'synced';
-  const software = !syncKnown ? 'Unknown' : row.online ? row.sync.label : matched ? 'Last synced' : 'Last differed';
+  const software = !syncKnown ? 'Unknown' : matched ? 'Up to date' : 'Update available';
   const extraAttention = row.online && row.needsAttention && matched;
-  const softwareTone = row.online ? row.sync.tone : 'muted';
+  const softwareTone = !row.online || !syncKnown ? 'muted' : matched ? 'good' : 'warning';
   return <li className={'fleet-console-aircraft' + (expanded ? ' is-inspected' : '') + (selected ? ' is-selected' : '')}>
     {selecting && <label className="fleet-aircraft-check">
       <input type="checkbox" aria-label={'Select aircraft ' + row.posId} checked={selected} disabled={locked || (!selected && !eligible)}
@@ -39,11 +42,12 @@ function AircraftRow({ row, selecting, selected, eligible, locked, inspect, togg
         <span className="fleet-connection-dot" aria-hidden="true" />{row.presence.label}
       </span>
       <span className={`fleet-aircraft-software fleet-tone--${softwareTone}`}>
-        {software}{extraAttention && <FaExclamationTriangle className="fleet-caution" aria-label="Needs attention" />}
+        <span className="fleet-status-label" title={row.online ? 'Software revision' : 'Last observed software'}><FaTools aria-hidden="true" /> {software}</span>{extraAttention && <FaExclamationTriangle className="fleet-caution" aria-label="Needs attention" />}
       </span>
+      <span className="fleet-aircraft-data"><DataSettingsBadge status={row.dataSettings} /></span>
       <FaChevronRight className="fleet-open-chevron" aria-hidden="true" />
     </button>
-    <span id={descriptionId} hidden>H{row.hwId}. Connection: {row.presence.label}. Software: {software}.{extraAttention && ' Needs attention.'}</span>
+    <span id={descriptionId} hidden>H{row.hwId}. Connection: {row.presence.label}. Software: {software}. Data and settings: {row.dataSettings.label}.{extraAttention && ' Needs attention.'}</span>
   </li>;
 }
 
@@ -65,6 +69,9 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConn
   const git = useFetch(gitStatusOverride ? null : GCS_ROUTE_KEYS.gitStatus);
   const heartbeats = useFetch(heartbeatOverride ? null : GCS_ROUTE_KEYS.fleetHeartbeats);
   const boot = useFetch(nodeBootStatusOverride ? null : GCS_ROUTE_KEYS.fleetNodeBootStatus);
+  const nowMs = useObservationClock();
+  const dataFeedCurrent = !heartbeats.error && Boolean(heartbeatOverride ||
+    (heartbeats.meta?.receivedAtMs > 0 && nowMs - heartbeats.meta.receivedAtMs <= 10000));
   const fleet = useMemo(() => buildFleetOpsViewModel(gitStatusOverride || git.data, heartbeatOverride || heartbeats.data,
     nodeBootStatusOverride || boot.data), [gitStatusOverride, git.data, heartbeatOverride, heartbeats.data, nodeBootStatusOverride, boot.data]);
   const params = useMemo(() => new URLSearchParams(search), [search]);
@@ -75,7 +82,9 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConn
   const [selected, setSelected] = useState(null);
   const [inspected, setInspected] = useState(null);
   const sync = useFleetSync(operatorId, runtimeMode);
-  const { rows, gcsStatus } = fleet;
+  const { gcsStatus } = fleet;
+  const rows = useMemo(() => fleet.rows.map(row => ({ ...row,
+    dataSettings: classifyDataSettings(row.heartbeat, row.online, dataFeedCurrent) })), [fleet.rows, dataFeedCurrent]);
   const eligible = useMemo(() => rows.filter(row => row.online && row.sync.state !== 'unknown').map(row => row.hwId), [rows]);
   const eligibleSet = useMemo(() => new Set(eligible), [eligible]);
   const targets = selected === null ? eligible : selected;
@@ -140,7 +149,7 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConn
     {hasFeedError && <p role="status" className="fleet-feed-error">Refresh unavailable. Showing last observations.</p>}
     <section className="fleet-instruments" aria-label="Fleet status">
       <div><span>Online</span><strong>{seen ? live.length : '—'}<small> / {seen || revisionsSeen ? rows.length : '—'}</small></strong></div>
-      <div><span>Synced online</span><strong>{seen && revisionsSeen ? confirmed.length : '—'}<small> / {seen ? live.length : '—'}</small></strong></div>
+      <div><span>Software up to date</span><strong>{seen && revisionsSeen ? confirmed.length : '—'}<small> / {seen ? live.length : '—'}</small></strong></div>
       <div className={cautions.length ? 'has-caution' : ''}><span>Need attention</span><strong>{seen && revisionsSeen ? cautions.length : '—'}</strong></div>
     </section>
     <section className="fleet-control-strip" aria-label="Software update">
@@ -174,7 +183,7 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConn
         <div className={'fleet-roster-list' + (selected !== null ? ' is-selecting' : '')}>
           {matching.length ? <>
             <div className="fleet-roster-columns" aria-hidden="true">
-              <span>Identity</span><span>Connection</span><span>Software</span>
+              <span>Identity</span><span>Connection</span><span>Software</span><span>Data & settings</span>
             </div>
             <ul aria-label="Aircraft">
               {matching.slice(0, limit).map(row => <AircraftRow key={row.key} row={row} selecting={selected !== null}

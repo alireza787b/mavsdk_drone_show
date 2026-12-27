@@ -127,6 +127,11 @@ function buildNotice(payload, fallbackTone = 'neutral') {
   };
 }
 
+function dashboardMatchesWorker(dashboard, software) {
+  return dashboard?.state === 'verified' && dashboard.commit === software?.commit
+    && dashboard.launch_id === software?.launch_id;
+}
+
 function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
   const runtimeState = useGcsRuntimeStatus() || {};
   const { refresh: refreshRuntime } = runtimeState;
@@ -153,6 +158,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
   const [applying, setApplying] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [restartWatch, setRestartWatch] = useState(null);
+  const [restartStage, setRestartStage] = useState('');
   const [authUsers, setAuthUsers] = useState([]);
   const [authTokens, setAuthTokens] = useState([]);
   const [showRevokedTokens, setShowRevokedTokens] = useState(false);
@@ -232,6 +238,8 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     )
   );
   const savedUpdate = runtime.raw?.software_update;
+  const runningDashboard = runtime.raw?.running_dashboard;
+  const dashboardVerified = dashboardMatchesWorker(runningDashboard, runtime.raw?.running_software);
   const controlledUpdateHint = effectiveRestartRequired
     ? 'Apply the pending runtime restart before attempting an in-place GCS update.'
     : 'Only runtime-safe fast-forward changes are eligible here. Frontend, launcher, tooling, and dependency updates still require the manual update path.';
@@ -276,6 +284,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     }
 
     setNotice(null);
+    setRestartStage(update ? 'Waiting for the reviewed revision' : 'Reconnecting to GCS');
     setRestartWatch({
       targetMode: String(targetMode || effectiveConfiguredMode || '').trim().toLowerCase(),
       firstCheckMs: Math.max(Number(payload.restart_delay_ms || 0), 2000) + 2500,
@@ -311,6 +320,10 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             && update.last_verified.commit === software.commit
             && software.tracked_changes === false
             && software.launch_id !== restartWatch.previousLaunchId) {
+            if (!dashboardMatchesWorker(response.data.running_dashboard, software)) {
+              setRestartWatch({ ...restartWatch, timedOut: true, dashboardUnconfirmed: true });
+              return;
+            }
             setRestartWatch(null);
             setNotice({ tone: 'success', message: `GCS updated to ${software.commit.slice(0, 8)}.`, warnings: [] });
             refreshRuntime?.();
@@ -323,6 +336,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
         }
       } catch (error) {
         // Expected while the launcher recycles the API process.
+        if (!stopped) setRestartStage('Reconnecting to GCS');
       }
 
       if (stopped) return;
@@ -510,17 +524,18 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
       ) : null}
 
       {restartWatch?.timedOut ? (
-        <OperatorNotice tone="warning" title={restartWatch.update ? 'Update unconfirmed' : 'Restart unconfirmed'} action={(
+        <OperatorNotice tone="warning" title={restartWatch.dashboardUnconfirmed ? 'Dashboard unconfirmed' : restartWatch.update ? 'Update unconfirmed' : 'Restart unconfirmed'} action={(
           <button type="button" className="runtime-admin-page__action-btn"
             onClick={() => setRestartWatch({ ...restartWatch, timedOut: false, firstCheckMs: 0 })}>
             <FaRedoAlt aria-hidden="true" /> Check again
           </button>
         )}>
-          The station hasn’t confirmed the new runtime yet.
+          {restartWatch.dashboardUnconfirmed ? 'Backend source is verified. The served dashboard has not been verified; inspect Software details.'
+            : 'The station hasn’t confirmed the new runtime yet.'}
         </OperatorNotice>
       ) : restartWatch ? (
         <OperatorNotice tone="info" title={restartWatch.update ? 'Updating GCS' : 'GCS reconnecting'} icon={<FaRedoAlt />}>
-          <span>{restartWatch.update ? 'Waiting for the reviewed revision'
+          <span>{restartWatch.update ? restartStage
             : restartWatch.targetMode ? `Waiting for ${restartWatch.targetMode.toUpperCase()}` : 'Waiting for the station'}</span>
           <progress className="operator-progress" aria-label="Station reconnecting" />
         </OperatorNotice>
@@ -654,6 +669,12 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             <div>
               <dt>Commit</dt>
               <dd>{gitInfo.commit || 'Unknown'}</dd>
+            </div>
+            <div>
+              <dt>Dashboard at startup</dt>
+              <dd><StatusPill tone={dashboardVerified ? 'good' : 'warning'}>
+                {dashboardVerified ? 'Verified' : runningDashboard?.state === 'unconfirmed' ? 'Needs review' : 'Unverified'}
+              </StatusPill></dd>
             </div>
             <div>
               <dt>Repo sync</dt>

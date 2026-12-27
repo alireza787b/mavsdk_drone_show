@@ -95,9 +95,9 @@ test('reports roster connection and software states alongside each aircraft iden
   view();
   const roster = screen.getByRole('region', {name:'Aircraft roster'});
   expect(within(roster).getByRole('list', {name:'Aircraft'})).toBeVisible();
-  expect(btn('Inspect aircraft 1')).toHaveAccessibleDescription(/^H21\. Connection: Live\. Software: Synced\./);
-  expect(btn('Inspect aircraft 3')).toHaveAccessibleDescription('H23. Connection: Live. Software: Unknown.');
-  expect(btn('Inspect aircraft 4')).toHaveAccessibleDescription('H24. Connection: Recent loss. Software: Last synced.');
+  expect(btn('Inspect aircraft 1')).toHaveAccessibleDescription(/^H21\. Connection: Live\. Software: Up to date\./);
+  expect(btn('Inspect aircraft 3')).toHaveAccessibleDescription('H23. Connection: Live. Software: Unknown. Data and settings: Unknown.');
+  expect(btn('Inspect aircraft 4')).toHaveAccessibleDescription('H24. Connection: Recent loss. Software: Up to date. Data and settings: Unknown.');
 });
 
 test('software review follows ground-station reviewability and all aircraft retains stale reports', () => {
@@ -380,7 +380,7 @@ test('two synced image-managed simulators need no Git authentication or attentio
       hw_id, online: true, runtime_mode: 'sitl', presence: { state: 'live' },
     })) },
   });
-  expect(screen.getByText('Synced online').parentElement).toHaveTextContent('2 / 2');
+  expect(screen.getByText('Software up to date').parentElement).toHaveTextContent('2 / 2');
   expect(screen.getByText('Need attention').parentElement).toHaveTextContent('Need attention0');
   expect(screen.queryByLabelText('Needs attention')).not.toBeInTheDocument();
 });

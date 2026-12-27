@@ -429,7 +429,8 @@ describe('RuntimeAdminPage', () => {
         last_verified: { launch_id: 'new-worker', commit: target },
       };
       const status = (commit, launch_id, receipt) => ({ data: {
-        mode: 'real', running_software: { commit, launch_id, tracked_changes: false }, software_update: receipt,
+        mode: 'real', running_software: { commit, launch_id, tracked_changes: false },
+        running_dashboard: { commit, launch_id, state: 'verified' }, software_update: receipt,
       } });
       mockApplyRuntimeUpdateResponse.mockResolvedValue({ data: {
         status: 'scheduled', scheduled: true, target_commit: target, previous_launch_id: 'old-worker',

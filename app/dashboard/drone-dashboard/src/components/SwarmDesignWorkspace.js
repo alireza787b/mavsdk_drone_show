@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useMemo, useRef, useState } from 'react';
-import { FaHistory } from 'react-icons/fa';
+import { FaCompressArrowsAlt, FaHistory, FaLink, FaRedo, FaStar, FaUndo, FaUnlink } from 'react-icons/fa';
 import SwarmFormationCanvas from './SwarmFormationCanvas';
 import DroneGraph from './DroneGraph';
 import FormationNumberInput from './FormationNumberInput';
@@ -34,21 +34,22 @@ function ClusterThumbnail({ members, headings, labels }) {
 }
 
 export default function SwarmDesignWorkspace({ assignments, configData, selectedId, onSelect,
-  onChange, onEditBegin, onEditEnd, onUndo, onRedo, canUndo, canRedo,
+  onChange, onMakeLeader, onEditBegin, onEditEnd, onUndo, onRedo, canUndo, canRedo,
   onReset, canReset = false,
   onCapture, captureDisabled = false,
   previewHeadings = EMPTY_HEADINGS, onHeadingChange, disabled = false }) {
   const model = useMemo(() => buildSwarmViewModel(assignments, configData), [assignments, configData]);
   const editorRef = useRef(null);
   const [view, setView] = useState('top');
-  const [layout, setLayout] = useState('quad');
+  const [layout, setLayout] = useState('single');
   const [linkedViews, setLinkedViews] = useState(true);
   const [viewportCommand, setViewportCommand] = useState({ sequence: 0, action: null });
   const [expanded, setExpanded] = useState(null);
   const [showIds, setShowIds] = useState(false);
-  const [visitedViews, setVisitedViews] = useState(() => new Set(['top', 'front', 'side', '3d']));
+  const [visitedViews, setVisitedViews] = useState(() => new Set(['top']));
   const [scope, setScope] = useState(null);
   const [search, setSearch] = useState('');
+  const parentSelectRef = useRef(null);
   const selected = model.dronesById[String(selectedId)];
   const cluster = model.clusters.find((item) => item.id === scope)
     || model.clusters.find((item) => item.id === selected?.clusterRootId)
@@ -72,7 +73,7 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
   const canvasProps = { assignments, configData, clusterId: cluster?.id, selectedId,
     onSelect: select, onAssignmentChange: disabled ? undefined : onChange,
     onEditBegin, onEditEnd, previewHeadings, viewFrame, viewHeading, aircraftLabels: labels,
-    compact: layout === 'quad' && !expanded, linkedViews, viewportCommand,
+    compact: layout === 'quad' && !expanded, sharedViewportControls: true, linkedViews, viewportCommand,
     onViewportCommand: emitViewportCommand };
   const parentCandidates = model.drones.filter((item) => {
     let current = item; const visited = new Set();
@@ -83,6 +84,7 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
     }
     return true;
   });
+  const joinCandidates = selected ? model.drones.filter(item => item.clusterRootId !== selected.clusterRootId) : [];
   const views = [['top', 'Top'], ['front', 'Front'], ['side', 'Side'], ['3d', '3D'], ['links', 'Links']];
   const chooseView = (id) => {
     onEditEnd?.({ cancelled: true });
@@ -95,14 +97,16 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
     if (view === 'links') setView('top');
   };
   return <>
-    <SwarmFormationSource onPlan={() => editorRef.current?.focus()}
+    <SwarmFormationSource
+      onPlan={() => editorRef.current?.focus()}
       onCapture={() => onCapture?.(scope === 'all' ? null : cluster?.id)}
       disabled={disabled || !assignments.length}
       captureDisabled={!onCapture || captureDisabled || !model.clusters.some(item => item.drones.length > 1)} />
     <div className="formation-workspace">
     <nav className="formation-roster" aria-label="Formation aircraft">
-      <label className="formation-search">
+      {model.drones.length > 8 && <label className="formation-search">
         <input type="search" aria-label="Find aircraft" placeholder="Find aircraft" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+      }
       <button className="formation-overview-button" type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All clusters <span>{model.clusters.length}</span></button>
       {model.clusters.map((group) => <section key={group.id}>
         <button className="formation-cluster-label" type="button" aria-pressed={scope !== 'all' && cluster?.id === group.id} onClick={() => setScope(group.id)}>{group.title}</button>
@@ -115,27 +119,30 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
     </nav>
     <section ref={editorRef} tabIndex={-1} className="formation-stage" aria-label="Formation editor">
       <div className="formation-tools">
-        <div role="tablist" aria-label="Formation view">{views.map(([id, text]) =>
-          <button type="button" role="tab" key={id} aria-selected={layout === 'single' && view === id} onClick={() => chooseView(id)}>{text}</button>)}</div>
-        <div className="formation-history" role="group" aria-label="Draft history"><button type="button" aria-label="Undo formation edit" disabled={!canUndo || disabled} onClick={onUndo}>↶ Undo</button>
-          <button type="button" aria-label="Redo formation edit" disabled={!canRedo || disabled} onClick={onRedo}>↷ Redo</button>
+        <div role="tablist" aria-label="Formation view">
+          {views.map(([id, text]) => <button type="button" role="tab" key={id}
+            aria-selected={layout !== 'quad' && view === id} onClick={() => chooseView(id)}>{text}</button>)}
+          <button type="button" aria-pressed={layout === 'quad'} onClick={() => changeLayout('quad')}>Four views</button>
+        </div>
+        <ActionIconButton label="Fit all" icon={<FaCompressArrowsAlt />} onClick={() => emitViewportCommand('fit')}>Fit</ActionIconButton>
+        <div className="formation-history" role="group" aria-label="Draft history"><ActionIconButton label="Undo formation edit" icon={<FaUndo />} disabled={!canUndo || disabled} onClick={onUndo} />
+          <ActionIconButton label="Redo formation edit" icon={<FaRedo />} disabled={!canRedo || disabled} onClick={onRedo} />
           <ActionIconButton label="Revert to saved plan" icon={<FaHistory />} className="formation-revert"
             disabled={!canReset || disabled || !onReset} onClick={onReset}
             title="Revert all draft edits to the saved plan. Confirmation and Undo are available.">Revert</ActionIconButton>
         </div>
       </div>
       <div className="formation-display-tools">
-        <div role="group" aria-label="Editor layout"><button type="button" aria-pressed={layout === 'single'} onClick={() => changeLayout('single')}>Single</button>
-          <button type="button" aria-pressed={layout === 'quad'} onClick={() => changeLayout('quad')}>Four views</button></div>
         <span className="formation-axis-reference">{viewFrame === 'body' ? `${formationReferenceLabel(viewFrame)} · ${names[headingId] || `H${headingId}`} · ${viewHeading}°` : 'Geographic · North / East / Up'}</span>
+        <details className="formation-view-options"><summary>View options</summary>
         <div className="formation-viewport-tools" role="group" aria-label="View controls">
-          <button type="button" onClick={() => emitViewportCommand('fit')}>Fit all</button>
-          <button type="button" disabled={!selectedId} onClick={() => emitViewportCommand('focus')}>Focus all</button>
+          <button type="button" aria-label="Focus all" disabled={!selectedId} onClick={() => emitViewportCommand('focus')}>Focus selected</button>
           <button type="button" aria-label="Zoom all views out" onClick={() => emitViewportCommand('zoom-out')}>−</button>
           <button type="button" aria-label="Zoom all views in" onClick={() => emitViewportCommand('zoom-in')}>+</button>
         </div>
         <label className="formation-linked-toggle"><input type="checkbox" checked={linkedViews} onChange={(event) => setLinkedViews(event.target.checked)} /> Linked views</label>
         <label><input type="checkbox" checked={showIds} onChange={(event) => setShowIds(event.target.checked)} /> Show IDs</label>
+        </details>
       </div>
       {scope === 'all' ? <div className="formation-cluster-overview">{model.clusters.map((group) =>
         <button type="button" key={group.id} onClick={() => setScope(group.id)}><strong>{group.title}</strong>
@@ -154,8 +161,24 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
     <aside className="formation-inspector" aria-label="Aircraft spacing">
       {selected && draft ? <>
         <header><strong>{label(selected)}</strong><span className="formation-identity-with-help">{aircraftIdentity(selectedIdentity || selected)}<InfoHint content="Hardware ID identifies the physical aircraft. Position ID identifies its mission slot." label="Aircraft identity help" placement="bottom" /></span><span>{draft.follow === '0' ? 'Leader' : selected.role === 'relayLeader' ? 'Relay' : 'Follower'}</span></header>
+        <div className="formation-role-actions" role="group" aria-label="Aircraft role">
+          <ActionIconButton label="Follow another aircraft" icon={<FaLink />} disabled={disabled || !parentCandidates.length}
+            onClick={() => parentSelectRef.current?.focus()}>Follow…</ActionIconButton>
+          {draft.follow !== '0' && <>
+            <ActionIconButton label="Make leader" icon={<FaStar />} disabled={disabled || !onMakeLeader}
+              onClick={() => onMakeLeader?.(selectedId)}>Make leader</ActionIconButton>
+            <ActionIconButton label="Separate formation" icon={<FaUnlink />} disabled={disabled}
+              title="Make this aircraft and its dependents a separate group."
+              onClick={() => onChange(selectedId, { follow: '0' })}>Separate</ActionIconButton>
+          </>}
+        </div>
+        {joinCandidates.length > 0 && <label>Add aircraft<select aria-label="Add aircraft to formation" value=""
+          disabled={disabled} onChange={(event) => onChange(event.target.value, { follow: String(selectedId) })}>
+          <option value="">Choose aircraft…</option>
+          {joinCandidates.map(item => <option key={item.hw_id} value={item.hw_id}>{label(item)}</option>)}
+        </select></label>}
         <fieldset disabled={disabled}>
-          <label>Follows<select value={draft.follow} onChange={(event) => onChange(selectedId, { follow: event.target.value })}>
+          <label>Follows<select ref={parentSelectRef} value={draft.follow} onChange={(event) => onChange(selectedId, { follow: event.target.value })}>
             <option value="0">Independent leader</option>{parentCandidates.map((item) => <option value={item.hw_id} key={item.hw_id}>{label(item)}</option>)}</select></label>
           {draft.follow !== '0' && <>
             <div className="formation-field-title"><label htmlFor="formation-reference">Reference</label><InfoHint icon="?" hoverable placement="left" label="About coordinate frames" content="Geographic (NED) keeps North/East spacing as the leader turns. Leader-relative (Body) rotates Forward/Right spacing with the followed aircraft. Above is positive in both references." /></div>
@@ -167,8 +190,8 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
             </label>)}
           </>}
         </fieldset>
-        <div className="formation-heading"><div className="formation-field-title"><label htmlFor="formation-preview-heading">Preview heading</label><InfoHint icon="?" hoverable placement="left" label="About preview heading" content={`Design-only heading of ${names[headingId] || `H${headingId}`}: 0° North, 90° East. It rotates Body-frame previews, never commands yaw or aircraft movement.`} /></div>
-          <span className="formation-unit-input"><FormationNumberInput id="formation-preview-heading" min="0" max="359.999" disabled={disabled} value={previewHeadings[headingId] || 0} onChange={(event) => onHeadingChange(headingId, Number(event.target.value))} /><span>°</span></span></div>
+        <details className="formation-heading"><summary>Preview heading</summary><div className="formation-field-title"><label htmlFor="formation-preview-heading">Heading</label><InfoHint icon="?" hoverable placement="left" label="About preview heading" content={`Design-only heading of ${names[headingId] || `H${headingId}`}: 0° North, 90° East. It rotates Body-frame previews, never commands yaw or aircraft movement.`} /></div>
+          <span className="formation-unit-input"><FormationNumberInput id="formation-preview-heading" aria-label="Preview heading" min="0" max="359.999" disabled={disabled} value={previewHeadings[headingId] || 0} onChange={(event) => onHeadingChange(headingId, Number(event.target.value))} /><span>°</span></span></details>
         {selected.warnings?.map((warning) => <p className="formation-issue" role="status" key={warning.code}>{warning.message}</p>)}
       </> : <p>Select an aircraft</p>}
     </aside>

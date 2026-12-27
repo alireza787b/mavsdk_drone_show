@@ -25,12 +25,12 @@ function SourceAction({ href, onClick, icon, label, help, disabled }) {
 
 /** Planning and capture share one draft. Revert is a separate editor action. */
 export default function SwarmFormationSource({ onPlan, onCapture, planHref, captureHref,
-  disabled = false, captureDisabled = false }) {
+  disabled = false, captureDisabled = false, showPlan = true }) {
   return <div className="formation-source" role="group" aria-label="Formation starting point">
     <span className="formation-source__label">Formation</span>
-    <SourceAction label="Edit layout" icon={<FaProjectDiagram />} onClick={onPlan} href={planHref}
+    {showPlan && <SourceAction label="Edit layout" icon={<FaProjectDiagram />} onClick={onPlan} href={planHref}
       disabled={disabled}
-      help="Design and edit the formation, starting from the saved layout or your existing draft. Opening planning never resets edits or sends a flight command." />
+      help="Design and edit the formation, starting from the saved layout or your existing draft. Opening planning never resets edits or sends a flight command." />}
     <SourceAction label="Capture positions" icon={<CaptureSymbol />} onClick={onCapture} href={captureHref}
       disabled={disabled || captureDisabled}
       help="Preview current aircraft spacing, then choose whether to use it. No flight command is sent." />

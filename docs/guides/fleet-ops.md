@@ -1,6 +1,8 @@
 # Fleet Ops
 
-Open **Fleet Ops** to see which aircraft are connected and which report the same software as the ground station. Select an aircraft row to inspect its hardware ID, revision, update branch and last check. An offline row shows its last observed software state when available, or **Unknown**. Hover, focus or tap the information icon beside **Software sync** for help with eligibility and selection.
+Open **Fleet Ops** to see which aircraft are connected, which report the same software as the ground station, and whether their assigned data and settings are confirmed. Software uses **Up to date**, **Update available** and **Unknown**. Data & settings uses **Synced**, **Pending**, **Review**, **Last seen** and **Unknown**; an offline row is muted and never treated as current. Select an aircraft row to inspect its hardware ID, revision, assignment evidence and update branch.
+
+The compact Data & settings icon also appears on Overview aircraft cards and in aircraft details. Open it for the same evidence and choose **Resync data** when the receiver is enrolled. Resync rechecks the current station assignment and uses the existing authenticated receiver pull; it does not restart an aircraft, clear local overrides or submit a flight command. A changed project remains **Pending** until the receiver reports active readback.
 
 1. Choose **Sync online** to preview online aircraft with a known revision. To review a subset, choose **Select aircraft**, tick the intended aircraft and choose **Sync selected**. Searching or filtering the roster preserves your selection.
 2. Check the aircraft identities, eligibility and destination revision in **Review sync**. Use **SITL Control** to replace image-managed simulators. **Cancel** closes the preview. **Apply sync** starts the update for the reviewed recipients.

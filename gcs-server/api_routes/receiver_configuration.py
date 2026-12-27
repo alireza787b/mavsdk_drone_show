@@ -71,6 +71,11 @@ class ConfigurationDelivery(BaseModel):
     operational_adoption: Literal[False] = False
 
 
+class ConfigurationResyncRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    hw_ids: list[str] = Field(min_length=1, max_length=1000)
+
+
 def _api_auth(request):
     return bool(getattr(getattr(request.state, "mds_auth_settings", None), "api_auth_enabled", False))
 
@@ -148,6 +153,35 @@ def create_receiver_configuration_router(deps):
         response.headers["Cache-Control"] = "no-store"
         with _storage_errors():
             return _review(deps, hw_id, authenticated=_api_auth(request))
+
+    @router.post("/api/v1/fleet/configuration/resync")
+    async def resync_configuration(request: Request, response: Response):
+        context = require_admin_request(request, detail="Admin role required for configuration resync.")
+        payload = await read_project_body(request, ConfigurationResyncRequest,
+            lambda _exc: HTTPException(422, "Provide one or more aircraft hardware IDs."))
+        ids = list(dict.fromkeys(str(value).strip() for value in payload.hw_ids if str(value).strip()))
+        if not ids or any(not value.isdigit() or int(value) <= 0 for value in ids):
+            raise HTTPException(422, "Aircraft hardware IDs must be positive integers.")
+        response.headers["Cache-Control"] = "no-store"
+        results = []
+        authenticated = _api_auth(request)
+        for value in ids:
+            try:
+                with _storage_errors():
+                    current_publication(deps, value, authenticated=authenticated)
+                heartbeat = (deps.get_all_heartbeats() or {}).get(value, {})
+                online = bool(heartbeat.get("online"))
+                results.append({"hw_id": value, "state": "pending", "stage": "activating" if online else "waiting",
+                                "detail": "Checking aircraft confirmation." if online else "Waiting for aircraft."})
+            except HTTPException as exc:
+                results.append({"hw_id": value, "state": "review", "stage": "review", "detail": str(exc.detail)})
+            except Exception as exc:
+                results.append({"hw_id": value, "state": "review", "stage": "review", "detail": str(exc)})
+        worker = getattr(deps, "configuration_publication", None)
+        if worker is not None:
+            worker.notify()
+        return {"results": results, "operational_adoption": False,
+                "actor": context.get("username") or "admin"}
 
     @router.put(REVIEW_ROUTE, response_model=ConfigurationDelivery, openapi_extra={"requestBody": {"required": True, "content": {
         "application/json": {"schema": schema}}}})

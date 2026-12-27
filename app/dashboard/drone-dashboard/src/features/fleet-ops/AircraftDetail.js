@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FaNetworkWired, FaTimes, FaTools } from 'react-icons/fa';
+import DataSettingsPanel from '../../components/DataSettingsStatus';
 import InfoHint from '../../components/InfoHint';
 import useFetch from '../../hooks/useFetch';
 import useObservationClock from '../../hooks/useObservationClock';
@@ -19,6 +20,7 @@ export default function AircraftDetail({ row, heartbeat, heartbeatError, connect
   const telemetryCurrent = !telemetry?.error && telemetryRow?.telemetry_available === true;
   const path = telemetryPathLabel(telemetryRow?.connection, telemetryCurrent, telemetry?.meta, now);
   const configurationEvidence = configurationEvidenceFromHeartbeat(heartbeat);
+  const dataSettings = row.dataSettings || { state: 'unknown', label: 'Unknown', tone: 'muted', detail: 'No data and settings evidence.' };
   const configurationCurrent = !heartbeatError && heartbeat?.presence?.heartbeat_recent === true;
   const canManage = ['real', 'sitl'].includes(connectionMode) && /^[1-9]\d*$/.test(row.hwId);
   const closeButton = useRef(null);
@@ -57,6 +59,7 @@ export default function AircraftDetail({ row, heartbeat, heartbeatError, connect
         </dd>
       </div>)}
     </dl>
+    <DataSettingsPanel key={row.hwId} hwId={row.hwId} status={dataSettings} canResync={canManage} onRefresh={onConnectionsSaved} />
     {configurationEvidence && <AircraftConfigurationStatus evidence={configurationEvidence} current={configurationCurrent}
       onRecover={canManage ? () => setDialog('recovery') : undefined} />}
     {dialog === 'connections' && canManage && <AircraftConnectionsDialog hwId={row.hwId} runtimeMode={connectionMode}
