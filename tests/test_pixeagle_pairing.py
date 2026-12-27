@@ -64,7 +64,7 @@ def test_only_interactive_admin_can_connect_and_only_matching_receiver_gets_work
     assert work.json()["request"] == {"version": 1, "operation": "describe"}
 
 
-@pytest.mark.parametrize("recovery", ["ordinary", "reapprove", "disconnect_after_loss"])
+@pytest.mark.parametrize("recovery", ["ordinary", "reapprove", "disconnect_after_loss", "disconnect_after_rotation"])
 def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, monkeypatch, tmp_path, recovery):
     client = _client(api, monkeypatch, tmp_path)
     browser = _login(client)
@@ -144,6 +144,7 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
     monkeypatch.setattr("api_routes.pixeagle.read_camera_context", verify)
 
     if recovery == "reapprove":
+        former_review = status["review"]
         repair = {"action": "reconnect", "https_port": 8443, "expected_revision": status["preference_revision"],
                   "review": status["review"]}
         assert client.post(CAMERA, headers=browser, json=repair).json()["state"] == "stage"
@@ -170,6 +171,26 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
         respond(next_work(), {**consent, "state": "approved", "revision": 1})
         status = client.get(CAMERA).json()
         assert status["state"] == "connected"
+        stale = client.post(CAMERA, headers=browser, json={
+            "action": "disconnect", "expected_revision": status["preference_revision"], "review": former_review,
+        })
+        assert stale.status_code == 409
+
+    removal_review = status["review"]
+    if recovery == "disconnect_after_rotation":
+        renew = client.post(CAMERA, headers=browser, json={
+            "action": "reconnect", "https_port": 8443,
+            "expected_revision": status["preference_revision"], "review": status["review"],
+        })
+        assert renew.status_code == 200 and renew.json()["state"] == "stage", renew.text
+        rotation = next_work()
+        operation = rotation["request"]["proposal"]["operation_id"]
+        renewed = {"operation_id": operation, "state": "approved", "revision": 2}
+        respond(rotation, renewed)
+        confirm = next_work()
+        assert confirm["request"]["operation"] == "confirm"
+        respond(confirm, renewed)
+        assert client.get(CAMERA).json()["revision"] == 2
 
     assert client.post("/api/v1/auth/logout",
                        headers={"X-MDS-CSRF-Token": browser["X-MDS-CSRF-Token"]}).status_code == 403
@@ -178,7 +199,7 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
     assert client.get(CAMERA).json()["state"] == "connected"
     disconnected = client.post(CAMERA, headers=browser,
                                json={"action": "disconnect", "expected_revision": status["preference_revision"],
-                                     "review": status["review"]})
+                                     "review": removal_review})
     assert disconnected.status_code == 200, disconnected.text
     assert disconnected.json()["state"] == "disconnect"
     assert disconnected.json()["preference"] is None
@@ -187,6 +208,9 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
     revoked = next_work()
     assert revoked["request"]["operation"] == "revoke"
     state, revision = ("approval_absent", 1) if recovery == "disconnect_after_loss" else ("revoked", 2)
+    if recovery == "disconnect_after_rotation":
+        assert revoked["request"]["expected_revision"] == 2
+        revision = 3
     respond(revoked, {"operation_id": str(uuid4()), "state": state, "revision": revision})
     assert next_work() == revoked
     respond(revoked, {"operation_id": revoked["request"]["operation_id"], "state": state, "revision": revision})

@@ -166,8 +166,9 @@ class CameraStationStore:
 
     @staticmethod
     def _review(row, scope):
+        # A credential rotation keeps the reviewed camera approval in place.
         state = [] if row is None else [
-            row["scope"], (row.get("binding") or {}).get("pairing_id"), row.get("revision"), row["state"] == "disconnect",
+            row["scope"], (row.get("binding") or {}).get("pairing_id"), row["state"] == "disconnect",
             row.get("deadline") if row["state"] == "describe" else None,
         ]
         data = json.dumps([scope.authority(), state], sort_keys=True).encode()
