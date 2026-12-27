@@ -23,7 +23,7 @@ from schemas import (
 )
 from src.smart_swarm_contract import topology_revision
 from src.gcs_api_routes import GCS_WS_SWARM_CONFIG_ROUTE
-from swarm_design_service import formation_status, validate_apply_observation
+from swarm_design_service import formation_status
 from swarm_configuration_guard import configuration_lock
 from swarm_capture_service import capture_preview, inactive_scope, read_inactive_scope, recheck_inactive_scope
 
@@ -275,13 +275,6 @@ def create_swarm_router(deps: Any) -> APIRouter:
                     detail="Swarm layout changed since this draft was loaded; refresh and review the changes.",
                 )
 
-            # Revision-aware editors receive reachability/installation receipts.
-            # Legacy PUT remains wire compatible during node/dashboard rollout.
-            if payload.revision:
-                await validate_apply_observation(deps, before, swarm_data, payload.acknowledged_unavailable_hw_ids)
-                if topology_revision(deps.load_swarm() or []) != current_revision:
-                    raise HTTPException(409, "Swarm layout changed during review; reload before applying")
-
             protected = inactive_scope(before, swarm_data, payload.require_inactive_hw_ids) if payload.require_inactive_hw_ids else []
             observations = await read_inactive_scope(deps, protected) if protected else None
 
@@ -332,9 +325,6 @@ def create_swarm_router(deps: Any) -> APIRouter:
                     raise HTTPException(404, "Swarm assignment not found")
                 member.update(data)
                 _validate_swarm_cycle_constraints(proposed)
-                await validate_apply_observation(deps, before, proposed, payload.acknowledged_unavailable_hw_ids)
-                if topology_revision(deps.load_swarm() or []) != payload.revision:
-                    raise HTTPException(409, "Swarm layout changed during review; reload before applying")
             async with configuration_lock(deps):
                 if payload.revision and topology_revision(deps.load_swarm() or []) != payload.revision:
                     raise HTTPException(409, "Swarm layout changed during review; reload before applying")

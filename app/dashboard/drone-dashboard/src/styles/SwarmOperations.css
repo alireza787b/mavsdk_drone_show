@@ -227,3 +227,60 @@
 .swarm-return-advisory-choice input[type=checkbox] { width:20px; height:20px; flex:0 0 20px; accent-color:var(--color-info); }
 
 .swarm-return-diagram__flow { display:flex; align-items:center; justify-content:center; gap:var(--spacing-sm); min-height:64px; }
+
+.swarm-ops__live {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(19rem, 1fr);
+  align-items: center;
+  gap: var(--spacing-md);
+}
+.live-formation {
+  margin: 0;
+  color: var(--color-text-secondary);
+  background: radial-gradient(circle, var(--color-border-secondary) 1px, transparent 1px) 50% 50% / 20px 20px var(--color-bg-secondary);
+  border: 1px solid var(--color-border-primary);
+  border-radius: 10px;
+}
+.live-formation figcaption { display: flex; justify-content: space-between; padding: 10px 14px 0; font-size: .8rem; }
+.live-formation svg { width: 100%; max-height: 340px; }
+.live-formation text { fill: currentColor; text-anchor: middle; font-weight: 600; font-size: 14px; }
+.live-formation line { stroke: currentColor; stroke-dasharray: 4 5; stroke-width: 1.5; }
+.live-formation [role=button] { cursor: pointer; }
+.live-formation [data-target=true] { color: var(--color-primary); }
+.live-formation [data-target=false] .live-formation__ring { stroke-dasharray: 3 3; }
+.live-formation__ring { stroke: currentColor; fill: var(--color-bg-secondary); }
+.live-formation [aria-pressed=true] .live-formation__ring,
+.live-formation [role=button]:focus .live-formation__ring { stroke: var(--color-text-primary); stroke-width: 3px; }
+.live-formation .aircraft-silhouette { fill: currentColor; stroke: currentColor; stroke-width: 2; }
+.live-formation .aircraft-silhouette__arms { stroke-width: 4; }
+@media (max-width: 960px) {
+  .swarm-ops__live { grid-template-columns: 1fr; }
+  .live-formation svg { max-height: 230px; }
+}
+
+.swarm-rejoin {
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: .45rem;
+  padding: .8rem 1rem;
+  border: 1px solid var(--color-warning);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.swarm-rejoin progress { accent-color: var(--color-warning); width: 100%; }
+.swarm-rejoin progress { grid-column: 1 / -1; }
+.swarm-rejoin button { min-width: 8rem; }
+.live-formation [data-tone=warning] { color: var(--color-warning); }
+.live-formation [data-tone=success] { color: var(--color-success); }
+.live-formation .live-formation__label { font-size: 13px; paint-order: stroke; stroke: var(--color-bg-secondary); stroke-width: 4px; }
+
+.swarm-capture-progress { display: flex; flex-wrap: wrap; gap: .75rem; font-size: .85rem; }
+.swarm-capture-progress [data-ready=true] { color: var(--color-success); }
+.swarm-ops__live .swarm-diagram { gap: .45rem; }
+.swarm-ops__live .swarm-diagram li { margin: 0; padding: 0; }
+.swarm-ops__live .swarm-diagram li::before, .swarm-ops__live .swarm-diagram li::after { display: none; }
+.swarm-ops__live .swarm-diagram__node { padding: .55rem .75rem; border-radius: 6px; }
+.swarm-ops__live .swarm-diagram__identity { display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }

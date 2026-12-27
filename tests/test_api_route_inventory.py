@@ -284,6 +284,7 @@ GCS_EXPECTED_HTTP = {
         "/api/v1/swarm/runtime/swarm-return/preview",
         "/api/v1/swarm/runtime/swarm-return",
         "/api/v1/swarm/runtime/swarm-return/{return_id}/cancel",
+        "/api/v1/swarm/runtime/swarm-return/{return_id}/land-now",
         "/api/v1/system/gcs-config/apply",
         "/api/v1/system/env/gcs/apply",
         "/api/v1/system/env/fleet/plan",

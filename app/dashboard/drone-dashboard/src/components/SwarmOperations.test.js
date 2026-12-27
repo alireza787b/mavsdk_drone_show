@@ -93,7 +93,8 @@ test('airborne controls survive sustained observation loss until confirmed landi
     update(airborne);
     await mounted();
     const swarmReturn = screen.getByRole('button', { name: 'Swarm Return' });
-    expect(swarmReturn).toHaveClass('operator-button--primary');
+    expect(swarmReturn).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Start Swarm' })).toHaveClass('operator-button--primary');
     expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
     expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Drone 1' }));
@@ -102,7 +103,8 @@ test('airborne controls survive sustained observation loss until confirmed landi
 
     update([{ ...airborne[0], available: false }, airborne[1]]);
     await act(async () => { jest.advanceTimersByTime(2000); });
-    expect(swarmReturn).toHaveClass('operator-button--primary');
+    expect(swarmReturn).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Start Swarm' })).toHaveClass('operator-button--primary');
     expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
     await act(async () => { jest.advanceTimersByTime(1000); });
     expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
@@ -115,7 +117,8 @@ test('airborne controls survive sustained observation loss until confirmed landi
     expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
     await act(async () => { jest.advanceTimersByTime(16000); });
     expect(swarmReturn).toBeVisible();
-    expect(swarmReturn).toHaveClass('operator-button--primary');
+    expect(swarmReturn).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Start Swarm' })).toHaveClass('operator-button--primary');
     expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
     expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count', '2');
@@ -125,19 +128,19 @@ test('airborne controls survive sustained observation loss until confirmed landi
     expect(screen.queryByRole('button', { name: 'Swarm Return' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
     expect(screen.getByRole('button', { name: 'Swarm Return' })).toHaveClass('operator-button--ghost');
-    expect(screen.getByRole('button', { name: 'Immediate RTL' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'RTL' })).toBeEnabled();
   } finally { jest.useRealTimers(); }
 });
 
-test('takeoff is separate, default 10 m and cancelled confirmation sends nothing', async () => {
+test('takeoff is separate, SITL default 7 m and cancelled confirmation sends nothing', async () => {
   await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Takeoff' }));
-  expect(screen.getByRole('spinbutton', { name: 'Takeoff height' })).toHaveValue(10);
+  expect(screen.getByRole('spinbutton', { name: 'Takeoff height' })).toHaveValue(7);
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /cancel/i }));
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Takeoff' }));
   await waitFor(() => expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled());
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Arm & take off/ }));
-  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledWith(expect.objectContaining({ mission_type: 10, takeoff_altitude: 10, target_drone_ids: ['1', '2'] }), expect.anything()));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledWith(expect.objectContaining({ mission_type: 10, takeoff_altitude: 7, target_drone_ids: ['1', '2'] }), expect.anything()));
 });
 test('reviewed revision changes block dispatch', async () => {
   await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
@@ -148,15 +151,14 @@ test('reviewed revision changes block dispatch', async () => {
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
-test('finishing takeoff automatically enables confirmation but never sends Start', async () => {
+test('finishing takeoff leaves confirmation stable but never sends Start', async () => {
   jest.useFakeTimers();
   try {
     fetchGcsResource.mockResolvedValue({ data: { ...preview, start_admissions: {
       ...decisions, '1': { hw_id: '1', status: 'waiting', message: 'Finishing takeoff' },
     } } });
     await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
-    await screen.findByText('Drone 1 · Finishing takeoff');
-    expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled();
     fetchGcsResource.mockResolvedValue({ data: preview });
     await act(async () => { jest.advanceTimersByTime(1100); });
     expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled();
@@ -175,11 +177,11 @@ test('formation setup links are visible, scoped and never dispatch a command', a
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
-test('stale or absent node evidence cannot enable Start', async () => {
+test('missing cached evidence leaves confirmation available and never dispatches automatically', async () => {
   fetchGcsResource.mockResolvedValue({ data: { ...preview, start_admissions: {} } });
   await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
-  await screen.findByText('Start evidence unavailable');
-  expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled();
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
 test('lost response preserves the same confirmed Start across remount', async () => {
@@ -414,8 +416,7 @@ test('failed preview keeps formation but does not present cached flight or prefl
     expect(screen.queryByText('Telemetry delayed')).not.toBeInTheDocument();
     expect(screen.getAllByText(/Grounded/)).toHaveLength(2);
     await act(async () => { jest.advanceTimersByTime(3000); });
-    expect(screen.getByText('Telemetry delayed')).toBeInTheDocument();
-    expect(screen.getAllByText(/Unknown · Telemetry delayed/)).toHaveLength(2);
+    expect(screen.getAllByText("Telemetry delayed")).toHaveLength(3);
     expect(screen.queryByText(/Grounded|Disarmed|Airborne/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Heading estimate unstable/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count','2');
@@ -433,7 +434,7 @@ test('failed preview keeps formation but does not present cached flight or prefl
 test('immediate RTL retains reviewed targets when the formation preview is unavailable', async () => {
   await mounted();
   fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Immediate RTL' }));
+  fireEvent.click(screen.getByRole('button', { name: 'RTL' }));
   const dialog = screen.getByRole('dialog');
   fetchGcsResource.mockRejectedValue(new Error('preview unavailable'));
   fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm Immediate RTL' }));
@@ -443,7 +444,7 @@ test('immediate RTL retains reviewed targets when the formation preview is unava
 
 test.each([
   ['Waiting for fresh leader position', 'Waiting for leader data', '1/2 engaged'],
-  ['Leader data delayed; slowing smoothly', 'Data delayed', '2/2 engaged'],
+  ['Leader data delayed; slowing smoothly', 'Data delayed', '1/2 engaged'],
 ])('reports acquisition and later delay independently of cached link counters', async (detail, label, count) => {
   const now = Date.now();
   const cluster = preview.clusters[0];

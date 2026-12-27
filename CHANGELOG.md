@@ -7,6 +7,16 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ---
 
+## [Unreleased]
+
+- Smart Swarm shows live positions, headings and individual progress. Retry
+  failed followers without restarting a healthy leader.
+- Capture retries delayed measurements, preserves verified previews and
+  separates draft editing from publishing a formation.
+- Managed Return moves only the leader. A shared 20-second recovery window
+  offers Land now and Hold all after arrival. Generic errors no longer
+  trigger an independent native Return.
+
 ## [6.5] - 2026-12-27
 
 ### Fixed

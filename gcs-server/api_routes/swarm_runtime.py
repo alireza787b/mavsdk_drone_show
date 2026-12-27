@@ -71,6 +71,10 @@ def create_swarm_runtime_router(deps):
         service = deps.swarm_return_service
         return await service.observe(service.get(return_id))
 
+    @router.post("/api/v1/swarm/runtime/swarm-return/{return_id}/land-now", status_code=202)
+    async def land_now(return_id: str):
+        return await deps.swarm_return_service.land_now(return_id)
+
     @router.post("/api/v1/swarm/runtime/swarm-return/{return_id}/cancel")
     async def cancel_swarm_return(return_id: str):
         return await deps.swarm_return_service.cancel(return_id)
@@ -107,7 +111,11 @@ def create_swarm_runtime_router(deps):
                 remaining = min((decisions.get(hw, {}).get('valid_for_ms', 0)
                     if decisions.get(hw, {}).get('status') == 'ready' else 0) for hw in references)
                 until = time.monotonic() + max(0, remaining) / 1000
-            return await tracker.record_swarm_runtime(payload, capability, reference_valid_until=until)
+            result = await tracker.record_swarm_runtime(payload, capability, reference_valid_until=until)
+            service = getattr(deps, 'swarm_return_service', None)
+            if service and result.get("engage") and not result.get("abort"):
+                result.update(service.recovery_hint(payload))
+            return result
         except CommandCallbackAuthenticationError as exc:
             raise HTTPException(403, str(exc)) from exc
 

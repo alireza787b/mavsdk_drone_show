@@ -49,18 +49,18 @@ test('Current is unavailable without native airborne height evidence', async () 
     current_heights_reason: 'All aircraft must be settled airborne.' } });
   open(); await ready();
   expect(screen.getByRole('radio', { name: 'Current', exact: true })).toBeDisabled();
-  expect(screen.getByRole('radio', { name: 'Same height' })).toBeChecked();
+  await waitFor(() => expect(screen.getByRole('radio', { name: 'Same height' })).toBeChecked());
   expect(screen.getByRole('radio', { name: 'Keep plan' })).toBeEnabled();
 });
 
-test('failed refresh retains the drawing, explicitly invalidates Use and leaves the parent draft untouched', async () => {
+test('unverifiable refresh retains the drawing, explicitly invalidates Use and leaves the parent draft untouched', async () => {
   const { onUse } = open(); await ready();
   previewSwarmCaptureResponse.mockRejectedValueOnce(new Error('Aircraft link delayed. Refresh after it returns.'));
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   await screen.findByText('Aircraft link delayed. Refresh after it returns.');
   expect(screen.getByRole('group', { name: 'Capture 3D view' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Use capture' })).toBeDisabled();
-  expect(screen.getByText('Refresh needed')).toBeInTheDocument();
+  expect(screen.getByText('Check signal')).toBeInTheDocument();
   expect(onUse).not.toHaveBeenCalled();
 });
 
@@ -78,7 +78,7 @@ test('a deliberate height choice survives Refresh; automatic default can adapt b
   previewSwarmCaptureResponse.mockResolvedValue({ data: { ...snapshot(), flight_state: 'grounded',
     current_heights_available: false, recommended_height_mode: 'level' } });
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); await ready();
-  expect(screen.getByRole('radio', { name: 'Same height' })).toBeChecked();
+  await waitFor(() => expect(screen.getByRole('radio', { name: 'Same height' })).toBeChecked());
   fireEvent.click(screen.getByRole('radio', { name: 'Keep plan' }));
   previewSwarmCaptureResponse.mockResolvedValue({ data: snapshot() });
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); await ready();
@@ -141,5 +141,16 @@ test('bounded collection failure offers Refresh without mutating or inventing a 
   await screen.findByText('Position samples did not advance before the collection deadline.');
   expect(screen.getByRole('button', { name: 'Use capture' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  expect(onUse).not.toHaveBeenCalled();
+});
+
+test('a late sample preserves the verified capture and retries silently', async () => {
+  const { onUse } = open(); await ready();
+  previewSwarmCaptureResponse.mockRejectedValueOnce({ response: { status: 409,
+    data: { detail: { code: 'capture_position_stale', hw_id: '2' } } } });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await screen.findByText('Reconnecting · D2');
+  expect(screen.getByRole('button', { name: 'Use capture' })).toBeEnabled();
+  await waitFor(() => expect(previewSwarmCaptureResponse).toHaveBeenCalledTimes(3));
   expect(onUse).not.toHaveBeenCalled();
 });

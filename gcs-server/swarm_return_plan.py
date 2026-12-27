@@ -43,6 +43,11 @@ def return_observations(deps, ids, *, rows=None):
     return observed
 
 
+REJOIN_SECONDS = 20.0
+SETTLE_SECONDS = 2.0
+SETTLE_WARNING_SECONDS = 5.0
+
+
 class ObservationGap(ValueError):
     """Only a station observation gap can defer a decision. Never use stale positions."""
 
@@ -164,7 +169,7 @@ def leader_motion(plan, row, params, remaining):
         raise ValueError("Leader launch point exceeds the precision move timeout")
     height = max(row["position_alt"] - plan["launch"]["altitude_msl_m"], row.get("relative_altitude_m") or 0)
     landing = estimate_command_tracking_timeout_ms(Mission.LAND, max_relative_altitude_m=height, params=params)
-    if timeout + params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC + landing / 1000 > remaining:
+    if timeout + SETTLE_WARNING_SECONDS + REJOIN_SECONDS + landing / 1000 > remaining:
         raise ValueError("Return time budget cannot cover the leader move and landing")
     return dict(frame="launch", translation_m={}, speed_m_s=plan["speed_m_s"],
                 position_tolerance_m=plan["radius_m"], timeout_sec=timeout)

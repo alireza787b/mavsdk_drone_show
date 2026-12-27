@@ -282,6 +282,7 @@ function buildPrecisionMoveResult(formState, frameConfig) {
 }
 
 const PrecisionMoveDialog = ({
+  initialMode = 'planned',
   isOpen,
   targetLabel,
   targetDescriptor,
@@ -309,11 +310,11 @@ const PrecisionMoveDialog = ({
   useEffect(() => {
     if (isOpen) {
       setFormState(buildInitialState());
-      setInteractionMode('planned');
+      setInteractionMode(initialMode);
       setMoveStep(INITIAL_MOVE_STEP);
       setYawStep(INITIAL_YAW_STEP);
     }
-  }, [isOpen, targetHwId]);
+  }, [isOpen, targetHwId, initialMode]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -362,7 +363,7 @@ const PrecisionMoveDialog = ({
       cancelled = true;
       controller.abort();
     };
-  }, [isOpen, targetHwId]);
+  }, [isOpen, targetHwId, initialMode]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -829,6 +830,7 @@ const PrecisionMoveDialog = ({
 };
 
 PrecisionMoveDialog.propTypes = {
+  initialMode: PropTypes.oneOf(['planned', 'live_jog']),
   isOpen: PropTypes.bool.isRequired,
   targetLabel: PropTypes.string.isRequired,
   targetDescriptor: PropTypes.string.isRequired,

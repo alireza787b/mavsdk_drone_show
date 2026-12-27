@@ -33,6 +33,12 @@ export default function SwarmCapturePreview({ request, snapshot, candidate, sett
       <span><i className={live.freshCount === request.hwIds.length ? 'is-live' : 'is-delayed'} aria-hidden="true" />
         {live.loading ? 'Connecting…' : live.freshCount === request.hwIds.length ? 'Live' : 'Delayed'} · {live.freshCount}/{request.hwIds.length}</span>
     </div>
+    {!snapshot && <div className="swarm-capture-progress" aria-label="Live position reports">
+      {request.hwIds.map(id => {
+        const ready = live.positions.some(point => String(point.hw_id ?? point.id) === id && !point.stale);
+        return <span key={id} data-ready={ready}>{ready ? '●' : '○'} D{id}</span>;
+      })}
+    </div>}
     <SwarmCaptureScene entries={entries} headings={headings} positions={positions} overlays={overlays}
       labels={labels} selectedId={selectedId} onSelect={setSelectedId}
       frame={candidate ? settings.frame : 'ned'} heading={candidate?.headings?.[settings.leaderId] || 0}

@@ -13,10 +13,11 @@ const ROUTE = '/api/v1/swarm/runtime/swarm-return';
 const TIMEOUT = 5000;
 const STEPS = [
   ['returning', 'Going home', FaLocationArrow],
+  ['approaching', 'Settling', FaPlane],
   ['landing', 'Landing', FaArrowDown],
   ['completed', 'Landed', FaCheck],
 ];
-const ACTIVE_PHASES = ['returning', 'approaching', 'landing', 'fallback'];
+const ACTIVE_PHASES = ['returning', 'approaching', 'rejoining', 'landing', 'fallback'];
 const ACTIVE = new Set(ACTIVE_PHASES);
 const TERMINAL = new Set(['completed', 'stopped', 'cancelled', 'interrupted']);
 const AIRCRAFT = {
@@ -67,6 +68,25 @@ function ReturnDiagram({ plan }) {
       <div className="swarm-return-diagram__flow"><FaArrowDown aria-hidden="true" /> {plan.target_drone_ids.length} aircraft</div>
     </div>
   </div>;
+}
+
+function RejoinCountdown({ job, stale, onLand, busy, holdButton }) {
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(performance.now()), 200);
+    return () => clearInterval(timer);
+  }, []);
+  const left = Math.max(0, Math.min(20, Math.ceil((job.until - now) / 1000)));
+  return <section className="swarm-rejoin" aria-label="Follower recovery">
+    <strong>{job.waiting_for_settle && `D${job.leader_hw_id} unsettled · `}
+      {job.waiting_hw_ids?.length > 0 && `${job.waiting_hw_ids.map(id => `D${id}`).join(', ')} rejoining · `}
+      Land in place</strong>
+    <span role="timer">{stale || !Number.isFinite(left) ? 'Checking…' : left ? `${left}s` : 'Checking landing…'}</span>
+    <progress max={20} value={stale ? undefined : left} aria-label="Rejoin time remaining" />
+    {holdButton}
+    <button type="button" className="operator-button operator-button--primary" disabled={Boolean(busy)}
+      onClick={onLand}><FaArrowDown aria-hidden="true" /> Land now<span className="swarm-visually-hidden"> · {job.target_drone_ids.map(id => `D${id}`).join(', ')}</span></button>
+  </section>;
 }
 
 function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
@@ -132,9 +152,8 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
 }
 
 export default function SwarmReturnControl({
-  targetIds, members, clusterId, revision, recoveryRevision, storageKey, disabled, primary = true, toolbarTarget, onReviewChange, onActiveReturnChange, onBeforeManagedReturn,
+  targetIds, members, clusterId, revision, recoveryRevision, storageKey, disabled, primary = true, secondary = false, holdButton, toolbarTarget, onReviewChange, onActiveReturnChange, onBeforeManagedReturn,
 }) {
-  const [advisoriesConfirmed, setAdvisoriesConfirmed] = useState(false);
   const [receipt, setReceipt] = useState(() => storedReceipt(storageKey));
   const receiptRef = useRef(receipt);
   const [job, setJob] = useState(null);
@@ -184,6 +203,11 @@ export default function SwarmReturnControl({
       const earlierPhase = ACTIVE.has(data.state) && (TERMINAL.has(previous.state)
         || ACTIVE_PHASES.indexOf(previous.state) > ACTIVE_PHASES.indexOf(data.state));
       if (earlierPhase || Number(previous.updated_at_ms || 0) > Number(data.updated_at_ms || 0)) return true;
+    }
+    if (data.state === 'rejoining') {
+      const remaining = data.rejoin_until_ms - (data.server_time_ms ?? Date.now());
+      const previousDeadline = previous?.return_id === data.return_id ? previous.until : undefined;
+      data = { ...data, until: Math.min(previousDeadline ?? Infinity, performance.now() + remaining) };
     }
     observed.current = data;
     setJob(data);
@@ -239,7 +263,6 @@ export default function SwarmReturnControl({
     previewRequest.current?.abort();
     previewRequest.current = null;
     setReview(null);
-    setAdvisoriesConfirmed(false);
   };
 
   const openReview = async () => {
@@ -249,7 +272,6 @@ export default function SwarmReturnControl({
     previewRequest.current?.abort();
     previewRequest.current = controller;
     setError('');
-    setAdvisoriesConfirmed(false);
     setReview(target);
     try {
       const { data } = await postGcsResource(`${ROUTE}/preview`, { target_drone_ids: target.targetIds },
@@ -274,7 +296,7 @@ export default function SwarmReturnControl({
   };
 
   const start = async () => {
-    if (!currentReview || !review.plan || (review.plan.advisories?.length && !advisoriesConfirmed) || disabled || active || submitLock.current
+    if (!currentReview || !review.plan || disabled || active || submitLock.current
       || (receiptRef.current && !receiptRef.current.return_id)) return;
     submitLock.current = true;
     setBusy('starting');
@@ -313,6 +335,19 @@ export default function SwarmReturnControl({
     finally { submitLock.current = false; setBusy(null); }
   };
 
+  const landNow = async () => {
+    if (job?.state !== 'rejoining' || submitLock.current) return;
+    submitLock.current = true;
+    setBusy('landing');
+    setError('');
+    try {
+      const { data } = await postGcsResource(`${ROUTE}/${encodeURIComponent(job.return_id)}/land-now`, {}, { timeout: TIMEOUT });
+      if (data.return_id !== job.return_id || !accept(data)) throw new Error();
+    } catch (_) {
+      setError('Land request unconfirmed. Check Return progress.');
+    } finally { submitLock.current = false; setBusy(null); }
+  };
+
   const cancel = async () => {
     if (!active || submitLock.current) return;
     submitLock.current = true;
@@ -327,13 +362,14 @@ export default function SwarmReturnControl({
     } finally { submitLock.current = false; setBusy(null); }
   };
 
-  const trigger = <button type="button" className={`operator-button operator-button--${showPrimary ? 'primary' : 'ghost'}`}
+  const trigger = <button type="button" className={`operator-button operator-button--${showPrimary && !secondary ? 'primary' : 'ghost'}`}
       disabled={Boolean(busy) || (!checkingReceipt && (disabled || !storageKey || active))}
       onClick={checkingReceipt ? checkReceipt : openReview}>
       <FaLocationArrow aria-hidden="true" />{checkingReceipt ? 'Check return receipt' : 'Swarm Return'}
     </button>;
   return <>
     {showPrimary ? trigger : toolbarTarget && createPortal(trigger, toolbarTarget)}
+    {job?.state === 'rejoining' && <RejoinCountdown holdButton={holdButton} job={job} stale={stale} busy={busy} onLand={landNow} />}
     {job && <ReturnProgress job={job} stale={active && stale} busy={busy}
       inScope={job.cluster_id === clusterId && sameIds(job.target_drone_ids, targetIds)} onCancel={cancel} />}
     {checkingReceipt && <p className="swarm-return-progress__notice" role="status">
@@ -346,7 +382,7 @@ export default function SwarmReturnControl({
     </p>}
     <ConfirmDialog appearance="console" open={reviewOpen} title="Swarm Return" confirmLabel="Start Swarm Return"
       cancelLabel={review?.problem ? 'Close' : 'Cancel'} onCancel={closeReview} onConfirm={start}
-      confirmDisabled={disabled || active || !review?.plan || !currentReview || Boolean(review?.plan?.advisories?.length && !advisoriesConfirmed)}
+      confirmDisabled={disabled || active || !review?.plan || !currentReview}
       message={review ? <div className="swarm-confirm-summary">
         <div className="swarm-return-review__targets">
           <strong>{review.targetIds.length} aircraft
@@ -360,15 +396,13 @@ export default function SwarmReturnControl({
           </>
             : review.plan ? <>
               <ReturnDiagram plan={review.plan} />
-              <p className="swarm-return-note">Only the leader goes home. Followers keep their offsets, then all selected aircraft land in place.</p>
+              <p className="swarm-return-note">Leader goes home with followers. All selected aircraft land in place.<br />Unsettled or missing follower? Wait up to 20s, then land in place.</p>
             </>
               : <p role="status">Checking leader home…</p>}
         {currentReview && review.plan?.advisories?.length > 0 && <>
           <details><summary><FaExclamationTriangle aria-hidden="true" /> Review advisories</summary>
             <ul>{review.plan.advisories.map((item, index) => <li key={item.code || index}>{item.message || item}</li>)}</ul>
           </details>
-          <label className="swarm-return-advisory-choice"><input type="checkbox" checked={advisoriesConfirmed}
-            onChange={event => setAdvisoriesConfirmed(event.target.checked)} /> Continue with advisories</label>
         </>}
       </div> : ''} />
   </>;
@@ -383,6 +417,8 @@ SwarmReturnControl.propTypes = {
   storageKey: PropTypes.string,
   disabled: PropTypes.bool.isRequired,
   primary: PropTypes.bool,
+  secondary: PropTypes.bool,
+  holdButton: PropTypes.node,
   toolbarTarget: PropTypes.object,
   onReviewChange: PropTypes.func.isRequired,
   onActiveReturnChange: PropTypes.func,

@@ -472,13 +472,13 @@ function SwarmDesign() {
     });
   };
 
-  const applyFormation = async (request, acknowledgedUnavailableIds = []) => {
+  const applyFormation = async (request) => {
     setSaveOperation('apply');
     setSaving(true);
     setSaveReport(null);
     try {
       const response = await saveSwarmConfigResponse(request.assignments, {
-        commit: false, revision: request.revision, acknowledgedUnavailableIds,
+        commit: false, revision: request.revision,
         ...(request.requireInactiveHwIds.length ? { requireInactiveHwIds: request.requireInactiveHwIds } : {}),
       });
       const data = response.data;
@@ -492,16 +492,7 @@ function SwarmDesign() {
       toast.success('Applied to station. Aircraft confirmation pending.');
     } catch (error) {
       const detail = error.response?.data?.detail;
-      if (detail?.code === 'unavailable_confirmation_required') {
-        const ids = detail.unavailable_hw_ids || [];
-        setConfirmDialog({
-          title: 'Some aircraft are unreachable', confirmLabel: 'Apply anyway',
-          message: <p>{ids.map(id => viewModel.dronesById[id]?.callsign || viewModel.dronesById[id]?.title || `Aircraft ${id}`).join(', ')}. Reachable aircraft may change first; others can pick up this plan when they reconnect.</p>,
-          onConfirm: () => { setConfirmDialog(null); applyFormation(request, ids); },
-        });
-      } else {
-        setSaveReport({ title: 'Apply unconfirmed', message: typeof detail === 'string' ? detail : detail?.message || 'Check station readback before retrying.' });
-      }
+      setSaveReport({ title: 'Apply unconfirmed', message: typeof detail === 'string' ? detail : detail?.message || 'Check station readback before retrying.' });
     } finally {
       setSaving(false);
       setSaveOperation(null);
@@ -513,8 +504,8 @@ function SwarmDesign() {
     const request = { assignments: toSwarmApiPayload(workingRef.current), revision: serverSwarmRevision,
       requireInactiveHwIds: draftCapture?.hwIds || [] };
     setConfirmDialog({
-      title: 'Apply formation to station?', confirmLabel: 'Apply to station',
-      message: <p>Aircraft already tracking may move to their new offsets as each receives the update.</p>,
+      title: 'Apply formation to station?', confirmLabel: 'Apply',
+      message: <p>Tracking aircraft may move immediately. Offline aircraft receive changes on reconnect.</p>,
       onConfirm: () => { setConfirmDialog(null); applyFormation(request); },
     });
   };
@@ -601,7 +592,7 @@ function SwarmDesign() {
       <div className="swarm-design-summary">
         <span>{viewModel.summary.totalDrones} aircraft</span>
         <span>{viewModel.summary.clusterCount} cluster{viewModel.summary.clusterCount === 1 ? '' : 's'}</span>
-        {projectHasChanges && <span>Project save pending</span>}
+        {projectHasChanges && <span>Draft differs from project</span>}
         {stationCompatible && serverSwarmRevision && <span>{canUpdateSwarm ? 'Station unchanged' : 'Applied to station'}</span>}
         {draftCapture && <span className="swarm-capture-stamp" role="status" data-help="Frozen aircraft spacing in this browser draft. No aircraft commands sent.">
           Draft capture · {Number.isFinite(new Date(draftCapture.capturedAtMs).getTime())
@@ -612,17 +603,17 @@ function SwarmDesign() {
       <PageActionBar
         className="swarm-design-actions"
         primary={[
-          <ActionIconButton key="apply" icon={<FaCheck />} label="Apply to station"
+          <ActionIconButton key="apply" icon={<FaCheck />} label="Apply"
             onClick={confirmApply} tone="info" aria-busy={saveOperation === 'apply'}
             disabled={saving || hasBlockingIssues || hasIncompleteInputs || !canUpdateSwarm || !serverSwarmRevision}
             data-help="Apply the formation on this station. Running aircraft may observe the change.">
-            {saveOperation === 'apply' ? 'Applying…' : 'Apply to station'}
+            {saveOperation === 'apply' ? 'Applying…' : 'Apply'}
           </ActionIconButton>,
-          <ActionIconButton key="save-project" icon={<FaSave />} label="Save to project"
+          <ActionIconButton key="save-project" icon={<FaSave />} label="Save draft"
             onClick={requestProjectSave} tone="neutral" aria-busy={saveOperation === 'save'}
             disabled={saving || hasBlockingIssues || hasIncompleteInputs || !projectHasChanges}
             data-help="Save this editable draft for reuse. The station formation stays unchanged.">
-            {saveOperation === 'save' ? 'Saving…' : 'Save to project'}
+            {saveOperation === 'save' ? 'Saving…' : 'Save draft'}
           </ActionIconButton>,
         ]}
         secondary={[

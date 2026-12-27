@@ -106,10 +106,12 @@ test('an intentional healthy subset is not restricted to the availability preset
 test('a recovering reference blocks the selected Start without commanding it',async()=>{
   referenceBlocked=true;await mount();choose(['2']);
   fireEvent.click(screen.getByRole('button',{name:'Start Swarm'}));
-  await screen.findByText('Start blocked');
-  expect(screen.getByText('Drone 1 · Leader reference: PX4 RTL active')).toBeVisible();
-  expect(screen.getByRole('button',{name:'Confirm Start Swarm'})).toBeDisabled();
-  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+  submitCommandWithLifecycleFeedback.mockRejectedValueOnce({ response: { status: 409, data: { detail: {
+    message: 'Leader reference 1: PX4 RTL active',
+  } } } });
+  fireEvent.click(screen.getByRole('button',{name:'Confirm Start Swarm'}));
+  await screen.findByText('Leader reference 1: PX4 RTL active');
+  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0].target_drone_ids).toEqual(['2']);
 });
 test('empty To stays explicit for Return too; Hold all keeps its named full-cluster scope',async()=>{
   await mount();choose([]);
@@ -138,7 +140,7 @@ test('a selected follower cannot silently add its leader and ordinary recovery r
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close', exact: true }));
   expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Sequential RTL' })).toHaveAttribute('data-targets', '2');
-  fireEvent.click(screen.getByRole('button', { name: 'Immediate RTL' }));
+  fireEvent.click(screen.getByRole('button', { name: 'RTL' }));
   expect(within(screen.getByRole('dialog')).getByText('PX4 return destinations')).toBeVisible();
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm Immediate RTL' }));
   await waitFor(() => expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({
@@ -172,13 +174,12 @@ test('a deliberate cluster change selects only that cluster, not the entire flee
 });
 
 
-test('operator can explicitly accept a target readiness advisory for the exact Start scope', async () => {
+test('cached readiness requires no extra acknowledgement for the exact Start scope', async () => {
   targetUnknown = true;
   await mount();
   fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
   const confirm = await screen.findByRole('button', { name: 'Confirm Start Swarm' });
-  expect(confirm).toBeDisabled();
-  fireEvent.click(screen.getByRole('checkbox', { name: /Continue with unverified MDS observations/ }));
+  expect(screen.queryByRole('checkbox', { name: /Continue with unverified/ })).toBeNull();
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledWith(
@@ -327,4 +328,19 @@ test('a failed managed route remains explicit without silently substituting nati
   expect(screen.getByRole('button', { name: 'Start Swarm Return' })).toBeDisabled();
   expect(screen.queryByRole('checkbox', { name: 'Return without formation' })).not.toBeInTheDocument();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test('released failures get follower-only retry on the existing leader', async () => {
+  previewMembers = members.map(member => ({ ...member, landed_state_age_ms: 1 }));
+  runtimeNodes = Object.fromEntries(members.map(({ hw_id }) => [hw_id, {
+    command_id: 'first', has_session: true, retry_available: hw_id !== '1',
+    report: { phase: hw_id === '1' ? 'active' : 'stopped', received_at_ms: Date.now() },
+  }]));
+  await mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry followers' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm Rejoin' }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  const command = submitCommandWithLifecycleFeedback.mock.calls[0][0];
+  expect(command.target_drone_ids).toEqual(['2', '3']);
+  expect(command.smart_swarm_start.target_hw_ids).toEqual(['2', '3']);
 });

@@ -159,9 +159,8 @@ Validator note:
 - the Smart Swarm validator restores the selected saved swarm assignments after a successful reassignment drill, so a temporary runtime reassignment does not become the new saved SITL baseline
 - it does **not** magically put landed aircraft back onto Drone Show staging slots; cross-mode launch validation still needs a deliberate launch-geometry reset between mission families
 
-A Start review can continue with unverified MDS observations when an operator
-checks the acknowledgement. This bypasses the cached target advisory review
-for that command. The aircraft still checks native airborne evidence before
+**Start Swarm** uses one confirmation. Cached checklist results are advisory.
+The aircraft still checks native airborne evidence before
 starting the controller. A follower requires a fresh eligible native PX4 mode
 before requesting Offboard and checks it again after seeding the setpoint.
 Active operations, PX4 recovery, and required leader references retain their
@@ -214,8 +213,8 @@ The portable advanced defaults are 10 seconds overall, 3 seconds maximum source
 age and 2 seconds maximum inter-aircraft sample skew. These settings affect
 capture evidence only; they do not alter PX4 admission or flight commands.
 
-Both samples must agree on the state of the selected aircraft and their
-references. Grounded aircraft default to **Same height**, setting relative
+Motion, turning, drift and spread between observations are quality cues.
+Grounded aircraft default to **Same height**, setting relative
 heights to zero. Settled airborne aircraft default to **Current** when the
 estimated MSL differences are available. Mixed or unstable evidence requires
 a deliberate choice. Explicit choices survive **Refresh**. The height setting
@@ -223,20 +222,20 @@ does not calibrate independent altitude estimates.
 
 **Adjust formation** holds the leader and reference choices. Changing a
 follower’s reference frame leaves an unchanged leader’s frame intact, so
-unrelated offline siblings do not need to reconnect for **Apply to station**.
+unrelated offline siblings do not need to reconnect for **Apply**.
 Current's availability and reason come from the backend's frozen observations,
 not separate UI thresholds. A captured draft still requires inactive, revision-aware
 Apply; other clusters and existing in-flight edit behavior remain unchanged.
 
 1. Select an aircraft. Set **Follows**, the reference frame and spacing.
-2. Choose **Save to project** to keep this formation with the project and its backup. **Files → Open saved formation** loads the project formation into the editor.
-3. Choose **Apply to station** when the active GCS formation should change. Running Smart Swarm nodes may observe the applied revision through their existing configuration watch. Each aircraft reports its own adoption.
+2. Choose **Save draft** to keep this formation with the project and its backup. **Files → Open saved formation** loads the project formation into the editor.
+3. Choose **Apply** when the active GCS formation should change. Running Smart Swarm nodes may observe the applied revision through their existing configuration watch. Each aircraft reports its own adoption.
 4. Use **Operate** for flight commands.
 
 Aircraft defined in Mission Config can be used in a project formation while offline
 or before enrollment. Use **Files → Open project formation** to start a plan for
 that fleet, or **Open saved formation** to edit its existing membership. Project
-save leaves the station formation and Operate recipients intact. **Apply to station**
+save leaves the station formation and Operate recipients intact. **Apply**
 and **Capture positions** require a draft whose aircraft match the station fleet.
 Reload the project to check an interrupted save. A stale save keeps the draft for
 review. Import and export remain under **Files**.
@@ -294,10 +293,9 @@ by fresh telemetry. Unconfirmed work remains visible; dismissing a failure notic
 does not cancel a command. Full command history remains in the existing activity/log surfaces.
 
 **Apply during flight:** editing alone sends nothing. Applying changes the GCS
-configuration that running swarm processes watch and reconcile. If affected aircraft are
-unreachable, **Apply anyway** explicitly accepts that reachable aircraft may
-change first and others may adopt the plan on reconnect. This is not simultaneous
-dispatch or collision avoidance. The readback strip separates **Applied** (effective
+configuration that running swarm processes watch and reconcile. Reachable aircraft can adopt changes before
+offline aircraft. Review the proposed change once and check adoption separately.
+The readback strip separates **Applied** (effective
 controller configuration), **Pending**, **Unreachable**, and **Next start** (no active
 swarm). Operate uses the latest same-command report and its acknowledged effective
 revision after a live Apply; the original Start snapshot remains unchanged. A
@@ -322,8 +320,8 @@ for obstacles and assigns no individual landing pads.
 2. Review **Leader home → Land in formation**. **Leader home** means the launch
    position recorded for this flight. Changing PX4 home or adding rally points
    does not move it. If **Review advisories** appears, check the named aircraft
-   and landing space before choosing **Continue with advisories**.
-3. Choose **Start Swarm Return**. Watch **Going home → Landing → Landed**.
+   and landing space before confirming.
+3. Choose **Start Swarm Return**. Watch **Going home → Settling → Landing → Landed**.
    Open **Aircraft details** to check each outcome. The landed count requires
    ground and disarm reports from PX4.
 
@@ -334,11 +332,17 @@ in addition to estimated travel time, within the existing move and Return limits
 Followers keep their active Smart Swarm sessions and continue tracking their
 assigned offsets. There is no initial group Hold.
 
-**Landing** starts once fresh leader observations confirm arrival and settling.
-MDS requests [PX4 Land](https://docs.px4.io/main/en/flight_modes_mc/land) for
-exactly **To**. Each aircraft descends where it is. A lagging follower can land
-short of its intended offset. The leader’s arrival does not prove that every
-follower is in position. Check actual spacing before starting.
+**Settling** requires two seconds of advancing leader samples inside the arrival
+radius at low speed. After verified arrival, five seconds without settling starts
+a visible 20-second countdown. Missing followers at settlement use the same
+deadline. Recovery can finish early. **Land now** ends the wait. **Hold all**
+cancels future steps and requests Hold for the cluster.
+
+**Landing** uses [PX4 Land](https://docs.px4.io/main/en/flight_modes_mc/land)
+at current positions. At zero this includes an eligible follower in autonomous
+Hold. Check the entire landing area. Spacing and touchdown times may differ.
+An aircraft without confirmed control remains unconfirmed. Verify ground and
+disarm for every selected aircraft.
 
 #### Control and recovery
 
@@ -357,15 +361,13 @@ follower is in position. Check actual spacing before starting.
   confirms ownership. Normal Hold/rejoin transitions do not need a new GCS
   mode review. An unowned or released Hold does not authorize automatic landing. Holding followers
   appear in the existing following advisory before Return.
-- If an active step fails, MDS makes one bounded native **PX4 Return** attempt
-  for aircraft still under verified control and eligible to return. Check
-  **Aircraft details** for confirmed, unconfirmed, rejected and skipped results.
-  [PX4 Return](https://docs.px4.io/main/en/flight_modes_mc/return) can use home,
-  a rally point or a mission landing. Paths may cross.
+- An error stops the sequence. Use **RTL** explicitly if appropriate. Review
+  the paths since independent PX4 returns can cross.
+
 - **Aircraft details → Cancel remaining** stops future steps without requesting
   fallback. Commands already issued continue. **Check return receipt** looks
   up a lost response without sending a second request.
-- For one aircraft or an independent return, use **Other actions → Immediate RTL**.
+- For one aircraft or an independent return, use **RTL**.
   Check **To** before confirming. For a staggered return, use **Sequential RTL**.
 
 ### Sequential RTL
@@ -431,7 +433,7 @@ networked flight-mode request, not a replacement for the pilot's RC takeover.
 
 ### Design persistence workflow
 
-**Save to project** updates the project revision. **Apply to station** updates the formation used by this GCS. A saved project formation can be reopened and edited before application.
+**Save draft** updates the project revision. **Apply** updates the formation used by this GCS. A saved project formation can be reopened and edited before application.
 
 Offset fields accept signed meter values. On mobile, use the normal text
 keyboard if the numeric keyboard does not expose a minus key.
@@ -470,12 +472,10 @@ become read-only leader references, not additional command recipients; saved
 follow links are never rewritten. The takeoff does not have to come from MDS. Overview
 retains fleet awareness and general aircraft actions, not a second swarm launcher.
 
-The Start review reads each selected aircraft's own admission decision. A
-single status shows `Checking aircraft`, `Finishing takeoff`, a named blocker,
-or `Ready`. Confirmation enables when every reviewed target is eligible;
-it never automatically sends Start when readiness changes. Optional LED
-indication does not delay Take Off completion. Manual/QGC takeoff remains
-supported without requiring an earlier MDS Take Off command.
+Confirm the recipients once. **Connecting** means the follower is still
+collecting leader observations. After a confirmed failed attempt releases
+control, **Retry followers** sends a new request only to those followers.
+An active leader continues running. **Jog** targets that leader only.
 
 Operate also shows a yellow master-caution style advisory when fresh fused
 aircraft heights differ by more than 1 m. At least two valid PX4 global position
@@ -483,12 +483,9 @@ samples must be current; receipt of unrelated telemetry does not refresh their
 age. No advisory does not prove that heights agree. This is an operator warning only.
 PX4 and the aircraft-side admission remain authoritative for launch decisions.
 
-Confirmation repeats the node review before dispatch; node acceptance and the
-existing required-role barrier still handle a state change after that review.
-This is not a distributed reservation or atomic flight guarantee. A delayed
-completion callback does not override fresh node action state. Missing or
-stale evidence is not Ready. If a submission response is lost, `Check command`
-performs read-only receipt lookup, never a command submission. An absent
+Aircraft validate flight state and required references at execution.
+MDS checks a missing receipt automatically with the original identity.
+An absent
 receipt requires fresh review and explicit confirmation, retaining the same
 Start identity. The browser retains an unresolved Start in session
 storage so refresh can recover that same command. Stop/Hold, Land, RTL and

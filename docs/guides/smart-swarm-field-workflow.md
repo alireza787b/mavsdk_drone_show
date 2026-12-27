@@ -33,7 +33,7 @@ also turn their own noses toward the followed aircraft's heading.
    If the device cannot display 3D, use the linked 2D views and spacing fields.
    In editable 3D, select a follower and drag its Up arrow to edit Above; all
    directions are available by default. Move-plane restrictions are optional.
-5. Choose **Save to project** to store the formation with the project. **Saved**
+5. Choose **Save draft** to store the formation with the project. **Saved**
    and **Station unchanged** confirm this draft-only outcome. Choose **Apply to
    station** when the station should use that formation. **Applied to station**
    is separate from **Aircraft confirmed**: aircraft remain pending until their
@@ -48,7 +48,7 @@ Use **Files → Open saved formation** to edit the project's saved membership,
 including aircraft that are offline or waiting for enrollment. Use **Open project
 formation** if no formation has been saved. **Undo** restores your previous draft.
 Saving keeps the applied station formation and Operate recipients intact. Match
-the station fleet before using **Capture positions** or **Apply to station**.
+the station fleet before using **Capture positions** or **Apply**.
 
 **Plan formation** opens the editable workspace. **Capture positions** previews
 measurements and adds them to that same draft only after **Use capture**. Switching
@@ -73,8 +73,9 @@ the applied plan does not raise a recovery notice.
 
 ## Capture the spacing already on the field
 
-Capture stationary aircraft on the ground or in a settled hover with following
-stopped. Use independent aircraft without a shared load.
+For best accuracy, use stationary aircraft on the ground or in a settled hover.
+Capture reads observations during operations. Applying captured changes is
+separate. Use independent aircraft without a shared load.
 
 1. Place the aircraft. In **Operate → To**, select the leader and the followers
    you want to measure. Leave unused aircraft out.
@@ -84,19 +85,17 @@ stopped. Use independent aircraft without a shared load.
 3. Inspect the **3D** formation. Drag to orbit; right-drag or Shift-drag to pan.
    On touch, one finger orbits, two fingers pan and pinch zooms. Fit restores
    the whole view. **Top / Front / Side** give flat views without changing spacing.
-   Solid aircraft show the frozen **Capture**; ghost outlines show **Live**
-   aircraft estimates. A star marks the leader. Dashed/dim outlines and **Delayed**
-   mean the live feed is not current. Live positions never move the captured draft.
+   Solid aircraft show the latest complete sample. Ghost outlines show live
+   estimates. The timestamp identifies the sample available for **Use capture**.
 4. Check **Height**: grounded defaults to **Same height**; settled airborne defaults
    to **Current**. Leave the selected choice for the usual workflow. To change
    leader or reference, expand **Adjust formation**; these remain as planned by default.
 5. Choose **Use capture**. This changes the draft only.
-6. Review the linked plots. **Undo** restores the previous edit; **Refresh** in
-   Capture obtains new measurements. Changing leader, frame or height choice in
-   the capture dialog recalculates from the same frozen measurements. A failed
-   refresh retains the drawing but disables Use until a complete refresh succeeds.
-7. Review the draft and choose **Apply to station** to use the formation for
-   this flight. **Save to project** stores it with the project for later use.
+6. Delayed observations retry automatically. A temporary outage preserves
+   the last complete preview. A scope or revision conflict requires a new
+   capture. Check the timestamp, motion and heading before using the draft.
+7. Review the draft and choose **Apply** to use the formation for
+   this flight. **Save draft** stores it with the project for later use.
 
 ![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)
 
@@ -108,12 +107,9 @@ stopped. Use independent aircraft without a shared load.
 | **Current** (settled-airborne default) | Preserve the estimated height differences of the captured cluster. |
 | **Keep plan** | Retain the saved relative heights. |
 
-**Current** is available only when native samples confirm every member is airborne
-and its height was stable during capture. It uses the common PX4 global MSL datum,
-never each aircraft's separate height above home or local-down origin. This copies
-estimates, not surveyed physical heights. A disabled Current option has an info
-control explaining what to resolve. Mixed/uncertain states or unstable airborne
-height have no automatic choice: select the intended available Height explicitly.
+**Current** uses comparable PX4 global MSL estimates on the ground or in the
+air. Inspect the height differences before using them. Mixed or uncertain
+states can require an explicit choice.
 Once you deliberately select Height, Refresh preserves that choice. Before a
 deliberate selection, a new successful capture can update the automatic default.
 The scene and selected aircraft's **Height from leader** readout show the same
@@ -359,20 +355,20 @@ Land. Vertical spacing and simultaneous touchdown are not guaranteed.
    **Review advisories**. Clear the whole formation’s path and landing area.
    The leader flies horizontally to its recorded launch point, keeping its
    current altitude and heading. Followers keep tracking their offsets.
-3. Choose **Start Swarm Return** and watch **Going home → Landing → Landed**.
-   When the leader settles over launch, MDS requests PX4 Land for **To**.
-   Each aircraft descends at its current position, even if a follower is
-   still catching up. There is no transfer to individual launch pads.
-
-The leader move uses the reviewed Return arrival radius, with at least 60 seconds
-in addition to estimated travel time. The ordinary Precision Move accuracy,
-pilot takeover checks and overall Return limits remain in effect.
-
-Open **Aircraft details** for landing and disarm confirmation. A failed step can
-trigger one native **PX4 Return** attempt for aircraft still under verified MDS
-control. Pilot takeover and newer commands take priority. **Cancel remaining**
-stops future steps without triggering fallback. Issued commands continue.
-After a lost response use **Check return receipt**.
+3. Choose **Start Swarm Return** and watch **Going home → Settling → Landing → Landed**.
+   D1 holds over launch for two seconds of stable observations. If it has
+   reached the pad but remains unsettled after five seconds, or if a follower
+   is missing at settlement, a single 20-second countdown appears.
+4. Clear the current landing locations. Recovery can finish early.
+   **Land now** ends the wait. **Hold all** cancels pending automatic landing
+   and requests Hold for the cluster. Check the outcome for each aircraft.
+   At zero, eligible aircraft land in place even if D1 remains unsettled
+   or a follower is still in an owned Hold. Expect differences in spacing
+   and touchdown times. Pilot control takes precedence.
+5. Check **Aircraft details** for ground and disarm confirmation. Missing
+   authority or missing reports can leave aircraft unconfirmed. A failure
+   does not request automatic RTL. **Cancel remaining** stops future steps.
+   Commands already issued continue.
 
 ### Return independently
 

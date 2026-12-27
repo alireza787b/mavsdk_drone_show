@@ -15,6 +15,8 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
   const heightExplicit = useRef(false);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const retryTimer = useRef(null);
+  const retryDelay = useRef(500);
   const sequence = useRef(0);
   const controller = useRef(null);
   const [snapshot, setSnapshot] = useState(null);
@@ -29,13 +31,12 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
   }, [request.assignments, snapshot, settings]);
 
   const refresh = async () => {
+    clearTimeout(retryTimer.current);
     const attempt = ++sequence.current;
+    let delay = 3000;
     controller.current?.abort();
     controller.current = new AbortController();
     setBusy(true);
-    setError('');
-    // Keep the drawing on a failed refresh, but invalidate its Use action.
-    setVerified(false);
     try {
       const current = settingsRef.current;
       const { data } = await previewSwarmCaptureResponse({ revision: request.revision,
@@ -61,19 +62,38 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
           throw new Error('Capture scope changed. Refresh before using it.');
         }
       }
+      retryDelay.current = 500;
+      setError('');
       setSnapshot(data);
       if (!heightExplicit.current) setSettings(value => ({ ...value,
         heightMode: ['level', 'current'].includes(data.recommended_height_mode) ? data.recommended_height_mode : null }));
       setVerified(true);
     } catch (failure) {
-      if (sequence.current === attempt) setError(swarmCaptureError(failure));
+      if (sequence.current !== attempt) return;
+      const status = failure?.response?.status;
+      const detail = failure?.response?.data?.detail;
+      const retry = (!status && (failure.request || failure.code || failure.message === 'Network Error'))
+        || [408, 429, 502, 503, 504].includes(status)
+        || (status === 409 && /^capture_(position|heading|activity|samples|telemetry|timestamp|gps|fix)_/.test(detail?.code));
+      if (retry) {
+        delay = retryDelay.current;
+        retryDelay.current = Math.min(3000, delay * 2);
+        setError(detail?.hw_id ? `Reconnecting · D${detail.hw_id}` : 'Reconnecting…');
+      } else {
+        delay = null;
+        setVerified(false);
+        setError(swarmCaptureError(failure));
+      }
     } finally {
-      if (sequence.current === attempt) setBusy(false);
+      if (sequence.current === attempt) {
+        setBusy(false);
+        if (delay) retryTimer.current = setTimeout(refresh, delay);
+      }
     }
   };
   useEffect(() => {
     refresh();
-    return () => { sequence.current += 1; controller.current?.abort(); };
+    return () => { sequence.current += 1; clearTimeout(retryTimer.current); controller.current?.abort(); };
     // This component is mounted for one immutable draft/revision request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -84,11 +104,11 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
   };
   const ids = request.targetHwIds || request.hwIds;
   const unchanged = request.unchangedHwIds || [];
-  const close = () => { sequence.current += 1; controller.current?.abort(); onClose(); };
-  const ready = verified && settings.heightMode && candidate && !candidate.error && !error && !busy;
+  const close = () => { sequence.current += 1; clearTimeout(retryTimer.current); controller.current?.abort(); onClose(); };
+  const ready = verified && settings.heightMode && candidate && !candidate.error;
   const capturedTime = snapshot ? new Date(snapshot.captured_at_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
   return <ConfirmDialog open appearance="console" size="wide" title="Capture current spacing"
-    confirmLabel="Use capture" cancelLabel="Cancel" busy={busy} allowDismissWhileBusy
+    confirmLabel="Use capture" cancelLabel="Cancel" busy={false} allowDismissWhileBusy
     confirmDisabled={!ready} onCancel={close}
     onConfirm={() => ready && onUse(candidate, snapshot, settings)}
     message={<div className="swarm-capture">
@@ -99,16 +119,18 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
           icon={<FaExclamationTriangle aria-hidden="true" />}
           label={unchanged.map(id => labels[id] || `Aircraft ${id}`).join(', ') + ' unchanged'}
           content={unchanged.map(id => labels[id] || `Aircraft ${id}`).join(', ') + ' unchanged'} />}
-        <span>{busy ? 'Collecting samples…' : error ? 'Refresh needed' : snapshot?.flight_state === 'grounded' ? 'Grounded'
+        <span>{verified ? `Captured ${capturedTime}` : busy ? 'Collecting samples…' : error ? 'Check signal' : snapshot?.flight_state === 'grounded' ? 'Grounded'
           : snapshot?.flight_state === 'airborne' ? 'Airborne' : 'Review height'}</span>
-        <InfoHint label="Capture status help" content={snapshot ? `Captured ${capturedTime}. Use capture changes the draft only; Apply plan is separate.` : 'Collecting two advancing native position samples. No flight commands. Collection is bounded; delayed aircraft can be refreshed.'} />
+        <InfoHint label="Capture status help" content={snapshot ? `Captured ${capturedTime}. Use capture updates the draft. Apply publishes it.` : 'Collecting two advancing native position samples. No flight commands. Delayed readings retry automatically.'} />
         <button type="button" className="operator-button operator-button--ghost" disabled={busy} onClick={refresh}><FaCrosshairs aria-hidden="true" /> Refresh</button>
       </div>
       <div className="swarm-capture__body">
       <SwarmCapturePreview request={request} snapshot={snapshot} candidate={candidate?.error ? null : candidate}
         settings={settings} labels={labels} configData={configData} />
       </div>
-      <fieldset disabled={busy} className="capture-height-choices"><legend>Height <InfoHint content="Same height sets relative heights to zero. Current uses estimated height differences in settled hover. Keep plan retains saved heights. Defaults come from the captured aircraft state, never cached live markers." label="Capture height help" /></legend>
+      {verified && Object.entries(snapshot.observations).map(([id, row]) => row.quality?.length > 0 &&
+        <small key={id}>D{id} · {row.quality.join(' · ')}</small>)}
+      <fieldset className="capture-height-choices"><legend>Height <InfoHint content="Same height sets relative heights to zero. Current uses measured differences in altitude. Keep plan retains saved heights. Defaults come from the captured aircraft state, never cached live markers." label="Capture height help" /></legend>
         {[['level', 'Same height'], ['current', 'Current'], ['keep', 'Keep plan']].map(([value, label]) => <label key={value}>
           <input type="radio" name="capture-height" aria-label={label} value={value}
             disabled={value === 'current' && snapshot?.current_heights_available !== true}
@@ -116,12 +138,12 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
           <HeightChoiceSymbol mode={value} /><span>{label}</span><FaCheck className="capture-height-choices__check" aria-hidden="true" />
         </label>)}
         {snapshot?.current_heights_available !== true && <InfoHint label="Current heights availability"
-          content={snapshot?.current_heights_reason || 'Current requires every aircraft settled airborne. Refresh after hovering.'} />}
+          content={snapshot?.current_heights_reason || 'Current needs comparable height readings.'} />}
       </fieldset>
       {verified && !settings.heightMode && <span className="swarm-capture__choice-needed" role="status">Choose height before continuing.</span>}
       <details className="swarm-capture__adjust"><summary><FaSlidersH aria-hidden="true" /> Adjust formation
         <span>{labels[settings.leaderId] || `H${settings.leaderId}`} · {formationReferenceLabel(settings.frame)}</span></summary>
-      <fieldset disabled={busy} className="swarm-capture__settings">
+      <fieldset className="swarm-capture__settings">
         <label htmlFor="capture-leader">Leader <InfoHint label="Capture leader help" content="Changing leader reverses its path to the previous leader. Other relay branches stay linked. Review the resulting roles below." /></label>
         <select id="capture-leader" value={settings.leaderId} onChange={(event) => change('leaderId', event.target.value)}>
           {request.hwIds.map((id) => <option key={id} value={id}>{labels[id] || `H${id}`}</option>)}
@@ -132,7 +154,7 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
         </fieldset>
       </fieldset>
       </details>
-      {(error || candidate?.error) && <OperatorNotice tone="warning" title="Capture unavailable"><span>{error || candidate.error}</span></OperatorNotice>}
+      {(error || candidate?.error) && <OperatorNotice tone="warning" title={verified ? "Last capture" : "Capture"}><span>{error || candidate.error}</span></OperatorNotice>}
     </div>} />;
 }
 

@@ -272,11 +272,10 @@ test('advisory confirmation continues the same managed action with the exact sel
     advisories: [{ code: 'leader_link_delayed', message: 'Leader data delayed.' }] } });
   render(<SwarmReturnControl {...props} targetIds={selected} />);
   fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
-  const option = await screen.findByRole('checkbox', { name: 'Continue with advisories' });
+  await screen.findByText('Leader data delayed.');
+  expect(screen.queryByRole('checkbox', { name: 'Continue with advisories' })).toBeNull();
   const start = screen.getByRole('button', { name: 'Start Swarm Return' });
-  expect(start).toBeDisabled();
-  expect(screen.queryByRole('checkbox', { name: 'Return without formation' })).not.toBeInTheDocument();
-  fireEvent.click(option); expect(start).toBeEnabled();
+  expect(start).toBeEnabled();
   fireEvent.click(start); fireEvent.click(start);
   await waitFor(() => expect(postGcsResource).toHaveBeenCalledWith(route,
     expect.objectContaining({ target_drone_ids: selected, plan_id: 'p1' }), expect.anything()));
@@ -302,4 +301,18 @@ test('single selected leader cannot invent a managed formation or expand the tar
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(postGcsResource).toHaveBeenCalledWith(`${route}/preview`, { target_drone_ids: ['1'] }, expect.anything());
   expect(postGcsResource).toHaveBeenCalledTimes(1);
+});
+
+test('reload observes the station deadline and Land now addresses only that job', async () => {
+  const waiting = { ...operation, state: 'rejoining', waiting_hw_ids: ['3'], server_time_ms: 90000, rejoin_until_ms: 98000 };
+  fetchGcsResource.mockResolvedValue({ data: waiting });
+  const first = render(<SwarmReturnControl {...props} />);
+  expect(await screen.findByRole('timer')).toHaveTextContent('8s');
+  first.unmount();
+  fetchGcsResource.mockResolvedValue({ data: { ...waiting, server_time_ms: 95000 } });
+  render(<SwarmReturnControl {...props} />);
+  expect(await screen.findByRole('timer')).toHaveTextContent('3s');
+  expect(postGcsResource).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /Land now/ }));
+  await waitFor(() => expect(postGcsResource).toHaveBeenCalledWith(`${route}/return-1/land-now`, {}, expect.anything()));
 });

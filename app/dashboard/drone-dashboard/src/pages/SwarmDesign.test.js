@@ -34,8 +34,8 @@ const initialAssignments = [
 let server;
 const renderPage = (route = '/swarm-design?tab=design') => render(<MemoryRouter initialEntries={[route]}
   future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SwarmDesign /></MemoryRouter>);
-const applyButton = () => screen.getByRole('button', { name: 'Apply to station' });
-const saveButton = () => screen.getByRole('button', { name: 'Save to project' });
+const applyButton = () => screen.getByRole('button', { name: 'Apply' });
+const saveButton = () => screen.getByRole('button', { name: 'Save draft' });
 async function selectFollower() {
   fireEvent.click((await screen.findAllByRole('button', { name: 'NET-LEADER, formation position' }))[0]);
   return screen.getByRole('spinbutton', { name: 'offset_x metres' });
@@ -44,7 +44,7 @@ async function editNorth(value = '8') { fireEvent.change(await selectFollower(),
 async function confirmApply() {
   fireEvent.click(applyButton());
   const dialog = await screen.findByRole('dialog', { name: 'Apply formation to station?' });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply to station' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
 }
 
 const projectConfig = (fleet, swarm, tag = '"project-rev"') => ({
@@ -147,11 +147,11 @@ test('Apply waits for confirmation and carries the loaded revision', async () =>
   fireEvent.click(applyButton());
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
   const dialog = await screen.findByRole('dialog', { name: 'Apply formation to station?' });
-  expect(within(dialog).getByText(/aircraft already tracking may move to their new offsets/i)).toBeVisible();
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply to station' }));
+  expect(within(dialog).getByText(/Tracking aircraft may move immediately/i)).toBeVisible();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
   await waitFor(() => expect(saveSwarmConfigResponse).toHaveBeenCalledTimes(1));
   expect(saveSwarmConfigResponse).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ hw_id: 2, follow: 1, offset_x: 8 })]),
-    { commit: false, revision: 'revision-1', acknowledgedUnavailableIds: [] });
+    { commit: false, revision: 'revision-1' });
   await waitFor(() => expect(saveButton()).toBeEnabled());
 });
 
@@ -161,17 +161,11 @@ test('the formation workspace does not offer repository publishing', async () =>
   expect(saveButton()).toBeDisabled();
 });
 
-test('unreachable aircraft require explicit acknowledgement without silently retrying', async () => {
-  saveSwarmConfigResponse.mockRejectedValueOnce({ response: { data: { detail: {
-    code: 'unavailable_confirmation_required', unavailable_hw_ids: ['2'],
-  } } } });
+test('unknown reachability needs just one deliberate publication and separate adoption readback', async () => {
   renderPage(); await editNorth(); await confirmApply();
-  const dialog = await screen.findByRole('dialog', { name: 'Some aircraft are unreachable' });
-  expect(within(dialog).getByText(/NET-LEADER/)).toBeInTheDocument();
-  expect(saveSwarmConfigResponse).toHaveBeenCalledTimes(1);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply anyway' }));
-  await waitFor(() => expect(saveSwarmConfigResponse).toHaveBeenCalledTimes(2));
-  expect(saveSwarmConfigResponse.mock.calls[1][1]).toEqual({ commit: false, revision: 'revision-1', acknowledgedUnavailableIds: ['2'] });
+  await waitFor(() => expect(saveSwarmConfigResponse).toHaveBeenCalledTimes(1));
+  expect(saveSwarmConfigResponse.mock.calls[0][1]).toEqual({ commit: false, revision: 'revision-1' });
+  expect(screen.queryByRole('button', { name: 'Apply anyway' })).toBeNull();
 });
 
 test('revision conflicts retain the draft and do not report success', async () => {
@@ -477,7 +471,7 @@ test('Capture is frozen, local, undoable and guards the later explicit Apply', a
   await confirmApply();
   expect(saveSwarmConfigResponse).toHaveBeenCalledWith(expect.arrayContaining([
     expect.objectContaining({ hw_id: 2, follow: 0 }), expect.objectContaining({ hw_id: 1, follow: 2, offset_x: -9, offset_y: -2 }),
-  ]), { commit: false, revision: 'revision-1', acknowledgedUnavailableIds: [], requireInactiveHwIds: ['1', '2'] });
+  ]), { commit: false, revision: 'revision-1', requireInactiveHwIds: ['1', '2'] });
 });
 
 test('Capture errors preserve the existing draft and Refresh is explicit', async () => {
