@@ -244,8 +244,9 @@ review. Import and export remain under **Files**.
 **Revert** restores the current draft's saved project plan or applied station
 plan after confirmation. **Undo** restores the preceding edit or drag.
 
-**Four views** is the default and shows Top, Front, Side and 3D together; a panel
-can be expanded. Fit, Focus and zoom are linked across all four panels by default;
+**Top** is the default drawing. Choose Front, Side, 3D or Links when needed;
+**Four views** opens Top, Front, Side and 3D together and a panel can be expanded.
+Fit, Focus and zoom are linked across panels by default;
 toggle **Linked views** off when independent camera control is needed.
 All views use the selected aircraft's reference: North/East for NED, or the
 followed aircraft's Forward/Right axes at its explicit preview heading for Body.
@@ -258,7 +259,12 @@ no flight command is sent. Roots are fixed local
 origins, not geographic destinations. A changed relay moves its dependent branch;
 children retain their relative offsets. Frame changes and reparenting within one
 cluster preserve preview positions. Joining independent clusters requires a separate
-confirmation because there is no shared origin to preserve. Preview headings do
+spacing review because there is no shared origin to preserve. **Follow…** opens
+the parent selector, **Make leader** reverses the necessary links while preserving
+spacing, and **Separate** keeps the selected aircraft and its dependents together
+as an independent group. **Add aircraft** uses an existing aircraft; joining
+groups requires explicit offsets and a drawing before **Use spacing**.
+These are undoable draft edits. Preview headings do
 not command yaw. Undo/Redo acts on whole drag gestures; Escape cancels a drag.
 Unfocused fields show readable precision, retaining the full draft value on
 focus and in saved data. Callsign/alias is used where available; unnamed aircraft

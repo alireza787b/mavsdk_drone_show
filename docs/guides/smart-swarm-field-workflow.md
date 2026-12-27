@@ -33,7 +33,16 @@ also turn their own noses toward the followed aircraft's heading.
    If the device cannot display 3D, use the linked 2D views and spacing fields.
    In editable 3D, select a follower and drag its Up arrow to edit Above; all
    directions are available by default. Move-plane restrictions are optional.
-5. Choose **Save to project** to store the formation with the project. Choose **Apply to station** when the station should use that formation. Aircraft already tracking may move to their new offsets at different times. Check which aircraft report the applied revision.
+5. Choose **Save to project** to store the formation with the project. **Saved**
+   and **Station unchanged** confirm this draft-only outcome. Choose **Apply to
+   station** when the station should use that formation. **Applied to station**
+   is separate from **Aircraft confirmed**: aircraft remain pending until their
+   current revision is read back. Aircraft already tracking may move to their
+   new offsets at different times.
+
+Design starts with one Top drawing. Other views are optional. Select an aircraft
+for **Follow…**, **Make leader** or **Separate**; **Add aircraft** joins an existing
+aircraft after explicit spacing review. These actions change the draft only.
 
 Use **Files → Open saved formation** to edit the project's saved membership,
 including aircraft that are offline or waiting for enrollment. Use **Open project

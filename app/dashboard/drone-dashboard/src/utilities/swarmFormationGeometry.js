@@ -2,6 +2,13 @@
 const number = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
 const angle = (heading) => number(heading) * Math.PI / 180;
 
+function requireCompleteOffsets(assignments) {
+  if (assignments.some(entry => ['offset_x', 'offset_y', 'offset_z'].some(key =>
+    entry[key] === null || entry[key] === undefined || String(entry[key]).trim() === '' || !Number.isFinite(Number(entry[key]))))) {
+    throw new Error('Complete partial offset values before changing roles or reference.');
+  }
+}
+
 export function relativeToWorld(assignment, heading = 0) {
   const x = number(assignment.offset_x), y = number(assignment.offset_y);
   const yaw = assignment.frame === 'body' ? angle(heading) : 0;
@@ -41,6 +48,7 @@ export function offsetForWorldPosition(assignment, position, parentPosition, hea
 }
 
 export function preservePositionPatch(assignments, id, patch, headings = {}) {
+  requireCompleteOffsets(assignments);
   id = String(id);
   const entry = assignments.find((item) => String(item.hw_id) === id);
   if (!entry) throw new Error('Aircraft not found');
@@ -57,6 +65,7 @@ export function preservePositionPatch(assignments, id, patch, headings = {}) {
 
 /** Reverse only the root-to-leader path; keep every branch's drawn spacing. */
 export function makeFormationLeader(assignments, id, headings = {}) {
+  requireCompleteOffsets(assignments);
   id = String(id);
   const positions = resolveFormationPositions(assignments, headings);
   if (!positions[id]) throw new Error('Aircraft not found');

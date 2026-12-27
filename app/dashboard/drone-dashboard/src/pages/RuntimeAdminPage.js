@@ -33,6 +33,7 @@ import {
   listAuthTokensResponse,
   listAuthUsersResponse,
   fetchGcsResource,
+  postGcsResource,
   GCS_ROUTE_KEYS,
   revokeAuthTokenResponse,
   saveGcsConfigResponse,
@@ -320,14 +321,18 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             && update.last_verified.commit === software.commit
             && software.tracked_changes === false
             && software.launch_id !== restartWatch.previousLaunchId) {
-            if (!dashboardMatchesWorker(response.data.running_dashboard, software)) {
-              setRestartWatch({ ...restartWatch, timedOut: true, dashboardUnconfirmed: true });
+            if (!response.data.running_dashboard) {
+              setRestartStage('Verifying dashboard');
+            } else {
+              if (!dashboardMatchesWorker(response.data.running_dashboard, software)) {
+                setRestartWatch({ ...restartWatch, timedOut: true, dashboardUnconfirmed: true });
+                return;
+              }
+              setRestartWatch(null);
+              setNotice({ tone: 'success', message: `GCS updated to ${software.commit.slice(0, 8)}.`, warnings: [] });
+              refreshRuntime?.();
               return;
             }
-            setRestartWatch(null);
-            setNotice({ tone: 'success', message: `GCS updated to ${software.commit.slice(0, 8)}.`, warnings: [] });
-            refreshRuntime?.();
-            return;
           }
           if (matchesReview && update.phase === 'unconfirmed') {
             setRestartWatch({ ...restartWatch, timedOut: true });
@@ -526,7 +531,17 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
       {restartWatch?.timedOut ? (
         <OperatorNotice tone="warning" title={restartWatch.dashboardUnconfirmed ? 'Dashboard unconfirmed' : restartWatch.update ? 'Update unconfirmed' : 'Restart unconfirmed'} action={(
           <button type="button" className="runtime-admin-page__action-btn"
-            onClick={() => setRestartWatch({ ...restartWatch, timedOut: false, firstCheckMs: 0 })}>
+            onClick={async () => {
+              if (restartWatch.dashboardUnconfirmed) {
+                try {
+                  await postGcsResource('/api/v1/system/dashboard-verification', {});
+                } catch (_error) {
+                  setNotice({ tone: 'warning', message: 'Dashboard verification could not start. Inspect the service logs.', warnings: [] });
+                  return;
+                }
+              }
+              setRestartWatch({ ...restartWatch, timedOut: false, firstCheckMs: 0 });
+            }}>
             <FaRedoAlt aria-hidden="true" /> Check again
           </button>
         )}>

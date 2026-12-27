@@ -49,11 +49,13 @@ it. It reuses a verified matching release artifact or cached build, or builds
 the current source in the service user's cache when needed. Public dashboard
 settings remain separate from that bundle. At startup, the backend compares the
 actual local HTTP index, application scripts and public settings with the
-current verified build. **Software details → Dashboard at startup** reports
+current verified build in a bounded background check. Recovery API startup does
+not wait for the dashboard. **Software details → Dashboard at startup** reports
 that result separately from the backend source approval. **Unverified** means
 the launch did not supply managed-dashboard evidence; **Needs review** means
-the served files or settings could not be confirmed. Inspect service logs and
-repair the installation before restarting to repeat that verification.
+the served files or settings could not be confirmed. **Check again** on an
+unconfirmed update repeats the same bounded diagnostic without another update
+or restart. Inspect service logs if the mismatch remains.
 
 On an installed systemd station, this workflow refreshes the protected recovery worker and keeps the existing GCS boot setting. Use the full installer for releases that change the recovery worker or its bundled files.
 

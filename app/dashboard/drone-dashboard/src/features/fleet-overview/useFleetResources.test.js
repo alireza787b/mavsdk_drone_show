@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import useFleetResources, { mergeFleetResources, useFleetResource } from './useFleetResources';
 import { buildFleetViewModel } from './fleetViewModel';
 import { DRONE_RUNTIME_CLOCK_PROP, attachDroneRuntimeClock } from '../../constants/fieldMappings';
+import { ObservationProvider } from '../../contexts/ObservationContext';
 import { fetchGcsResource, getFleetConfigResponse, getFleetTelemetryResponse, GCS_ROUTE_KEYS } from '../../services/gcsApiService';
 
 jest.mock('../../services/gcsApiService', () => ({
@@ -107,6 +108,29 @@ describe('sequential resource ownership', () => {
 });
 
 describe('shared fleet resources', () => {
+  test('station sync readback shares one heartbeat owner and expires while its refresh hangs', async () => {
+    let heartbeatReads = 0;
+    fetchGcsResource.mockImplementation((route) => {
+      if (route === GCS_ROUTE_KEYS.fleetHeartbeats) {
+        heartbeatReads += 1;
+        if (heartbeatReads > 1) return new Promise(() => {});
+        return Promise.resolve({ data: { heartbeats: [{ hw_id: '1', online: true,
+          presence: { heartbeat_recent: true }, data_settings: { state: 'current' } }] } });
+      }
+      return Promise.resolve({ data: route === GCS_ROUTE_KEYS.swarmConfig ? { assignments: [] } : { nodes: {} } });
+    });
+    const { result } = renderHook(() => ({ first: useFleetResources('sitl'), second: useFleetResources('sitl') }),
+      { wrapper: ObservationProvider });
+    await flush();
+    const aircraft = () => buildFleetViewModel(result.current.first.drones, { nowMs: result.current.first.nowMs }).byId.get('1');
+    expect(aircraft().dataSettings).toMatchObject({ state: 'current', label: 'Synced' });
+    expect(heartbeatReads).toBe(1);
+    expect(result.current.first.heartbeats.response).toBe(result.current.second.heartbeats.response);
+    await advance(11000);
+    expect(aircraft().dataSettings).toMatchObject({ state: 'unknown', label: 'Unknown' });
+    expect(heartbeatReads).toBe(2);
+  });
+
   test('independent configuration, telemetry, boot and swarm owners do not block one another', async () => {
     getFleetConfigResponse.mockReturnValue(new Promise(() => {}));
     const { result } = renderHook(() => useFleetResources('sitl'));
@@ -117,8 +141,9 @@ describe('shared fleet resources', () => {
     await advance(1000);
     expect(getFleetTelemetryResponse).toHaveBeenCalledTimes(2);
     expect(getFleetConfigResponse).toHaveBeenCalledTimes(1);
-    expect(fetchGcsResource).toHaveBeenCalledTimes(2);
-    expect(new Set(fetchGcsResource.mock.calls.map(([route]) => route))).toEqual(new Set([GCS_ROUTE_KEYS.fleetNodeBootStatus, GCS_ROUTE_KEYS.swarmConfig]));
+    expect(fetchGcsResource).toHaveBeenCalledTimes(3);
+    expect(new Set(fetchGcsResource.mock.calls.map(([route]) => route))).toEqual(new Set([
+      GCS_ROUTE_KEYS.fleetNodeBootStatus, GCS_ROUTE_KEYS.swarmConfig, GCS_ROUTE_KEYS.fleetHeartbeats]));
   });
 
   test('live evidence expires on the shared clock while the next telemetry request hangs', async () => {
@@ -147,7 +172,7 @@ describe('shared fleet resources', () => {
     await act(async () => { old.resolve({ data: { telemetry: { 99: { hw_id: '99', update_time: NOW / 1000 } } }, headers: {} }); });
     expect(result.current.drones.map((item) => item.hw_id)).toEqual(['1', '2']);
     expect(getFleetConfigResponse).toHaveBeenCalledTimes(2);
-    expect(fetchGcsResource).toHaveBeenCalledTimes(4);
+    expect(fetchGcsResource).toHaveBeenCalledTimes(6);
   });
 });
 

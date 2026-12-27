@@ -67,6 +67,17 @@ test('normal idle cards omit routine mission prose but retain all details in ins
   expect(screen.getByText('RTK fixed')).toBeInTheDocument();
 });
 
+test('compact data indicator inspects the same aircraft without changing command targets', () => {
+  const item = aircraft({ data_settings_feed_current: true,
+    data_settings_heartbeat: { online: true, presence: { heartbeat_recent: true },
+      data_settings: { state: 'current', detail: 'Current station assignment.' } } });
+  const { props } = tile(item, true);
+  fireEvent.click(screen.getByLabelText('Data and settings: Synced'));
+  expect(props.onInspect).toHaveBeenCalledWith('7');
+  expect(props.onToggle).not.toHaveBeenCalled();
+  expect(screen.getByRole('checkbox', { name: 'Include Scout (H7)' })).toBeChecked();
+});
+
 test('state has one anchor and instruments keep one comparison order', () => {
   const { container } = tile(aircraft({ readiness_status: 'ready' }));
   const anchor = container.querySelector('.fleet-aircraft__flight');

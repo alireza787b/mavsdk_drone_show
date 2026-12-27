@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 305
+candidate_count: 306
 candidates:
 - callable: false
   classification:
@@ -10996,6 +10996,37 @@ candidates:
     default_registry_exposure: exclude
     eligible_read_only_mcp_candidate: false
     inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.system.dashboard.verification
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: verify_dashboard_api_v1_system_dashboard_verification_post
+    path: /api/v1/system/dashboard-verification
+    summary: Verify Dashboard
+    tags:
+    - GCS Management
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
     inferred_sensitivity:
     - fleet_identity
     - configuration
@@ -12392,7 +12423,7 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 8329ba92967891417b73e26b8e214482aa88900220cb3dca4d9e96e3486274b5
+  openapi_sha256: 4ce82466e95afaff07f674489a83558b8f3ed592deac231fe738ef3e85da3b9e
   title: GCS Server API
   version: '6.3'
 summary:

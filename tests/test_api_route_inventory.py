@@ -212,6 +212,8 @@ GCS_EXPECTED_HTTP = {
         "/api/sar/findings",
     },
     "POST": {
+        "/api/v1/fleet/configuration/resync",
+        "/api/v1/system/dashboard-verification",
         "/api/v1/system/recovery/backup",
         "/api/v1/system/recovery/restore",
         "/api/v1/system/recovery/{ident}/key",

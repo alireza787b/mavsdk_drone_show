@@ -12,7 +12,7 @@ export function classifyDataSettings(heartbeat, online, feedCurrent = true) {
   if (!feedCurrent) return { state: 'unknown', ...STATES.unknown, detail: 'The current station assignment could not be checked.' };
   if (!online || heartbeat?.presence?.heartbeat_recent === false) {
     const observed = evidence && evidence.state !== 'unknown';
-    return { state: observed ? 'last_seen' : 'unknown', ...STATES[observed ? 'last_seen' : 'unknown'],
+    return { ...evidence, state: observed ? 'last_seen' : 'unknown', ...STATES[observed ? 'last_seen' : 'unknown'],
       detail: observed ? 'Aircraft is offline. Waiting for fresh confirmation.' : 'No confirmed data and settings observation.' };
   }
   const state = Object.hasOwn(STATES, evidence?.state) ? evidence.state : 'unknown';

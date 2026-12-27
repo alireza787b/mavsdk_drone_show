@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { FaCompressArrowsAlt, FaHistory, FaLink, FaRedo, FaStar, FaUndo, FaUnlink } from 'react-icons/fa';
 import SwarmFormationCanvas from './SwarmFormationCanvas';
 import DroneGraph from './DroneGraph';
@@ -51,6 +51,9 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
   const [search, setSearch] = useState('');
   const parentSelectRef = useRef(null);
   const selected = model.dronesById[String(selectedId)];
+  useEffect(() => {
+    if (selected?.clusterRootId) setScope(selected.clusterRootId);
+  }, [selectedId, selected?.clusterRootId]);
   const cluster = model.clusters.find((item) => item.id === scope)
     || model.clusters.find((item) => item.id === selected?.clusterRootId)
     || model.clusters.find((item) => item.type === 'cluster');
@@ -58,6 +61,10 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
     onSelect(id);
     const parentCluster = model.dronesById[String(id)]?.clusterRootId;
     if (parentCluster) setScope(parentCluster);
+  };
+  const selectCluster = (id) => {
+    setScope(id);
+    if (selected?.clusterRootId !== id) onSelect(model.clusters.find(item => item.id === id)?.drones[0]?.hw_id);
   };
   const draft = assignments.find((item) => String(item.hw_id) === String(selectedId));
   const identityRows = useMemo(() => model.drones.map((drone) => ({ ...drone,
@@ -109,7 +116,7 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
       }
       <button className="formation-overview-button" type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All clusters <span>{model.clusters.length}</span></button>
       {model.clusters.map((group) => <section key={group.id}>
-        <button className="formation-cluster-label" type="button" aria-pressed={scope !== 'all' && cluster?.id === group.id} onClick={() => setScope(group.id)}>{group.title}</button>
+        <button className="formation-cluster-label" type="button" aria-pressed={scope !== 'all' && cluster?.id === group.id} onClick={() => selectCluster(group.id)}>{group.title}</button>
         {group.drones.filter((drone) => `${label(drone)} ${drone.hw_id}`.toLowerCase().includes(search.toLowerCase())).map((drone) =>
           <button className="formation-aircraft" type="button" key={drone.hw_id} aria-pressed={String(selectedId) === String(drone.hw_id)} onClick={() => select(drone.hw_id)}>
             <span className="formation-role" aria-label={drone.follow === '0' ? 'Leader' : drone.role === 'relayLeader' ? 'Relay' : 'Follower'}>{drone.follow === '0' ? '◆' : '↳'}</span>
@@ -145,7 +152,7 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
         </details>
       </div>
       {scope === 'all' ? <div className="formation-cluster-overview">{model.clusters.map((group) =>
-        <button type="button" key={group.id} onClick={() => setScope(group.id)}><strong>{group.title}</strong>
+        <button type="button" key={group.id} onClick={() => selectCluster(group.id)}><strong>{group.title}</strong>
           <ClusterThumbnail members={group.drones} headings={previewHeadings} labels={labels} />
           <small>{group.drones.length} aircraft · Open formation →</small></button>)}</div> : null}
       <div className={`formation-view-grid ${layout === 'quad' && !expanded ? 'is-quad' : ''}`}>

@@ -5,6 +5,7 @@
   font-size: var(--font-size-sm);
 }
 .data-settings-status svg { flex: none; }
+.fleet-aircraft__identity > .data-settings-status { flex-direction: row; margin-inline-start: auto; }
 .data-settings-status[data-tone="good"] { color: var(--color-success); }
 .data-settings-status[data-tone="warning"] { color: var(--color-warning); }
 .data-settings-status[data-tone="muted"] { color: var(--color-text-tertiary); }

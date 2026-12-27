@@ -73,9 +73,23 @@ The thresholds are registry-backed GCS env keys:
 - `MDS_PRESENCE_STALE_SEC`
 - `MDS_PRESENCE_LONG_OFFLINE_SEC`
 
-### Synced
+### Software: Up to date
 
 The node reports the same revision as the GCS, a clean worktree and zero commits ahead or behind. Aircraft presence and flight readiness have their own indicators.
+
+### Data & settings: Synced
+
+The current station-owned receiver assignment matches the aircraft's selected
+and running content, enrollment identity, process boot and verified consumers.
+An active Smart Swarm controller must also report the applied formation. A
+saved-only project draft does not replace the active station formation. Local
+settings exceptions appear as **Review** with key names only. Wi-Fi profiles,
+PX4 parameters and station sign-in have separate owners, linked from details.
+
+**Pending** distinguishes checking, receiving and activation using available
+readback. No percentage is estimated. **Resync data** rechecks the exact enrolled
+receiver; an offline aircraft waits for its ordinary next authenticated pull.
+Older software without the required readback cannot produce a green result.
 
 After a confirmed apply, Fleet Ops waits for the exact target branch and
 commit, a clean worktree, and zero ahead/behind drift. The bounded verification

@@ -18,7 +18,14 @@ export default function DataSettingsPanel({ hwId, status, canResync = true, onRe
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const request = useRef(null);
-  useEffect(() => () => { request.current?.abort(); request.current = null; }, [hwId]);
+  useEffect(() => {
+    setNotice(null);
+    setBusy(false);
+    return () => { request.current?.abort(); request.current = null; };
+  }, [hwId]);
+  useEffect(() => {
+    if (status.state === 'current') setNotice(null);
+  }, [status.state]);
   const resync = async () => {
     if (request.current) return;
     const controller = new AbortController();
@@ -29,11 +36,13 @@ export default function DataSettingsPanel({ hwId, status, canResync = true, onRe
       const response = await resyncFleetConfigurationResponse({ hw_ids: [String(hwId)] }, { signal: controller.signal, timeout: 15000 });
       if (request.current !== controller) return;
       const result = response.data?.results?.find(row => String(row.hw_id) === String(hwId));
-      setNotice({ message: result?.detail || 'Resync requested. Waiting for aircraft confirmation.' });
+      setNotice({ error: result?.state === 'review', message: typeof result?.detail === 'string'
+        ? result.detail : 'Resync unconfirmed. Refresh status before retrying.' });
       onRefresh?.();
     } catch (error) {
       if (request.current !== controller) return;
-      setNotice({ error: true, message: error?.response?.data?.detail || 'Resync unconfirmed. Refresh status before retrying.' });
+      const detail = error?.response?.data?.detail;
+      setNotice({ error: true, message: typeof detail === 'string' ? detail : 'Resync unconfirmed. Refresh status before retrying.' });
     } finally {
       if (request.current === controller) { request.current = null; setBusy(false); }
     }
@@ -48,6 +57,7 @@ export default function DataSettingsPanel({ hwId, status, canResync = true, onRe
     </dl>}
     {Array.isArray(status.verified_consumers) && status.verified_consumers.length > 0 && <p>Verified: {status.verified_consumers.join(', ')}</p>}
     {status.formation?.detail && <p>{status.formation.detail}</p>}
+    {status.settings_override_keys?.length > 0 && <p>Local overrides: {status.settings_override_keys.join(', ')}</p>}
     {notice && <p role="status" className={notice.error ? 'data-settings-error' : ''}>{notice.message}</p>}
     {canResync && status.can_resync !== false && <button type="button" className="operator-button operator-button--ghost" disabled={busy}
       onClick={resync}><FaSyncAlt aria-hidden="true" /> {busy ? 'Checking…' : 'Resync data'}</button>}

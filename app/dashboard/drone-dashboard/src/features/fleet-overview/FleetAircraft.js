@@ -184,7 +184,8 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore, ref
       <div className="fleet-inspector__state"><AircraftSymbol item={presentation} /><div><strong>{presentation.flightState === 'Unknown' ? 'Flight state unknown' : presentation.flightState}</strong>
         <p>{item.current ? 'Live telemetry' : item.presentation ? 'Last known · reconnecting' : `${item.runtime.label} · current flight state unavailable`}</p></div></div>
       {item.lastKnown && !item.presentation && <p className="fleet-inline-warning">Measurements below are last known, not current.</p>}
-      <AircraftSoftwareStatus hwId={item.id} online={item.raw.data_settings_heartbeat?.online === true} />
+      <AircraftSoftwareStatus hwId={item.id} online={item.raw.data_settings_feed_current === true
+        && item.raw.data_settings_heartbeat?.online === true} />
       <DataSettingsPanel key={item.id} hwId={item.id} status={item.dataSettings || classifyDataSettings(null, false)} />
       {!!detailedIssues.length && <section aria-label="Aircraft alerts"><h3 className="fleet-inspector__alert-title">Aircraft alerts <small>{detailedIssues.length}</small></h3>
         <ul className="fleet-inspector__issues">{detailedIssues.map((issue) => <li className={`tone-${issue.tone}`} key={issue.key}><FaExclamationTriangle aria-hidden="true" />{issue.label}</li>)}</ul></section>}

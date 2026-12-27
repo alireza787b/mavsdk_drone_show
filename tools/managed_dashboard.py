@@ -67,7 +67,8 @@ def bound_runtime_script(build=None):
 
 
 def _git(repo, *args):
-    return subprocess.check_output(["git", "-C", repo, *args], text=True, stderr=subprocess.DEVNULL).strip()
+    return subprocess.check_output(["git", "-C", repo, *args], text=True,
+                                   stderr=subprocess.DEVNULL, timeout=5).strip()
 
 
 def _prebuilt(repo):
@@ -251,16 +252,27 @@ def main():
     options.add_argument("--require-prebuilt", action="store_true")
     commands.add_parser("locate")
     commands.add_parser("check-config")
+    verify = commands.add_parser("verify-served")
+    verify.add_argument("--port", type=int, required=True)
+    verify.add_argument("--commit", required=True)
     args = parser.parse_args()
     try:
-        if args.command == "check-config":
+        if args.command == "verify-served":
+            repo = Path(__file__).resolve().parents[1]
+            if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", args.commit) or _git(repo, "rev-parse", "HEAD") != args.commit:
+                raise ValueError("Dashboard source changed after worker startup")
+            hashes = verify_served_build(repo, args.port)
+            if _git(repo, "rev-parse", "HEAD") != args.commit:
+                raise ValueError("Dashboard source changed during verification")
+            print(json.dumps(hashes))
+        elif args.command == "check-config":
             bound_runtime_script()
         else:
             print(select_build(Path(__file__).resolve().parents[1], args.command,
                                require_prebuilt=getattr(args, "require_prebuilt", False),
                                force=getattr(args, "force", False)))
         return 0
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"Dashboard: {exc}", file=sys.stderr)
         return 1
 

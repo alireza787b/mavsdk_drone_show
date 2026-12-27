@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1023,
+  "chunk_count": 1025,
   "chunks": [
     {
       "audience": "developer",
@@ -2154,7 +2154,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "c00742559d231ccb26350d585146d566c068256212bc51f1220ca9374b4bab8c",
+      "content_hash": "5b7eee3beffb8dfbeac7e0c585d8ac6d9a127e196edca1e9c836e7dc502c599e",
       "heading": "Prepare a planned formation",
       "id": "mds.smart_swarm_operator_workflow:003-01-prepare-a-planned-formation",
       "links": [],
@@ -2169,13 +2169,13 @@
         "formation",
         "capture"
       ],
-      "text": "## Prepare a planned formation\n\n1. Open **Smart Swarm → Design** and select the intended cluster. The **Formation**\n strip provides **Plan formation** (layout symbol) and **Capture positions**\n (aircraft/crosshair symbol). Planning starts from the saved layout or your\n existing draft; it does not reset your work.\n2. Check the leader and each **Follows** relationship. Aircraft labels identify\n physical hardware; changing mission slots does not change these relationships.\n3. Select **Geographic** or **Leader-relative**, then edit spacing using the fields\n or drag the aircraft in the linked views. Leader-relative values are Forward,\n Right and Above.\n4. Review Top, Front, Side and 3D. **Links** shows relationships, not distances.\n Preview heading changes the drawing only; it does not command yaw.\n If the device cannot display 3D, use the linked 2D views and spacing fields.\n In editable 3D, select a follower and drag its Up arrow to edit Above; all\n directions are available by default. Move-plane restrictions are optional.\n5. Choose **Save to project** to store the formation with the project. Choose **Apply to station** when the station should use that formation. Aircraft already tracking may move to their new offsets at different times. Check which aircraft report the applied revision.\n\nUse **Files → Open saved formation** to edit the project's saved membership,\nincluding aircraft that are offline or waiting for enrollment. Use **Open project\nformation** if no formation has been saved. **Undo** restores your previous draft.\nSaving keeps the applied station formation and Operate recipients intact. Match\nthe station fleet before using **Capture positions** or **Apply to station**.\n\n**Plan formation** opens the editable workspace. **Capture positions** previews\nmeasurements and adds them to that same draft only after **Use capture**. Switching\nsetup workflows does not discard edits. These are setup modes, not flight-control\nmodes; Takeoff and Start Swarm remain separate.",
+      "text": "## Prepare a planned formation\n\n1. Open **Smart Swarm → Design** and select the intended cluster. The **Formation**\n strip provides **Plan formation** (layout symbol) and **Capture positions**\n (aircraft/crosshair symbol). Planning starts from the saved layout or your\n existing draft; it does not reset your work.\n2. Check the leader and each **Follows** relationship. Aircraft labels identify\n physical hardware; changing mission slots does not change these relationships.\n3. Select **Geographic** or **Leader-relative**, then edit spacing using the fields\n or drag the aircraft in the linked views. Leader-relative values are Forward,\n Right and Above.\n4. Review Top, Front, Side and 3D. **Links** shows relationships, not distances.\n Preview heading changes the drawing only; it does not command yaw.\n If the device cannot display 3D, use the linked 2D views and spacing fields.\n In editable 3D, select a follower and drag its Up arrow to edit Above; all\n directions are available by default. Move-plane restrictions are optional.\n5. Choose **Save to project** to store the formation with the project. **Saved**\n and **Station unchanged** confirm this draft-only outcome. Choose **Apply to\n station** when the station should use that formation. **Applied to station**\n is separate from **Aircraft confirmed**: aircraft remain pending until their\n current revision is read back. Aircraft already tracking may move to their\n new offsets at different times.\n\nDesign starts with one Top drawing. Other views are optional. Select an aircraft\nfor **Follow…**, **Make leader** or **Separate**; **Add aircraft** joins an existing\naircraft after explicit spacing review. These actions change the draft only.\n\nUse **Files → Open saved formation** to edit the project's saved membership,\nincluding aircraft that are offline or waiting for enrollment. Use **Open project\nformation** if no formation has been saved. **Undo** restores your previous draft.\nSaving keeps the applied station formation and Operate recipients intact. Match\nthe station fleet before using **Capture positions** or **Apply to station**.",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "f29b4c48f9e49bc67222c361ef7a5eea36cda3d7b7607c2552e5047d069fdd66",
+      "content_hash": "545c9562309b23c64cff0cfc36dd402031e3ecf6b425aea7cb92e7c871103bcb",
       "heading": "Prepare a planned formation",
       "id": "mds.smart_swarm_operator_workflow:003-02-prepare-a-planned-formation",
       "links": [],
@@ -2190,7 +2190,7 @@
         "formation",
         "capture"
       ],
-      "text": "**Revert** is a separate restore-arrow action beside **Undo / Redo**. It replaces\nthe draft with its saved project or station plan after confirmation, and remains undoable. It is\nalways visible, disabled when there is nothing to revert. It does not pull Git,\nstart capture, Apply, or change which setup workflow is open.\n\n![Formation setup: Plan formation and Capture positions](../assets/smart-swarm/formation-start.png)\n\n![Revert is separate from setup, beside Undo and Redo](../assets/smart-swarm/formation-edit-tools.png)\n\nAn older browser draft is optional under the collapsed **Unsaved draft** control.\n**Restore draft** opens it for review, with Undo; **Discard draft** keeps the saved\nplan. Neither action applies a plan or sends a command. A draft already matching\nthe applied plan does not raise a recovery notice.\n\n![Optional draft recovery with styled Restore and Discard controls](../assets/smart-swarm/formation-draft-recovery.png)",
+      "text": "**Plan formation** opens the editable workspace. **Capture positions** previews\nmeasurements and adds them to that same draft only after **Use capture**. Switching\nsetup workflows does not discard edits. These are setup modes, not flight-control\nmodes; Takeoff and Start Swarm remain separate.\n\n**Revert** is a separate restore-arrow action beside **Undo / Redo**. It replaces\nthe draft with its saved project or station plan after confirmation, and remains undoable. It is\nalways visible, disabled when there is nothing to revert. It does not pull Git,\nstart capture, Apply, or change which setup workflow is open.\n\n![Formation setup: Plan formation and Capture positions](../assets/smart-swarm/formation-start.png)\n\n![Revert is separate from setup, beside Undo and Redo](../assets/smart-swarm/formation-edit-tools.png)\n\nAn older browser draft is optional under the collapsed **Unsaved draft** control.\n**Restore draft** opens it for review, with Undo; **Discard draft** keeps the saved\nplan. Neither action applies a plan or sends a command. A draft already matching\nthe applied plan does not raise a recovery notice.\n\n![Optional draft recovery with styled Restore and Discard controls](../assets/smart-swarm/formation-draft-recovery.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2857,9 +2857,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "f161b103c8bf88400681257f25e80013828aaeac79ebac40b6ab15a6ff670679",
-      "heading": "Synced",
-      "id": "mds.fleet_ops:005-01-synced",
+      "content_hash": "3c992c5a765b3a5010c271b1abd1830dc17953d422ef1d55d330b3dda88bee36",
+      "heading": "Software: Up to date",
+      "id": "mds.fleet_ops:005-01-software-up-to-date",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2870,7 +2870,45 @@
         "fleet",
         "operations"
       ],
-      "text": "### Synced\n\nThe node reports the same revision as the GCS, a clean worktree and zero commits ahead or behind. Aircraft presence and flight readiness have their own indicators.\n\nAfter a confirmed apply, Fleet Ops waits for the exact target branch and\ncommit, a clean worktree, and zero ahead/behind drift. The bounded verification\nwindow defaults to 150 seconds through\n`MDS_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC`. That budget covers the node's startup\njitter, fetch/reset, post-sync validation, runtime reconcile, deferred restart,\nand final status polling. Nodes are checked concurrently, so the deadline is\nnot multiplied by fleet size. Override it only for a measured deployment path;\naccepted values are 30 through 900 seconds, and invalid or out-of-range values\nfall back to 150 seconds. Changing it requires a GCS restart.\n\nFleet Ops also surfaces the latest node-local git-sync runtime summary. If\n`service_reload_status=warning` and a deferred action ends in\n`manual_unit_update_required`, the repository sync succeeded but the node could\nnot install an updated systemd unit file with its current controlled sudoers.\nRerun the node installer or refresh sudoers before expecting service unit\nchanges to apply automatically.\n\nA successful `service_reload_status=updated` is a completed unit update, not\nan attention condition.\n\nFor SITL containers, `service_reload_status=skipped` is expected. SITL does not\nown real-node systemd units inside the git-sync path, so Fleet Ops treats that\nstate as healthy/not applicable rather than drift.\n\nThe **Review software** filter shows confirmed repository differences. The\n**Attention** filter includes unconfirmed revisions, node-local git-sync\nruntime warnings, and managed sidecar configuration issues.",
+      "text": "### Software: Up to date\n\nThe node reports the same revision as the GCS, a clean worktree and zero commits ahead or behind. Aircraft presence and flight readiness have their own indicators.",
+      "title": "Fleet Ops guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
+      "content_hash": "1409ef1ac201fb22d68e79bb469ec4ba072da5cb6349221d694e22b550dfd443",
+      "heading": "Data & settings: Synced",
+      "id": "mds.fleet_ops:006-01-data-settings-synced",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/fleet-ops.md",
+      "resource_id": "mds.fleet_ops",
+      "route_hint": "/fleet-ops",
+      "summary": "Fleet operations, status, sync, and sidecar workflows.",
+      "tags": [
+        "fleet",
+        "operations"
+      ],
+      "text": "### Data & settings: Synced\n\nThe current station-owned receiver assignment matches the aircraft's selected\nand running content, enrollment identity, process boot and verified consumers.\nAn active Smart Swarm controller must also report the applied formation. A\nsaved-only project draft does not replace the active station formation. Local\nsettings exceptions appear as **Review** with key names only. Wi-Fi profiles,\nPX4 parameters and station sign-in have separate owners, linked from details.\n\n**Pending** distinguishes checking, receiving and activation using available\nreadback. No percentage is estimated. **Resync data** rechecks the exact enrolled\nreceiver; an offline aircraft waits for its ordinary next authenticated pull.\nOlder software without the required readback cannot produce a green result.\n\nAfter a confirmed apply, Fleet Ops waits for the exact target branch and\ncommit, a clean worktree, and zero ahead/behind drift. The bounded verification\nwindow defaults to 150 seconds through\n`MDS_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC`. That budget covers the node's startup\njitter, fetch/reset, post-sync validation, runtime reconcile, deferred restart,\nand final status polling. Nodes are checked concurrently, so the deadline is\nnot multiplied by fleet size. Override it only for a measured deployment path;\naccepted values are 30 through 900 seconds, and invalid or out-of-range values\nfall back to 150 seconds. Changing it requires a GCS restart.\n\nFleet Ops also surfaces the latest node-local git-sync runtime summary. If\n`service_reload_status=warning` and a deferred action ends in\n`manual_unit_update_required`, the repository sync succeeded but the node could\nnot install an updated systemd unit file with its current controlled sudoers.\nRerun the node installer or refresh sudoers before expecting service unit\nchanges to apply automatically.\n\nA successful `service_reload_status=updated` is a completed unit update, not\nan attention condition.\n\nFor SITL containers, `service_reload_status=skipped` is expected. SITL does not\nown real-node systemd units inside the git-sync path, so Fleet Ops treats that\nstate as healthy/not applicable rather than drift.",
+      "title": "Fleet Ops guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
+      "content_hash": "fd0c963e9c72948afdc7aa27e43746196e9b71900c97a3fe33b4ebd835c9673c",
+      "heading": "Data & settings: Synced",
+      "id": "mds.fleet_ops:006-02-data-settings-synced",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/fleet-ops.md",
+      "resource_id": "mds.fleet_ops",
+      "route_hint": "/fleet-ops",
+      "summary": "Fleet operations, status, sync, and sidecar workflows.",
+      "tags": [
+        "fleet",
+        "operations"
+      ],
+      "text": "The **Review software** filter shows confirmed repository differences. The\n**Attention** filter includes unconfirmed revisions, node-local git-sync\nruntime warnings, and managed sidecar configuration issues.",
       "title": "Fleet Ops guide"
     },
     {
@@ -2878,7 +2916,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "275c25c560bc4ccff7acaa6a3f49af7b95d9cb823d275ee90afad05d8274eb4d",
       "heading": "Auth",
-      "id": "mds.fleet_ops:006-01-auth",
+      "id": "mds.fleet_ops:007-01-auth",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2897,7 +2935,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "9c290bf9ad9914802aa7a3a71f17c6ff3f922061fcf95f783897ac0283c5f7dd",
       "heading": "MAVLink",
-      "id": "mds.fleet_ops:007-01-mavlink",
+      "id": "mds.fleet_ops:008-01-mavlink",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2916,7 +2954,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "38d3d1cde68c1030a4d689d5a7aaa94a41b3129c3d751b5aeec6266b0fc769cd",
       "heading": "Wi-Fi",
-      "id": "mds.fleet_ops:008-01-wi-fi",
+      "id": "mds.fleet_ops:009-01-wi-fi",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2935,7 +2973,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "97bcec2c53a736ea6fa80667bb24ab47fb4c15cc86e0a4c8cc5eea202f51fbce",
       "heading": "Aircraft connections",
-      "id": "mds.fleet_ops:009-01-aircraft-connections",
+      "id": "mds.fleet_ops:010-01-aircraft-connections",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2954,7 +2992,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "056008164f8b590a852126dea14eb70b0882a4caa3757921fe35845c6b356d56",
       "heading": "Aircraft connections",
-      "id": "mds.fleet_ops:009-02-aircraft-connections",
+      "id": "mds.fleet_ops:010-02-aircraft-connections",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2973,7 +3011,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "3801e9349dc61745cc46f1b4fccb5bd7ffde5edf8dfef8c3e03853ae3ac9e692",
       "heading": "Aircraft connections",
-      "id": "mds.fleet_ops:009-03-aircraft-connections",
+      "id": "mds.fleet_ops:010-03-aircraft-connections",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2992,7 +3030,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "590c9476262d68826ca3a4ea53a96ff98d308c161f1e2f7e687191341bfd2f96",
       "heading": "Connectivity",
-      "id": "mds.fleet_ops:010-01-connectivity",
+      "id": "mds.fleet_ops:011-01-connectivity",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3011,7 +3049,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "5f0a5c2afb66b9377c37d68b7799c3bc6352e9edcebf465f3988fe594d356e11",
       "heading": "Connectivity",
-      "id": "mds.fleet_ops:010-02-connectivity",
+      "id": "mds.fleet_ops:011-02-connectivity",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3030,7 +3068,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "c74f266d19015bab53019c314b1a35db3e42737cb95de85392717a6359e044b6",
       "heading": "Connectivity",
-      "id": "mds.fleet_ops:010-03-connectivity",
+      "id": "mds.fleet_ops:011-03-connectivity",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3049,7 +3087,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "7dde82a07506bd9ea12fe9a8093e57766222905fa82119d25b7c5d0761125511",
       "heading": "Dashboard Links",
-      "id": "mds.fleet_ops:011-01-dashboard-links",
+      "id": "mds.fleet_ops:012-01-dashboard-links",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3068,7 +3106,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "50d003dc3ad3723eee6a9f47eed7fe213b5915e53b6e4d937f8b7cdc902b5eb3",
       "heading": "Related Guides",
-      "id": "mds.fleet_ops:012-01-related-guides",
+      "id": "mds.fleet_ops:013-01-related-guides",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -19056,7 +19094,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
-      "content_hash": "36b2dba83cc6f8e9c79e9beb13d237926f089428304977c8200f69d123ccb7cd",
+      "content_hash": "8d5d0be2d666074b9e0de73ec9e9e23c52c3325c3d31960c452e2d895049f101",
       "heading": "Update a station from a chosen software source",
       "id": "mds.gcs_deployment_reference:003-01-update-a-station-from-a-chosen-software-source",
       "links": [],
@@ -19069,13 +19107,13 @@
         "setup",
         "reference"
       ],
-      "text": "## Update a station from a chosen software source\n\nUse the installer when changing the repository or branch, or when an update\nincludes dashboard, launcher, installer or dependency changes. Finish flights,\nstop simulators and back up station data first. Use the existing installation\ndirectory and service account. Check that the checkout has no local edits.\nFor the standard systemd installation, replace `main` with the branch you\nreviewed. Use the same repository and branch for the bootstrap and checkout.\n\n```bash\nbranch=main\nset -o pipefail\nsudo systemctl stop mds-gcs.service\ncurl -fsSL \"https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/$branch/tools/install_gcs.sh\" | \\\n sudo bash -s -- --repo-url https://github.com/alireza787b/mavsdk_drone_show.git --branch \"$branch\" --https --force --yes\n```\n\nWait for **All verifications passed**. If setup stops, use the\n[resume instructions](gcs-setup.md#resume-a-failed-installation). After verification run\n`sudo systemctl start mds-gcs.service`. Open **GCS Runtime** and compare the\nrunning revision and software source with your selection. On database-managed\nstations, Fleet Ops retains the prior approval until a new worker confirms the\nclean checkout, repository, branch, tracking ref and full revision. Restarting\nan arbitrary checkout cannot replace an existing approval.\n\nThe managed launcher automatically prepares the React dashboard before serving\nit. It reuses a verified matching release artifact or cached build, or builds\nthe current source in the service user's cache when needed. Public dashboard\nsettings remain separate from that bundle. At startup, the backend compares the\nactual local HTTP index, application scripts and public settings with the\ncurrent verified build. **Software details → Dashboard at startup** reports\nthat result separately from the backend source approval. **Unverified** means\nthe launch did not supply managed-dashboard evidence; **Needs review** means\nthe served files or settings could not be confirmed. Inspect service logs and\nrepair the installation before restarting to repeat that verification.",
+      "text": "## Update a station from a chosen software source\n\nUse the installer when changing the repository or branch, or when an update\nincludes dashboard, launcher, installer or dependency changes. Finish flights,\nstop simulators and back up station data first. Use the existing installation\ndirectory and service account. Check that the checkout has no local edits.\nFor the standard systemd installation, replace `main` with the branch you\nreviewed. Use the same repository and branch for the bootstrap and checkout.\n\n```bash\nbranch=main\nset -o pipefail\nsudo systemctl stop mds-gcs.service\ncurl -fsSL \"https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/$branch/tools/install_gcs.sh\" | \\\n sudo bash -s -- --repo-url https://github.com/alireza787b/mavsdk_drone_show.git --branch \"$branch\" --https --force --yes\n```\n\nWait for **All verifications passed**. If setup stops, use the\n[resume instructions](gcs-setup.md#resume-a-failed-installation). After verification run\n`sudo systemctl start mds-gcs.service`. Open **GCS Runtime** and compare the\nrunning revision and software source with your selection. On database-managed\nstations, Fleet Ops retains the prior approval until a new worker confirms the\nclean checkout, repository, branch, tracking ref and full revision. Restarting\nan arbitrary checkout cannot replace an existing approval.",
       "title": "GCS deployment reference"
     },
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
-      "content_hash": "0de4fc6c6031dfbbbc00887b93553729c4516238d62bf07b9ebe0253ebdb7a1c",
+      "content_hash": "46d3764c329e01a0e6a69b4b64a1308c04d49ea952ada0df192cac2603a25143",
       "heading": "Update a station from a chosen software source",
       "id": "mds.gcs_deployment_reference:003-02-update-a-station-from-a-chosen-software-source",
       "links": [],
@@ -19088,7 +19126,7 @@
         "setup",
         "reference"
       ],
-      "text": "On an installed systemd station, this workflow refreshes the protected recovery worker and keeps the existing GCS boot setting. Use the full installer for releases that change the recovery worker or its bundled files.\n\nIf a source change fails, use the installer with the previous repository and\nbranch at the previously approved revision. The checkout restore command below\nis for updates within the same source.",
+      "text": "The managed launcher automatically prepares the React dashboard before serving\nit. It reuses a verified matching release artifact or cached build, or builds\nthe current source in the service user's cache when needed. Public dashboard\nsettings remain separate from that bundle. At startup, the backend compares the\nactual local HTTP index, application scripts and public settings with the\ncurrent verified build in a bounded background check. Recovery API startup does\nnot wait for the dashboard. **Software details → Dashboard at startup** reports\nthat result separately from the backend source approval. **Unverified** means\nthe launch did not supply managed-dashboard evidence; **Needs review** means\nthe served files or settings could not be confirmed. **Check again** on an\nunconfirmed update repeats the same bounded diagnostic without another update\nor restart. Inspect service logs if the mismatch remains.\n\nOn an installed systemd station, this workflow refreshes the protected recovery worker and keeps the existing GCS boot setting. Use the full installer for releases that change the recovery worker or its bundled files.\n\nIf a source change fails, use the installer with the previous repository and\nbranch at the previously approved revision. The checkout restore command below\nis for updates within the same source.",
       "title": "GCS deployment reference"
     },
     {
@@ -20111,7 +20149,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "chunk_count": 20,
-      "content_hash": "8808c488da49628c5f6c02e404bc2ab1c9f722e5f48c4fa92f78be48427ba789",
+      "content_hash": "ee61c3fb346694c2b542c914f6691e045ce711f59c34615eaacf0686c2b2f926",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -20145,8 +20183,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "chunk_count": 17,
-      "content_hash": "6729210ffecbf8054489921f6cbfbd41dad14bbf0834cd84b8c6f44a71d6ab85",
+      "chunk_count": 19,
+      "content_hash": "737ccec7ca10476fe328b1541d31266ddc4a0b29ba8cd68a607f1b8af237ef9c",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -20465,7 +20503,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
       "chunk_count": 19,
-      "content_hash": "1d5bca666b1fbb915f30919224ace93ad68c58fd7bce858ef40d37bdf3373174",
+      "content_hash": "aef92471de97d0fc126bc9cec76360777d83fe7b1e5b962f0d80061a1fe5a2ff",
       "id": "mds.gcs_deployment_reference",
       "mime_type": "text/markdown",
       "path": "docs/guides/gcs-deployment-reference.md",

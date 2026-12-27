@@ -28,6 +28,13 @@ def baseline_matches(entries):
     return _baseline == entries
 
 
+def baseline_evidence(entries):
+    """Report portable input adoption and exception names, never environment values."""
+    return {"settings_verified": baseline_matches(entries),
+            "settings_override_keys": sorted(key for key, value in entries.items()
+                                             if os.environ.get(key) != value)}
+
+
 def project_baseline():
     return dict(_baseline)
 

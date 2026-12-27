@@ -120,7 +120,8 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
 
   return {
     id, raw: drone, identity,
-    dataSettings: classifyDataSettings(null, false),
+    dataSettings: classifyDataSettings(drone.data_settings_heartbeat, drone.data_settings_heartbeat?.online,
+      drone.data_settings_feed_current === true),
     label: identity.alias?.value || `Aircraft ${id}`,
     runtime, availability, boot, current, armed, flightState, flightCondition,
     preflight,
