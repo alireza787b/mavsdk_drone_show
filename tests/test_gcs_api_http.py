@@ -3140,3 +3140,29 @@ def test_altitude_policy_rebuilds_cached_verdict_and_does_not_invent_source_time
     app_fastapi._ensure_altitude_policy_fields(record, 1700000010000)
     assert record['altitude_report']['freshness_ms'] is None
     assert record['altitude_report']['timing_status'] == 'unknown'
+
+
+def test_enrollment_uses_selected_station_show(monkeypatch):
+    import app_fastapi
+    import station_show_geometry
+
+    resolver = Mock(return_value=(4.0, -2.0))
+    validate = Mock(return_value={"updated_config": []})
+    monkeypatch.setattr(station_show_geometry, "station_geometry_options", lambda deps: {"trajectory_resolver": resolver})
+    monkeypatch.setattr(app_fastapi, "validate_and_process_config", validate)
+    app_fastapi._validate_fleet_config([])
+    validate.assert_called_once_with([], trajectory_resolver=resolver)
+
+
+def test_archive_station_skips_git_subprocesses(tmp_path, monkeypatch):
+    import config
+
+    monkeypatch.delenv("GIT_DIR", raising=False)
+    monkeypatch.setattr(config, "BASE_DIR", str(tmp_path))
+    report = Mock()
+    monkeypatch.setattr(config, "get_local_git_report", report)
+    assert 'error' in config.get_gcs_git_report()
+    report.assert_not_called()
+    (tmp_path / ".git").write_text("gitdir: ../metadata")
+    config.get_gcs_git_report()
+    report.assert_called_once_with()

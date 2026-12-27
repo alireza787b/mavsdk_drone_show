@@ -69,6 +69,8 @@ def build_preview(deps):
             member['readiness_summary'] = state.get('readiness_summary')
             member['readiness_status'] = state.get('readiness_status')
             member['battery_remaining'] = state.get('battery_remaining_percent', state.get('battery_remaining'))
+            member['smart_swarm_active'] = state.get('smart_swarm_active')
+            member['last_control_command_id'] = state.get('last_control_command_id')
             member['yaw'] = state.get('yaw')
             member['attitude_timestamp_ms'] = state.get('attitude_timestamp_ms')
             age = observation_age_ms(state, 'global_position_timestamp_ms')

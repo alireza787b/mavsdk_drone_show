@@ -921,7 +921,8 @@ async def test_rejected_return_retains_reason_and_selected_evidence(tmp_path, mo
     event = records[0].mds_extra
     assert event["event"] == "plan_rejected"
     assert event["stage"] == stage and event["target_drone_ids"] == ids
-    assert event["reason"] == rejection.value.detail and event["exception_type"] == "ValueError"
+    assert event["reason"] == rejection.value.detail and event["exception_type"] == "ReturnProblem"
+    assert event["reason_code"] == "control_changed"
     assert event["observed_at_ms"] >= rows["2"]["global_position_timestamp_ms"]
     assert event["aircraft"]["2"]["flight_mode"] == "POSITION"
     assert event["aircraft"]["2"]["last_control_command_id"] == "session"
@@ -1191,3 +1192,57 @@ async def test_override_at_countdown_expiry_preempts_land(tmp_path, monkeypatch)
         await asyncio.gather(service.task, return_exceptions=True)
     assert service.latest()["state"] == "cancelled"
     assert [cmd.mission_type for cmd in calls] == [112]
+
+
+@pytest.mark.parametrize("stage", ["preview", "start"])
+async def test_return_after_takeoff_and_jog_has_no_swarm_to_return(tmp_path, monkeypatch, stage):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    app = FastAPI()
+    app.include_router(create_swarm_runtime_router(service.deps))
+    path = "/api/v1/swarm/runtime/swarm-return"
+    payload = (await request(service, ids)).model_dump() if stage == "start" else {"target_drone_ids": ids}
+    for hw, row in rows.items():
+        row.update(smart_swarm_active=False, flight_mode="HOLD",
+                   last_control_command_id="jog" if hw == "1" else "takeoff")
+    service.deps.get_command_tracker().get_control_relevant_commands.return_value = [
+        dict(command_id="jog", mission_type=112, target_drones=["1"], status="completed",
+             phase="terminal", completed_at=rows["1"]["heartbeat_timestamp_ms"] - 10),
+    ]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(path if stage == "start" else path + "/preview", json=payload)
+    assert response.status_code == 409
+    body = response.json()
+    assert isinstance(body["detail"], str)
+    assert body["recovery"] == dict(code="swarm_inactive", message="Swarm is off.", hw_ids=["1"],
+                                    actions=["start", "rtl", "land", "holdAll"])
+    assert not calls and not service.jobs
+
+
+@pytest.mark.parametrize("change,code", [
+    ({"smart_swarm_active": None}, "session_unknown"),
+    ({"smart_swarm_active": False, "heartbeat_timestamp_ms": 1}, "telemetry_delayed"),
+    ({"smart_swarm_active": False, "flight_mode": "RETURN"}, "mode_changed"),
+    ({"launch_reference": None}, "launch_unavailable"),
+    ({"follow_mode": 2}, "configuration_changed"),
+    ({"velocity_north": float("nan")}, "telemetry_delayed"),
+])
+async def test_return_reasons_distinguish_inactive_from_unknown_or_overridden(tmp_path, monkeypatch, change, code):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    rows["1"].update(change)
+    with pytest.raises(module.ReturnConflict) as rejection:
+        await service.preview(ids)
+    assert rejection.value.problem.code == code
+    assert rejection.value.problem.hw_ids == ["1"]
+    assert not calls
+
+
+async def test_return_progress_does_not_infer_follower_tracking_from_the_plan(tmp_path, monkeypatch):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    job = dict(state="approaching", commands=[], leader_hw_id="1", target_drone_ids=ids,
+               aircraft_states={"1": "returning", "2": "following", "3": "following"})
+    rows["2"].update(flight_mode="HOLD")
+    rows["3"].update(telemetry_available=False)
+    observed = await service.observe(job)
+    assert observed["aircraft_states"] == {"1": "approaching", "2": "holding", "3": "unconfirmed"}
+    assert job["aircraft_states"]["2"] == "following"
+    assert not calls

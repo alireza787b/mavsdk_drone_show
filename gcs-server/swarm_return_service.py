@@ -21,6 +21,7 @@ from schemas import SubmitCommandRequest
 from sequential_return_service import command_failure_reason
 from swarm_return_plan import (
     ObservationGap,
+    ReturnProblem,
     REJOIN_SECONDS,
     SETTLE_SECONDS,
     SETTLE_WARNING_SECONDS,
@@ -57,6 +58,14 @@ class SwarmReturnRequest(SwarmReturnPreview):
     idempotency_key: str = Field(min_length=1, max_length=200)
 
 
+class ReturnConflict(HTTPException):
+    """Preserve the text detail for installed dashboards, add typed recovery to the API."""
+
+    def __init__(self, problem: ReturnProblem):
+        super().__init__(409, str(problem))
+        self.problem = problem
+
+
 def now_ms():
     return int(time.time() * 1000)
 
@@ -68,7 +77,7 @@ async def wait_for_observation(gap, deadline):
     if remaining > 0:
         await asyncio.sleep(min(POLL_SEC, remaining))
     if time.monotonic() >= deadline:
-        raise ValueError(str(gap))
+        raise gap
     return deadline
 
 
@@ -152,16 +161,28 @@ class SwarmReturnService:
                     job["aircraft_states"][hw] = "takeover"
                 elif mode == "LAND" and row.get("is_armed") is True:
                     job["aircraft_states"][hw] = "landing"
-        if job and job["state"] == "rejoining":
+        if job and job["state"] in {"returning", "approaching", "rejoining"}:
+            # A planned follower can be in protective Hold throughout the leader move.
+            # Report current evidence without mutating the operation journal.
             states = job["aircraft_states"].copy()
-            states[job["leader_hw_id"]] = "approaching" if job["waiting_for_settle"] else "holding"
+            leader = job["leader_hw_id"]
+            if job["state"] == "approaching":
+                states[leader] = "approaching"
+            if job["state"] == "rejoining":
+                states[leader] = "approaching" if job.get("waiting_for_settle") else "holding"
             rows = fleet_snapshot(self.deps)
-            for hw in job["waiting_hw_ids"]:
+            for hw, status in states.items():
+                if hw == leader or status != "following":
+                    continue
                 row = rows.get(hw, {})
-                held = (mode_name(row) == "HOLD" and row.get("is_armed") is True
-                        and 0 <= observation_age_ms(row, "heartbeat_timestamp_ms")
-                        <= self.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000)
-                states[hw] = "holding" if held else "unconfirmed"
+                current = (row.get("telemetry_available") is not False and row.get("is_armed") is True
+                           and 0 <= observation_age_ms(row, "heartbeat_timestamp_ms")
+                           <= self.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000)
+                if current and mode_name(row) == "HOLD":
+                    states[hw] = "holding"
+                elif (not current or mode_name(row) != "OFFBOARD" or row.get("smart_swarm_active") is not True
+                      or hw in job.get("waiting_hw_ids", [])):
+                    states[hw] = "unconfirmed"
             return {**job, "aircraft_states": states, "server_time_ms": now_ms()}
         return job
 
@@ -169,12 +190,12 @@ class SwarmReturnService:
         try:
             normalize_explicit_target_hw_ids(ids)
             if any(not hw.isdecimal() or str(int(hw)) != hw or int(hw) < 1 for hw in ids):
-                raise ValueError("Choose valid aircraft in To")
+                raise ReturnProblem("invalid_scope", "Choose valid aircraft in To")
             deadline = math.inf
             while True:
                 reviewed = self.reviews.get(review_id)
                 if review_id is not None and reviewed is None:
-                    raise ValueError("Return review expired. Review the current aircraft again.")
+                    raise ReturnProblem("review_expired", "Return review expired. Review the current aircraft again.")
                 try:
                     return await build_plan(
                         self.deps, ids, reviewed=reviewed[1] if reviewed else None
@@ -194,13 +215,16 @@ class SwarmReturnService:
             except (AttributeError, KeyError, TypeError, ValueError):
                 # Malformed evidence must not hide the original admission failure.
                 evidence = None
+            problem = exc if isinstance(exc, ReturnProblem) else ReturnProblem(
+                "evidence_unavailable", "Return data unavailable. Check aircraft status.")
             logger.warning("Swarm Return plan rejected: %s", exc, extra={"mds_extra": {
                 "event": "plan_rejected", "stage": "start" if review_id is not None else "preview",
-                "target_drone_ids": ids, "reason": str(exc), "exception_type": type(exc).__name__,
+                "target_drone_ids": ids, "reason": str(problem), "reason_code": problem.code,
+                "exception_type": type(exc).__name__,
                 "observed_at_ms": now_ms(), "aircraft": evidence,
                 "session_evidence": getattr(exc, 'evidence', None),
             }})
-            raise HTTPException(409, str(exc)) from exc
+            raise ReturnConflict(problem) from exc
 
     async def preview(self, ids):
         plan = await self._plan(ids)
@@ -217,15 +241,15 @@ class SwarmReturnService:
         for job in self.jobs.values():
             if job["idempotency_key"] == request.idempotency_key:
                 if job["plan_id"] != request.plan_id or job["target_drone_ids"] != request.target_drone_ids:
-                    raise HTTPException(409, "Return request already belongs to a different plan")
+                    raise ReturnConflict(ReturnProblem("request_conflict", "Return request already belongs to a different plan"))
                 return copy.deepcopy(job)
         if any(job["state"] in ACTIVE for job in self.jobs.values()):
-            raise HTTPException(409, "Swarm Return is already running")
+            raise ReturnConflict(ReturnProblem("return_active", "Swarm Return is already running"))
         expires, reviewed = self.reviews.get(request.plan_id, (0, None))
         if expires <= time.monotonic():
-            raise HTTPException(409, "Return review expired. Review the current aircraft again.")
+            raise ReturnConflict(ReturnProblem("review_expired", "Return review expired. Review the current aircraft again."))
         if reviewed["target_drone_ids"] != request.target_drone_ids:
-            raise HTTPException(409, "Return selection changed. Review the current aircraft again.")
+            raise ReturnConflict(ReturnProblem("invalid_scope", "Return selection changed. Review the current aircraft again."))
         return None
 
     async def start(self, request):
@@ -237,7 +261,7 @@ class SwarmReturnService:
         _, reviewed = self.reviews[request.plan_id]
         plan = await self._plan(request.target_drone_ids, review_id=request.plan_id)
         if reviewed["plan_id"] != plan["plan_id"]:
-            raise HTTPException(409, "Aircraft or approach changed. Review Swarm Return again.")
+            raise ReturnConflict(ReturnProblem("configuration_changed", "Aircraft or approach changed. Review Swarm Return again."))
         async with self.lock:
             prior = self._prior_job(request)
             if prior:

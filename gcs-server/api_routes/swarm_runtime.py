@@ -1,6 +1,10 @@
 """Normal and advanced UI use the same saved-cluster and runtime contract."""
 import time
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from api_errors import build_error_payload
+from schemas import ErrorResponse
 from src.smart_swarm_contract import SwarmStartRequest, SwarmRuntimeReport, SwarmRecoveryRequest
 from src.gcs_api_routes import GCS_COMMAND_REPORT_CAPABILITY_HEADER
 from command_tracker import CommandCallbackAuthenticationError
@@ -8,9 +12,32 @@ from smart_swarm_service import build_preview, start_cluster, resolve_start_scop
 from swarm_height_advisory import apply_formation_evidence
 from swarm_recovery_service import apply_session_recovery
 from sequential_return_service import SequentialReturnRequest
-from swarm_return_service import SwarmReturnPreview, SwarmReturnRequest
+from swarm_return_service import ReturnConflict, SwarmReturnPreview, SwarmReturnRequest
 from swarm_start_readiness import read_start_admissions, read_reference_admissions
 from swarm_node_evidence import reconcile_retained_rejoin
+
+
+class ReturnRecovery(BaseModel):
+    code: str
+    message: str
+    hw_ids: list[str]
+    actions: list[str]
+
+
+class ReturnReviewError(ErrorResponse):
+    recovery: ReturnRecovery
+
+
+async def _review_result(request, operation):
+    try:
+        return await operation
+    except ReturnConflict as exc:
+        problem = exc.problem
+        actions = ["start"] if problem.code == "swarm_inactive" else ["retry"]
+        recovery = ReturnRecovery(code=problem.code, message=problem.message,
+                                  hw_ids=problem.hw_ids, actions=[*actions, "rtl", "land", "holdAll"])
+        payload = build_error_payload(request, status_code=409, detail=exc.detail)
+        return JSONResponse({**payload, "recovery": recovery.model_dump()}, status_code=409)
 
 
 def create_swarm_runtime_router(deps):
@@ -53,13 +80,15 @@ def create_swarm_runtime_router(deps):
     async def start(request: SwarmStartRequest):
         return await start_cluster(deps, request)
 
-    @router.post("/api/v1/swarm/runtime/swarm-return/preview")
-    async def preview_swarm_return(request: SwarmReturnPreview):
-        return await deps.swarm_return_service.preview(request.target_drone_ids)
+    conflicts = {409: {"model": ReturnReviewError}}
 
-    @router.post("/api/v1/swarm/runtime/swarm-return", status_code=202)
-    async def start_swarm_return(request: SwarmReturnRequest):
-        return await deps.swarm_return_service.start(request)
+    @router.post("/api/v1/swarm/runtime/swarm-return/preview", responses=conflicts)
+    async def preview_swarm_return(request: SwarmReturnPreview, http: Request):
+        return await _review_result(http, deps.swarm_return_service.preview(request.target_drone_ids))
+
+    @router.post("/api/v1/swarm/runtime/swarm-return", status_code=202, responses=conflicts)
+    async def start_swarm_return(request: SwarmReturnRequest, http: Request):
+        return await _review_result(http, deps.swarm_return_service.start(request))
 
     @router.get("/api/v1/swarm/runtime/swarm-return")
     async def latest_swarm_return(idempotency_key: str | None = Query(default=None, min_length=1, max_length=200)):

@@ -48,11 +48,21 @@ SETTLE_SECONDS = 2.0
 SETTLE_WARNING_SECONDS = 5.0
 
 
-class ObservationGap(ValueError):
+class ReturnProblem(ValueError):
+    """A failed plan has no command receipt. Suggested actions require separate review."""
+
+    def __init__(self, code, message, hw=None):
+        super().__init__(f"H{hw} · {message}" if hw else message)
+        self.code = code
+        self.message = message
+        self.hw_ids = [hw] if hw else []
+
+
+class ObservationGap(ReturnProblem):
     """Only a station observation gap can defer a decision. Never use stale positions."""
 
     def __init__(self, hw, remaining):
-        super().__init__(f"H{hw} · flight data stale")
+        super().__init__("telemetry_delayed", "flight data stale", hw)
         self.deadline = time.monotonic() + remaining
 
 
@@ -74,7 +84,7 @@ def observation_gaps(rows, params, *, attitude_hw=None, required=None):
             for field in fields
         ]
         if not all(0 <= age < params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC for age in ages):
-            raise ValueError(f"H{hw} · flight data stale")
+            raise ReturnProblem("telemetry_delayed", "flight data stale", hw)
         if unavailable or max(ages) > params.SMART_SWARM_SOURCE_MAX_AGE_SEC:
             gaps[hw] = ObservationGap(hw, params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC - max(ages))
     return gaps
@@ -90,11 +100,18 @@ def other_aircraft(rows, ids, origin):
     return {hw: position(row, origin) for hw, row in rows.items() if hw not in ids}
 
 
-class SessionMismatch(ValueError):
+class SessionMismatch(ReturnProblem):
     """Bounded ownership diagnostics without coordinates or callback secrets."""
 
     def __init__(self, hw, reason, command, report, revision):
-        super().__init__(f"H{hw} · wait for the saved formation to be tracking")
+        messages = {
+            "owner_changed": "Control changed since the saved formation started.",
+            "conflicting_commands": "Multiple Swarm sessions reported. Check control.",
+            "session_not_tracking": "Swarm tracking unconfirmed.",
+            "configuration_changed": "Applied formation changed. Review formation.",
+            "report_unconfirmed": "Waiting for a current Swarm report.",
+        }
+        super().__init__(reason, messages[reason], hw)
         self.evidence = dict(hw_id=hw, reason=reason, command_id=command['command_id'],
             phase=report.get('phase'), report_revision=report.get('revision'),
             applied_revision=report.get('applied_revision'), expected_revision=revision,
@@ -120,7 +137,7 @@ def session_evidence(commands, ids, revision, members, rows):
         ):
             continue
         if command["mission_type"] != Mission.SMART_SWARM.value:
-            raise ValueError("Another flight command is active. Wait for it to finish.")
+            raise ReturnProblem("command_active", "Another flight command is active.", min(targets, key=int))
         params = command.get('params') or {}
         snapshot = params.get('smart_swarm') or {}
         reports = (command.get("swarm_runtime") or {}).get("nodes") or {}
@@ -152,7 +169,7 @@ def session_evidence(commands, ids, revision, members, rows):
             sessions[hw] = command["command_id"]
     for hw in ids:
         if hw not in sessions:
-            raise ValueError(f"H{hw} · active formation session not confirmed")
+            raise ReturnProblem("session_unknown", "active formation session not confirmed", hw)
     return sessions
 
 
@@ -162,15 +179,15 @@ def leader_motion(plan, row, params, remaining):
     if distance <= plan["radius_m"]:
         return None
     if distance > params.PRECISION_MOVE_MAX_TRANSLATION_M:
-        raise ValueError("Leader launch point exceeds the precision move limit")
+        raise ReturnProblem("motion_limit", "Leader launch point exceeds the precision move limit")
     travel = distance / plan["speed_m_s"]
     timeout = max(60.0, params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC) + travel
     if timeout > params.PRECISION_MOVE_MAX_TIMEOUT_SEC:
-        raise ValueError("Leader launch point exceeds the precision move timeout")
+        raise ReturnProblem("motion_limit", "Leader launch point exceeds the precision move timeout")
     height = max(row["position_alt"] - plan["launch"]["altitude_msl_m"], row.get("relative_altitude_m") or 0)
     landing = estimate_command_tracking_timeout_ms(Mission.LAND, max_relative_altitude_m=height, params=params)
     if timeout + SETTLE_WARNING_SECONDS + REJOIN_SECONDS + landing / 1000 > remaining:
-        raise ValueError("Return time budget cannot cover the leader move and landing")
+        raise ReturnProblem("motion_limit", "Return time budget cannot cover the leader move and landing")
     return dict(frame="launch", translation_m={}, speed_m_s=plan["speed_m_s"],
                 position_tolerance_m=plan["radius_m"], timeout_sec=timeout)
 
@@ -244,7 +261,7 @@ async def build_plan(deps, ids, *, reviewed=None):
          if c["cluster_id"] in selected and selected <= {m["hw_id"] for m in c["members"]}), None
     )
     if not cluster or len(selected) < 2 or not selected <= {str(d["hw_id"]) for d in deps.load_config()}:
-        raise ValueError("Select the leader and its returning followers in To")
+        raise ReturnProblem("invalid_scope", "Select the leader and its returning followers in To")
     leader = cluster["cluster_id"]
     members = {m["hw_id"]: m for m in cluster["members"] if m["hw_id"] in selected}
     rows = fleet_snapshot(deps)
@@ -263,25 +280,49 @@ async def build_plan(deps, ids, *, reviewed=None):
         remaining = params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC - max(
             0, time.time() * 1000 - completed_move["completed_at"]) / 1000
         if remaining <= 0:
-            raise ValueError(f"H{leader} · flight data stale")
+            raise ReturnProblem("telemetry_delayed", "flight data stale", leader)
         raise ObservationGap(leader, remaining)
-    if (row.get("smart_swarm_active") is not True or str(row.get("follow_mode")) != "0"
-            or not owner or mode_name(row) not in {"HOLD", "POSITION"} or not math.isfinite(speed(row))):
-        raise ValueError(f"H{leader} · wait for stable formation flight and fresh control")
-    launch = check_station_airborne(row, leader, (row.get("launch_reference") or {}).get("flight_id"), params)
+    if not 0 <= observation_age_ms(row, "heartbeat_timestamp_ms") <= params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000:
+        raise ReturnProblem("telemetry_delayed", "flight data stale", leader)
+    if mode_name(row) not in {"HOLD", "POSITION"}:
+        if any(c["mission_type"] == Mission.PRECISION_MOVE.value and c["command_id"] == owner
+               and c.get("phase") != "terminal" and c.get("status") != "completed" for c in commands):
+            raise ReturnProblem("leader_moving", "Finishing movement.", leader)
+        raise ReturnProblem("mode_changed", "Check flight mode.", leader)
+    if row.get("smart_swarm_active") is False:
+        raise ReturnProblem("swarm_inactive", "Swarm is off.", leader)
+    if row.get("smart_swarm_active") is not True or not owner:
+        raise ReturnProblem("session_unknown", "Swarm control unconfirmed.", leader)
+    if str(row.get("follow_mode")) != "0":
+        raise ReturnProblem("configuration_changed", "Leader assignment changed.", leader)
+    try:
+        measured_speed = speed(row)
+    except (TypeError, ValueError):
+        measured_speed = math.nan
+    if not math.isfinite(measured_speed):
+        raise ReturnProblem("telemetry_delayed", "Velocity unavailable.", leader)
+    reference = row.get("launch_reference") or {}
+    if not reference.get("flight_id") or str(reference.get("hw_id")) != leader:
+        raise ReturnProblem("launch_unavailable", "Launch position unavailable.", leader)
+    try:
+        launch = check_station_airborne(row, leader, reference["flight_id"], params)
+    except ValueError as exc:
+        raise ReturnProblem("airborne_unconfirmed", "Airborne position unconfirmed.", leader) from exc
+    launch_fields = ("observed_at_ms", "airborne_at_ms", "altitude_msl_m", "latitude", "longitude")
     if (launch.get("source") != "GLOBAL_POSITION_INT" or launch.get("datum") != "MSL"
+            or not all(type(launch.get(key)) in (int, float) and math.isfinite(launch[key]) for key in launch_fields)
             or not launch.get("boot_epoch") or not 0 < launch["observed_at_ms"] <= launch["airborne_at_ms"]
-            or not math.isfinite(launch["altitude_msl_m"]) or not -90 <= launch["latitude"] <= 90
+            or not -90 <= launch["latitude"] <= 90
             or not -180 <= launch["longitude"] <= 180):
-        raise ValueError(f"H{leader} · launch record incomplete")
+        raise ReturnProblem("launch_unavailable", "launch record incomplete", leader)
     if not row["position_alt"] - launch["altitude_msl_m"] > params.PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M:
-        raise ValueError(f"H{leader} · leader airborne height unconfirmed")
+        raise ReturnProblem("airborne_unconfirmed", "leader airborne height unconfirmed", leader)
     radius = params.SWARM_RETURN_PAD_RADIUS_M
     velocity = params.SWARM_RETURN_SPEED_M_S
     clearance = params.SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M
     if (not 0 < radius or not 0 < clearance or not 0 < velocity < params.SMART_SWARM_MAX_HORIZONTAL_SPEED_M_S
             or velocity > params.PRECISION_MOVE_MAX_SPEED_MPS):
-        raise ValueError("Review return speed, arrival radius and separation settings")
+        raise ReturnProblem("invalid_settings", "Review return speed, arrival radius and separation settings")
     sessions = session_evidence(commands, [leader], revision, members, rows)
     origin = (launch["latitude"], launch["longitude"])
     plan = dict(
@@ -299,7 +340,7 @@ async def build_plan(deps, ids, *, reviewed=None):
         relevant = [c for c in commands if hw in c["target_drones"]]
         if any(c["mission_type"] != Mission.SMART_SWARM.value and c.get("phase") != "terminal"
                for c in relevant):
-            raise ValueError(f"H{hw} · another flight command is active")
+            raise ReturnProblem("command_active", "another flight command is active", hw)
         session = next((c for c in reversed(relevant) if c["mission_type"] == Mission.SMART_SWARM.value
                         and c["command_id"] == follower.get("last_control_command_id")), None)
         if session is None:
@@ -308,7 +349,7 @@ async def build_plan(deps, ids, *, reviewed=None):
         previous_owner = (reviewed or {}).get("sessions", {}).get(hw)
         current_owner = session["command_id"] if session else seen
         if previous_owner and current_owner and previous_owner != current_owner:
-            raise ValueError(f"H{hw} · flight control changed")
+            raise ReturnProblem("control_changed", "flight control changed", hw)
         if current_owner or previous_owner:
             sessions[hw] = current_owner or previous_owner
         report = (((session or {}).get("swarm_runtime") or {}).get("nodes") or {}).get(hw) or {}
@@ -318,7 +359,7 @@ async def build_plan(deps, ids, *, reviewed=None):
         if previous:
             plan["flight_ids"][hw] = previous
         if report.get("phase") == "takeover" or follower_override(follower, hw, plan, params):
-            raise ValueError(f"H{hw} · flight control changed")
+            raise ReturnProblem("control_changed", "flight control changed", hw)
         flight_id = (follower.get("launch_reference") or {}).get("flight_id")
         if flight_id and sessions.get(hw) and follower.get("last_control_command_id") == sessions[hw]:
             plan["flight_ids"][hw] = flight_id

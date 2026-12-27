@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from PIL import Image
 
-from functions.plot_drone_paths import plot_drone_paths
+from functions.plot_drone_paths import expected_plot_files, plot_drone_paths
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'gcs-server'))
 from show_management import list_show_plots_payload, validation_from_metrics
@@ -22,7 +22,7 @@ def test_generated_plot_variants_and_manifest(tmp_path):
     plot_drone_paths(str(tmp_path), processed_dir=str(processed), plots_dir=str(plots))
     manifest = list_show_plots_payload(str(plots))
     assert len(manifest['filenames']) == 3
-    assert len(list(plots.glob('*.jpg'))) == 6
+    assert len(list(plots.glob('*.jpg'))) == expected_plot_files(2) == 6
     assert manifest['revision'] != '0'
     for name in manifest['filenames']:
         assert not name.endswith('_dark.jpg')
