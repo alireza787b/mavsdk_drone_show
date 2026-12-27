@@ -720,6 +720,9 @@ async def test_fixed_rejoin_window_and_override(tmp_path, monkeypatch, event):
             await asyncio.sleep(.002)
         first = service.latest()
         assert first["waiting_hw_ids"] == ["3"]
+        observed = await service.observe(first)
+        assert observed["aircraft_states"] == {"1": "holding", "2": "following", "3": "holding"}
+        assert first["aircraft_states"]["3"] == "following"
         assert [c.mission_type for c in calls] == [112]
         report = SimpleNamespace(hw_id="3", role="follower", runtime_id="child", command_id="session",
                                  phase="holding", follow="1", revision=job["revision"])
@@ -1157,6 +1160,34 @@ async def test_unsettled_leader_uses_one_warning_deadline_after_verified_arrival
     assert final["rejoin_until_ms"] == warning["rejoin_until_ms"]
     if event in {"hold", "takeover"}:
         assert not calls and final["state"] in {"cancelled", "stopped"}
+        if event == "takeover":
+            rows["1"]["flight_mode"] = "HOLD"
+            assert (await service.observe(final))["aircraft_states"]["1"] == "takeover"
     else:
         assert (module.now_ms() >= warning["rejoin_until_ms"]) == (event == "expiry")
         assert [(cmd.mission_type, cmd.target_drone_ids) for cmd in calls] == [(101, ids)]
+
+
+async def test_override_at_countdown_expiry_preempts_land(tmp_path, monkeypatch):
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    rows["3"]["flight_mode"] = "HOLD"
+    check_followers = service._waiting_followers
+    expiry = asyncio.Event()
+
+    async def final_check(plan):
+        waiting = await check_followers(plan)
+        if "rejoin_until" in plan and time.monotonic() >= plan["rejoin_until"]:
+            expiry.set()
+            await asyncio.Future()  # Hold supersedes the pending final status lookup.
+        return waiting
+
+    monkeypatch.setattr(service, "_waiting_followers", final_check)
+    await service.start(await request(service, ids))
+    async with asyncio.timeout(2):
+        while not expiry.is_set():
+            freshen()
+            await asyncio.sleep(.001)
+        await service.supersede(ids)
+        await asyncio.gather(service.task, return_exceptions=True)
+    assert service.latest()["state"] == "cancelled"
+    assert [cmd.mission_type for cmd in calls] == [112]

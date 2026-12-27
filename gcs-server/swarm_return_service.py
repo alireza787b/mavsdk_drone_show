@@ -138,7 +138,7 @@ class SwarmReturnService:
             for hw, status in job["aircraft_states"].items():
                 row = rows.get(hw, {})
                 if (
-                    status == "landed"
+                    status in {"landed", "takeover"}
                     or status.startswith("rtl_")
                     or not 0
                     <= observation_age_ms(row, "heartbeat_timestamp_ms")
@@ -153,7 +153,16 @@ class SwarmReturnService:
                 elif mode == "LAND" and row.get("is_armed") is True:
                     job["aircraft_states"][hw] = "landing"
         if job and job["state"] == "rejoining":
-            return {**job, "server_time_ms": now_ms()}
+            states = job["aircraft_states"].copy()
+            states[job["leader_hw_id"]] = "approaching" if job["waiting_for_settle"] else "holding"
+            rows = fleet_snapshot(self.deps)
+            for hw in job["waiting_hw_ids"]:
+                row = rows.get(hw, {})
+                held = (mode_name(row) == "HOLD" and row.get("is_armed") is True
+                        and 0 <= observation_age_ms(row, "heartbeat_timestamp_ms")
+                        <= self.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000)
+                states[hw] = "holding" if held else "unconfirmed"
+            return {**job, "aircraft_states": states, "server_time_ms": now_ms()}
         return job
 
     async def _plan(self, ids, *, review_id=None):
@@ -389,6 +398,7 @@ class SwarmReturnService:
                     return row
                 if "rejoin_until" not in plan:
                     plan["rejoin_until"] = time.monotonic() + REJOIN_SECONDS
+                    deadline = plan["rejoin_until"] + POLL_SEC * 2
                     self._update(job, state="rejoining", rejoin_until_ms=now_ms() + int(REJOIN_SECONDS * 1000),
                                  waiting_hw_ids=waiting, waiting_for_settle=not settled,
                                  message="Landing in place after recovery window")
