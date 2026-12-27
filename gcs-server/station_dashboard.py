@@ -7,7 +7,6 @@ import subprocess
 import time
 
 from schemas import GCSRunningDashboard
-from tools.managed_dashboard import verify_served_build
 
 
 def observe_running_dashboard(code_root, running):
@@ -16,6 +15,12 @@ def observe_running_dashboard(code_root, running):
     if "MDS_DASHBOARD_ENV_FILE" not in os.environ:
         return GCSRunningDashboard(**observation, state="unmanaged")
     try:
+        # Migration rehearsals copy only gcs-server. The managed dashboard
+        # verifier is optional there; the full station checkout supplies it.
+        try:
+            from tools.managed_dashboard import verify_served_build
+        except ModuleNotFoundError:
+            return GCSRunningDashboard(**observation, state="unconfirmed")
         if running.tracked_changes is not False or not running.commit:
             raise ValueError("Running source is unverified")
         root = Path(code_root)
