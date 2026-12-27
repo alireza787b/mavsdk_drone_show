@@ -12423,9 +12423,9 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 4ce82466e95afaff07f674489a83558b8f3ed592deac231fe738ef3e85da3b9e
+  openapi_sha256: 15b8218687774d622e1117eeb97b8f55bd51556c813b555e4983d6d87207ff1c
   title: GCS Server API
-  version: '6.3'
+  version: '6.4'
 summary:
   registry_coverage:
     eligible_read_only_candidate_count: 85
