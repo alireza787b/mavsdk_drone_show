@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1022,
+  "chunk_count": 1023,
   "chunks": [
     {
       "audience": "developer",
@@ -2762,7 +2762,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "9d36a7ee9ba8ae3db1d9eae524241e16f7e2840a83af71c7183db93d26ec8f81",
+      "content_hash": "bdca4436362bbde22ae15b1b9eba9632ebb27730f8fa21b4acaa18a4f6d9987a",
       "heading": "Fleet Ops",
       "id": "mds.fleet_ops:001-01-fleet-ops",
       "links": [],
@@ -2775,13 +2775,13 @@
         "fleet",
         "operations"
       ],
-      "text": "# Fleet Ops\n\nOpen **Fleet Ops** to see which aircraft are connected and which report the same software as the ground station. Select an aircraft row to inspect its hardware ID, revision, update branch and last check. An offline row shows its last observed software state when available, or **Unknown**. Hover, focus or tap the information icon beside **Software sync** for help with eligibility and selection.\n\n1. Choose **Sync online** to preview online aircraft with a known revision. To review a subset, choose **Select aircraft**, tick the intended aircraft and choose **Sync selected**. Searching or filtering the roster preserves your selection.\n2. Check the aircraft identities, eligibility and destination revision in **Review sync**. Use **SITL Control** to replace image-managed simulators. **Cancel** closes the preview. **Apply sync** starts the update for the reviewed recipients.\n3. Leave the page if you need another dashboard. Returning to Fleet Ops in the same tab restores the operation. **Verified** means the GCS read the requested branch and exact target commit from that hardware ID, with a clean worktree and zero tracking drift. A partial result lists each unconfirmed aircraft.\n4. If the connection drops, use **Refresh sync status** to read the existing receipt. A preview expires after five minutes. After a GCS interruption, review aircraft software before starting a fresh update.\n\n![Fleet Ops showing the online count and reported software state of four example aircraft](../assets/fleet-ops/overview.png)\n\n![Sync preview listing the two selected hardware IDs and the destination revision](../assets/fleet-ops/sync-preview.png)\n\n[View the help control on a phone](../assets/fleet-ops/mobile-help.png).\n\nA clean matching revision on another branch counts as synced when tracking is even. The branch name appears in aircraft details. To align it deliberately, go to **Maintenance → Repository access → Align branch** and review that aircraft.",
+      "text": "# Fleet Ops\n\nOpen **Fleet Ops** to see which aircraft are connected, which report the same software as the ground station, and whether their assigned data and settings are confirmed. Software uses **Up to date**, **Update available** and **Unknown**. Data & settings uses **Synced**, **Pending**, **Review**, **Last seen** and **Unknown**; an offline row is muted and never treated as current. Select an aircraft row to inspect its hardware ID, revision, assignment evidence and update branch.\n\nThe compact Data & settings icon also appears on Overview aircraft cards and in aircraft details. Open it for the same evidence and choose **Resync data** when the receiver is enrolled. Resync rechecks the current station assignment and uses the existing authenticated receiver pull; it does not restart an aircraft, clear local overrides or submit a flight command. A changed project remains **Pending** until the receiver reports active readback.\n\n1. Choose **Sync online** to preview online aircraft with a known revision. To review a subset, choose **Select aircraft**, tick the intended aircraft and choose **Sync selected**. Searching or filtering the roster preserves your selection.\n2. Check the aircraft identities, eligibility and destination revision in **Review sync**. Use **SITL Control** to replace image-managed simulators. **Cancel** closes the preview. **Apply sync** starts the update for the reviewed recipients.\n3. Leave the page if you need another dashboard. Returning to Fleet Ops in the same tab restores the operation. **Verified** means the GCS read the requested branch and exact target commit from that hardware ID, with a clean worktree and zero tracking drift. A partial result lists each unconfirmed aircraft.\n4. If the connection drops, use **Refresh sync status** to read the existing receipt. A preview expires after five minutes. After a GCS interruption, review aircraft software before starting a fresh update.\n\n![Fleet Ops showing the online count and reported software state of four example aircraft](../assets/fleet-ops/overview.png)\n\n![Sync preview listing the two selected hardware IDs and the destination revision](../assets/fleet-ops/sync-preview.png)",
       "title": "Fleet Ops guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "f2ccaa1ce33754dd1911058a03364dcd83adae0be2728bc247853068e7e25945",
+      "content_hash": "04d1f2b306663d3699c261ddc71f931a593555a99d74eeb63f31060c76bfa735",
       "heading": "Fleet Ops",
       "id": "mds.fleet_ops:001-02-fleet-ops",
       "links": [],
@@ -2794,7 +2794,7 @@
         "fleet",
         "operations"
       ],
-      "text": "The dashboard software notice opens a read-only review. A revision difference, local edits, tracking drift, an unavailable revision, or an explicit managed service/profile discrepancy can raise the notice. Each affected aircraft contributes once. The notice clears with the next shared status update.\n\n**Maintenance** contains Wi-Fi profiles, MAVLink routing, per-aircraft repository access and service reports. The original Wi-Fi and MAVLink bookmarks still work. The GCS Runtime link opens host administration. Installations that use a separate Fleet Ops mutation token can set it under **Repository access → Maintenance token** for the current tab.",
+      "text": "[View the help control on a phone](../assets/fleet-ops/mobile-help.png).\n\nA clean matching revision on another branch counts as synced when tracking is even. The branch name appears in aircraft details. To align it deliberately, go to **Maintenance → Repository access → Align branch** and review that aircraft.\n\nThe dashboard software notice opens a read-only review. A revision difference, local edits, tracking drift, an unavailable revision, or an explicit managed service/profile discrepancy can raise the notice. Each affected aircraft contributes once. The notice clears with the next shared status update.\n\n**Maintenance** contains Wi-Fi profiles, MAVLink routing, per-aircraft repository access and service reports. The original Wi-Fi and MAVLink bookmarks still work. The GCS Runtime link opens host administration. Installations that use a separate Fleet Ops mutation token can set it under **Repository access → Maintenance token** for the current tab.",
       "title": "Fleet Ops guide"
     },
     {
@@ -19056,7 +19056,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
-      "content_hash": "4c8157ee926632f76c2d791e4de720a26390bfa7e592f469793f9dec8c4d4411",
+      "content_hash": "36b2dba83cc6f8e9c79e9beb13d237926f089428304977c8200f69d123ccb7cd",
       "heading": "Update a station from a chosen software source",
       "id": "mds.gcs_deployment_reference:003-01-update-a-station-from-a-chosen-software-source",
       "links": [],
@@ -19069,7 +19069,26 @@
         "setup",
         "reference"
       ],
-      "text": "## Update a station from a chosen software source\n\nUse the installer when changing the repository or branch, or when an update\nincludes dashboard, launcher, installer or dependency changes. Finish flights,\nstop simulators and back up station data first. Use the existing installation\ndirectory and service account. Check that the checkout has no local edits.\nFor the standard systemd installation, replace `main` with the branch you\nreviewed. Use the same repository and branch for the bootstrap and checkout.\n\n```bash\nbranch=main\nset -o pipefail\nsudo systemctl stop mds-gcs.service\ncurl -fsSL \"https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/$branch/tools/install_gcs.sh\" | \\\n sudo bash -s -- --repo-url https://github.com/alireza787b/mavsdk_drone_show.git --branch \"$branch\" --https --force --yes\n```\n\nWait for **All verifications passed**. If setup stops, use the\n[resume instructions](gcs-setup.md#resume-a-failed-installation). After verification run\n`sudo systemctl start mds-gcs.service`. Open **GCS Runtime** and compare the\nrunning revision and software source with your selection. On database-managed\nstations, Fleet Ops retains the prior approval until a new worker confirms the\nclean checkout, repository, branch, tracking ref and full revision. Restarting\nan arbitrary checkout cannot replace an existing approval.\n\nOn an installed systemd station, this workflow refreshes the protected recovery worker and keeps the existing GCS boot setting. Use the full installer for releases that change the recovery worker or its bundled files.\n\nIf a source change fails, use the installer with the previous repository and\nbranch at the previously approved revision. The checkout restore command below\nis for updates within the same source.",
+      "text": "## Update a station from a chosen software source\n\nUse the installer when changing the repository or branch, or when an update\nincludes dashboard, launcher, installer or dependency changes. Finish flights,\nstop simulators and back up station data first. Use the existing installation\ndirectory and service account. Check that the checkout has no local edits.\nFor the standard systemd installation, replace `main` with the branch you\nreviewed. Use the same repository and branch for the bootstrap and checkout.\n\n```bash\nbranch=main\nset -o pipefail\nsudo systemctl stop mds-gcs.service\ncurl -fsSL \"https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/$branch/tools/install_gcs.sh\" | \\\n sudo bash -s -- --repo-url https://github.com/alireza787b/mavsdk_drone_show.git --branch \"$branch\" --https --force --yes\n```\n\nWait for **All verifications passed**. If setup stops, use the\n[resume instructions](gcs-setup.md#resume-a-failed-installation). After verification run\n`sudo systemctl start mds-gcs.service`. Open **GCS Runtime** and compare the\nrunning revision and software source with your selection. On database-managed\nstations, Fleet Ops retains the prior approval until a new worker confirms the\nclean checkout, repository, branch, tracking ref and full revision. Restarting\nan arbitrary checkout cannot replace an existing approval.\n\nThe managed launcher automatically prepares the React dashboard before serving\nit. It reuses a verified matching release artifact or cached build, or builds\nthe current source in the service user's cache when needed. Public dashboard\nsettings remain separate from that bundle. At startup, the backend compares the\nactual local HTTP index, application scripts and public settings with the\ncurrent verified build. **Software details → Dashboard at startup** reports\nthat result separately from the backend source approval. **Unverified** means\nthe launch did not supply managed-dashboard evidence; **Needs review** means\nthe served files or settings could not be confirmed. Inspect service logs and\nrepair the installation before restarting to repeat that verification.",
+      "title": "GCS deployment reference"
+    },
+    {
+      "audience": "developer",
+      "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
+      "content_hash": "0de4fc6c6031dfbbbc00887b93553729c4516238d62bf07b9ebe0253ebdb7a1c",
+      "heading": "Update a station from a chosen software source",
+      "id": "mds.gcs_deployment_reference:003-02-update-a-station-from-a-chosen-software-source",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/gcs-deployment-reference.md",
+      "resource_id": "mds.gcs_deployment_reference",
+      "route_hint": null,
+      "summary": "Advanced source selection, manual installation and deployment maintenance.",
+      "tags": [
+        "setup",
+        "reference"
+      ],
+      "text": "On an installed systemd station, this workflow refreshes the protected recovery worker and keeps the existing GCS boot setting. Use the full installer for releases that change the recovery worker or its bundled files.\n\nIf a source change fails, use the installer with the previous repository and\nbranch at the previously approved revision. The checkout restore command below\nis for updates within the same source.",
       "title": "GCS deployment reference"
     },
     {
@@ -19322,7 +19341,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
-      "content_hash": "6488f696939fb42ba2184df903e86576d39cf94f74c783105395e341286f448e",
+      "content_hash": "fbbc9f502f12b786b3e67189fd63e9809c9efca120341cc835a8760bd8e357bb",
       "heading": "GCS Runtime",
       "id": "mds.gcs_deployment_reference:016-01-gcs-runtime",
       "links": [],
@@ -19335,13 +19354,13 @@
         "setup",
         "reference"
       ],
-      "text": "### GCS Runtime\n\nThe dashboard GCS Runtime page is the host-local control surface for the GCS\nprocess. It is intentionally narrow:\n\n- save host-local mode (`MDS_MODE`)\n- show running vs configured drift\n- schedule a controlled relaunch through the canonical launcher\n- expose repo/auth, MAVLink, and connectivity health summaries with guide links\n\nCurrent operator rules:\n\n- use GCS Runtime for host-local GCS behavior only\n- use Mission Config for saved aircraft definitions and the formation editor for formation data. On fresh installations these use station storage. Use Enrollment to pair an actual device.\n- do not treat GCS Runtime as the place to edit raw GitHub secrets\n- **Update GCS** checks the configured remote, then applies the reviewed revision to the checkout it inspected. It is also available when the last cached tracking reference matches the installed code; the server checks again before deciding whether an update is needed.\n If the local checkout changes before the update starts, review it again.\n Use the manual update path for launcher, frontend, tooling, or dependency changes.\n The station keeps its previous software approval until a new GCS process\n verifies the clean revision, repository, branch and tracking reference.\n If you see **Update unconfirmed**, use **Check again** to read the result\n without starting another update.\n\nIf a reviewed update leaves the GCS unable to start, stop it and restore the\nprevious software as the account that runs the station. For the standard\nsystemd installation, run these from the MDS checkout:\n\n```bash\nsudo systemctl stop mds-gcs\nsudo bash app/linux_dashboard_start.sh --restore-previous-software\nsudo systemctl start mds-gcs\n```\n\nFor a station started manually, use `bash app/linux_dashboard_start.sh --stop`,\nrun the same restore option as that user, then start with `--prod`. The\nreceipt limits the restore to the interrupted update and its previous\nrevision. After startup, **GCS Runtime** reports **Previous software restored**\nwhen the previous revision is running.\n\nWhen switching between SITL and real mode:",
+      "text": "### GCS Runtime\n\nThe dashboard GCS Runtime page is the host-local control surface for the GCS\nprocess. It is intentionally narrow:\n\n- save host-local mode (`MDS_MODE`)\n- show running vs configured drift\n- schedule a controlled relaunch through the canonical launcher\n- expose repo/auth, MAVLink, and connectivity health summaries with guide links\n\nCurrent operator rules:\n\n- use GCS Runtime for host-local GCS behavior only\n- use Mission Config for saved aircraft definitions and the formation editor for formation data. On fresh installations these use station storage. Use Enrollment to pair an actual device.\n- do not treat GCS Runtime as the place to edit raw GitHub secrets\n- **Update GCS** checks the configured remote, then applies the reviewed revision to the checkout it inspected. It is also available when the last cached tracking reference matches the installed code; the server checks again before deciding whether an update is needed.\n If the local checkout changes before the update starts, review it again.\n Use the manual update path for launcher, frontend, tooling, or dependency changes.\n The station keeps its previous software approval until a new GCS process\n verifies the clean revision, repository, branch and tracking reference.\n If you see **Update unconfirmed**, use **Check again** to read the result\n without starting another update.\n The waiting indicator follows the update and reconnection; success requires\n both the reviewed backend worker and its verified served dashboard. A\n **Dashboard unconfirmed** result keeps that distinction visible. The button\n still refuses frontend and dependency changes; use the installer above for\n those releases so their required build and setup stages run.\n\nIf a reviewed update leaves the GCS unable to start, stop it and restore the\nprevious software as the account that runs the station. For the standard\nsystemd installation, run these from the MDS checkout:\n\n```bash\nsudo systemctl stop mds-gcs\nsudo bash app/linux_dashboard_start.sh --restore-previous-software\nsudo systemctl start mds-gcs\n```",
       "title": "GCS deployment reference"
     },
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
-      "content_hash": "51da861f588ad2cb723a499d88ab5cebf1affdb64b2c6a67c7123428ae1a9fe0",
+      "content_hash": "05fbb2c5a21ede7e88048b345e46fd3118e836cba1ad46b8f413489e98a2b659",
       "heading": "GCS Runtime",
       "id": "mds.gcs_deployment_reference:016-02-gcs-runtime",
       "links": [],
@@ -19354,7 +19373,7 @@
         "setup",
         "reference"
       ],
-      "text": "- save the desired mode first\n- apply the restart so the backend comes back up cleanly in the new mode\n- the launcher now injects the current runtime env into the fresh tmux session\n before starting the backend, so long-lived tmux server state no longer keeps\n an old `MDS_MODE`\n- stop old SITL containers if you are leaving SITL; the backend now fences\n mode-mismatched heartbeats at intake, but explicit cleanup is still the right\n operational practice\n\nWhen using the constrained GCS self-update path:\n\n- the checkout must be clean and tracking a remote branch\n- the fetched upstream must be fast-forward-only\n- pending changes must stay off blocked surfaces such as:\n - `app/`\n - `tools/`\n - files installed with the protected station recovery worker\n - dependency manifests like `package.json`, `requirements*.txt`,\n `pyproject.toml`\n- GCS Runtime will refuse those blocked updates and tell the operator to use\n the manual update workflow instead",
+      "text": "For a station started manually, use `bash app/linux_dashboard_start.sh --stop`,\nrun the same restore option as that user, then start with `--prod`. The\nreceipt limits the restore to the interrupted update and its previous\nrevision. After startup, **GCS Runtime** reports **Previous software restored**\nwhen the previous revision is running.\n\nWhen switching between SITL and real mode:\n\n- save the desired mode first\n- apply the restart so the backend comes back up cleanly in the new mode\n- the launcher now injects the current runtime env into the fresh tmux session\n before starting the backend, so long-lived tmux server state no longer keeps\n an old `MDS_MODE`\n- stop old SITL containers if you are leaving SITL; the backend now fences\n mode-mismatched heartbeats at intake, but explicit cleanup is still the right\n operational practice\n\nWhen using the constrained GCS self-update path:\n\n- the checkout must be clean and tracking a remote branch\n- the fetched upstream must be fast-forward-only\n- pending changes must stay off blocked surfaces such as:\n - `app/`\n - `tools/`\n - files installed with the protected station recovery worker\n - dependency manifests like `package.json`, `requirements*.txt`,\n `pyproject.toml`\n- GCS Runtime will refuse those blocked updates and tell the operator to use\n the manual update workflow instead",
       "title": "GCS deployment reference"
     },
     {
@@ -20127,7 +20146,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "chunk_count": 17,
-      "content_hash": "37848cf31333f7bd8a8b14b46484833b02351ead2ea0dc7db7c0537b778e5e96",
+      "content_hash": "6729210ffecbf8054489921f6cbfbd41dad14bbf0834cd84b8c6f44a71d6ab85",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -20445,8 +20464,8 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
-      "chunk_count": 18,
-      "content_hash": "cd9c7972e636ccc04907f94db0ecee48d2e9fc3a8d2cf5aa6bd92bd791871e04",
+      "chunk_count": 19,
+      "content_hash": "1d5bca666b1fbb915f30919224ace93ad68c58fd7bce858ef40d37bdf3373174",
       "id": "mds.gcs_deployment_reference",
       "mime_type": "text/markdown",
       "path": "docs/guides/gcs-deployment-reference.md",
