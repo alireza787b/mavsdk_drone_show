@@ -228,11 +228,13 @@ routing setup](mavlink-routing-setup.md)
 
 ### Connect a PixEagle camera
 
-Use the camera-only PixEagle installation on the enrolled Linux companion.
+After enrolling the Linux companion, opt in to PixEagle’s camera-only role on
+that companion. This keeps local image tracking and compatible AI models
+available to PixEagle operators. MDS keeps aircraft access on the shared board.
 Give the station and PixEagle separate HTTPS hostnames trusted by the browser.
-Serve the station dashboard and API from the same origin. On PixEagle, use the production remote
-browser-session profile. The companion needs its own enrolled MDS machine
-credential.
+Serve the station dashboard and API from the same origin. On PixEagle, use the
+production remote browser-session profile. The companion needs its own enrolled
+MDS machine credential. [PixEagle setup and standalone restore](https://github.com/alireza787b/PixEagle/blob/main/docs/setup/setup-profiles.md#use-pixeagle-as-a-camera-on-an-mds-companion)
 
 1. Sign in to MDS as an administrator. In **Fleet Ops**, inspect the equipped
    aircraft and choose **Camera → Connect**.
@@ -250,11 +252,15 @@ The project ZIP carries the camera request and any HTTPS port override.
 The station creates and maintains its read-only credential after approval.
 When moving a project to another station, approve that station on PixEagle.
 
+For a dry run, configure PixEagle’s `VIDEO_FILE` source with a local MP4 and the
+`LOOP` policy. Follow the same pairing steps and check for moving video in
+[Overview](dashboard-operator.md#watch-a-camera). [PixEagle video-file setup](https://github.com/alireza787b/PixEagle/blob/main/docs/video/02-input-sources/video-file.md)
+
 Use **Reconnect** when the saved approval needs a fresh credential. If PixEagle
 needs a new approval, **Reconnect** requests a fresh code. Compare the code on
-both dashboards and approve it on PixEagle. Use **Disconnect** to end station
-access. If the companion is offline, MDS blocks access immediately and sends the
-removal when it can reach the same companion.
+both dashboards and approve it on PixEagle. Open **Remove access** and confirm
+**Disconnect** to end station access. If the companion is offline, MDS blocks
+access immediately and sends the removal when it can reach the same companion.
 
 Before replacing a companion and reusing its hardware ID, disconnect its camera
 while the original device is reachable. Wait for the confirmation before

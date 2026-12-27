@@ -120,8 +120,9 @@ PixEagle installation holds aircraft access.
 
 ![Enrollment shows a simulated aircraft awaiting PixEagle camera setup](../assets/fleet-ops/enrollment-camera-pending.png)
 
-On the grounded companion, stop the PixEagle runtime and choose camera-only
-operation in PixEagle setup. Then rerun the MDS installer with `--resume`.
+On the grounded companion, stop the PixEagle runtime and opt in to camera-only
+operation in PixEagle setup. This role keeps the existing Core or Full profile
+and leaves local vision available. Then rerun the MDS installer with `--resume`.
 Deferred routing and service choices carry forward. If setup asks for the
 router repository option again, use the same protected Git configuration.
 The station receives a fresh announcement after activation. Review the

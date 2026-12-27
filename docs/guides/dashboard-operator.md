@@ -137,10 +137,14 @@ aircraft ID and mode in the preview header. The preview uses your MDS sign-in
 and leaves **To** unchanged. Select **Close camera** or press **Escape** to
 return to the aircraft.
 
-![Overview with a simulated H1 feed above the command bar. The arrow beside Close camera opens PixEagle.](../assets/operator-overview/pixeagle-camera-preview.png)
+![Overview with a simulated H1 MP4 feed over WebRTC. The arrow beside Close camera opens PixEagle.](../assets/operator-overview/pixeagle-camera-preview.png)
 
-If direct video cannot start or stops, the player automatically switches to
-the station relay when it can verify the same camera. The picture clears
+The preview uses direct adaptive WebRTC over UDP between the browser and
+PixEagle when the LAN or VPN allows it. HTTPS handles authentication and
+signaling. The WebRTC sender can reduce bitrate, resolution and frame rate on
+a constrained link. If direct video cannot start or stops, the player can
+switch to adaptive JPEG over a secure WebSocket through the station after it
+verifies the same camera. The picture clears
 while the player waits for a fresh frame. If **Retry** appears, select it
 to reconnect. If the camera icon is missing or access needs renewal, ask
 an administrator to
@@ -148,8 +152,10 @@ an administrator to
 
 Select **Open PixEagle** beside the close button to open the paired dashboard
 in a new tab. With station sign-in approved, the tab opens as a viewer using
-your MDS account. If PixEagle already has another signed-in account, open its
-dashboard to keep that session or sign out before trying again from MDS.
+your MDS account. Use a PixEagle operator or administrator account to select a
+local target or manage models. If PixEagle already has another signed-in
+account, open its dashboard to keep that session or sign out before trying
+again from MDS.
 
 ![PixEagle shows the moving simulated H1 feed and the MDS Viewer account indicator.](../assets/operator-overview/pixeagle-station-viewer.png)
 
