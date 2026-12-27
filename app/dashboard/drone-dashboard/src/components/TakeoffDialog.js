@@ -42,7 +42,7 @@ function StandaloneTakeoff(props) {
 }
 
 function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceivedAtMs,
-  beforeSubmit, onAccepted, onSubmitted, onClose, operation }) {
+  beforeSubmit, onAccepted, onSubmitted, onClose, operation, reviewOption }) {
   const [roster] = useState(() => command.target_drone_ids.map(String));
   const [intent] = useState(() => operation.failure
     ? { ...operation.payload, idempotency_key: createCommandIdempotencyKey() }
@@ -160,6 +160,7 @@ function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceive
         })}
       </ul>
 
+      {reviewOption}
       {operation.failure && <p role="alert">{operation.failure}</p>}
     </div>} />;
 }

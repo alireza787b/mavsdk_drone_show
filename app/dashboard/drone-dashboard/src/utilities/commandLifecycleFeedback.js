@@ -176,6 +176,17 @@ function defaultAckReason(category, deliveryState) {
   return 'Command delivery failed.';
 }
 
+function swarmReleaseIssue(missionType, status) {
+  if (missionType !== COMMAND_METADATA_BY_KEY.SMART_SWARM.value || status?.outcome !== 'failed') return null;
+  const failed = Object.entries(status.executions?.details || {}).filter(([, result]) => result?.outcome === 'failed');
+  if (!failed.length || !failed.every(([, result]) => {
+    const release = result.control_release;
+    return release?.kind === 'control_release' && release.producers_stopped === true
+      && release.hold_accepted === false && release.external_control_preserved === false;
+  })) return null;
+  return `Release unconfirmed · ${failed.map(([id]) => `D${id}`).join(', ')}`;
+}
+
 function defaultExecutionReason(outcome) {
   return outcome === 'superseded'
     ? 'Execution was superseded by a newer command.'
@@ -536,6 +547,7 @@ function buildLifecycleSnapshot({
     missionName: response?.mission_name || status?.mission_name || commandLabel,
     targetDrones,
     swarmRuntime: status?.swarm_runtime || null,
+    releaseIssue: swarmReleaseIssue(missionType, status),
     coordinatedTakeoff: status?.coordinated_takeoff || status?.params?.coordinated_takeoff || null,
     ackDetails: status?.acks?.details || {},
     supersededBy: status?.superseded_by || {},

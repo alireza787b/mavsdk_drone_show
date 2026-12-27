@@ -282,3 +282,19 @@ test('Smart Swarm owns normal live progress while Activity retains the command d
   openActivity();
   expect(disclosure()).toHaveTextContent('Running');
 });
+
+test('a replaced follower with incomplete release proof names the aircraft and retains the failure', () => {
+  const row = snapshot({ mission_type: 2, mission_name: 'Smart Swarm', phase: 'terminal', outcome: 'failed',
+    executions: { expected: 2, failed: 1, details: {
+      1: { outcome: 'superseded' },
+      2: { outcome: 'failed', control_release: {
+        kind: 'control_release', producers_stopped: true, hold_accepted: false, external_control_preserved: false,
+      } },
+    } },
+  });
+  provide([row]);
+  renderPanel();
+  expect(row.outcome).toBe('failed');
+  expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('Release unconfirmed · D2');
+  expect(screen.getByText('1 needs review')).toBeInTheDocument();
+});

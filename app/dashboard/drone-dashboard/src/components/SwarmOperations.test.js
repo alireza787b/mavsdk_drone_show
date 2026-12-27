@@ -154,6 +154,9 @@ test('reviewed revision changes block dispatch', async () => {
   fetchGcsResource.mockResolvedValue({ data: { ...preview, revision: 'changed' } });
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm Start Swarm' }));
   await screen.findAllByText('Formation changed. Review the targets again.');
+  fireEvent.click(screen.getByRole('checkbox', { name: /Proceed with warnings/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm Start Swarm' }));
+  await screen.findAllByText('Formation changed. Review the targets again.');
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
@@ -588,4 +591,40 @@ test('a later command retires an unconfirmed Hold identity', async () => {
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(2));
   const [first, second] = submitCommandWithLifecycleFeedback.mock.calls;
   expect(second[0].idempotency_key).not.toEqual(first[0].idempotency_key);
+});
+
+test('a lost optional preview uses reviewed targets and sends Start exactly once', async () => {
+  await mounted();
+  openStart();
+  const confirm = screen.getByRole('button', { name: 'Confirm Start Swarm' });
+  fetchGcsResource.mockRejectedValueOnce({ code: 'ERR_NETWORK', request: {} });
+  expect(screen.getByRole('checkbox', { name: /Proceed with warnings/ })).not.toBeChecked();
+  fireEvent.click(confirm);
+  await screen.findByText('Using last preview');
+  expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
+  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0].smart_swarm_start).toMatchObject({
+    target_hw_ids: ['1', '2'], revision: 'revision', accept_swarm_readiness_advisories: true,
+  });
+});
+
+test('a station refusal cannot become a cached Start', async () => {
+  await mounted();
+  openStart();
+  fetchGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'Aircraft changed' } } });
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm Start Swarm' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Aircraft changed');
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test('Takeoff can skip a dashboard refresh without skipping command preparation', async () => {
+  await mounted();
+  fireEvent.click(screen.getByRole('button', { name: 'Takeoff' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Proceed with warnings/ }));
+  fetchGcsResource.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  expect(fetchGcsResource).not.toHaveBeenCalled();
+  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({
+    mission_type: 10, target_drone_ids: ['1', '2'], takeoff_mode: 'coordinated',
+  });
 });

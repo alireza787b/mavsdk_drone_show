@@ -145,7 +145,7 @@ For a clean first Smart Swarm demo in SITL:
 4. open `Smart Swarm` → `Design Swarm` and verify the saved SITL assignments in the active project
 5. use Top, Side, 3D and Links views to preview the intended cluster
 6. open `Operate`, select the saved cluster and review its aircraft; use **Takeoff** if needed, then wait for the aircraft to be airborne and settled
-7. choose **Start Swarm**, review the exact formation scope and native readiness, then confirm. **Swarm Return** is the main return action; **Other actions** contains Sequential RTL and Immediate RTL. Each uses the explicit **To** selection.
+7. choose **Start Swarm**, review the exact formation scope and native readiness, then confirm. **Return** becomes the main action in formation. Direct **RTL** and **Land here** stay below. **Other actions** contains Sequential RTL. Each uses the explicit **To** selection.
 8. if you want the full branch acceptance run from the command line, use:
    ```bash
    python3 tools/validate_smart_swarm_runtime.py
@@ -160,6 +160,16 @@ Validator note:
 - it does **not** magically put landed aircraft back onto Drone Show staging slots; cross-mode launch validation still needs a deliberate launch-geometry reset between mission families
 
 **Start Swarm** uses one confirmation. Cached checklist results are advisory.
+With a slow link, **Proceed with warnings** in Takeoff or Start uses the last
+displayed formation and skips the extra dashboard refresh for this review.
+Unchecked, the dashboard attempts the refresh for up to 1.5 seconds. If the
+read is lost, it uses the reviewed roster and shows a warning. A changed
+formation or explicit refusal still requires a new review. Checking the box
+alone never sends a command.
+The station still verifies the Start revision and recipients. Takeoff retains
+its selected launch mode. Rejoin requires the current control owner. An
+unconfirmed delivery uses the original receipt lookup instead of a new request.
+
 The aircraft still checks native airborne evidence before
 starting the controller. A follower requires a fresh eligible native PX4 mode
 before requesting Offboard and checks it again after seeding the setpoint.

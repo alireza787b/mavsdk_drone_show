@@ -406,3 +406,11 @@ test('a later recipient change invalidates every recovery choice in an open revi
   expect(screen.getByRole('button', { name: 'Start Swarm' })).toBeDisabled();
   expect(onRecovery).not.toHaveBeenCalled();
 });
+
+test('a dropped Return preview retries the same selection without starting Return', async () => {
+  postGcsResource.mockRejectedValueOnce({ code: 'ERR_NETWORK' });
+  render(<SwarmReturnControl {...props} />);
+  await review();
+  expect(postGcsResource.mock.calls.map(([path, body]) => [path, body.target_drone_ids]))
+    .toEqual([[route + '/preview', ids], [route + '/preview', ids]]);
+});

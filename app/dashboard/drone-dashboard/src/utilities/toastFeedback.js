@@ -53,7 +53,7 @@ export function clearThrottledToast(key) {
 
 export function notifyCommandResult(row) {
   const outcome = row.outcome;
-  const result = row.lateEvidence?.label || ({
+  const result = row.lateEvidence?.label || row.releaseIssue || ({
     completed: 'Complete',
     partial: 'Partial result',
     cancelled: 'Cancelled',

@@ -6,6 +6,7 @@ import InfoHint from './InfoHint';
 import { ConfirmDialog } from './ui/OperatorPrimitives';
 import { createCommandIdempotencyKey } from '../services/droneApiService';
 import { COMMAND_SUBMIT_TIMEOUT_MS, fetchGcsResource, postGcsResource } from '../services/gcsApiService';
+import { isPreviewTransportLoss } from '../utilities/swarmPreview';
 import { memberLabel } from '../utilities/swarmOperationModel';
 import { OBSERVATION_LOSS_GRACE_MS } from '../hooks/useBriefLossGrace';
 
@@ -314,9 +315,13 @@ export default function SwarmReturnControl({
     setError('');
     setReview(target);
     try {
-      const { data } = await postGcsResource(`${ROUTE}/preview`, { target_drone_ids: target.targetIds },
-        // The server can wait through its observation grace before resolving the preview.
+      const preview = () => postGcsResource(`${ROUTE}/preview`, { target_drone_ids: target.targetIds },
         { signal: controller.signal, timeout: COMMAND_SUBMIT_TIMEOUT_MS });
+      const { data } = await preview().catch(error => {
+        if (controller.signal.aborted || !sameReview(target, latestContext.current)
+            || !isPreviewTransportLoss(error)) throw error;
+        return preview();
+      });
       if (controller.signal.aborted) return;
       if (!data?.plan_id || data.cluster_id !== target.clusterId || data.revision !== target.revision
         || data.destination !== 'formation_at_leader_launch' || !sameIds(data.target_drone_ids, target.targetIds)

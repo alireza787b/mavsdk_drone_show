@@ -36,7 +36,7 @@ function targetCountLabel(monitor) {
 function stageLabel(monitor) {
   if (monitor.trackingIssue) return monitor.trackingIssue === 'timeout' ? 'Outcome unconfirmed' : 'Tracking unavailable';
   if (monitor.lateEvidence?.label) return monitor.lateEvidence.label;
-  return OUTCOME_LABELS[monitor.outcome] || OUTCOME_LABELS[monitor.progress?.stage]
+  return monitor.releaseIssue || OUTCOME_LABELS[monitor.outcome] || OUTCOME_LABELS[monitor.progress?.stage]
     || monitor.progress?.label || 'Awaiting command status';
 }
 

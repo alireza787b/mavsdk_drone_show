@@ -3,6 +3,7 @@ import SwarmHeightAdvisory from './SwarmHeightAdvisory';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FaArrowUp, FaPlay, FaRedoAlt, FaPause, FaEllipsisH, FaLayerGroup, FaLink, FaChevronRight, FaRulerCombined, FaArrowsAlt, FaArrowDown, FaHome } from 'react-icons/fa';
 import { fetchGcsResource } from '../services/gcsApiService';
+import { isPreviewTransportLoss } from '../utilities/swarmPreview';
 import { isAmbiguousSubmissionTransportFailure } from '../services/droneApiService';
 import { getBackendURL } from '../config/apiConfig';
 import { useCommandActivity } from '../contexts/CommandActivityContext';
@@ -83,6 +84,9 @@ export default function SwarmOperations() {
   const [jog, setJog] = useState(null);
   const [returnPending, setReturnPending] = useState(false);
   const previewSequence = useRef(0);
+  const latestPreview = useRef(null);
+  useLayoutEffect(() => { latestPreview.current = preview; }, [preview]);
+  const [previewDelayed, setPreviewDelayed] = useState(false);
   const [pendingStart, setPendingStart] = useState(null);
   const submitting = useRef(false);
   const startSubmitting = useRef(false);
@@ -104,7 +108,7 @@ export default function SwarmOperations() {
       const seq = ++previewSequence.current;
       try {
         const response = await fetchGcsResource(PREVIEW, { signal: controller.signal, timeout: REVIEW_TIMEOUT_MS });
-        if (live && seq === previewSequence.current) { setPreview({ ...response.data, receivedAtMs: Date.now(), requestedAtMs }); setPreviewError(false); }
+        if (live && seq === previewSequence.current) { setPreview({ ...response.data, receivedAtMs: Date.now(), requestedAtMs }); setPreviewError(false); setPreviewDelayed(false); }
       } catch (_) { if (live && seq === previewSequence.current) setPreviewError(true); }
       finally { if (live) timer = setTimeout(poll, 2000); }
     };
@@ -306,10 +310,10 @@ export default function SwarmOperations() {
   const holdConfirmed = Object.values(holdStatuses).filter((node) => node.label !== 'Hold unconfirmed').length;
   const inactive = airborneContext && !takeoff.progress
     && commandScope.ids.every(id => states[id] === 'Airborne' && inactiveIds.has(id));
-  const status = previewError ? 'Telemetry delayed' : activeReturn ? 'Swarm Return'
+  const status = previewError ? 'Telemetry delayed' : previewDelayed ? 'Using last preview' : activeReturn ? 'Swarm Return'
     : heldScope ? `Hold · ${holdConfirmed}/${members.length} confirmed` : inactive ? `${airborne} airborne · Swarm off` : runtimeLabel
       || (members.length ? `${airborne}/${members.length} airborne` : preview ? 'Select formation' : 'Loading…');
-  const { value: displayStatus } = useBriefLossGrace({ status, warning: previewError || ((activeReturn || runtimeLabel) && runtimeAttention) },
+  const { value: displayStatus } = useBriefLossGrace({ status, warning: previewDelayed || previewError || ((activeReturn || runtimeLabel) && runtimeAttention) },
     previewError || members.some(member => member.available === false), String(cluster?.cluster_id || ''));
   const leader = members.find(member => String(member.follow) === '0');
   const leaderRunning = leader && flightContext[leader.hw_id]?.following && !heldScope;
@@ -353,26 +357,58 @@ export default function SwarmOperations() {
       }),
       clusterId: cluster.cluster_id, key: `swarm-${Date.now()}-${Math.random().toString(16).slice(2)}` });
   };
+  const verifyFormation = (reviewed, current) => {
+    const currentCluster = current?.clusters?.find(c => c.cluster_id === reviewed.clusterId);
+    if (!currentCluster || selection.id !== reviewed.clusterId || current.revision !== reviewed.revision
+        || !reviewed.targets.every(id => currentCluster.members.some(member => member.hw_id === id))) {
+      throw new Error('Formation changed. Review the targets again.');
+    }
+    if (!rejoinScopeCurrent(reviewed, current)) throw new Error(REJOIN_SCOPE_CHANGED);
+  };
   const freshReview = async (reviewed) => {
+    const optional = !reviewed.rejoin && ['start', 'takeoff'].includes(reviewed.action);
+    if (optional && reviewed.useLastPreview) {
+      verifyFormation(reviewed, latestPreview.current);
+      return;
+    }
+
     const requestedAt = Date.now();
     const seq = ++previewSequence.current;
     const requestedScope = scope.current;
-    const response = await fetchGcsResource(PREVIEW, { timeout: REVIEW_TIMEOUT_MS });
-    const current = response.data;
-    if (requestedScope !== scope.current) throw new Error('Operation context changed.');
-    const currentCluster = current.clusters.find((c) => c.cluster_id === reviewed.clusterId);
-    if (current.revision !== reviewed.revision || !currentCluster
-        || selection.id !== reviewed.clusterId) throw new Error('Formation changed. Review the targets again.');
-    if (reviewed.targets) {
-      const targets = currentCluster.members.map((member) => member.hw_id);
-      if (!reviewed.targets.every(id => targets.includes(id))) throw new Error('Formation changed. Review the targets again.');
+    const epoch = intentEpoch.current;
+    const read = () => fetchGcsResource(PREVIEW, { timeout: optional ? 1500 : REVIEW_TIMEOUT_MS });
+    let current;
+    try {
+      ({ data: current } = await read());
+    } catch (error) {
+      if (requestedScope !== scope.current || epoch !== intentEpoch.current) throw error;
+      if (!isPreviewTransportLoss(error)) {
+        // A station refusal must not turn into a lost-read fallback on retry.
+        if (optional && error.response) latestPreview.current = null;
+        throw error;
+      }
+      if (optional) {
+        // Only the extra browser snapshot was lost. Never infer a new owner or
+        // change recipients from cached data, and never retry the command here.
+        verifyFormation(reviewed, latestPreview.current);
+        setPreviewDelayed(true);
+        return;
+      }
+      // A rejoin needs a current predecessor. Retry the observation only.
+      ({ data: current } = await read());
     }
-    if (!rejoinScopeCurrent(reviewed, current)) throw new Error(REJOIN_SCOPE_CHANGED);
+    if (requestedScope !== scope.current || intentEpoch.current !== epoch) throw new Error('Operation context changed.');
+    if (!Array.isArray(current?.clusters)) throw new Error('Invalid preview. Review the formation again.');
     if (seq === previewSequence.current) {
-      setPreview({ ...current, receivedAtMs: Date.now(), requestedAtMs: requestedAt });
+      const observed = { ...current, receivedAtMs: Date.now(), requestedAtMs: requestedAt };
+      latestPreview.current = observed;
+      setPreview(observed);
       setPreviewError(false);
+      setPreviewDelayed(false);
+    } else {
+      verifyFormation(reviewed, latestPreview.current);
     }
-    return true;
+    verifyFormation(reviewed, current);
   };
   const send = async () => {
     if (!confirmation || confirmation.action === 'takeoff') return;
@@ -434,10 +470,11 @@ export default function SwarmOperations() {
         return;
       }
       const detail = exc?.response?.data?.detail;
-      const uncertain = reviewed.action === 'start' && isAmbiguousSubmissionTransportFailure(exc);
+      const uncertain = posted && reviewed.action === 'start' && isAmbiguousSubmissionTransportFailure(exc);
       if (reviewed.action === 'start' && !uncertain && (posted || !pendingStart)) rememberPending(null, sendScope);
       if (busyOwner.current !== operation) return;
-      setError(uncertain ? `${startLabel} status unconfirmed. Check the same command.`
+      setError(!posted && isPreviewTransportLoss(exc) ? 'Preview delayed. No command sent. Try again.'
+        : uncertain ? `${startLabel} status unconfirmed. Check the same command.`
         : typeof detail === 'string' ? detail : detail?.message || exc.message || 'Command not confirmed. Check aircraft status.');
     } finally {
       submitLock.current = false;
@@ -543,6 +580,17 @@ export default function SwarmOperations() {
   }));
   const startAction = <button type="button" className={`operator-button operator-button--${primary === 'start' ? 'primary' : 'ghost'}`}
     disabled={busy || (!canCommand && !pendingStart)} onClick={() => review('start')}><StartActionIcon aria-hidden="true" /> {toolbarLabel}</button>;
+  const previewChoice = confirmation && !confirmation.rejoin && !pendingStart
+    && ['start', 'takeoff'].includes(confirmation.action) && (
+      <label className="swarm-ops__preview-choice">
+        <input type="checkbox" checked={Boolean(confirmation.useLastPreview)} disabled={busy}
+          onChange={event => {
+            setConfirmation({ ...confirmation, useLastPreview: event.target.checked });
+            setError('');
+          }} />
+        <span>Proceed with warnings <small>Use last preview · Aircraft checks stay on</small></span>
+      </label>
+    );
   const aircraftNames = (aircraftIds) => aircraftIds.map(id => members.find(member => member.hw_id === id)?.callsign || `Drone ${id}`);
   const heightAdvisory = <SwarmHeightAdvisory warning={cluster?.altitude_warning} targetIds={commandScope.ids}
     aircraft={members} receivedAtMs={preview?.receivedAtMs} />;
@@ -648,7 +696,7 @@ export default function SwarmOperations() {
         preset={{ label: 'Cluster', ariaLabel: 'Use entire cluster', ids, Icon: FaLayerGroup, title: 'Use the entire displayed formation' }}
         showAllConfigured={false} help="To applies to Takeoff, Start, Swarm Return, Sequential RTL and individual actions. Hold all stops the whole formation."
         onClose={() => setChoosingRecipients(false)} onApply={next => { commandScope.choose(next); setChoosingRecipients(false); }} />}
-      <TakeoffDialog operation={takeoff} onSubmitted={() => setConfirmation(null)} open={confirmation?.action === 'takeoff'}
+      <TakeoffDialog reviewOption={previewChoice} operation={takeoff} onSubmitted={() => setConfirmation(null)} open={confirmation?.action === 'takeoff'}
         command={confirmation ? { mission_type: 10, trigger_time: 0, target_drone_ids: confirmation.targets,
           idempotency_key: confirmation.key, takeoff_altitude: height,
           uiMeta: { operatorLabel: 'Takeoff', targetLabel: `Cluster ${confirmation.clusterId}` } } : null}
@@ -683,6 +731,7 @@ export default function SwarmOperations() {
               <summary className="operator-review-trigger"><FaRulerCombined aria-hidden="true" />
                 <span>Spacing</span><FaChevronRight className="operator-review-chevron" aria-hidden="true" />
               </summary><ul>{members.filter((m) => confirmation.targets.includes(m.hw_id)).map((m) => <li key={m.hw_id}>Drone {m.hw_id}: {movementSummary(m)} · {formationReferenceLabel(m.frame)}</li>)}</ul></details></>}
+          {confirmation.action === 'start' && previewChoice}
           {confirmation.action === 'hold' && <p>Stop following and command Hold.</p>}
           {confirmation.action === 'land' && <p>Land at current positions.</p>}
           {confirmation.action === 'rtl' && <p><strong>PX4 return destinations</strong> · Home, rally or mission landing. Paths may cross.</p>}
