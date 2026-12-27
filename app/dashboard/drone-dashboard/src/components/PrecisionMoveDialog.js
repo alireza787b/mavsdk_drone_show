@@ -290,6 +290,8 @@ const PrecisionMoveDialog = ({
   liveMonitor = null,
   submitting = false,
   scopeLocked = false,
+  onHoldAll,
+  feedback,
   onClose,
   onEditTargetScope,
   onSubmit,
@@ -607,12 +609,14 @@ const PrecisionMoveDialog = ({
   if (formState.yawMode !== 'hold_current') staged.push(`${formState.yawMode === 'absolute_heading' ? 'Heading' : 'Turn'} ${formState.yawDegrees || 0}°`);
 
   return <ConfirmDialog open size="wide" appearance="console" title="Precision Move"
-    headerAction={<button className="operator-button jog-hold" type="button" disabled={submitting} onClick={handleSubmitHold} aria-label="Dispatch Hold">
+    headerAction={<>{onHoldAll && <button className="operator-button" type="button" onClick={onHoldAll}>Hold all</button>}
+    <button className="operator-button jog-hold" type="button" disabled={!onHoldAll && submitting} onClick={handleSubmitHold} aria-label="Dispatch Hold">
       <FaHandPaper aria-hidden="true" /> Hold
-    </button>}
+    </button></>}
     cancelLabel={live ? 'Close' : 'Cancel'} onCancel={onClose} onConfirm={live ? undefined : handleSubmit}
     confirmLabel="Send move" confirmDisabled={!validation.payload} busy={submitting}
     message={<div className="precision-jog">
+      {feedback && <p role="alert">{feedback}</p>}
       <div className="jog-target">
         <TbDrone aria-hidden="true" />
         <strong>{targetLabel}</strong>
@@ -853,6 +857,8 @@ PrecisionMoveDialog.propTypes = {
   }),
   submitting: PropTypes.bool,
   scopeLocked: PropTypes.bool,
+  onHoldAll: PropTypes.func,
+  feedback: PropTypes.string,
   onClose: PropTypes.func.isRequired,
   onEditTargetScope: PropTypes.func.isRequired,
   onSubmit: PropTypes.func.isRequired,

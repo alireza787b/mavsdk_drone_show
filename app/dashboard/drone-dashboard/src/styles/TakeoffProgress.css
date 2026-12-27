@@ -1,0 +1,35 @@
+.takeoff-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 0;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.takeoff-progress > small, .takeoff-progress > [role="alert"] {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.takeoff-progress ul {
+  flex-basis: 100%;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.takeoff-progress li { padding-block: var(--spacing-xs); }
+.takeoff-progress li small { display: block; }
+.takeoff-progress-panel {
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border-primary);
+  padding: var(--spacing-md);
+  position: fixed;
+  inset-block-start: var(--spacing-lg);
+  inset-inline-end: var(--spacing-md);
+  max-height: 45vh;
+  overflow: auto;
+  z-index: var(--z-navigation);
+  width: min(22rem, 90vw);
+  box-sizing: border-box;
+}

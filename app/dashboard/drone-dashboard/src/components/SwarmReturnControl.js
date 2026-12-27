@@ -22,7 +22,7 @@ const ACTIVE = new Set(ACTIVE_PHASES);
 const TERMINAL = new Set(['completed', 'stopped', 'cancelled', 'interrupted']);
 const AIRCRAFT = {
   following: 'Following', returning: 'Returning', holding: 'Holding',
-  approaching: 'Approaching', landing: 'Landing', unconfirmed: 'Unconfirmed',
+  approaching: 'Settling', landing: 'Landing', unconfirmed: 'Unconfirmed',
   takeover: 'Control changed',
 };
 const FALLBACK = {
@@ -33,6 +33,9 @@ const FALLBACK = {
 const validIds = ids => Array.isArray(ids) && ids.length > 0
   && ids.every(id => typeof id === 'string' && /^[1-9]\d*$/.test(id)) && new Set(ids).size === ids.length;
 const sameIds = (left, right) => left?.length === right.length && right.every((id, i) => id === left[i]);
+const sameReview = (review, scope) => review && sameIds(review.targetIds, scope.targetIds)
+  && review.clusterId === scope.clusterId && review.revision === scope.revision
+  && review.recoveryRevision === scope.recoveryRevision;
 
 function storedReceipt(key) {
   if (!key) return null;
@@ -42,9 +45,34 @@ function storedReceipt(key) {
   } catch (_) { return null; }
 }
 
-function apiMessage(error, fallback) {
-  const detail = error?.response?.data?.detail;
-  return typeof detail === 'string' ? detail : fallback;
+const displayIds = message => typeof message === 'string' ? message.replace(/\bH(\d+)\b/g, 'D$1') : '';
+
+function recoveryProblem(error, targetIds, fallback) {
+  const { detail, recovery } = error?.response?.data || {};
+  const reason = recovery || detail;
+  if (typeof reason === 'string') return { message: displayIds(reason) };
+  if (typeof reason?.message !== 'string') return { message: fallback };
+  const ids = reason.hw_ids || [];
+  if (!Array.isArray(ids) || ids.some(id => !targetIds.includes(id))) return { message: fallback };
+  const label = ids.length ? ids.map(id => `D${id}`).join(', ') + ' · ' : '';
+  return {
+    message: label + displayIds(reason.message),
+    offerStart: reason.code === 'swarm_inactive' && Array.isArray(reason.actions) && reason.actions.includes('start'),
+  };
+}
+
+function RecoveryActions({ problem, onRecover, disabled }) {
+  return <>
+    <p role="alert">{problem.message}</p>
+    {onRecover && <div role="group" aria-label="Recovery actions">
+      <button type="button" className="operator-button operator-button--ghost" disabled={disabled}
+        onClick={() => onRecover('rtl')}>RTL</button>
+      <button type="button" className="operator-button operator-button--ghost" disabled={disabled}
+        onClick={() => onRecover('land')}>Land here</button>
+      <button type="button" className="operator-button operator-button--ghost" disabled={disabled}
+        title="Hold the entire cluster" onClick={() => onRecover('holdAll')}>Hold all · cluster</button>
+    </div>}
+  </>;
 }
 
 function matchesReceipt(job, receipt) {
@@ -58,13 +86,13 @@ function ReturnDiagram({ plan }) {
   return <div className="swarm-return-diagram" aria-label="Leader home then formation landing">
     <div className="swarm-return-diagram__plot" role="group" aria-label="Leader home">
       <strong>Leader home</strong>
-      <div className="swarm-return-diagram__flow"><FaPlane aria-hidden="true" /> H{plan.leader_hw_id}
+      <div className="swarm-return-diagram__flow"><FaPlane aria-hidden="true" /> D{plan.leader_hw_id}
         <FaArrowRight aria-hidden="true" /><FaHome aria-hidden="true" /></div>
-      {followers.length > 0 && <small>{followers.length} following</small>}
+      {followers.length > 0 && <small>{followers.length} follower{followers.length > 1 ? 's' : ''}</small>}
     </div>
     <FaArrowRight className="swarm-return-diagram__arrow" aria-hidden="true" />
     <div className="swarm-return-diagram__plot" role="group" aria-label="Formation landing">
-      <strong>Land in formation</strong>
+      <strong>Land in place</strong>
       <div className="swarm-return-diagram__flow"><FaArrowDown aria-hidden="true" /> {plan.target_drone_ids.length} aircraft</div>
     </div>
   </div>;
@@ -109,9 +137,10 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
     cancelled: 'Return cancelled', stopped: 'Return stopped', interrupted: 'Return interrupted',
     completed: 'Landing unconfirmed',
   }[job.state]);
-  return <section className="swarm-return-progress" aria-label="Swarm Return progress">
+  const finished = completed && !stale && inScope && !fallback;
+  return <section className="swarm-return-progress" data-landed={finished || undefined} aria-label="Swarm Return progress">
     <ol className="swarm-return-progress__steps" aria-label="Return phases">
-      {STEPS.map(([state, label, Icon]) => <li key={state} aria-current={!stale && step === state ? 'step' : undefined}>
+      {(finished ? STEPS.slice(-1) : STEPS).map(([state, label, Icon]) => <li key={state} aria-current={!stale && step === state ? 'step' : undefined}>
         <Icon aria-hidden="true" />
         <span>{label}{state === 'returning' && leg && <strong className="swarm-return-progress__leg">{leg}</strong>}
           {state === 'completed' && <strong> {managedLanded.length}/{ids.length}</strong>}</span>
@@ -125,17 +154,17 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
         {fallback && !stale && ` · ${fallbackConfirmed}/${ids.length} confirmed`}
         {fallback && ['cancelled', 'interrupted'].includes(job.state) && ` · ${terminalLabel}`}
         {!fallback && step && !stale && inScope && ` · ${managedLanded.length}/${ids.length} landed`}
-        {(terminalLabel || fallback) && exceptions.length > 0 && ` · Check ${exceptions.map(id => `H${id}`).join(', ')}`}
-        {!inScope && ` · ${ids.map(id => `H${id}`).join(', ')}`}
+        {(terminalLabel || fallback) && exceptions.length > 0 && ` · Check ${exceptions.map(id => `D${id}`).join(', ')}`}
+        {!inScope && ` · ${ids.map(id => `D${id}`).join(', ')}`}
       </span>
       <details>
         <summary>Aircraft details</summary>
-        {job.message && <p>{job.message}</p>}
+        {job.message && <p>{displayIds(job.message)}</p>}
         <ul className="swarm-return-evidence" aria-label="Aircraft return evidence">
           {ids.map(id => {
             const outcome = fallbackResults[id];
             const status = AIRCRAFT[job.aircraft_states?.[id]] || 'Unconfirmed';
-            return <li key={id}><strong>H{id}</strong> · {landed.includes(id)
+            return <li key={id}><strong>D{id}</strong> · {landed.includes(id)
               ? outcome === 'landed' ? 'Landed after PX4 Return' : 'Landed'
               : FALLBACK[outcome] || status}
             {outcome === 'skipped' && !landed.includes(id) && ' · Fallback skipped'}</li>;
@@ -152,7 +181,8 @@ function ReturnProgress({ job, stale, onCancel, busy, inScope }) {
 }
 
 export default function SwarmReturnControl({
-  targetIds, members, clusterId, revision, recoveryRevision, storageKey, disabled, primary = true, secondary = false, holdButton, toolbarTarget, onReviewChange, onActiveReturnChange, onBeforeManagedReturn,
+  targetIds, members, clusterId, revision, recoveryRevision, storageKey, disabled, primary = true, secondary = false, holdButton, toolbarTarget,
+  onReviewChange, onActiveReturnChange, onBeforeManagedReturn, onRecovery, onReceiptChange,
 }) {
   const [receipt, setReceipt] = useState(() => storedReceipt(storageKey));
   const receiptRef = useRef(receipt);
@@ -173,9 +203,12 @@ export default function SwarmReturnControl({
     && job.target_drone_ids.includes(m.hw_id));
   const awaitingReturn = Boolean(receipt?.return_id && !job);
   const checkingReceipt = unconfirmed || awaitingReturn;
-  const showPrimary = primary || reviewOpen || checkingReceipt || busy || active;
-  const currentReview = review && sameIds(review.targetIds, targetIds) && review.clusterId === clusterId
-    && review.revision === revision && review.recoveryRevision === recoveryRevision;
+  const latestContext = useRef();
+  latestContext.current = { targetIds, revision, clusterId, recoveryRevision };
+  const showPrimary = primary || reviewOpen || checkingReceipt;
+  const currentReview = sameReview(review, latestContext.current);
+  const offerStart = Boolean(review?.problem?.offerStart && onRecovery);
+  useEffect(() => { onReceiptChange?.(checkingReceipt); }, [checkingReceipt, onReceiptChange]);
 
   useEffect(() => {
     onReviewChange(reviewOpen);
@@ -266,6 +299,12 @@ export default function SwarmReturnControl({
     setReview(null);
   };
 
+  const recover = action => {
+    if (!currentReview || !review.problem || disabled || active || submitLock.current) return;
+    closeReview();
+    onRecovery(action, [...review.targetIds]);
+  };
+
   const openReview = async () => {
     if (!validIds(targetIds) || disabled || active || submitLock.current || (receiptRef.current && !receiptRef.current.return_id)) return;
     const target = { targetIds: [...targetIds], clusterId, revision, recoveryRevision, members };
@@ -283,7 +322,7 @@ export default function SwarmReturnControl({
         || data.destination !== 'formation_at_leader_launch' || !sameIds(data.target_drone_ids, target.targetIds)
         || !target.targetIds.includes(data.leader_hw_id)
         || !Number.isFinite(data.leader_destination?.latitude) || !Number.isFinite(data.leader_destination?.longitude)) {
-        setReview({ ...target, problem: 'Return route or selection changed. Review again.' });
+        setReview({ ...target, problem: { message: 'Return route or selection changed. Review again.' } });
         return;
       }
       setReview({ ...target, plan: data });
@@ -291,7 +330,7 @@ export default function SwarmReturnControl({
       if (!controller.signal.aborted) {
         const fallback = error?.response?.status === 422 ? 'Formation return unavailable for this selection.'
           : 'Swarm Return preview unavailable.';
-        setReview({ ...target, problem: apiMessage(error, fallback) });
+        setReview({ ...target, problem: recoveryProblem(error, target.targetIds, fallback) });
       }
     }
   };
@@ -305,8 +344,9 @@ export default function SwarmReturnControl({
     const request = { target_drone_ids: review.targetIds, plan_id: review.plan.plan_id,
       idempotency_key: createCommandIdempotencyKey() };
     remember(request);
+    let submissionRevision = recoveryRevision;
     try {
-      onBeforeManagedReturn?.();
+      submissionRevision = onBeforeManagedReturn?.() ?? recoveryRevision;
       const { data } = await postGcsResource(ROUTE, request, { timeout: TIMEOUT });
       if (!accept(data, request)) throw new Error('Unconfirmed return');
     } catch (error) {
@@ -314,14 +354,16 @@ export default function SwarmReturnControl({
         const status = error?.response?.status;
         if (status >= 400 && status < 500 && status !== 408) {
           remember(null);
-          setError(apiMessage(error, 'Swarm Return unavailable. Review again.'));
+          const problem = recoveryProblem(error, review.targetIds, 'Return unavailable. Review again.');
+          const rejected = { ...review, plan: null, problem, recoveryRevision: submissionRevision };
+          if (sameReview(rejected, latestContext.current)) setReview(rejected);
         }
       }
     } finally { submitLock.current = false; setBusy(null); }
   };
 
   const checkReceipt = async () => {
-    if (submitLock.current || !unconfirmed) return;
+    if (submitLock.current || !checkingReceipt) return;
     submitLock.current = true;
     setBusy('checking');
     try { await readReceipt(); }
@@ -358,44 +400,46 @@ export default function SwarmReturnControl({
 
   const trigger = <button type="button" className={`operator-button operator-button--${showPrimary && !secondary ? 'primary' : 'ghost'}`}
       disabled={Boolean(busy) || (!checkingReceipt && (disabled || !storageKey || active))}
+      aria-label={checkingReceipt ? 'Check return receipt' : 'Swarm Return'}
       onClick={checkingReceipt ? checkReceipt : openReview}>
-      <FaLocationArrow aria-hidden="true" />{checkingReceipt ? 'Check return receipt' : 'Swarm Return'}
+      <FaLocationArrow aria-hidden="true" />{checkingReceipt ? 'Check return receipt' : 'Return'}
     </button>;
   return <>
-    {showPrimary ? trigger : toolbarTarget && createPortal(trigger, toolbarTarget)}
+    {!active && (showPrimary ? trigger : toolbarTarget && createPortal(trigger, toolbarTarget))}
     {job?.state === 'rejoining' && <RejoinCountdown holdButton={holdButton} job={job} stale={stale} busy={busy} onLand={landNow} />}
-    {job && !nextFlight && <ReturnProgress job={job} stale={active && stale} busy={busy}
+    {job && !checkingReceipt && !nextFlight && <ReturnProgress job={job} stale={active && stale} busy={busy}
       inScope={job.cluster_id === clusterId && sameIds(job.target_drone_ids, targetIds)} onCancel={cancel} />}
     {checkingReceipt && <p className="swarm-return-progress__notice" role="status">
       {busy === 'starting' ? 'Starting Swarm Return…' : busy === 'checking' ? 'Checking Swarm Return receipt…'
-        : 'Swarm Return unconfirmed'} · {receipt.target_drone_ids.map(id => `H${id}`).join(', ')}
+        : 'Swarm Return unconfirmed'} · {receipt.target_drone_ids.map(id => `D${id}`).join(', ')}
     </p>}
     {error && <p className="swarm-return-progress__notice" role="alert">{error}</p>}
     {active && job.return_id === unconfirmedCancel && <p className="swarm-return-progress__notice" role="alert">
       Cancellation unconfirmed. Check the return status.
     </p>}
-    <ConfirmDialog appearance="console" open={reviewOpen} title="Swarm Return" confirmLabel="Start Swarm Return"
-      cancelLabel={review?.problem ? 'Close' : 'Cancel'} onCancel={closeReview} onConfirm={start}
-      confirmDisabled={disabled || active || !review?.plan || !currentReview}
+    <ConfirmDialog appearance="console" open={reviewOpen} title="Swarm Return"
+      confirmLabel={review?.problem ? (offerStart ? 'Start Swarm' : 'Retry preview') : 'Start Swarm Return'}
+      cancelLabel={review?.problem ? 'Close' : 'Cancel'} onCancel={closeReview}
+      onConfirm={review?.problem ? (offerStart ? () => recover('start') : openReview) : start}
+      confirmDisabled={disabled || active || (!review?.plan && !review?.problem) || !currentReview}
       message={review ? <div className="swarm-confirm-summary">
         <div className="swarm-return-review__targets">
           <strong>{review.targetIds.length} aircraft
           {review.plan?.omitted_follower_ids?.length > 0 && <InfoHint hoverable label="Unselected followers"
-            icon={<FaExclamationTriangle aria-hidden="true" />} content={`Not commanded: ${review.plan.omitted_follower_ids.map(id => `H${id}`).join(', ')}. These aircraft may still be following.`} />}</strong>
+            icon={<FaExclamationTriangle aria-hidden="true" />} content={`Not commanded: ${review.plan.omitted_follower_ids.map(id => `D${id}`).join(', ')}. These aircraft may still be following.`} />}</strong>
           <span>{review.targetIds.map(id => memberLabel(review.members.find(member => member.hw_id === id) || { hw_id: id })).join(', ')}</span>
         </div>
         {!currentReview ? <p role="alert">Selection or formation changed. Review again.</p>
-          : review.problem ? <>
-            <p role="alert">{review.problem}</p>
-          </>
+          : review.problem ? <RecoveryActions problem={review.problem} onRecover={onRecovery && recover}
+            disabled={disabled || active} />
             : review.plan ? <>
               <ReturnDiagram plan={review.plan} />
-              <p className="swarm-return-note">Leader goes home with followers. All selected aircraft land in place.<br />Unsettled or missing follower? Wait up to 20s, then land in place.</p>
+              <p className="swarm-return-note">Unsettled or missing a follower? Wait up to 20s, then land in place.</p>
             </>
               : <p role="status">Checking leader home…</p>}
         {currentReview && review.plan?.advisories?.length > 0 && <>
           <details><summary><FaExclamationTriangle aria-hidden="true" /> Review advisories</summary>
-            <ul>{review.plan.advisories.map((item, index) => <li key={item.code || index}>{item.message || item}</li>)}</ul>
+            <ul>{review.plan.advisories.map((item, index) => <li key={item.code || index}>{displayIds(item.message || item)}</li>)}</ul>
           </details>
         </>}
       </div> : ''} />
@@ -417,4 +461,6 @@ SwarmReturnControl.propTypes = {
   onReviewChange: PropTypes.func.isRequired,
   onActiveReturnChange: PropTypes.func,
   onBeforeManagedReturn: PropTypes.func,
+  onRecovery: PropTypes.func,
+  onReceiptChange: PropTypes.func,
 };

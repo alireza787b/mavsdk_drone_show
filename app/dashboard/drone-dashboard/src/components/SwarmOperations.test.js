@@ -41,9 +41,15 @@ beforeEach(() => {
   submitCommandWithLifecycleFeedback.mockResolvedValue({ command_id: 'test' });
 });
 async function mounted(count = 2) {
-  const result = render(<SwarmOperations />);
+  const view = render(<SwarmOperations />);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count',String(count)));
-  return result;
+  return view;
+}
+function openStart() {
+  if (!screen.queryByRole('button', { name: 'Start Swarm' })) {
+    fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
 }
 test('default actions use the whole cluster and Start sends only after confirmation', async () => {
   await mounted();
@@ -52,7 +58,7 @@ test('default actions use the whole cluster and Start sends only after confirmat
   expect(screen.queryByRole('button', { name: 'Swarm Return' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
   expect(screen.getByRole('button', { name: 'Return 1,2' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Swarm Return' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
   const dialog = screen.getByRole('dialog');
   expect(within(dialog).getByText('Drone 1 · Drone 2')).toBeInTheDocument();
@@ -71,12 +77,12 @@ test('Takeoff and the height strip follow exact To when the cluster has mixed or
     { ...second, armed: false, landed_state: 1, landed_state_age_ms: 0 },
   ] }, { cluster_id: '3', members: [{ hw_id: '3', follow: '0', available: true }] }] } });
   await mounted();
-  expect(screen.getByRole('button', { name: 'Takeoff' })).toBeVisible();
-  expect(screen.getByText('HEIGHT', { exact: true })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Select aircraft' })).toBeVisible();
+  expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
   chooseRecipients(['1']);
   expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
   expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Swarm Return' })).not.toBeInTheDocument();
   chooseRecipients(['2']);
   expect(screen.getByRole('button', { name: 'Takeoff' })).toBeVisible();
   chooseRecipients(['1']);
@@ -92,8 +98,8 @@ test('airborne controls survive sustained observation loss until confirmed landi
     const update = members => fetchGcsResource.mockResolvedValue({ data: { ...preview, clusters: [{ ...cluster, members }] } });
     update(airborne);
     await mounted();
-    const swarmReturn = screen.getByRole('button', { name: 'Swarm Return' });
-    expect(swarmReturn).toBeEnabled();
+    const directReturn = screen.getByRole('button', { name: 'RTL' });
+    expect(directReturn).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Start Swarm' })).toHaveClass('operator-button--primary');
     expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
     expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
@@ -103,7 +109,7 @@ test('airborne controls survive sustained observation loss until confirmed landi
 
     update([{ ...airborne[0], available: false }, airborne[1]]);
     await act(async () => { jest.advanceTimersByTime(2000); });
-    expect(swarmReturn).toBeEnabled();
+    expect(directReturn).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Start Swarm' })).toHaveClass('operator-button--primary');
     expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
     await act(async () => { jest.advanceTimersByTime(1000); });
@@ -116,8 +122,8 @@ test('airborne controls survive sustained observation loss until confirmed landi
     await act(async () => { jest.advanceTimersByTime(2000); });
     expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
     await act(async () => { jest.advanceTimersByTime(16000); });
-    expect(swarmReturn).toBeVisible();
-    expect(swarmReturn).toBeEnabled();
+    expect(directReturn).toBeVisible();
+    expect(directReturn).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Start Swarm' })).toHaveClass('operator-button--primary');
     expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
     expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
@@ -127,7 +133,7 @@ test('airborne controls survive sustained observation loss until confirmed landi
     expect(screen.getByRole('button', { name: 'Takeoff' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Swarm Return' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
-    expect(screen.getByRole('button', { name: 'Swarm Return' })).toHaveClass('operator-button--ghost');
+    expect(screen.queryByRole('button', { name: 'Swarm Return' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'RTL' })).toBeEnabled();
   } finally { jest.useRealTimers(); }
 });
@@ -143,7 +149,7 @@ test('takeoff is separate, SITL default 7 m and cancelled confirmation sends not
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledWith(expect.objectContaining({ mission_type: 10, takeoff_altitude: 7, target_drone_ids: ['1', '2'] }), expect.anything()));
 });
 test('reviewed revision changes block dispatch', async () => {
-  await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
+  await mounted(); openStart();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled());
   fetchGcsResource.mockResolvedValue({ data: { ...preview, revision: 'changed' } });
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm Start Swarm' }));
@@ -157,7 +163,7 @@ test('finishing takeoff leaves confirmation stable but never sends Start', async
     fetchGcsResource.mockResolvedValue({ data: { ...preview, start_admissions: {
       ...decisions, '1': { hw_id: '1', status: 'waiting', message: 'Finishing takeoff' },
     } } });
-    await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
+    await mounted(); openStart();
     expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled();
     fetchGcsResource.mockResolvedValue({ data: preview });
     await act(async () => { jest.advanceTimersByTime(1100); });
@@ -179,14 +185,14 @@ test('formation setup links are visible, scoped and never dispatch a command', a
 
 test('missing cached evidence leaves confirmation available and never dispatches automatically', async () => {
   fetchGcsResource.mockResolvedValue({ data: { ...preview, start_admissions: {} } });
-  await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
+  await mounted(); openStart();
   expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
 test('lost response preserves the same confirmed Start across remount', async () => {
   const instance = await mounted();
-  fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
+  openStart();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled());
   let fail;
   submitCommandWithLifecycleFeedback.mockImplementationOnce(() => new Promise((resolve, reject) => { fail = reject; }));
@@ -213,7 +219,7 @@ test('lost response preserves the same confirmed Start across remount', async ()
 });
 
 test('lookup not found requires fresh confirmation and retains the original identity', async () => {
-  await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
+  await mounted(); openStart();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled());
   submitCommandWithLifecycleFeedback.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { request: {} }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm Start Swarm' }));
@@ -232,7 +238,7 @@ test('lookup not found requires fresh confirmation and retains the original iden
 test('a slow Start can be dismissed to access recovery without cancelling or duplicating it', async () => {
   let finish;
   submitCommandWithLifecycleFeedback.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-  await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
+  await mounted(); openStart();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Confirm Start Swarm' }));
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
@@ -249,7 +255,7 @@ test('a slow Start can be dismissed to access recovery without cancelling or dup
 test('an ambiguous proxy error retains the Start identity and cannot leak across runtime modes', async () => {
   jest.useFakeTimers();
   try {
-    await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
+    await mounted(); openStart();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled());
     submitCommandWithLifecycleFeedback.mockRejectedValueOnce({ response: { status: 502 } });
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Start Swarm' }));
@@ -268,7 +274,7 @@ test('disappeared explicit cluster does not silently become another cluster', as
     fetchGcsResource.mockResolvedValue({ data: { ...preview, clusters: [{ cluster_id: '3', members: [{ hw_id: '3', follow: '0' }] }] } });
     await act(async () => { jest.advanceTimersByTime(2100); });
     expect(screen.getByRole('combobox', { name: 'Swarm formation' })).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'Start Swarm' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Start Swarm' })).not.toBeInTheDocument();
   } finally { jest.useRealTimers(); }
 });
 test('takeoff never silently removes the airborne member of a reviewed cluster', async () => {
@@ -312,7 +318,7 @@ test('Hold is available without a remembered swarm session and bypasses a pendin
   let finish;
   submitCommandWithLifecycleFeedback.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
   await mounted();
-  fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
+  openStart();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Confirm Start Swarm' }));
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
@@ -326,7 +332,7 @@ test('Hold is available without a remembered swarm session and bypasses a pendin
 
 test('Hold fences a delayed readiness reply before Start can be posted', async () => {
   await mounted();
-  fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
+  openStart();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled());
   let finishReview;
   fetchGcsResource.mockImplementationOnce(() => new Promise((resolve) => { finishReview = resolve; }));
@@ -362,7 +368,7 @@ test('a terminal swarm cannot keep displaying Following after recovery', async (
     updatedAtMs: Date.now(), swarmRuntime: { state: 'active', active_hw_ids: ['1', '2'] } });
   await mounted();
   expect(screen.queryByText('Following')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Start Swarm' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Takeoff' })).toBeEnabled();
 });
 
 test('Globe stays in overflow and setup links are not duplicated there', async () => {
@@ -391,7 +397,7 @@ test('native returning telemetry takes precedence over a Hold receipt', async ()
   try {
     await mounted();
     fireEvent.click(screen.getByRole('button', { name: 'Hold all' }));
-    await act(async () => {});
+    await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
     fetchGcsResource.mockResolvedValue({ data: { ...preview, clusters: [{ ...preview.clusters[0], members:
       preview.clusters[0].members.map((m) => ({ ...m, armed: true, landed_state: 2, flight_mode: 0x05040000 })) }] } });
     await act(async () => { jest.advanceTimersByTime(3000); });
@@ -482,7 +488,7 @@ test('active Swarm Return replaces old following warnings until native Land and 
     await waitFor(() => expect(drone('1')).toHaveAccessibleDescription(expect.stringContaining('Holding')));
     expect(screen.getByText('Swarm Return', { selector: '.operator-status-badge__label' })).toBeVisible();
     expect(screen.queryByText('0/2 engaged')).not.toBeInTheDocument();
-    chooseRecipients(['1']);
+    expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toBeDisabled();
     expect(drone('2')).toHaveAccessibleDescription(expect.stringContaining('Holding'));
 
     flight = { ...flight, clusters: [{ ...cluster, members: [
@@ -556,4 +562,30 @@ test('an active return does not replace stale telemetry or another cluster’s s
   expect(screen.getByRole('button', { name: 'Drone 3' })).toHaveAccessibleDescription(expect.stringContaining('Airborne'));
   expect(screen.getByText('1/1 airborne')).toBeVisible();
   expect(screen.queryByText('Swarm Return', { selector: '.operator-status-badge__label' })).not.toBeInTheDocument();
+});
+
+test('leaving Operate invalidates an unsent Start during the final readiness check', async () => {
+  const { unmount } = await mounted();
+  openStart();
+  const confirm = screen.getByRole('button', { name: 'Confirm Start Swarm' });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  let finish;
+  fetchGcsResource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(confirm);
+  unmount();
+  await act(async () => finish({ data: preview }));
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test('a later command retires an unconfirmed Hold identity', async () => {
+  const view = await mounted();
+  submitCommandWithLifecycleFeedback.mockRejectedValueOnce({ request: {} });
+  fireEvent.click(screen.getByRole('button', { name: 'Hold all' }));
+  await screen.findByRole('alert');
+  mockMonitors.push({ commandId: 'later-move', targetDrones: ['1'], missionType: 112, updatedAtMs: Date.now() + 1 });
+  view.rerender(<SwarmOperations />);
+  fireEvent.click(screen.getByRole('button', { name: 'Hold all' }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(2));
+  const [first, second] = submitCommandWithLifecycleFeedback.mock.calls;
+  expect(second[0].idempotency_key).not.toEqual(first[0].idempotency_key);
 });

@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import TakeoffDialog from './TakeoffDialog';
+import { useTakeoffOperation } from '../hooks/useTakeoffOperation';
 import { fetchGcsResource, postGcsResource } from '../services/gcsApiService';
 import { submitCommandWithLifecycleFeedback, trackCommandReceipt } from '../utilities/commandLifecycleFeedback';
 
@@ -41,9 +42,9 @@ beforeEach(() => {
   trackCommandReceipt.mockImplementation((_command, response) => response);
 });
 async function ready(props = {}) {
-  const result = render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} {...props} />);
+  const view = render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} {...props} />);
   await waitFor(() => expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled());
-  return result;
+  return view;
 }
 
 test('accepted scope bookkeeping gets the exact submitted targets, not the initiating roster', async()=>{
@@ -74,7 +75,8 @@ test('clicking through a brief observation loss sends one owned preparation; rec
   mockRows = {};
   view.rerender(<TakeoffDialog {...props} />);
   fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
-  expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent('Sending');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
   mockReceivedAt = Date.now(); mockRows = { 1: { ...ground }, 2: { ...ground } };
   view.rerender(<TakeoffDialog {...props} />);
@@ -219,7 +221,8 @@ test('progress reuses the tracked command and Cancel launch is separate from Clo
   expect(screen.queryByText('Launch cancelled')).not.toBeInTheDocument();
   expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
   expect(onClose).not.toHaveBeenCalled();
-  fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' })[0]);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(onClose).toHaveBeenCalled();
 });
 
@@ -233,21 +236,21 @@ test('cancelled cleanup is shown confirmed only from terminal aircraft evidence'
     executions: { details: { '1': { action_result: { final_vehicle_state: { armed: false } } } } },
   }));
   expect(screen.getByText('Cancelling', { selector: '.takeoff-review__progress' })).toBeInTheDocument();
-  expect(screen.getByText('disarmed')).toBeInTheDocument();
-  expect(screen.getByText('checking aircraft')).toBeInTheDocument();
+  expect(screen.getByText('Disarmed')).toBeInTheDocument();
+  expect(screen.getByText('Checking aircraft')).toBeInTheDocument();
   await act(async () => lifecycle.onTrackingComplete({ isTerminal: true, outcome: 'failed' }, {
     coordinated_takeoff: { phase: 'aborted' },
     executions: { details: { '1': { action_result: { final_vehicle_state: { armed: false } } },
       '2': { action_result: { final_vehicle_state: { armed: true, recovery_status: 'disarm_unconfirmed' } } } } },
   }));
   expect(screen.getByText('Check aircraft')).toBeInTheDocument();
-  expect(screen.getByText('recovery unconfirmed')).toBeInTheDocument();
+  expect(screen.getByText('Recovery unconfirmed')).toBeInTheDocument();
   await act(async () => lifecycle.onTrackingComplete({ isTerminal: true, outcome: 'failed' }, {
     coordinated_takeoff: { phase: 'aborted' },
     executions: { details: Object.fromEntries(['1', '2'].map((id) => [id, { action_result: { final_vehicle_state: { armed: false } } }])) },
   }));
   expect(screen.getByText('Launch cancelled')).toBeInTheDocument();
-  expect(screen.getAllByText('disarmed')).toHaveLength(2);
+  expect(screen.getAllByText('Disarmed')).toHaveLength(2);
 });
 
 test('reports takeoff never started when both simulators reject it during software update', async () => {
@@ -262,7 +265,7 @@ test('reports takeoff never started when both simulators reject it during softwa
   }));
   expect(screen.getByText('Takeoff not started')).toBeVisible();
   expect(screen.getAllByText('Software update still running')).toHaveLength(2);
-  expect(screen.queryByText('recovery unconfirmed')).not.toBeInTheDocument();
+  expect(screen.queryByText('Recovery unconfirmed')).not.toBeInTheDocument();
 });
 
 test('short native lease does not flicker review; stalled preview still expires', async () => {
@@ -270,7 +273,6 @@ test('short native lease does not flicker review; stalled preview still expires'
   try {
     mockReceivedAt = Date.now();
     render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
-    await act(async () => {});
     expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
     await act(async () => { jest.advanceTimersByTime(2100); });
     expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
@@ -278,7 +280,8 @@ test('short native lease does not flicker review; stalled preview still expires'
     await act(async () => { jest.advanceTimersByTime(3100); });
     const launch = screen.getByRole('button', { name: /^Arm & take off/ });
     expect(launch).toBeEnabled();
-    await act(async () => fireEvent.click(launch));
+    fireEvent.click(launch);
+    await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
     expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Ready')).not.toBeInTheDocument();
   } finally { jest.useRealTimers(); }
@@ -306,7 +309,8 @@ test('uncertain receipt survives close/reopen and is recovered without resubmiss
   fetchGcsResource.mockResolvedValue({ data: { accepted_for_tracking: true, command_id: 'recovered-1' } });
   render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
   expect(screen.queryByRole('radio', { name: 'All armed first' })).not.toBeInTheDocument();
-  expect(screen.getByRole('checkbox', { name: 'Include Scout (H1)' })).toBeDisabled();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
   expect(screen.getAllByText('Unconfirmed')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Check command' }));
   expect(screen.queryByText('Unconfirmed')).not.toBeInTheDocument();
@@ -332,7 +336,7 @@ test('zero group lease preserves the blocked reason; explicit exclusion changes 
   expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include Wing (H2)' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Arm & take off · 1 aircraft' })).toBeEnabled());
-  expect(screen.getByText('Wing').closest('li')).toHaveClass('takeoff-review__aircraft--excluded');
+  expect(screen.getAllByRole('listitem')[1]).toHaveClass('takeoff-review__aircraft--excluded');
   expect(screen.getByText('Not included')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Select all' })).toBeEnabled();
   expect(fetchGcsResource).not.toHaveBeenCalled();
@@ -343,8 +347,8 @@ test('zero group lease preserves the blocked reason; explicit exclusion changes 
   expect(sent.target_drone_ids).toEqual(['1']);
   expect(sent.takeoff_mode).toBeUndefined();
   expect(sent.uiMeta.targetLabel).toBe('1 aircraft');
-  expect(screen.getByRole('checkbox', { name: 'Include Wing (H2)' })).toBeDisabled();
-  expect(screen.getByText('Not included')).toBeInTheDocument();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.getByRole('listitem')).toHaveTextContent('D1');
 });
 
 test('select all supports none and restore, with no launch or empty readiness request', async () => {
@@ -365,7 +369,8 @@ test('selection freezes before asynchronous preparation finishes', async () => {
   let finish;
   await ready({ beforeSubmit: () => new Promise((resolve) => { finish = resolve; }) });
   fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
-  expect(screen.getByRole('checkbox', { name: 'Include Wing (H2)' })).toBeDisabled();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Select all' })).not.toBeInTheDocument();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
   await act(async () => finish());
@@ -380,14 +385,13 @@ test('uncertain subset survives close/reopen with exactly the reviewed payload a
   fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
   await screen.findByRole('button', { name: 'Check command' });
   expect(screen.getByText('Unconfirmed')).toBeVisible();
-  expect(screen.getByText('Not included')).toBeVisible();
+  expect(screen.getByRole('listitem')).toHaveTextContent('D1');
   const sent = submitCommandWithLifecycleFeedback.mock.calls[0][0];
   first.unmount();
   fetchGcsResource.mockResolvedValue({ data: { command_id: 'recovered-1', accepted_for_tracking: true } });
   render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
-  expect(screen.getByRole('checkbox', { name: 'Include Scout (H1)' })).toBeChecked();
-  expect(screen.getByRole('checkbox', { name: 'Include Wing (H2)' })).not.toBeChecked();
-  expect(screen.getByRole('checkbox', { name: 'Include Wing (H2)' })).toBeDisabled();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.getByRole('listitem')).toHaveTextContent('D1');
   fireEvent.click(screen.getByRole('button', { name: 'Check command' }));
   await waitFor(() => expect(trackCommandReceipt).toHaveBeenCalledWith(sent, expect.anything(), expect.anything()));
   expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
@@ -493,7 +497,131 @@ test('a released group with mixed outcomes reports a partial launch', async () =
       targets: { '1': { state: 'airborne' }, '2': { state: 'failed' } } },
   }));
   expect(screen.getByText('Partial launch')).toBeVisible();
-  expect(screen.getByText('airborne reported')).toBeVisible();
-  expect(screen.getByText('recovery unconfirmed')).toBeVisible();
+  expect(screen.getByText('Airborne reported')).toBeVisible();
+  expect(screen.getByText('Recovery unconfirmed')).toBeVisible();
   expect(screen.queryByText('Launch cancelled')).not.toBeInTheDocument();
+});
+
+function SwarmTakeoff({ contextKey = 'swarm', monitors = [], members = aircraft, beforeSubmit, onAccepted }) {
+  const operation = useTakeoffOperation({ contextKey, commandMonitors: monitors, members, receivedAtMs: Date.now(), onAccepted });
+  const [review, setReview] = React.useState(true);
+  return <>
+    <button type="button" onClick={operation.supersede}>Hold all</button>
+    {operation.progress}
+    <TakeoffDialog open={review && !operation.progress} operation={operation} command={command}
+      aircraft={aircraft} beforeSubmit={beforeSubmit} onAccepted={onAccepted}
+      onClose={() => setReview(false)} onSubmitted={() => setReview(false)} />
+  </>;
+}
+
+test.each(['Hold', 'scope', 'unmount'])('delayed preparation cannot post after %s or leave a receipt behind', async event => {
+  let release;
+  const beforeSubmit = () => new Promise(resolve => { release = resolve; });
+  const view = render(<SwarmTakeoff beforeSubmit={beforeSubmit} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Checking');
+  expect(sessionStorage).toHaveLength(0);
+  if (event === 'Hold') fireEvent.click(screen.getByRole('button', { name: 'Hold all' }));
+  if (event === 'scope') view.rerender(<SwarmTakeoff contextKey="other" />);
+  if (event === 'unmount') view.unmount();
+  await act(async () => release());
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+  expect(sessionStorage).toHaveLength(0);
+});
+
+test('accepted launch restores shared command progress and Cancel launch after remount', async () => {
+  const accepted = jest.fn();
+  const view = render(<SwarmTakeoff onAccepted={accepted} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  await waitFor(() => expect(accepted).toHaveBeenCalledTimes(1));
+  view.unmount();
+  const shared = { commandId: 'launch-1', coordinatedTakeoff: { phase: 'arming', armed_count: 1 }, isTerminal: false };
+  const { rerender } = render(<SwarmTakeoff monitors={[shared]} />);
+  expect(screen.getByRole('status')).toHaveTextContent('Arming 1/2');
+  expect(screen.getByRole('button', { name: 'Cancel launch' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Hold all' })).toBeEnabled();
+  rerender(<SwarmTakeoff monitors={[{ ...shared, isTerminal: true, outcome: 'completed' }]} />);
+  expect(screen.queryByRole('region', { name: 'Takeoff progress' })).not.toBeInTheDocument();
+  expect(sessionStorage).toHaveLength(0);
+  expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
+});
+
+test('failure takes priority over an earlier release or airborne phase', async () => {
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  const lifecycle = submitCommandWithLifecycleFeedback.mock.calls[0][1];
+  act(() => lifecycle.onTrackingComplete({ isTerminal: true, outcome: 'failed' }, {
+    coordinated_takeoff: { phase: 'airborne' },
+  }));
+  expect(screen.getByRole('status')).toHaveTextContent('Check aircraft');
+  expect(screen.queryByText('Airborne')).not.toBeInTheDocument();
+});
+
+test('independent flight displays measured relative altitude and actual progress without coordinator data', async () => {
+  const members = [5.2, 6.3].map((relative_altitude_m, i) => ({ hw_id: String(i + 1), available: true, armed: true,
+    landed_state: 3, landed_state_age_ms: 10, global_position_age_ms: 10, relative_altitude_m }));
+  const accepted = jest.fn();
+  render(<SwarmTakeoff members={members} onAccepted={accepted} />);
+  fireEvent.click(screen.getByRole('radio', { name: 'Independent' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  await waitFor(() => expect(accepted).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('status')).toHaveTextContent('Climbing');
+  expect(screen.getByText('5.2 / 10 m')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Cancel launch' })).not.toBeInTheDocument();
+});
+
+test('a late launch response after Hold never changes the reviewed selection', async () => {
+  let finish;
+  const accepted = jest.fn();
+  submitCommandWithLifecycleFeedback.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  render(<SwarmTakeoff onAccepted={accepted} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Hold all' }));
+  await act(async () => finish({ command_id: 'old', accepted_for_tracking: true }));
+  expect(accepted).not.toHaveBeenCalled();
+  expect(screen.queryByRole('region', { name: 'Takeoff progress' })).not.toBeInTheDocument();
+  expect(sessionStorage).toHaveLength(0);
+});
+
+test('a recovered receipt with different targets never owns the requested operation', async () => {
+  const accepted = jest.fn();
+  submitCommandWithLifecycleFeedback.mockRejectedValueOnce({ code: 'ERR_NETWORK' });
+  fetchGcsResource.mockResolvedValueOnce({ data: { command_id: 'foreign', accepted_for_tracking: true,
+    target_drones: ['1', '3'], mission_type: 10 } });
+  render(<SwarmTakeoff onAccepted={accepted} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Check command' }));
+  await screen.findByText('Receipt still unavailable.');
+  expect(accepted).not.toHaveBeenCalled();
+  expect(trackCommandReceipt).not.toHaveBeenCalled();
+  expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
+});
+
+test('release racing Cancel removes Cancel and keeps Hold available', async () => {
+  const accepted = jest.fn();
+  postGcsResource.mockRejectedValueOnce({ response: { status: 409 } });
+  render(<SwarmTakeoff onAccepted={accepted} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel launch' }));
+  await screen.findByText(/Takeoff already released/);
+  expect(screen.queryByRole('button', { name: 'Cancel launch' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Hold all' })).toBeEnabled();
+});
+
+test('stalled progress offers a status check and leaves aircraft recovery accessible', async () => {
+  jest.useFakeTimers();
+  try {
+    const accepted = jest.fn();
+    render(<SwarmTakeoff onAccepted={accepted} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+    await waitFor(() => expect(accepted).toHaveBeenCalledTimes(1));
+    act(() => jest.advanceTimersByTime(17000));
+    expect(screen.getByRole('status')).toHaveTextContent('Takeoff unconfirmed');
+    expect(screen.getByRole('button', { name: 'Check command' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Hold all' })).toBeEnabled();
+    expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
+  } finally { jest.useRealTimers(); }
 });

@@ -1,6 +1,7 @@
 import { toast } from 'react-toastify';
 
 const throttledToastState = new Map();
+const MAX_RECENT_NOTICES = 128;
 
 export function toastThrottled(level, key, message, options = {}) {
   const normalizedLevel = typeof toast[level] === 'function' ? level : 'info';
@@ -15,11 +16,15 @@ export function toastThrottled(level, key, message, options = {}) {
     return false;
   }
 
+  throttledToastState.delete(stateKey);
   throttledToastState.set(stateKey, {
     message: normalizedMessage,
     timestamp: now,
   });
 
+  if (throttledToastState.size > MAX_RECENT_NOTICES) {
+    throttledToastState.delete(throttledToastState.keys().next().value);
+  }
   toast[normalizedLevel](normalizedMessage, {
     toastId: options.toastId || stateKey,
     ...options,
@@ -43,5 +48,22 @@ export function clearThrottledToast(key) {
   const normalizedKey = String(key || 'default');
   ['error', 'warning', 'info', 'success'].forEach((level) => {
     throttledToastState.delete(`${level}:${normalizedKey}`);
+  });
+}
+
+export function notifyCommandResult(row) {
+  const outcome = row.outcome;
+  const result = row.lateEvidence?.label || ({
+    completed: 'Complete',
+    partial: 'Partial result',
+    cancelled: 'Cancelled',
+    timeout: 'Outcome unconfirmed',
+    failed: 'Failed',
+  })[outcome];
+  if (!result) return;
+  const level = outcome === 'failed' ? 'error'
+    : ['timeout', 'partial'].includes(outcome) ? 'warning' : 'info';
+  toastThrottled(level, `command-${row.commandId}`, `${row.commandLabel} · ${result}`, {
+    toastId: `command-${row.commandId}`,
   });
 }

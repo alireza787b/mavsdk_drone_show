@@ -1,5 +1,21 @@
 import { px4LandedState } from './px4LandedState';
 
+export function primarySwarmAction({
+  returning, takeoffProgress, pendingStart, progress, canCommand, rejoining, canReturn,
+  flightStates, allFollowing,
+}) {
+  if (returning) return 'return';
+  if (takeoffProgress) return 'takeoffProgress';
+  if (pendingStart) return 'start';
+  if (progress) return 'progress';
+  if (!canCommand) return 'select';
+  if (rejoining) return 'start';
+  if (canReturn) return 'return';
+  if (!flightStates.includes('airborne')) return 'takeoff';
+  if (flightStates.includes('grounded')) return 'select';
+  return allFollowing ? 'following' : 'start';
+}
+
 export function memberLabel(member) {
   return `Drone ${member.hw_id}${member.callsign ? ` · ${member.callsign}` : ''}`;
 }

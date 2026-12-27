@@ -18,6 +18,7 @@ import mdsMark from './assets/mds-mark.svg';
 
 // Import theme system
 import { ThemeProvider } from './contexts/ThemeContext';
+import { getBackendURL } from './config/apiConfig';
 import { CommandActivityProvider, useCommandActivity } from './contexts/CommandActivityContext';
 import { MapProvider } from './contexts/MapContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -90,7 +91,7 @@ function ShellOperationsStrip({ logRole, pageGuide }) {
     if (transfers.canDismiss) transfers.dismissNotices();
     software?.clear();
   } : null;
-  return <div className="shell-operations-strip" onKeyDown={event => {
+  return <div role="group" aria-label="Operations and notifications" className="shell-operations-strip" onKeyDown={event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.target.closest('dialog,[role="dialog"]')) return;
     const trigger = event.currentTarget.querySelector('button[aria-expanded="true"]');
     if (trigger) { show(null); trigger.focus(); }
@@ -209,9 +210,10 @@ const AppShell = () => {
         : 'sidebar-expanded'
   }`;
 
+  const activityScope = JSON.stringify([getBackendURL(), runtimeStatus.mode, auth.user?.id || auth.user?.username, auth.role]);
   return (
-    <ObservationProvider key={`${runtimeStatus.mode}:${auth.user?.id || auth.user?.username || 'session'}:${auth.role || ''}`}>
-    <CommandActivityProvider>
+    <ObservationProvider key={activityScope}>
+    <CommandActivityProvider scope={activityScope}>
     <UlogTransferProvider userRole={logRole} runtimeMode={runtimeStatus.mode} operatorId={auth.user?.id || auth.user?.username}>
     <Router
       future={{
@@ -224,7 +226,7 @@ const AppShell = () => {
               <div className={`app-container ${isMobile ? 'app-mobile' : 'app-desktop'}`}>
                 {isMobile && (
                   <>
-                    <div className={`mobile-shell-controls ${mobileSidebarOpen ? 'is-open' : ''}`}>
+                    <div role="group" aria-label="Mobile navigation" className={`mobile-shell-controls ${mobileSidebarOpen ? 'is-open' : ''}`}>
                       <button
                         className={`mobile-sidebar-toggle ${mobileSidebarOpen ? 'is-open' : ''}`}
                         onClick={() => setMobileSidebarOpen((current) => !current)}
@@ -303,16 +305,16 @@ const AppShell = () => {
               </div>
               <ToastContainer
                 position="top-right"
-                autoClose={5000}
-                hideProgressBar={false}
+                autoClose={3500}
+                hideProgressBar
+                role="status"
                 newestOnTop={false}
                 closeOnClick
-                limit={3}
+                limit={2}
                 rtl={false}
                 pauseOnFocusLoss
                 draggable
                 pauseOnHover
-                // Enhanced styling to match design system
                 className="toast-container"
                 toastClassName="toast-item"
                 bodyClassName="toast-body"

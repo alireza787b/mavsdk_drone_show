@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { FiActivity, FiChevronDown, FiX } from 'react-icons/fi';
 import useObservationClock from '../hooks/useObservationClock';
 
@@ -35,6 +35,7 @@ function targetCountLabel(monitor) {
 
 function stageLabel(monitor) {
   if (monitor.trackingIssue) return monitor.trackingIssue === 'timeout' ? 'Outcome unconfirmed' : 'Tracking unavailable';
+  if (monitor.lateEvidence?.label) return monitor.lateEvidence.label;
   return OUTCOME_LABELS[monitor.outcome] || OUTCOME_LABELS[monitor.progress?.stage]
     || monitor.progress?.label || 'Awaiting command status';
 }
@@ -63,6 +64,7 @@ function updatedLabel(timestamp, now) {
 export default function CommandActivityPanel({ className = '', open, onToggle }) {
   const { commandMonitors = [], commandHistory = [], newResults = [], clearResults, activeObservation } = useCommandActivity();
   const now = useObservationClock();
+  const { pathname } = useLocation();
   // Allow the existing 2 s refresh and 10 s request deadline. A stale read
   // changes only this caption, never the tracked command or its outcome.
   const stale = activeObservation && now - activeObservation.receivedAtMs > 12000;
@@ -114,21 +116,25 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
   const monitors = matching.slice(0, limit);
   const active = current.filter(row => !row.isTerminal);
   const attentionCount = current.filter(row => monitorTone(row) !== 'neutral').length;
+  const review = attentionCount === 1 ? '1 needs review' : `${attentionCount} need review`;
   const leading = active[0] || newResults.find(row => monitorTone(row) !== 'neutral') || newResults[0];
+  const inline = pathname === '/swarm-design' && leading && !stale && !leading.isTerminal && !leading.trackingIssue
+    && (leading.originPath === pathname || MISSION_ROUTES[leading.missionType] === pathname);
   const completed = leading?.progress?.completed;
   const total = targetIds(leading).length;
   const measured = !stale && !leading?.isTerminal && completed > 0 && total >= completed;
-  const status = leading && `${leading.commandLabel} · ${displayStage(leading)}${measured ? ` · ${completed}/${total}` : ''}`;
+  const status = !inline && leading
+    ? `${leading.commandLabel} · ${displayStage(leading)}${measured ? ` · ${completed}/${total}` : ''}` : '';
 
   return (
     <section className={`command-activity ${attentionCount ? 'command-activity--attention' : ''} ${className}`}
       aria-label="Command activity">
       <button ref={trigger} type="button" className="command-activity__toggle" aria-haspopup="dialog" aria-expanded={expanded}
-        aria-controls={expanded ? panelId : undefined} aria-label={`Activity${status ? ' · ' + status : ''}${attentionCount ? ' · ' + attentionCount + ' need review' : ''}`} title={status || 'Command activity and history'}
+        aria-controls={expanded ? panelId : undefined} aria-label={`Activity${status ? ' · ' + status : ''}${attentionCount ? ' · ' + review : ''}`} title={status || 'Command activity and history'}
         onClick={toggle}>
         <FiActivity aria-hidden="true" /><strong className="strip-label">Activity</strong>
-        {active.length > 1 && <span>{active.length} active</span>}
-        {attentionCount > 0 && <span className="command-activity__counts">{attentionCount} need review</span>}
+        {(active.length > 1 || (inline && active.length > 0)) && <span>{active.length} {active.length === 1 ? 'command' : 'commands'} active</span>}
+        {attentionCount > 0 && <span className="command-activity__counts">{review}</span>}
         {!!newResults.length && !attentionCount && <span className="command-activity__counts">{newResults.length} new</span>}
         <span className="command-activity__latest" aria-live="polite">{status}</span>
       </button>
@@ -167,14 +173,15 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
                 <span className="command-activity__meta">{updated && <>{updated} · </>}{targetCountLabel(monitor)}
                   {issueCount > 0 && ` · ${issueCount} affected`}</span>
               </button></h3>
-              {monitor.errorSummary && <p className="command-activity__reason">{monitor.errorSummary}</p>}
+              {(!issues.length && monitor.errorSummary) && <p className="command-activity__reason">{monitor.errorSummary}</p>}
               {selected && <div className="command-activity__details">
                 <p>Targets: {ids.length ? ids.join(', ') : 'Not reported'}</p>
                 <p>Command: <code>{monitor.commandId}</code></p>
                 {ids.filter(id => typeof monitor.supersededBy?.[id] === 'string').map(id => <p key={id}>
-                  H{id} · Newer request <code>{monitor.supersededBy[id]}</code> · delivery unconfirmed by this record
+                  D{id} · Newer request <code>{monitor.supersededBy[id]}</code> · delivery unconfirmed by this record
                 </p>)}
-                {monitor.progress?.message && <p>{monitor.progress.message}</p>}
+                {issues.length > 0 && monitor.errorSummary && <p>{monitor.errorSummary}</p>}
+                {monitor.progress?.message && monitor.progress.message !== monitor.errorSummary && <p>{monitor.progress.message}</p>}
                 {monitor.lateEvidence?.message && monitor.lateEvidence.message !== monitor.progress?.message
                   && <p>{monitor.lateEvidence.message}</p>}
                 {issues.length > 0 && <ul>{issues.map((issue, index) => <li key={`${issue.droneId}-${index}`}>

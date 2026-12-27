@@ -282,10 +282,21 @@ operation as **superseded**, not a successful completed flight and not an
 unexpected controller failure. The old operation's replacement notice is
 informational; separately verify the new Hold/Return result on every aircraft.
 
-Operate is read-only except for explicit flight controls. Its diagram shows live
-roles and flight/following status, not geographic spacing or editable offsets.
-Secondary actions and links are behind the header overflow control. Hold remains
-an immediate cluster-wide recovery action; its neutral button is not an alert.
+**Operate** shows current measured positions, heading when available and individual
+flight status. Select an aircraft for details. The main action changes from
+**Takeoff** to **Start Swarm** and then **Return**. Airborne aircraft may still
+be operating independently. **Retry followers** keeps the leader running.
+
+Below the formation, **Hold all** targets the whole cluster. **Land here** and
+**RTL** use the reviewed selection. **Jog** selects one aircraft from **To**.
+To jog a tracking follower, stop its following session and wait for confirmed
+Hold. Choose **Rejoin** explicitly afterward. The saved formation is unchanged.
+
+A refused Return review sends no movement. Choose the indicated recovery or
+retry the preview. Managed Return preview and start conflicts keep the HTTP
+409 detail string and may include `recovery` with `code`, `message`, `hw_ids`
+and `actions`. A missing command receipt requires lookup by the original key.
+
 Active return queues keep progress and Cancel remaining visible. Historical
 terminal queues are not persistent banners; a newly dispatched summary expires
 after 10 seconds while aircraft Returning/Landing/Grounded status remains driven
@@ -340,7 +351,9 @@ cancels future steps and requests Hold for the cluster.
 
 **Landing** uses [PX4 Land](https://docs.px4.io/main/en/flight_modes_mc/land)
 at current positions. At zero this includes an eligible follower in autonomous
-Hold. Check the entire landing area. Spacing and touchdown times may differ.
+Hold. Each supervised controller gets a bounded opportunity to confirm release
+before the landing command takes control. A direct pilot recovery can interrupt
+this handoff. Check the entire landing area. Spacing and touchdown times may differ.
 An aircraft without confirmed control remains unconfirmed. Verify ground and
 disarm for every selected aircraft.
 

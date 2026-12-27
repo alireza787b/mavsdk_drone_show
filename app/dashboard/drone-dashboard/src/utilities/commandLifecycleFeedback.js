@@ -1,5 +1,3 @@
-import { toast } from 'react-toastify';
-
 import { getCommandName } from '../constants/droneConstants';
 import { COMMAND_METADATA_BY_KEY, getCommandMetadata } from '../constants/missionCatalog';
 import { getCommandStatus, sendDroneCommand } from '../services/droneApiService';
@@ -349,7 +347,6 @@ function buildLateEvidence(status, originalOutcome) {
   let label = 'Late delivery evidence';
   let message = `${formatCount(acknowledgments, 'late acknowledgment report')} arrived after tracking closed. `
     + `Delivery and execution outcome remain unconfirmed; the original tracker outcome remains ${originalOutcome || 'unchanged'}.`;
-  let toastLevel = 'warning';
 
   if (executions > 0) {
     if (failed > 0 && succeeded > 0) {
@@ -357,21 +354,16 @@ function buildLateEvidence(status, originalOutcome) {
       label = 'Late evidence: mixed results';
       message = `${formatCount(executions, 'late execution report')} arrived: ${succeeded} succeeded and ${failed} failed. `
         + `The original tracker outcome remains ${originalOutcome || 'unchanged'}.`;
-      toastLevel = 'warning';
     } else if (failed > 0) {
       result = 'failed';
       label = 'Late evidence: execution failed';
       message = `${formatCount(failed, 'drone')} reported execution failure after tracking closed. `
         + `The original tracker outcome remains ${originalOutcome || 'unchanged'}.`;
-      toastLevel = 'error';
     } else if (succeeded > 0) {
       result = 'succeeded';
       label = 'Late evidence: execution succeeded';
       message = `${formatCount(succeeded, 'drone')} reported successful execution after tracking closed. `
         + `The original tracker outcome remains ${originalOutcome || 'unchanged'}.`;
-      // Keep a successful late report informational because it does not rewrite
-      // the original terminal timeout into a successful tracker outcome.
-      toastLevel = 'info';
     } else {
       result = 'execution_report';
       label = 'Late execution evidence';
@@ -390,7 +382,6 @@ function buildLateEvidence(status, originalOutcome) {
     result,
     label,
     message,
-    toastLevel,
     originalOutcome: originalOutcome || null,
     acknowledgments,
     executionStarts,
@@ -436,11 +427,11 @@ function shouldReconcileTerminalStatus(status) {
   return outcome === 'failed' && hasDeliveryUnknown(status);
 }
 
-function buildInitialProgress(commandData, response) {
+function buildInitialProgress(response) {
   return {
     stage: 'preparing',
-    label: 'Accepted for tracking',
-    message: response?.message || 'The GCS created command tracking. Checking preparation and dispatch state now.',
+    label: 'Preparing',
+    message: response?.message || 'Checking command status.',
   };
 }
 
@@ -507,7 +498,7 @@ function buildLifecycleSnapshot({
   const deliveryUnconfirmed = phase !== TERMINAL_PHASE
     && acks.accepted === 0
     && hasDeliveryUnknown(status);
-  const baseProgress = status?.progress || buildInitialProgress(commandData, response);
+  const baseProgress = status?.progress || buildInitialProgress(response);
   const progress = {
     stage: baseProgress?.stage || null,
     label: lateEvidence?.label
@@ -545,6 +536,8 @@ function buildLifecycleSnapshot({
     missionName: response?.mission_name || status?.mission_name || commandLabel,
     targetDrones,
     swarmRuntime: status?.swarm_runtime || null,
+    coordinatedTakeoff: status?.coordinated_takeoff || status?.params?.coordinated_takeoff || null,
+    ackDetails: status?.acks?.details || {},
     supersededBy: status?.superseded_by || {},
     targetLabel: commandData?.uiMeta?.targetLabel || (targetDrones.length > 0
       ? `${targetDrones.length} selected drone${targetDrones.length === 1 ? '' : 's'}`
@@ -610,48 +603,6 @@ export function buildLifecycleSnapshotFromStatus(status) {
   });
 }
 
-function buildSubmissionToastMessage(commandData, response) {
-  const commandLabel = formatCommandLabel(commandData, response);
-  const targetCount = Array.isArray(response?.target_drones) ? response.target_drones.length : 0;
-  const targetSummary = targetCount > 0
-    ? ` for ${targetCount} target drone${targetCount === 1 ? '' : 's'}`
-    : '';
-
-  return {
-    level: 'info',
-    message: `${commandLabel} accepted for tracking${targetSummary}. Monitoring preparation, dispatch, and execution now.`,
-  };
-}
-
-function buildTerminalSuffix(status) {
-  const executions = status?.executions || {};
-  const failed = Number(executions.failed || 0);
-  const expected = Number(status?.acks?.expected || executions.expected || 0);
-  const succeeded = Number(executions.succeeded || 0);
-  const offline = Number(status?.acks?.offline || 0);
-  const rejected = Number(status?.acks?.rejected || 0);
-  const errors = Number(status?.acks?.errors || 0);
-  const parts = [];
-
-  if (expected > 0) {
-    parts.push(`${succeeded}/${expected} succeeded`);
-  }
-  if (offline > 0) {
-    parts.push(`${offline} offline`);
-  }
-  if (rejected > 0) {
-    parts.push(`${rejected} rejected`);
-  }
-  if (errors > 0) {
-    parts.push(`${errors} errors`);
-  }
-  if (failed > 0) {
-    parts.push(`${failed} failed`);
-  }
-
-  return parts.length > 0 ? ` (${parts.join(', ')})` : '';
-}
-
 export function formatCommandTargetIssue(issue, { includeStage = false } = {}) {
   if (!issue) {
     return '';
@@ -669,136 +620,6 @@ export function formatCommandTargetIssue(issue, { includeStage = false } = {}) {
     ? normalizeBoundedText(issue.stageLabel, 24) || 'Target'
     : '';
   return `Drone ${droneId}${stageLabel ? ` \u00b7 ${stageLabel}` : ''}: ${reasonForDisplay}${codeSuffix}`;
-}
-
-function resolveTerminalReason(status) {
-  const backendSummary = normalizeBoundedText(status?.error_summary, MAX_ERROR_SUMMARY_LENGTH);
-  const targetDrones = Array.isArray(status?.target_drones)
-    ? status.target_drones.map((value) => String(value))
-    : [];
-  const targetIssueSummary = buildTargetIssueSummary(
-    targetDrones,
-    status?.preparations,
-    status?.acks,
-    status?.executions,
-  );
-
-  if (targetIssueSummary.items.length > 0) {
-    return {
-      message: formatCommandTargetIssue(targetIssueSummary.items[0]),
-      fromTarget: true,
-    };
-  }
-
-  return { message: backendSummary, fromTarget: false };
-}
-
-function asSentence(message) {
-  if (!message) {
-    return '';
-  }
-  return /[.!?]$/.test(message) ? message : `${message}.`;
-}
-
-function buildTerminalToast(status, commandLabel) {
-  const summarySuffix = buildTerminalSuffix(status);
-  const terminalReason = resolveTerminalReason(status);
-
-  switch (status?.outcome || status?.status) {
-    case 'completed':
-      return {
-        level: 'success',
-        message: `${commandLabel} completed successfully${summarySuffix}.`,
-      };
-    case 'partial':
-      return {
-        level: 'warning',
-        message: terminalReason.message
-          ? `${commandLabel} completed with partial coverage${summarySuffix}. ${asSentence(terminalReason.message)}`
-          : `${commandLabel} completed with partial coverage${summarySuffix}.`,
-      };
-    case 'superseded':
-      return {
-        level: 'info',
-        message: `${commandLabel} was replaced by a newer command.`,
-      };
-    case 'cancelled':
-      return {
-        level: 'warning',
-        message: `${commandLabel} was cancelled${summarySuffix}.`,
-      };
-    case 'timeout':
-      return {
-        level: 'warning',
-        message: terminalReason.fromTarget
-          ? `${commandLabel} tracking timed out; the final execution outcome is not confirmed. ${asSentence(terminalReason.message)}`
-          : terminalReason.message || `${commandLabel} tracking timed out; command delivery and final execution outcome are not confirmed.`,
-      };
-    case 'failed':
-    default:
-      return {
-        level: 'error',
-        message: terminalReason.fromTarget
-          ? `${commandLabel} failed${summarySuffix}. ${asSentence(terminalReason.message)}`
-          : terminalReason.message || `${commandLabel} failed${summarySuffix}.`,
-      };
-  }
-}
-
-function buildProgressToast(status, commandLabel) {
-  const progress = status?.progress;
-  if (!progress?.stage) {
-    return null;
-  }
-
-  switch (progress.stage) {
-    case 'executing':
-      return {
-        level: 'info',
-        message: `${commandLabel} started. ${progress.message || 'Execution is active.'}`,
-      };
-    case 'finishing':
-      return {
-        level: 'info',
-        message: `${commandLabel} is still completing. ${progress.message || 'Waiting for remaining drones to finish.'}`,
-      };
-    default:
-      return null;
-  }
-}
-
-function buildTrackingUncertainMessage(commandLabel, snapshot, reason) {
-  const stage = snapshot?.progress?.stage || null;
-  const accepted = Number(snapshot?.acks?.accepted || 0);
-  const suffix = reason === 'timeout'
-    ? 'Tracking did not close before the timeout.'
-    : 'Live tracking updates are currently unavailable.';
-
-  if (stage === 'preparing') {
-    return `${commandLabel}: ${suffix} Launch readiness, command delivery, and execution are not confirmed. The last known state remains visible.`;
-  }
-
-  if (accepted > 0 || ['scheduled', 'pending_execution', 'executing', 'finishing'].includes(stage)) {
-    return `${commandLabel}: ${suffix} The final execution outcome is not confirmed. The last known state remains visible.`;
-  }
-
-  return `${commandLabel}: ${suffix} Command delivery and execution are not confirmed. The last known state remains visible.`;
-}
-
-function emitToast(level, message) {
-  const normalizedLevel = level === 'warning' ? 'warn' : level;
-  const method = toast[normalizedLevel] || toast.info;
-  method(message);
-}
-
-function emitLateEvidence(commandLabel, snapshot, status, callbacks) {
-  const lateEvidence = snapshot?.lateEvidence;
-  if (!lateEvidence) {
-    return;
-  }
-
-  emitToast(lateEvidence.toastLevel, `${commandLabel}: ${lateEvidence.message}`);
-  callbacks.onLateEvidence?.(snapshot, status);
 }
 
 async function reconcileUncertainLifecycle({
@@ -819,7 +640,7 @@ async function reconcileUncertainLifecycle({
 
   if (initialSnapshot?.lateEvidence) {
     lastLateFingerprint = lateEvidenceFingerprint(initialSnapshot.lateEvidence);
-    emitLateEvidence(commandLabel, initialSnapshot, initialStatus, callbacks);
+    callbacks.onLateEvidence?.(initialSnapshot, initialStatus);
   }
 
   while (Date.now() < deadline) {
@@ -843,14 +664,6 @@ async function reconcileUncertainLifecycle({
         // execution evidence legitimately reopens an uncertain failed state.
         lifecycleReopened = terminalReported;
       } else if (!terminalReported || lifecycleReopened) {
-        // A local frontend timeout already produced an uncertainty warning. Do
-        // not repeat that warning when the backend timeout becomes visible.
-        // A different authoritative terminal result still deserves its normal
-        // operator notification.
-        if ((status?.outcome || status?.status) !== 'timeout') {
-          const terminalToast = buildTerminalToast(status, commandLabel);
-          emitToast(terminalToast.level, terminalToast.message);
-        }
         callbacks.onTrackingComplete?.(snapshot, status);
         terminalReported = true;
         lifecycleReopened = false;
@@ -859,7 +672,7 @@ async function reconcileUncertainLifecycle({
       const fingerprint = lateEvidenceFingerprint(snapshot.lateEvidence);
       if (fingerprint && fingerprint !== lastLateFingerprint) {
         lastLateFingerprint = fingerprint;
-        emitLateEvidence(commandLabel, snapshot, status, callbacks);
+        callbacks.onLateEvidence?.(snapshot, status);
       }
 
       if (status?.phase === TERMINAL_PHASE && !shouldReconcileTerminalStatus(status)) {
@@ -879,14 +692,11 @@ async function reconcileUncertainLifecycle({
 async function trackCommandLifecycle(
   commandId,
   commandLabel,
-  initialPhase,
   timeoutMs,
   callbacks = {},
   context = {},
   reconciliationOptions = {},
 ) {
-  let lastPhase = initialPhase || null;
-  let lastProgressStage = null;
   let pollErrors = 0;
   let deadline = Date.now() + timeoutMs;
   let lastSnapshot = null;
@@ -904,7 +714,6 @@ async function trackCommandLifecycle(
       const status = await getCommandStatus(commandId);
       deadline = resolveLocalTrackerDeadline(status, deadline);
       pollErrors = 0;
-      const progressStage = status?.progress?.stage || null;
       const snapshot = buildLifecycleSnapshot({
         commandData: context.commandData,
         commandLabel,
@@ -915,16 +724,7 @@ async function trackCommandLifecycle(
 
       callbacks.onStatusUpdate?.(snapshot, status);
 
-      if (progressStage && progressStage !== lastProgressStage) {
-        const progressToast = buildProgressToast(status, commandLabel);
-        if (progressToast) {
-          emitToast(progressToast.level, progressToast.message);
-        }
-      }
-
       if (status?.phase === TERMINAL_PHASE) {
-        const terminalToast = buildTerminalToast(status, commandLabel);
-        emitToast(terminalToast.level, terminalToast.message);
         callbacks.onTrackingComplete?.(snapshot, status);
 
         if (shouldReconcileTerminalStatus(status)) {
@@ -943,27 +743,15 @@ async function trackCommandLifecycle(
         return status;
       }
 
-      lastPhase = status?.phase || lastPhase;
-      lastProgressStage = progressStage || lastProgressStage;
       await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
     } catch (error) {
       pollErrors += 1;
       if (pollErrors >= MAX_POLL_ERRORS) {
-        emitToast(
-          'warning',
-          buildTrackingUncertainMessage(commandLabel, lastSnapshot || buildLifecycleSnapshot({
-            commandData: context.commandData,
-            commandLabel,
-            response: context.response,
-            status: null,
-          }), 'unavailable')
-        );
         callbacks.onTrackingUnavailable?.(
           lastSnapshot
             ? {
               ...lastSnapshot,
               trackingIssue: 'unavailable',
-              updatedAtMs: Date.now(),
             }
             : buildLifecycleSnapshot({
               commandData: context.commandData,
@@ -980,21 +768,11 @@ async function trackCommandLifecycle(
     }
   }
 
-  emitToast(
-    'warning',
-    buildTrackingUncertainMessage(commandLabel, lastSnapshot || buildLifecycleSnapshot({
-      commandData: context.commandData,
-      commandLabel,
-      response: context.response,
-      status: null,
-    }), 'timeout')
-  );
   callbacks.onTrackingUnavailable?.(
     lastSnapshot
       ? {
         ...lastSnapshot,
         trackingIssue: 'timeout',
-        updatedAtMs: Date.now(),
       }
       : buildLifecycleSnapshot({
         commandData: context.commandData,
@@ -1024,8 +802,9 @@ async function trackCommandLifecycle(
 }
 
 export async function submitCommandWithLifecycleFeedback(commandData, options = {}) {
+  const originPath = window.location.pathname;
   const response = await sendDroneCommand(commandData, { onReceiptChecking: options.onReceiptChecking });
-  return trackCommandReceipt(commandData, response, options);
+  return trackCommandReceipt(commandData, response, { ...options, originPath });
 }
 
 export function trackCommandReceipt(commandData, response, options = {}) {
@@ -1033,24 +812,20 @@ export function trackCommandReceipt(commandData, response, options = {}) {
     throw Object.assign(new Error('Command receipt unconfirmed'), { code: 'COMMAND_RECEIPT_UNCONFIRMED' });
   }
   const commandLabel = formatCommandLabel(commandData, response);
-  const submissionToast = buildSubmissionToastMessage(commandData, response);
-  emitToast(submissionToast.level, submissionToast.message);
-  const persistentMission = isPersistentMission(commandData, response, null);
-
   const initialSnapshot = buildLifecycleSnapshot({
     commandData,
     commandLabel,
     response,
   });
+  initialSnapshot.originPath = options.originPath || window.location.pathname;
   options.onSubmissionTracked?.(initialSnapshot, response);
 
   // Persistent modes are refreshed through the shared active-command monitor.
   // Finite commands also get immediate lifecycle polling for operator feedback.
-  if (!persistentMission) {
+  if (!initialSnapshot.isPersistentMode) {
     void trackCommandLifecycle(
       response.command_id,
       commandLabel,
-      null,
       resolveFirstStatusWaitMs(options.trackTimeoutMs),
       {
         onStatusUpdate: options.onStatusUpdate,

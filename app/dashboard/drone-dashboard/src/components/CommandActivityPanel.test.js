@@ -101,7 +101,7 @@ test('partial outcomes and bounded per-aircraft reasons remain visible', () => {
   renderPanel();
 
   expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('Partial result');
-  expect(screen.getByText('1 need review')).toBeInTheDocument();
+  expect(screen.getByText('1 needs review')).toBeInTheDocument();
   openActivity();
   expect(commandItem(0)).toHaveTextContent('Partial result');
   expect(commandItem(0)).toHaveClass('command-activity__item--warning');
@@ -115,7 +115,7 @@ test.each(['timeout', 'unavailable'])('tracking issue %s stays highlighted when 
   provide([{ ...snapshot(), trackingIssue }]);
   renderPanel();
 
-  expect(screen.getByText('1 need review')).toBeInTheDocument();
+  expect(screen.getByText('1 needs review')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent(
     trackingIssue === 'timeout' ? 'Outcome unconfirmed' : 'Tracking unavailable'
   );
@@ -131,7 +131,7 @@ test('terminal timeouts are uncertain, while supersession is informational', () 
   expect(commandItem(0)).toHaveClass('command-activity__item--warning');
   expect(commandItem(1)).toHaveTextContent('Replaced');
   expect(commandItem(1)).toHaveClass('command-activity__item--neutral');
-  expect(screen.getByText('1 need review')).toBeInTheDocument();
+  expect(screen.getByText('1 needs review')).toBeInTheDocument();
 });
 
 test('disclosure never renders more than eight distinct command rows', () => {
@@ -141,7 +141,7 @@ test('disclosure never renders more than eight distinct command rows', () => {
   openActivity();
 
   expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(8);
-  expect(screen.getByText('10 active')).toBeInTheDocument();
+  expect(screen.getByText('10 commands active')).toBeInTheDocument();
 });
 
 test('unknown target counts remain unknown without exposing flight actions', () => {
@@ -215,7 +215,7 @@ test('newer request attribution names only its exact target without implying del
   provide([snapshot({ target_drones: ['1', '3'], superseded_by: { '3': 'new-land-intent', '4': 'unrelated-intent' } })]);
   renderPanel(); openActivity();
   fireEvent.click(disclosure());
-  expect(screen.getByText(/^H3 · Newer request/)).toHaveTextContent('new-land-intent · delivery unconfirmed by this record');
+  expect(screen.getByText(/^D3 · Newer request/)).toHaveTextContent('new-land-intent · delivery unconfirmed by this record');
   expect(screen.queryByText('unrelated-intent')).not.toBeInTheDocument();
   expect(sendDroneCommand).not.toHaveBeenCalled();
 });
@@ -230,7 +230,7 @@ test('active progress leads over a new partial result, stale readback is explici
   const view = renderPanel();
   const button = screen.getByRole('button', { name: /^Activity/ });
   expect(button).toHaveTextContent('Executing · 1/2');
-  expect(button).toHaveTextContent('1 need review');
+  expect(button).toHaveTextContent('1 needs review');
   useCommandActivity.mockReturnValue({ ...value, activeObservation: { receivedAtMs: Date.now() - 15000 } });
   view.rerender(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><CommandActivityPanel /></MemoryRouter>);
   expect(button).toHaveTextContent('Status unavailable');
@@ -270,4 +270,15 @@ test('activity keeps one receipt open and restores focus without acknowledging o
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(dismiss).not.toHaveBeenCalled();
   expect(sendDroneCommand).not.toHaveBeenCalled();
+});
+
+test('Smart Swarm owns normal live progress while Activity retains the command details', () => {
+  provide([{ ...snapshot({ mission_type: 2, mission_name: 'Smart Swarm' }), originPath: '/swarm-design' }]);
+  render(<MemoryRouter initialEntries={['/swarm-design']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <CommandActivityPanel />
+  </MemoryRouter>);
+  expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('1 command active');
+  expect(screen.queryByText(/Running/)).not.toBeInTheDocument();
+  openActivity();
+  expect(disclosure()).toHaveTextContent('Running');
 });

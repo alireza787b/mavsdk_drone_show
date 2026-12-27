@@ -179,18 +179,18 @@ test('revision conflicts retain the draft and do not report success', async () =
 });
 
 test('a matching browser draft survives remount without operational writes', async () => {
-  const first = renderPage(); await editNorth('11'); first.unmount();
+  const view = renderPage(); await editNorth('11'); view.unmount();
   renderPage(); await selectFollower();
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(11);
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
 });
 
 test('Saved plan entry keeps the browser draft optional and restores it without changing roles', async () => {
-  const first = renderPage(); await editNorth('11'); first.unmount();
+  const view = renderPage(); await editNorth('11'); view.unmount();
   renderPage('/swarm-design?tab=formation&plan=saved');
   await selectFollower();
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(6);
-  const recovery = screen.getByText('Unsaved draft').closest('details');
+  const recovery = screen.getByRole('group', { name: 'Unsaved draft' });
   expect(recovery).not.toHaveAttribute('open');
   fireEvent.click(screen.getByText('Unsaved draft'));
   fireEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
@@ -202,7 +202,7 @@ test('Saved plan entry keeps the browser draft optional and restores it without 
 });
 
 test('an already-applied old draft does not show a conflict', async () => {
-  const first = renderPage(); await editNorth('11'); first.unmount();
+  const view = renderPage(); await editNorth('11'); view.unmount();
   server = { ...server, revision: 'applied-revision', assignments: initialAssignments.map(row => ({ ...row, offset_x: row.hw_id === 2 ? 11 : 0 })) };
   renderPage('/swarm-design?tab=formation&plan=saved'); await selectFollower();
   expect(screen.queryByText('Unsaved draft')).not.toBeInTheDocument();
@@ -211,18 +211,18 @@ test('an already-applied old draft does not show a conflict', async () => {
 });
 
 test('discarding recovery keeps the saved plan on the next visit', async () => {
-  const first = renderPage(); await editNorth('11'); first.unmount();
-  const saved = renderPage('/swarm-design?tab=formation&plan=saved'); await selectFollower();
+  const view = renderPage(); await editNorth('11'); view.unmount();
+  const utils = renderPage('/swarm-design?tab=formation&plan=saved'); await selectFollower();
   fireEvent.click(screen.getByText('Unsaved draft'));
   fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
   expect(screen.queryByText('Unsaved draft')).not.toBeInTheDocument();
-  saved.unmount(); renderPage(); await selectFollower();
+  utils.unmount(); renderPage(); await selectFollower();
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(6);
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
 });
 
 test('legacy browser arrays restore as drafts rather than default independent leaders', async () => {
-  const first = renderPage(); await editNorth('11'); first.unmount();
+  const view = renderPage(); await editNorth('11'); view.unmount();
   const key = Object.keys(window.localStorage).find(item => item.startsWith('mds.swarmDesign.draft.'));
   window.localStorage.setItem(key, JSON.stringify(JSON.parse(window.localStorage.getItem(key)).assignments));
   renderPage(); await selectFollower();
@@ -330,7 +330,7 @@ test('a different saved formation round trips without replacing the live roster 
     })) }],
   } : null }));
 
-  const first = renderPage('/swarm-design');
+  const view = renderPage('/swarm-design');
   const scope = screen.getByRole('button', { name: 'Choose command aircraft' });
   await waitFor(() => expect(scope).toHaveAttribute('data-recipient-count', '2'));
   fireEvent.click(scope);
@@ -349,9 +349,9 @@ test('a different saved formation round trips without replacing the live roster 
   expect(screen.getByRole('navigation', { name: 'Formation aircraft' })).not.toHaveTextContent('SPARE');
   expect(applyButton()).toBeDisabled();
   fireEvent.change(screen.getByRole('spinbutton', { name: 'offset_x metres' }), { target: { value: '18' } });
-  first.unmount();
+  view.unmount();
 
-  const recovered = renderPage();
+  const utils = renderPage();
   await selectFollower();
   fireEvent.click(await screen.findByText('Unsaved draft'));
   fireEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
@@ -371,7 +371,7 @@ test('a different saved formation round trips without replacing the live roster 
   expect(server.assignments).toEqual(initialAssignments);
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
   expect(postGcsResource).not.toHaveBeenCalled();
-  recovered.unmount();
+  utils.unmount();
 
   renderPage();
   await selectFollower();
@@ -492,13 +492,13 @@ test('Capture errors preserve the existing draft and Refresh is explicit', async
 });
 
 test('captured draft recovery preserves the inactive guard and headings', async () => {
-  const first = renderPage(); await selectFollower();
+  const view = renderPage(); await selectFollower();
   fireEvent.click(screen.getByRole('button', { name: 'Capture positions' }));
   await waitFor(() => expect(previewSwarmCaptureResponse).toHaveBeenCalled());
   const dialog = screen.getByRole('dialog', { name: 'Capture current spacing' });
   await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Use capture' })).toBeEnabled());
   fireEvent.click(within(dialog).getByRole('button', { name: 'Use capture' }));
-  first.unmount();
+  view.unmount();
   renderPage(); await selectFollower();
   expect(screen.getByText(/Draft capture/)).toBeInTheDocument();
   expect(screen.getByLabelText(/Preview heading/)).toHaveValue(90);
@@ -559,7 +559,7 @@ test('partial To Capture updates three rows, preserves the fourth and restores t
       north_m: index * 8, east_m: index * 3, planned_up_m: 0, heading_deg: 90,
     }])),
   } });
-  const page = renderPage('/swarm-design?capture=1&drone=1&capture_targets=1&target_hw_ids=1&target_hw_ids=2&target_hw_ids=3');
+  const view = renderPage('/swarm-design?capture=1&drone=1&capture_targets=1&target_hw_ids=1&target_hw_ids=2&target_hw_ids=3');
   await waitFor(() => expect(screen.getByRole('button', { name: 'Use capture' })).toBeEnabled());
   expect(previewSwarmCaptureResponse.mock.calls[0][0].target_hw_ids).toEqual(['1', '2', '3']);
   expect(screen.getByRole('button', { name: 'Aircraft 4 unchanged' })).toBeInTheDocument();
@@ -569,7 +569,7 @@ test('partial To Capture updates three rows, preserves the fourth and restores t
   const stored = draft || Object.keys(localStorage).map(key => JSON.parse(localStorage.getItem(key))).find(value => value.capture?.captureId === 'partial-capture');
   expect(stored.capture.hwIds).toEqual(['1', '2', '3']);
   expect(stored.assignments[3]).toMatchObject({ hw_id: '4', follow: '1', offset_x: -10, extension: four[3].extension });
-  page.unmount();
+  view.unmount();
   renderPage();
   await screen.findByText(/Draft capture/);
   await confirmApply();
@@ -666,6 +666,19 @@ test('station Apply never treats old formation acknowledgements as confirmation 
   renderPage(); await editNorth('10'); await confirmApply();
   expect(await screen.findByText('Applied to station')).toBeVisible();
   expect(screen.queryByText('Aircraft confirmed')).not.toBeInTheDocument();
-  expect(toast.success).toHaveBeenCalledWith('Applied to station. Aircraft confirmation pending.');
+  expect(screen.getByText('Aircraft pending')).toBeVisible();
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(saveProjectConfiguration).not.toHaveBeenCalled();
+});
+
+test('station read failure stays inline and retry does not publish or clear the draft', async () => {
+  getSwarmConfigResponse.mockRejectedValueOnce(new Error('offline'));
+  renderPage();
+  const issue = await screen.findByText('Station formation unavailable');
+  expect(toast.error).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(issue).not.toBeInTheDocument());
+  expect(getSwarmConfigResponse).toHaveBeenCalledTimes(2);
+  expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
   expect(saveProjectConfiguration).not.toHaveBeenCalled();
 });

@@ -38,7 +38,7 @@ export default function LiveFormation({ members, targets, inspected, onInspect, 
       {!count && <text x="220" y="140">Position unavailable</text>}
       {members.map(({ hw_id: id, follow }) => {
         const a = points[id], b = points[follow];
-        return a && b && <line key={id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} />;
+        return a && b && <line key={id} data-tracking={statuses[id]?.label === 'Following'} x1={a.x} y1={a.y} x2={b.x} y2={b.y} />;
       })}
       {members.map(m => {
         const id = m.hw_id;
@@ -53,10 +53,10 @@ export default function LiveFormation({ members, targets, inspected, onInspect, 
           onKeyDown={event => {
             if (['Enter', ' '].includes(event.key)) { event.preventDefault(); onInspect(id); }
           }}>
-          <circle className="live-formation__ring" r="26" />
+          <circle className="live-formation__ring" r="25" />
           {known ? <g transform={`rotate(${m.yaw})`}><AircraftSilhouette nose /></g> : <text y="5">?</text>}
           <text className="live-formation__label" y="43">D{id}{String(m.follow) === '0' ? ' · Leader'
-            : statuses[id]?.tone !== 'neutral' && ` · ${statuses[id]?.label}`}</text>
+            : ''}</text>
         </g>;
       })}
     </svg>

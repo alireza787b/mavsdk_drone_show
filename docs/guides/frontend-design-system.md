@@ -25,22 +25,22 @@ rendered details and retain aircraft search. A source outage has one notice.
 Advisory details use their own source timestamps. A missing measurement stays
 unknown. Acknowledgment is optional and has no effect on commands or recipients.
 
-## Required Page Structure
+## Workspace structure
 
-Top-level pages should use the shared operator primitives:
-
-- `PageShell` for title, short subtitle, status, docs link, and actions.
-- `PageActionBar` for responsive primary and secondary page actions.
-- `MetricStrip` for compact summary counts.
-- `OperatorNotice` only for actionable state changes, warnings, or errors.
-- `EmptyState` for no-data, no-capability, and no-filter-result states.
+Start with the task and the evidence the operator needs to do it.
+Use the shell for navigation and identity once. Omit an unnecessary subtitle,
+summary strip, repeated section title or duplicate status count. Use a table
+for comparison, a spatial view for position and a single inspector for detail.
+Reserve notices for changes that need attention. An empty view should offer
+a useful next action.
 
 Overview uses the shared application shell with a dedicated flat fleet surface,
 view switch, inspector, and target/action rail. Do not force its aircraft into
 stacked generic cards merely to reproduce another page's composition.
 
-Mobile and tablet layouts are first-class. Primary actions remain visible;
-secondary actions collapse into an overflow menu.
+On a narrow screen, keep flight recovery in reach while reviewing the aircraft.
+Collapse setup and advanced controls first. Check keyboard navigation and touch
+with the actual longest aircraft names and partial results.
 
 ### Available-space layout
 
@@ -55,15 +55,11 @@ sidebar states, browser zoom and mobile navigation when testing.
 
 ## Action Bar Standard
 
-Use `PageActionBar` for page-level actions instead of page-specific button
-clusters. Primary actions are the one or two operations the operator may need
-immediately, such as `Refresh`, `Save`, or `Apply`. Secondary actions are
-imports, exports, reference links, and diagnostics; these collapse behind the
-overflow control on mobile.
-
-Do not create separate pill/button systems for each page. If a page needs a new
-layout pattern, extend the shared primitive first and keep page CSS limited to
-local spacing.
+Give one operation visual priority. Keep its location stable as the current
+phase changes. Use `PageActionBar` for routine document actions. Flight controls
+need a persistent secondary group with named scope. A pending launch or move
+must leave recovery reachable. Review the intended recipients once, then track
+the command alongside telemetry without trapping focus in a progress dialog.
 
 ## Fleet And Mission Ownership
 
@@ -124,7 +120,7 @@ position updates. Keep inspection identity separate from command targets; a new
 aircraft must not inherit an open action or jog review. Network icons/labels come
 from the reported transport, not IP ranges or the presence of a secondary radio.
 
-- Page subtitles should be one short sentence.
+- Omit a subtitle if the title and data already explain the view.
 - Buttons should use one or two words where practical.
 - Badges should be noun/adjective states: `Ready`, `Blocked`, `SITL`, `REAL`.
 - Avoid repeated paragraphs across page shell, cards, and notices.
@@ -147,14 +143,23 @@ Keep the action in place while its label changes from **Sending** to
 an explicit **Unconfirmed** state with a way to check the original request.
 Reserve retry wording for an actual retry and identify what is being retried.
 
-## Toast Standard
+## Notification delivery
 
-Toasts are transient acknowledgements, not persistent system state. Pages that
-poll, auto-refresh, or remount after app switching must use throttled toast
-helpers or inline notices so the screen never fills with repeated warnings.
-Persistent issues belong in `OperatorNotice` or the page state card.
+The command monitor owns command feedback. Merge transitions by identity.
+Progress stays beside the work. Activity keeps one evolving record and shows
+late evidence. Alerts track ongoing fleet conditions. Reserve brief toasts for
+off-page outcomes and deliberate saves. Keep an unresolved outcome visible
+with the affected aircraft, a plain-language cause and the next available
+action. Announce phase changes once, never every telemetry tick.
 
 ## Visual Standard
+
+Prefer alignment, whitespace and numeric columns over cards inside cards,
+ornamental icons, decorative gradients and repeated success badges. Use color
+sparingly with a legible label. Preserve measured zero and distinguish missing
+values. Present units once per value or column. Review a real populated screen
+in daylight and dark themes. Compare idle, busy, partial and offline layouts
+at the same viewport and remove movement unrelated to the operator's action.
 
 Modal focus must not open a touch keyboard just to review a selection. Shared
 dialogs keep initial text-field focus on fine-pointer desktops; on coarse-pointer
