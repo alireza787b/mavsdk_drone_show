@@ -43,6 +43,15 @@ def installation(tmp_path, monkeypatch):
     python = code / "venv/bin/python"
     python.write_text(f"""#!/bin/bash
 set -eu
+# The fixture owns its temporary settings directory. Exercise the real writer
+# with that account while the production CLI retains its root-only check.
+if [[ "$1" == -m && "$2" == src.settings.node_env_install ]]; then
+    [[ "$3" == --path && "$4" == "$MDS_LOCAL_ENV_FILE" && "$5" == --home && "$6" == "$MDS_HOME" ]]
+    [[ "$7" == --user && "$8" == "$MDS_USER" ]]
+    exec {shlex.quote(sys.executable)} -c 'import os, sys
+from src.settings.node_env_install import prepare_node_env
+prepare_node_env(sys.argv[1], sys.argv[2], uid=os.geteuid(), gid=os.getegid())' "$4" "$6"
+fi
 case "${{1##*/}}" in
     mds_companion_data.py)
         printf 'prepare:%s:%s:%s:%s:%s:%s\\n' "$(id -un)" "$HOME" "$MDS_LOCAL_ENV_FILE" \
@@ -149,7 +158,7 @@ def test_fresh_service_phase_prepares_real_config_before_installing_and_enabling
     user = os.environ["MDS_USER"]
     calls = log.read_text().splitlines()
     prepare = f'prepare:{user}:{os.environ["MDS_HOME"]}:{local_env}:{tmp_path / "software"}:--fresh:--stopped'
-    assert calls.index(f"runuser:{user}") < calls.index(prepare) < calls.index("publish:led_indicator.service")
+    assert calls.index(f"runuser:{user}") < calls.index(prepare) < next(i for i, call in enumerate(calls) if call.startswith("publish:"))
     assert calls.index("publish:coordinator.service") < calls.index("systemctl:enable coordinator.service")
     assert not (tmp_path / "unrelated data").exists()
 
