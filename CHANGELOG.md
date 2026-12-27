@@ -7,6 +7,15 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ---
 
+## [6.5] - 2026-12-27
+
+### Fixed
+
+- Use the reviewed Swarm Return arrival radius for the leader's native move instead of the tighter ordinary Precision Move default.
+- Allow at least 60 seconds of settling time in addition to estimated leader travel time, within the existing move and overall Return limits.
+
+---
+
 ## [6.4] - 2026-12-27
 
 ### Added

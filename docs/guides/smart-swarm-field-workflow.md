@@ -364,6 +364,10 @@ Land. Vertical spacing and simultaneous touchdown are not guaranteed.
    Each aircraft descends at its current position, even if a follower is
    still catching up. There is no transfer to individual launch pads.
 
+The leader move uses the reviewed Return arrival radius, with at least 60 seconds
+in addition to estimated travel time. The ordinary Precision Move accuracy,
+pilot takeover checks and overall Return limits remain in effect.
+
 Open **Aircraft details** for landing and disarm confirmation. A failed step can
 trigger one native **PX4 Return** attempt for aircraft still under verified MDS
 control. Pilot takeover and newer commands take priority. **Cancel remaining**

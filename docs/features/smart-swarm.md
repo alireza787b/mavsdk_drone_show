@@ -329,6 +329,8 @@ for obstacles and assigns no individual landing pads.
 
 **Going home** uses one horizontal Precision Move for the leader at its current
 altitude and heading. A leader already within the arrival radius skips the move.
+The move uses the reviewed Return arrival radius and allows at least 60 seconds
+in addition to estimated travel time, within the existing move and Return limits.
 Followers keep their active Smart Swarm sessions and continue tracking their
 assigned offsets. There is no initial group Hold.
 
