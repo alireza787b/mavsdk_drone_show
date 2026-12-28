@@ -334,3 +334,18 @@ test('a failed attempt stays reviewable after a later confirmed landing without 
   expect(screen.getByText(/Legacy stdout/)).toBeVisible();
   expect(screen.queryByText(/delivery unconfirmed/)).not.toBeInTheDocument();
 });
+
+test('active failures show the affected aircraft, keeping diagnostic output out of the main message', () => {
+  const raw = 'Legacy stdout (diagnostic only): INFO session_start';
+  const record = snapshot({ mission_name: 'Smart Swarm', mission_type: 2,
+    executions: { details: { 2: { success: false, outcome: 'failed', error: raw } } } });
+  provide([{ ...record, targetIssues: [{ droneId: '2', stageLabel: 'Execution', reason: raw },
+    { droneId: '1', stageLabel: 'Execution', reason: 'PX4 rejected the request' }] }]);
+  renderPanel(); openActivity();
+  fireEvent.click(disclosure());
+  expect(screen.getByText('H2 · Execution failed')).toBeVisible();
+  expect(screen.getByText(/PX4 rejected/)).toBeVisible();
+  expect(screen.getByText(/Legacy stdout/)).not.toBeVisible();
+  fireEvent.click(screen.getByText('H2 · Execution failed'));
+  expect(screen.getByText(/Legacy stdout/)).toBeVisible();
+});

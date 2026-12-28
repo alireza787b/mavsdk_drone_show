@@ -66,11 +66,11 @@ test('missing evidence, older stations, lost reports and outstanding live update
   expect(screen.queryByRole('button', { name: 'Resync data' })).toBeNull();
 });
 
-test('a stopped follower can need retry while its installed settings remain synced', () => {
+test('waiting for a leader or retry never erases a matching installation receipt', () => {
   report();
-  const roster = (phase, retry, revision = 'A') => <SwarmSyncProvider revision={revision}>
+  const roster = (phase, retry, revision = 'A', applied = null) => <SwarmSyncProvider revision={revision}>
     <SwarmFlightRows revision={revision} members={[{ hw_id: '2', callsign: 'WEST', follow: '0', available: true }]}
-      nodes={{ 2: { has_session: true, retry_available: retry, report: { phase, applied_revision: null } } }}
+      nodes={{ 2: { has_session: true, retry_available: retry, report: { phase, applied_revision: applied } } }}
       statuses={{ 2: { label: 'Retry available', tone: 'warning' } }} links={{}} />
   </SwarmSyncProvider>;
   const utils = render(roster('stopped', true));
@@ -79,5 +79,7 @@ test('a stopped follower can need retry while its installed settings remain sync
   utils.rerender(roster('stopped', true, 'B'));
   expect(screen.getByRole('button', { name: /station settings · Pending/ })).toBeVisible();
   utils.rerender(roster('acquiring', false));
+  expect(screen.getByRole('button', { name: /station settings · Synced/ })).toBeVisible();
+  utils.rerender(roster('active', false, 'A', 'B'));
   expect(screen.getByRole('button', { name: /station settings · Pending/ })).toBeVisible();
 });

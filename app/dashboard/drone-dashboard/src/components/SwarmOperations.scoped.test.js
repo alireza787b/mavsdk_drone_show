@@ -376,6 +376,18 @@ test('the final landing handoff shows one phase while native reports catch up', 
   expect(screen.getByRole('button', { name: 'Hold all' })).toBeVisible();
 });
 
+test('a delayed active flag during acquisition cannot contradict the reporting leader and followers', async () => {
+  previewMembers = members.map(m => ({ ...m, smart_swarm_active: false }));
+  runtimeNodes = Object.fromEntries(members.map(({ hw_id }) => [hw_id, {
+    has_session: true, command_id: 'formation', stale: false,
+    report: { phase: hw_id === '1' ? 'active' : 'acquiring', received_at_ms: Date.now() },
+  }]));
+  await mount();
+  expect(screen.getByText('Joining formation')).toBeVisible();
+  expect(screen.queryByText(/Swarm off/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Start Swarm' })).not.toBeInTheDocument();
+});
+
 test('a fresh acquiring follower keeps Joining in the primary position', async () => {
   runtimeNodes = Object.fromEntries(members.map(({ hw_id }) => [hw_id, {
     has_session: true, command_id: 'formation', stale: false,

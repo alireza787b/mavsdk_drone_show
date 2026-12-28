@@ -58,6 +58,11 @@ function monitorTone(monitor) {
   return Number(monitor.targetIssueCount || 0) > 0 || monitor.targetIssues?.length ? 'warning' : 'neutral';
 }
 
+function commandReport(text, fallback = 'Technical details') {
+  if (!/Legacy std(out|err) \(diagnostic only\)/i.test(text)) return text;
+  return <details><summary>{fallback}</summary>{text}</details>;
+}
+
 function updatedLabel(timestamp, now) {
   if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
   const time = new Date(timestamp);
@@ -191,7 +196,7 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
                 <span className="command-activity__meta">{updated && <>{updated} · </>}{targetCountLabel(monitor)}
                   {!next && issueCount > 0 && ` · ${issueCount} affected`}</span>
               </button></h3>
-              {(!next && !issues.length && monitor.errorSummary) && <p className="command-activity__reason">{monitor.errorSummary}</p>}
+              {(!next && !issues.length && monitor.errorSummary) && <div className="command-activity__reason">{commandReport(monitor.errorSummary)}</div>}
               {selected && <div className="command-activity__details">
                 <p>Targets: {ids.length ? ids.join(', ') : 'Not reported'}</p>
                 <p>Command: <code>{monitor.commandId}</code></p>
@@ -209,12 +214,13 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
                   {ids.filter(id => typeof monitor.supersededBy?.[id] === 'string').map(id => <p key={id}>
                     D{id} · Newer request <code>{monitor.supersededBy[id]}</code> · delivery unconfirmed by this record
                   </p>)}
-                  {issues.length > 0 && monitor.errorSummary && <p>{monitor.errorSummary}</p>}
-                  {monitor.progress?.message && monitor.progress.message !== monitor.errorSummary && <p>{monitor.progress.message}</p>}
+                  {issues.length > 0 && monitor.errorSummary && <div>{commandReport(monitor.errorSummary)}</div>}
+                  {monitor.progress?.message && monitor.progress.message !== monitor.errorSummary && <div>{commandReport(monitor.progress.message)}</div>}
                   {monitor.lateEvidence?.message && monitor.lateEvidence.message !== monitor.progress?.message
                     && <p>{monitor.lateEvidence.message}</p>}
                   {issues.length > 0 && <ul>{issues.map((issue, index) => <li key={`${issue.droneId}-${index}`}>
-                    {formatCommandTargetIssue(issue, { includeStage: true })}
+                    {commandReport(formatCommandTargetIssue(issue, { includeStage: true }),
+                      `H${issue.droneId} · ${issue.stageLabel || 'Command'} failed`)}
                   </li>)}</ul>}
                   {issueCount > issues.length && <p>{issueCount - issues.length} additional affected aircraft.</p>}
                 </>}

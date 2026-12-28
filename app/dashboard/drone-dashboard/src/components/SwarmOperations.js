@@ -338,15 +338,6 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const holdStatuses = Object.fromEntries(members.map((member) => [member.hw_id,
     holdNodeStatus({ ...member, available: member.available && !previewError }, holdMonitor?.executionDetails?.[member.hw_id])]));
   const holdConfirmed = Object.values(holdStatuses).filter((node) => node.label !== 'Hold unconfirmed').length;
-  const inactive = airborneContext && !takeoff.progress
-    && commandScope.ids.every(id => states[id] === 'Airborne' && inactiveIds.has(id));
-  const status = previewError ? 'Telemetry delayed' : previewDelayed ? 'Using last preview' : activeReturn ? 'Swarm Return'
-    : heldScope ? `Hold · ${holdConfirmed}/${members.length} confirmed` : takeoff.progress ? 'Taking off' : inactive ? `${airborne} airborne · Swarm off` : runtimeLabel
-      || (members.length ? `${airborne}/${members.length} airborne` : preview ? 'Select formation' : 'Loading…');
-  const { value: displayStatus } = useBriefLossGrace({ status, warning: previewDelayed || previewError || ((activeReturn || runtimeLabel) && runtimeAttention) },
-    !activeReturn && !heldScope && !Object.values(nodeStatuses).some(node => node.tone === 'danger' || node.reviewRequired || /Holding|Pilot control|Paused/.test(node.label))
-      && (previewError || members.some(member => member.available === false)),
-    JSON.stringify([flightContextKey, commandScope.ids]));
   const leader = members.find(member => String(member.follow) === '0');
   const leaderRunning = leader && flightContext[leader.hw_id]?.following && !heldScope;
   const released = members.filter(m => leaderRunning && inactiveIds.has(m.hw_id)
@@ -362,6 +353,21 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
       flightContext[reference]?.state !== 'grounded' && (!preview.runtime_nodes?.[id]?.retry_available
         || flightContext[reference]?.following));
   });
+  const joining = !rejoinTargets.length && !previewError && (
+    (liveRuntime && runtime.state === 'starting') || commandScope.ids.some(id => {
+      const node = preview?.runtime_nodes?.[id];
+      return starting(id) || (node?.has_session && !node.stale && !node.review_required && JOINING_PHASES.has(node.report?.phase));
+    })
+  );
+  const inactive = airborneContext && !joining && !rejoinTargets.length
+    && commandScope.ids.every(id => states[id] === 'Airborne' && inactiveIds.has(id) && !nodeStatuses[id]?.tracking);
+  const status = previewError ? 'Telemetry delayed' : previewDelayed ? 'Using last preview' : activeReturn ? 'Swarm Return'
+    : heldScope ? `Hold · ${holdConfirmed}/${members.length} confirmed` : takeoff.progress ? 'Taking off' : inactive ? `${airborne} airborne · Swarm off` : runtimeLabel
+      || (members.length ? `${airborne}/${members.length} airborne` : preview ? 'Select formation' : 'Loading…');
+  const { value: displayStatus } = useBriefLossGrace({ status, warning: previewDelayed || previewError || ((activeReturn || runtimeLabel) && runtimeAttention) },
+    !activeReturn && !heldScope && !Object.values(nodeStatuses).some(node => node.tone === 'danger' || node.reviewRequired || /Holding|Pilot control|Paused/.test(node.label))
+      && (previewError || members.some(member => member.available === false)),
+    JSON.stringify([flightContextKey, commandScope.ids]));
   useEffect(() => {
     if (newerMission) pendingHold.current = null;
     if (holdReceipt && (newerMission || members.some((member) => ['Returning', 'Landing', 'Taking off'].includes(memberFlightState(member))))) {
@@ -585,12 +591,6 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     disabled={Boolean(holdBusyLabel) || !cluster} title="Hold the entire displayed cluster, regardless of To"
     onClick={holdSwarm}><FaPause aria-hidden="true" /> Hold all</ActionButton>;
   const selectedStates = commandScope.ids.map(id => states[id]);
-  const joining = !rejoinTargets.length && !previewError && (
-    (liveRuntime && runtime.state === 'starting') || commandScope.ids.some(id => {
-      const node = preview?.runtime_nodes?.[id];
-      return starting(id) || (node?.has_session && !node.stale && !node.review_required && JOINING_PHASES.has(node.report?.phase));
-    })
-  );
   const progress = selectedStates.some(state => state === 'Landing') ? 'Landing'
     : selectedStates.some(state => state === 'Returning') ? 'Returning'
       : selectedStates.some(state => state === 'Taking off') ? 'Climbing'
