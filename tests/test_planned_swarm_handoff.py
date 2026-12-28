@@ -233,3 +233,34 @@ async def test_valid_release_allows_next_tick_even_while_helper_is_tearing_down(
     finally:
         os.close(write)
         setup._close_control_release_reader(record)
+
+
+@pytest.mark.parametrize("role, expected", [
+    ({"hw_id": 1, "follow": 0, "session_id": "swarm"}, True),
+    ({"hw_id": 1, "follow": 0, "session_id": "other"}, False),
+    ({"hw_id": 1, "follow": 2, "session_id": "swarm"}, False),
+    ({"hw_id": 2, "follow": 0, "session_id": "swarm"}, False),
+    (None, False),
+])
+async def test_land_after_leader_move_matches_supervised_role_once(monkeypatch, role, expected):
+    setup, record, write = planned_setup(Mission.LAND)
+    record.role_session = True
+    guard = setup.drone_config.swarm_return_step["guard"]
+    guard.update(expected_mode="HOLD", expected_control_command_id="home-move")
+    read = Mock(return_value=role)
+    monkeypatch.setattr("src.drone_setup.read_runtime_swarm_assignment", read)
+    try:
+        assert setup._waiting_for_planned_swarm_release() is expected
+        read.assert_called_once_with(active_only=True)
+        if expected:
+            read.return_value = None
+            assert setup._waiting_for_planned_swarm_release()
+            record.process.send_signal.assert_called_once_with(signal.SIGINT)
+            assert guard["expected_control_command_id"] == "home-move"
+            setup.drone_config.current_command_id = "pilot"
+            assert not setup._waiting_for_planned_swarm_release()
+        else:
+            record.process.send_signal.assert_not_called()
+    finally:
+        os.close(write)
+        setup._close_control_release_reader(record)

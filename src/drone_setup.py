@@ -3025,9 +3025,18 @@ class DroneSetup:
                 or not self._claim_still_current(claim)
                 or not isinstance(record, RunningMissionProcess)
                 or record.mission_type != Mission.SMART_SWARM.value
-                or not record.command_id or record.command_id != guard.get("expected_control_command_id")
-                or record.process.returncode is not None):
+                or not record.command_id or record.process.returncode is not None):
             return False
+        if not record.planned_release_command_id and record.command_id != guard.get("expected_control_command_id"):
+            # The leader's completed home move owns vehicle control. Its original
+            # Start child still publishes the role and has a separate release pipe.
+            if not (planned_land and record.role_session and guard.get("expected_mode") == "HOLD"):
+                return False
+            role = read_runtime_swarm_assignment(active_only=True) or {}
+            if (str(role.get("hw_id")) != str(self.drone_config.hw_id)
+                    or str(role.get("follow")) != "0"
+                    or role.get("session_id") != record.command_id):
+                return False
         # A timely release permits immediate helper cleanup. A closed pipe
         # without that proof leaves the failed handoff visible to the monitor.
         if self._control_release_confirmed(record) or record.control_release_read_fd is None:

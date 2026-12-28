@@ -373,6 +373,11 @@ Selecting a row only opens its details. The target selection stays in **To**.
 
 ## Return and land
 
+On arrival, the leader can still be broadcasting its role from the original
+Start while the home move owns vehicle control. Planned Land checks the
+current flight owner and separately asks the matching role process to finish.
+Direct recovery commands can still interrupt the planned handoff.
+
 ### Land in formation
 
 Use independent aircraft only. PX4 controls each descent separately after
