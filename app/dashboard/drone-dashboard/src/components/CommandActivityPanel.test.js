@@ -315,3 +315,22 @@ test.each([
   expect(screen.queryAllByText(/delivery unconfirmed/)).toHaveLength(label === 'Replaced' ? 2 : 0);
   expect(screen.queryAllByText('Land completed for all 2 aircraft.')).toHaveLength(label === 'Replaced' ? 0 : 1);
 });
+
+test('a failed attempt stays reviewable after a later confirmed landing without reporting the landing as failed', () => {
+  const prior = snapshot({ mission_name: 'Smart Swarm', mission_type: 2, phase: 'terminal', outcome: 'failed',
+    superseded_by: { 1: 'landing', 2: 'landing' }, error_summary: 'Legacy stdout (diagnostic only)',
+    executions: { details: { 1: { success: false, outcome: 'superseded' }, 2: { success: false, outcome: 'failed' } } } });
+  const land = snapshot({ command_id: 'landing', mission_name: 'Land', phase: 'terminal', outcome: 'completed' });
+  useCommandActivity.mockReturnValue({ commandMonitors: [], commandHistory: [land, prior], newResults: [prior] });
+  renderPanel();
+  expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('Earlier Smart Swarm failed · Land complete');
+  openActivity();
+  expect(screen.getByText('Review · 1')).toBeVisible();
+  fireEvent.click(disclosure());
+  expect(screen.getByText('Earlier failure · H2')).toBeVisible();
+  expect(screen.getByText('Land completed for all 2 aircraft.')).toBeVisible();
+  expect(screen.getByText(/Legacy stdout/)).not.toBeVisible();
+  fireEvent.click(screen.getByText('Original report'));
+  expect(screen.getByText(/Legacy stdout/)).toBeVisible();
+  expect(screen.queryByText(/delivery unconfirmed/)).not.toBeInTheDocument();
+});

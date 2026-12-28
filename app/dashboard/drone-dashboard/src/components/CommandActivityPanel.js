@@ -29,7 +29,8 @@ function targetIds(monitor) {
 }
 
 function completedSuccessor(monitor, ids, byId) {
-  if (monitor.outcome !== 'superseded' || !ids.length || monitor.trackingIssue || monitor.releaseIssue || monitor.lateEvidence) return null;
+  if (!monitor?.isTerminal || !['failed', 'superseded'].includes(monitor.outcome)
+      || !ids.length || monitor.trackingIssue || monitor.releaseIssue || monitor.lateEvidence) return null;
   const next = byId.get(monitor.supersededBy?.[ids[0]]);
   if (!next?.isTerminal || next.outcome !== 'completed' || next.trackingIssue || next.releaseIssue
       || next.targetIssueCount || next.targetIssues?.length) return null;
@@ -133,7 +134,10 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
   const completed = leading?.progress?.completed;
   const total = targetIds(leading).length;
   const measured = !stale && !leading?.isTerminal && completed > 0 && total >= completed;
-  const status = !inline && leading
+  const successor = completedSuccessor(leading, targetIds(leading), byId);
+  const status = successor && leading.outcome === 'failed'
+    ? `Earlier ${leading.commandLabel} failed · ${successor.commandLabel} complete`
+    : !inline && leading
     ? `${leading.commandLabel} · ${displayStage(leading)}${measured ? ` · ${completed}/${total}` : ''}` : '';
 
   return (
@@ -158,7 +162,7 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
         </header>
         <div className="command-activity__tabs">
           <button ref={currentButton} type="button" className="command-activity__action" aria-pressed={!history}
-            onClick={() => switchList(false)}>Current · {current.length}</button>
+            onClick={() => switchList(false)}>{active.length || !current.length ? 'Current' : 'Review'} · {current.length}</button>
           <button type="button" className="command-activity__action" aria-pressed={history}
             onClick={() => switchList(true)}>History · {archived.length}</button>
           {!history && newResults.length > 1 && <button type="button" className="command-activity__action"
@@ -170,6 +174,8 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
           {monitors.map((monitor) => {
             const ids = targetIds(monitor);
             const next = completedSuccessor(monitor, ids, byId);
+            const earlierFailure = next && monitor.outcome === 'failed';
+            const failedIds = ids.filter(id => monitor.executionDetails?.[id]?.outcome === 'failed');
             const issues = (monitor.targetIssues || []).slice(0, MAX_TARGET_ISSUES);
             const issueCount = Math.max(issues.length, Number(monitor.targetIssueCount || 0));
             const missionRoute = MISSION_ROUTES[monitor.missionType];
@@ -179,7 +185,8 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
               <h3><button type="button" className="command-activity__summary" aria-expanded={selected}
                 onClick={() => setSelectedId(selected ? null : monitor.commandId)}>
                 <span className="command-activity__name">{monitor.commandLabel}</span>
-                <span className="command-activity__stage">{next ? `Followed by ${next.commandLabel}` : displayStage(monitor)}</span>
+                <span className="command-activity__stage">{earlierFailure ? 'Earlier failure'
+                  : next ? `Followed by ${next.commandLabel}` : displayStage(monitor)}</span>
                 <FiChevronDown aria-hidden="true" />
                 <span className="command-activity__meta">{updated && <>{updated} · </>}{targetCountLabel(monitor)}
                   {!next && issueCount > 0 && ` · ${issueCount} affected`}</span>
@@ -189,8 +196,15 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
                 <p>Targets: {ids.length ? ids.join(', ') : 'Not reported'}</p>
                 <p>Command: <code>{monitor.commandId}</code></p>
                 {next ? <>
+                  {earlierFailure && failedIds.length > 0 && <p>Earlier failure · {failedIds.map(id => `H${id}`).join(', ')}</p>}
                   <p>{next.commandLabel} completed for {ids.length === 1 ? 'this aircraft' : `all ${ids.length} aircraft`}.</p>
                   <p>Next command <code>{next.commandId}</code></p>
+                  {earlierFailure && <details>
+                    <summary>Original report</summary>
+                    <p>{monitor.errorSummary || monitor.progress?.message}</p>
+                    {issues.map((issue, index) => <p key={index}>{formatCommandTargetIssue(issue, { includeStage: true })}</p>)}
+                    {issueCount > issues.length && <p>{issueCount - issues.length} additional affected aircraft.</p>}
+                  </details>}
                 </> : <>
                   {ids.filter(id => typeof monitor.supersededBy?.[id] === 'string').map(id => <p key={id}>
                     D{id} · Newer request <code>{monitor.supersededBy[id]}</code> · delivery unconfirmed by this record
