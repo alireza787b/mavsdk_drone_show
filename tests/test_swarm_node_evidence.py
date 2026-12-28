@@ -103,3 +103,18 @@ def test_return_grant_cannot_restart_and_revocation_preserves_passive_handoff():
     assert runtime.return_rejoin_until == 21
     runtime.observe_return(dict(grant, abort=True), 7)
     assert runtime.return_observed_until == 0
+
+
+def test_accepted_start_is_pending_until_report_or_deadline_and_never_owns_recovery():
+    start = command('launch', 100, ['1'])
+    start.params['_swarm_runtime'] = {}
+    start.acks = {'1': SimpleNamespace(category='accepted')}
+    start.phase = 'pending_execution'
+    def read(now=5000, revision='same', commands=None):
+        return swarm_node_evidence(commands or [start], ['1'], revision, now)['1']
+    assert read()['starting'] and read()['stale']
+    assert 'starting' not in read(now=15100)
+    assert 'starting' not in read(revision='changed')
+    assert 'starting' not in read(commands=[start, command('hold', 200, ['1'], mission=102)])
+    start.phase = 'terminal'
+    assert 'starting' not in read()

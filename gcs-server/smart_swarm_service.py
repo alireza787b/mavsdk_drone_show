@@ -44,6 +44,7 @@ def build_preview(deps):
         unavailable = []
         for member in cluster["members"]:
             state = telemetry.get(member["hw_id"], {})
+            member['pos_id'] = fleet.get(member['hw_id'], {}).get('pos_id')
             member['callsign'] = fleet.get(member['hw_id'], {}).get('callsign')
             timestamp = state.get("telemetry_timestamp_ms") or state.get("update_time") or 0
             try:
@@ -79,6 +80,10 @@ def build_preview(deps):
             member['position_long'] = state.get('position_long')
             member['position_alt'] = state.get('position_alt')
             member['global_position_valid'] = state.get('global_position_valid')
+            launch = state.get('launch_reference') or {}
+            if (isinstance(launch, dict) and launch.get('source') == 'GLOBAL_POSITION_INT'
+                    and launch.get('flight_id') and launch.get('boot_epoch') and available and member['armed']):
+                member['launch_position'] = {key: launch.get(key) for key in ('latitude', 'longitude')}
             if not available:
                 unavailable.append(member["hw_id"])
         cluster["unavailable_hw_ids"] = unavailable

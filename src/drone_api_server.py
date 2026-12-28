@@ -2953,6 +2953,19 @@ class DroneAPIServer:
                             error_code=CommandErrorCode.INVALID_FORMAT.value, timestamp=timestamp)
                         return self._finalize_command_idempotency(idempotency_record, response,
                             phase="rejected", outcome="rejected")
+                # Hold can overtake a delayed Jog POST. Compare at installation,
+                # even if the intervening recovery process has already retired.
+                if (command.expected_move_owner is not None and command.expected_move_owner
+                        != (getattr(self.drone_config, "last_control_command_id", None) or "")):
+                    response = CommandAckResponse(
+                        status="rejected", command_id=command_id, hw_id=hw_id, pos_id=pos_id,
+                        current_state=current_state, mission_type=mission_type, trigger_time=trigger_time,
+                        message="Aircraft control changed. Review the aircraft before moving again.",
+                        error_code=CommandErrorCode.INVALID_STATE.value, timestamp=timestamp,
+                    )
+                    return self._finalize_command_idempotency(
+                        idempotency_record, response, phase="rejected", outcome="rejected",
+                    )
                 expected_control = command_data.get("expected_control_command_id")
                 if expected_control is not None and not self._conditional_takeoff_hold_ready(expected_control):
                     response = CommandAckResponse(status="rejected", command_id=command_id,
@@ -4978,6 +4991,22 @@ class DroneAPIServer:
         # Emergency commands always allowed
         if mission_type == Mission.KILL_TERMINATE.value:
             return {'valid': True, 'message': 'Emergency command always allowed'}
+
+        if mission_type == Mission.PRECISION_MOVE.value:
+            # Check under the same transaction lock as install and process retirement.
+            # Launch detaches the command ID, so a vacant ID alone is insufficient.
+            setup = getattr(self.drone_config, "drone_setup", None)
+            conflicts = getattr(setup, "has_precision_move_conflict", None)
+            move_pending_or_running = (
+                current_state in {State.MISSION_READY.value, State.MISSION_EXECUTING.value}
+                and self.drone_config.mission == Mission.PRECISION_MOVE.value
+            )
+            if move_pending_or_running or (callable(conflicts) and conflicts() is True):
+                return {
+                    'valid': False,
+                    'message': 'Another movement is active. Wait for it to finish or use Hold.',
+                    'error_code': CommandErrorCode.ALREADY_EXECUTING.value,
+                }
 
         if current_state in {State.MISSION_READY.value, State.MISSION_EXECUTING.value}:
             allowed_during_active_mission = self._allowed_override_missions()

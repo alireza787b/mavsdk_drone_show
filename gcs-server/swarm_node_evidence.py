@@ -53,10 +53,14 @@ def swarm_node_evidence(commands, hw_ids, revision, now_ms):
         stale = (not report or report.get('revision') != revision or effective != revision
                  or not 0 <= now_ms - report.get('received_at_ms', 0) <= 15000)
         retry = False
+        starting = False
         if command and command.mission_type == 2 and effective == revision:
             from src.control_release_protocol import ControlReleaseResult
             execution = getattr(command, "executions", {}).get(hw) or getattr(command, "late_executions", {}).get(hw)
             ack = getattr(command, "acks", {}).get(hw)
+            starting = (not report and not execution and getattr(ack, "category", None) == "accepted"
+                        and getattr(command, "phase", None) != "terminal"
+                        and 0 <= now_ms - command.created_at < 15000)
             retry = not report and getattr(ack, "category", None) == "rejected"
             if execution and getattr(execution, "control_release", None) and not execution.success:
                 try:
@@ -65,8 +69,12 @@ def swarm_node_evidence(commands, hw_ids, revision, now_ms):
                              and (report or {}).get("phase") != "takeover")
                 except ValueError:
                     retry = False
-        result[hw] = {**({"retry_available": True} if retry else {}),'command_id': command.command_id if command else None,
+        result[hw] = {'command_id': command.command_id if command else None,
                       'has_session': hw in known, 'report': report, 'stale': stale,
                       'review_required': bool(report and report.get('phase') == 'review_required'
                                               and report.get('revision') == revision and effective == revision)}
+        if starting:
+            result[hw]['starting'] = True
+        if retry:
+            result[hw]['retry_available'] = True
     return result

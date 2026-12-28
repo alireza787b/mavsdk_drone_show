@@ -1476,6 +1476,14 @@ class DroneSetup:
         except (TypeError, ValueError):
             return False
 
+    def has_precision_move_conflict(self) -> bool:
+        """A leader can share its role publisher, but cannot launch over a controller."""
+        return any(
+            record.mission_type == Mission.PRECISION_MOVE.value
+            or (not record.role_session and self._active_leader_role_session())
+            for record in self.running_processes.values()
+        )
+
     def _can_overlap_leader_role_session(self) -> bool:
         """Allow a vehicle-control action to coexist only with a leader session."""
         if not self._active_leader_role_session():
