@@ -11,6 +11,7 @@ export default function FlightLogsWorkspace({ droneId, sourceLabel, userRole, tr
   const [files, setFiles] = useState([]), [policy, setPolicy] = useState(null), [capability, setCapability] = useState(null);
   const [status, setStatus] = useState('idle'), [error, setError] = useState('');
   const [inventoryObserved, setInventoryObserved] = useState(false);
+  const [unconfirmedEraseId, setUnconfirmedEraseId] = useState(null);
   const [erase, setErase] = useState(null), [eraseText, setEraseText] = useState(''), [eraseBusy, setEraseBusy] = useState(false), [eraseNotice, setEraseNotice] = useState('');
   const fileInput = useRef(null), generation = useRef(0), eraseLock = useRef(false), mounted = useRef(true);
   const canTransfer = ['operator', 'admin'].includes(userRole);
@@ -24,6 +25,7 @@ export default function FlightLogsWorkspace({ droneId, sourceLabel, userRole, tr
     if (!mounted.current || token !== generation.current) return;
     if (catalog.status === 'fulfilled') {
       setFiles(catalog.value.files || []); setInventoryObserved(true); setStatus('loaded');
+      setUnconfirmedEraseId(current => current === droneId ? null : current);
       setCapability(catalog.value.ulog_capability || (settings.status === 'fulfilled' ? settings.value.ulog_capability : null));
     } else { setStatus('stale'); setError(logError(catalog.reason)); }
     if (settings.status === 'fulfilled') setPolicy(settings.value.policy || null);
@@ -50,7 +52,13 @@ export default function FlightLogsWorkspace({ droneId, sourceLabel, userRole, tr
       if (!mounted.current) return;
       setEraseNotice(`Erase request accepted for ${erase.label}. Empty inventory has not been verified.`);
       setErase(null); await refresh();
-    } catch (failure) { if (mounted.current) setError(`Erase outcome not confirmed: ${logError(failure)} Refresh inventory before any further maintenance.`); }
+    } catch (failure) {
+      if (mounted.current) {
+        setUnconfirmedEraseId(erase.droneId);
+        setErase(null);
+        setEraseNotice(`Erase outcome not confirmed for ${erase.label}: ${logError(failure)}. Refresh that aircraft’s inventory before any further maintenance.`);
+      }
+    }
     finally { eraseLock.current = false; if (mounted.current) setEraseBusy(false); }
   };
   return <section className="logs-flight" aria-label="Flight logs">
@@ -61,7 +69,8 @@ export default function FlightLogsWorkspace({ droneId, sourceLabel, userRole, tr
           aria-controls="ulog-transfer-panel" aria-expanded={Boolean(transfers.open)}
           onClick={transfers.open ? () => transfers.setOpen(false) : transfers.openTransfers}>Log transfers</ActionIconButton>,
         <ActionIconButton key="refresh" icon={<FiRefreshCw />} label="Refresh logs" title="Refresh logs"
-          disabled={droneId == null || status === 'loading'} onClick={refresh} />,
+          disabled={droneId == null} phase={status === 'loading' ? 'checking' : status === 'stale' ? 'error' : 'idle'}
+          checkingLabel="Reading inventory…" retryLabel="Retry inventory" onClick={refresh} onRetry={refresh} />,
       ]}
         secondary={<ActionIconButton icon={<FiFolder />} label="Open file" disabled={summaryBusy}
           onClick={() => fileInput.current?.click()}>Open file</ActionIconButton>} />
@@ -99,9 +108,9 @@ export default function FlightLogsWorkspace({ droneId, sourceLabel, userRole, tr
       })}
       {!files.length && status !== 'loading' && status !== 'stale' && droneId != null && <p className="logs-empty">No logs reported.</p>}
     </div>
-    {userRole === 'admin' && <details className="logs-details"><summary>Maintenance</summary><button type="button" className="operator-button operator-button--danger" disabled={!files.length || status !== 'loaded' || !policy?.erase_all_supported || transfers.pending || transfers.busy || eraseBusy}
+    {userRole === 'admin' && <details className="logs-details"><summary>Maintenance</summary><button type="button" className="operator-button operator-button--danger" disabled={!files.length || status !== 'loaded' || !policy?.erase_all_supported || transfers.pending || transfers.busy || eraseBusy || unconfirmedEraseId === droneId}
       onClick={() => { setErase({ droneId, label: sourceLabel, count: files.length }); setEraseText(''); }}>Erase onboard logs</button></details>}
-    {erase && <ConfirmDialog appearance="console" open tone="danger" title="Erase onboard logs?" cancelLabel="Cancel" confirmLabel="Erase onboard logs" busy={eraseBusy} onCancel={() => setErase(null)} onConfirm={eraseAll}
+    {erase && <ConfirmDialog appearance="console" open tone="danger" title="Erase onboard logs?" cancelLabel="Cancel" confirmLabel="Erase onboard logs" busy={eraseBusy} busyLabel="Requesting erase…" onCancel={() => setErase(null)} onConfirm={eraseAll}
       confirmDisabled={eraseText !== `ERASE H${erase.droneId}` || userRole !== 'admin' || transfers.pending || transfers.busy}
       message={<div><p>{erase.label} · all onboard recorder files ({erase.count} in the reviewed inventory).</p><p>This removes onboard originals, not browser rows or staged copies. It cannot be undone here.</p>
         <label>Type ERASE H{erase.droneId}<input aria-label="Confirm aircraft erase" value={eraseText} onChange={event => setEraseText(event.target.value)} /></label></div>} />}

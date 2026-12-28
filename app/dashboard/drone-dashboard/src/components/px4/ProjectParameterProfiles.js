@@ -62,7 +62,7 @@ export default function ProjectParameterProfiles({ onExport, renderTemplates, on
       <div className="px4-text-actions">
         {workspace?.project_id && <button type="button" className="operator-button operator-button--primary"
           onClick={() => { epoch.current += 1; setBusy(''); setEditor({}); setNotice(''); }}>New profile</button>}
-        <ActionIconButton icon={<FaSyncAlt />} label="Refresh library" title="Refresh library" disabled={busy === 'library'} onClick={refresh} />
+        <ActionIconButton icon={<FaSyncAlt />} label="Refresh library" title="Refresh library" phase={busy === 'library' ? 'checking' : 'idle'} checkingLabel="Reading library…" onClick={refresh} />
       </div>
     </header>
     {busy === 'library' && <p role="status">Loading project profiles…</p>}

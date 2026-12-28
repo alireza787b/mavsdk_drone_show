@@ -58,6 +58,7 @@ export default function SettingsReview({ plan, busy, onConfirm, onClose }) {
       title={plan.projectId ? 'Review project preset' : (plan.nodeKey ? `Review settings for ${plan.aircraftLabel}` : 'Review ground station settings')}
       confirmLabel={plan.projectId ? 'Save preset' : 'Save selected changes'}
       busy={busy}
+      busyLabel="Saving settings…"
       confirmDisabled={!selected.length && !plan.referenceChanged && !plan.retireKeys?.length}
       onCancel={onClose}
       onConfirm={() => onConfirm(updates)}

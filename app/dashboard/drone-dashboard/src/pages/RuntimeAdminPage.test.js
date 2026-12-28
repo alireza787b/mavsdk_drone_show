@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const mockSaveGcsConfigResponse = jest.fn();
@@ -186,6 +186,35 @@ describe('RuntimeAdminPage', () => {
     );
     expect(screen.queryByRole('link', { name: /open mavlink-anywhere repo/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /open local dashboard/i })).not.toBeInTheDocument();
+  });
+
+  test('an interrupted token creation requires an account read before a new write', async () => {
+    const { createAuthTokenResponse, listAuthTokensResponse } = require('../services/gcsApiService');
+    mockAuthContext = {
+      dashboardAuthEnabled: true,
+      apiAuthEnabled: true,
+      role: 'admin',
+      user: { username: 'admin' },
+      logout: jest.fn(),
+    };
+    let failCreate;
+    createAuthTokenResponse.mockReturnValueOnce(new Promise((_, reject) => { failCreate = reject; }));
+    render(<MemoryRouter future={routerFuture}><RuntimeAdminPage runtimeOverride={baseRuntimeStatus} gitInfoOverride={baseGitInfo} /></MemoryRouter>);
+
+    const launch = screen.getByRole('button', { name: 'Create' });
+    fireEvent.click(launch);
+    const dialog = screen.getByRole('dialog', { name: 'Create API token' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Purpose' }), { target: { value: 'diagnostic fixture' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create token' }));
+    expect(within(dialog).getByRole('button', { name: 'Creating token…' })).toBeDisabled();
+    failCreate(new Error('Connection interrupted'));
+
+    expect(await screen.findByText(/Token creation unconfirmed/)).toBeInTheDocument();
+    expect(launch).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh accounts' }));
+    await waitFor(() => expect(launch).toBeEnabled());
+    expect(createAuthTokenResponse).toHaveBeenCalledTimes(1);
+    expect(listAuthTokensResponse).toHaveBeenCalledTimes(2);
   });
 
   test('hides revoked API token audit records by default', async () => {

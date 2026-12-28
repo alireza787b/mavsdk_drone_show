@@ -1,3 +1,4 @@
+import { ActionButton } from '../components/ui/ActionButton';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FaChevronDown,
@@ -1330,11 +1331,12 @@ function SitlControlPage() {
         </StatusBadge>
       )}
       actions={(
-        <button type="button" className="sitl-action-button sitl-refresh" onClick={handleRefresh}
+        <ActionButton className="sitl-action-button sitl-refresh" onClick={handleRefresh}
+          phase={refreshing ? 'checking' : 'idle'} checkingLabel="Refreshing…"
           disabled={loading || refreshing} aria-label="Refresh SITL inventory">
           <FaRedoAlt aria-hidden="true" />
-          <span className="sitl-refresh__label">{refreshing ? 'Refreshing…' : 'Refresh'}</span>
-        </button>
+          <span className="sitl-refresh__label">Refresh</span>
+        </ActionButton>
       )}
     >
       {loading ? (
@@ -2140,6 +2142,7 @@ function SitlControlPage() {
         onCancel={closeConfirmDialog}
         onConfirm={handleConfirmDialog}
         busy={confirmBusy}
+        busyLabel="Submitting…"
       />
     </PageShell>
   );
