@@ -38,7 +38,7 @@ import shutil
 import hashlib
 import threading
 from collections import OrderedDict
-from contextlib import asynccontextmanager, AsyncExitStack, nullcontext
+from contextlib import asynccontextmanager, AsyncExitStack, nullcontext, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Set, Tuple, Literal
@@ -4038,12 +4038,11 @@ class DroneAPIServer:
                         await self._drone_state_publisher.send(updates, websocket, timeout=3.0, transform=compact)
                     else:
                         await self._drone_state_publisher.send(updates, websocket, timeout=3.0)
-            except SubscriberLimitExceeded:
-                await websocket.close(code=1013)
+            except (SubscriberLimitExceeded, asyncio.TimeoutError):
+                with suppress(WebSocketDisconnect):
+                    await websocket.close(code=1013)
             except WebSocketDisconnect:
                 logger.info(f"WebSocket client disconnected from {websocket.client.host}")
-            except asyncio.TimeoutError:
-                await websocket.close(code=1013)
             except Exception as e:
                 logger.error(f"WebSocket error: {e}")
             finally:
@@ -4059,12 +4058,11 @@ class DroneAPIServer:
                 async with self._swarm_state_publisher.subscribe() as updates:
                     await websocket.accept()
                     await self._swarm_state_publisher.send(updates, websocket, timeout=0.75)
-            except SubscriberLimitExceeded:
-                await websocket.close(code=1013)
+            except (SubscriberLimitExceeded, asyncio.TimeoutError):
+                with suppress(WebSocketDisconnect):
+                    await websocket.close(code=1013)
             except WebSocketDisconnect:
                 logger.info("Smart Swarm WebSocket client disconnected")
-            except asyncio.TimeoutError:
-                await websocket.close(code=1013)
             except Exception as exc:
                 logger.error(f"Smart Swarm WebSocket error: {exc}")
 
