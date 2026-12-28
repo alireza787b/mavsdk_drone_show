@@ -1003,7 +1003,7 @@ function EnrollmentQueue({ scope, runtimeMode, canManageConnections, allowCreden
               className="fleet-enrollment-empty-state--danger"
             />
           ) : filteredCandidates.length === 0 ? (
-            <EmptyState icon={<EnrollmentAircraftMark />} title={requestedAircraft ? "Waiting for " + formatDroneLabel(requestedAircraft) : (searchQuery || stateFilter !== 'active') ? "No matching aircraft" : "No aircraft awaiting review"} detail={requestedAircraft || searchQuery || stateFilter !== 'active' ? undefined : "A powered, connected aircraft appears here."} />
+            <EmptyState icon={<EnrollmentAircraftMark />} title={requestedAircraft ? "Waiting for " + formatDroneLabel(requestedAircraft) : (searchQuery || stateFilter !== 'active') ? "No matching aircraft" : "No aircraft awaiting review"} detail={requestedAircraft || searchQuery || stateFilter !== 'active' ? undefined : "Only new aircraft appear here. See Fleet Ops for enrolled aircraft."} />
           ) : (
             <AircraftMenuProvider rowMenus members={filteredCandidates} keyFor={enrollmentIdentity} scope={runtimeFilter}
               onOpen={candidate => inspect(candidate, false)}>

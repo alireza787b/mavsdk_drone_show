@@ -1357,7 +1357,7 @@ function SitlControlPage() {
           </div>}
           {simModeEnabled && !inventoryError && !dockerReady && (
             <OperatorNotice tone="warning" title="Docker unavailable">
-              Install or start Docker on the GCS, then refresh.
+              Check Docker on the GCS, then refresh. Fleet Ops shows connected aircraft.
               {' '}<DocsLink route="/sitl-control" label="Setup guide" />
             </OperatorNotice>
           )}
@@ -1622,7 +1622,7 @@ function SitlControlPage() {
               <section className="sitl-section">
                 <SectionHeader
                   title="Simulators"
-                  detail={<div className="sitl-instruments" aria-label="Simulator status">
+                  detail={dockerReady && <div className="sitl-instruments" aria-label="Simulator status">
                     <span><FaPlay aria-hidden="true" /> {runningCount} running</span>
                     {simModeEnabled && <span><FaSignal aria-hidden="true" /> {liveCount} live</span>}
                   </div>}
@@ -1669,7 +1669,7 @@ function SitlControlPage() {
 
                 {instances.length === 0 ? (
                   <SitlEmptyState
-                    title={cleanupOnlyMode ? 'No local SITL leftovers detected' : 'No simulators running'}
+                    title={!dockerReady ? 'Local inventory unavailable' : cleanupOnlyMode ? 'No local SITL leftovers detected' : 'No local simulators running'}
                   />
                 ) : (
                   <div className="sitl-compact-list sitl-compact-list--instances">

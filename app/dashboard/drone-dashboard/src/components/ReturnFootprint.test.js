@@ -20,6 +20,8 @@ test('a 60 degree turn changes the projected landing mark for a body offset and 
   expect(relay.position.x).toBeCloseTo(3.196);
   expect(relay.difference).toBeNull();
   render(<ReturnFootprint plan={plan} members={members} now={10500} />);
+  expect(screen.getByText('At launch mark')).toBeVisible();
+  expect(screen.getByText(/Projected landing/)).toBeVisible();
   expect(screen.getByText('6.0 m from launch')).toBeVisible();
   expect(screen.getByText(/20 s then land in place/)).toBeVisible();
 });

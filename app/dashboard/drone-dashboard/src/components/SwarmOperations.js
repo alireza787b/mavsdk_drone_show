@@ -718,7 +718,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
           <LiveFormation key={flightContextKey} scope={flightContextKey} members={members} observedAt={linkNow} sampleAt={preview?.observed_at_ms}
             statuses={flightRows} targets={commandScope.ids} inspected={inspectedId} onInspect={setInspectedId}
             branch={branch} spacing={spacing} onToggleSpacing={() => setSpacingVisible(shown => !shown)} />
-          <SwarmFlightRows key={flightContextKey + '-rows'} members={members} statuses={flightRows} links={links}
+          <SwarmFlightRows simulated={preview?.runtime_mode === 'SITL'} key={flightContextKey + '-rows'} members={members} statuses={flightRows} links={links}
             revision={preview?.revision} nodes={preview?.runtime_nodes}
             branch={branch} inspected={inspectedId} onInspect={setInspectedId} />
         </div>

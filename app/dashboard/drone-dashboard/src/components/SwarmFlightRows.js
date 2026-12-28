@@ -46,7 +46,7 @@ function FlightRow({ msl, label, parentName, expanded, toggle, revision, pending
   </li>;
 }
 
-export default function SwarmFlightRows({ revision, nodes, members, statuses, links, inspected, branch, onInspect }) {
+export default function SwarmFlightRows({ simulated, revision, nodes, members, statuses, links, inspected, branch, onInspect }) {
   const [msl, setMsl] = useState(false);
   const [collapsed, setCollapsed] = useState([]);
   const labels = new Map(members.map(m => [String(m.hw_id), memberLabel(m, members)]));
@@ -60,7 +60,7 @@ export default function SwarmFlightRows({ revision, nodes, members, statuses, li
   const parents = new Set(members.map(m => String(m.follow)));
   return <div className="swarm-roster">
     <div className="swarm-roster__head">
-      <span>Aircraft</span><span>Status</span><AltitudeToggle msl={msl} onChange={setMsl} /><span>Battery</span><span className="swarm-roster__settings">Settings</span>
+      <span>Aircraft</span><span>Status</span><AltitudeToggle msl={msl} onChange={setMsl} /><span title={simulated ? 'Simulated battery reported by PX4. It can reset after landing.' : undefined}>{simulated ? 'Sim batt.' : 'Battery'}</span><span className="swarm-roster__settings">Settings</span>
     </div>
     <ul className="swarm-flight-rows" aria-label="Cluster aircraft">
     {rows.map(({ member, depth }) => <FlightRow msl={msl} depth={depth} label={labels.get(String(member.hw_id))}

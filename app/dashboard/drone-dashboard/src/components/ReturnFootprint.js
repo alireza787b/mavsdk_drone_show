@@ -48,7 +48,7 @@ export default function ReturnFootprint({ plan, members, now }) {
   const marks = rows.some(row => row.mark);
   return <figure className="return-footprint">
     <figcaption><strong>{leader?.name} home → Land in place</strong>
-      <small>Estimated · North up{marks && ' · ○ Launch'}</small>
+      <small>Projected landing · North up{marks && ' · ○ Launch'}</small>
     </figcaption>
     <div>
       <svg viewBox="-88 -88 176 176" role="img" aria-label="Estimated landing positions">
@@ -65,7 +65,8 @@ export default function ReturnFootprint({ plan, members, now }) {
       </svg>
       <ol>{rows.map(row => <li key={row.id}>{row.name}
         <small>{!row.position ? 'Estimate unavailable' : row.difference != null
-          ? `${row.difference.toFixed(1)} m from launch` : row === leader ? 'Home' :
+          ? row.difference < 0.05 ? 'At launch mark' : `${row.difference.toFixed(1)} m from launch`
+          : row === leader ? 'Home' :
             `${(-row.position.y).toFixed(1)} N · ${row.position.x.toFixed(1)} E (m)`}</small></li>)}</ol>
     </div>
     <small>If followers lag, wait up to 20 s then land in place.</small>
