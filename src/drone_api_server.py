@@ -1038,6 +1038,7 @@ class DroneAPIServer:
         self.params = params
         self._native_admission = native_admission if native_admission is not None else NativeWorkAdmission()
         self.native_helper_spawn_attempted = False
+        self._unreaped_probe_helpers = set()
         self._server = None
         self._server_thread = None
         self._server_failure = None
@@ -1207,7 +1208,9 @@ class DroneAPIServer:
         """Called only by the owning scheduler under its transaction and process locks."""
         admission = self._native_admission
         with admission.lock:
-            if (admission.fenced or stop_event.is_set() or admission.active or self.native_helper_spawn_attempted
+            # A completed probe can release formation adoption, never the exec guard.
+            helper_blocked = self._unreaped_probe_helpers if formation_only else self.native_helper_spawn_attempted
+            if (admission.fenced or stop_event.is_set() or admission.active or helper_blocked
                     or not admission.matches_candidate_locked(self.drone_config, candidate)):
                 return False
             from src.project_data.companion_software_sync import SoftwareCandidate, automatic_policy, grounded_for_update
@@ -1639,12 +1642,22 @@ class DroneAPIServer:
             return None, False
 
         mavsdk_server_path = self._find_mavsdk_server_binary()
-        self.native_helper_spawn_attempted = True
+        # Reserve custody before Popen. An uncertain spawn without a process
+        # handle must remain blocked even if a different helper later exits.
+        starting = object()
+        with self._native_admission.lock:
+            if self._native_admission.fenced:
+                raise RuntimeError("Configuration handover in progress")
+            self.native_helper_spawn_attempted = True
+            self._unreaped_probe_helpers.add(starting)
         process = subprocess.Popen(
             [mavsdk_server_path, "-p", str(grpc_port), udp_listen_url(udp_port)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        with self._native_admission.lock:
+            self._unreaped_probe_helpers.add(process)
+            self._unreaped_probe_helpers.remove(starting)
 
         try:
             deadline = time.monotonic() + safe_float(
@@ -1665,7 +1678,13 @@ class DroneAPIServer:
 
     async def _close_live_probe_server(self, process):
         """Drain the blocking child wait without abandoning it on cancellation."""
-        closing = asyncio.create_task(asyncio.to_thread(self._stop_live_probe_server, process))
+        def close_owned_helper():
+            self._stop_live_probe_server(process)
+            with self._native_admission.lock:
+                if process in self._unreaped_probe_helpers and process.returncode is not None:
+                    self._unreaped_probe_helpers.remove(process)
+
+        closing = asyncio.create_task(asyncio.to_thread(close_owned_helper))
         try:
             await asyncio.shield(closing)
         except asyncio.CancelledError:

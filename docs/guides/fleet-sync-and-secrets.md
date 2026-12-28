@@ -185,10 +185,12 @@ supported project data to another station. [Project workflow](project-setup.md)
 
 For a formation-only change, an updated managed companion can keep its
 telemetry and API connections open. It waits for fresh disarmed and landed
-reports and an idle scheduler, including after a previous flight. The companion
-checks the saved assignments served by its API, the local telemetry assignment,
-fleet and origin before confirming the new revision. A failed check leaves the
-previous formation in use. Check **Data & settings** for each aircraft.
+reports and an idle scheduler, including after a previous flight. Temporary
+MAVSDK helpers must finish and the companion must verify their exit. A completed
+probe still blocks an automatic service restart. The companion checks the saved
+assignments served by its API, the local telemetry assignment, fleet and origin
+before confirming the new revision. A failed check leaves the previous formation
+in use. Check **Data & settings** for each aircraft.
 
 An active controller keeps its current inputs. This update cannot transfer
 flight control. Changes to the fleet, origin, mission assets, endpoint policies
