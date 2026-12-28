@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import useDialogScrollLock from '../../hooks/useDialogScrollLock';
 import React, { useEffect, useId } from 'react';
 import ReactDOM from 'react-dom';
@@ -448,9 +449,9 @@ export function MissionJobProgressDialog({
             </button>
           ) : null}
           {onRetry && failed ? (
-            <button type="button" className="operator-button operator-button--primary" onClick={onRetry}>
+            <ActionButton pendingLabel="Checking…" type="button" className="operator-button operator-button--primary" onClick={onRetry}>
               Retry
-            </button>
+            </ActionButton>
           ) : null}
           {terminal ? (
             <button type="button" className="operator-button operator-button--primary" onClick={onClose}>
@@ -524,17 +525,17 @@ export function MissionReviewLaunchDialog({
       onClose={onCancel}
       footer={(
         <>
-          <button type="button" className="operator-button operator-button--ghost" onClick={onCancel} disabled={busy}>
+          <ActionButton pendingLabel="Cancelling…" type="button" className="operator-button operator-button--ghost" onClick={onCancel} disabled={busy}>
             Cancel
-          </button>
-          <button
+          </ActionButton>
+          <ActionButton phase={busy ? 'pending' : 'idle'} pendingLabel="Working..."
             type="button"
             className="operator-button operator-button--primary"
             onClick={onConfirm}
             disabled={!canConfirm}
           >
-            {busy ? 'Working...' : confirmLabel}
-          </button>
+            {confirmLabel}
+          </ActionButton>
         </>
       )}
     >

@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 // src/components/trajectory/SearchBar.js
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -316,7 +317,7 @@ const SearchBar = ({ onLocationSelect }) => {
           </button>
         )}
         
-        <button 
+        <ActionButton iconOnly phase={isLoading ? 'checking' : 'idle'} checkingLabel="Searching…"
           type="button"
           onClick={handleSearch}
           className="search-button"
@@ -329,7 +330,7 @@ const SearchBar = ({ onLocationSelect }) => {
           ) : (
             <MdArrowForward aria-hidden="true" />
           )}
-        </button>
+        </ActionButton>
       </div>
 
       {/* Error display */}

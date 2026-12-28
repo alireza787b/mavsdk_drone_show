@@ -98,8 +98,8 @@ function RejoinCountdown({ name, job, stale, onLand, busy, holdButton }) {
     <span role="timer">{stale || !Number.isFinite(left) ? 'Checking…' : left ? `${left}s` : 'Checking landing…'}</span>
     <progress max={20} value={stale ? undefined : left} aria-label="Rejoin time remaining" />
     {holdButton}
-    <button type="button" className="operator-button operator-button--primary" disabled={Boolean(busy)}
-      onClick={onLand}><FaArrowDown aria-hidden="true" /> Land now · {job.target_drone_ids.map(name).join(', ')}</button>
+    <ActionButton phase={busy === 'landing' ? 'pending' : 'idle'} pendingLabel="Requesting Land…" type="button" className="operator-button operator-button--primary" disabled={Boolean(busy)}
+      onClick={onLand}><FaArrowDown aria-hidden="true" /> Land now · {job.target_drone_ids.map(name).join(', ')}</ActionButton>
   </section>;
 }
 
@@ -157,8 +157,8 @@ function ReturnProgress({ name, job, stale, onCancel, busy, inScope }) {
           })}
         </ul>
         {active && <div className="swarm-return-progress__cancel">
-          <button type="button" className="operator-button operator-button--ghost" disabled={Boolean(busy)}
-            onClick={onCancel}>{busy === 'cancelling' ? 'Cancelling…' : 'Cancel remaining'}</button>
+          <ActionButton phase={busy === 'cancelling' ? 'pending' : 'idle'} pendingLabel="Cancelling…" type="button" className="operator-button operator-button--ghost" disabled={Boolean(busy)}
+            onClick={onCancel}>Cancel remaining</ActionButton>
           <small>Issued commands continue.</small>
         </div>}
       </details>

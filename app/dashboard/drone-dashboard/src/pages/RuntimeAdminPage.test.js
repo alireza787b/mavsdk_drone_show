@@ -167,10 +167,10 @@ describe('RuntimeAdminPage', () => {
     expect(screen.getByRole('heading', { name: 'Mode', exact: true })).toBeVisible();
     expect(screen.getByRole('link', { name: /open fleet ops/i })).toHaveAttribute('href', '/fleet-ops');
     expect(screen.getByRole('button', { name: 'Set runtime mode to REAL' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Software details').parentElement).not.toHaveAttribute('open');
-    expect(screen.getByText('Host details').parentElement).not.toHaveAttribute('open');
-    expect(screen.getByText('/opt/demo-gcs')).toBeInTheDocument();
-    expect(screen.getByText('Host Capabilities')).toBeInTheDocument();
+    expect(screen.getByText('Software details')).toBeVisible();
+    expect(screen.getByText('Host details')).toBeVisible();
+    expect(screen.getByText('/opt/demo-gcs')).not.toBeVisible();
+    expect(screen.getByText('Host Capabilities')).not.toBeVisible();
     expect(screen.queryByText('GCS read-only/demo')).not.toBeInTheDocument();
     expect(screen.getByText('Token file configured')).toBeInTheDocument();
     expect(screen.getByText('smart-wifi-manager')).toBeInTheDocument();
@@ -483,21 +483,21 @@ describe('RuntimeAdminPage', () => {
           <RuntimeAdminPage runtimeOverride={baseRuntimeStatus} gitInfoOverride={baseGitInfo} />
         </MemoryRouter>
       );
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /run controlled gcs update/i })); });
+      fireEvent.click(screen.getByRole('button', { name: /run controlled gcs update/i }));
+      await act(async () => { jest.advanceTimersByTime(0); });
       for (let i = 0; i < waiting.length; i += 1) {
         await act(async () => { jest.advanceTimersByTime(i === 0 ? 4500 : 2500); });
         expect(screen.getByText('Waiting for the reviewed revision')).toBeVisible();
       }
       await act(async () => { jest.advanceTimersByTime(2500); });
-      if (phase === 'verified') {
-        expect(screen.getByText('GCS updated to bbbbbbbb.')).toBeVisible();
-      } else {
-        expect(screen.getByText('Update unconfirmed')).toBeVisible();
+      const expected = phase === 'verified' ? 'GCS updated to bbbbbbbb.' : 'Update unconfirmed';
+      expect(screen.getByText(expected)).toBeVisible();
+      if (phase === 'unconfirmed') {
         fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
         await act(async () => { jest.advanceTimersByTime(0); });
-        expect(screen.getByText('Update unconfirmed')).toBeVisible();
-        expect(screen.queryByText(/GCS updated to/)).toBeNull();
       }
+      expect(screen.getByText(expected)).toBeVisible();
+      expect(Boolean(screen.queryByText(/GCS updated to/))).toBe(phase === 'verified');
       expect(mockApplyRuntimeUpdateResponse).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('progressbar', { name: 'Station reconnecting' })).toBeNull();
     } finally {
@@ -523,14 +523,16 @@ describe('RuntimeAdminPage', () => {
       render(<MemoryRouter future={routerFuture}>
         <RuntimeAdminPage runtimeOverride={baseRuntimeStatus} gitInfoOverride={baseGitInfo} />
       </MemoryRouter>);
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /run controlled gcs update/i })); });
+      fireEvent.click(screen.getByRole('button', { name: /run controlled gcs update/i }));
+      await act(async () => { jest.advanceTimersByTime(0); });
       await act(async () => { jest.advanceTimersByTime(4500); });
       expect(screen.getByText('Verifying dashboard')).toBeVisible();
       expect(screen.queryByText(/GCS updated to/)).toBeNull();
       data.running_dashboard = { state: 'unconfirmed', commit: target, launch_id: 'new-worker' };
       await act(async () => { jest.advanceTimersByTime(2500); });
       expect(screen.getByText('Dashboard unconfirmed')).toBeVisible();
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check again' })); });
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      await act(async () => { jest.advanceTimersByTime(0); });
       expect(mockPostGcsResource).toHaveBeenCalledWith('/api/v1/system/dashboard-verification', {});
       data.running_dashboard = { state: 'verified', commit: target, launch_id: 'new-worker' };
       await act(async () => { jest.advanceTimersByTime(4500); });

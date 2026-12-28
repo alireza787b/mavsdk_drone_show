@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useState } from 'react';
 import { fetchGcsResource, putGcsResource } from '../../services/gcsApiService';
 import { OperatorNotice } from '../ui';
@@ -46,11 +47,11 @@ export default function TrajectoryFormationPanel({ formation, fleet = [], onSave
             value={row[axis] ?? 0} disabled={readOnly || busy} onChange={(e) => change(id, axis, e.target.value === '' ? null : Number(e.target.value))} /></td>)}
         </tr>; })}</tbody></table></div>
     <div className="trajectory-formation__actions">
-      <button type="button" className="operator-button operator-button--primary" disabled={readOnly || busy || !formation || (!draft && formation.saved)
-        || Boolean(draft && draft.revision !== formation.revision)} onClick={save}>{busy ? 'Saving…' : 'Save mission layout'}</button>
-      <button type="button" className="operator-button operator-button--ghost" disabled={readOnly || busy || !formation}
+      <ActionButton pendingLabel="Saving…" type="button" className="operator-button operator-button--primary" disabled={readOnly || busy || !formation || (!draft && formation.saved)
+        || Boolean(draft && draft.revision !== formation.revision)} onClick={save}>Save mission layout</ActionButton>
+      <ActionButton pendingLabel="Reading…" type="button" className="operator-button operator-button--ghost" disabled={readOnly || busy || !formation}
         data-help="Copy the current Smart Swarm leaders, followers, frames and offsets into this mission draft. The live formation is unchanged."
-        onClick={loadLive}>Copy Smart Swarm</button>
+        onClick={loadLive}>Copy Smart Swarm</ActionButton>
       <button type="button" className="operator-button operator-button--ghost" disabled={!draft || busy} onClick={() => { setDraft(null); setError(''); }}>Reset draft</button>
     </div>
   </details>;

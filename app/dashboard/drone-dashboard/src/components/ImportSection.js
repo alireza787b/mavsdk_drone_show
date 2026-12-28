@@ -1,3 +1,4 @@
+import { ActionButton } from './ui/ActionButton';
 import React, { useRef, useState } from 'react';
 import { MdFileUpload, MdFolderOpen } from 'react-icons/md';
 import { importCustomShowResponse, importShowResponse } from '../services/gcsApiService';
@@ -79,9 +80,9 @@ export default function ImportSection({ workspace, format = 'skybrush', onRefres
         disabled={busy} onClick={() => picker.current?.click()}><MdFolderOpen aria-hidden="true" />{spec.choose}</button>
       {selection ? <>
         <span className="show-design__filename">{selection.file.name}</span>
-        <button type="button" className="operator-button operator-button--primary" disabled={busy || changed} onClick={save}>
-          <MdFileUpload aria-hidden="true" />{busy ? 'Processing…' : saveLabel}
-        </button>
+        <ActionButton phase={busy ? 'pending' : 'idle'} pendingLabel="Processing…" type="button" className="operator-button operator-button--primary" disabled={busy || changed} onClick={save}>
+          <MdFileUpload aria-hidden="true" />{saveLabel}
+        </ActionButton>
       </> : children}
     </div>
     {busy && <progress className="operator-progress" aria-label={`Processing ${spec.item}`} />}

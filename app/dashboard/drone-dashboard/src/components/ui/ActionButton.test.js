@@ -24,3 +24,27 @@ test('changes in place and only permits an explicit retry after an error', () =>
     expect(button).toBeEnabled();
   } finally { jest.useRealTimers(); }
 });
+
+test('unconfirmed and partial actions cannot replay the write on click', () => {
+  const send = jest.fn(), check = jest.fn();
+  const view = render(<ActionButton phase="uncertain" onClick={send}>Publish</ActionButton>);
+  expect(screen.getByRole('button', { name: 'Check status' })).toBeDisabled();
+  view.rerender(<ActionButton phase="partial" partialLabel="2/3" onRetry={check} onClick={send}>Publish</ActionButton>);
+  fireEvent.click(screen.getByRole('button', { name: '2/3' }));
+  expect(check).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('promise resolution ends local feedback without claiming success', async () => {
+  let finish;
+  const send = jest.fn(() => new Promise(resolve => { finish = resolve; }));
+  render(<ActionButton onClick={send} pendingLabel="Requesting…">Request</ActionButton>);
+  const button = screen.getByRole('button');
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(button).toHaveAccessibleName('Requesting…');
+  await act(async () => finish());
+  expect(button).toHaveAccessibleName('Request');
+  expect(button).toBeEnabled();
+});

@@ -1,9 +1,21 @@
-.action-button.action-button {
+.action-button[data-action-state] {
   display: inline-grid;
   grid-template-areas: "label";
   align-items: center;
   justify-items: center;
-  min-inline-size: min(8.25rem, 100%);
+}
+.action-button[data-action-state]:not([data-icon-only]) { min-inline-size: min(8.25rem, 100%); }
+.action-button__spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.action-button:is([data-action-state=uncertain], [data-action-state=partial]) {
+  color: var(--color-warning-text);
+  background: var(--color-surface-inset);
 }
 .action-button__rest, .action-button__change {
   grid-area: label;

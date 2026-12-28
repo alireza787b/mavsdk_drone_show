@@ -1,7 +1,8 @@
+import { ActionButton } from './ui/ActionButton';
 import { AircraftMenuProvider } from './AircraftMenu';
 import { inspectedBranch, spacingObservations } from '../utilities/swarmSpacing';
 import useBriefLossGrace from '../hooks/useBriefLossGrace';
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FaArrowUp, FaPlay, FaRedoAlt, FaPause, FaEllipsisH, FaLayerGroup, FaLink, FaChevronRight, FaRulerCombined, FaArrowsAlt, FaArrowDown, FaHome } from 'react-icons/fa';
 import { fetchGcsResource } from '../services/gcsApiService';
 import { isPreviewTransportLoss } from '../utilities/swarmPreview';
@@ -182,7 +183,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     if (!storageKey || selection.key === storageKey) return;
     let saved = null;
     try { saved = sessionStorage.getItem(storageKey); } catch (_) { /* storage is optional */ }
-    const requested = aircraftIntent?.action === 'jog' && clusters.find(c =>
+    const requested = aircraftIntent?.id && clusters.find(c =>
       c.members.some(m => String(m.hw_id) === String(aircraftIntent.id)));
     setSelection({ key: storageKey, id: requested?.cluster_id || saved || clusters[0]?.cluster_id || null });
   }, [storageKey, selection.key, clusters, aircraftIntent]);
@@ -212,7 +213,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     ? swarmCommandScopeContext(storageKey, cluster.cluster_id, operatorId) : null, ids);
   const pickerAircraft = members.map(member => ({ id: member.hw_id, label: memberLabel(member, members),
     raw: member, identity: { posId: member.pos_id }, availability: { available: member.available, label: member.available ? 'Available' : 'Telemetry delayed' } }));
-  const states = Object.fromEntries(members.map((m) => [m.hw_id, memberFlightState(m)]));
+  const states = useMemo(() => Object.fromEntries(members.map((m) => [m.hw_id, memberFlightState(m)])), [members]);
   const inspected = members.find((m) => m.hw_id === inspectedId);
   const px4 = usePx4Fleet(Boolean(inspectedId));
   const inspectedVerdict = px4ArmingVerdict(px4.rows[inspectedId], px4.now);
@@ -569,9 +570,9 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
       : toolbarRejoining ? 'Rejoin' : 'Start Swarm';
   const StartActionIcon = toolbarRejoining ? FaRedoAlt : FaPlay;
   const waitingForFollowers = activeReturn?.state === 'rejoining';
-  const holdButton = <button type="button" className="operator-button operator-button--ghost"
+  const holdButton = <ActionButton phase={holdBusyLabel ? 'pending' : 'idle'} pendingLabel={holdBusyLabel} type="button" className="operator-button operator-button--ghost"
     disabled={Boolean(holdBusyLabel) || !cluster} title="Hold the entire displayed cluster, regardless of To"
-    onClick={holdSwarm}><FaPause aria-hidden="true" /> {holdBusyLabel || 'Hold all'}</button>;
+    onClick={holdSwarm}><FaPause aria-hidden="true" /> Hold all</ActionButton>;
   const selectedStates = commandScope.ids.map(id => states[id]);
   const joining = !rejoinTargets.length && !previewError && (
     (liveRuntime && runtime.state === 'starting') || commandScope.ids.some(id => {
@@ -596,7 +597,8 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const jogKey = JSON.stringify([flightContextKey, commandScope.ids]);
   const branch = inspectedBranch(members, inspectedId);
   const spacing = spacingVisible ? spacingObservations(members, linkNow, preview?.observed_at_ms) : null;
-  const requestJog = id => {
+  const aircraftNames = useCallback((aircraftIds) => aircraftIds.map(id => memberLabel(members.find(m => m.hw_id === id) || { hw_id: id }, members)), [members]);
+  const requestJog = useCallback(id => {
     if (!commandScope.ids.includes(id)) {
       setError(`${aircraftNames([id])[0]} is outside To. Choose aircraft before Jog.`);
     } else if (canJog && states[id] === 'Airborne') {
@@ -604,13 +606,22 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     } else {
       setError(`Jog unavailable for ${aircraftNames([id])[0]}. Check flight status.`);
     }
-  };
+  }, [aircraftNames, canJog, commandScope.ids, jogKey, states]);
   useEffect(() => {
-    if (aircraftIntent?.action !== 'jog' || !commandScope.initialized || consumed.current === aircraftIntent) return;
+    if (!aircraftIntent || consumed.current === aircraftIntent || !storageKey || selection.key !== storageKey) return;
+    const id = String(aircraftIntent.id);
+    const requested = clusters.find(c => c.members.some(m => String(m.hw_id) === id));
+    if (requested && requested.cluster_id !== selection.id) {
+      setSelection({ key: storageKey, id: requested.cluster_id });
+      return;
+    }
+    if (requested && !commandScope.initialized) return;
     consumed.current = aircraftIntent;
-    requestJog(String(aircraftIntent.id));
+    if (!requested) setError('Aircraft unavailable in the active formation.');
+    else if (aircraftIntent.action === 'inspect') setInspectedId(requested.members.find(m => String(m.hw_id) === id).hw_id);
+    else if (aircraftIntent.action === 'jog') requestJog(id);
     onAircraftIntentConsumed?.();
-  });
+  }, [aircraftIntent, clusters, commandScope.initialized, onAircraftIntentConsumed, requestJog, selection.id, selection.key, storageKey]);
   const aircraftAction = (action, id) => {
     if (action === 'inspect') setInspectedId(id);
     else if (action === 'jog') requestJog(id);
@@ -625,8 +636,8 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   }));
   const { value: displayInspected, retained: lastSeen } = useBriefLossGrace(
     { member: inspected, phase: flightRows[inspectedId]?.label }, inspected?.available === false, String(inspectedId || ''));
-  const startAction = <button type="button" className={`operator-button operator-button--${primary === 'start' ? 'primary' : 'ghost'}`}
-    disabled={busy || (!canCommand && !pendingStart)} onClick={() => review('start')}><StartActionIcon aria-hidden="true" /> {toolbarLabel}</button>;
+  const startAction = <ActionButton pendingLabel="Checking…" type="button" className={`operator-button operator-button--${primary === 'start' ? 'primary' : 'ghost'}`}
+    disabled={busy || (!canCommand && !pendingStart)} onClick={() => review('start')}><StartActionIcon aria-hidden="true" /> {toolbarLabel}</ActionButton>;
   const previewChoice = confirmation && !confirmation.rejoin && !pendingStart
     && ['start', 'takeoff'].includes(confirmation.action) && (
       <label className="swarm-ops__preview-choice">
@@ -638,7 +649,6 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         <span>Use last preview <small>Skip refresh · Aircraft checks stay on</small></span>
       </label>
     );
-  const aircraftNames = (aircraftIds) => aircraftIds.map(id => memberLabel(members.find(m => m.hw_id === id) || { hw_id: id }, members));
   const grounded = ids.filter(id => states[id] === 'Grounded');
   const selectedGrounded = grounded.filter(id => commandScope.ids.includes(id));
   const remaining = selectedGrounded.length ? selectedGrounded : grounded;
@@ -666,8 +676,8 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
           onOpen={() => setChoosingRecipients(true)} />
       </div>
       <div className="swarm-ops__actions">
-        {primary === 'takeoff' && <button type="button" className="operator-button operator-button--primary"
-          disabled={busy || !canCommand} onClick={() => review('takeoff')}><FaArrowUp aria-hidden="true" /> Takeoff</button>}
+        {primary === 'takeoff' && <ActionButton pendingLabel="Checking…" type="button" className="operator-button operator-button--primary"
+          disabled={busy || !canCommand} onClick={() => review('takeoff')}><FaArrowUp aria-hidden="true" /> Takeoff</ActionButton>}
         {primary === 'takeoffProgress' && takeoff.progress}
         {primary === 'start' && startAction}
         {primary === 'progress' && <strong role="status">{progress === 'Joining' ? 'Joining formation' : progress}</strong>}

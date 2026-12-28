@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FaCheckCircle, FaChevronRight, FaClipboardList, FaRegClock, FaRedo, FaStopCircle } from 'react-icons/fa';
 import { useObservationResource } from '../../contexts/ObservationContext';
@@ -66,10 +67,10 @@ export function Px4ArmingBadge({ verdict }) {
 }
 
 function RecheckPx4({ refresh }) {
-  return <button type="button" className="operator-button operator-button--ghost px4-arming-recheck"
+  return <ActionButton iconOnly pendingLabel="Rechecking PX4 report" type="button" className="operator-button operator-button--ghost px4-arming-recheck"
     aria-label="Recheck PX4 report" title="Recheck PX4 report" onClick={refresh}>
     <FaRedo aria-hidden="true" />
-  </button>;
+  </ActionButton>;
 }
 
 export function Px4ArmingDetails({ hwId, verdict: report, observation, takeoff, refresh }) {

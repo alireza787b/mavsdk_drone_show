@@ -1,3 +1,4 @@
+import { ActionButton } from './ui/ActionButton';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FaArrowsAlt, FaColumns, FaCompressAlt, FaExpandAlt, FaTimes, FaWindowRestore } from 'react-icons/fa';
@@ -15,9 +16,9 @@ export function JogStatus({ action }) {
             : monitor?.progress?.label || (monitor?.isTerminal ? 'Finished' : 'Awaiting execution');
   return <div className="jog-status" role="status" aria-label={`${summary === 'Hold' ? 'Hold' : 'Move'} status`}>
     <strong>{summary}</strong><span>{status}</span>
-    {uncertain && <button type="button" className="operator-button" onClick={check}>
+    {uncertain && <ActionButton pendingLabel="Checking receipt…" type="button" className="operator-button" onClick={check}>
       {request.commandId ? 'Check status' : 'Check receipt'}
-    </button>}
+    </ActionButton>}
     {(error || reason) && <span className="jog-status__issue">{error || reason}</span>}
   </div>;
 }
@@ -76,7 +77,7 @@ export default function JogPanel({ status, headerAction, message, onCancel, onCo
     <div className="jog-panel__safety"><strong>{targetLabel}</strong>{headerAction}</div>
     <div className="jog-panel__status">{status}</div>
     <div className="jog-panel__body" hidden={collapsed}>{message}</div>
-    {!collapsed && onConfirm && <button type="button" className="operator-button operator-button--primary"
-      disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</button>}
+    {!collapsed && onConfirm && <ActionButton pendingLabel="Sending…" type="button" className="operator-button operator-button--primary"
+      disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</ActionButton>}
   </section>, document.fullscreenElement || document.body);
 }

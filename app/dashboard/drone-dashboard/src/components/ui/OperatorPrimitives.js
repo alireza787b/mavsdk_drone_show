@@ -41,10 +41,14 @@ export function ActionIconButton({
   active = false,
   className = '',
   type = 'button',
+  phase, pendingLabel, checkingLabel, successLabel, retryLabel, onRetry,
   ...buttonProps
 }) {
+  const Button = phase == null ? 'button' : ActionButton;
+  const feedback = phase == null ? {} : { phase, pendingLabel, checkingLabel, successLabel, retryLabel, onRetry, iconOnly: !children };
   return (
-    <button
+    <Button
+      {...feedback}
       {...buttonProps}
       type={type}
       aria-label={label}
@@ -59,7 +63,7 @@ export function ActionIconButton({
     >
       <span className="operator-action-icon-button__icon" aria-hidden="true">{icon}</span>
       {children ? <span className="operator-action-icon-button__text">{children}</span> : null}
-    </button>
+    </Button>
   );
 }
 
@@ -384,8 +388,9 @@ export function ConfirmDialog({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   tone = 'neutral',
-  busy = false,
+  busy: pending = false,
   busyLabel = 'Working...',
+  confirmPhase, checkingLabel, successLabel, retryLabel, onRetry,
   allowDismissWhileBusy = false,
   appearance = 'default',
   size = 'default',
@@ -394,6 +399,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
+  const busy = pending || confirmPhase === 'pending' || confirmPhase === 'checking';
   const titleId = useId();
   const panelRef = useRef(null);
 
@@ -488,7 +494,8 @@ export function ConfirmDialog({
           <button type="button" data-dialog-cancel className="operator-button operator-button--ghost" onClick={onCancel} disabled={busy && !allowDismissWhileBusy}>
             {cancelLabel}
           </button>
-          {onConfirm && <ActionButton phase={busy ? 'pending' : 'idle'} pendingLabel={busyLabel}
+          {onConfirm && <ActionButton phase={confirmPhase ?? (busy ? 'pending' : 'idle')} pendingLabel={busyLabel}
+            checkingLabel={checkingLabel} successLabel={successLabel} retryLabel={retryLabel} onRetry={onRetry}
             type="button"
             className={`operator-button operator-button--${tone === 'danger' ? 'danger' : 'primary'}`}
             onClick={onConfirm}
@@ -515,6 +522,11 @@ ConfirmDialog.propTypes = {
   cancelLabel: PropTypes.string,
   tone: PropTypes.oneOf(['neutral', 'danger']),
   busy: PropTypes.bool,
+  confirmPhase: PropTypes.oneOf(['idle', 'pending', 'checking', 'partial', 'uncertain', 'success', 'error']),
+  checkingLabel: PropTypes.string,
+  retryLabel: PropTypes.string,
+  successLabel: PropTypes.string,
+  onRetry: PropTypes.func,
   appearance: PropTypes.oneOf(['default', 'console']),
   confirmDisabled: PropTypes.bool,
   initialFocusRef: PropTypes.shape({ current: PropTypes.any }),

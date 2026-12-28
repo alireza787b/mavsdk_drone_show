@@ -447,3 +447,12 @@ test('one altitude column switches datum without changing the command selection 
   expect(screen.getAllByLabelText('Relative altitude')[1]).toHaveTextContent('7.0 m');
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
+
+test('opening aircraft flight controls only inspects the requested aircraft', async () => {
+  const consume = jest.fn();
+  render(<SwarmOperations aircraftIntent={{ action: 'inspect', id: '2' }} onAircraftIntentConsumed={consume} />);
+  await waitFor(() => expect(consume).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('button', { name: 'H2' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count', '3');
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});

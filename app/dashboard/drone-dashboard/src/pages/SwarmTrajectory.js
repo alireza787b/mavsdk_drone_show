@@ -1,3 +1,4 @@
+import { ActionButton } from '../components/ui/ActionButton';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -1031,7 +1032,7 @@ const SwarmTrajectory = ({ embedded = false, fleet = [], formationAssignments = 
             ) : null}
 
             <div className="process-controls">
-              <button
+              <ActionButton pendingLabel="Preparing…"
                 className={`process-btn ${processing ? 'processing' : ''} ${viewModel.uploadedLeaderIds.length === 0 ? 'disabled' : ''}`}
                 onClick={() => requestProcessing(false)}
                 disabled={processing || viewModel.uploadedLeaderIds.length === 0}
@@ -1044,7 +1045,7 @@ const SwarmTrajectory = ({ embedded = false, fleet = [], formationAssignments = 
                 ) : (
                   'Generate paths'
                 )}
-              </button>
+              </ActionButton>
 
               {viewModel.uploadedLeaderIds.length === 0 ? (
                 <p className="requirement-note">Upload at least one leader CSV before processing.</p>
@@ -1056,21 +1057,21 @@ const SwarmTrajectory = ({ embedded = false, fleet = [], formationAssignments = 
                 <details className="swarm-advanced-actions">
                   <summary>Other actions</summary>
                   <div className="advanced-processing-options">
-                    <button
+                    <ActionButton pendingLabel="Preparing…"
                       className="process-option-btn secondary"
                       onClick={() => requestProcessing(true)}
                       disabled={processing}
                     >
                       Start Fresh
-                    </button>
+                    </ActionButton>
 
-                    <button
+                    <ActionButton pendingLabel="Clearing…"
                       className="process-option-btn tertiary"
                       onClick={handleExplicitClear}
                       disabled={clearingData}
                     >
                       {clearingData ? 'Clearing...' : 'Clear Processed Only'}
-                    </button>
+                    </ActionButton>
                   </div>
                 </details>
               ) : null}
@@ -1184,7 +1185,7 @@ const SwarmTrajectory = ({ embedded = false, fleet = [], formationAssignments = 
                                       <p className="plot-description">Combined leader and follower trajectories for this cluster.</p>
                                     </div>
                                     <div className="plot-header-actions">
-                                      <button
+                                      <ActionButton pendingLabel="Preparing download…"
                                         className={`cluster-kml-btn ${downloadingKML ? 'loading' : ''}`}
                                         onClick={() => downloadClusterKML(leaderId)}
                                         disabled={downloadingKML}
@@ -1207,7 +1208,7 @@ const SwarmTrajectory = ({ embedded = false, fleet = [], formationAssignments = 
                                             </div>
                                           </>
                                         )}
-                                      </button>
+                                      </ActionButton>
                                     </div>
                                   </div>
                                   <div
@@ -1257,12 +1258,12 @@ const SwarmTrajectory = ({ embedded = false, fleet = [], formationAssignments = 
                                     </div>
 
                                     <div className="preview-actions">
-                                      <button className="preview-btn download" onClick={() => downloadDroneTrajectory(leaderId)} aria-label={`Download drone ${leaderId} CSV`}>
+                                      <ActionButton iconOnly pendingLabel="Preparing download…" className="preview-btn download" onClick={() => downloadDroneTrajectory(leaderId)} aria-label={`Download drone ${leaderId} CSV`}>
                                         CSV
-                                      </button>
-                                      <button className="preview-btn kml" onClick={() => downloadDroneKML(leaderId)} aria-label={`Download drone ${leaderId} KML`}>
+                                      </ActionButton>
+                                      <ActionButton iconOnly pendingLabel="Preparing download…" className="preview-btn kml" onClick={() => downloadDroneKML(leaderId)} aria-label={`Download drone ${leaderId} KML`}>
                                         KML
-                                      </button>
+                                      </ActionButton>
                                       <button className="preview-btn clear-single" onClick={() => clearSingleTrajectory(leaderId)} aria-label={`Clear cluster ${leaderId} outputs`}>
                                         Clear Cluster
                                       </button>
@@ -1303,12 +1304,12 @@ const SwarmTrajectory = ({ embedded = false, fleet = [], formationAssignments = 
                                       </div>
 
                                       <div className="preview-actions">
-                                        <button className="preview-btn download" onClick={() => downloadDroneTrajectory(followerId)} aria-label={`Download drone ${followerId} CSV`}>
+                                        <ActionButton iconOnly pendingLabel="Preparing download…" className="preview-btn download" onClick={() => downloadDroneTrajectory(followerId)} aria-label={`Download drone ${followerId} CSV`}>
                                           CSV
-                                        </button>
-                                        <button className="preview-btn kml" onClick={() => downloadDroneKML(followerId)} aria-label={`Download drone ${followerId} KML`}>
+                                        </ActionButton>
+                                        <ActionButton iconOnly pendingLabel="Preparing download…" className="preview-btn kml" onClick={() => downloadDroneKML(followerId)} aria-label={`Download drone ${followerId} KML`}>
                                           KML
-                                        </button>
+                                        </ActionButton>
                                       </div>
                                     </div>
                                   ))}
@@ -1338,9 +1339,9 @@ const SwarmTrajectory = ({ embedded = false, fleet = [], formationAssignments = 
           ) : null}
 
           <div className="utility-actions">
-            <button className="utility-btn" onClick={() => refreshOperationalState({ reloadStructure: true })}>
+            <ActionButton pendingLabel="Refreshing…" className="utility-btn" onClick={() => refreshOperationalState({ reloadStructure: true })}>
               Refresh Status
-            </button>
+            </ActionButton>
 
             <details className="swarm-advanced-actions swarm-advanced-actions--inline">
               <summary>Advanced</summary>
@@ -1357,9 +1358,9 @@ const SwarmTrajectory = ({ embedded = false, fleet = [], formationAssignments = 
           <p>
             Save top leaders in the mission Formation above before authoring routes.
           </p>
-          <button className="utility-btn" onClick={() => refreshOperationalState({ reloadStructure: true })}>
+          <ActionButton pendingLabel="Refreshing…" className="utility-btn" onClick={() => refreshOperationalState({ reloadStructure: true })}>
             Reload Configuration
-          </button>
+          </ActionButton>
         </div>
       )}
 

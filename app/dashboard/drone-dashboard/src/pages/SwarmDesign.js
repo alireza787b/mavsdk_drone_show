@@ -89,12 +89,13 @@ function SwarmDesign({ runtimeMode }) {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const routeIntent = location.state?.aircraftIntent;
+  const inspectFlight = searchParams.get('operate_hw_id')?.trim();
   const auth = useAuth();
   const captureSequence = useRef(0);
   useEffect(() => () => { captureSequence.current += 1; }, []);
   const preferSavedPlanRef = useRef(searchParams.get('plan') === 'saved');
   const [tab, setTab] = useState(() => {
-    if (routeIntent?.action === 'jog') return 'operate';
+    if (inspectFlight || routeIntent?.action === 'jog') return 'operate';
     if (routeIntent?.id || ['formation', 'design'].includes(searchParams.get('tab'))
       || searchParams.get('drone') || searchParams.get('capture') === '1') return 'formation';
     return 'operate';
@@ -389,12 +390,17 @@ function SwarmDesign({ runtimeMode }) {
   }, []);
 
   useEffect(() => {
+    if (inspectFlight && handledIntent.current !== location.key) {
+      handledIntent.current = location.key;
+      openOperateAircraft('inspect', inspectFlight);
+      return;
+    }
     const { id, action } = routeIntent || {};
     if (!id || handledIntent.current === location.key) return;
     handledIntent.current = location.key;
     if (action === 'jog') openOperateAircraft(action, id);
     else if (['inspect', 'leader', 'follow', 'edit'].includes(action)) openDesignAircraft(action, id);
-  }, [location.key, routeIntent, openDesignAircraft, openOperateAircraft]);
+  }, [location.key, routeIntent, inspectFlight, openDesignAircraft, openOperateAircraft]);
 
   useEffect(() => {
     if (tab === 'formation' && designIntent && viewModel.dronesById[designIntent.id]) {

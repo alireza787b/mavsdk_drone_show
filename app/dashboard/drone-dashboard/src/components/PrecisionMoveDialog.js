@@ -1,3 +1,4 @@
+import { ActionButton } from './ui/ActionButton';
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
@@ -617,10 +618,10 @@ const PrecisionMoveDialog = ({
   const moveBlocked = Boolean(submitting || jog?.move.pending || jog?.hold.pending || (jog && !jog.move.enabled));
   const padDisabled = submitting || (live && moveBlocked);
   return <Dialog targetLabel={targetLabel} status={status} open size="wide" appearance="console" title="Precision Move"
-    headerAction={<>{onHoldAll && <button className="operator-button" type="button" onClick={onHoldAll}>Hold all</button>}
-    <button className="operator-button jog-hold" type="button" disabled={jog ? jog.hold.pending || !jog.hold.enabled : !onHoldAll && submitting} onClick={handleSubmitHold} aria-label="Dispatch Hold">
+    headerAction={<>{onHoldAll && <ActionButton pendingLabel="Sending Hold…" className="operator-button" type="button" onClick={onHoldAll}>Hold all</ActionButton>}
+    <ActionButton pendingLabel="Sending Hold…" className="operator-button jog-hold" type="button" disabled={jog ? jog.hold.pending || !jog.hold.enabled : !onHoldAll && submitting} onClick={handleSubmitHold} aria-label="Dispatch Hold">
       <FaHandPaper aria-hidden="true" /> Hold
-    </button></>}
+    </ActionButton></>}
     cancelLabel={live ? 'Close' : 'Cancel'} onCancel={onClose} onConfirm={live ? undefined : handleSubmit}
     confirmLabel="Send move" confirmDisabled={!validation.payload || moveBlocked} busy={submitting}
     message={<div className="precision-jog">
