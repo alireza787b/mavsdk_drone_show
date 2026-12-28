@@ -17,7 +17,9 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 - Launch a remaining aircraft separately. Move or dock Jog, prepare the
   next step and check interrupted commands. Updated companions reject a
   guarded move that arrives after control has changed.
-
+- Overview, Fleet Map and Smart Swarm share flight symbols. Hover a symbol,
+  focus the aircraft or open its details for the full state. Delayed reports
+  and actions that need attention stay visible in words.
 - Smart Swarm shows live positions, headings and individual progress. Retry
   failed followers without restarting a healthy leader.
 - Capture retries delayed measurements, preserves verified previews and
@@ -82,17 +84,6 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
   acknowledgment and the separate immediate PX4 home/rally action.
 
 ---
-
-## [Unreleased]
-
-- Fleet Map copies Overview filters when opened. Inspect aircraft on demand,
-  switch projections, pan, rotate and compare spacing. Use the REL/MSL
-  toggle in Fleet Map and Smart Swarm to change the roster readings.
-- Tune captured offsets before saving, check the station and aircraft
-  separately, and preview landing positions in the chosen frame.
-- Launch a remaining aircraft separately. Move or dock Jog, prepare the
-  next step and check interrupted commands. Updated companions reject a
-  guarded move that arrives after control has changed.
 
 ## [6.2] - 2026-12-26
 
