@@ -479,13 +479,15 @@ clearance. Height is relative to each aircraft's own home. This run illustrates
 the queue; it does not prove separation for other homes, heights or return paths.
 The rehearsal selected two flying aircraft with a third configured but offline:
 Takeoff, following, Stop/Start and selected Sequential RTL completed without
-changing the saved formation. Returning only the leader while its follower was
-active was rejected before Hold. To repeat this in an isolated SITL deployment:
+changing the saved formation. An omitted follower is now advisory. Verify this
+without dispatching a leader-only flight using
+`tests/test_sequential_return_service.py::test_omitted_follower_is_advisory_and_not_retargeted`.
+To repeat the selected-pair rehearsal in an isolated SITL deployment:
 
 ```bash
 python3 tools/validate_sequential_return_runtime.py \
   --base-url http://127.0.0.1:5000 --drone-ids 1 2 --delay-sec 10 \
-  --exercise-operator-flow --check-partial-leader-return --output-dir /tmp/return-rehearsal
+  --exercise-operator-flow --output-dir /tmp/return-rehearsal
 ```
 
 This validator refuses REAL mode and never changes saved roles or offsets.

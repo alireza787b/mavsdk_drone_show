@@ -225,14 +225,6 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const px4 = usePx4Fleet(Boolean(inspectedId));
   const inspectedVerdict = px4ArmingVerdict(px4.rows[inspectedId], px4.now);
   const airborne = members.filter((m) => ['Airborne', 'Taking off', 'Returning', 'Landing'].includes(states[m.hw_id])).length;
-  const monitor = commandMonitors.find((m) => m.missionType === 2
-    && m.targetDrones?.length > 0 && m.targetDrones.every((id) => ids.includes(id)));
-  const runtime = monitor?.swarmRuntime;
-  const liveRuntime = !previewError && runtime && !monitor?.isTerminal && !monitor?.trackingIssue
-    && Date.now() - monitor.updatedAtMs < 15000;
-  let runtimeLabel = liveRuntime ? (selectionScope.ids.some(id => !monitor.targetDrones.includes(id))
-    ? `Partial · ${selectionScope.ids.filter(id => runtime.active_hw_ids?.includes(id)).length}/${selectionScope.ids.length} engaged`
-    : RUNTIME_LABELS[runtime.state]) : null;
   const evidenceNow = (preview?.observed_at_ms || Date.now()) + Math.max(0, Date.now() - (preview?.receivedAtMs || Date.now()));
   const now = useObservationClock();
   const groundObservations = members.map(member => {
@@ -259,6 +251,14 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     ...selectionScope, ids: launchIds, missing: launchIds.filter(id => !ids.includes(id)),
   } : selectionScope;
   const canCommand = commandScope.initialized && commandScope.ids.length > 0 && !commandScope.missing.length;
+  const monitor = commandMonitors.find((m) => m.missionType === 2
+    && m.targetDrones?.some(id => commandScope.ids.includes(id)) && m.targetDrones.every(id => ids.includes(id)));
+  const runtime = monitor?.swarmRuntime;
+  const liveRuntime = !previewError && runtime && !monitor?.isTerminal && !monitor?.trackingIssue
+    && Date.now() - monitor.updatedAtMs < 15000;
+  let runtimeLabel = liveRuntime ? (commandScope.ids.some(id => !monitor.targetDrones.includes(id))
+    ? `Partial · ${commandScope.ids.filter(id => runtime.active_hw_ids?.includes(id)).length}/${commandScope.ids.length} engaged`
+    : RUNTIME_LABELS[runtime.state]) : null;
   // Keep the command layout stable across missing observations without promoting them to current flight evidence.
   const previousFlightContext = retainedFlightContext.current?.key === flightContextKey ? retainedFlightContext.current.rows : null;
   // The confirmation preview predates submission. A subsequent read owns the next state.
@@ -320,13 +320,13 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
       reviewRequired: evidence.review_required && flightContext[member.hw_id]?.state !== 'grounded',
     }) : swarmNodeStatus(member, runtime?.nodes?.[member.hw_id], { stale: !liveRuntime, hasSession: Boolean(monitor && !monitor.isTerminal) })];
   }));
-  if (preview?.runtime_nodes && members.some(m => preview.runtime_nodes[m.hw_id]?.has_session)) {
-    const selected = commandScope.ids.map(id => nodeStatuses[id]).filter(Boolean);
-    const engaged = selected.filter(node => node.tracking).length;
-    runtimeLabel = !airborne || !selected.length ? null : engaged === commandScope.ids.length ? 'In formation'
-      : selected.some(node => node.label === 'Joining') ? null : `${engaged}/${commandScope.ids.length} engaged`;
+  const selectedNodes = commandScope.ids.map(id => nodeStatuses[id]).filter(Boolean);
+  if (commandScope.ids.some(id => preview?.runtime_nodes?.[id]?.has_session)) {
+    const engaged = selectedNodes.filter(node => node.tracking).length;
+    runtimeLabel = !airborne || !selectedNodes.length ? null : engaged === commandScope.ids.length ? 'In formation'
+      : selectedNodes.some(node => node.label === 'Joining') ? null : `${engaged}/${commandScope.ids.length} engaged`;
   }
-  const runtimeAttention = Object.values(nodeStatuses).some(node => ['warning', 'danger'].includes(node.tone));
+  const runtimeAttention = selectedNodes.some(node => ['warning', 'danger'].includes(node.tone));
   const newerMission = holdReceipt && commandMonitors.some((m) => m.commandId !== holdReceipt.commandId
     && m.missionType !== 102 && !holdReceipt.knownCommandIds.includes(m.commandId)
     && m.updatedAtMs > holdReceipt.sentAtMs
@@ -354,8 +354,10 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         || flightContext[reference]?.following));
   });
   const joining = !rejoinTargets.length && !previewError && (
-    (liveRuntime && runtime.state === 'starting') || commandScope.ids.some(id => {
+    commandScope.ids.some(id => {
       const node = preview?.runtime_nodes?.[id];
+      // A shared session may be starting only for aircraft outside To.
+      if (!node && liveRuntime && runtime.state === 'starting' && monitor.targetDrones.includes(id)) return true;
       return starting(id) || (node?.has_session && !node.stale && !node.review_required && JOINING_PHASES.has(node.report?.phase));
     })
   );
@@ -365,8 +367,8 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     : heldScope ? `Hold · ${holdConfirmed}/${members.length} confirmed` : takeoff.progress ? 'Taking off' : inactive ? `${airborne} airborne · Swarm off` : runtimeLabel
       || (members.length ? `${airborne}/${members.length} airborne` : preview ? 'Select formation' : 'Loading…');
   const { value: displayStatus } = useBriefLossGrace({ status, warning: previewDelayed || previewError || ((activeReturn || runtimeLabel) && runtimeAttention) },
-    !activeReturn && !heldScope && !Object.values(nodeStatuses).some(node => node.tone === 'danger' || node.reviewRequired || /Holding|Pilot control|Paused/.test(node.label))
-      && (previewError || members.some(member => member.available === false)),
+    !activeReturn && !heldScope && !selectedNodes.some(node => node.tone === 'danger' || node.reviewRequired || /Holding|Pilot control|Paused/.test(node.label))
+      && (previewError || members.some(member => commandScope.ids.includes(member.hw_id) && member.available === false)),
     JSON.stringify([flightContextKey, commandScope.ids]));
   useEffect(() => {
     if (newerMission) pendingHold.current = null;

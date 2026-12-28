@@ -30,7 +30,7 @@ function targetIds(monitor) {
 
 function completedSuccessor(monitor, ids, byId) {
   if (!monitor?.isTerminal || !['failed', 'superseded'].includes(monitor.outcome)
-      || !ids.length || monitor.trackingIssue || monitor.releaseIssue || monitor.lateEvidence) return null;
+      || !ids.length || monitor.trackingIssue || monitor.lateEvidence) return null;
   const next = byId.get(monitor.supersededBy?.[ids[0]]);
   if (!next?.isTerminal || next.outcome !== 'completed' || next.trackingIssue || next.releaseIssue
       || next.targetIssueCount || next.targetIssues?.length) return null;
@@ -141,7 +141,9 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
   const measured = !stale && !leading?.isTerminal && completed > 0 && total >= completed;
   const successor = completedSuccessor(leading, targetIds(leading), byId);
   const status = successor && leading.outcome === 'failed'
-    ? `Earlier ${leading.commandLabel} failed · ${successor.commandLabel} complete`
+    ? leading.releaseIssue
+      ? `${successor.commandLabel} complete · Earlier ${leading.releaseIssue.replace(/^Release/, 'release')}`
+      : `Earlier ${leading.commandLabel} failed · ${successor.commandLabel} complete`
     : !inline && leading
     ? `${leading.commandLabel} · ${displayStage(leading)}${measured ? ` · ${completed}/${total}` : ''}` : '';
 
@@ -190,7 +192,7 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
               <h3><button type="button" className="command-activity__summary" aria-expanded={selected}
                 onClick={() => setSelectedId(selected ? null : monitor.commandId)}>
                 <span className="command-activity__name">{monitor.commandLabel}</span>
-                <span className="command-activity__stage">{earlierFailure ? 'Earlier failure'
+                <span className="command-activity__stage">{earlierFailure ? monitor.releaseIssue || 'Earlier failure'
                   : next ? `Followed by ${next.commandLabel}` : displayStage(monitor)}</span>
                 <FiChevronDown aria-hidden="true" />
                 <span className="command-activity__meta">{updated && <>{updated} · </>}{targetCountLabel(monitor)}
@@ -201,7 +203,7 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
                 <p>Targets: {ids.length ? ids.join(', ') : 'Not reported'}</p>
                 <p>Command: <code>{monitor.commandId}</code></p>
                 {next ? <>
-                  {earlierFailure && failedIds.length > 0 && <p>Earlier failure · {failedIds.map(id => `H${id}`).join(', ')}</p>}
+                  {earlierFailure && !monitor.releaseIssue && failedIds.length > 0 && <p>Earlier failure · {failedIds.map(id => `H${id}`).join(', ')}</p>}
                   <p>{next.commandLabel} completed for {ids.length === 1 ? 'this aircraft' : `all ${ids.length} aircraft`}.</p>
                   <p>Next command <code>{next.commandId}</code></p>
                   {earlierFailure && <details>

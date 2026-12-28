@@ -7,6 +7,18 @@ start and monitor missions on their own pages: **Smart Swarm**, **Drone Show**,
 [Open the five-step illustrated guide](../assets/operator-overview/overview-operator-guide.png).
 The screenshots use a synthetic fleet, not aircraft clearance.
 
+## Check who will receive a command
+
+**To** lists the recipients. The online count and map filters can show a
+different set. Overview and Smart Swarm remember separate selections.
+Check **To** again when changing pages. To operate a pair, choose the two
+aircraft by name and confirm **Use 2 aircraft** in the workspace you will use.
+
+An offline bystander can still appear in the roster. Its status does not
+prevent the pair from operating. In Smart Swarm use **Other actions → Hold
+selection** or **Stop following** for the selected aircraft. **Hold all**
+always addresses the entire displayed cluster.
+
 ## Read an action
 
 While a button shows **Working** or **Checking**, the request or its receipt is still pending.

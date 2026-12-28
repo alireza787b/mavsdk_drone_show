@@ -197,6 +197,34 @@ verify the grounded aircraft. The earlier **To** selection stays in place.
 
 ![Operate defaults to the full cluster with controls above the status roster; synthetic SITL aircraft](../assets/smart-swarm/operate-recipients.png)
 
+### Fly two aircraft while a third is offline
+
+Check **To** in Smart Swarm even if you already selected a pair on Overview.
+Select the leader and the intended follower. Choose **Use 2 aircraft**.
+Check the two names in the review. The third row may still say **Telemetry
+delayed**. Leave it visible. No reconnection is needed for this pair.
+
+| Intent | Control | Who receives it |
+| --- | --- | --- |
+| Launch or start | **Takeoff** or **Start Swarm** | The reviewed pair |
+| Pause the pair | **⋯ → Stop following** or **Hold selection** | The pair in **To** |
+| Recover a failed join | **Retry followers** or **Rejoin** | Only the eligible followers named in the review |
+| Return together | **Return** | The selected leader and follower |
+| Land or return independently | **Land here** or **RTL** | The reviewed selection |
+| Stop the entire cluster | **Hold all** | Everyone in that cluster, including the third aircraft |
+
+If someone is already following, removing them from **To** does not stop
+their controller. Check their status separately. An omitted follower can
+remain in motion and will not receive the pair’s Land. Only a selected
+follower can trigger the Return wait for a missing follower.
+
+A warning does not add a recipient. For a delayed preview, **Use last preview**
+is available on Takeoff and Start. If an outcome is unknown, check the
+original request in Activity. Review a new selection before retrying only
+the affected aircraft. An unavailable leader needed by a selected follower
+is a dependency. If a formation cannot be verified, the operator can still
+review a direct **Land here** or **RTL** for the intended aircraft.
+
 ### Command a subset or retry one follower
 
 1. Open **To**, select the intended aircraft and choose **Use N aircraft**.

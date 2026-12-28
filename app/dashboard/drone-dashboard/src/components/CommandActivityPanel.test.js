@@ -295,7 +295,7 @@ test('a replaced follower with incomplete release proof names the aircraft and r
   provide([row]);
   renderPanel();
   expect(row.outcome).toBe('failed');
-  expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('Release unconfirmed · D2');
+  expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('Release unconfirmed · H2');
   expect(screen.getByText('1 needs review')).toBeInTheDocument();
 });
 
@@ -348,4 +348,25 @@ test('active failures show the affected aircraft, keeping diagnostic output out 
   expect(screen.getByText(/Legacy stdout/)).not.toBeVisible();
   fireEvent.click(screen.getByText('H2 · Execution failed'));
   expect(screen.getByText(/Legacy stdout/)).toBeVisible();
+});
+
+test.each([
+  [['1', '2'], 'Hold Position complete · Earlier release unconfirmed · H2'],
+  [['1'], 'Release unconfirmed · H2'],
+])('release evidence stays visible when a later Hold completed for %j', (targets, status) => {
+  const prior = snapshot({ mission_name: 'Smart Swarm', mission_type: 2, phase: 'terminal', outcome: 'failed',
+    superseded_by: { 1: 'hold', 2: 'hold' },
+    executions: { details: { 1: { outcome: 'superseded' }, 2: { outcome: 'failed', control_release: {
+      kind: 'control_release', producers_stopped: true, hold_accepted: false, external_control_preserved: false,
+    } } } } });
+  const held = snapshot({ command_id: 'hold', mission_name: 'Hold Position', mission_type: 102,
+    target_drones: targets, phase: 'terminal', outcome: 'completed' });
+  useCommandActivity.mockReturnValue({ commandMonitors: [], commandHistory: [held, prior], newResults: [prior] });
+  renderPanel();
+  expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent(status);
+  expect(screen.getByText('1 needs review')).toBeVisible();
+  openActivity();
+  expect(disclosure()).toHaveTextContent('Release unconfirmed · H2');
+  fireEvent.click(disclosure());
+  expect(screen.queryAllByText('Hold Position completed for all 2 aircraft.')).toHaveLength(targets.length === 2 ? 1 : 0);
 });

@@ -184,7 +184,7 @@ function swarmReleaseIssue(missionType, status) {
     return release?.kind === 'control_release' && release.producers_stopped === true
       && release.hold_accepted === false && release.external_control_preserved === false;
   })) return null;
-  return `Release unconfirmed · ${failed.map(([id]) => `D${id}`).join(', ')}`;
+  return `Release unconfirmed · ${failed.map(([id]) => `H${id}`).join(', ')}`;
 }
 
 function defaultExecutionReason(outcome) {
