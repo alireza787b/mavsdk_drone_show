@@ -1203,7 +1203,7 @@ class DroneAPIServer:
     def _end_native_work(self):
         self._native_admission.end()
 
-    def _fence_idle_native_work(self, stop_event, candidate):
+    def _fence_idle_native_work(self, stop_event, candidate, *, formation_only=False):
         """Called only by the owning scheduler under its transaction and process locks."""
         admission = self._native_admission
         with admission.lock:
@@ -1218,6 +1218,7 @@ class DroneAPIServer:
                 if not automatic_policy() or not grounded_for_update(self.drone_config, now):
                     return False
             self._launch_preparation_store.invalidate()
+            admission.formation_claim = candidate if formation_only else None
             admission.fenced = True
             return True
 
@@ -5260,7 +5261,7 @@ class DroneAPIServer:
         Keep the route envelope stable so GCS/UI/API consumers see one shape.
         """
         if self._native_context is not None:
-            return {"version": 1, "assignments": self._native_context.payload["swarm"]}
+            return {"version": 1, "assignments": self.drone_config.native_context.payload["swarm"]}
         path = Path(file_path)
         if path.suffix.lower() == ".json":
             payload = load_json(str(path))

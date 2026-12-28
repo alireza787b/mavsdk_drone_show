@@ -49,6 +49,7 @@ from src.gcs_api_routes import (
 )
 from src.gcs_auth_client import gcs_auth_headers, gcs_api_url
 from src.project_data.native_context import SelectedNativeContext
+from src.project_data.companion_software_sync import grounded_for_update
 from src.project_data.child_context_transport import PROJECT_CONTEXT_FD_ENV, prepare_child_context
 from src.quickscout_inputs import QUICKSCOUT_INPUT_ENV, prepare_quickscout_input
 from src.project_data.mission_input_transport import (
@@ -1515,7 +1516,7 @@ class DroneSetup:
         if not acquired:
             raise RuntimeError("Failed to acquire command-state transaction lock")
 
-    async def try_fence_idle_commands(self, stop_event, *, candidate=None) -> bool:
+    async def try_fence_idle_commands(self, stop_event, *, candidate=None, formation_only=False) -> bool:
         """Close scheduler and HTTP admission only. This does not authorize an exec."""
         if asyncio.get_running_loop() is not self._mission_event_loop:
             raise RuntimeError("Command admission belongs to the scheduler loop")
@@ -1530,10 +1531,17 @@ class DroneSetup:
                 if (self.drone_config.state != State.IDLE.value or self.drone_config.mission != Mission.NONE.value
                         or self.drone_config.current_command_id or self.drone_config.trigger_time
                         or self._active_scheduler_claim or self._active_mission_owner_token
-                        or self._active_mission_command_id or self.running_processes or self.controller_spawn_attempted
+                        or self._active_mission_command_id or self.running_processes
                         or self._retrying_start_commands or any(self.command_bookkeeping_status().values())):
                     return False
-                return api_server._fence_idle_native_work(stop_event, candidate)
+                if formation_only:
+                    if (not isinstance(candidate, SelectedNativeContext)
+                            or not candidate.formation_change_from(self.drone_config.native_context)
+                            or not grounded_for_update(self.drone_config, time.time_ns() // 1_000_000)):
+                        return False
+                elif self.controller_spawn_attempted:
+                    return False
+                return api_server._fence_idle_native_work(stop_event, candidate, formation_only=formation_only)
         finally:
             self.command_state_transaction_lock.release()
 

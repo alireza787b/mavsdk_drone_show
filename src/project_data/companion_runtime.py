@@ -9,13 +9,15 @@ from __future__ import annotations
 import asyncio
 import math
 import threading
+import time
 
 from src.drone_config import DroneConfig
 from src.heartbeat_sender import HeartbeatSender
+from src.swarm_runtime_state import read_runtime_swarm_assignment
 from .companion_announce import ManagedSITLAnnounce
 from .companion_pull import CompanionConfigurationPull
 from .companion_settings import baseline_evidence
-from .companion_software_sync import SoftwareCandidate, SoftwareConvergence, systemd_update_available
+from .companion_software_sync import SoftwareCandidate, SoftwareConvergence, grounded_for_update, systemd_update_available
 
 _UNOBSERVED = object()
 
@@ -179,28 +181,7 @@ class CompanionRuntime:
             if config is not self._configuration:
                 raise ValueError("Native startup configuration is different from the selected configuration")
             if self._native_configuration is None:
-                context = config.native_context
-                own = context.fleet_entry(context.hw_id)
-                if (config.pos_id != own["pos_id"] or config.config != own
-                        or config.swarm != context.swarm_entry(context.hw_id)):
-                    raise ValueError("Selected configuration differs from native fleet or swarm readback")
-                consumers = ["fleet", "swarm"]
-                if origin_readback is not _UNOBSERVED:
-                    origin = context.payload["origin"]
-                    expected = {key: origin[key] for key in ("lat", "lon")} if origin else None
-                    if origin_readback != expected:
-                        raise ValueError("Selected origin differs from native API readback")
-                    if origin_readback is not None:
-                        consumers.append("api-origin")
-                running = self._pull.record_running(context, verified_consumers=consumers)
-                delivery = self._pull.status()
-                selected = delivery["selected"]
-                snapshot = {'state': 'active', 'generation': self._inputs[2], 'scope': delivery["scope"],
-                            'delivery_state': delivery["state"], 'running': {**running, "scope": delivery["scope"]},
-                            'desired': delivery["desired"], 'selected': {**selected, "scope": delivery["scope"]},
-                            'verified_consumers': consumers, **baseline_evidence(context.node_settings)}
-                if self._startup_failure is not None:
-                    snapshot["failed_start"] = dict(self._startup_failure)
+                snapshot = self._record_readback(config, origin_readback)
                 self.heartbeat.install_configuration(config, lifecycle=snapshot)
                 self._native_lifecycle = snapshot
                 self._native_configuration = config
@@ -209,6 +190,67 @@ class CompanionRuntime:
             elif self._native_configuration is not config:
                 raise ValueError("Native startup was already bound to another configuration")
             return config
+
+    def _record_readback(self, config, origin_readback, *, previous_formation=None):
+        context = config.native_context
+        own = context.fleet_entry(context.hw_id)
+        if (config.pos_id != own["pos_id"] or config.config != own
+                or config.swarm != context.swarm_entry(context.hw_id)):
+            raise ValueError("Selected configuration differs from native fleet or swarm readback")
+        consumers = ["fleet", "swarm"]
+        if origin_readback is not _UNOBSERVED:
+            origin = context.payload["origin"]
+            expected = {key: origin[key] for key in ("lat", "lon")} if origin else None
+            if origin_readback != expected:
+                raise ValueError("Selected origin differs from native API readback")
+            if origin_readback is not None:
+                consumers.append("api-origin")
+        delivery = self._pull.status()
+        selected = delivery["selected"]
+        snapshot = {'state': 'active', 'generation': self._inputs[2], 'scope': delivery["scope"],
+                    'delivery_state': delivery["state"],
+                    'desired': delivery["desired"], 'selected': {**selected, "scope": delivery["scope"]},
+                    'verified_consumers': consumers, **baseline_evidence(context.node_settings)}
+        if self._startup_failure is not None:
+            snapshot["failed_start"] = dict(self._startup_failure)
+        running = self._pull.record_running(context, verified_consumers=consumers,
+                                            previous_formation=previous_formation)
+        snapshot["running"] = {**running, "scope": delivery["scope"]}
+        return snapshot
+
+    def activate_idle_formation(self, api, stop, candidate):
+        """Complete the scheduler's temporary fence, including rollback, on one worker."""
+        admission = self.native_admission
+        try:
+            with self._lock:
+                config = self._native_configuration
+                with admission.lock:
+                    if (not admission.fenced or admission.formation_claim is not candidate
+                            or admission.active or stop.is_set()
+                            or api._native_admission is not admission or api.drone_config is not config
+                            or not admission.matches_candidate_locked(config, candidate)):
+                        return
+                comms = api.drone_communicator
+                if (comms is None or comms.drone_config is not config
+                        or read_runtime_swarm_assignment(active_only=True)
+                        or not grounded_for_update(config, time.time_ns() // 1_000_000)):
+                    return
+                with config.install_formation(candidate) as previous:
+                    if (api.load_swarm(None)["assignments"] != candidate.payload["swarm"]
+                            or comms._get_live_swarm_assignment() != (candidate.swarm_entry(config.hw_id) or {})):
+                        raise ValueError("Selected formation differs from API or telemetry readback")
+                    origin = api._get_origin_from_gcs()
+                    if stop.is_set() or not grounded_for_update(config, time.time_ns() // 1_000_000):
+                        raise ValueError("Grounded idle formation claim expired during readback")
+                    snapshot = self._record_readback(config, origin,
+                                                     previous_formation=(previous.revision, previous.digest))
+                self.heartbeat.set_native_lifecycle(snapshot)
+                self._native_lifecycle = snapshot
+        finally:
+            with admission.lock:
+                if candidate is not None and admission.formation_claim is candidate:
+                    admission.formation_claim = None
+                    admission.fenced = False
 
     def set_native_lifecycle(self, state, *, generation=None, reason=None):
         if state not in {'awaiting_configuration', 'starting', 'active', 'draining', 'recovery_required', 'stopped'}:
