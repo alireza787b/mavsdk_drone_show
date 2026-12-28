@@ -8,6 +8,7 @@ export default function Globe({ drones, selectedDroneId, onSelectDrone, ...scene
     return {
       id: String(drone.hw_id), name: drone.displayName || aircraftName(drone, drones),
       lat, lon, alt, yaw: drone.heading, follow: String(drone.follow), target: drone.recipient, delayed: drone.delayed,
+      color: drone.marker_color,
     };
   });
   return <LiveMetricScene {...scene} rows={rows} selected={selectedDroneId} onSelect={onSelectDrone} />;

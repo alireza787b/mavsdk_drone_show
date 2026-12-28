@@ -64,6 +64,7 @@
 .metric-scene__plane, .metric-scene__compass, .metric-scene__origin { stroke-width: 2; }
 .metric-scene__origin { color: var(--color-warning); }
 .metric-scene__guides { stroke-width: 1.4; }
+.metric-scene__trajectory { fill: none; stroke: var(--color-primary); stroke-width: 2; stroke-opacity: .58; pointer-events: none; }
 .metric-scene__guides .metric-scene__link { stroke-dasharray: 4 5; }
 .metric-scene__link[data-branch=true] { stroke-width: 3; }
 .metric-scene__link[data-tracking=true] { stroke-dasharray: none; stroke: var(--color-success); }

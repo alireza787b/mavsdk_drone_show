@@ -99,11 +99,29 @@ function FleetWorkspace({ mode, scope }) {
   const [tracking, setTracking] = useState(null);
   const [projection, setProjection] = useState('3d');
   const [retrying, setRetrying] = useState(false);
+  const [trajectoryPaths, setTrajectoryPaths] = useState({});
   const map = view === VIEW_MODES.MAP;
   const [visited, setVisited] = useState(() => new Set([view]));
   const { data: originData, error: originError } = useFetch(GCS_ROUTE_KEYS.origin);
   const origin = !originError && canPlace(originData, 'top') ? originData : null;
   const { model, byId, plotted, roster, members, spacing, clusters, focused } = useGlobeFleet(resources, display, scope);
+  useEffect(() => {
+    setTrajectoryPaths(previous => {
+      let changed = false;
+      const next = { ...previous };
+      plotted.forEach(drone => {
+        if (drone.delayed || drone.noMapFix || !drone.position?.slice(0, 2).every(Number.isFinite)) return;
+        const id = String(drone.hw_id);
+        const point = [drone.position[0], drone.position[1], drone.position[2]];
+        const prior = next[id] || [];
+        const last = prior[prior.length - 1];
+        if (last && last.every((value, index) => value === point[index])) return;
+        next[id] = [...prior, point].slice(-180);
+        changed = true;
+      });
+      return changed ? next : previous;
+    });
+  }, [plotted]);
   const inspected = byId.get(selected);
   const heightRequired = !map && projection !== 'top';
   const positioned = plotted.filter(d => !d.delayed && !d.noMapFix && (!heightRequired || Number.isFinite(d.position[2])));
@@ -131,7 +149,8 @@ function FleetWorkspace({ mode, scope }) {
     try { await Promise.allSettled([resources.telemetry.refresh(), resources.config.refresh()]); }
     finally { setRetrying(false); }
   };
-  const common = { drones: plotted, selectedDroneId: selected, onSelectDrone: inspect, spacing, origin, onTrack: setTracking };
+  const common = { drones: plotted, selectedDroneId: selected, onSelectDrone: inspect, spacing, origin, onTrack: setTracking,
+    trajectoryPaths, showTrajectories: display.showTrajectories === true };
   const displayChange = change => setDisplay(previous => ({ ...previous, ...change }));
   const error = !resources.telemetry.response && resources.telemetry.error;
   const reset = () => displayChange({ filter: 'all', query: '', clusterFocus: ALL_CLUSTERS, showSpacing: false });

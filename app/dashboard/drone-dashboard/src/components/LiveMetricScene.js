@@ -71,7 +71,7 @@ function AircraftPoint({ row, point, ids, selected, label, onSelect, camera }) {
 
 /** Targets and spacing are display data. Camera changes never edit either. */
 export default function LiveMetricScene({ rows, origin, selected, onSelect, spacing, controls, locate, tracking, onTrack,
-  initialView = '3d', onView, formation = false }) {
+  initialView = '3d', onView, formation = false, trajectoryPaths = {}, showTrajectories = false }) {
   const svg = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [camera, setCamera] = useState({ ...HOME_ORBIT, view: initialView });
@@ -133,6 +133,12 @@ export default function LiveMetricScene({ rows, origin, selected, onSelect, spac
   };
   const project = p => screen(localPoint(camera.anchor, p));
   const points = camera.anchor ? placed.map(row => ({ row, point: project(row) })) : [];
+  const trajectoryLines = showTrajectories && camera.anchor ? Object.entries(trajectoryPaths).map(([id, path]) => ({
+    id, points: (Array.isArray(path) ? path : []).filter(point => Array.isArray(point)
+      && canPlace({ lat: point[0], lon: point[1], alt: point[2] }, view))
+      .map(point => project({ lat: point[0], lon: point[1], alt: point[2] })),
+    color: rows.find(row => String(row.id) === String(id))?.color,
+  })).filter(row => row.points.length > 1) : [];
   const byId = new Map(points.map(({ row, point }) => [row.id, point]));
   const outside = p => p.x < 22 || p.x > size.width - 22 || p.y < 22 || p.y > size.height - 22;
   const clipped = points.some(p => outside(p.point)) || (camera.anchor && ghosts.some(p => outside(project(p))));
@@ -179,6 +185,9 @@ export default function LiveMetricScene({ rows, origin, selected, onSelect, spac
           transform={`translate(${project(origin).x} ${project(origin).y})`}>
           <path d="M-9 0 L0 -9 L9 0 L0 9 Z M-14 0 H14 M0 -46 V14" /><text y="-50">Origin</text>
         </g>}
+        {trajectoryLines.map(row => <polyline key={`trajectory-${row.id}`} className="metric-scene__trajectory"
+          points={row.points.map(point => `${point.x},${point.y}`).join(' ')} style={row.color ? { stroke: row.color } : undefined}
+          aria-label={`Recent path for aircraft ${row.id}`} />)}
         {points.map(({ row, point }) => {
           const parent = byId.get(row.follow);
           const base = screen({ ...localPoint(camera.anchor, row), up: camera.plane });

@@ -96,6 +96,15 @@ describe('GlobeView', () => {
     expect(screen.queryByTestId('globe-map')).toBeNull();
   });
 
+  test('keeps recent aircraft paths off until the operator enables them', async () => {
+    getFleetConfigResponse.mockResolvedValue({ data: [{ hw_id: '1' }] });
+    renderGlobe();
+    const toggle = await screen.findByRole('button', { name: 'Show paths' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Hide paths' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('restores Map with no inspector and keeps hardware selected when switching to Scene', async () => {
     getFleetConfigResponse.mockResolvedValue({ data: [{ hw_id: '1', pos_id: 7 }] });
     renderGlobe();
