@@ -37,8 +37,12 @@ export function StationSyncCount({ assignments }) {
   if (!context?.revision || !assignments.length) return null;
   const states = assignments.map(row => stationSettings(context, row.hw_id).state);
   const count = states.filter(state => state === 'current').length;
-  const waiting = states.includes('pending');
-  return <span role="status">{waiting ? 'Settings pending' : 'Settings synced'} · {count}/{states.length}</span>;
+  const progress = `${count}/${states.length}`;
+  if (count === states.length) {
+    return <span role="status">{context.draft ? 'Station settings synced' : 'Settings synced'} · {progress}</span>;
+  }
+  if (states.includes('pending')) return <span role="status">Settings pending · {progress}</span>;
+  return <span role="status">Station settings · {progress} confirmed</span>;
 }
 
 export default function SwarmAircraftSync({ id, name, revision, pending = false }) {

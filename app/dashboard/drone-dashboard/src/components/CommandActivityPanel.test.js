@@ -298,3 +298,20 @@ test('a replaced follower with incomplete release proof names the aircraft and r
   expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('Release unconfirmed · D2');
   expect(screen.getByText('1 needs review')).toBeInTheDocument();
 });
+
+test.each([
+  ['completed', ['1', '2'], 'Followed by Land'],
+  ['completed', ['1'], 'Replaced'],
+  ['failed', ['1', '2'], 'Replaced'],
+])('history identifies the actual completed successor only for covered targets (%s, %j)', (outcome, targets, label) => {
+  const prior = snapshot({ mission_name: 'Smart Swarm', mission_type: 2, phase: 'terminal', outcome: 'superseded',
+    superseded_by: { 1: 'next', 2: 'next' } });
+  const next = snapshot({ command_id: 'next', mission_name: 'Land', phase: 'terminal', outcome, target_drones: targets });
+  useCommandActivity.mockReturnValue({ commandMonitors: [], commandHistory: [next, prior], newResults: [] });
+  renderPanel(); openActivity();
+  fireEvent.click(screen.getByText(/History · 2/));
+  expect(disclosure(1)).toHaveTextContent(label);
+  fireEvent.click(disclosure(1));
+  expect(screen.queryAllByText(/delivery unconfirmed/)).toHaveLength(label === 'Replaced' ? 2 : 0);
+  expect(screen.queryAllByText('Land completed for all 2 aircraft.')).toHaveLength(label === 'Replaced' ? 0 : 1);
+});

@@ -28,6 +28,15 @@ function targetIds(monitor) {
   return [...new Set((monitor?.targetDrones || []).map(String).filter((id) => id.trim()))];
 }
 
+function completedSuccessor(monitor, ids, byId) {
+  if (monitor.outcome !== 'superseded' || !ids.length || monitor.trackingIssue || monitor.releaseIssue || monitor.lateEvidence) return null;
+  const next = byId.get(monitor.supersededBy?.[ids[0]]);
+  if (!next?.isTerminal || next.outcome !== 'completed' || next.trackingIssue || next.releaseIssue
+      || next.targetIssueCount || next.targetIssues?.length) return null;
+  const targets = new Set(targetIds(next));
+  return ids.every(id => monitor.supersededBy[id] === next.commandId && targets.has(id)) ? next : null;
+}
+
 function targetCountLabel(monitor) {
   const count = targetIds(monitor).length;
   return count ? `${count} aircraft` : 'Targets not reported';
@@ -112,6 +121,7 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
     return true;
   });
   const archived = commandHistory.filter(row => !seen.has(row.commandId));
+  const byId = new Map([...archived, ...current].map(row => [row.commandId, row]));
   const matching = history ? archived : current;
   const monitors = matching.slice(0, limit);
   const active = current.filter(row => !row.isTerminal);
@@ -159,6 +169,7 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
         {monitors.length > 0 && <ol className="command-activity__list" aria-label="Recent command activity">
           {monitors.map((monitor) => {
             const ids = targetIds(monitor);
+            const next = completedSuccessor(monitor, ids, byId);
             const issues = (monitor.targetIssues || []).slice(0, MAX_TARGET_ISSUES);
             const issueCount = Math.max(issues.length, Number(monitor.targetIssueCount || 0));
             const missionRoute = MISSION_ROUTES[monitor.missionType];
@@ -168,26 +179,31 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
               <h3><button type="button" className="command-activity__summary" aria-expanded={selected}
                 onClick={() => setSelectedId(selected ? null : monitor.commandId)}>
                 <span className="command-activity__name">{monitor.commandLabel}</span>
-                <span className="command-activity__stage">{displayStage(monitor)}</span>
+                <span className="command-activity__stage">{next ? `Followed by ${next.commandLabel}` : displayStage(monitor)}</span>
                 <FiChevronDown aria-hidden="true" />
                 <span className="command-activity__meta">{updated && <>{updated} · </>}{targetCountLabel(monitor)}
-                  {issueCount > 0 && ` · ${issueCount} affected`}</span>
+                  {!next && issueCount > 0 && ` · ${issueCount} affected`}</span>
               </button></h3>
-              {(!issues.length && monitor.errorSummary) && <p className="command-activity__reason">{monitor.errorSummary}</p>}
+              {(!next && !issues.length && monitor.errorSummary) && <p className="command-activity__reason">{monitor.errorSummary}</p>}
               {selected && <div className="command-activity__details">
                 <p>Targets: {ids.length ? ids.join(', ') : 'Not reported'}</p>
                 <p>Command: <code>{monitor.commandId}</code></p>
-                {ids.filter(id => typeof monitor.supersededBy?.[id] === 'string').map(id => <p key={id}>
-                  D{id} · Newer request <code>{monitor.supersededBy[id]}</code> · delivery unconfirmed by this record
-                </p>)}
-                {issues.length > 0 && monitor.errorSummary && <p>{monitor.errorSummary}</p>}
-                {monitor.progress?.message && monitor.progress.message !== monitor.errorSummary && <p>{monitor.progress.message}</p>}
-                {monitor.lateEvidence?.message && monitor.lateEvidence.message !== monitor.progress?.message
-                  && <p>{monitor.lateEvidence.message}</p>}
-                {issues.length > 0 && <ul>{issues.map((issue, index) => <li key={`${issue.droneId}-${index}`}>
-                  {formatCommandTargetIssue(issue, { includeStage: true })}
-                </li>)}</ul>}
-                {issueCount > issues.length && <p>{issueCount - issues.length} additional affected aircraft.</p>}
+                {next ? <>
+                  <p>{next.commandLabel} completed for {ids.length === 1 ? 'this aircraft' : `all ${ids.length} aircraft`}.</p>
+                  <p>Next command <code>{next.commandId}</code></p>
+                </> : <>
+                  {ids.filter(id => typeof monitor.supersededBy?.[id] === 'string').map(id => <p key={id}>
+                    D{id} · Newer request <code>{monitor.supersededBy[id]}</code> · delivery unconfirmed by this record
+                  </p>)}
+                  {issues.length > 0 && monitor.errorSummary && <p>{monitor.errorSummary}</p>}
+                  {monitor.progress?.message && monitor.progress.message !== monitor.errorSummary && <p>{monitor.progress.message}</p>}
+                  {monitor.lateEvidence?.message && monitor.lateEvidence.message !== monitor.progress?.message
+                    && <p>{monitor.lateEvidence.message}</p>}
+                  {issues.length > 0 && <ul>{issues.map((issue, index) => <li key={`${issue.droneId}-${index}`}>
+                    {formatCommandTargetIssue(issue, { includeStage: true })}
+                  </li>)}</ul>}
+                  {issueCount > issues.length && <p>{issueCount - issues.length} additional affected aircraft.</p>}
+                </>}
                 <div className="command-activity__actions">
                   <Link className="command-activity__action" to={missionRoute || '/'} onClick={toggle}
                     aria-label={`${missionRoute ? 'Open mission workspace' : 'Open fleet controls'} for ${monitor.commandLabel}`}>

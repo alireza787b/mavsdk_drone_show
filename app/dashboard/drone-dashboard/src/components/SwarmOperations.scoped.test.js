@@ -456,3 +456,18 @@ test('opening aircraft flight controls only inspects the requested aircraft', as
   expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count', '3');
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
+
+test('accepted Start replaces the older Swarm off preview immediately, without a second submission', async () => {
+  previewMembers = members.map(m => ({ ...m, smart_swarm_active: false, flight_mode: 0x03040000 }));
+  submitCommandWithLifecycleFeedback.mockResolvedValueOnce({ command_id: 'accepted', accepted_for_tracking: true });
+  await mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm Start Swarm' }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  expect(screen.getByText('Joining formation')).toBeVisible();
+  expect(screen.queryByText(/Swarm off/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Start Swarm' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Hold all' })).toBeVisible();
+  await screen.findByRole('button', { name: 'Start Swarm' }, { timeout: 4000 });
+  expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
+});

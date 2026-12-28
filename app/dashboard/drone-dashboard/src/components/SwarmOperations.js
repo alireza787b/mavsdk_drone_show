@@ -92,6 +92,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   useLayoutEffect(() => { latestPreview.current = preview; }, [preview]);
   const [previewDelayed, setPreviewDelayed] = useState(false);
   const [pendingStart, setPendingStart] = useState(null);
+  const [acceptedStart, setAcceptedStart] = useState(null);
   const submitting = useRef(false);
   const startSubmitting = useRef(false);
   const busyOwner = useRef(null);
@@ -131,6 +132,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     setConfirmation(null);
     setError('');
     setPendingStart(null);
+    setAcceptedStart(null);
     setHoldReceipt(null);
     try {
       const pending = JSON.parse(sessionStorage.getItem(pendingKey));
@@ -150,6 +152,11 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     } catch (_) { /* storage is optional */ }
   };
 
+  const acceptStart = (reviewed, key) => {
+    if (scope.current === key) setAcceptedStart({ targets: reviewed.targets, at: Date.now() });
+    rememberPending(null, key);
+  };
+
   useEffect(() => {
     if (!pendingStart || pendingStart.needsReview) return undefined;
     const controller = new AbortController();
@@ -164,7 +171,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
           });
           if (controller.signal.aborted || pendingKey !== scope.current || startSubmitting.current) return;
           trackCommandReceipt(pendingStart.command, data, commandLifecycleCallbacks);
-          rememberPending(null, pendingKey);
+          acceptStart(pendingStart.reviewed, pendingKey);
           setConfirmation(current => current?.key === key ? null : current);
           setError('');
           return;
@@ -254,7 +261,10 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const canCommand = commandScope.initialized && commandScope.ids.length > 0 && !commandScope.missing.length;
   // Keep the command layout stable across missing observations without promoting them to current flight evidence.
   const previousFlightContext = retainedFlightContext.current?.key === flightContextKey ? retainedFlightContext.current.rows : null;
+  // The confirmation preview predates submission. A subsequent read owns the next state.
+  const awaitingPreview = !previewError && acceptedStart && preview?.requestedAtMs <= acceptedStart.at;
   const starting = id => {
+    if (awaitingPreview && acceptedStart.targets.includes(id)) return true;
     const node = preview?.runtime_nodes?.[id];
     return Boolean(node && !node.retry_available && !node.review_required && (node.starting ||
       (node.command_id === monitor?.commandId && liveRuntime && runtime.state === 'starting' && !node.report)));
@@ -344,6 +354,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     && m.last_control_command_id && m.last_control_command_id === preview.runtime_nodes?.[m.hw_id]?.command_id
     && !preview.runtime_nodes[m.hw_id].report).map(m => m.hw_id);
   const rejoinTargets = returnOwnsTargets || heldScope ? [] : commandScope.ids.filter(id => {
+    if (starting(id)) return false;
     if (released.includes(id)) return true;
     if (!nodeStatuses[id]?.reviewRequired && !preview.runtime_nodes?.[id]?.retry_available) return false;
     const references = swarmReferenceIds(members, [id]);
@@ -454,7 +465,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         });
         if (scope.current !== sendScope) return;
         trackCommandReceipt(pendingStart.command, data, commandLifecycleCallbacks);
-        rememberPending(null, sendScope);
+        acceptStart(pendingStart.reviewed, sendScope);
         if (busyOwner.current === operation) setConfirmation(null);
         return;
       }
@@ -479,7 +490,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         ...commandLifecycleCallbacks,
         onReceiptChecking: () => { if (busyOwner.current === operation) setBusyLabel('Checking receipt…'); },
       });
-      if (reviewed.action === 'start' && intentEpoch.current === sendEpoch) rememberPending(null, sendScope);
+      if (reviewed.action === 'start' && intentEpoch.current === sendEpoch) acceptStart(reviewed, sendScope);
       if (scope.current !== sendScope) return;
       if (busyOwner.current === operation) setConfirmation(null);
     } catch (exc) {
@@ -577,7 +588,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const joining = !rejoinTargets.length && !previewError && (
     (liveRuntime && runtime.state === 'starting') || commandScope.ids.some(id => {
       const node = preview?.runtime_nodes?.[id];
-      return node?.starting || (node?.has_session && !node.stale && !node.review_required && JOINING_PHASES.has(node.report?.phase));
+      return starting(id) || (node?.has_session && !node.stale && !node.review_required && JOINING_PHASES.has(node.report?.phase));
     })
   );
   const progress = selectedStates.some(state => state === 'Landing') ? 'Landing'

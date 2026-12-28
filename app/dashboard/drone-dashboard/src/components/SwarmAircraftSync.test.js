@@ -22,10 +22,23 @@ const view = (revision, admin = true, pending = false) => <MemoryRouter future={
 </MemoryRouter>;
 const badge = label => screen.getByRole('button', { name: `H2 station settings · ${label}` });
 
+test.each([
+  [{ online: false }, 'Last seen'],
+  [{ data_settings: undefined }, 'Unknown'],
+  [{ data_settings: { state: 'review' } }, 'Review'],
+])('the station count never calls missing or mismatched evidence synced (%s)', (record, label) => {
+  report(record);
+  render(view('A'));
+  expect(badge(label)).toBeVisible();
+  expect(screen.getByText('Station settings · 0/1 confirmed')).toBeVisible();
+  expect(screen.queryByText(/settings synced/i)).not.toBeInTheDocument();
+});
+
 test('saving a draft leaves station evidence intact, Apply invalidates the old receipt until matching readback', async () => {
   report();
   const utils = render(view('A'));
   expect(badge('Synced')).toBeVisible();
+  expect(screen.getByText('Station settings synced · 1/1')).toBeVisible();
   utils.rerender(view('B'));
   expect(screen.getByText('Settings pending · 0/1')).toBeVisible();
   fireEvent.click(badge('Pending'));
