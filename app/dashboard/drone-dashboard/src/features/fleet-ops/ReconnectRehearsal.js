@@ -1,3 +1,4 @@
+import { ActionButton } from '../../components/ui/ActionButton';
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { FaCheckCircle, FaChevronRight, FaExclamationTriangle, FaFlask, FaTools } from 'react-icons/fa';
@@ -23,11 +24,11 @@ function CatalogHistory({ node, action, busy }) {
     <div className="bench-evidence"><span>Last verified</span><span>{proof(node.lastVerified, 'Not yet verified')}</span></div>
     <div className="bench-evidence"><span>Previous verified</span><span>{proof(node.previousVerified, 'None')}</span></div>
     {node.canCancel && <div className="bench-task"><p>This assignment has not been verified.</p>
-      <button type="button" className="operator-button operator-button--ghost" disabled={busy}
-        onClick={() => action('cancel_saved')}>Cancel pending assignment</button></div>}
+      <ActionButton pendingLabel="Cancelling…" type="button" className="operator-button operator-button--ghost" disabled={busy}
+        onClick={() => action('cancel_saved')}>Cancel pending assignment</ActionButton></div>}
     {node.canRollback && <div className="bench-task"><p>Rollback sends the previous verified setup for a new readback.</p>
-      <button type="button" className="operator-button operator-button--ghost" disabled={busy}
-        onClick={() => action('rollback_saved')}>Roll back to previous verified</button></div>}
+      <ActionButton pendingLabel="Rolling back…" type="button" className="operator-button operator-button--ghost" disabled={busy}
+        onClick={() => action('rollback_saved')}>Roll back to previous verified</ActionButton></div>}
   </div>;
 }
 
@@ -59,37 +60,42 @@ function BenchInspector({ node, snapshot, act, busy, catalog }) {
       ? <time dateTime={node.lastReportAt} title={report.toISOString()}>{report.toLocaleString()}</time> : 'Unknown'}</div>
     {node.state === 'offline' && <div className="bench-task"><p>{catalog && desired.revision == null
       ? 'Reconnect this bench aircraft to check its identity.' : 'Last report retained. Reconnect to check the assigned revision.'}</p>
-      <button type="button" className="operator-button operator-button--primary" disabled={busy}
-        onClick={() => action('reconnect')}>Reconnect {node.id}</button></div>}
+      <ActionButton pendingLabel="Connecting…" type="button" className="operator-button operator-button--primary" disabled={busy}
+        onClick={() => action('reconnect')}>Reconnect {node.id}</ActionButton></div>}
     {node.state === 'address' && <AddressChoice ipv4Only configuredIp={node.configuredIp} reportedIp={node.reportedIp}
       occupied={others} busy={busy} placeholder="192.0.2.62" onConfirm={(choice, ip) => action('address', { choice, ip })} />}
     {node.state === 'identity' && <div className="bench-task"><p>Readback belongs to a different bench identity.</p>
-      <button type="button" className="operator-button operator-button--ghost" disabled={busy}
-        onClick={() => action('reconnect', { unknown: false })}>Reconnect original {node.id}</button></div>}
+      <ActionButton pendingLabel="Connecting…" type="button" className="operator-button operator-button--ghost" disabled={busy}
+        onClick={() => action('reconnect', { unknown: false })}>Reconnect original {node.id}</ActionButton></div>}
     {['syncing', 'pending', 'failed'].includes(node.state) && <div className="bench-progress" role="status">
       <div><span>{node.phase || states[node.state]}</span><span>{node.done} / {node.total}</span></div>
       <progress aria-label={node.id + ' verification progress'} value={node.done || 0} max={node.total || 1} />
       {node.error && <p className="fleet-caution">{node.error}</p>}
-      {node.state === 'failed' && <button type="button" className="operator-button operator-button--primary" disabled={busy}
-        onClick={() => action('retry')}>Retry {node.id}</button>}</div>}
+      {node.state === 'failed' && <ActionButton pendingLabel="Retrying…" type="button" className="operator-button operator-button--primary" disabled={busy}
+        onClick={() => action('retry')}>Retry {node.id}</ActionButton>}</div>}
   </section>;
 }
 
 function RevisionForm({ snapshot, busy, act, scope }) {
   const [draft, setDraft] = useState(null);
+  const [assigning, setAssigning] = useState(false);
   const initial = snapshot.desired.callsign || '';
   const softwareOnly = scope === 'software';
   const valid = softwareOnly || Boolean(draft?.trim() && draft.trim() !== initial);
   const submit = async event => {
     event.preventDefault();
     const callsign = draft?.trim();
-    if (valid && await act('assign', softwareOnly ? { scope } : { callsign, scope })) setDraft(null);
+    if (busy || !valid) return;
+    setAssigning(true);
+    try {
+      if (await act('assign', softwareOnly ? { scope } : { callsign, scope })) setDraft(null);
+    } finally { setAssigning(false); }
   };
   return <form className="bench-assign" onSubmit={submit}>
     <div><strong>{softwareOnly ? 'Assign software' : scope === 'data' ? 'Assign setup' : 'Assign revision'}</strong><p>{softwareOnly ? 'Assign the next bench release, then reconnect H2.' : 'Change H2’s callsign, then reconnect it to verify delivery.'}</p></div>
     {!softwareOnly && <label>H2 callsign<input aria-label="Fixture callsign" value={draft ?? initial} maxLength={64} required
       onChange={event => setDraft(event.target.value)} /></label>}
-    <button className="operator-button operator-button--primary" disabled={busy || !valid}>Assign revision</button>
+    <ActionButton type="submit" phase={assigning ? 'pending' : 'idle'} pendingLabel="Assigning…" className="operator-button operator-button--primary" disabled={busy || !valid}>Assign revision</ActionButton>
   </form>;
 }
 
@@ -103,11 +109,11 @@ function BenchOptions({ node, busy, act, scope, setScope, catalog }) {
       onChange={event => action('fault', { track: event.target.value })}>
       <option value="none">Clean return</option><option value="data">Fail setup once</option><option value="software">Fail software once</option>
     </select></label>
-    <button type="button" className="operator-button operator-button--ghost" disabled={busy || !node.online}
-      onClick={() => action('disconnect')}>Disconnect {node.id}</button>
-    <button type="button" className="operator-button operator-button--ghost" disabled={busy || node.online}
-      title="Disconnect the bench aircraft first" onClick={() => action('reconnect', { unknown: true })}>Simulate unknown identity</button>
-    <button type="button" className="operator-button operator-button--ghost" disabled={busy} onClick={() => act('reset')}>Reset rehearsal</button>
+    <ActionButton pendingLabel="Disconnecting…" type="button" className="operator-button operator-button--ghost" disabled={busy || !node.online}
+      onClick={() => action('disconnect')}>Disconnect {node.id}</ActionButton>
+    <ActionButton pendingLabel="Connecting…" type="button" className="operator-button operator-button--ghost" disabled={busy || node.online}
+      title="Disconnect the bench aircraft first" onClick={() => action('reconnect', { unknown: true })}>Simulate unknown identity</ActionButton>
+    <ActionButton pendingLabel="Resetting…" type="button" className="operator-button operator-button--ghost" disabled={busy} onClick={() => act('reset')}>Reset rehearsal</ActionButton>
   </div></details>;
 }
 

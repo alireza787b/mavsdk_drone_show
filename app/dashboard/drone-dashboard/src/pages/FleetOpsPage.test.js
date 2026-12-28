@@ -255,7 +255,7 @@ test('apply sends the reviewed proof once, shows real verification progress and 
   expect(screen.getByText('1 ready · 1 excluded')).toBeVisible();
   expect(screen.getByText(/Excluded/)).toBeVisible();
   click('Apply sync');
-  expect(btn('Apply sync')).toBeDisabled();
+  expect(btn('Sending…')).toBeDisabled();
   expect(applyFleetGitSyncResponse.mock.calls).toEqual([[{
     dry_run_id: 'git-sync-1', confirmation: { acknowledged_risks: true, confirmation_token:'one-use-proof' },
   }, { params:{background:true} }]]);
@@ -295,7 +295,7 @@ test('an uncertain apply reconciles by GET without replay, including after a tem
   await screen.findByText('Review sync');
   click('Apply sync');
   await screen.findByText(/Waiting for the ground station/i);
-  expect(btn('Apply sync')).toBeDisabled();
+  expect(btn('Checking…')).toBeDisabled();
   click('Refresh sync status');
   await screen.findByText('Sync verified');
   expect(applyFleetGitSyncResponse).toHaveBeenCalledTimes(1);
@@ -380,7 +380,60 @@ test('two synced image-managed simulators need no Git authentication or attentio
       hw_id, online: true, runtime_mode: 'sitl', presence: { state: 'live' },
     })) },
   });
-  expect(screen.getByText('Software up to date').parentElement).toHaveTextContent('2 / 2');
-  expect(screen.getByText('Need attention').parentElement).toHaveTextContent('Need attention0');
+  const status = screen.getByRole('region', { name: 'Fleet status' });
+  expect(status).toHaveTextContent('Software up to date2 / 2');
+  expect(status).toHaveTextContent('Need attention0');
   expect(screen.queryByLabelText('Needs attention')).not.toBeInTheDocument();
+});
+
+test('row software review uses one hardware ID and leaves the explicit selection untouched', async () => {
+  useFetch.mockImplementation(key => key === GCS_ROUTE_KEYS.fleetConfig
+    ? { data: [{ hw_id: 22, callsign: 'Survey' }] } : { data: null });
+  view();
+  click('Select aircraft');
+  const first = screen.getByRole('checkbox', { name: 'Select aircraft 1' });
+  fireEvent.click(first);
+  fireEvent.contextMenu(btn('Inspect Survey'));
+  const menu = within(screen.getByRole('menu', { name: 'Actions for Survey' }));
+  expect(menu.getByRole('menuitem', { name: 'Smart Swarm flight controls' }))
+    .toHaveAttribute('href', '/swarm-design?operate_hw_id=22');
+  expect(menu.queryByRole('menuitem', { name: 'Manage addresses' })).toBeNull();
+  expect(menu.queryByRole('menuitem', { name: 'Review data resync' })).toBeNull();
+  fireEvent.click(menu.getByRole('menuitem', { name: 'Review software sync' }));
+  await screen.findByText('Review sync');
+  expect(dryRunFleetGitSyncResponse).toHaveBeenCalledWith({ hw_ids: ['22'] });
+  expect(applyFleetGitSyncResponse).not.toHaveBeenCalled();
+  expect(first).toBeChecked();
+  expect(first).toBeDisabled();
+  click('Cancel');
+  expect(first).toBeChecked();
+  click('Sync selected');
+  await screen.findByText('Review sync');
+  expect(dryRunFleetGitSyncResponse).toHaveBeenLastCalledWith({ hw_ids: ['21'] });
+});
+
+test('the menu opens data assignment review before a resync and preserves unavailable status', () => {
+  view('/fleet-ops', { ...props(), canManageConnections: true, runtimeMode: 'real' });
+  fireEvent.keyDown(btn('Inspect aircraft 4'), { key: 'F10', shiftKey: true });
+  expect(screen.getByRole('menuitem', { name: 'Review software sync' })).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Review data resync' }));
+  const detail = screen.getByRole('complementary', { name: 'Details for aircraft 4' });
+  expect(within(detail).getByRole('button', { name: 'Resync data' })).toBeVisible();
+  expect(dryRunFleetGitSyncResponse).not.toHaveBeenCalled();
+});
+
+test('revoking receiver support while the menu is open cannot move another action into its place', () => {
+  const params = { ...props(), canManageConnections: true, runtimeMode: 'real' };
+  const page = override => <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <FleetOpsPage {...override} /></MemoryRouter>;
+  const { rerender } = render(page(params));
+  click('Actions for P1 · H21');
+  const item = screen.getByRole('menuitem', { name: 'Review data resync' });
+  expect(item).not.toHaveAttribute('aria-disabled');
+  const heartbeats = params.heartbeatOverride.heartbeats.map(row => ({ ...row, data_settings: { can_resync: false } }));
+  rerender(page({ ...params, heartbeatOverride: { ...params.heartbeatOverride, heartbeats } }));
+  expect(item).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(item);
+  expect(screen.getByRole('menu')).toBeVisible();
+  expect(dryRunFleetGitSyncResponse).not.toHaveBeenCalled();
 });

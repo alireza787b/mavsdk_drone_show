@@ -39,6 +39,9 @@ button.aircraft-actions {
   border-bottom: 1px solid var(--color-border-primary);
   overflow-wrap: anywhere;
 }
-.aircraft-menu__heading strong { color: var(--color-text-primary); }
+.aircraft-menu__heading strong { color: var(--color-text-primary); min-width: 0; }
+.aircraft-menu__heading > span { flex-shrink: 0; }
+.aircraft-menu .MuiMenuItem-root { white-space: normal; }
+.aircraft-menu .MuiMenuItem-root > svg { flex: none; }
 .aircraft-menu .MuiMenuItem-root:is(:hover,.Mui-focusVisible) { background: var(--color-surface-inset); color: var(--color-primary); }
 .aircraft-menu .MuiMenuItem-root:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }

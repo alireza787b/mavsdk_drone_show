@@ -38,9 +38,13 @@
 .project-fleet-filter svg { width:.85rem; flex-shrink:0; }
 .project-fleet .project-fleet-filter input { min-height:36px; }
 .project-fleet__head, .project-aircraft-summary {
-  display:grid; grid-template-columns:minmax(4.5rem, .75fr) minmax(4.5rem,2fr) minmax(2.5rem,.6fr) minmax(1.5rem,.4fr);
+  display:grid; grid-template-columns:minmax(0,2fr) minmax(4.5rem,.75fr) minmax(2.5rem,.6fr) minmax(6rem,.6fr);
   align-items:center; gap:var(--spacing-sm); padding:.55rem .8rem;
 }
+.project-aircraft-bar { display:flex; align-items:center; }
+.project-aircraft-bar .project-aircraft-summary { flex:1; min-width:0; }
+.project-aircraft-id strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.project-fleet .project-fleet__head { padding-inline-end:calc(.8rem + 44px); }
 .project-fleet__head { background:var(--color-bg-secondary); color:var(--color-text-secondary); font-size:.8rem; font-weight:600; }
 .project-aircraft { border-bottom:1px solid var(--color-border-primary); }
 .project-aircraft-summary { width:100%; text-align:start; color:var(--color-text-primary); background:transparent; border:0; cursor:pointer; min-height:48px; font:inherit; }
@@ -133,5 +137,7 @@
   .project-toolbar .project-state { margin-inline-end:auto; }
   .project-field-group .project-fields-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
   .project-fleet__head, .project-aircraft-summary { padding-inline:.45rem; gap:.4rem; }
-  .project-aircraft-end small { display:none; }
+  .project-fleet__head, .project-hardware { display:none; }
+  .project-aircraft-summary { grid-template-columns:minmax(0,1fr) auto auto; }
+  .project-aircraft-end { gap:.3rem; }
 }

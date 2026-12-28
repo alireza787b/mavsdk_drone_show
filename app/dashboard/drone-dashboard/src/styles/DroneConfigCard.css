@@ -34,11 +34,16 @@
 .drone-config-card :is(.action-button.success,.accept-button) { color: var(--color-primary); border-color: var(--color-primary); }
 .drone-config-card :is(.action-button.danger,.custom-field-remove-button) { color: var(--color-danger); }
 .drone-config-card :is(button svg,.status-icon,.wifi-icon,.warning-icon) { flex-shrink: 0; width: 1em; height: 1em; }
-.drone-config-card .drone-card-header { display: flex; gap: .65rem; align-items: start; justify-content: space-between; padding: .85rem; border-bottom: 1px solid var(--color-border-primary); }
-.drone-config-card .drone-id-section { min-width: 0; display: grid; gap: .35rem; }
-.drone-config-card :is(.drone-title-row,.identity-meta-row,.card-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
-.drone-config-card .card-actions { justify-content: flex-end; }
-.drone-config-card .drone-title { font-size: 1rem; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.drone-config-card .drone-card-header { display: flex; align-items: center; padding-inline-end: .25rem; }
+.drone-config-card button.drone-card-summary {
+  flex: 1; min-width: 0; gap: .65rem; border: 0; padding: .55rem .65rem; text-align: start;
+}
+.drone-config-card .drone-card-summary[aria-expanded=true] > svg { transform: rotate(90deg); }
+.drone-config-card button.aircraft-actions { border: 0; }
+.drone-config-card .drone-content { border-top: 1px solid var(--color-border-primary); }
+.drone-config-card .drone-id-section { flex: 1; min-width: 0; display: grid; gap: .35rem; }
+.drone-config-card .identity-meta-row { margin-bottom:.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.drone-config-card .drone-title { font-size: 1rem; font-weight: 600; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .drone-config-card :is(.identity-kicker,.form-header-kicker) { color: var(--color-text-secondary); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; }
 .drone-config-card :is(.assignment-badge,.identity-runtime-chip,.promoted-field-chip,.new-drone-badge,.role-swap-badge,.custom-field-badge,.custom-field-template-badge,.network-status,.status-badge) {
   display: inline-flex; align-items: center; gap: .3rem; border: 0; border-radius: 0;
@@ -110,11 +115,10 @@
 @container (max-width: 540px) {
   .drone-config-card .custom-field-editor-grid { grid-template-columns: minmax(0,1fr) auto; }
   .drone-config-card .custom-field-editor-grid .form-field { grid-column: 1/-1; }
-  .drone-config-card .drone-card-header { flex-wrap: wrap; }
+  .drone-config-card .identity-meta-row { gap: .15rem; }
 }
 @media (max-width: 600px) {
   .drone-config-card .custom-field-editor-grid { grid-template-columns: minmax(0,1fr); }
-  .drone-config-card .card-actions { justify-content: flex-start; }
   .drone-config-card .form-section-title { display: flex; gap: .4rem; align-items: center; }
 .drone-config-card .form-grid { grid-template-columns: minmax(0,1fr); }
 }

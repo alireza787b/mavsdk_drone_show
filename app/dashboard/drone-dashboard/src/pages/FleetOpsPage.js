@@ -1,13 +1,16 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
-import { FaChevronRight, FaExclamationTriangle, FaSearch, FaTools } from 'react-icons/fa';
+import { FaChevronRight, FaExclamationTriangle, FaInfoCircle, FaNetworkWired, FaSyncAlt, FaSearch, FaTools } from 'react-icons/fa';
+import { AircraftActions, AircraftMenuProvider, flightControls, useAircraftMenu } from '../components/AircraftMenu';
+import { ActionButton } from '../components/ui/ActionButton';
+import { getDroneOperatorAlias } from '../utilities/dronePresentation';
 import { DataSettingsBadge } from '../components/DataSettingsStatus';
 import InfoHint from '../components/InfoHint';
 import { AircraftSilhouette } from '../components/SwarmAircraftSymbol';
 import { EmptyState, PageShell } from '../components/ui';
 import ReconnectRehearsal from '../features/fleet-ops/ReconnectRehearsal';
 import { rehearsalEnabled } from '../features/fleet-ops/ReconnectRehearsalContext';
-import AircraftDetail from '../features/fleet-ops/AircraftDetail';
+import AircraftDetail, { managesAircraft } from '../features/fleet-ops/AircraftDetail';
 import FleetSyncProgress from '../features/fleet-ops/FleetSyncProgress';
 import useFleetSync, { activeOperation } from '../features/fleet-ops/useFleetSync';
 import useFetch from '../hooks/useFetch';
@@ -20,7 +23,18 @@ import '../styles/FleetOpsPage.css';
 const filters = { all: 'All aircraft', online: 'Online', offline: 'Offline', drift: 'Review software', attention: 'Attention' };
 const pageSize = 48;
 
-function AircraftRow({ row, selecting, selected, eligible, locked, inspect, toggle, expanded }) {
+function AircraftRow({ row, selecting, selected, eligible, locked, inspect, toggle, expanded, manage, prepare }) {
+  const menu = useAircraftMenu();
+  const items = [
+    { label: 'Aircraft details', icon: FaInfoCircle, onSelect: () => inspect('details') },
+    { label: 'Review software sync', icon: FaTools, disabled: locked || !eligible, onSelect: prepare },
+    manage && row.dataSettings.can_resync !== false && {
+      label: 'Review data resync', icon: FaSyncAlt, onSelect: () => inspect('data'),
+    },
+    manage && { label: 'Manage addresses', icon: FaNetworkWired, onSelect: () => inspect('connections') },
+    { label: 'Maintenance', icon: FaTools, to: '/maintenance?section=access&hw_id=' + encodeURIComponent(row.hwId) },
+    flightControls(row.hwId),
+  ];
   const descriptionId = useId();
   const syncKnown = row.sync.state !== 'unknown';
   const matched = row.sync.state === 'synced';
@@ -29,14 +43,16 @@ function AircraftRow({ row, selecting, selected, eligible, locked, inspect, togg
   const softwareTone = !row.online || !syncKnown ? 'muted' : matched ? 'good' : 'warning';
   return <li className={'fleet-console-aircraft' + (expanded ? ' is-inspected' : '') + (selected ? ' is-selected' : '')}>
     {selecting && <label className="fleet-aircraft-check">
-      <input type="checkbox" aria-label={'Select aircraft ' + row.posId} checked={selected} disabled={locked || (!selected && !eligible)}
+      <input type="checkbox" aria-label={'Select ' + (row.callsign || 'aircraft ' + row.posId)} checked={selected} disabled={locked || (!selected && !eligible)}
         onChange={() => toggle(row.hwId)} />
     </label>}
-    <button type="button" className="fleet-aircraft-open" aria-label={'Inspect aircraft ' + row.posId}
-      aria-describedby={descriptionId} aria-expanded={expanded} onClick={inspect}>
+    <button type="button" className="fleet-aircraft-open" {...menu.bind(row.hwId)}
+      aria-label={'Inspect ' + (row.callsign || 'aircraft ' + row.posId)}
+      aria-describedby={descriptionId} aria-expanded={expanded} onClick={() => inspect()}>
       <span className="fleet-aircraft-name">
         <svg className="fleet-aircraft-mark" viewBox="-22 -22 44 44" aria-hidden="true" focusable="false"><AircraftSilhouette /></svg>
-        <span className="fleet-aircraft-identity"><strong>Aircraft {row.posId}</strong><small>H{row.hwId}</small></span>
+        <span className="fleet-aircraft-identity"><strong title={row.callsign}>{row.callsign || 'Aircraft ' + row.posId}</strong>
+          <small>{row.callsign && 'P' + row.posId + ' · '}H{row.hwId}</small></span>
       </span>
       <span className={`fleet-aircraft-connection fleet-tone--${row.presence.tone}`}>
         <span className="fleet-connection-dot" aria-hidden="true" />{row.presence.label}
@@ -47,6 +63,7 @@ function AircraftRow({ row, selecting, selected, eligible, locked, inspect, togg
       <span className="fleet-aircraft-data"><DataSettingsBadge status={row.dataSettings} /></span>
       <FaChevronRight className="fleet-open-chevron" aria-hidden="true" />
     </button>
+    <AircraftActions id={row.hwId} items={items} />
     <span id={descriptionId} hidden>H{row.hwId}. Connection: {row.presence.label}. Software: {software}. Data and settings: {row.dataSettings.label}.{extraAttention && ' Needs attention.'}</span>
   </li>;
 }
@@ -66,6 +83,7 @@ export default function FleetOpsPage(props) {
 
 function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConnections = false, allowCredentialChange = false,
   gitStatusOverride, heartbeatOverride, nodeBootStatusOverride }) {
+  const config = useFetch(GCS_ROUTE_KEYS.fleetConfig);
   const git = useFetch(gitStatusOverride ? null : GCS_ROUTE_KEYS.gitStatus);
   const heartbeats = useFetch(heartbeatOverride ? null : GCS_ROUTE_KEYS.fleetHeartbeats);
   const boot = useFetch(nodeBootStatusOverride ? null : GCS_ROUTE_KEYS.fleetNodeBootStatus);
@@ -80,11 +98,19 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConn
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(pageSize);
   const [selected, setSelected] = useState(null);
-  const [inspected, setInspected] = useState(null);
+  const [inspection, setInspection] = useState(null);
+  const inspected = inspection?.id;
+  const connectionMode = canManageConnections ? runtimeMode : null;
+  const progress = useRef(null);
   const sync = useFleetSync(operatorId, runtimeMode);
   const { gcsStatus } = fleet;
-  const rows = useMemo(() => fleet.rows.map(row => ({ ...row,
-    dataSettings: classifyDataSettings(row.heartbeat, row.online, dataFeedCurrent) })), [fleet.rows, dataFeedCurrent]);
+  const rows = useMemo(() => {
+    const names = new Map((Array.isArray(config.data) ? config.data : []).map(row =>
+      [String(row.hw_id), getDroneOperatorAlias(row)?.value]));
+    return fleet.rows.map(row => ({ ...row, hw_id: row.hwId, pos_id: row.posId,
+      callsign: names.get(row.hwId) || row.heartbeat?.callsign || row.gitStatus?.callsign,
+      dataSettings: classifyDataSettings(row.heartbeat, row.online, dataFeedCurrent) }));
+  }, [fleet.rows, config.data, dataFeedCurrent]);
   const eligible = useMemo(() => rows.filter(row => row.online && row.sync.state !== 'unknown').map(row => row.hwId), [rows]);
   const eligibleSet = useMemo(() => new Set(eligible), [eligible]);
   const targets = selected === null ? eligible : selected;
@@ -101,7 +127,7 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConn
     const hwId = params.get('hw_id');
     if (hwId !== null) {
       setSelected(hwId ? [hwId] : []);
-      setInspected(hwId);
+      setInspection({ id: hwId });
     }
   }, [params]);
   // Older bookmarks can request one read-only preview of the explicitly named scope.
@@ -129,7 +155,7 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConn
       const sourceAttention = reviewable && (row.sync.state !== 'synced' || row.hasMaintenanceDrift);
       if (filter === 'attention' && !(sourceAttention || (row.online && row.needsAttention))) return false;
       if (filter === 'drift' && !(reviewable && row.sync.state === 'drifted')) return false;
-      return !needle || [`Aircraft ${row.posId}`, `P${row.posId}`, `H${row.hwId}`, row.ip, row.branch, row.commit]
+      return !needle || [`Aircraft ${row.posId}`, `P${row.posId}`, `H${row.hwId}`, row.ip, row.branch, row.commit, row.callsign]
         .some(value => String(value || '').toLowerCase().includes(needle));
     });
   }, [rows, query, filter]);
@@ -142,6 +168,13 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConn
   const unavailableCount = selected === null ? live.length - eligible.length : selected.filter(id => !eligibleSet.has(id)).length;
   const cautions = live.filter(row => row.needsAttention);
   const setView = value => { setFilter(value); setLimit(pageSize); };
+
+  const visible = matching.slice(0, limit);
+  function reviewAircraft(id) {
+    if (syncLocked || waiting || !eligibleSet.has(id)) return;
+    sync.prepare([id]);
+    requestAnimationFrame(() => progress.current?.focus());
+  }
 
   return <PageShell className="fleet-console" title="Fleet Ops" docsRoute="/fleet-ops"
     docsOptions={{ repoUrl: gcsStatus?.remote_url || '', branch: gcsStatus?.branch || '' }}
@@ -167,11 +200,12 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConn
           aria-pressed={selected !== null} onClick={() => setSelected(selected === null ? [] : null)}>
           {selected === null ? 'Select aircraft' : 'Use all online'}
         </button>
-        <button type="button" className="operator-button operator-button--primary" disabled={syncLocked || !targets.some(id => eligibleSet.has(id)) || waiting}
-          onClick={() => sync.prepare(targets)}>{selected === null ? 'Sync online' : 'Sync selected'}</button>
+        <ActionButton phase={sync.busy === 'preview' ? 'checking' : 'idle'} checkingLabel="Reviewing…"
+          className="operator-button operator-button--primary" disabled={syncLocked || !targets.some(id => eligibleSet.has(id)) || waiting}
+          onClick={() => sync.prepare(targets)}>{selected === null ? 'Sync online' : 'Sync selected'}</ActionButton>
       </div>
     </section>
-    <FleetSyncProgress sync={sync} />
+    <FleetSyncProgress sync={sync} progressRef={progress} />
     <section className="fleet-roster" aria-label="Aircraft roster">
       <header><h2>Aircraft</h2>
         <div className="fleet-roster-tools"><label><FaSearch aria-hidden="true" /><input type="search" aria-label="Find aircraft" placeholder="Find aircraft" value={query}
@@ -185,21 +219,24 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConn
             <div className="fleet-roster-columns" aria-hidden="true">
               <span>Identity</span><span>Connection</span><span>Software</span><span>Data & settings</span>
             </div>
-            <ul aria-label="Aircraft">
-              {matching.slice(0, limit).map(row => <AircraftRow key={row.key} row={row} selecting={selected !== null}
-                selected={selected?.includes(row.hwId) ?? false} eligible={eligibleSet.has(row.hwId)} locked={syncLocked}
-                toggle={toggle} expanded={inspected === row.hwId}
-                inspect={() => setInspected(previous => previous === row.hwId ? null : row.hwId)} />)}
-            </ul>
+            <AircraftMenuProvider rowMenus members={visible} scope={search}>
+              <ul aria-label="Aircraft">
+                {visible.map(row => <AircraftRow key={row.key} row={row} selecting={selected !== null}
+                  selected={selected?.includes(row.hwId) ?? false} eligible={eligibleSet.has(row.hwId)} locked={syncLocked}
+                  toggle={toggle} expanded={inspected === row.hwId}
+                  manage={managesAircraft(row.hwId, connectionMode)} prepare={() => reviewAircraft(row.hwId)}
+                  inspect={action => setInspection(!action && inspected === row.hwId ? null : { id: row.hwId, action })} />)}
+              </ul>
+            </AircraftMenuProvider>
             {matching.length > limit && <button className="operator-button operator-button--ghost fleet-more" type="button" onClick={() => setLimit(n => n + pageSize)}>
               Show more · {matching.length - limit}</button>}
           </> : <EmptyState title={waiting ? 'Loading aircraft' : rows.length ? 'No matching aircraft' : 'No aircraft reported'} />}
         </div>
         {inspectedRow && <AircraftDetail key={inspectedRow.hwId} row={inspectedRow}
           heartbeat={(heartbeatOverride || heartbeats.data)?.heartbeats?.find(row => String(row.hw_id) === inspectedRow.hwId)}
-          heartbeatError={heartbeats.error} connectionMode={canManageConnections ? runtimeMode : null}
+          heartbeatError={heartbeats.error} connectionMode={connectionMode} inspection={inspection}
           operatorId={operatorId} allowCredentialChange={allowCredentialChange} onConnectionsSaved={() => heartbeats.refresh?.()}
-          onClose={() => setInspected(null)} />}
+          onClose={() => setInspection(null)} />}
       </div>
     </section>
   </PageShell>;

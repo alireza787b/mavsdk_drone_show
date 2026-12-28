@@ -62,11 +62,12 @@ fs.mkdirSync(evidence, { recursive: true });
         await page.screenshot({ path:path.join(evidence,`${name}-${width}-${theme}.png`) });
       };
       try {
-        await page.goto(base+'/mission-config');
+        await page.goto(base+'/mission-config?station=1');
         await page.locator('.drone-config-card').first().waitFor();
         assert.equal(await page.locator('.initial-launch-plot').count(),0);
         await capture('assignments');
-        await page.getByRole('button',{name:'Edit drone configuration',exact:true}).first().click();
+        await page.getByRole('button',{name:'Actions for ALPHA',exact:true}).click();
+        await page.getByRole('menuitem',{name:'Edit aircraft',exact:true}).click();
         const editor=page.locator('.drone-edit-form');
         await editor.waitFor();
         for (const selector of ['input[aria-label="Hardware ID"]','input[aria-label="IP Address"]','select[aria-label="Serial Port"]']) {
