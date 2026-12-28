@@ -386,7 +386,9 @@ Land. Vertical spacing and simultaneous touchdown are not guaranteed.
 1. On **Smart Swarm → Operate**, check **To**. Include the flying leader and
    every follower still tracking it. Leave grounded aircraft out. An omitted
    follower may keep following without receiving Land.
-2. Choose **Return**. Compare the estimated landing points with launch circles and check any
+2. Choose **Swarm Return**. Compare the projected landing points with launch circles.
+   **At launch mark** describes where an aircraft is expected to land. Its current
+   distance from home can be different after Jog. Check any
    **Review advisories**. Clear the whole formation’s path and landing area.
    The leader flies horizontally to its recorded launch point, keeping its
    current altitude and heading. Followers keep tracking their offsets.
@@ -397,7 +399,7 @@ Land. Vertical spacing and simultaneous touchdown are not guaranteed.
 4. Clear the current landing locations. Recovery can finish early.
    **Land now** ends the wait. **Hold all** cancels pending automatic landing
    and requests Hold for the cluster. Check the outcome for each aircraft.
-   At zero, eligible aircraft land in place even if D1 remains unsettled
+   At zero, eligible aircraft land in place even if the leader remains unsettled
    or a follower is still in an owned Hold. Expect differences in spacing
    and touchdown times. Pilot control takes precedence.
 5. Check **Aircraft details** for ground and disarm confirmation. Missing

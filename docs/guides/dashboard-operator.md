@@ -7,6 +7,20 @@ start and monitor missions on their own pages: **Smart Swarm**, **Drone Show**,
 [Open the five-step illustrated guide](../assets/operator-overview/overview-operator-guide.png).
 The screenshots use a synthetic fleet, not aircraft clearance.
 
+## Read an action
+
+While a button shows **Working** or **Checking**, the request or its receipt is still pending.
+**Check status** looks up an existing request. Inspect a partial result by aircraft before
+deciding whether to try again. A station save confirms the draft only. After applying it,
+check **Data & settings** on the aircraft separately.
+
+Open **⋯** with a click, tap or Enter. On aircraft rows you can also right-click,
+press and hold, or use Shift+F10. Escape closes the menu. In Fleet Ops and Mission Config,
+**Smart Swarm flight controls** opens the aircraft for inspection. Check **To** before sending.
+
+[Phone example in Fleet Ops](../assets/fleet-ops/aircraft-menu.png) ·
+[Phone example in Mission Config](../assets/fleet-ops/configuration-menu.png)
+
 ## Check the aircraft
 
 1. Confirm **REAL** or **SITL** at the top of the page.

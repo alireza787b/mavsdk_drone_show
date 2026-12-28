@@ -149,6 +149,13 @@ idle content reserves the control's width. Set `pending` during submission,
 action must say what it retries. Flight controls recover an uncertain request
 by identity. Never send another movement on a timer.
 
+For partial or uncertain receipts, supply a separate status lookup or leave
+the action disabled until reconciliation. A resolved promise alone only ends
+local progress. Keep the existing action label accessible on icon controls.
+Use the shared aircraft menu for contextual commands. Preserve a visible
+keyboard and touch trigger, restore focus on dismissal and keep callsign
+and primary state visible as the row collapses.
+
 ## Notification delivery
 
 The command monitor owns command feedback. Merge transitions by identity.

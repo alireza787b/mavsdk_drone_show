@@ -9,6 +9,19 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+## [6.6] - 2026-12-28
+
+- Open aircraft actions from Fleet Ops, Enrollment and Mission Config with
+  **⋯**, right-click, touch or keyboard. Expand compact rows for details.
+  Opening flight controls inspects the aircraft and keeps command selection separate.
+- Controls across the dashboard show requests in progress, outstanding
+  checks and confirmed outcomes. An uncertain receipt never resends a move.
+- Apply formation-only changes on eligible, idle, landed and disarmed
+  companions without restarting telemetry. Check the station and each aircraft
+  separately. Other updates retain their supervised handover.
+- During formation landing, identify the leader's original Swarm process
+  separately from its home move so it can stop cleanly before native Land.
+
 - Fleet Map copies Overview filters when opened. Inspect aircraft on demand,
   switch projections, pan, rotate and compare spacing. Use the REL/MSL
   toggle in Fleet Map and Smart Swarm to change the roster readings.

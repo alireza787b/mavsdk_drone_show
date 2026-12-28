@@ -11,7 +11,7 @@
  */
 
 const DEFAULT_VERSION = '6.6';
-const DEFAULT_GIT_COMMIT = '2616190f';
+const DEFAULT_GIT_COMMIT = 'c38cf056';
 const DEFAULT_GIT_BRANCH = 'feat/swarm-operator-66';
 const DEFAULT_GIT_REPO = 'alireza787b/mavsdk_drone_show';
 
