@@ -12,16 +12,27 @@ export function hasFlightIcon(phase) {
   return Object.hasOwn(FLIGHT_PHASES, phase) || Object.hasOwn(FORMATION_ICONS, phase);
 }
 
+function Multirotor({ grounded }) {
+  return <>
+    <g transform={grounded ? 'translate(0 5)' : undefined}>
+      <path d="M1 3h6m10 0h6M4 4v3l5 2m11-5v3l-5 2" />
+      <path fill="currentColor" stroke="none" d="M7.5 6.5h9v4l-2 2h-5l-2-2Z" />
+    </g>
+    <path d={grounded ? 'M9 16l-2 4m8-4 2 4M2 21h20' : 'M6 14l-2 4m8-2v5m6-7 2 4'} />
+  </>;
+}
+
 export function AircraftSymbol({ phase }) {
   const Icon = FORMATION_ICONS[phase];
   if (Icon) return <Icon aria-hidden="true" />;
   const state = FLIGHT_PHASES[phase] || 'unknown';
-  return <svg viewBox="0 0 24 24" className={`fleet-aircraft-symbol fleet-state-symbol is-${state}`} data-state={state} aria-hidden="true">
-    {state === 'unknown' ? <><path d="M5 5h14v14H5z" strokeDasharray="3 2" /><path d="M10 9a2 2 0 0 1 4 0c0 2-2 2-2 4M12 16v1" /></>
-      : state === 'grounded' ? <><circle cx="12" cy="10" r="4" /><path d="M5 19h14M8 15v4M16 15v4" /></>
-        : state === 'airborne' ? <path d="m12 3 8 15-8-4-8 4z" />
-          : state === 'taking-off' ? <><path d="M12 18V4m-5 5 5-5 5 5M5 21h14" /></>
-            : <path d="M12 3v14m-5-5 5 5 5-5M5 21h14" />}
+  return <svg viewBox="0 0 24 24" className={`fleet-aircraft-symbol fleet-state-symbol is-${state}`} data-state={state}
+    fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+    {state === 'unknown' && <><path d="M5 5h14v14H5z" strokeDasharray="3 2" /><path d="M10 9a2 2 0 0 1 4 0c0 2-2 2-2 4M12 16v1" /></>}
+    {state === 'grounded' && <Multirotor grounded />}
+    {state === 'airborne' && <Multirotor />}
+    {state === 'taking-off' && <path d="M12 18V4m-5 5 5-5 5 5M5 21h14" />}
+    {state === 'landing' && <path d="M12 3v14m-5-5 5 5 5-5M5 21h14" />}
   </svg>;
 }
 

@@ -112,12 +112,8 @@
 .fleet-aircraft__metric--gnss { grid-area:gnss; }
 .fleet-aircraft__metric--link { grid-area:link; }
 .fleet-aircraft__portrait { flex-shrink:0; width:72px; height:72px; position:relative; display:grid; place-items:center; color:var(--color-text-secondary); }
-.fleet-aircraft__schematic { display:block; width:100%; height:100%; overflow:visible; }
-.fleet-aircraft__airframe { fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-.fleet-aircraft__body { fill:currentColor; fill-opacity:.12; }
-.fleet-aircraft__portrait[data-state=airborne],.fleet-aircraft__portrait[data-state="taking off"],.fleet-aircraft__portrait[data-state=landing] { color:var(--color-primary); }
-.fleet-aircraft__portrait[data-state=unknown] .fleet-aircraft__airframe { stroke-dasharray:3 3; }
-.fleet-aircraft__phase-marker { position:absolute; right:0; bottom:0; padding:2px; display:flex; color:inherit; background:var(--color-bg-primary); }
+.fleet-aircraft__schematic .fleet-aircraft-symbol { width:42px; height:42px; }
+.fleet-board--list .fleet-aircraft__schematic .fleet-aircraft-symbol { width:32px; height:32px; }
 .fleet-aircraft__status-badge,.fleet-aircraft__alert-badge { position:absolute; display:flex; align-items:center; justify-content:center; gap:3px; padding:3px; min-width:20px; min-height:20px; background:var(--color-bg-primary); font-size:.78rem; }
 .fleet-aircraft__status-badge { left:0; bottom:0; }
 .fleet-aircraft__alert-badge { right:0; top:0; }

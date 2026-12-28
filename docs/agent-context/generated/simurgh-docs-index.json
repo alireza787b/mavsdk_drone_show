@@ -5748,7 +5748,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "d9592b8ecb8d90e19f6a69139bc86759b685b4ef311e82f25b4173d0377f9dec",
+      "content_hash": "c870b583f6c56457ba6df6cfafa7b43494bf701ff35a730246eaa9d3aca540e6",
       "heading": "Check the aircraft",
       "id": "mds.dashboard_operator:002-01-check-the-aircraft",
       "links": [],
@@ -5762,7 +5762,7 @@
         "operations",
         "selection"
       ],
-      "text": "## Check the aircraft\n\n1. Confirm **REAL** or **SITL** at the top of the page.\n2. Check the available-aircraft and attention counts.\n3. Open an aircraft card to inspect current measurements\n and any issue. Inspection does not select it for commands.\n\nOverview and Fleet Map share flight symbols. A circle on skids means grounded,\na triangle means airborne and vertical arrows show takeoff or landing. Hover\nthe symbol or focus the aircraft with Tab for its full state. On touch screens,\ntap the aircraft to open details. A dashed question mark means the state is unknown.\n\n**Available** is the initial filter: an accepted heartbeat in the last minute.\nAfter ten seconds without a heartbeat the card dims and shows a clock; after\none minute it leaves Available. **All aircraft** still includes it, and\n**Command aircraft** finds recipients even when no longer available.\nThese display windows are configurable; they are not flight-readiness checks.\n\n**Board** is the initial view. **List** compares aircraft in compact rows;\n**Map** shows current trusted positions. Switching views keeps the same targets.\nAircraft without current positions remain in the list; the map provides a link\nto find them. A map marker opens inspection, not command selection.\n\n![Overview with explicit aircraft targets and general controls](../assets/operator-overview/overview-3-1440-dark.png)",
+      "text": "## Check the aircraft\n\n1. Confirm **REAL** or **SITL** at the top of the page.\n2. Check the available-aircraft and attention counts.\n3. Open an aircraft card to inspect current measurements\n and any issue. Inspection does not select it for commands.\n\nOverview and Fleet Map share flight symbols. Skids on a solid line mean grounded.\nThree airflow marks under the aircraft mean airborne. Vertical arrows show\ntakeoff or landing. Hover\nthe symbol or focus the aircraft with Tab for its full state. On touch screens,\ntap the aircraft to open details. A dashed question mark means the state is unknown.\n\n**Available** is the initial filter: an accepted heartbeat in the last minute.\nAfter ten seconds without a heartbeat the card dims and shows a clock; after\none minute it leaves Available. **All aircraft** still includes it, and\n**Command aircraft** finds recipients even when no longer available.\nThese display windows are configurable; they are not flight-readiness checks.\n\n**Board** is the initial view. **List** compares aircraft in compact rows;\n**Map** shows current trusted positions. Switching views keeps the same targets.\nAircraft without current positions remain in the list; the map provides a link\nto find them. A map marker opens inspection, not command selection.\n\n![Overview with explicit aircraft targets and general controls](../assets/operator-overview/overview-3-1440-dark.png)",
       "title": "Overview operator guide"
     },
     {
@@ -20342,7 +20342,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "chunk_count": 18,
-      "content_hash": "dc9610355bd8d455c98a36962138663c9b47aaedb9ebd10ed2e426696f82cae2",
+      "content_hash": "6d27fd450a0c6bbf73b04c5efa7c07d027ae76b1db64f647c743551d7e18aa3e",
       "id": "mds.dashboard_operator",
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",

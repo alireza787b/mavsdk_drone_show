@@ -31,14 +31,7 @@ function AircraftPortrait({ item }) {
             : null;
   const StatusIcon = status?.Icon;
   return <span className="fleet-aircraft__portrait" data-state={item.flightState.toLowerCase()}>
-    <svg className="fleet-aircraft__schematic" viewBox="0 0 96 80" aria-hidden="true">
-      <g className="fleet-aircraft__airframe">
-        <path d="m17 34 18 8m26 0 18-8M17 27v8m62-8v8" />
-        <ellipse cx="17" cy="23" rx="14" ry="3" /><ellipse cx="79" cy="23" rx="14" ry="3" />
-        <path className="fleet-aircraft__body" d="m37 33 22 0 7 12-8 9H38l-8-9z" />
-        <path d="m39 54-5 11H23m34-11 5 11h11M42 40h12" />
-      </g>
-    </svg>
+    <span className="fleet-aircraft__schematic"><FlightStateIndicator phase={item.flightState} /></span>
     {status && <span className={`fleet-aircraft__status-badge tone-${status.tone}`} data-status={status.key} title={status.label} aria-label={status.label}>
       <StatusIcon aria-hidden="true" />
     </span>}
@@ -47,7 +40,6 @@ function AircraftPortrait({ item }) {
       aria-label={`${warning ? 'Warning' : 'Caution'}: ${conditions.length} aircraft conditions`}>
       <AlertIcon aria-hidden="true" /><small>{conditions.length}</small>
     </span>}
-    <span className="fleet-aircraft__phase-marker"><FlightStateIndicator phase={item.flightState} /></span>
   </span>;
 }
 

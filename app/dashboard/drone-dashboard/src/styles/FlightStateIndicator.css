@@ -1,5 +1,4 @@
-.fleet-aircraft-symbol { width:20px; height:20px; flex-shrink:0; color:var(--color-text-secondary); overflow:visible; }
-.fleet-state-symbol path,.fleet-state-symbol circle { stroke:currentColor; fill:none; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; }
+.fleet-aircraft-symbol { width:24px; height:24px; flex-shrink:0; color:var(--color-text-secondary); overflow:visible; }
 .fleet-aircraft-symbol[data-state=airborne],.fleet-aircraft-symbol[data-state=taking-off],.fleet-aircraft-symbol[data-state=landing] { color:var(--color-primary); }
 
 .flight-state {
