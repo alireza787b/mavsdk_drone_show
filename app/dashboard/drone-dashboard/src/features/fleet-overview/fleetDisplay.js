@@ -46,14 +46,15 @@ export function publishDisplaySnapshot(key, display) {
 }
 
 export function readDisplaySnapshot(key) {
-  const fallback = { filter: 'all', query: '', grouped: false, clusterFocus: 'all', showSpacing: false, selectedIds: [] };
+  const fallback = { filter: 'all', query: '', grouped: false, clusterFocus: 'all', showSpacing: false, showTrajectories: false, selectedIds: [] };
   try {
     const data = JSON.parse(localStorage.getItem(key));
     if (!data || !Object.hasOwn(DISPLAY_FILTERS, data.filter)) return fallback;
     return {
       filter: data.filter, query: typeof data.query === 'string' ? data.query : '',
       grouped: data.grouped === true, clusterFocus: typeof data.clusterFocus === 'string' ? data.clusterFocus : 'all',
-      showSpacing: data.showSpacing === true, selectedIds: Array.isArray(data.selectedIds) ? data.selectedIds.map(String) : [],
+      showSpacing: data.showSpacing === true, showTrajectories: data.showTrajectories === true,
+      selectedIds: Array.isArray(data.selectedIds) ? data.selectedIds.map(String) : [],
     };
   } catch (_) { return fallback; }
 }

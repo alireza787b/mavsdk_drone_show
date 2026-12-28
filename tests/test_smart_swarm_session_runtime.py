@@ -279,3 +279,21 @@ async def test_start_retry_recovers_same_command_after_layout_changed():
     with pytest.raises(HTTPException) as caught:
         await start_cluster(deps, request.model_copy(update={'excluded_hw_ids': ['2']}))
     assert caught.value.status_code == 409
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('phase', 'label'), [
+    ('active', 'Selected aircraft in formation'),
+    ('review_required', 'Follower needs review'),
+    ('holding', 'Following paused'),
+])
+async def test_selected_pair_progress_distinguishes_exclusion_from_missing_reports(phase, label):
+    tracker, cid, report = await tracked_session()
+    tracker._commands[cid].params['smart_swarm']['excluded_hw_ids'] = ['3']
+    await report('1')
+    await report('2')
+    await report('1', 'active', 2)
+    await report('2', phase, 2)
+    progress = (await tracker.get_status(cid))['progress']
+    assert progress['label'] == label
+    assert 'Excluded: 3' in progress['message']

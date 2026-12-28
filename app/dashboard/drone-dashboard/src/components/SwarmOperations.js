@@ -1,9 +1,10 @@
+import SwarmOtherActions from './SwarmOtherActions';
 import { ActionButton } from './ui/ActionButton';
 import { AircraftMenuProvider } from './AircraftMenu';
 import { inspectedBranch, spacingObservations } from '../utilities/swarmSpacing';
 import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FaArrowUp, FaPlay, FaRedoAlt, FaPause, FaEllipsisH, FaLayerGroup, FaLink, FaChevronRight, FaRulerCombined, FaArrowsAlt, FaArrowDown, FaHome } from 'react-icons/fa';
+import { FaArrowUp, FaPlay, FaRedoAlt, FaPause, FaLayerGroup, FaLink, FaChevronRight, FaRulerCombined, FaArrowsAlt, FaArrowDown, FaHome } from 'react-icons/fa';
 import { fetchGcsResource } from '../services/gcsApiService';
 import { isPreviewTransportLoss } from '../utilities/swarmPreview';
 import { isAmbiguousSubmissionTransportFailure } from '../services/droneApiService';
@@ -81,7 +82,6 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const [holdBusyLabel, setHoldBusyLabel] = useState('');
   const busy = Boolean(busyLabel);
   const [holdReceipt, setHoldReceipt] = useState(null);
-  const [advanced, setAdvanced] = useState(false);
   const [secondaryToolbar, setSecondaryToolbar] = useState(null);
   const [choosingRecipients, setChoosingRecipients] = useState(false);
   const [inspectedId, setInspectedId] = useState(null);
@@ -92,6 +92,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   useLayoutEffect(() => { latestPreview.current = preview; }, [preview]);
   const [previewDelayed, setPreviewDelayed] = useState(false);
   const [pendingStart, setPendingStart] = useState(null);
+  const [acceptedStart, setAcceptedStart] = useState(null);
   const submitting = useRef(false);
   const startSubmitting = useRef(false);
   const busyOwner = useRef(null);
@@ -131,6 +132,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     setConfirmation(null);
     setError('');
     setPendingStart(null);
+    setAcceptedStart(null);
     setHoldReceipt(null);
     try {
       const pending = JSON.parse(sessionStorage.getItem(pendingKey));
@@ -150,6 +152,11 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     } catch (_) { /* storage is optional */ }
   };
 
+  const acceptStart = (reviewed, key) => {
+    if (scope.current === key) setAcceptedStart({ targets: reviewed.targets, at: Date.now() });
+    rememberPending(null, key);
+  };
+
   useEffect(() => {
     if (!pendingStart || pendingStart.needsReview) return undefined;
     const controller = new AbortController();
@@ -164,7 +171,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
           });
           if (controller.signal.aborted || pendingKey !== scope.current || startSubmitting.current) return;
           trackCommandReceipt(pendingStart.command, data, commandLifecycleCallbacks);
-          rememberPending(null, pendingKey);
+          acceptStart(pendingStart.reviewed, pendingKey);
           setConfirmation(current => current?.key === key ? null : current);
           setError('');
           return;
@@ -218,14 +225,6 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const px4 = usePx4Fleet(Boolean(inspectedId));
   const inspectedVerdict = px4ArmingVerdict(px4.rows[inspectedId], px4.now);
   const airborne = members.filter((m) => ['Airborne', 'Taking off', 'Returning', 'Landing'].includes(states[m.hw_id])).length;
-  const monitor = commandMonitors.find((m) => m.missionType === 2
-    && m.targetDrones?.length > 0 && m.targetDrones.every((id) => ids.includes(id)));
-  const runtime = monitor?.swarmRuntime;
-  const liveRuntime = !previewError && runtime && !monitor?.isTerminal && !monitor?.trackingIssue
-    && Date.now() - monitor.updatedAtMs < 15000;
-  let runtimeLabel = liveRuntime ? (selectionScope.ids.some(id => !monitor.targetDrones.includes(id))
-    ? `Partial · ${selectionScope.ids.filter(id => runtime.active_hw_ids?.includes(id)).length}/${selectionScope.ids.length} engaged`
-    : RUNTIME_LABELS[runtime.state]) : null;
   const evidenceNow = (preview?.observed_at_ms || Date.now()) + Math.max(0, Date.now() - (preview?.receivedAtMs || Date.now()));
   const now = useObservationClock();
   const groundObservations = members.map(member => {
@@ -252,9 +251,20 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     ...selectionScope, ids: launchIds, missing: launchIds.filter(id => !ids.includes(id)),
   } : selectionScope;
   const canCommand = commandScope.initialized && commandScope.ids.length > 0 && !commandScope.missing.length;
+  const monitor = commandMonitors.find((m) => m.missionType === 2
+    && m.targetDrones?.some(id => commandScope.ids.includes(id)) && m.targetDrones.every(id => ids.includes(id)));
+  const runtime = monitor?.swarmRuntime;
+  const liveRuntime = !previewError && runtime && !monitor?.isTerminal && !monitor?.trackingIssue
+    && Date.now() - monitor.updatedAtMs < 15000;
+  let runtimeLabel = liveRuntime ? (commandScope.ids.some(id => !monitor.targetDrones.includes(id))
+    ? `Partial · ${commandScope.ids.filter(id => runtime.active_hw_ids?.includes(id)).length}/${commandScope.ids.length} engaged`
+    : RUNTIME_LABELS[runtime.state]) : null;
   // Keep the command layout stable across missing observations without promoting them to current flight evidence.
   const previousFlightContext = retainedFlightContext.current?.key === flightContextKey ? retainedFlightContext.current.rows : null;
+  // The confirmation preview predates submission. A subsequent read owns the next state.
+  const awaitingPreview = !previewError && acceptedStart && preview?.requestedAtMs <= acceptedStart.at;
   const starting = id => {
+    if (awaitingPreview && acceptedStart.targets.includes(id)) return true;
     const node = preview?.runtime_nodes?.[id];
     return Boolean(node && !node.retry_available && !node.review_required && (node.starting ||
       (node.command_id === monitor?.commandId && liveRuntime && runtime.state === 'starting' && !node.report)));
@@ -310,13 +320,13 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
       reviewRequired: evidence.review_required && flightContext[member.hw_id]?.state !== 'grounded',
     }) : swarmNodeStatus(member, runtime?.nodes?.[member.hw_id], { stale: !liveRuntime, hasSession: Boolean(monitor && !monitor.isTerminal) })];
   }));
-  if (preview?.runtime_nodes && members.some(m => preview.runtime_nodes[m.hw_id]?.has_session)) {
-    const selected = commandScope.ids.map(id => nodeStatuses[id]).filter(Boolean);
-    const engaged = selected.filter(node => node.tracking).length;
-    runtimeLabel = !airborne || !selected.length ? null : engaged === commandScope.ids.length ? 'In formation'
-      : selected.some(node => node.label === 'Joining') ? null : `${engaged}/${commandScope.ids.length} engaged`;
+  const selectedNodes = commandScope.ids.map(id => nodeStatuses[id]).filter(Boolean);
+  if (commandScope.ids.some(id => preview?.runtime_nodes?.[id]?.has_session)) {
+    const engaged = selectedNodes.filter(node => node.tracking).length;
+    runtimeLabel = !airborne || !selectedNodes.length ? null : engaged === commandScope.ids.length ? 'In formation'
+      : selectedNodes.some(node => node.label === 'Joining') ? null : `${engaged}/${commandScope.ids.length} engaged`;
   }
-  const runtimeAttention = Object.values(nodeStatuses).some(node => ['warning', 'danger'].includes(node.tone));
+  const runtimeAttention = selectedNodes.some(node => ['warning', 'danger'].includes(node.tone));
   const newerMission = holdReceipt && commandMonitors.some((m) => m.commandId !== holdReceipt.commandId
     && m.missionType !== 102 && !holdReceipt.knownCommandIds.includes(m.commandId)
     && m.updatedAtMs > holdReceipt.sentAtMs
@@ -328,15 +338,6 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const holdStatuses = Object.fromEntries(members.map((member) => [member.hw_id,
     holdNodeStatus({ ...member, available: member.available && !previewError }, holdMonitor?.executionDetails?.[member.hw_id])]));
   const holdConfirmed = Object.values(holdStatuses).filter((node) => node.label !== 'Hold unconfirmed').length;
-  const inactive = airborneContext && !takeoff.progress
-    && commandScope.ids.every(id => states[id] === 'Airborne' && inactiveIds.has(id));
-  const status = previewError ? 'Telemetry delayed' : previewDelayed ? 'Using last preview' : activeReturn ? 'Swarm Return'
-    : heldScope ? `Hold · ${holdConfirmed}/${members.length} confirmed` : takeoff.progress ? 'Taking off' : inactive ? `${airborne} airborne · Swarm off` : runtimeLabel
-      || (members.length ? `${airborne}/${members.length} airborne` : preview ? 'Select formation' : 'Loading…');
-  const { value: displayStatus } = useBriefLossGrace({ status, warning: previewDelayed || previewError || ((activeReturn || runtimeLabel) && runtimeAttention) },
-    !activeReturn && !heldScope && !Object.values(nodeStatuses).some(node => node.tone === 'danger' || node.reviewRequired || /Holding|Pilot control|Paused/.test(node.label))
-      && (previewError || members.some(member => member.available === false)),
-    JSON.stringify([flightContextKey, commandScope.ids]));
   const leader = members.find(member => String(member.follow) === '0');
   const leaderRunning = leader && flightContext[leader.hw_id]?.following && !heldScope;
   const released = members.filter(m => leaderRunning && inactiveIds.has(m.hw_id)
@@ -344,6 +345,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     && m.last_control_command_id && m.last_control_command_id === preview.runtime_nodes?.[m.hw_id]?.command_id
     && !preview.runtime_nodes[m.hw_id].report).map(m => m.hw_id);
   const rejoinTargets = returnOwnsTargets || heldScope ? [] : commandScope.ids.filter(id => {
+    if (starting(id)) return false;
     if (released.includes(id)) return true;
     if (!nodeStatuses[id]?.reviewRequired && !preview.runtime_nodes?.[id]?.retry_available) return false;
     const references = swarmReferenceIds(members, [id]);
@@ -351,6 +353,23 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
       flightContext[reference]?.state !== 'grounded' && (!preview.runtime_nodes?.[id]?.retry_available
         || flightContext[reference]?.following));
   });
+  const joining = !rejoinTargets.length && !previewError && (
+    commandScope.ids.some(id => {
+      const node = preview?.runtime_nodes?.[id];
+      // A shared session may be starting only for aircraft outside To.
+      if (!node && liveRuntime && runtime.state === 'starting' && monitor.targetDrones.includes(id)) return true;
+      return starting(id) || (node?.has_session && !node.stale && !node.review_required && JOINING_PHASES.has(node.report?.phase));
+    })
+  );
+  const inactive = airborneContext && !joining && !rejoinTargets.length
+    && commandScope.ids.every(id => states[id] === 'Airborne' && inactiveIds.has(id) && !nodeStatuses[id]?.tracking);
+  const status = previewError ? 'Telemetry delayed' : previewDelayed ? 'Using last preview' : activeReturn ? 'Swarm Return'
+    : heldScope ? `Hold · ${holdConfirmed}/${members.length} confirmed` : takeoff.progress ? 'Taking off' : inactive ? `${airborne} airborne · Swarm off` : runtimeLabel
+      || (members.length ? `${airborne}/${members.length} airborne` : preview ? 'Select formation' : 'Loading…');
+  const { value: displayStatus } = useBriefLossGrace({ status, warning: previewDelayed || previewError || ((activeReturn || runtimeLabel) && runtimeAttention) },
+    !activeReturn && !heldScope && !selectedNodes.some(node => node.tone === 'danger' || node.reviewRequired || /Holding|Pilot control|Paused/.test(node.label))
+      && (previewError || members.some(member => commandScope.ids.includes(member.hw_id) && member.available === false)),
+    JSON.stringify([flightContextKey, commandScope.ids]));
   useEffect(() => {
     if (newerMission) pendingHold.current = null;
     if (holdReceipt && (newerMission || members.some((member) => ['Returning', 'Landing', 'Taking off'].includes(memberFlightState(member))))) {
@@ -454,7 +473,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         });
         if (scope.current !== sendScope) return;
         trackCommandReceipt(pendingStart.command, data, commandLifecycleCallbacks);
-        rememberPending(null, sendScope);
+        acceptStart(pendingStart.reviewed, sendScope);
         if (busyOwner.current === operation) setConfirmation(null);
         return;
       }
@@ -479,7 +498,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         ...commandLifecycleCallbacks,
         onReceiptChecking: () => { if (busyOwner.current === operation) setBusyLabel('Checking receipt…'); },
       });
-      if (reviewed.action === 'start' && intentEpoch.current === sendEpoch) rememberPending(null, sendScope);
+      if (reviewed.action === 'start' && intentEpoch.current === sendEpoch) acceptStart(reviewed, sendScope);
       if (scope.current !== sendScope) return;
       if (busyOwner.current === operation) setConfirmation(null);
     } catch (exc) {
@@ -574,12 +593,6 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     disabled={Boolean(holdBusyLabel) || !cluster} title="Hold the entire displayed cluster, regardless of To"
     onClick={holdSwarm}><FaPause aria-hidden="true" /> Hold all</ActionButton>;
   const selectedStates = commandScope.ids.map(id => states[id]);
-  const joining = !rejoinTargets.length && !previewError && (
-    (liveRuntime && runtime.state === 'starting') || commandScope.ids.some(id => {
-      const node = preview?.runtime_nodes?.[id];
-      return node?.starting || (node?.has_session && !node.stale && !node.review_required && JOINING_PHASES.has(node.report?.phase));
-    })
-  );
   const progress = selectedStates.some(state => state === 'Landing') ? 'Landing'
     : selectedStates.some(state => state === 'Returning') ? 'Returning'
       : selectedStates.some(state => state === 'Taking off') ? 'Climbing'
@@ -665,9 +678,20 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         </label>}</div>
         {(!groupLanding || displayStatus.warning) &&
           <StatusBadge tone={displayStatus.warning ? 'warning' : 'neutral'}>{displayStatus.status}</StatusBadge>}
-        <button type="button" className="operator-button operator-button--ghost swarm-ops__overflow"
-          aria-label="Other actions" title="Other actions" aria-expanded={advanced}
-          onClick={() => setAdvanced(!advanced)}><FaEllipsisH aria-hidden="true" /></button>
+        <SwarmOtherActions>
+          <a href="/globe-view">Globe</a>
+          {remaining.length > 0 && canCommand && selectedStates.includes('Airborne') && !returning && !takeoff.progress &&
+            <button type="button" className="operator-button operator-button--ghost"
+              disabled={busy} onClick={() => review('takeoff', remaining)}>
+              <FaArrowUp aria-hidden="true" /> Takeoff remaining · {swarmNamesSummary(aircraftNames(remaining))}
+            </button>}
+          {['takeoff', 'select', 'following'].includes(primary) && startAction}
+          <button className="operator-button operator-button--ghost" type="button" disabled={busy || !canCommand} onClick={() => review('hold')}>
+            {selectedFlightStates.some(state => state === 'airborne') && commandScope.ids.some(id => flightContext[id]?.following)
+              ? 'Stop following' : LABELS.hold}
+          </button>
+          <div className="swarm-ops__secondary-toolbar" ref={setSecondaryToolbar} />
+        </SwarmOtherActions>
       </header>
       <div className="swarm-ops__targets">
         <CommandAircraftControl ids={commandScope.ids} aircraft={pickerAircraft} totalCount={ids.length}
@@ -686,7 +710,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
           disabled={!commandScope.initialized} onClick={() => setChoosingRecipients(true)}>Select aircraft</button>}
         <SequentialReturnControl targetIds={commandScope.ids} targetNames={aircraftNames(commandScope.ids)}
           compact contextKey={contextKey} buttonLabel="Sequential RTL" disabled={!canCommand}
-          toolbarTarget={advanced ? secondaryToolbar : null}
+          toolbarTarget={secondaryToolbar}
           onReviewImmediateReturn={() => review('rtl')}
           validateReview={async () => {
             const epoch = beginReturn();
@@ -696,7 +720,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
           }} />
         <SwarmReturnControl observedAt={linkNow} holdButton={waitingForFollowers ? holdButton : null} key={returnStorageKey} storageKey={returnStorageKey} targetIds={commandScope.ids}
           members={members} clusterId={cluster?.cluster_id} revision={preview?.revision}
-          recoveryRevision={intentEpoch.current} disabled={!canCommand} primary={primary === 'return'} toolbarTarget={canReturn && advanced ? secondaryToolbar : null} onReceiptChange={setReturnPending}
+          recoveryRevision={intentEpoch.current} disabled={!canCommand} primary={primary === 'return'} toolbarTarget={canReturn ? secondaryToolbar : null} onReceiptChange={setReturnPending}
           onRecovery={(action, reviewedIds) => {
             if (action === 'holdAll') return holdSwarm();
             if (JSON.stringify(reviewedIds) !== JSON.stringify(commandScope.ids)) {
@@ -749,20 +773,6 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         captureHref={`/swarm-design?tab=formation&capture=1${cluster ? `&drone=${encodeURIComponent(cluster.cluster_id)}` : ''}&capture_targets=1${commandScope.ids.map(id => `&target_hw_ids=${encodeURIComponent(id)}`).join('')}`}
         disabled={busy} captureDisabled={!cluster || members.length < 2} />
 
-      {advanced && <div className="swarm-ops__advanced">
-        <a href="/globe-view">Globe</a>
-        {remaining.length > 0 && canCommand && selectedStates.includes('Airborne') && !returning && !takeoff.progress &&
-          <button type="button" className="operator-button operator-button--ghost"
-            disabled={busy} onClick={() => review('takeoff', remaining)}>
-            <FaArrowUp aria-hidden="true" /> Takeoff remaining · {swarmNamesSummary(aircraftNames(remaining))}
-          </button>}
-        {['takeoff', 'select', 'following'].includes(primary) && startAction}
-        <button className="operator-button operator-button--ghost" type="button" disabled={busy || !canCommand} onClick={() => review('hold')}>
-          {selectedFlightStates.some(state => state === 'airborne') && commandScope.ids.some(id => flightContext[id]?.following)
-            ? 'Stop following' : LABELS.hold}
-        </button>
-        <div className="swarm-ops__secondary-toolbar" ref={setSecondaryToolbar} />
-      </div>}
       {!cluster && preview && <p role="status">{clusters.length ? 'Select a saved formation.' : <a href="/swarm-design?tab=formation">Create a formation</a>}</p>}
       {error && !confirmation && <p role="alert">{error}</p>}
       {choosingRecipients && <CommandAircraftPicker selectedIds={commandScope.ids} configuredIds={ids} aircraft={pickerAircraft}

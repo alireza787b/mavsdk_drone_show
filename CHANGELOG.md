@@ -9,6 +9,16 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+## [6.7] - 2026-12-28
+
+- Smart Swarm shows Joining as soon as the station accepts Start. The next
+  observation replaces that feedback without sending another command.
+- Design distinguishes station settings from unapplied edits. Missing or
+  offline reports show how many aircraft confirmed the current settings.
+- Activity identifies a completed follow-up command when the original
+  command points to it for every target. Partial and unconfirmed results
+  retain the individual aircraft records.
+
 ## [6.6] - 2026-12-28
 
 - Open aircraft actions from Fleet Ops, Enrollment and Mission Config with

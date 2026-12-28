@@ -376,6 +376,18 @@ test('the final landing handoff shows one phase while native reports catch up', 
   expect(screen.getByRole('button', { name: 'Hold all' })).toBeVisible();
 });
 
+test('a delayed active flag during acquisition cannot contradict the reporting leader and followers', async () => {
+  previewMembers = members.map(m => ({ ...m, smart_swarm_active: false }));
+  runtimeNodes = Object.fromEntries(members.map(({ hw_id }) => [hw_id, {
+    has_session: true, command_id: 'formation', stale: false,
+    report: { phase: hw_id === '1' ? 'active' : 'acquiring', received_at_ms: Date.now() },
+  }]));
+  await mount();
+  expect(screen.getByText('Joining formation')).toBeVisible();
+  expect(screen.queryByText(/Swarm off/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Start Swarm' })).not.toBeInTheDocument();
+});
+
 test('a fresh acquiring follower keeps Joining in the primary position', async () => {
   runtimeNodes = Object.fromEntries(members.map(({ hw_id }) => [hw_id, {
     has_session: true, command_id: 'formation', stale: false,
@@ -454,5 +466,74 @@ test('opening aircraft flight controls only inspects the requested aircraft', as
   await waitFor(() => expect(consume).toHaveBeenCalledTimes(1));
   expect(screen.getByRole('button', { name: 'H2' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count', '3');
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test('accepted Start replaces the older Swarm off preview immediately, without a second submission', async () => {
+  previewMembers = members.map(m => ({ ...m, smart_swarm_active: false, flight_mode: 0x03040000 }));
+  submitCommandWithLifecycleFeedback.mockResolvedValueOnce({ command_id: 'accepted', accepted_for_tracking: true });
+  await mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm Start Swarm' }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  expect(screen.getByText('Joining formation')).toBeVisible();
+  expect(screen.queryByText(/Swarm off/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Start Swarm' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Hold all' })).toBeVisible();
+  await screen.findByRole('button', { name: 'Start Swarm' }, { timeout: 4000 });
+  expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
+});
+
+test.each([{ targetDrones: ['3'] }, { targetDrones: ['1', '2', '3'] }])(
+  'a delayed outsider in a starting session cannot hide Return for the active pair ($targetDrones)', async ({ targetDrones }) => {
+    previewMembers = members.map(m => m.hw_id === '3' ? { ...m, available: false } : m);
+    runtimeNodes = Object.fromEntries(members.map(({ hw_id }) => [hw_id, {
+      command_id: targetDrones.includes(hw_id) ? 'starting' : 'active-pair',
+      has_session: true, stale: hw_id === '3',
+      report: hw_id === '3' ? null : { phase: hw_id === '1' ? 'active' : 'tracking', received_at_ms: Date.now() },
+    }]));
+    mockMonitors.push({ commandId: 'starting', missionType: 2, targetDrones,
+      updatedAtMs: Date.now(), swarmRuntime: { state: 'starting', active_hw_ids: [] } });
+    await mount();
+    choose(['1', '2']);
+    expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeEnabled();
+    expect(screen.queryByText('Joining formation')).not.toBeInTheDocument();
+    expect(screen.getByText('In formation')).toBeVisible();
+  });
+
+test.each([
+  ['Start Swarm', 'Confirm Start Swarm', 2],
+  ['Hold selection', 'Confirm Hold selection', 102],
+  ['Land here', 'Confirm Land here', 101],
+  ['RTL', 'Confirm Immediate RTL', 104],
+])('%s keeps the reviewed pair when a third aircraft is starting separately', async (action, confirm, mission) => {
+  previewMembers = members.map(m => m.hw_id === '3' ? { ...m, available: false } : m);
+  mockMonitors.push({ commandId: 'separate-start', missionType: 2, targetDrones: ['3'], updatedAtMs: Date.now(),
+    swarmRuntime: { state: 'starting', active_hw_ids: [] } });
+  await mount();
+  choose(['1', '2']);
+  expect(screen.getByRole('button', { name: 'Start Swarm' })).toBeEnabled();
+  if (mission === 102) fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
+  fireEvent.click(screen.getByRole('button', { name: action }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: confirm }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({
+    mission_type: mission, target_drone_ids: ['1', '2'],
+  });
+});
+
+test('Other actions opens beside its trigger and closes without sending a command', async () => {
+  await mount();
+  const button = screen.getByRole('button', { name: 'Other actions' });
+  fireEvent.click(button);
+  const panel = screen.getByRole('group', { name: 'Other actions' });
+  expect(button).toHaveAttribute('aria-controls', panel.id);
+  expect(within(panel).getByRole('link', { name: 'Globe' })).toBeVisible();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(button).toHaveFocus();
+  expect(panel).not.toBeInTheDocument();
+  fireEvent.click(button);
+  fireEvent.click(document.body);
+  expect(button).toHaveAttribute('aria-expanded', 'false');
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });

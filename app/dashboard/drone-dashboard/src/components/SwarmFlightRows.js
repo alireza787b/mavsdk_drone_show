@@ -48,9 +48,10 @@ function FlightRow({ msl, label, parentName, expanded, toggle, revision, pending
 
 function pendingLiveUpdate(node, revision) {
   if (!node?.has_session || node.stale || !node.report) return false;
-  // A released follower has no live controller to acknowledge the revision.
-  // Its current station receipt still has to match in SwarmAircraftSync.
-  if (node.retry_available && node.report.phase === 'stopped') return false;
+  // During entry the follower has no live controller receipt yet. The
+  // station heartbeat still decides whether the installed settings match.
+  if (node.report.applied_revision == null && (node.report.phase === 'acquiring'
+      || (node.retry_available && node.report.phase === 'stopped'))) return false;
   return node.report.applied_revision !== revision;
 }
 

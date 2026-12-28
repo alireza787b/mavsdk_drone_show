@@ -8,7 +8,7 @@ import { AircraftActions, useAircraftMenu } from './AircraftMenu';
 import '../styles/GlobeControlBox.css';
 
 export function GlobeDisplayControls({ display, onDisplay, clusters, focused, expanded, onExpand }) {
-  const { query, filter, grouped, clusterFocus, showSpacing } = display;
+  const { query, filter, grouped, clusterFocus, showSpacing, showTrajectories } = display;
   return <>
     <input type="search" aria-label="Find aircraft" placeholder="Find aircraft" value={query} onChange={event => onDisplay({ query: event.target.value })} />
     <select aria-label="Show aircraft" value={filter} onChange={event => onDisplay({ filter: event.target.value })}>
@@ -25,6 +25,10 @@ export function GlobeDisplayControls({ display, onDisplay, clusters, focused, ex
     {focused && <button type="button" aria-pressed={showSpacing} onClick={() => onDisplay({ showSpacing: !showSpacing })}>
       {showSpacing ? 'Hide spacing' : 'Show spacing'}
     </button>}
+    <button type="button" aria-pressed={showTrajectories} onClick={() => onDisplay({ showTrajectories: !showTrajectories })}
+      title="Show the recent path of each visible aircraft">
+      {showTrajectories ? 'Hide paths' : 'Show paths'}
+    </button>
     <button type="button" aria-expanded={expanded} onClick={onExpand}><FaList aria-hidden="true" /> Aircraft</button>
   </>;
 }

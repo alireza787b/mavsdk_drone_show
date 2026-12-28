@@ -12,14 +12,14 @@ import { useAircraftMenu } from './AircraftMenu';
 import { bindGlobeAircraftMarker, markerHits } from './map/globeAircraftMenu';
 import { LEAFLET_DEFAULTS, MAP_PROVIDERS } from '../config/mapConfig';
 import { FIELD_NAMES } from '../constants/fieldMappings';
-import { Marker as LeafletMarker, useMap } from 'react-leaflet';
+import { Marker as LeafletMarker, Polyline as LeafletPolyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { aircraftName } from '../utilities/aircraftName';
 import { getPlotThemeColors } from '../utilities/plotThemeColors';
 import '../styles/GlobeView.css';
 
 // Conditional Mapbox imports
-let MapboxMap, MapboxMarker, MapboxNavigationControl, MapboxScaleControl;
+let MapboxMap, MapboxMarker, MapboxNavigationControl, MapboxScaleControl, MapboxSource, MapboxLayer;
 let mapboxAvailable = false;
 
 try {
@@ -28,6 +28,8 @@ try {
   MapboxMarker = rgl.Marker;
   MapboxNavigationControl = rgl.NavigationControl;
   MapboxScaleControl = rgl.ScaleControl;
+  MapboxSource = rgl.Source;
+  MapboxLayer = rgl.Layer;
   require('mapbox-gl/dist/mapbox-gl.css');
   mapboxAvailable = Boolean(MapboxMap);
 } catch (e) {
@@ -178,7 +180,8 @@ LeafletDroneMarker.propTypes = {
   onSelect: PropTypes.func.isRequired,
 };
 
-const GlobeMapView = ({ drones, selectedDroneId = null, onSelectDrone = () => {}, locate, tracking, onTrack, origin, spacing, active = true }) => {
+const GlobeMapView = ({ drones, selectedDroneId = null, onSelectDrone = () => {}, locate, tracking, onTrack, origin, spacing,
+  trajectoryPaths = {}, showTrajectories = false, active = true }) => {
   const menu = useAircraftMenu();
   const { provider, isMapboxAvailable: ctxMapboxAvailable, mapboxToken } = useMapContext();
   const useLeaflet = provider === MAP_PROVIDERS.LEAFLET || !ctxMapboxAvailable || !mapboxAvailable || !mapboxToken;
@@ -191,6 +194,13 @@ const GlobeMapView = ({ drones, selectedDroneId = null, onSelectDrone = () => {}
   useMapCamera({ ...camera, map: useLeaflet ? null : mapbox });
   const expected = validDrones.map(d => ({ id: d.hw_id, ...spacing?.get(d.hw_id) })).filter(row => Number.isFinite(row.distanceM));
   const overlays = [...(origin ? [{ ...origin, id: 'origin' }] : []), ...expected];
+  const trajectoryFeatures = useMemo(() => Object.entries(trajectoryPaths)
+    .map(([id, path]) => ({ id, color: resolveMarkerColor(drones.find(drone => String(drone.hw_id) === String(id))?.marker_color, themeColors.primary),
+      path: Array.isArray(path) ? path.filter(point => Array.isArray(point) && point.slice(0, 2).every(Number.isFinite)) : [] }))
+    .filter(row => row.path.length > 1), [drones, themeColors.primary, trajectoryPaths]);
+  const trajectoryGeoJson = useMemo(() => ({ type: 'FeatureCollection', features: trajectoryFeatures.map(row => ({
+    type: 'Feature', properties: { id: row.id, color: row.color }, geometry: { type: 'LineString', coordinates: row.path.map(point => [point[1], point[0]]) },
+  })) }), [trajectoryFeatures]);
   const interrupt = () => { if (tracking) onTrack(null); };
   const mapSurface = useRef(null);
   useEffect(() => {
@@ -257,6 +267,9 @@ const GlobeMapView = ({ drones, selectedDroneId = null, onSelectDrone = () => {}
         >
           {MapboxNavigationControl && <MapboxNavigationControl position="bottom-right" visualizePitch />}
           {MapboxScaleControl && <MapboxScaleControl position="bottom-left" />}
+          {showTrajectories && MapboxSource && MapboxLayer && <MapboxSource id="fleet-trajectories" type="geojson" data={trajectoryGeoJson}>
+            <MapboxLayer id="fleet-trajectories-line" type="line" paint={{ 'line-color': ['get', 'color'], 'line-width': 2, 'line-opacity': .58 }} />
+          </MapboxSource>}
           {overlays.map(point => <MapboxMarker key={`guide-${point.id}`} latitude={point.lat} longitude={point.lon} anchor="center">
             {point.id === 'origin' ? <span className="globe-origin"><span>Origin</span></span> : <span className="globe-slot">◯</span>}
           </MapboxMarker>)}
@@ -307,6 +320,9 @@ const GlobeMapView = ({ drones, selectedDroneId = null, onSelectDrone = () => {}
         >
           <LeafletInvalidateSize />
           <LeafletCamera {...camera} />
+          {showTrajectories && trajectoryFeatures.map(row => <LeafletPolyline key={`trajectory-${row.id}`}
+            positions={row.path.map(point => [point[0], point[1]])}
+            pathOptions={{ color: row.color, weight: 2, opacity: .58 }} />)}
           {overlays.map(point => <LeafletMarker key={`guide-${point.id}`} position={[point.lat, point.lon]} interactive={false} keyboard={false} zIndexOffset={-1000}
             icon={L.divIcon({ className: point.id === 'origin' ? 'globe-origin' : 'globe-slot',
               html: point.id === 'origin' ? '<span>Origin</span>' : '◯', iconSize: point.id === 'origin' ? [12, 12] : [24, 24] })} />)}
