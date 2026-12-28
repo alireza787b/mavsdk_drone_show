@@ -1,5 +1,6 @@
 import React, { useId, useState } from 'react';
 import { AltitudeToggle, AltitudeValue } from './ui/AltitudeToggle';
+import FlightStateIndicator, { hasFlightIcon } from './ui/FlightStateIndicator';
 import SwarmAircraftSync from './SwarmAircraftSync';
 import { AircraftActions, useAircraftMenu } from './AircraftMenu';
 import { swarmDiagramRows } from '../utilities/swarmDiagramModel';
@@ -17,6 +18,8 @@ function FlightRow({ msl, label, parentName, expanded, toggle, revision, pending
     ? source?.valid && source.fresh && !source.stale ? source.value_m : null
     : msl ? value.member.position_alt : value.member.relative_altitude_m;
   const leader = String(member.follow) === '0';
+  const phase = value.status.label;
+  const compact = !retained && hasFlightIcon(phase) && !['danger', 'warning'].includes(value.status.tone);
   const linkIssue = !leader && ['delayed', 'missing'].includes(link?.state);
   return <li data-depth={depth} data-branch={highlighted} data-retained={retained}>
     {relay && <button className="swarm-tree-toggle" type="button" aria-expanded={expanded}
@@ -32,7 +35,8 @@ function FlightRow({ msl, label, parentName, expanded, toggle, revision, pending
         </span>}</small>
       </span>
       <span id={description} data-tone={retained ? 'neutral' : value.status.tone}>
-        {linkIssue && <FaUnlink aria-label={`Link ${link.state}`} />} {retained ? `Last seen · ${value.status.label}` : value.status.label}
+        {linkIssue && <FaUnlink aria-label={`Link ${link.state}`} />}
+        {compact ? <><FlightStateIndicator phase={phase} /><span className="swarm-visually-hidden">{phase}</span></> : retained ? `Last seen · ${phase}` : phase}
       </span>
       <AltitudeValue msl={msl} reading={available && value.member.global_position_valid !== false ? height : null} />
       <span aria-label="Battery">{available && Number.isFinite(battery) ? `${Math.round(battery)}%` : '—'}</span>

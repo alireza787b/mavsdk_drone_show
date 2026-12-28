@@ -350,6 +350,7 @@
   overflow-wrap: anywhere;
 }
 .swarm-roster__head { width: auto; font-size: .75rem; min-height: 40px; padding-block: 4px; color: var(--color-text-secondary); border-bottom: 1px solid var(--color-border-primary); }
+.swarm-roster__head > :nth-child(2), .swarm-flight-row > [data-tone] { text-align: center; }
 .swarm-roster__head > :nth-child(n+3) { text-align: right; }
 .swarm-roster__settings { width: max-content; white-space: nowrap; position: absolute; inset-inline-start: calc(100% + 1px); }
 @media (max-width: 700px) {

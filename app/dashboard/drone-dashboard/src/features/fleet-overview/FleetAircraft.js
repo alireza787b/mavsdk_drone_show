@@ -10,17 +10,7 @@ import AircraftSoftwareStatus from '../../components/AircraftSoftwareStatus';
 import { AircraftActions, useAircraftMenu } from '../../components/AircraftMenu';
 import { classifyDataSettings } from '../../utilities/dataSettingsStatus';
 import { fleetFormationRole } from './fleetFormation';
-
-export function AircraftSymbol({ item }) {
-  const state = ({ Grounded: 'grounded', Airborne: 'airborne', 'Taking off': 'taking-off', Landing: 'landing' })[item?.flightState] || 'unknown';
-  return <svg viewBox="0 0 24 24" className={`fleet-aircraft-symbol fleet-state-symbol is-${state}`} data-state={state} aria-hidden="true">
-    {state === 'unknown' ? <><path d="M5 5h14v14H5z" strokeDasharray="3 2" /><path d="M10 9a2 2 0 0 1 4 0c0 2-2 2-2 4M12 16v1" /></>
-      : state === 'grounded' ? <><circle cx="12" cy="10" r="4" /><path d="M5 19h14M8 15v4M16 15v4" /></>
-        : state === 'airborne' ? <path d="m12 3 8 15-8-4-8 4z" />
-          : state === 'taking-off' ? <><path d="M12 18V4m-5 5 5-5 5 5M5 21h14" /></>
-            : <path d="M12 3v14m-5-5 5 5 5-5M5 21h14" />}
-  </svg>;
-}
+import FlightStateIndicator, { AircraftSymbol } from '../../components/ui/FlightStateIndicator';
 
 /** Front-profile schematic: intentionally does not depict a rotor count or heading. */
 function AircraftPortrait({ item }) {
@@ -57,7 +47,7 @@ function AircraftPortrait({ item }) {
       aria-label={`${warning ? 'Warning' : 'Caution'}: ${conditions.length} aircraft conditions`}>
       <AlertIcon aria-hidden="true" /><small>{conditions.length}</small>
     </span>}
-    <span className="fleet-aircraft__phase-marker"><AircraftSymbol item={item} /></span>
+    <span className="fleet-aircraft__phase-marker"><FlightStateIndicator phase={item.flightState} /></span>
   </span>;
 }
 
@@ -138,7 +128,7 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
       <span className="fleet-aircraft__flight">
         <AircraftPortrait item={item} />
         <span className="fleet-aircraft__state">
-          <strong>{item.flightState === 'Unknown' ? 'Flight state unknown' : item.flightState}</strong>
+          <strong className={item.flightState === 'Unknown' ? undefined : 'fleet-visually-hidden'}>{item.flightState === 'Unknown' ? 'Flight state unknown' : item.flightState}</strong>
           <small className="fleet-aircraft__mode" data-stale={item.flightMode.stale}
             aria-label={`Flight mode: ${item.flightMode.label}${item.flightMode.stale ? ', Last known' : ''}`}>
             {item.flightMode.label}</small>
@@ -190,7 +180,7 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore, ref
     <div className="fleet-inspector__body">
       <header><div><small>AIRCRAFT · H{item.id}{item.raw.pos_id != null ? ` · P${item.raw.pos_id}` : ''}</small><h2 id="fleet-inspector-title">{item.label}</h2></div>
         <button type="button" onClick={onClose} aria-label="Close aircraft details"><FaTimes /></button></header>
-      <div className="fleet-inspector__state"><AircraftSymbol item={presentation} /><div><strong>{presentation.flightState === 'Unknown' ? 'Flight state unknown' : presentation.flightState}</strong>
+      <div className="fleet-inspector__state"><AircraftSymbol phase={presentation.flightState} /><div><strong>{presentation.flightState === 'Unknown' ? 'Flight state unknown' : presentation.flightState}</strong>
         <p>{item.current ? 'Live telemetry' : item.presentation ? 'Last known · reconnecting' : `${item.runtime.label} · current flight state unavailable`}</p></div></div>
       {item.lastKnown && !item.presentation && <p className="fleet-inline-warning">Measurements below are last known, not current.</p>}
       <AircraftSoftwareStatus hwId={item.id} online={item.raw.data_settings_feed_current === true

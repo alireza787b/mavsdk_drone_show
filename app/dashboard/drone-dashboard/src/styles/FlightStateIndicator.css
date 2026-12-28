@@ -1,0 +1,25 @@
+.fleet-aircraft-symbol { width:20px; height:20px; flex-shrink:0; color:var(--color-text-secondary); overflow:visible; }
+.fleet-state-symbol path,.fleet-state-symbol circle { stroke:currentColor; fill:none; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; }
+.fleet-aircraft-symbol[data-state=airborne],.fleet-aircraft-symbol[data-state=taking-off],.fleet-aircraft-symbol[data-state=landing] { color:var(--color-primary); }
+
+.flight-state {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  font-size: 1.05rem;
+  color: var(--color-primary);
+}
+.flight-state[data-phase=Joining] { color: var(--color-warning-text); }
+.flight-state[data-phase=Leading], .flight-state[data-phase=Following] { color: var(--color-success-text); }
+.flight-state-hint {
+  z-index: var(--z-tooltip);
+  pointer-events: none;
+  padding: .3rem .55rem;
+  background: var(--color-text-primary);
+  color: var(--color-bg-primary);
+  border-radius: var(--radius-sm);
+  font-size: .82rem;
+}

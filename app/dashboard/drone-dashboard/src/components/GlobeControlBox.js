@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { AltitudeToggle, AltitudeValue } from './ui/AltitudeToggle';
 import { FaLayerGroup, FaList, FaPaperPlane } from 'react-icons/fa';
 import { DISPLAY_FILTERS } from '../features/fleet-overview/fleetDisplay';
 import { ALL_CLUSTERS } from '../features/fleet-overview/fleetFormation';
+import FlightStateIndicator from './ui/FlightStateIndicator';
 import { AircraftActions, useAircraftMenu } from './AircraftMenu';
 import '../styles/GlobeControlBox.css';
 
@@ -30,6 +31,7 @@ export function GlobeDisplayControls({ display, onDisplay, clusters, focused, ex
 
 export default function GlobeControlBox({ groups, byId, selected, onSelect, heightRequired }) {
   const menu = useAircraftMenu();
+  const rosterId = useId();
   const [msl, setMsl] = useState(false);
   return <section className="globe-roster" aria-label="Aircraft roster">
     <AltitudeToggle msl={msl} onChange={setMsl} />
@@ -46,10 +48,11 @@ export default function GlobeControlBox({ groups, byId, selected, onSelect, heig
           : heightRequired && !Number.isFinite(drone.position[2]) ? 'MSL unavailable' : null;
         return <div key={item.id}>
           <button type="button" aria-label={`Select ${drone.displayName} on the active view`}
-            aria-pressed={selected === item.id} data-recipient={drone.recipient} {...menu.bind(item.id)}
+            aria-describedby={`${rosterId}-phase-${item.id}`} aria-pressed={selected === item.id} data-recipient={drone.recipient} {...menu.bind(item.id)}
             onClick={() => onSelect(selected === item.id ? null : item.id)}>
             {drone.recipient && <FaPaperPlane className="globe-roster__recipient" title="Overview recipient" aria-label="Overview recipient" />}
-            {drone.displayName} <AltitudeValue msl={msl} reading={item.current ? reading : null} />
+            <span id={`${rosterId}-phase-${item.id}`} hidden>{item.flightState}</span>
+            <FlightStateIndicator phase={item.flightState} /> {drone.displayName} <AltitudeValue msl={msl} reading={item.current ? reading : null} />
             {reason ? <small>{reason} · {drone.ageText}</small> : formationRole && <small>{formationRole}</small>}
           </button>
           <AircraftActions id={item.id} />

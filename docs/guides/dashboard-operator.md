@@ -14,6 +14,11 @@ The screenshots use a synthetic fleet, not aircraft clearance.
 3. Open an aircraft card to inspect current measurements
    and any issue. Inspection does not select it for commands.
 
+Overview and Fleet Map share flight symbols. A circle on skids means grounded,
+a triangle means airborne and vertical arrows show takeoff or landing. Hover
+the symbol or focus the aircraft with Tab for its full state. On touch screens,
+tap the aircraft to open details. A dashed question mark means the state is unknown.
+
 **Available** is the initial filter: an accepted heartbeat in the last minute.
 After ten seconds without a heartbeat the card dims and shows a clock; after
 one minute it leaves Available. **All aircraft** still includes it, and

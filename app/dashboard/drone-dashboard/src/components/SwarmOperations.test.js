@@ -417,13 +417,14 @@ test('failed preview keeps formation but does not present cached flight or prefl
         readiness_status: 'blocked', readiness_summary: 'Heading estimate unstable' })) }] };
     fetchGcsResource.mockResolvedValue({ data: cached });
     await mounted();
-    expect(screen.getAllByText(/Grounded/)).toHaveLength(2);
+    expect(within(screen.getByRole('list', { name: 'Cluster aircraft' })).getAllByText(/Grounded/)).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'H1' }));
     expect(screen.getAllByText(/Heading estimate unstable/).length).toBeGreaterThan(0);
     fetchGcsResource.mockRejectedValue(new Error('Telemetry request timed out'));
     await act(async () => { jest.advanceTimersByTime(2500); });
     expect(screen.queryByText('Telemetry delayed')).not.toBeInTheDocument();
-    expect(screen.getAllByText(/Grounded/)).toHaveLength(2);
+    expect(screen.getByText('Flight · Last seen · Grounded')).toBeVisible();
+    expect(within(screen.getByRole('list', { name: 'Cluster aircraft' })).getAllByText(/Grounded/)).toHaveLength(2);
     await act(async () => { jest.advanceTimersByTime(3000); });
     expect(screen.getAllByText("Telemetry delayed")).toHaveLength(3);
     expect(screen.queryByText(/Grounded|Disarmed|Airborne/)).not.toBeInTheDocument();
@@ -434,7 +435,7 @@ test('failed preview keeps formation but does not present cached flight or prefl
     expect(cached.clusters[0].members.every((m) => m.available)).toBe(true);
     fetchGcsResource.mockResolvedValue({ data: cached });
     await act(async () => { jest.advanceTimersByTime(2500); });
-    expect(screen.getAllByText(/Grounded/)).toHaveLength(2);
+    expect(within(screen.getByRole('list', { name: 'Cluster aircraft' })).getAllByText(/Grounded/)).toHaveLength(2);
     expect(screen.getAllByText(/Heading estimate unstable/).length).toBeGreaterThan(0);
   } finally { jest.useRealTimers(); }
 });

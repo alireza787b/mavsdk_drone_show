@@ -99,6 +99,12 @@ draft. Select the intended aircraft when markers overlap. Use the row menu
 for touch access in 3D. A keyboard user can focus the menu button and press
 Enter or Shift+F10. Escape closes it. Opening the menu leaves **To** unchanged.
 
+In the Operate roster, hover a status symbol, focus the row with Tab or tap
+the aircraft for the full state. Inward arrows mean joining. A broadcast tower
+marks the active leader and a chain link confirms following. The star beside
+a name shows the assigned leader even before flight. Warnings and last-seen
+reports remain in words.
+
 In Operate, the live plot starts north up and follows the leader at a fixed
 scale. Markers show names. Click **REL** in the roster heading for altitude
 above mean sea level, then **MSL** to return to height above each home.

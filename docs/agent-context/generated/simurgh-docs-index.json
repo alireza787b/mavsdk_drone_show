@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1027,
+  "chunk_count": 1028,
   "chunks": [
     {
       "audience": "developer",
@@ -5748,7 +5748,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "ede426665b003eee6ebd972e6f17cb4876ddf68b28ab7b2d48c9731ae2b32888",
+      "content_hash": "d9592b8ecb8d90e19f6a69139bc86759b685b4ef311e82f25b4173d0377f9dec",
       "heading": "Check the aircraft",
       "id": "mds.dashboard_operator:002-01-check-the-aircraft",
       "links": [],
@@ -5762,7 +5762,27 @@
         "operations",
         "selection"
       ],
-      "text": "## Check the aircraft\n\n1. Confirm **REAL** or **SITL** at the top of the page.\n2. Check the available-aircraft and attention counts.\n3. Open an aircraft card to inspect current measurements\n and any issue. Inspection does not select it for commands.\n\n**Available** is the initial filter: an accepted heartbeat in the last minute.\nAfter ten seconds without a heartbeat the card dims and shows a clock; after\none minute it leaves Available. **All aircraft** still includes it, and\n**Command aircraft** finds recipients even when no longer available.\nThese display windows are configurable; they are not flight-readiness checks.\n\n**Board** is the initial view. **List** compares aircraft in compact rows;\n**Map** shows current trusted positions. Switching views keeps the same targets.\nAircraft without current positions remain in the list; the map provides a link\nto find them. A map marker opens inspection, not command selection.\n\n![Overview with explicit aircraft targets and general controls](../assets/operator-overview/overview-3-1440-dark.png)\n\nCallsigns are shown when configured; **H1**, **H2**, etc. identify the physical\naircraft even when names are duplicated. **P1**, **P2**, etc. identify position\nslots. Each card pairs an aircraft schematic with a small phase marker for\ngrounded, airborne, taking off, landing or unknown. The illustration is not an\nairframe footprint, heading or proof that motors stopped. Phase, named flight\nmode and ground readiness sit together beside it. One fixed strip below shows\nGNSS fix, altitude/datum, transport and battery in that order, in Board and List.\nThe GNSS slot shows **Unknown** until a receiver observation is available. A previous report\ncan be marked last known. The altitude reading keeps its unit and datum visible,\nwith the datum on a second line when space is tight. **AMSL** (legacy **MSL**)\nis elevation above mean sea level. Open the aircraft for the full reading.\nREL is the height above that aircraft’s current PX4 home. Aircraft can have\ndifferent homes even when they take off from the same field.",
+      "text": "## Check the aircraft\n\n1. Confirm **REAL** or **SITL** at the top of the page.\n2. Check the available-aircraft and attention counts.\n3. Open an aircraft card to inspect current measurements\n and any issue. Inspection does not select it for commands.\n\nOverview and Fleet Map share flight symbols. A circle on skids means grounded,\na triangle means airborne and vertical arrows show takeoff or landing. Hover\nthe symbol or focus the aircraft with Tab for its full state. On touch screens,\ntap the aircraft to open details. A dashed question mark means the state is unknown.\n\n**Available** is the initial filter: an accepted heartbeat in the last minute.\nAfter ten seconds without a heartbeat the card dims and shows a clock; after\none minute it leaves Available. **All aircraft** still includes it, and\n**Command aircraft** finds recipients even when no longer available.\nThese display windows are configurable; they are not flight-readiness checks.\n\n**Board** is the initial view. **List** compares aircraft in compact rows;\n**Map** shows current trusted positions. Switching views keeps the same targets.\nAircraft without current positions remain in the list; the map provides a link\nto find them. A map marker opens inspection, not command selection.\n\n![Overview with explicit aircraft targets and general controls](../assets/operator-overview/overview-3-1440-dark.png)",
+      "title": "Overview operator guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
+      "content_hash": "1a80f5c939fc5fdb8a14e74e4ff1be90a421ad7c07c70e875997d48293f642c7",
+      "heading": "Check the aircraft",
+      "id": "mds.dashboard_operator:002-02-check-the-aircraft",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/dashboard-operator.md",
+      "resource_id": "mds.dashboard_operator",
+      "route_hint": "/",
+      "summary": "Fleet inspection, explicit targets, general commands, alerts and mission navigation.",
+      "tags": [
+        "dashboard",
+        "operations",
+        "selection"
+      ],
+      "text": "Callsigns are shown when configured; **H1**, **H2**, etc. identify the physical\naircraft even when names are duplicated. **P1**, **P2**, etc. identify position\nslots. Each card pairs an aircraft schematic with a small phase marker for\ngrounded, airborne, taking off, landing or unknown. The illustration is not an\nairframe footprint, heading or proof that motors stopped. Phase, named flight\nmode and ground readiness sit together beside it. One fixed strip below shows\nGNSS fix, altitude/datum, transport and battery in that order, in Board and List.\nThe GNSS slot shows **Unknown** until a receiver observation is available. A previous report\ncan be marked last known. The altitude reading keeps its unit and datum visible,\nwith the datum on a second line when space is tight. **AMSL** (legacy **MSL**)\nis elevation above mean sea level. Open the aircraft for the full reading.\nREL is the height above that aircraft’s current PX4 home. Aircraft can have\ndifferent homes even when they take off from the same field.",
       "title": "Overview operator guide"
     },
     {
@@ -5770,7 +5790,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "bb90268c1b5470a614eadaa3fbff40e71f9bdc9a67b807e3771b812162428b05",
       "heading": "Check the aircraft",
-      "id": "mds.dashboard_operator:002-02-check-the-aircraft",
+      "id": "mds.dashboard_operator:002-03-check-the-aircraft",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5790,7 +5810,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "0fd726b33265acd814bf2cb027ad89216c94bd8f8a90297cbdae46a907e64654",
       "heading": "Check the aircraft",
-      "id": "mds.dashboard_operator:002-03-check-the-aircraft",
+      "id": "mds.dashboard_operator:002-04-check-the-aircraft",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5810,7 +5830,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "04b2e19390a172aa3db53b83054d7ce4d8be33207b0f7b9dc49c8842d6abbd2c",
       "heading": "Check the aircraft",
-      "id": "mds.dashboard_operator:002-04-check-the-aircraft",
+      "id": "mds.dashboard_operator:002-05-check-the-aircraft",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -20321,8 +20341,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "chunk_count": 17,
-      "content_hash": "122f53895e7373766afe0f02dceef6ea1e58521c49094d112aac2541f4bb6d6d",
+      "chunk_count": 18,
+      "content_hash": "dc9610355bd8d455c98a36962138663c9b47aaedb9ebd10ed2e426696f82cae2",
       "id": "mds.dashboard_operator",
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
