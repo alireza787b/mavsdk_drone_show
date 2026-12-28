@@ -210,6 +210,8 @@ verify the grounded aircraft. The earlier **To** selection stays in place.
    An already-running selected follower must first be stopped with
    **Other actions → Stop following**, or finish its previous action.
 
+![All three simulated aircraft are airborne and the original pair remains selected in To](../assets/smart-swarm/retained-pair.png)
+
 ![To stages an exact recipient choice on a phone](../assets/smart-swarm/operate-recipient-picker.png)
 
 ![Follower-only Start identifies its read-only leader reference; synthetic SITL review](../assets/smart-swarm/operate-selected-follower.png)
@@ -386,7 +388,7 @@ Land. Vertical spacing and simultaneous touchdown are not guaranteed.
 1. On **Smart Swarm → Operate**, check **To**. Include the flying leader and
    every follower still tracking it. Leave grounded aircraft out. An omitted
    follower may keep following without receiving Land.
-2. Choose **Swarm Return**. Compare the projected landing points with launch circles.
+2. Choose **Return** to open **Swarm Return**. Compare the projected landing points with launch circles.
    **At launch mark** describes where an aircraft is expected to land. Its current
    distance from home can be different after Jog. Check any
    **Review advisories**. Clear the whole formation’s path and landing area.
@@ -406,6 +408,8 @@ Land. Vertical spacing and simultaneous touchdown are not guaranteed.
    authority or missing reports can leave aircraft unconfirmed. A failure
    does not request automatic RTL. **Cancel remaining** stops future steps.
    Commands already issued continue.
+
+![Projected landings after a 60-degree turn using Geographic spacing in SITL](../assets/smart-swarm/projected-landings.png)
 
 ### Return independently
 
