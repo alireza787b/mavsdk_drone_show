@@ -46,6 +46,14 @@ function FlightRow({ msl, label, parentName, expanded, toggle, revision, pending
   </li>;
 }
 
+function pendingLiveUpdate(node, revision) {
+  if (!node?.has_session || node.stale || !node.report) return false;
+  // A released follower has no live controller to acknowledge the revision.
+  // Its current station receipt still has to match in SwarmAircraftSync.
+  if (node.retry_available && node.report.phase === 'stopped') return false;
+  return node.report.applied_revision !== revision;
+}
+
 export default function SwarmFlightRows({ simulated, revision, nodes, members, statuses, links, inspected, branch, onInspect }) {
   const [msl, setMsl] = useState(false);
   const [collapsed, setCollapsed] = useState([]);
@@ -68,8 +76,7 @@ export default function SwarmFlightRows({ simulated, revision, nodes, members, s
       expanded={!collapsed.includes(member.hw_id)}
       toggle={() => setCollapsed(previous => previous.includes(member.hw_id)
         ? previous.filter(id => id !== member.hw_id) : [...previous, member.hw_id])}
-      revision={revision} pending={nodes?.[member.hw_id]?.has_session && !nodes[member.hw_id].stale
-        && nodes[member.hw_id].report && nodes[member.hw_id].report.applied_revision !== revision}
+      revision={revision} pending={pendingLiveUpdate(nodes?.[member.hw_id], revision)}
       relay={parents.has(member.hw_id)} highlighted={branch?.has(member.hw_id)} key={member.hw_id} member={member} selected={inspected === member.hw_id}
       status={statuses[member.hw_id]} link={links[member.hw_id]} onInspect={onInspect} />)}
     </ul>

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useObservationResource } from '../contexts/ObservationContext';
 import { resyncFleetConfigurationResponse } from '../services/gcsApiService';
+import SwarmFlightRows from './SwarmFlightRows';
 import SwarmAircraftSync, { StationSyncCount, SwarmSyncProvider } from './SwarmAircraftSync';
 
 jest.mock('../contexts/ObservationContext', () => ({ useObservationResource: jest.fn() }));
@@ -50,4 +51,20 @@ test('missing evidence, older stations, lost reports and outstanding live update
   utils.rerender(view('A', false, true));
   fireEvent.click(badge('Pending'));
   expect(screen.queryByRole('button', { name: 'Resync data' })).toBeNull();
+});
+
+test('a stopped follower can need retry while its installed settings remain synced', () => {
+  report();
+  const roster = (phase, retry, revision = 'A') => <SwarmSyncProvider revision={revision}>
+    <SwarmFlightRows revision={revision} members={[{ hw_id: '2', callsign: 'WEST', follow: '0', available: true }]}
+      nodes={{ 2: { has_session: true, retry_available: retry, report: { phase, applied_revision: null } } }}
+      statuses={{ 2: { label: 'Retry available', tone: 'warning' } }} links={{}} />
+  </SwarmSyncProvider>;
+  const utils = render(roster('stopped', true));
+  expect(screen.getByText('Retry available')).toBeVisible();
+  expect(screen.getByRole('button', { name: /station settings · Synced/ })).toBeVisible();
+  utils.rerender(roster('stopped', true, 'B'));
+  expect(screen.getByRole('button', { name: /station settings · Pending/ })).toBeVisible();
+  utils.rerender(roster('acquiring', false));
+  expect(screen.getByRole('button', { name: /station settings · Pending/ })).toBeVisible();
 });
