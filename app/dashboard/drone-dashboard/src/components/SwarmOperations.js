@@ -1,9 +1,10 @@
+import SwarmOtherActions from './SwarmOtherActions';
 import { ActionButton } from './ui/ActionButton';
 import { AircraftMenuProvider } from './AircraftMenu';
 import { inspectedBranch, spacingObservations } from '../utilities/swarmSpacing';
 import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FaArrowUp, FaPlay, FaRedoAlt, FaPause, FaEllipsisH, FaLayerGroup, FaLink, FaChevronRight, FaRulerCombined, FaArrowsAlt, FaArrowDown, FaHome } from 'react-icons/fa';
+import { FaArrowUp, FaPlay, FaRedoAlt, FaPause, FaLayerGroup, FaLink, FaChevronRight, FaRulerCombined, FaArrowsAlt, FaArrowDown, FaHome } from 'react-icons/fa';
 import { fetchGcsResource } from '../services/gcsApiService';
 import { isPreviewTransportLoss } from '../utilities/swarmPreview';
 import { isAmbiguousSubmissionTransportFailure } from '../services/droneApiService';
@@ -81,7 +82,6 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const [holdBusyLabel, setHoldBusyLabel] = useState('');
   const busy = Boolean(busyLabel);
   const [holdReceipt, setHoldReceipt] = useState(null);
-  const [advanced, setAdvanced] = useState(false);
   const [secondaryToolbar, setSecondaryToolbar] = useState(null);
   const [choosingRecipients, setChoosingRecipients] = useState(false);
   const [inspectedId, setInspectedId] = useState(null);
@@ -678,9 +678,20 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         </label>}</div>
         {(!groupLanding || displayStatus.warning) &&
           <StatusBadge tone={displayStatus.warning ? 'warning' : 'neutral'}>{displayStatus.status}</StatusBadge>}
-        <button type="button" className="operator-button operator-button--ghost swarm-ops__overflow"
-          aria-label="Other actions" title="Other actions" aria-expanded={advanced}
-          onClick={() => setAdvanced(!advanced)}><FaEllipsisH aria-hidden="true" /></button>
+        <SwarmOtherActions>
+          <a href="/globe-view">Globe</a>
+          {remaining.length > 0 && canCommand && selectedStates.includes('Airborne') && !returning && !takeoff.progress &&
+            <button type="button" className="operator-button operator-button--ghost"
+              disabled={busy} onClick={() => review('takeoff', remaining)}>
+              <FaArrowUp aria-hidden="true" /> Takeoff remaining · {swarmNamesSummary(aircraftNames(remaining))}
+            </button>}
+          {['takeoff', 'select', 'following'].includes(primary) && startAction}
+          <button className="operator-button operator-button--ghost" type="button" disabled={busy || !canCommand} onClick={() => review('hold')}>
+            {selectedFlightStates.some(state => state === 'airborne') && commandScope.ids.some(id => flightContext[id]?.following)
+              ? 'Stop following' : LABELS.hold}
+          </button>
+          <div className="swarm-ops__secondary-toolbar" ref={setSecondaryToolbar} />
+        </SwarmOtherActions>
       </header>
       <div className="swarm-ops__targets">
         <CommandAircraftControl ids={commandScope.ids} aircraft={pickerAircraft} totalCount={ids.length}
@@ -699,7 +710,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
           disabled={!commandScope.initialized} onClick={() => setChoosingRecipients(true)}>Select aircraft</button>}
         <SequentialReturnControl targetIds={commandScope.ids} targetNames={aircraftNames(commandScope.ids)}
           compact contextKey={contextKey} buttonLabel="Sequential RTL" disabled={!canCommand}
-          toolbarTarget={advanced ? secondaryToolbar : null}
+          toolbarTarget={secondaryToolbar}
           onReviewImmediateReturn={() => review('rtl')}
           validateReview={async () => {
             const epoch = beginReturn();
@@ -709,7 +720,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
           }} />
         <SwarmReturnControl observedAt={linkNow} holdButton={waitingForFollowers ? holdButton : null} key={returnStorageKey} storageKey={returnStorageKey} targetIds={commandScope.ids}
           members={members} clusterId={cluster?.cluster_id} revision={preview?.revision}
-          recoveryRevision={intentEpoch.current} disabled={!canCommand} primary={primary === 'return'} toolbarTarget={canReturn && advanced ? secondaryToolbar : null} onReceiptChange={setReturnPending}
+          recoveryRevision={intentEpoch.current} disabled={!canCommand} primary={primary === 'return'} toolbarTarget={canReturn ? secondaryToolbar : null} onReceiptChange={setReturnPending}
           onRecovery={(action, reviewedIds) => {
             if (action === 'holdAll') return holdSwarm();
             if (JSON.stringify(reviewedIds) !== JSON.stringify(commandScope.ids)) {
@@ -762,20 +773,6 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         captureHref={`/swarm-design?tab=formation&capture=1${cluster ? `&drone=${encodeURIComponent(cluster.cluster_id)}` : ''}&capture_targets=1${commandScope.ids.map(id => `&target_hw_ids=${encodeURIComponent(id)}`).join('')}`}
         disabled={busy} captureDisabled={!cluster || members.length < 2} />
 
-      {advanced && <div className="swarm-ops__advanced">
-        <a href="/globe-view">Globe</a>
-        {remaining.length > 0 && canCommand && selectedStates.includes('Airborne') && !returning && !takeoff.progress &&
-          <button type="button" className="operator-button operator-button--ghost"
-            disabled={busy} onClick={() => review('takeoff', remaining)}>
-            <FaArrowUp aria-hidden="true" /> Takeoff remaining · {swarmNamesSummary(aircraftNames(remaining))}
-          </button>}
-        {['takeoff', 'select', 'following'].includes(primary) && startAction}
-        <button className="operator-button operator-button--ghost" type="button" disabled={busy || !canCommand} onClick={() => review('hold')}>
-          {selectedFlightStates.some(state => state === 'airborne') && commandScope.ids.some(id => flightContext[id]?.following)
-            ? 'Stop following' : LABELS.hold}
-        </button>
-        <div className="swarm-ops__secondary-toolbar" ref={setSecondaryToolbar} />
-      </div>}
       {!cluster && preview && <p role="status">{clusters.length ? 'Select a saved formation.' : <a href="/swarm-design?tab=formation">Create a formation</a>}</p>}
       {error && !confirmation && <p role="alert">{error}</p>}
       {choosingRecipients && <CommandAircraftPicker selectedIds={commandScope.ids} configuredIds={ids} aircraft={pickerAircraft}

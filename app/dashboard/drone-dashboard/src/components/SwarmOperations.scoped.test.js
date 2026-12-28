@@ -521,3 +521,19 @@ test.each([
     mission_type: mission, target_drone_ids: ['1', '2'],
   });
 });
+
+test('Other actions opens beside its trigger and closes without sending a command', async () => {
+  await mount();
+  const button = screen.getByRole('button', { name: 'Other actions' });
+  fireEvent.click(button);
+  const panel = screen.getByRole('group', { name: 'Other actions' });
+  expect(button).toHaveAttribute('aria-controls', panel.id);
+  expect(within(panel).getByRole('link', { name: 'Globe' })).toBeVisible();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(button).toHaveFocus();
+  expect(panel).not.toBeInTheDocument();
+  fireEvent.click(button);
+  fireEvent.click(document.body);
+  expect(button).toHaveAttribute('aria-expanded', 'false');
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
