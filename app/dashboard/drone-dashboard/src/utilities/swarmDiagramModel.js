@@ -55,5 +55,7 @@ export function swarmNodeStatus(member, node, { stale = false, hasSession = fals
     failed: ['Failed', 'danger', '!'],
   };
   const [label, tone, symbol] = phases[node.phase] || ['Unconfirmed', 'warning', '?'];
-  return { label: label === 'Following' && String(member.follow) === '0' ? 'Leading' : label, tone, symbol };
+  const tracking = ['active', 'tracking'].includes(node.phase);
+  return { label: tracking && String(member.follow) === '0' ? 'Leading' : label, tone, symbol,
+    ...(tracking && { tracking: true }) };
 }

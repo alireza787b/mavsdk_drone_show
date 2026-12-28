@@ -14,7 +14,7 @@ export function DataSettingsBadge({ status, compact = false }) {
   </span>;
 }
 
-export default function DataSettingsPanel({ hwId, status, canResync = true, onRefresh }) {
+export default function DataSettingsPanel({ hwId, status, canResync = true, onRefresh, expanded = false }) {
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const request = useRef(null);
@@ -47,7 +47,7 @@ export default function DataSettingsPanel({ hwId, status, canResync = true, onRe
       if (request.current === controller) { request.current = null; setBusy(false); }
     }
   };
-  return <details className="data-settings-panel">
+  return <details className="data-settings-panel" open={expanded || undefined}>
     <summary>Data & settings <DataSettingsBadge status={status} /></summary>
     <p>{status.detail}</p>
     {status.expected && <dl>

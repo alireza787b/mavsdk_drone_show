@@ -130,15 +130,6 @@
     white-space: nowrap;
 }
 
-.globe-drone-screen-hit.no-map-fix {
-    opacity: 0.74;
-}
-
-.globe-drone-screen-hit.no-map-fix::before,
-.globe-drone-screen-hit.no-map-fix span {
-    border-style: dashed;
-}
-
 .globe-drone-screen-hit.runtime-offline,
 .globe-drone-screen-hit.runtime-never-seen {
     opacity: 0.42;

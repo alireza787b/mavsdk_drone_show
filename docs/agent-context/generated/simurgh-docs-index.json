@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1025,
+  "chunk_count": 1026,
   "chunks": [
     {
       "audience": "developer",
@@ -2154,7 +2154,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "0bc602b4d6d3f3098ccbefea852764815f62d281fd3d6bb29f657237a5bb1bdf",
+      "content_hash": "3f6ce4dfbe2a752cbe8c34c9aea5401659b51e8aed51923afb047c6e22c4086a",
       "heading": "Prepare a planned formation",
       "id": "mds.smart_swarm_operator_workflow:003-01-prepare-a-planned-formation",
       "links": [],
@@ -2169,15 +2169,15 @@
         "formation",
         "capture"
       ],
-      "text": "## Prepare a planned formation\n\n1. Open **Smart Swarm → Design** and select the intended cluster. The **Formation**\n strip provides **Plan formation** (layout symbol) and **Capture positions**\n (aircraft/crosshair symbol). Planning starts from the saved layout or your\n existing draft; it does not reset your work.\n2. Check the leader and each **Follows** relationship. Aircraft labels identify\n physical hardware; changing mission slots does not change these relationships.\n3. Select **Geographic** or **Leader-relative**, then edit spacing using the fields\n or drag the aircraft in the linked views. Leader-relative values are Forward,\n Right and Above.\n4. Review Top, Front, Side and 3D. **Links** shows relationships, not distances.\n Preview heading changes the drawing only; it does not command yaw.\n If the device cannot display 3D, use the linked 2D views and spacing fields.\n In editable 3D, select a follower and drag its Up arrow to edit Above; all\n directions are available by default. Move-plane restrictions are optional.\n5. Choose **Save draft** to store the formation with the project. **Saved**\n and **Station unchanged** confirm this draft-only outcome. Choose **Apply to\n station** when the station should use that formation. **Applied to station**\n is separate from **Aircraft confirmed**: aircraft remain pending until their\n current revision is read back. Aircraft already tracking may move to their\n new offsets at different times.\n\nDesign starts with one Top drawing. Other views are optional. Select an aircraft\nfor **Follow…**, **Make leader** or **Separate**; **Add aircraft** joins an existing\naircraft after explicit spacing review. These actions change the draft only.\n\nUse **Files → Open saved formation** to edit the project's saved membership,\nincluding aircraft that are offline or waiting for enrollment. Use **Open project\nformation** if no formation has been saved. **Undo** restores your previous draft.\nSaving keeps the applied station formation and Operate recipients intact. Match\nthe station fleet before using **Capture positions** or **Apply**.",
+      "text": "## Prepare a planned formation\n\n1. Open **Smart Swarm → Design Swarm** and select the intended cluster. The **Formation**\n strip provides **Edit layout** (layout symbol) and **Capture positions**\n (aircraft/crosshair symbol). Planning starts from the saved layout or your\n existing draft; it does not reset your work.\n2. Check the leader and each **Follows** relationship. Aircraft labels identify\n physical hardware; changing mission slots does not change these relationships.\n3. Select **Geographic** or **Leader-relative**, then edit spacing using the fields\n or drag the aircraft in the linked views. Leader-relative values are Forward,\n Right and Above.\n4. Review Top, Front, Side and 3D. **Links** shows relationships, not distances.\n Preview heading changes the drawing only; it does not command yaw.\n If the device cannot display 3D, use the linked 2D views and spacing fields.\n In editable 3D, select a follower and drag its Up arrow to edit Above; all\n directions are available by default. Move-plane restrictions are optional.\n5. Choose **Save draft** to store the editable project formation. Choose **Apply\n to station** to change the station plan. Aircraft already tracking may move\n to the new offsets at different times.",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "545c9562309b23c64cff0cfc36dd402031e3ecf6b425aea7cb92e7c871103bcb",
-      "heading": "Prepare a planned formation",
-      "id": "mds.smart_swarm_operator_workflow:003-02-prepare-a-planned-formation",
+      "content_hash": "8705795149d3974017706d0911626a0bc26ac4035f7b7319bb951560b90ad51d",
+      "heading": "Check the formation on an aircraft",
+      "id": "mds.smart_swarm_operator_workflow:004-01-check-the-formation-on-an-aircraft",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2190,7 +2190,28 @@
         "formation",
         "capture"
       ],
-      "text": "**Plan formation** opens the editable workspace. **Capture positions** previews\nmeasurements and adds them to that same draft only after **Use capture**. Switching\nsetup workflows does not discard edits. These are setup modes, not flight-control\nmodes; Takeoff and Start Swarm remain separate.\n\n**Revert** is a separate restore-arrow action beside **Undo / Redo**. It replaces\nthe draft with its saved project or station plan after confirmation, and remains undoable. It is\nalways visible, disabled when there is nothing to revert. It does not pull Git,\nstart capture, Apply, or change which setup workflow is open.\n\n![Formation setup: Plan formation and Capture positions](../assets/smart-swarm/formation-start.png)\n\n![Revert is separate from setup, beside Undo and Redo](../assets/smart-swarm/formation-edit-tools.png)\n\nAn older browser draft is optional under the collapsed **Unsaved draft** control.\n**Restore draft** opens it for review, with Undo; **Discard draft** keeps the saved\nplan. Neither action applies a plan or sends a command. A draft already matching\nthe applied plan does not raise a recovery notice.\n\n![Optional draft recovery with styled Restore and Discard controls](../assets/smart-swarm/formation-draft-recovery.png)",
+      "text": "### Check the formation on an aircraft\n\nOpen the small settings icon beside the aircraft in either roster. It compares\nthe aircraft's running data with the applied station plan, including roles and\noffsets. Saving a draft leaves this comparison unchanged.\n\n| Indicator | What it means |\n| --- | --- |\n| Synced | The station verified the running assignment for this formation. |\n| Pending | The new assignment or its use by the aircraft still needs confirmation. |\n| Last seen | Earlier evidence is available but the aircraft report has aged out. |\n| Unknown | Current settings or their formation revision could not be verified. |\n| Review | Open the detail to check identity, receiver state or local overrides. |\n\nAn administrator can choose **Resync data** for an eligible receiver. This\nrequests a check of that aircraft's station assignment. Wait for fresh readback.\nResync does not publish a draft, start following or force a controller switch.\nThe **Live formation** count covers active controller reports. **Load on Swarm\nstart** means there is no running formation to check yet.",
+      "title": "Smart Swarm operator workflow"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
+      "content_hash": "1f3f426a4825097368d896916d547755d8c910b0f81fa49e84b234d255eb5e50",
+      "heading": "Edit a draft",
+      "id": "mds.smart_swarm_operator_workflow:005-01-edit-a-draft",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/smart-swarm-field-workflow.md",
+      "resource_id": "mds.smart_swarm_operator_workflow",
+      "route_hint": null,
+      "summary": "Planned or visually captured formation, Geographic (NED) and Leader-relative (Body), following, Hold, explicit role changes and independent-aircraft return.",
+      "tags": [
+        "swarm",
+        "operator",
+        "formation",
+        "capture"
+      ],
+      "text": "### Edit a draft\n\nDesign starts with one Top drawing. Other views are optional. Select an aircraft\nfor **Follow…**, **Make leader** or **Separate**; **Add aircraft** joins an existing\naircraft after explicit spacing review. These actions change the draft only.\n\nUse **Files → Open saved formation** to edit the project's saved membership,\nincluding aircraft that are offline or waiting for enrollment. Use **Open project\nformation** if no formation has been saved. **Undo** restores your previous draft.\nSaving keeps the applied station formation and Operate recipients intact. Match\nthe station fleet before using **Capture positions** or **Apply**.\n\n**Plan formation** opens the editable workspace. **Capture positions** previews\nmeasurements and adds them to that same draft only after **Use capture**. Switching\nsetup workflows does not discard edits. These are setup modes, not flight-control\nmodes; Takeoff and Start Swarm remain separate.\n\n**Revert** is a separate restore-arrow action beside **Undo / Redo**. It replaces\nthe draft with its saved project or station plan after confirmation, and remains undoable. It is\nalways visible, disabled when there is nothing to revert. It does not pull Git,\nstart capture, Apply, or change which setup workflow is open.\n\n![Formation setup: Plan formation and Capture positions](../assets/smart-swarm/formation-start.png)\n\n![Revert is separate from setup, beside Undo and Redo](../assets/smart-swarm/formation-edit-tools.png)\n\nAn older browser draft is optional under the collapsed **Unsaved draft** control.\n**Restore draft** opens it for review, with Undo; **Discard draft** keeps the saved\nplan. Neither action applies a plan or sends a command. A draft already matching\nthe applied plan does not raise a recovery notice.\n\n![Optional draft recovery with styled Restore and Discard controls](../assets/smart-swarm/formation-draft-recovery.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2198,7 +2219,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "11b0825e32c506bc20680b30a44832095542beb8d9bae97f01777811b44641e4",
       "heading": "Capture the spacing already on the field",
-      "id": "mds.smart_swarm_operator_workflow:004-01-capture-the-spacing-already-on-the-field",
+      "id": "mds.smart_swarm_operator_workflow:006-01-capture-the-spacing-already-on-the-field",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2219,7 +2240,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "63e1a03958dc712c2a17b30a9f815ac8737c56f2b8e44a8d69ff0eff17e71b6b",
       "heading": "Capture the spacing already on the field",
-      "id": "mds.smart_swarm_operator_workflow:004-02-capture-the-spacing-already-on-the-field",
+      "id": "mds.smart_swarm_operator_workflow:006-02-capture-the-spacing-already-on-the-field",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2240,7 +2261,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "cd6ab0d55fd563dd0e3c6570585fd9c161419e81b55b7c856e120edc4175dd8c",
       "heading": "More than one cluster",
-      "id": "mds.smart_swarm_operator_workflow:005-01-more-than-one-cluster",
+      "id": "mds.smart_swarm_operator_workflow:007-01-more-than-one-cluster",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2261,7 +2282,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "a0e9ef623cbd57aa48a676f032cef515492043329853a0476656cec151ba0f51",
       "heading": "Take off and start following",
-      "id": "mds.smart_swarm_operator_workflow:006-01-take-off-and-start-following",
+      "id": "mds.smart_swarm_operator_workflow:008-01-take-off-and-start-following",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2282,7 +2303,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "23a5a87d13572158cece1f59bed585378ddff96558d370631be241c4e2d60778",
       "heading": "Command a subset or retry one follower",
-      "id": "mds.smart_swarm_operator_workflow:007-01-command-a-subset-or-retry-one-follower",
+      "id": "mds.smart_swarm_operator_workflow:009-01-command-a-subset-or-retry-one-follower",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2303,7 +2324,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "c55795fb9a3eda4dcfe281cfce1e63947095dff0209ba2762ab997d45e13b7da",
       "heading": "Command a subset or retry one follower",
-      "id": "mds.smart_swarm_operator_workflow:007-02-command-a-subset-or-retry-one-follower",
+      "id": "mds.smart_swarm_operator_workflow:009-02-command-a-subset-or-retry-one-follower",
       "links": [
         "https://docs.px4.io/main/en/flight_modes/offboard.html#offboard-parameters",
         "https://mavsdk.mavlink.io/main/en/cpp/guide/offboard.html"
@@ -2327,7 +2348,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "c4cbf50eaa60a0812c7a00991974c5c98bda8dde24afa7d665d553db313c2c7a",
       "heading": "Operator briefing and planned RC handover",
-      "id": "mds.smart_swarm_operator_workflow:008-01-operator-briefing-and-planned-rc-handover",
+      "id": "mds.smart_swarm_operator_workflow:010-01-operator-briefing-and-planned-rc-handover",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2348,7 +2369,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "ca44056572a688868bde243c267cf0a69f0415b57bb3885921881dabbb2cad7e",
       "heading": "Pause and resume",
-      "id": "mds.smart_swarm_operator_workflow:009-01-pause-and-resume",
+      "id": "mds.smart_swarm_operator_workflow:011-01-pause-and-resume",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2369,7 +2390,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "05782eceb0ce4c56abc734816461ef3fc7d4a42a27caf30efbcc6a7d92a23f15",
       "heading": "Change spacing or roles",
-      "id": "mds.smart_swarm_operator_workflow:010-01-change-spacing-or-roles",
+      "id": "mds.smart_swarm_operator_workflow:012-01-change-spacing-or-roles",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2390,7 +2411,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "c54297d04c90b3d2b0dd64c6c94cdf31e6e513dcb6ed1a2283e7f9cc17c6bb7c",
       "heading": "Review height observations",
-      "id": "mds.smart_swarm_operator_workflow:011-01-review-height-observations",
+      "id": "mds.smart_swarm_operator_workflow:013-01-review-height-observations",
       "links": [
         "https://docs.px4.io/main/en/advanced_config/tuning_the_ecl_ekf"
       ],
@@ -2413,7 +2434,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "7212465bc272d8462f584ec34e422407e92af4f8eddedf71f4b3ffa6d73cb569",
       "heading": "Automatic rejoin after leader-data loss",
-      "id": "mds.smart_swarm_operator_workflow:012-01-automatic-rejoin-after-leader-data-loss",
+      "id": "mds.smart_swarm_operator_workflow:014-01-automatic-rejoin-after-leader-data-loss",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2434,7 +2455,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "53399f8b39297de41853bac784feae9f2bf4b6b3d9ca882c43b59fa47e4aea7c",
       "heading": "Inspect a follower’s link",
-      "id": "mds.smart_swarm_operator_workflow:013-01-inspect-a-follower-s-link",
+      "id": "mds.smart_swarm_operator_workflow:015-01-inspect-a-follower-s-link",
       "links": [
         "https://docs.px4.io/v1.17/en/flight_modes_mc/return",
         "https://docs.px4.io/v1.17/en/msg_docs/VehicleLocalPosition"
@@ -2458,7 +2479,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "78cb38e539becea73cc5b4ac0e0ad1bccd46ec77e1256c000322997f868cee4f",
       "heading": "Return and land",
-      "id": "mds.smart_swarm_operator_workflow:014-01-return-and-land",
+      "id": "mds.smart_swarm_operator_workflow:016-01-return-and-land",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2479,7 +2500,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "729befc899d47e97e4db78742ecdf13872ee856d8f0ab11874935a0bce10afbb",
       "heading": "Land in formation",
-      "id": "mds.smart_swarm_operator_workflow:015-01-land-in-formation",
+      "id": "mds.smart_swarm_operator_workflow:017-01-land-in-formation",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2500,7 +2521,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "7ba08de90f4c993f40506b404f5dbcb73444b60e4167c9a0d16f7d2a5407fb75",
       "heading": "Return independently",
-      "id": "mds.smart_swarm_operator_workflow:016-01-return-independently",
+      "id": "mds.smart_swarm_operator_workflow:018-01-return-independently",
       "links": [
         "https://docs.px4.io/main/en/flight_modes/return"
       ],
@@ -2523,7 +2544,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "074490de28647ee989c5677de5c923b81a4e3f5021ba4e490be585a9e08f726a",
       "heading": "Resolve a blocked step",
-      "id": "mds.smart_swarm_operator_workflow:017-01-resolve-a-blocked-step",
+      "id": "mds.smart_swarm_operator_workflow:019-01-resolve-a-blocked-step",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -20148,8 +20169,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "chunk_count": 20,
-      "content_hash": "a5a091d6afea54feb6244dd8a5d8e9bdb91a6170e202d7e39c1a9fe6bb229cb9",
+      "chunk_count": 21,
+      "content_hash": "ea9e233396e1deceee9cb5eb263dbee59be2fca9e223d0e074ce6c50045513ff",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",

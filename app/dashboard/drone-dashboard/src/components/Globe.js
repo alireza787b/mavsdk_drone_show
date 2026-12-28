@@ -8,11 +8,13 @@ import { getElevation, llaToLocal } from '../utilities/utilities';
 import Environment from './Environment';
 import GlobeControlBox from './GlobeControlBox';
 import MapAircraftInspector from './MapAircraftInspector';
+import { useAircraftMenu } from './AircraftMenu';
+import { bindGlobeAircraftMarker } from './map/globeAircraftMenu';
 import { WORLD_SIZE } from '../utilities/utilities';
 import useElevation from '../useElevation';
 import '../styles/Globe.css';
 import { FIELD_NAMES } from '../constants/fieldMappings';
-import { formatCompactDroneIdentity } from '../utilities/missionIdentityUtils';
+import { globeAircraftLabel } from '../utilities/missionIdentityUtils';
 import { getPlotThemeColors } from '../utilities/plotThemeColors';
 import { interpolateGlobePosition } from '../utilities/globeMotion';
 
@@ -30,34 +32,12 @@ const resolveMarkerColor = (candidate, fallback = DEFAULT_DRONE_MARKER_COLOR) =>
   return HEX_COLOR_PATTERN.test(normalized) ? normalized : fallback;
 };
 
-const hasUsableGeoPosition = (position = []) => {
-  const lat = Number(position[0]);
-  const lon = Number(position[1]);
-  return Number.isFinite(lat) && Number.isFinite(lon) && (Math.abs(lat) > 0.000001 || Math.abs(lon) > 0.000001);
-};
-
-const buildNoFixPosition = (index, total) => {
-  const columns = Math.max(1, Math.ceil(Math.sqrt(Math.max(total, 1))));
-  const row = Math.floor(index / columns);
-  const col = index % columns;
-  const spread = 3.2;
-  return [
-    (col - ((columns - 1) / 2)) * spread,
-    4.6,
-    -2.4 - (row * spread),
-  ];
-};
-
-const buildDisplayPosition = (drone, referencePoint, noFixDrones = []) => {
-  if (drone.noMapFix || !hasUsableGeoPosition(drone.position)) {
-    const noFixIndex = noFixDrones.findIndex((candidate) => (
-      String(candidate[FIELD_NAMES.HW_ID]) === String(drone[FIELD_NAMES.HW_ID])
-    ));
-    return buildNoFixPosition(noFixIndex, noFixDrones.length);
-  }
-
-  return llaToLocal(drone.position[0], drone.position[1], drone.position[2], referencePoint);
-};
+function hasPosition({ position, noMapFix }) {
+  if (noMapFix || !Array.isArray(position)) return false;
+  const [lat, lon, alt] = position;
+  return [lat, lon, alt].every(Number.isFinite) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+    && (Math.abs(lat) > 0.000001 || Math.abs(lon) > 0.000001);
+}
 
 const LoadingSpinner = () => (
   <div className="loading-container">
@@ -78,7 +58,6 @@ const DroneScreenAnchorProjector = ({ drones, onScreenAnchors }) => {
         id: String(drone[FIELD_NAMES.HW_ID]),
         label: drone.identityLabel,
         markerColor: resolveMarkerColor(drone.marker_color, themeColors.primary),
-        noMapFix: drone.noMapFix,
         runtimeClass: drone.runtime_indicator_class || drone.runtimeStatus?.indicatorClass || 'unknown',
         x: Math.round((projected.x * 0.5 + 0.5) * size.width),
         y: Math.round((-projected.y * 0.5 + 0.5) * size.height),
@@ -100,7 +79,6 @@ DroneScreenAnchorProjector.propTypes = {
     hw_id: PropTypes.string,
     identityLabel: PropTypes.string,
     marker_color: PropTypes.string,
-    noMapFix: PropTypes.bool,
     runtime_indicator_class: PropTypes.string,
     runtimeStatus: PropTypes.object,
     position: PropTypes.arrayOf(PropTypes.number),
@@ -112,10 +90,10 @@ const Drone = ({
   position,
   hw_id,
   marker_color,
-  noMapFix,
   runtime_indicator_class,
   selected,
   onSelect,
+  onOpenMenu,
 }) => {
   const [isHovered, setIsHovered] = useState(false);
   const meshRef = useRef(null);
@@ -125,7 +103,7 @@ const Drone = ({
   const normalColor = new Color(resolveMarkerColor(marker_color, themeColors.primary));
   const hoverColor = new Color(themeColors.warning);
   const active = selected || isHovered;
-  const markerRadius = noMapFix ? 0.54 : 0.64;
+  const markerRadius = 0.64;
   const linkDimmed = ['offline', 'never-seen'].includes(runtime_indicator_class);
 
   useEffect(() => {
@@ -147,11 +125,17 @@ const Drone = ({
   return (
     <mesh
       ref={meshRef}
+      userData={{ aircraftId: hw_id }}
       onPointerOver={(e) => { e.stopPropagation(); setIsHovered(true); }}
       onPointerOut={() => setIsHovered(false)}
-      onPointerDown={(e) => {
+      onClick={(e) => {
         e.stopPropagation();
         onSelect(String(hw_id));
+      }}
+      onContextMenu={(event) => {
+        event.stopPropagation();
+        const ids = event.intersections.map(({ eventObject }) => eventObject.userData.aircraftId).filter(Boolean);
+        onOpenMenu([hw_id, ...ids], event.nativeEvent);
       }}
     >
       <sphereGeometry args={[markerRadius, 24, 24]} />
@@ -160,9 +144,9 @@ const Drone = ({
         emissive={active ? hoverColor : normalColor}
         emissiveIntensity={active ? 0.9 : 0.58}
         metalness={0.5}
-        roughness={noMapFix ? 0.68 : 0.3}
-        transparent={noMapFix || linkDimmed}
-        opacity={linkDimmed ? 0.38 : noMapFix ? 0.72 : 1}
+        roughness={0.3}
+        transparent={linkDimmed}
+        opacity={linkDimmed ? 0.38 : 1}
       />
       <mesh>
         <sphereGeometry args={[1.45, 16, 16]} />
@@ -170,7 +154,7 @@ const Drone = ({
       </mesh>
       {active && (
         <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[noMapFix ? 0.76 : 0.86, 0.035, 10, 36]} />
+          <torusGeometry args={[0.86, 0.035, 10, 36]} />
           <meshStandardMaterial color={hoverColor} emissive={hoverColor} emissiveIntensity={0.9} />
         </mesh>
       )}
@@ -182,10 +166,10 @@ Drone.propTypes = {
   position: PropTypes.arrayOf(PropTypes.number).isRequired,
   hw_id: PropTypes.string.isRequired,
   marker_color: PropTypes.string,
-  noMapFix: PropTypes.bool,
   runtime_indicator_class: PropTypes.string,
   selected: PropTypes.bool,
   onSelect: PropTypes.func.isRequired,
+  onOpenMenu: PropTypes.func.isRequired,
 };
 
 const MemoizedDrone = React.memo(Drone);
@@ -223,9 +207,6 @@ MetricReferenceGrid.propTypes = {
 
 const CustomOrbitControls = ({ targetPosition, controlsRef }) => {
   const { camera, gl } = useThree();
-  const targetVectorRef = useRef(new Vector3(...targetPosition));
-  const initializedRef = useRef(false);
-
   useEffect(() => {
     if (controlsRef.current) {
       controlsRef.current.enableDamping = true;
@@ -237,24 +218,12 @@ const CustomOrbitControls = ({ targetPosition, controlsRef }) => {
   }, [camera, controlsRef]);
 
   useEffect(() => {
-    targetVectorRef.current.set(...targetPosition);
-  }, [targetPosition]);
-
-  useFrame((_, delta) => {
     const controls = controlsRef.current;
-    if (!controls) {
-      return;
-    }
-
-    if (!initializedRef.current) {
+    if (controls) {
       controls.target.set(...targetPosition);
-      initializedRef.current = true;
-    } else {
-      const alpha = 1 - Math.exp(-2.5 * Math.min(delta, 0.25));
-      controls.target.lerp(targetVectorRef.current, alpha);
+      controls.update();
     }
-    controls.update();
-  });
+  }, [targetPosition, controlsRef]);
 
   return <OrbitControls ref={controlsRef} args={[camera, gl.domElement]} />;
 };
@@ -266,6 +235,7 @@ CustomOrbitControls.propTypes = {
 };
 
 export default function Globe({ drones, selectedDroneId, onSelectDrone }) {
+  const menu = useAircraftMenu();
   const [referencePoint, setReferencePoint] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [showGround, setShowGround] = useState(false);
@@ -303,15 +273,15 @@ export default function Globe({ drones, selectedDroneId, onSelectDrone }) {
 
   // Set reference point once when drones first connect — elevation is fetched once
   // and cached. The effect skips when referencePoint is already set.
-  const hasDrones = drones?.length > 0;
+  const positioned = useMemo(() => (drones || []).filter(hasPosition), [drones]);
+  const hasDrones = positioned.length > 0;
   useEffect(() => {
     if (!hasDrones || referencePoint) return;
 
     setIsLoading(true);
 
     const setReferencePointAsync = async () => {
-      const positionedDrones = drones.filter((drone) => !drone.noMapFix && hasUsableGeoPosition(drone.position));
-      const referenceDrones = positionedDrones.length > 0 ? positionedDrones : drones;
+      const referenceDrones = positioned;
       const avgLat = referenceDrones.reduce((sum, drone) => sum + drone.position[0], 0) / referenceDrones.length;
       const avgLon = referenceDrones.reduce((sum, drone) => sum + drone.position[1], 0) / referenceDrones.length;
       const avgAlt = referenceDrones.reduce((sum, drone) => sum + drone.position[2], 0) / referenceDrones.length;
@@ -349,40 +319,23 @@ export default function Globe({ drones, selectedDroneId, onSelectDrone }) {
     });
   }, [groundLevel]);
 
-  useEffect(() => {
-    if (drones?.length && referencePoint) {
-      const noFixDrones = drones.filter((drone) => drone.noMapFix || !hasUsableGeoPosition(drone.position));
-      const convertedPositions = drones.map((drone) => buildDisplayPosition(drone, referencePoint, noFixDrones));
-
-      const avgX = convertedPositions.reduce((sum, pos) => sum + pos[0], 0) / convertedPositions.length;
-      const avgY = convertedPositions.reduce((sum, pos) => sum + pos[1], 0) / convertedPositions.length;
-      const avgZ = convertedPositions.reduce((sum, pos) => sum + pos[2], 0) / convertedPositions.length;
-
-      setTargetPosition([avgX, avgY, avgZ]);
-    }
-  }, [drones, referencePoint]);
-
-  const rawConvertedDrones = useMemo(() => (referencePoint && drones?.length
-    ? (() => {
-      const noFixDrones = drones.filter((drone) => drone.noMapFix || !hasUsableGeoPosition(drone.position));
-      return drones.map((drone) => {
-        const noMapFix = drone.noMapFix || !hasUsableGeoPosition(drone.position);
-        const hwId = String(drone[FIELD_NAMES.HW_ID]);
-        return {
-          ...drone,
-          geoPosition: drone.position,
-          identityLabel: formatCompactDroneIdentity(drone[FIELD_NAMES.POS_ID], hwId, `H${hwId}`),
-          noMapFix,
-          position: buildDisplayPosition(drone, referencePoint, noFixDrones),
-        };
-      });
-    })()
-    : []), [drones, referencePoint]);
+  const rawConvertedDrones = useMemo(() => referencePoint ? positioned.map(drone => {
+    return {
+      ...drone,
+      geoPosition: drone.position,
+      identityLabel: globeAircraftLabel(drone),
+      position: llaToLocal(...drone.position.slice(0, 3), referencePoint),
+    };
+  }) : [], [positioned, referencePoint]);
 
   useEffect(() => {
     const activeIds = new Set(rawConvertedDrones.map((drone) => String(drone[FIELD_NAMES.HW_ID])));
-    displayedPositionsRef.current.forEach((_, id) => {
+    for (const id of displayedPositionsRef.current.keys()) {
       if (!activeIds.has(id)) displayedPositionsRef.current.delete(id);
+    }
+    setDisplayedPositions(current => {
+      if (Object.keys(current).every(id => activeIds.has(id))) return current;
+      return Object.fromEntries(Object.entries(current).filter(([id]) => activeIds.has(id)));
     });
     rawConvertedDrones.forEach((drone) => {
       const id = String(drone[FIELD_NAMES.HW_ID]);
@@ -420,9 +373,8 @@ export default function Globe({ drones, selectedDroneId, onSelectDrone }) {
   }, [rawConvertedDrones]);
 
   const focusOnDrones = useCallback(() => {
-    if (drones?.length && referencePoint) {
-      const noFixDrones = drones.filter((drone) => drone.noMapFix || !hasUsableGeoPosition(drone.position));
-      const convertedPositions = drones.map((drone) => buildDisplayPosition(drone, referencePoint, noFixDrones));
+    if (rawConvertedDrones.length) {
+      const convertedPositions = rawConvertedDrones.map(drone => drone.position);
       const avgX = convertedPositions.reduce((sum, pos) => sum + pos[0], 0) / convertedPositions.length;
       const avgY = convertedPositions.reduce((sum, pos) => sum + pos[1], 0) / convertedPositions.length;
       const avgZ = convertedPositions.reduce((sum, pos) => sum + pos[2], 0) / convertedPositions.length;
@@ -450,20 +402,20 @@ export default function Globe({ drones, selectedDroneId, onSelectDrone }) {
         controlsRef.current.update();
       }
     }
-  }, [drones, referencePoint]);
+  }, [rawConvertedDrones]);
 
   useEffect(() => {
-    if (didInitialCameraFitRef.current || isLoading || !referencePoint || !drones?.length) {
+    if (didInitialCameraFitRef.current || isLoading || !referencePoint || !hasDrones) {
       return undefined;
     }
 
-    didInitialCameraFitRef.current = true;
     const frameId = window.requestAnimationFrame(() => {
+      didInitialCameraFitRef.current = true;
       focusOnDrones();
     });
 
     return () => window.cancelAnimationFrame(frameId);
-  }, [drones?.length, focusOnDrones, isLoading, referencePoint]);
+  }, [hasDrones, focusOnDrones, isLoading, referencePoint]);
 
   const handleSceneBackgroundPointerDown = useCallback((event) => {
     const target = event.target;
@@ -487,6 +439,12 @@ export default function Globe({ drones, selectedDroneId, onSelectDrone }) {
     onSelectDrone(null);
   }, [isToolboxOpen, onSelectDrone, selectedDroneId]);
 
+  const selectedDrone = drones?.find(drone => String(drone[FIELD_NAMES.HW_ID]) === String(selectedDroneId || ''));
+  const inspector = selectedDrone && <MapAircraftInspector drone={selectedDrone}
+    onClose={() => onSelectDrone(null)} noMapFix={!hasPosition(selectedDrone)} />;
+  if (!hasDrones && !referencePoint) {
+    return <div className="scene-container"><p role="status">No current 3D positions</p>{inspector}</div>;
+  }
   if (isLoading || !referencePoint) {
     return <LoadingSpinner />;
   }
@@ -495,9 +453,7 @@ export default function Globe({ drones, selectedDroneId, onSelectDrone }) {
     ...drone,
     position: displayedPositions[String(drone[FIELD_NAMES.HW_ID])] || drone.position,
   }));
-  const selectedDrone = convertedDrones.find(
-    (drone) => String(drone[FIELD_NAMES.HW_ID]) === String(selectedDroneId || '')
-  ) || null;
+  const visibleIds = new Set(convertedDrones.map(drone => String(drone[FIELD_NAMES.HW_ID])));
 
   const toggleDroneVisibility = (droneId) => {
     setDroneVisibility(prevState => ({
@@ -525,6 +481,7 @@ export default function Globe({ drones, selectedDroneId, onSelectDrone }) {
               {...drone}
               selected={String(selectedDroneId || '') === String(drone[FIELD_NAMES.HW_ID])}
               onSelect={onSelectDrone}
+              onOpenMenu={menu.open}
             />
           )
         ))}
@@ -538,13 +495,12 @@ export default function Globe({ drones, selectedDroneId, onSelectDrone }) {
       </Canvas>
       <div className="globe-drone-screen-targets" aria-label="3D drone touch targets">
         {screenAnchors.map((anchor) => (
-          anchor.visible && (
+          anchor.visible && visibleIds.has(anchor.id) && (
             <button
               key={anchor.id}
               type="button"
               className={[
                 'globe-drone-screen-hit',
-                anchor.noMapFix ? 'no-map-fix' : '',
                 anchor.runtimeClass ? `runtime-${anchor.runtimeClass}` : '',
                 String(selectedDroneId || '') === anchor.id ? 'selected' : '',
               ].filter(Boolean).join(' ')}
@@ -558,20 +514,20 @@ export default function Globe({ drones, selectedDroneId, onSelectDrone }) {
                 onSelectDrone(anchor.id);
               }}
               onMouseDown={(event) => event.stopPropagation()}
-              onPointerDown={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                onSelectDrone(anchor.id);
-              }}
+              onPointerDown={(event) => event.stopPropagation()}
               onTouchStart={(event) => event.stopPropagation()}
-              aria-label={`${anchor.label}${anchor.noMapFix ? ' no GPS fix' : ''}`}
+              aria-label={anchor.label}
+              aria-keyshortcuts="Shift+F10"
+              data-globe-aircraft={anchor.id}
+              {...bindGlobeAircraftMarker(menu, anchor.id)}
             >
               <span>{anchor.label}</span>
             </button>
           )
         ))}
       </div>
-      {selectedDrone && <MapAircraftInspector drone={selectedDrone} onClose={() => onSelectDrone(null)} noMapFix={selectedDrone.noMapFix} />}
+      {inspector}
+      {!hasDrones && <p role="status">No current 3D positions</p>}
 
       {/* Render Compass outside the Canvas */}
       
@@ -587,7 +543,7 @@ export default function Globe({ drones, selectedDroneId, onSelectDrone }) {
         <button
           type="button"
           className="focus-button"
-          onClick={focusOnDrones}
+          disabled={!hasDrones} onClick={focusOnDrones}
           aria-label="Focus camera on drones"
         >
           <FaCrosshairs aria-hidden="true" />

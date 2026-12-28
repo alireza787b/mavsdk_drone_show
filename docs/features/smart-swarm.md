@@ -91,6 +91,19 @@ See the [generated settings reference](../reference/mds-environment-registry.gen
 for exact keys, types, units and restart requirements. Numerical integration
 and coordinate-frame implementation constants retain their existing code owners.
 
+### Aircraft actions and spacing
+
+Right-click an aircraft or open its **…** menu. In Overview, Fleet Map and
+Operate, formation edits open Design for review. In Design they affect the
+draft. Select the intended aircraft when markers overlap. Use the row menu
+for touch access in 3D. A keyboard user can focus the menu button and press
+Enter or Shift+F10. Escape closes it. Opening the menu leaves **To** unchanged.
+
+**Show spacing** in Operate or a focused Overview map draws expected horizontal
+positions. Each follower is compared with its direct parent. Leader-relative
+spacing requires a current parent heading. The count describes available
+comparisons. It does not measure tracking success or clearance.
+
 ### Formation workflow
 
 Design and Operate expose a compact graphical **Formation** strip: **Edit layout**

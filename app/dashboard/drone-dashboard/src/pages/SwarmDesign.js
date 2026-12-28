@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Papa from 'papaparse';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   FaCheck,
   FaChevronRight,
@@ -13,6 +13,7 @@ import {
 } from 'react-icons/fa';
 import { toastInfoThrottled } from '../utilities/toastFeedback';
 import SwarmRuntimeControls from '../components/SwarmRuntimeControls';
+import { StationSyncCount, SwarmSyncProvider } from '../components/SwarmAircraftSync';
 import SwarmDesignWorkspace from '../components/SwarmDesignWorkspace';
 import SwarmCaptureDialog from '../components/SwarmCaptureDialog';
 import SwarmJoinFormationDialog from '../components/SwarmJoinFormationDialog';
@@ -73,11 +74,21 @@ function hasIncompleteNumericValue(value) {
 
 function SwarmDesign({ runtimeMode }) {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const routeIntent = location.state?.aircraftIntent;
   const auth = useAuth();
   const captureSequence = useRef(0);
   useEffect(() => () => { captureSequence.current += 1; }, []);
   const preferSavedPlanRef = useRef(searchParams.get('plan') === 'saved');
-  const [tab, setTab] = useState(searchParams.get('tab') === 'formation' || searchParams.get('tab') === 'design' || searchParams.get('drone') || searchParams.get('capture') === '1' ? 'formation' : 'operate');
+  const [tab, setTab] = useState(() => {
+    if (routeIntent?.action === 'jog') return 'operate';
+    if (routeIntent?.id || ['formation', 'design'].includes(searchParams.get('tab'))
+      || searchParams.get('drone') || searchParams.get('capture') === '1') return 'formation';
+    return 'operate';
+  });
+  const [designIntent, setDesignIntent] = useState(null);
+  const [operateIntent, setOperateIntent] = useState(null);
+  const handledIntent = useRef(null);
   const draftHistory = useSwarmDesignDraft();
   const { assignments: workingAssignments, assignmentsRef: workingRef,
     reset: setWorkingAssignments, begin: beginEdit, end: endEdit,
@@ -349,6 +360,35 @@ function SwarmDesign({ runtimeMode }) {
 
   const handleSelectDrone = (droneId) => setSelectedDroneId(String(droneId));
 
+  const openDesignAircraft = useCallback((action, id) => {
+    setDesignIntent({ action, id: String(id) });
+    setTab('formation');
+  }, []);
+
+  const openOperateAircraft = useCallback((action, id) => {
+    setOperateIntent({ action, id: String(id) });
+    setTab('operate');
+  }, []);
+
+  useEffect(() => {
+    const { id, action } = routeIntent || {};
+    if (!id || handledIntent.current === location.key) return;
+    handledIntent.current = location.key;
+    if (action === 'jog') openOperateAircraft(action, id);
+    else if (['inspect', 'leader', 'follow', 'edit'].includes(action)) openDesignAircraft(action, id);
+  }, [location.key, routeIntent, openDesignAircraft, openOperateAircraft]);
+
+  useEffect(() => {
+    if (tab === 'formation' && designIntent && viewModel.dronesById[designIntent.id]) {
+      setSelectedDroneId(designIntent.id);
+    }
+  }, [tab, designIntent, viewModel.dronesById]);
+
+  const consumeDesignIntent = useCallback(() => setDesignIntent(null), []);
+  const consumeOperateIntent = useCallback(() => setOperateIntent(null), []);
+  const canJogAircraft = (id) => !saving && stationCompatible && Boolean(serverSwarmRevision)
+    && serverSwarmData.some((row) => row.hw_id === String(id));
+
   const handleMakeLeader = (droneId) => {
     try {
       draftHistory.replace(makeFormationLeader(workingRef.current, droneId, previewHeadings));
@@ -598,6 +638,8 @@ function SwarmDesign({ runtimeMode }) {
   }
 
   return (
+    <SwarmSyncProvider revision={stationCompatible ? serverSwarmRevision : null} draft={canUpdateSwarm}
+      admin={!auth.loading && (auth.role === 'admin' || auth.authRequired === false)}>
     <PageShell
       className="swarm-design-page"
       title="Smart Swarm"
@@ -607,17 +649,32 @@ function SwarmDesign({ runtimeMode }) {
     >
 
       <div role="tablist" aria-label="Swarm workspace" className="swarm-workspace-tabs">
-        <button type="button" role="tab" aria-selected={tab === 'operate'} onClick={() => setTab('operate')}>Operate</button>
-        <button type="button" role="tab" aria-selected={tab === 'formation'} onClick={() => setTab('formation')}>Design Swarm{tab === 'formation' && unsaved ? ' •' : ''}</button>
+        <button type="button" role="tab" aria-selected={tab === 'operate'} onClick={() => { setDesignIntent(null); setTab('operate'); }}>Operate</button>
+        <button type="button" role="tab" aria-selected={tab === 'formation'} onClick={() => { setOperateIntent(null); setTab('formation'); }}>Design Swarm{tab === 'formation' && unsaved ? ' •' : ''}</button>
       </div>
       {tab === 'operate' && <section role="tabpanel" aria-label="Operate">
-        <SwarmRuntimeControls />
+        <SwarmRuntimeControls aircraftIntent={operateIntent} onAircraftIntentConsumed={consumeOperateIntent}
+          onDesignAction={openDesignAircraft} />
       </section>}
       <section role="tabpanel" aria-label="Design Swarm" hidden={tab !== 'formation'} className="swarm-design-workspace operator-console">
       <div className="swarm-design-summary">
         <span>{viewModel.summary.totalDrones} aircraft</span>
         <span>{viewModel.summary.clusterCount} cluster{viewModel.summary.clusterCount === 1 ? '' : 's'}</span>
         {stationCompatible && serverSwarmRevision && <span role="status">{canUpdateSwarm ? 'Not applied to station' : 'Applied to station'}</span>}
+        <StationSyncCount assignments={serverSwarmData} />
+      {aircraftStatus.length > 0 && <details className="swarm-apply-status" aria-label="Aircraft formation acknowledgement">
+        <summary><FaChevronRight aria-hidden="true" />
+          {aircraftStatus.every(node => node.status === 'inactive')
+            ? `Load on Swarm start · ${aircraftStatus.length} aircraft`
+            : `Live formation · ${synced}/${aircraftStatus.length}`}
+        </summary>
+        <div role="status">
+        {aircraftStatus.map((node) => <span key={node.hw_id} className={`is-${node.status}`}>
+          {aircraftNames[node.hw_id] || `D${node.hw_id}`} · {({ applied: 'Synced', pending: 'Pending', not_reachable: 'Unreachable', inactive: 'Next start' })[node.status] || 'Unknown'}
+        </span>)}
+        </div>
+      </details>}
+
         {draftCapture && <span className="swarm-capture-stamp" role="status" data-help="Frozen aircraft spacing in this browser draft. No aircraft commands sent.">
           Draft capture · {Number.isFinite(new Date(draftCapture.capturedAtMs).getTime())
             ? <time dateTime={new Date(draftCapture.capturedAtMs).toISOString()}>{new Date(draftCapture.capturedAtMs).toLocaleString()}</time>
@@ -705,19 +762,6 @@ function SwarmDesign({ runtimeMode }) {
           onClick={() => setRecoverableDraft(null)}>Discard draft</ActionIconButton>
         </div>
       </details>}
-      {aircraftStatus.length > 0 && <details className="swarm-apply-status" aria-label="Aircraft formation acknowledgement">
-        <summary><FaChevronRight aria-hidden="true" />
-          {aircraftStatus.every(node => node.status === 'inactive')
-            ? `Sync on Swarm start · ${aircraftStatus.length} aircraft`
-            : `Aircraft synced · ${synced}/${aircraftStatus.length}`}
-        </summary>
-        <div role="status">
-        {aircraftStatus.map((node) => <span key={node.hw_id} className={`is-${node.status}`}>
-          {aircraftNames[node.hw_id] || `D${node.hw_id}`} · {({ applied: 'Synced', pending: 'Pending', not_reachable: 'Unreachable', inactive: 'Next start' })[node.status] || 'Unknown'}
-        </span>)}
-        </div>
-      </details>}
-
       <section className="swarm-status-strip">
         {stationCompatible && hasPendingSync && (
           <OperatorNotice tone="warning" title="Fleet sync pending" className="swarm-status-card sync">
@@ -750,7 +794,9 @@ function SwarmDesign({ runtimeMode }) {
         {saveReport && <OperatorNotice tone={saveReport.tone || "danger"} title={saveReport.title}>{saveReport.message}</OperatorNotice>}
       </section>
 
-      <SwarmDesignWorkspace captureId={draftCapture?.captureId} assignments={workingAssignments} configData={editorFleet}
+      <SwarmDesignWorkspace active={tab === 'formation'} aircraftIntent={designIntent} onIntentConsumed={consumeDesignIntent}
+        canJog={canJogAircraft} onJog={(id) => { setDesignIntent(null); openOperateAircraft('jog', id); }}
+        captureId={draftCapture?.captureId} assignments={workingAssignments} configData={editorFleet}
         selectedId={selectedDroneId} onSelect={handleSelectDrone}
         onChange={handleAssignmentChange} onEditBegin={beginEdit} onEditEnd={endEdit}
         onMakeLeader={handleMakeLeader}
@@ -779,6 +825,7 @@ function SwarmDesign({ runtimeMode }) {
         onCancel={() => setConfirmDialog(null)}
       />
     </PageShell>
+    </SwarmSyncProvider>
   );
 }
 

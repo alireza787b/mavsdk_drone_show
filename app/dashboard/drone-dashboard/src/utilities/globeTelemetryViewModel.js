@@ -2,7 +2,7 @@ import { DRONE_RUNTIME_CLOCK_PROP, FIELD_NAMES, normalizeDroneData } from '../co
 import { buildAircraftViewModel } from '../features/fleet-overview/fleetViewModel';
 import { getDroneShowStateName } from '../constants/droneStates';
 import { getPromotedMissionConfigField } from './missionConfigFields';
-import { normalizeDroneConfigData } from './missionIdentityUtils';
+import { normalizeComparableId } from './missionIdentityUtils';
 import { getDroneRuntimeStatus } from './droneRuntimeStatus';
 import { resolveCommonAltitude, resolveMslAltitude } from './telemetryAltitude';
 
@@ -20,8 +20,9 @@ function hasNonZeroCoordinate(lat, lon) {
 }
 
 export function buildGlobeDroneViewModels(telemetryPayload = {}, configPayload = [], nowMs = Date.now()) {
-  const configRows = normalizeDroneConfigData(configPayload);
-  const configMap = new Map(configRows.map((row) => [String(row.hw_id), row]));
+  // Configuration editors may suggest H as the default slot. Only show a reported slot here.
+  const configMap = new Map((Array.isArray(configPayload) ? configPayload : [])
+    .map(row => [normalizeComparableId(row?.hw_id), row]).filter(([id]) => id));
 
   return Object.entries(telemetryPayload || {})
     .filter(([, drone]) => drone && typeof drone === 'object' && Object.keys(drone).length > 0)
@@ -42,7 +43,7 @@ export function buildGlobeDroneViewModels(telemetryPayload = {}, configPayload =
       const promotedField = getPromotedMissionConfigField(config);
       const operatorAlias = promotedField?.displayValue && promotedField.displayValue !== 'Not set'
         ? promotedField.displayValue
-        : '';
+        : String(config.callsign || drone.callsign || '').trim();
       const latitude = toFiniteNumber(drone[FIELD_NAMES.POSITION_LAT], 0);
       const longitude = toFiniteNumber(drone[FIELD_NAMES.POSITION_LONG], 0);
       const altitudeReading = resolveMslAltitude(drone);
@@ -57,7 +58,7 @@ export function buildGlobeDroneViewModels(telemetryPayload = {}, configPayload =
       const result = {
         ...drone,
         hw_id: String(drone[FIELD_NAMES.HW_ID] ?? id),
-        pos_id: config.pos_id ?? drone[FIELD_NAMES.POS_ID] ?? id,
+        pos_id: normalizeComparableId(config.pos_id ?? drone[FIELD_NAMES.POS_ID]) || null,
         ip: config.ip || drone.ip || null,
         operator_alias: operatorAlias,
         operator_alias_label: promotedField?.label || null,
@@ -78,6 +79,7 @@ export function buildGlobeDroneViewModels(telemetryPayload = {}, configPayload =
         battery_voltage: toFiniteNumber(drone[FIELD_NAMES.BATTERY_VOLTAGE]),
         distance_to_home_m: toFiniteNumber(drone[FIELD_NAMES.DISTANCE_TO_HOME_M]),
         flight_mode: drone[FIELD_NAMES.FLIGHT_MODE] ?? null,
+        flightState: trusted?.flightState,
         base_mode: drone[FIELD_NAMES.BASE_MODE] ?? null,
         system_status: drone[FIELD_NAMES.SYSTEM_STATUS] ?? null,
         is_armed: drone[FIELD_NAMES.IS_ARMED] ?? null,

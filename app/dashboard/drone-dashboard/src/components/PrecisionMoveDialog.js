@@ -130,7 +130,7 @@ function JogDirection({ Icon, label, mark, step, unit, className = '', disabled,
   return <button type="button" className={`jog-direction ${className}`} aria-label={name} title={name}
     disabled={disabled || !(step > 0)} onClick={onClick}>
     <Icon aria-hidden="true" />
-    {mark && <span aria-hidden="true">{mark}</span>}
+    <span aria-hidden="true">{[mark, quantity].filter(Boolean).join(' ')}</span>
   </button>;
 }
 

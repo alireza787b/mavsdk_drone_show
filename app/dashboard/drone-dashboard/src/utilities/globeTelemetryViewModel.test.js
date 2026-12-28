@@ -43,6 +43,12 @@ describe('globeTelemetryViewModel', () => {
     expect(result[0].speed_mps).toBe(3);
   });
 
+  it('keeps callsigns without inventing a missing mission slot', () => {
+    const [row] = buildGlobeDroneViewModels({ 8: { hw_id: '8' } }, [{ hw_id: 8, callsign: 'WING' }]);
+    expect(row.operator_alias).toBe('WING');
+    expect(row.pos_id).toBeNull();
+  });
+
   it('marks GPS-only telemetry without valid global position as no-map-fix', () => {
     const result = buildGlobeDroneViewModels({
       1: {

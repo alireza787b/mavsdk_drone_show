@@ -30,7 +30,7 @@ For standalone frontend development, put the same key in `app/dashboard/drone-da
 
 ## Tactical Fleet Map Behavior
 
-The `Drone Visualization` page uses the same live telemetry model for the 3D
+Globe uses the same live telemetry model for the 3D
 scene, Mapbox map, and Leaflet fallback map:
 
 - live drone markers use the `marker_color` value from Mission Config when it
@@ -39,6 +39,9 @@ scene, Mapbox map, and Leaflet fallback map:
   card with altitude, distance home, battery, GPS, mission/follow state, and
   icon-only quick controls for takeoff/RTL/precision jog where the drone state
   permits those actions;
+- open the aircraft menu with the **Actions** button beside a chip, right-click,
+  long press, or Shift+F10. When map or scene markers overlap, choose the aircraft
+  by identity first. Formation actions open that aircraft in Smart Swarm for review;
 - the page prefers the canonical `/ws/telemetry` WebSocket stream and falls
   back to HTTP polling if WebSocket transport is unavailable;
 - update cadence is adaptive: small active fleets stay near 1 Hz, larger fleets

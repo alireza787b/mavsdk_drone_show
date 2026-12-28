@@ -1,0 +1,53 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { useObservationResource } from '../contexts/ObservationContext';
+import { resyncFleetConfigurationResponse } from '../services/gcsApiService';
+import SwarmAircraftSync, { StationSyncCount, SwarmSyncProvider } from './SwarmAircraftSync';
+
+jest.mock('../contexts/ObservationContext', () => ({ useObservationResource: jest.fn() }));
+jest.mock('../services/gcsApiService', () => ({ resyncFleetConfigurationResponse: jest.fn() }));
+const refresh = jest.fn();
+function report(options = {}) {
+  useObservationResource.mockReturnValue({ refresh, receivedAtMs: Date.now(),
+    response: { data: { heartbeats: [{ hw_id: '2', online: true,
+      data_settings: { state: 'current', formation_revision: 'A', can_resync: true }, ...options }] } } });
+}
+const view = (revision, admin = true, pending = false) => <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+  <SwarmSyncProvider revision={revision} draft admin={admin}>
+    <StationSyncCount assignments={[{ hw_id: '2' }]} />
+    <SwarmAircraftSync id="2" pending={pending} />
+  </SwarmSyncProvider>
+</MemoryRouter>;
+const badge = label => screen.getByRole('button', { name: `D2 station settings · ${label}` });
+
+test('saving a draft leaves station evidence intact, Apply invalidates the old receipt until matching readback', async () => {
+  report();
+  const utils = render(view('A'));
+  expect(badge('Synced')).toBeVisible();
+  utils.rerender(view('B'));
+  expect(screen.getByText('Settings synced · 0/1')).toBeVisible();
+  fireEvent.click(badge('Pending'));
+  expect(screen.getByText(/Draft changes are excluded/)).toBeVisible();
+  resyncFleetConfigurationResponse.mockResolvedValue({ data: { results: [{ hw_id: '2', detail: 'Waiting for aircraft.' }] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Resync data' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(resyncFleetConfigurationResponse).toHaveBeenCalledWith({ hw_ids: ['2'] }, expect.anything());
+  expect(screen.getByText('Pending')).toBeVisible();
+  report({ data_settings: { state: 'current', formation_revision: 'B' } });
+  utils.rerender(view('B'));
+  expect(screen.getByText('Synced')).toBeVisible();
+});
+
+test('missing evidence, older stations, lost reports and outstanding live updates cannot show a green badge', () => {
+  report({ data_settings: { state: 'current' } });
+  const utils = render(view('A'));
+  expect(badge('Unknown')).toBeVisible();
+  report({ online: false });
+  utils.rerender(view('A'));
+  expect(badge('Last seen')).toBeVisible();
+  report();
+  utils.rerender(view('A', false, true));
+  fireEvent.click(badge('Pending'));
+  expect(screen.queryByRole('button', { name: 'Resync data' })).toBeNull();
+});

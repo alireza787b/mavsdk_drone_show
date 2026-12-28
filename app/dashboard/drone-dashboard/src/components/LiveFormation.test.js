@@ -13,5 +13,7 @@ test('a late poll cannot keep stale fixes live or invent a heading', () => {
   fireEvent.click(screen.getByRole('button', { name: /Inspect D1, recipient, heading unknown/ }));
   expect(props.onInspect).toHaveBeenCalledWith('1');
   view.rerender(<LiveFormation {...props} observedAt={21000} />);
-  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.getByText('Live · 0/2')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Last seen 5 s ago/ })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /80 degrees/ })).toBeNull();
 });

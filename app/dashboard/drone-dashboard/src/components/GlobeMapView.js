@@ -9,11 +9,13 @@ import LeafletMapBase from './map/LeafletMapBase';
 import MapFallbackBanner from './map/MapFallbackBanner';
 import MapProviderToggle from './map/MapProviderToggle';
 import MapAircraftInspector from './MapAircraftInspector';
+import { useAircraftMenu } from './AircraftMenu';
+import { bindGlobeAircraftMarker } from './map/globeAircraftMenu';
 import { MAP_PROVIDERS } from '../config/mapConfig';
 import { FIELD_NAMES } from '../constants/fieldMappings';
 import { Marker as LeafletMarker, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { formatCompactDroneIdentity } from '../utilities/missionIdentityUtils';
+import { globeAircraftLabel } from '../utilities/missionIdentityUtils';
 import { getPlotThemeColors } from '../utilities/plotThemeColors';
 import '../styles/GlobeView.css';
 
@@ -37,6 +39,11 @@ try {
 // Note: divIcon HTML must use inline styles — Leaflet injects outside React's CSS scope
 const DEFAULT_DRONE_MARKER_COLOR = 'dodgerblue';
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const MENU_EVENTS = {
+  contextmenu: 'onContextMenu', keydown: 'onKeyDown', click: 'onClickCapture',
+  pointerdown: 'onPointerDownCapture', pointermove: 'onPointerMoveCapture',
+  pointercancel: 'onPointerCancelCapture', pointerup: 'onPointerUpCapture',
+};
 
 const resolveMarkerColor = (candidate, fallback = DEFAULT_DRONE_MARKER_COLOR) => {
   const normalized = String(candidate || '').trim();
@@ -48,14 +55,15 @@ const createDroneIcon = (identityLabel, markerColor, selected = false, runtimeCl
   const borderStyle = runtimeClass === 'lost' || runtimeClass === 'never-seen' ? 'dashed' : 'solid';
   const fillColor = resolveMarkerColor(markerColor, themeColors.primary);
   const ringWidth = selected ? 5 : 0;
-  return (
-  L.divIcon({
-    html: `<div style="min-width:${selected ? 32 : 24}px;height:${selected ? 32 : 24}px;padding:0 7px;background:${fillColor};border-radius:999px;border:${selected ? 3 : 2}px ${borderStyle} ${themeColors.paper};display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;color:${themeColors.textInverse};opacity:${dimmed ? 0.42 : 1};filter:${dimmed ? 'grayscale(0.7)' : 'none'};box-shadow:0 0 0 ${ringWidth}px ${themeColors.surface},0 10px 22px ${themeColors.grid}">${identityLabel}</div>`,
+  const label = document.createElement('div');
+  label.textContent = identityLabel;
+  label.style.cssText = `min-width:${selected ? 32 : 24}px;height:${selected ? 32 : 24}px;padding:0 7px;background:${fillColor};border-radius:999px;border:${selected ? 3 : 2}px ${borderStyle} ${themeColors.paper};display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;white-space:nowrap;color:${themeColors.textInverse};opacity:${dimmed ? 0.42 : 1};filter:${dimmed ? 'grayscale(0.7)' : 'none'};box-shadow:0 0 0 ${ringWidth}px ${themeColors.surface},0 10px 22px ${themeColors.grid}`;
+  return L.divIcon({
+    html: label,
     className: '',
     iconSize: selected ? [58, 32] : [48, 24],
     iconAnchor: selected ? [29, 16] : [24, 12],
-  })
-  );
+  });
 };
 
 const LeafletInvalidateSize = () => {
@@ -63,6 +71,11 @@ const LeafletInvalidateSize = () => {
 
   useEffect(() => {
     const resize = () => map.invalidateSize(false);
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(resize);
+      observer.observe(map.getContainer());
+      return () => observer.disconnect();
+    }
     const animationFrame = requestAnimationFrame(resize);
     const timeoutId = window.setTimeout(resize, 150);
 
@@ -113,14 +126,31 @@ LeafletFleetFitBridge.propTypes = {
 };
 
 const LeafletDroneMarker = ({ drone, selected, onSelect }) => {
+  const menu = useAircraftMenu();
+  const marker = useRef(null);
   const droneId = String(drone[FIELD_NAMES.HW_ID]);
-  const identityLabel = formatCompactDroneIdentity(drone.pos_id, drone[FIELD_NAMES.HW_ID], `H${drone[FIELD_NAMES.HW_ID]}`);
+  const identityLabel = globeAircraftLabel(drone);
   const themeColors = getPlotThemeColors();
+  const icon = createDroneIcon(identityLabel, drone.marker_color, selected, drone.runtime_indicator_class, themeColors);
+  const bindings = useRef();
+  bindings.current = bindGlobeAircraftMarker(menu, droneId);
+
+  useEffect(() => {
+    const element = marker.current?.getElement();
+    if (!element) return undefined;
+    element.dataset.globeAircraft = droneId;
+    element.setAttribute('aria-label', `Open ${identityLabel} tactical card`);
+    element.setAttribute('aria-keyshortcuts', 'Shift+F10');
+    const events = Object.entries(MENU_EVENTS).map(([name, key]) => [name, (event) => bindings.current[key]?.(event)]);
+    events.forEach(([name, listener]) => element.addEventListener(name, listener, true));
+    return () => events.forEach(([name, listener]) => element.removeEventListener(name, listener, true));
+  }, [droneId, identityLabel, icon]);
 
   return (
     <LeafletMarker
+      ref={marker}
       position={[drone.position[0], drone.position[1]]}
-      icon={createDroneIcon(identityLabel, drone.marker_color, selected, drone.runtime_indicator_class, themeColors)}
+      icon={icon}
       eventHandlers={{
         click: () => onSelect(droneId),
       }}
@@ -135,6 +165,7 @@ LeafletDroneMarker.propTypes = {
 };
 
 const GlobeMapView = ({ drones, selectedDroneId, onSelectDrone }) => {
+  const menu = useAircraftMenu();
   const { provider, isMapboxAvailable: ctxMapboxAvailable, mapboxToken } = useMapContext();
   const useLeaflet = provider === MAP_PROVIDERS.LEAFLET || !ctxMapboxAvailable || !mapboxAvailable || !mapboxToken;
   const mapboxRef = useRef(null);
@@ -277,7 +308,7 @@ const GlobeMapView = ({ drones, selectedDroneId, onSelectDrone }) => {
           {validDrones.map(drone => {
             const droneId = String(drone[FIELD_NAMES.HW_ID]);
             const selected = String(selectedDroneId || '') === droneId;
-            const identityLabel = formatCompactDroneIdentity(drone.pos_id, drone[FIELD_NAMES.HW_ID], `H${drone[FIELD_NAMES.HW_ID]}`);
+            const identityLabel = globeAircraftLabel(drone);
             return (
               <MapboxMarker
                 key={droneId}
@@ -299,6 +330,9 @@ const GlobeMapView = ({ drones, selectedDroneId, onSelectDrone }) => {
                       onSelectDrone(droneId);
                     }}
                     aria-label={`Open ${identityLabel} tactical card`}
+                    aria-keyshortcuts="Shift+F10"
+                    data-globe-aircraft={droneId}
+                    {...bindGlobeAircraftMarker(menu, droneId)}
                   >
                     {identityLabel}
                   </button>

@@ -1,3 +1,5 @@
+import { AircraftMenuProvider } from './AircraftMenu';
+import { inspectedBranch, spacingObservations } from '../utilities/swarmSpacing';
 import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import SwarmHeightAdvisory from './SwarmHeightAdvisory';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -64,7 +66,9 @@ function rejoinScopeCurrent(reviewed, data) {
   });
 }
 
-export default function SwarmOperations() {
+export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsumed, onDesignAction }) {
+  const [spacingVisible, setSpacingVisible] = useState(false);
+  const consumed = useRef(null);
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState('');
   const [previewError, setPreviewError] = useState(false);
@@ -179,9 +183,13 @@ export default function SwarmOperations() {
     if (!storageKey || selection.key === storageKey) return;
     let saved = null;
     try { saved = sessionStorage.getItem(storageKey); } catch (_) { /* storage is optional */ }
-    setSelection({ key: storageKey, id: saved || clusters[0]?.cluster_id || null });
-  }, [storageKey, selection.key, clusters]);
+    const requested = aircraftIntent?.action === 'jog' && clusters.find(c =>
+      c.members.some(m => String(m.hw_id) === String(aircraftIntent.id)));
+    setSelection({ key: storageKey, id: requested?.cluster_id || saved || clusters[0]?.cluster_id || null });
+  }, [storageKey, selection.key, clusters, aircraftIntent]);
   const chooseCluster = (id) => {
+    setInspectedId(null);
+    setJog(null);
     setSelection({ key: storageKey, id });
     setConfirmation(null);
     setChoosingRecipients(false);
@@ -292,7 +300,7 @@ export default function SwarmOperations() {
     }) : swarmNodeStatus(member, runtime?.nodes?.[member.hw_id], { stale: !liveRuntime, hasSession: Boolean(monitor && !monitor.isTerminal) })];
   }));
   if (preview?.runtime_nodes && members.some(m => preview.runtime_nodes[m.hw_id]?.has_session)) {
-    const engaged = Object.values(nodeStatuses).filter(node => ['Following', 'Leading'].includes(node.label)).length;
+    const engaged = Object.values(nodeStatuses).filter(node => node.tracking).length;
     runtimeLabel = !airborne ? null : engaged === members.length ? 'In formation'
       : !engaged && liveRuntime && runtime.state === 'starting' ? 'Connecting' : `${engaged}/${members.length} engaged`;
   }
@@ -573,12 +581,34 @@ export default function SwarmOperations() {
     && members.every(m => ['Landing', 'Grounded'].includes(states[m.hw_id]));
   const canJog = canCommand && selectedStates.includes('Airborne') && !returning && !takeoff.progress;
   const jogKey = JSON.stringify([flightContextKey, commandScope.ids]);
+  const branch = inspectedBranch(members, inspectedId);
+  const spacing = spacingVisible ? spacingObservations(members, linkNow, preview?.observed_at_ms) : null;
+  const requestJog = id => {
+    if (!commandScope.ids.includes(id)) {
+      setError(`D${id} is outside To. Choose aircraft before Jog.`);
+    } else if (canJog && states[id] === 'Airborne') {
+      setJog({ key: jogKey, id });
+    } else {
+      setError(`Jog unavailable for D${id}. Check flight status.`);
+    }
+  };
+  useEffect(() => {
+    if (aircraftIntent?.action !== 'jog' || !commandScope.initialized || consumed.current === aircraftIntent) return;
+    consumed.current = aircraftIntent;
+    requestJog(String(aircraftIntent.id));
+    onAircraftIntentConsumed?.();
+  });
+  const aircraftAction = (action, id) => {
+    if (action === 'inspect') setInspectedId(id);
+    else if (action === 'jog') requestJog(id);
+    else onDesignAction?.(action, id);
+  };
   const flightRows = Object.fromEntries(members.map(m => {
     const id = m.hw_id;
     const node = heldScope ? holdStatuses[id] : nodeStatuses[id];
     const label = takeoff.statuses[id] || (released.includes(id) ? 'Independent'
       : node.returnOwned || heldScope || node.tone !== 'neutral' ? node.label : states[id]);
-    return [id, { ...node, label }];
+    return [id, { ...node, label, tracking: node.tracking && !released.includes(id) && !takeoff.statuses[id] }];
   }));
   const startAction = <button type="button" className={`operator-button operator-button--${primary === 'start' ? 'primary' : 'ghost'}`}
     disabled={busy || (!canCommand && !pendingStart)} onClick={() => review('start')}><StartActionIcon aria-hidden="true" /> {toolbarLabel}</button>;
@@ -653,15 +683,21 @@ export default function SwarmOperations() {
           onReviewChange={setReturnReviewOpen} onActiveReturnChange={setReturnObservation}
           onBeforeManagedReturn={beginReturn} />
       </div>
-      <SwarmJog key={flightContextKey} context={flightContextKey} open={jog === jogKey && !returning}
+      <SwarmJog key={flightContextKey} context={flightContextKey} open={jog?.key === jogKey && !returning} initialId={jog?.id}
         members={members} targets={commandScope.ids}
         sampleAgeMs={Math.max(0, linkNow - preview?.observed_at_ms)}
         telemetryDelayed={Boolean(previewError)} nodes={preview?.runtime_nodes} onClose={() => setJog(null)} onHoldAll={holdSwarm} />
-      <div className="swarm-ops__live">
-        <LiveFormation members={members} observedAt={linkNow} sampleAt={preview?.observed_at_ms}
-          statuses={flightRows} targets={commandScope.ids} inspected={inspectedId} onInspect={setInspectedId} />
-        <SwarmFlightRows members={members} statuses={flightRows} links={links} inspected={inspectedId} onInspect={setInspectedId} />
-      </div>
+      <AircraftMenuProvider members={members} scope={flightContextKey} onAction={aircraftAction}
+        canEdit={() => Boolean(onDesignAction)} canJog={id => states[id] === 'Airborne' && !returning && !takeoff.progress}>
+        <div className="swarm-ops__live">
+          <LiveFormation key={flightContextKey} scope={flightContextKey} members={members} observedAt={linkNow} sampleAt={preview?.observed_at_ms}
+            statuses={flightRows} targets={commandScope.ids} inspected={inspectedId} onInspect={setInspectedId}
+            branch={branch} spacing={spacing} onToggleSpacing={() => setSpacingVisible(shown => !shown)} />
+          <SwarmFlightRows key={flightContextKey + '-rows'} members={members} statuses={flightRows} links={links}
+            revision={preview?.revision} nodes={preview?.runtime_nodes}
+            branch={branch} inspected={inspectedId} onInspect={setInspectedId} />
+        </div>
+      </AircraftMenuProvider>
       <div role="group" aria-label="Flight controls" className="swarm-ops__recovery">
         {!waitingForFollowers && holdButton}
         {!waitingForFollowers && <button type="button" className="operator-button operator-button--ghost" disabled={!canCommand}
@@ -669,7 +705,7 @@ export default function SwarmOperations() {
         <button type="button" className="operator-button operator-button--ghost" disabled={!canCommand}
           onClick={() => review('rtl')}><FaHome aria-hidden="true" /> RTL</button>
         {canJog && <button type="button" className="operator-button operator-button--ghost"
-          onClick={() => setJog(jogKey)}><FaArrowsAlt aria-hidden="true" /> Jog</button>}
+          onClick={() => setJog({ key: jogKey })}><FaArrowsAlt aria-hidden="true" /> Jog</button>}
       </div>
       {inspected && <div className="swarm-ops__inspection" aria-label="Aircraft details">
         <strong>{memberLabel(inspected)}</strong><span>{movementSummary(inspected)}</span>

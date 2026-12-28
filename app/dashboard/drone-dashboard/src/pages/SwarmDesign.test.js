@@ -123,6 +123,22 @@ test('independent views toggle stops linked viewport broadcasts', async () => {
   expect(screen.getByRole('button', { name: 'Fit all' })).toBeInTheDocument();
 });
 
+test('undo treats a signed offset as one edit and never restores the partial minus sign', async () => {
+  renderPage();
+  const field = await selectFollower();
+  fireEvent.focus(field);
+  for (const value of ['', '-4', '-4.5']) fireEvent.change(field, { target: { value } });
+  fireEvent.blur(field);
+  fireEvent.click(screen.getByRole('button', { name: 'Undo formation edit' }));
+  expect(field).toHaveValue(6);
+  fireEvent.focus(field);
+  expect(screen.getByRole('button', { name: 'Redo formation edit' })).toBeEnabled();
+  fireEvent.blur(field);
+  expect(screen.queryByText('Save blocked')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Redo formation edit' }));
+  expect(field).toHaveValue(-4.5);
+});
+
 test('numeric edits remain browser-local and undo/redo restore exact offsets', async () => {
   renderPage(); await editNorth('9');
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(9);
@@ -247,10 +263,10 @@ test('inactive aircraft adopt the plan at Swarm start and do not look out of syn
     { hw_id: '1', status: 'inactive' }, { hw_id: '2', status: 'inactive' },
   ] } });
   renderPage();
-  const summary = await screen.findByText('Sync on Swarm start · 2 aircraft');
+  const summary = await screen.findByText('Load on Swarm start · 2 aircraft');
   fireEvent.click(summary);
   expect(screen.getByText('SCOUT · Next start')).toBeVisible();
-  expect(screen.queryByText(/Aircraft synced/)).toBeNull();
+  expect(screen.queryByText(/Live formation/)).toBeNull();
 });
 
 test('aircraft acknowledgements distinguish unreachable from applied', async () => {
@@ -428,7 +444,8 @@ test('Revert remains visible but disabled when the plan has no edits', async () 
 
 test('Four views share the selected draft without dispatching or publishing', async () => {
   renderPage(); await editNorth('7');
-  fireEvent.click(screen.getByRole('button', { name: 'Four views' }));
+  fireEvent.click(screen.getByText('View options'));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Four views' }));
   for (const title of ['Top', 'Front', 'Side', '3D']) expect(screen.getByLabelText(`${title} panel`)).toBeVisible();
   expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(7);
   fireEvent.click(screen.getByRole('button', { name: 'Expand Top view' }));
@@ -658,6 +675,48 @@ test('Make leader reverses a branch in one local undo step and keeps selection i
   expect(postGcsResource).not.toHaveBeenCalled();
 });
 
+test('aircraft menu selects the exact follower and focuses the existing Follows control', async () => {
+  useBranchedFormation();
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Actions for D2' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Follow…' }));
+  const follow = screen.getByLabelText('Follows');
+  expect(follow).toHaveFocus();
+  expect(follow).toHaveValue('1');
+  fireEvent.change(follow, { target: { value: '4' } });
+  expect(await screen.findByRole('dialog', { name: 'Join this formation?' })).toBeVisible();
+  expect(browserDraft().find(row => row.hw_id === '2').follow).toBe('1');
+});
+
+test('an incoming Make leader action focuses the exact aircraft without changing the draft', async () => {
+  const original = useBranchedFormation();
+  renderPage({ pathname: '/swarm-design', state: { aircraftIntent: { id: '2', action: 'leader' } } });
+  const button = await screen.findByRole('button', { name: 'Make leader' });
+  expect(button).toHaveFocus();
+  expect(screen.getByLabelText('Follows')).toHaveValue('1');
+  expect(browserDraft().map(row => Number(row.follow))).toEqual(original.map(row => row.follow));
+  expect(postGcsResource).not.toHaveBeenCalled();
+});
+
+test('branch order and the draft relationship agree in the fleet roster and top view', async () => {
+  useBranchedFormation();
+  renderPage();
+  const top = await screen.findByRole('group', { name: 'Editable swarm top view' });
+  fireEvent.click(await within(top).findByRole('button', { name: 'D2, formation position' }));
+  const roster = screen.getByRole('navigation', { name: 'Formation aircraft' });
+  const rows = within(roster).getAllByRole('group', { name: /formation controls$/ });
+  expect(rows.slice(0, 3).map(row => row.getAttribute('aria-label'))).toEqual([
+    'D1 formation controls', 'D2 formation controls', 'D3 formation controls',
+  ]);
+  expect(rows[0]).toHaveClass('is-upstream');
+  expect(rows[2]).toHaveClass('is-downstream');
+  expect(within(top).getByRole('button', { name: 'D1, leader origin' })).toHaveClass('is-upstream');
+  expect(within(top).getByRole('button', { name: 'D3, formation position' })).toHaveClass('is-downstream');
+  const edges = within(top).getAllByRole('presentation');
+  expect(edges.filter(edge => edge.classList.contains('is-upstream'))).toHaveLength(1);
+  expect(edges.filter(edge => edge.classList.contains('is-downstream'))).toHaveLength(1);
+});
+
 test('Separate retains dependents and aligns the drawing with its new independent group', async () => {
   useBranchedFormation();
   renderPage();
@@ -708,8 +767,8 @@ test('station Apply never treats old formation acknowledgements as confirmation 
   } }));
   renderPage(); await editNorth('10'); await confirmApply();
   expect(await screen.findByText('Applied to station')).toBeVisible();
-  expect(screen.queryByText('Aircraft synced · 2/2')).not.toBeInTheDocument();
-  expect(screen.getByText('Aircraft synced · 0/2')).toBeVisible();
+  expect(screen.queryByText('Live formation · 2/2')).not.toBeInTheDocument();
+  expect(screen.getByText('Live formation · 0/2')).toBeVisible();
   expect(toast.success).not.toHaveBeenCalled();
   expect(saveProjectConfiguration).not.toHaveBeenCalled();
 });

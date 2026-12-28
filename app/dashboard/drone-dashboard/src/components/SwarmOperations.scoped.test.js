@@ -158,7 +158,8 @@ test.each([1,100])('%i aircraft default to the whole formation with recovery bel
   await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count',String(count)), { timeout: 3000 });
   expect(screen.queryByRole('combobox',{name:'Swarm formation'})).not.toBeInTheDocument();
   const diagram=screen.getByRole('list',{name:'Cluster aircraft'});
-  expect(within(diagram).getAllByRole('button')).toHaveLength(count);
+  expect(within(diagram).getAllByRole('button', { name: /^Drone / })).toHaveLength(count);
+  expect(within(diagram).getAllByRole('button', { name: /^Actions for D/ })).toHaveLength(count);
   expect(screen.getByRole('button',{name:'Hold all'}).compareDocumentPosition(diagram)&Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
 });
 

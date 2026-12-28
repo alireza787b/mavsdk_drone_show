@@ -39,10 +39,10 @@ export default function SwarmJog({ context, open, ...props }) {
   return open ? <JogPicker key={JSON.stringify(props.targets)} releases={releases} {...props} /> : null;
 }
 
-function JogPicker({ members, targets, nodes, releases, sampleAgeMs, telemetryDelayed, onClose, onHoldAll }) {
+function JogPicker({ members, targets, initialId, nodes, releases, sampleAgeMs, telemetryDelayed, onClose, onHoldAll }) {
   const { commandMonitors = [], commandHistory = [], commandLifecycleCallbacks } = useCommandActivity();
   const candidates = members.filter(m => targets.includes(m.hw_id));
-  const [id, choose] = useState(() => candidates.find(m => String(m.follow) === '0')?.hw_id || targets[0]);
+  const [id, choose] = useState(() => initialId || candidates.find(m => String(m.follow) === '0')?.hw_id || targets[0]);
   const [selected, setSelected] = useState(false);
   const release = releases.records[id];
   const [moving, setMoving] = useState(false);

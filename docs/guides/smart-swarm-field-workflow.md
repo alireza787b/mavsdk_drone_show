@@ -19,8 +19,8 @@ also turn their own noses toward the followed aircraft's heading.
 
 ## Prepare a planned formation
 
-1. Open **Smart Swarm → Design** and select the intended cluster. The **Formation**
-   strip provides **Plan formation** (layout symbol) and **Capture positions**
+1. Open **Smart Swarm → Design Swarm** and select the intended cluster. The **Formation**
+   strip provides **Edit layout** (layout symbol) and **Capture positions**
    (aircraft/crosshair symbol). Planning starts from the saved layout or your
    existing draft; it does not reset your work.
 2. Check the leader and each **Follows** relationship. Aircraft labels identify
@@ -33,12 +33,31 @@ also turn their own noses toward the followed aircraft's heading.
    If the device cannot display 3D, use the linked 2D views and spacing fields.
    In editable 3D, select a follower and drag its Up arrow to edit Above; all
    directions are available by default. Move-plane restrictions are optional.
-5. Choose **Save draft** to store the formation with the project. **Saved**
-   and **Station unchanged** confirm this draft-only outcome. Choose **Apply to
-   station** when the station should use that formation. **Applied to station**
-   is separate from **Aircraft confirmed**: aircraft remain pending until their
-   current revision is read back. Aircraft already tracking may move to their
-   new offsets at different times.
+5. Choose **Save draft** to store the editable project formation. Choose **Apply
+   to station** to change the station plan. Aircraft already tracking may move
+   to the new offsets at different times.
+
+### Check the formation on an aircraft
+
+Open the small settings icon beside the aircraft in either roster. It compares
+the aircraft's running data with the applied station plan, including roles and
+offsets. Saving a draft leaves this comparison unchanged.
+
+| Indicator | What it means |
+| --- | --- |
+| Synced | The station verified the running assignment for this formation. |
+| Pending | The new assignment or its use by the aircraft still needs confirmation. |
+| Last seen | Earlier evidence is available but the aircraft report has aged out. |
+| Unknown | Current settings or their formation revision could not be verified. |
+| Review | Open the detail to check identity, receiver state or local overrides. |
+
+An administrator can choose **Resync data** for an eligible receiver. This
+requests a check of that aircraft's station assignment. Wait for fresh readback.
+Resync does not publish a draft, start following or force a controller switch.
+The **Live formation** count covers active controller reports. **Load on Swarm
+start** means there is no running formation to check yet.
+
+### Edit a draft
 
 Design starts with one Top drawing. Other views are optional. Select an aircraft
 for **Follow…**, **Make leader** or **Separate**; **Add aircraft** joins an existing

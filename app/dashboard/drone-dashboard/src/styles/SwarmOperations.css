@@ -239,8 +239,27 @@
   background: var(--color-surface-inset);
   border-radius: var(--border-radius-sm);
 }
-.live-formation figcaption { display: flex; justify-content: space-between; padding: 10px 14px 0; font-size: .8rem; }
-.live-formation svg { width: 100%; max-height: 340px; }
+.live-formation figcaption, .live-formation__legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  padding-inline: var(--spacing-sm);
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+.live-formation figcaption span:nth-child(2) { margin-inline-end: auto; }
+.live-formation figcaption .operator-button { padding-inline: 8px; min-height: 44px; font-size: inherit; }
+.live-formation figcaption [aria-pressed=true] { color: var(--color-primary); text-decoration: underline; text-underline-offset: 4px; }
+.live-formation__legend { justify-content: space-between; padding-bottom: 8px; }
+.live-formation__slot { fill: none; stroke: var(--color-text-secondary); stroke-width: 1.6; stroke-dasharray: 3 3; pointer-events: none; }
+.live-formation__slot[data-inspected=true] { stroke: var(--color-primary); stroke-width: 2; }
+.live-formation line[data-branch=true] { stroke-width: 3; }
+.live-formation [data-tone=last] { color: var(--color-text-secondary); }
+.live-formation [data-tone=last] .live-formation__ring { stroke-dasharray: 2 4; stroke: currentColor; }
+.live-formation [data-branch=true] .live-formation__label { text-decoration: underline; }
+.live-formation .live-formation__plot { display: block; }
+.live-formation__plot { width: 100%; max-height: 340px; }
 .live-formation text { fill: currentColor; text-anchor: middle; font-weight: 600; font-size: 14px; }
 .live-formation line { stroke: currentColor; stroke-dasharray: 4 5; stroke-width: 1.5; }
 .live-formation line[data-tracking=true] { stroke-dasharray: none; stroke: var(--color-success); }
@@ -255,7 +274,7 @@
 .live-formation .aircraft-silhouette circle { fill: var(--color-surface-inset, Canvas); stroke-width: 2; }
 @media (max-width: 960px) {
   .swarm-ops__live { grid-template-columns: 1fr; }
-  .live-formation svg { max-height: 230px; }
+  .live-formation__plot { max-height: 230px; }
 }
 
 .swarm-rejoin {
@@ -292,7 +311,7 @@
 .swarm-ops > * { grid-column: 1 / -1; min-width: 0; }
 .swarm-ops > .swarm-ops__targets { grid-column: 1; grid-row: 2; }
 .swarm-ops > .swarm-ops__actions { grid-column: 2; grid-row: 2; min-height: 46px; }
-.swarm-ops__actions:has(.swarm-rejoin, .swarm-return-progress) {
+.swarm-ops__actions:has(.swarm-rejoin, .swarm-return-progress:not([data-landed])) {
   grid-column: 1 / -1;
   grid-row: 3;
 }
@@ -346,13 +365,17 @@
   font-variant-numeric: tabular-nums;
 }
 .swarm-flight-rows li + li { border-top: 1px solid var(--color-border-primary); }
-.swarm-flight-row {
-  cursor: pointer;
+.swarm-flight-rows li { display: flex; align-items: center; }
+.swarm-flight-rows li[data-retained=true] { color: var(--color-text-secondary); }
+.swarm-flight-rows li[data-branch=true] .swarm-flight-row { border-inline-start-color: var(--color-primary); }
+.swarm-flight-row { cursor: pointer; min-width: 0; }
+.swarm-roster__head { position: relative; margin-inline-end: 76px; color: var(--color-text-secondary); }
+.swarm-flight-row, .swarm-roster__head {
   width: 100%;
   display: grid;
   align-items: center;
   text-align: left;
-  grid-template-columns: minmax(4.5rem, 1fr) minmax(6rem, 1.3fr) 4.5rem 3.2rem;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 4.1rem 3.2rem;
   gap: var(--spacing-sm);
   padding: .95rem .6rem;
   border: 0;
@@ -362,6 +385,12 @@
   font: inherit;
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
+}
+.swarm-roster__head { width: auto; font-size: .75rem; min-height: 40px; padding-block: 4px; color: var(--color-text-secondary); border-bottom: 1px solid var(--color-border-primary); }
+.swarm-roster__head > :nth-child(n+3) { text-align: right; }
+.swarm-roster__settings { width: max-content; white-space: nowrap; position: absolute; inset-inline-start: calc(100% + 1px); }
+@media (max-width: 700px) {
+  .swarm-roster__head > :nth-child(4), .swarm-roster__settings { font-size: .73rem; }
 }
 .swarm-flight-row:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .swarm-flight-row:hover, .swarm-flight-row[aria-pressed=true] { background: var(--color-surface-inset); }
@@ -394,10 +423,10 @@
     font-size: .79rem;
     white-space: nowrap;
   }
-  .swarm-flight-row {
-    grid-template-columns: minmax(4rem, 1fr) minmax(5rem, 1.15fr) 3.6rem 2.5rem;
+  .swarm-ops .swarm-flight-row, .swarm-roster__head {
+    grid-template-columns: minmax(0, 1fr) minmax(4.5rem, 1.2fr) 3.8rem 3.25rem;
     padding-inline: .2rem;
-    gap: .3rem;
+    column-gap: .4rem;
     font-size: .81rem;
   }
 }

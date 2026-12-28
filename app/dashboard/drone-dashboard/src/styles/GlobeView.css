@@ -262,6 +262,8 @@
     padding: 2px;
 }
 
+.globe-tactical-strip__aircraft { display: flex; align-items: center; flex-shrink: 0; }
+
 .globe-tactical-strip__chip {
     --mds-drone-marker-color: var(--color-primary);
     background: color-mix(in srgb, var(--mds-drone-marker-color) 14%, var(--color-bg-secondary));
@@ -300,11 +302,16 @@
 /* === Map View Container === */
 .globe-map-container {
     position: relative;
+    display: grid;
+    grid-template: "fallback" auto "map" minmax(0, 1fr) / minmax(0, 1fr);
     border-radius: 0;
-    overflow: hidden;
+    overflow: clip;
     height: clamp(420px, 68vh, 780px);
     min-height: 420px;
 }
+
+.globe-map-container > * { grid-area: map; }
+.globe-map-container > .mds-map-fallback-banner { grid-area: fallback; }
 
 .globe-map-ops-bar {
     align-items: center;
@@ -355,6 +362,7 @@
 .globe-map-container .mds-map-container {
     width: 100%;
     height: 100%;
+    min-height: 0;
 }
 
 /* === Drone Marker (Map View) === */

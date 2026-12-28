@@ -194,6 +194,24 @@ and [status message guidance](https://www.w3.org/WAI/WCAG22/Understanding/status
 - Every icon-only control must have an `aria-label` and hover/touch help.
 - Flight-critical and destructive actions must stay explicit and confirmable.
 
+## Aircraft interactions
+
+Use the shared AircraftMenu for aircraft in lists and plots. Offer a visible
+menu button as well as right-click and keyboard access. Preserve normal click
+for inspection, and retain touch access through the roster when dragging or
+orbiting owns the scene. When aircraft overlap, require an explicit choice.
+Keep the menu above the inspector and inside the active fullscreen container.
+
+Keep the command recipient set independent of camera, cluster focus, inspection
+and draft editing. A contextual command opens the existing review for the chosen
+hardware ID. If that target becomes unavailable, retain its identity and
+explain the condition. Never substitute a different target.
+
+Use the station's shared heartbeat evidence for settings. Show the aircraft's
+role and immediate parent ahead of slot metadata. Distinguish stale evidence
+with an icon and accessible text. Expected positions are an optional comparison
+with current measurements. Missing references remove that comparison.
+
 ## Map And Globe Standard
 
 - 3D and 2D map views must keep equivalent core controls: filter, fit/focus,

@@ -16,3 +16,27 @@
 .data-settings-panel dl > div { display: flex; justify-content: space-between; gap: var(--spacing-sm); }
 .data-settings-panel dd { margin: 0; }
 .data-settings-error { color: var(--color-danger); }
+
+.swarm-sync-trigger, .swarm-sync header button {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 32px;
+  min-height: 44px;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.swarm-sync-trigger:hover, .swarm-sync header button:hover { background: var(--color-surface-inset); }
+.swarm-sync .MuiPopover-paper {
+  max-width: min(340px, calc(100vw - 32px));
+  padding: 0 var(--spacing-md);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border-primary);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}
+.swarm-sync header { display: flex; align-items: center; justify-content: space-between; }
+.swarm-sync p { margin-block: var(--spacing-xs); color: var(--color-text-secondary); }
+.swarm-sync .data-settings-panel { margin-block: var(--spacing-sm); }
+.swarm-sync .data-settings-panel > details { margin-top: var(--spacing-sm); }
