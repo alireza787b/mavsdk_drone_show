@@ -1,7 +1,7 @@
 import React from 'react';
 import { getBackendURL } from '../config/apiConfig';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 jest.mock('react-toastify', () => ({ toast: { error: jest.fn(), info: jest.fn(), success: jest.fn(), warning: jest.fn() } }));
 let mockUseRuntimeControls = false;
@@ -83,6 +83,26 @@ beforeEach(() => {
     observations: { 1: { north_m: 0, east_m: 0, planned_up_m: 0, heading_deg: 90 },
       2: { north_m: 9, east_m: 2, planned_up_m: 0, heading_deg: 0 } },
   } });
+});
+
+test('returning to Operate after Capture keeps flight controls visible on reload', async () => {
+  function Route() {
+    return <span data-testid="route">{useLocation().search}</span>;
+  }
+  const route = '/swarm-design?tab=formation&capture=1&drone=1&capture_targets=1&target_hw_ids=1&target_hw_ids=2&keep=yes';
+  const { unmount } = render(<MemoryRouter initialEntries={[route]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <SwarmDesign /><Route />
+  </MemoryRouter>);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Use capture' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Use capture' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Operate' }));
+  await waitFor(() => expect(screen.getByTestId('route').textContent).toBe('?keep=yes'));
+  const search = screen.getByTestId('route').textContent;
+  unmount();
+  previewSwarmCaptureResponse.mockClear();
+  renderPage('/swarm-design' + search);
+  expect(await screen.findByTestId('operate-controls')).toBeInTheDocument();
+  expect(previewSwarmCaptureResponse).not.toHaveBeenCalled();
 });
 
 test('renders real linked canvas and inspector with Operate separate', async () => {

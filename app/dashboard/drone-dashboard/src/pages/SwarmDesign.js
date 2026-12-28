@@ -86,7 +86,7 @@ function hasIncompleteNumericValue(value) {
 }
 
 function SwarmDesign({ runtimeMode }) {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const routeIntent = location.state?.aircraftIntent;
   const inspectFlight = searchParams.get('operate_hw_id')?.trim();
@@ -383,6 +383,21 @@ function SwarmDesign({ runtimeMode }) {
     setDesignIntent({ action, id: String(id) });
     setTab('formation');
   }, []);
+
+  const enterOperate = (jogId) => {
+    setDesignIntent(null);
+    setTab('operate');
+    if (jogId != null) setOperateIntent({ action: 'jog', id: String(jogId) });
+
+    // A refresh during flight must not replay the Capture link over recovery controls.
+    const params = new URLSearchParams(searchParams);
+    for (const key of ['tab', 'drone', 'capture', 'capture_targets', 'target_hw_ids']) params.delete(key);
+    if (routeIntent || params.toString() !== searchParams.toString()) {
+      const state = { ...location.state };
+      delete state.aircraftIntent;
+      setSearchParams(params, { replace: true, state });
+    }
+  };
 
   const openOperateAircraft = useCallback((action, id) => {
     setOperateIntent({ action, id: String(id) });
@@ -703,7 +718,7 @@ function SwarmDesign({ runtimeMode }) {
     >
 
       <div role="tablist" aria-label="Swarm workspace" className="swarm-workspace-tabs">
-        <button type="button" role="tab" aria-selected={tab === 'operate'} onClick={() => { setDesignIntent(null); setTab('operate'); }}>Operate</button>
+        <button type="button" role="tab" aria-selected={tab === 'operate'} onClick={() => enterOperate()}>Operate</button>
         <button type="button" role="tab" aria-selected={tab === 'formation'} onClick={() => { setOperateIntent(null); setTab('formation'); }}>Design Swarm{tab === 'formation' && unsaved ? ' •' : ''}</button>
       </div>
       {tab === 'operate' && <section role="tabpanel" aria-label="Operate">
@@ -854,7 +869,7 @@ function SwarmDesign({ runtimeMode }) {
       </section>
 
       <SwarmDesignWorkspace active={tab === 'formation'} aircraftIntent={designIntent} onIntentConsumed={consumeDesignIntent}
-        canJog={canJogAircraft} onJog={(id) => { setDesignIntent(null); openOperateAircraft('jog', id); }}
+        canJog={canJogAircraft} onJog={enterOperate}
         captureId={draftCapture?.captureId} assignments={workingAssignments} configData={editorFleet}
         selectedId={selectedDroneId} onSelect={handleSelectDrone}
         onChange={handleAssignmentChange} onEditBegin={beginEdit} onEditEnd={endEdit}
